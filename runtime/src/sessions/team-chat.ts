@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { CONTACT_HANDLE_PATTERN } from "../flowdown/runtime/contact-handle.js";
 import {
   isToolsLoadContinuationInputProvenance,
@@ -557,8 +558,9 @@ export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return false;
   }
+  const record = message as Record<string, unknown>;
   return (
-    normalizeSystemEntryMeta((message as Record<string, unknown>).playerOneSystem)?.type ===
+    normalizeSystemEntryMeta(record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system])?.type ===
     TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE
   );
 }

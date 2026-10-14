@@ -219,7 +219,7 @@ async function openDownload() {
 
 /** Back up now, then Move to another Player One. */
 async function openMove() {
-  fireEvent.click(await screen.findByRole("button", { name: /^Move to another PlayerOne/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Move to another Player One/ }));
   return screen.findByRole("button", { name: /Get a move code/ });
 }
 
@@ -257,15 +257,15 @@ describe("Back up now", () => {
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pull from another PlayerOne/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Move to another PlayerOne/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pull from another Player One/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move to another Player One/ })).not.toBeInTheDocument();
   });
 
   it("choosing Move shows only the move controls: how to use the code, the options, the size and Get a move code", async () => {
     renderTab();
     const get = await openMove();
     expect(screen.getByRole("heading", { name: "Move to another Player One" })).toHaveFocus();
-    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another PlayerOne/)).toBeInTheDocument();
+    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another Player One/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Size to send: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     await waitFor(() => expect(get).toBeEnabled());

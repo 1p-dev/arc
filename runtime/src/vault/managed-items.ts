@@ -16,6 +16,17 @@ export const MANAGED_INFRASTRUCTURE_SOURCE_TYPE = "managed-infrastructure-env" a
 /** The platform's Groq key, reconciled into the vault for Player One Provider's voice transcription. */
 export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
 
+/**
+ * The auth profile id an earlier build linked the platform's Groq key as,
+ * before it became Player One Provider's (`managed-infrastructure-credentials.ts`
+ * removes that row at boot). Stored data, so it keeps the spelling it was
+ * written with (operator ruling 45, planning/rename-player-one/PLAN.md).
+ * Declared in `canon/legacy-names.ts`, re-exported here so
+ * `canon/held-stored-formats.test.ts` can pin it without loading the vault
+ * runtime.
+ */
+export { LEGACY_MANAGED_GROQ_PROFILE_ID } from "../canon/legacy-names.js";
+
 /** Every environment variable whose value the platform owns and reconciles into the vault. */
 export const MANAGED_INFRASTRUCTURE_ENV_NAMES: readonly string[] = [MANAGED_GROQ_ENV_NAME];
 

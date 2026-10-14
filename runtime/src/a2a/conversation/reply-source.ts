@@ -125,6 +125,7 @@
  */
 
 import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -240,8 +241,8 @@ function isRunRow(entry: unknown, localSessionKey: string): boolean {
   if (!message || typeof message !== "object") {
     return false;
   }
-  const row = message as { role?: unknown; provider?: unknown; playerOneSystem?: unknown };
-  if (row.playerOneSystem !== undefined) {
+  const row = message as { role?: unknown; provider?: unknown; playerOneSystem?: unknown } & Record<string, unknown>;
+  if ((row.playerOneSystem ?? row[LEGACY_TRANSCRIPT_KEYS.system]) !== undefined) {
     return false;
   }
   if (row.role === "assistant") {

@@ -42,13 +42,27 @@ function curatedProviders(): string[] {
   return index.providers;
 }
 
+/**
+ * The prefix of the curated catalogue's hook providers. Each only prunes the
+ * models of a provider another plugin owns: no auth, nothing dispatches to it,
+ * and the providers RPC skips it, so the UI never shows one. The prefix is read
+ * from its owner, runtime/src/plugins/catalogue-hook-providers.ts.
+ */
+function catalogueHookPrefix(): string {
+  const owner = join(REPO_ROOT, "runtime/src/plugins/catalogue-hook-providers.ts");
+  const prefix = /CATALOGUE_HOOK_PROVIDER_ID_PREFIX = "([^"]+)"/u.exec(readFileSync(owner, "utf8"))?.[1];
+  if (!prefix) throw new Error(`${owner} no longer declares CATALOGUE_HOOK_PROVIDER_ID_PREFIX: re-point this test`);
+  return prefix;
+}
+
 function pluginProviders(): string[] {
   const extensions = join(REPO_ROOT, "runtime/extensions");
+  const hookPrefix = catalogueHookPrefix();
   return readdirSync(extensions).flatMap((name) => {
     const manifest = join(extensions, name, "1p.plugin.json");
     if (!existsSync(manifest)) return [];
     const { providers } = JSON.parse(readFileSync(manifest, "utf8")) as { providers?: string[] };
-    return providers ?? [];
+    return (providers ?? []).filter((id) => !id.startsWith(hookPrefix));
   });
 }
 

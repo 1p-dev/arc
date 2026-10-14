@@ -17,9 +17,18 @@
  * sides to the same bytes.
  */
 import { createHash, createHmac } from "node:crypto";
+import { VOICE_BOT_CREDENTIAL_LABEL, VOICE_START_PROOF_LABEL } from "../canon/legacy-names.js";
 
-const VOICE_BOT_CREDENTIAL_LABEL = "player-one-voice-bot-credential-v1";
-const VOICE_START_PROOF_LABEL = "player-one-voice-start-v1";
+/**
+ * Stored formats: the HMAC message the voice-bot credential is derived under
+ * (`auth.py` `TUNNEL_CREDENTIAL_LABEL`) and the first line of a signed call
+ * start (`auth.py` `START_PROOF_LABEL`). The shared voice-bot derives with the
+ * same bytes and serves runtimes on every build, so both keep the spelling
+ * they were first written with for good (operator ruling 45,
+ * planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { VOICE_BOT_CREDENTIAL_LABEL, VOICE_START_PROOF_LABEL };
 
 /** Hex characters in a gateway id derived from the credential. */
 export const VOICE_GATEWAY_ID_LENGTH = 32;

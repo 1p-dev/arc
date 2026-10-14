@@ -239,20 +239,20 @@ describe("managed infrastructure credentials", () => {
     expect(linked[0].provider).toBe(PLAYER_ONE_VOICE_PROVIDER_ID);
   });
 
-  it("moves the old groq:player-one-infrastructure account to Player One Provider, so Groq chat cannot reach the key", async () => {
+  it("moves the old groq:easy-infrastructure account to Player One Provider, so Groq chat cannot reach the key", async () => {
     const value = "managed-groq-old-profile"; // secret-scan-ok
     const authStore: AuthProfileStore = { version: 1, profiles: {} };
     const deps = dependencies(authStore);
     await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);
     // An earlier build linked the same item as a groq account.
     const linked = authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID];
-    authStore.profiles["groq:player-one-infrastructure"] = { ...linked, provider: "groq" };
+    authStore.profiles["groq:easy-infrastructure"] = { ...linked, provider: "groq" };
     delete authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID];
 
     const result = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);
 
-    expect(result).toMatchObject({ removedLegacyProfileIds: ["groq:player-one-infrastructure"] });
-    expect(deps.removeAuthProfilesWithLock).toHaveBeenLastCalledWith(["groq:player-one-infrastructure"]);
+    expect(result).toMatchObject({ removedLegacyProfileIds: ["groq:easy-infrastructure"] });
+    expect(deps.removeAuthProfilesWithLock).toHaveBeenLastCalledWith(["groq:easy-infrastructure"]);
     expect(Object.keys(authStore.profiles)).toEqual([PLAYER_ONE_VOICE_PROFILE_ID]);
   });
 
@@ -267,7 +267,7 @@ describe("managed infrastructure credentials", () => {
       { env: { [MANAGED_GROQ_ENV_NAME]: "managed-groq-beside-operator" } }, // secret-scan-ok
       dependencies(authStore),
     );
-    expect(Object.keys(authStore.profiles).toSorted()).toEqual([PLAYER_ONE_VOICE_PROFILE_ID, "groq:operator"]);
+    expect(Object.keys(authStore.profiles).toSorted()).toEqual(["groq:operator", PLAYER_ONE_VOICE_PROFILE_ID]);
   });
 
   it("protects an old config-environment duplicate and moves its profile to Player One Provider", async () => {

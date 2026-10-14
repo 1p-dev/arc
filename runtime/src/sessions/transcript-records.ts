@@ -1,8 +1,9 @@
+import { LEGACY_CUSTOM_TYPES } from "../canon/legacy-names.js";
+import { normalizeUiResponseStamp, type UiResponseStamp } from "../ui-cards/stamp.js";
 import { normalizeClientMessageId } from "./client-message-id.js";
 import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
 import { readReplyToMessageFlag } from "./reply-to-message.js";
 import { normalizeTeamChatRecord, type TeamChatRecord } from "./team-chat.js";
-import { normalizeUiResponseStamp, type UiResponseStamp } from "../ui-cards/stamp.js";
 
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
@@ -12,6 +13,11 @@ export const MID_TURN_MESSAGE_CUSTOM_TYPE = "player-one.mid_turn_message";
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
 const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
 
+/** Is `customType` a mid-turn message's, as this build writes it or as an older build did? */
+export function isMidTurnMessageCustomType(customType: unknown): boolean {
+  return customType === MID_TURN_MESSAGE_CUSTOM_TYPE || customType === LEGACY_CUSTOM_TYPES.midTurnMessage;
+}
+
 /** Read the clean, user-visible text carried by a mid-turn custom record. */
 export function readDisplayedMidTurnText(entry: unknown): string | null {
   if (!entry || typeof entry !== "object") {
@@ -19,7 +25,7 @@ export function readDisplayedMidTurnText(entry: unknown): string | null {
   }
   const record = entry as Record<string, unknown>;
   if (
-    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !isMidTurnMessageCustomType(record.customType) ||
     !record.details ||
     typeof record.details !== "object" ||
     Array.isArray(record.details)
@@ -37,7 +43,7 @@ export function readMidTurnClientMessageId(entry: unknown): string | undefined {
   }
   const record = entry as Record<string, unknown>;
   if (
-    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !isMidTurnMessageCustomType(record.customType) ||
     !record.details ||
     typeof record.details !== "object" ||
     Array.isArray(record.details)
@@ -53,7 +59,7 @@ function readMidTurnDetails(entry: unknown): Record<string, unknown> | undefined
   }
   const record = entry as Record<string, unknown>;
   if (
-    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !isMidTurnMessageCustomType(record.customType) ||
     !record.details ||
     typeof record.details !== "object" ||
     Array.isArray(record.details)

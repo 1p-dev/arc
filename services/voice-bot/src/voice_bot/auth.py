@@ -53,8 +53,12 @@ DEFAULT_AUTH_MODE = AUTH_MODE_WARN
 # What a runtime announces on its tunnel when it signs its own starts.
 START_PROOF_CAPABILITY = "start-proof-v1"
 
-TUNNEL_CREDENTIAL_LABEL = "player-one-voice-bot-credential-v1"
-START_PROOF_LABEL = "player-one-voice-start-v1"
+# Stored formats, shared byte for byte with the runtime's
+# voice/gateway-identity.ts. They keep the spelling they were first written
+# with for good (operator ruling 45, planning/rename-player-one/PLAN.md):
+# renaming them would orphan every credential and signed start in flight.
+TUNNEL_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1"
+START_PROOF_LABEL = "easy-voice-start-v1"
 
 TOKEN_GATEWAY_ID_LENGTH = 16
 CREDENTIAL_GATEWAY_ID_LENGTH = 32

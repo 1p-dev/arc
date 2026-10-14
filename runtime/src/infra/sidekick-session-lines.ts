@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LEGACY_TRANSCRIPT_KEYS, normalizeLegacySidekickSurface } from "../canon/legacy-names.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import type { SidekickLineNode } from "./sidekick-node-prompt.js";
 
@@ -67,6 +68,12 @@ type LastSidekickState = {
   down: boolean;
 };
 
+/** A message's typed metadata, under its key or under the one an older build wrote. */
+function storedSystemMeta(message: object): unknown {
+  const record = message as Record<string, unknown>;
+  return record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system];
+}
+
 /**
  * The newest Sidekick entry per computer in these messages, newest first.
  *
@@ -82,7 +89,7 @@ export function readLastSidekickStates(messages: readonly unknown[]): Map<string
     if (!message || typeof message !== "object") {
       continue;
     }
-    const meta = normalizeSystemEntryMeta((message as { playerOneSystem?: unknown }).playerOneSystem);
+    const meta = normalizeSystemEntryMeta(storedSystemMeta(message));
     if (!meta || meta.type !== SIDEKICK_ENTRY_TYPE) {
       continue;
     }
@@ -172,7 +179,7 @@ export function isOperatorDeviceEntry(message: unknown): boolean {
   if (!message || typeof message !== "object") {
     return false;
   }
-  const meta = normalizeSystemEntryMeta((message as { playerOneSystem?: unknown }).playerOneSystem);
+  const meta = normalizeSystemEntryMeta(storedSystemMeta(message));
   if (!meta) {
     return false;
   }
@@ -180,7 +187,13 @@ export function isOperatorDeviceEntry(message: unknown): boolean {
     return true;
   }
   const data = meta.data ?? {};
-  return data.source === "surface" && typeof data.surface === "string" && data.surface.startsWith("sidekick");
+  // An entry written before the rename names the old surface; it describes
+  // the same devices, so it is held back the same way (ruling 45).
+  return (
+    data.source === "surface" &&
+    typeof data.surface === "string" &&
+    normalizeLegacySidekickSurface(data.surface).startsWith("sidekick")
+  );
 }
 
 /**

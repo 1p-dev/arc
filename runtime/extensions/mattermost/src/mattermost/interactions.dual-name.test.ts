@@ -39,4 +39,11 @@ describe("mattermost signed channel id", () => {
     expect(readSignedChannelId({ __player_one_channel_id: 7 })).toBe("");
     expect(readSignedChannelId({ __player_one_channel_id: "   " })).toBe("");
   });
+
+  it("reads a button posted before the rename under its old key, ours first", () => {
+    // Literal on purpose: these are the keys already sitting in posted buttons.
+    expect(readSignedChannelId({ __easy_channel_id: "chan-old" })).toBe("chan-old");
+    expect(readSignedChannelId({ __openclaw_channel_id: "chan-older" })).toBe("chan-older");
+    expect(readSignedChannelId({ __player_one_channel_id: "chan-1", __easy_channel_id: "chan-old" })).toBe("chan-1");
+  });
 });

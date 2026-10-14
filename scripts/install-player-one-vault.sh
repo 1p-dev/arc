@@ -14,12 +14,16 @@ Options:
   --gateway-user <user>       Gateway service user (defaults to SUDO_USER)
   --image-repository <image>  Artefact image without a tag
   --container-runtime <cmd>   docker or podman
+  --artefact-dir <dir>        Install player-one-vault and player-one-vault.sha256
+                              from this directory (a downloaded CI artefact)
+                              instead of pulling the image
   -h, --help                  Show this help
 
 The installer requires root. It installs the runtime-principal helper and its
-local SSH dependencies, verifies the checksum published in the thin artefact
-image, creates separate broker and control identities, installs the system
-service, and starts it. It never runs the broker as the gateway user.
+local SSH dependencies, verifies the checksum published with the artefact
+(in the thin image, or beside the binary with --artefact-dir), creates
+separate broker and control identities, installs the system service, and
+starts it. It never runs the broker as the gateway user.
 EOF
 }
 
@@ -27,6 +31,7 @@ TAG=""
 GATEWAY_USER="${SUDO_USER:-}"
 IMAGE_REPOSITORY="${PLAYER_ONE_VAULT_IMAGE_REPOSITORY:-ghcr.io/1p-dev/1p/vault-bin}"
 CONTAINER_RUNTIME="${PLAYER_ONE_VAULT_CONTAINER_RUNTIME:-}"
+ARTEFACT_DIR=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -48,6 +53,11 @@ while [[ $# -gt 0 ]]; do
     --container-runtime)
       [[ $# -ge 2 ]] || fail '--container-runtime requires a value'
       CONTAINER_RUNTIME="$2"
+      shift 2
+      ;;
+    --artefact-dir)
+      [[ $# -ge 2 ]] || fail '--artefact-dir requires a value'
+      ARTEFACT_DIR="$2"
       shift 2
       ;;
     -h|--help)
@@ -113,7 +123,10 @@ getent passwd "$GATEWAY_USER" >/dev/null || fail "gateway user does not exist: $
 CONTROL_UID="$(id -u "$GATEWAY_USER")"
 [[ "$CONTROL_UID" -ne 0 ]] || fail 'the gateway user must have a non-root UID'
 
-if [[ -z "$CONTAINER_RUNTIME" ]]; then
+if [[ -n "$ARTEFACT_DIR" ]]; then
+  [[ -f "${ARTEFACT_DIR}/player-one-vault" && -f "${ARTEFACT_DIR}/player-one-vault.sha256" ]] \
+    || fail "--artefact-dir must hold player-one-vault and player-one-vault.sha256: $ARTEFACT_DIR"
+elif [[ -z "$CONTAINER_RUNTIME" ]]; then
   if command -v docker >/dev/null 2>&1; then
     CONTAINER_RUNTIME=docker
   elif command -v podman >/dev/null 2>&1; then
@@ -122,7 +135,8 @@ if [[ -z "$CONTAINER_RUNTIME" ]]; then
     fail 'docker or podman is required to extract the verified artefact'
   fi
 fi
-command -v "$CONTAINER_RUNTIME" >/dev/null 2>&1 || fail "container runtime not found: $CONTAINER_RUNTIME"
+[[ -n "$ARTEFACT_DIR" ]] || command -v "$CONTAINER_RUNTIME" >/dev/null 2>&1 \
+  || fail "container runtime not found: $CONTAINER_RUNTIME"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 UNIT_SOURCE="${SCRIPT_DIR}/../ops/deploy/systemd/player-one-vault.service"
@@ -140,14 +154,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-IMAGE="${IMAGE_REPOSITORY}:${TAG}"
-log "Pulling ${IMAGE}"
-"$CONTAINER_RUNTIME" pull "$IMAGE"
-CONTAINER_ID="$("$CONTAINER_RUNTIME" create "$IMAGE")"
-"$CONTAINER_RUNTIME" cp "${CONTAINER_ID}:/player-one-vault" "${TMP_DIR}/player-one-vault"
-"$CONTAINER_RUNTIME" cp "${CONTAINER_ID}:/player-one-vault.sha256" "${TMP_DIR}/player-one-vault.sha256"
-"$CONTAINER_RUNTIME" rm "$CONTAINER_ID" >/dev/null
-CONTAINER_ID=""
+if [[ -n "$ARTEFACT_DIR" ]]; then
+  IMAGE="${ARTEFACT_DIR} (tag ${TAG})"
+  log "Using the artefact in ${ARTEFACT_DIR}"
+  cp -- "${ARTEFACT_DIR}/player-one-vault" "${ARTEFACT_DIR}/player-one-vault.sha256" "${TMP_DIR}/"
+else
+  IMAGE="${IMAGE_REPOSITORY}:${TAG}"
+  log "Pulling ${IMAGE}"
+  "$CONTAINER_RUNTIME" pull "$IMAGE"
+  CONTAINER_ID="$("$CONTAINER_RUNTIME" create "$IMAGE")"
+  "$CONTAINER_RUNTIME" cp "${CONTAINER_ID}:/player-one-vault" "${TMP_DIR}/player-one-vault"
+  "$CONTAINER_RUNTIME" cp "${CONTAINER_ID}:/player-one-vault.sha256" "${TMP_DIR}/player-one-vault.sha256"
+  "$CONTAINER_RUNTIME" rm "$CONTAINER_ID" >/dev/null
+  CONTAINER_ID=""
+fi
 
 (
   cd "$TMP_DIR"

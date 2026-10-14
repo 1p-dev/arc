@@ -47,7 +47,7 @@ export function wireHeaderReader(req: IncomingMessage): (name: string) => string
 
 export function resolveAgentIdFromHeader(req: IncomingMessage): string | undefined {
   const read = wireHeaderReader(req);
-  const raw = read(AGENT_ID_HEADER)?.trim() || read(AGENT_HEADER)?.trim() || "";
+  const raw = readWireHeader(read, AGENT_ID_HEADER) ?? readWireHeader(read, AGENT_HEADER) ?? "";
   if (!raw) {
     return undefined;
   }

@@ -21,9 +21,9 @@ describe("completion-cli", () => {
   it("generates zsh functions for nested subcommands", () => {
     const script = getCompletionScript("zsh", createCompletionProgram());
 
-    expect(script).toContain("_player_one_gateway()");
-    expect(script).toContain("(status) _player_one_gateway_status ;;");
-    expect(script).toContain("(restart) _player_one_gateway_restart ;;");
+    expect(script).toContain("_1p_gateway()");
+    expect(script).toContain("(status) _1p_gateway_status ;;");
+    expect(script).toContain("(restart) _1p_gateway_restart ;;");
     expect(script).toContain("--force[Force the action]");
   });
 

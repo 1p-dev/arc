@@ -27,7 +27,7 @@ describe("resolveAuthProfileOrder", () => {
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
-        "groq:player-one-infrastructure": {
+        "groq:easy-infrastructure": {
           type: "api_key",
           provider: "groq",
           keyRef: { source: "vault", provider: "player-one", id: "managed-item" },
@@ -40,13 +40,13 @@ describe("resolveAuthProfileOrder", () => {
         },
       },
       usageStats: {
-        "groq:player-one-infrastructure": { lastUsed: 0 },
+        "groq:easy-infrastructure": { lastUsed: 0 },
         "groq:operator": { lastUsed: 100 },
       },
       order: { groq: ["groq:operator"] },
     };
 
-    expect(resolveAuthProfileOrder({ store, provider: "groq" })).toEqual(["groq:operator", "groq:player-one-infrastructure"]);
+    expect(resolveAuthProfileOrder({ store, provider: "groq" })).toEqual(["groq:operator", "groq:easy-infrastructure"]);
   });
 
   function codexStoreWithRefreshFailure(

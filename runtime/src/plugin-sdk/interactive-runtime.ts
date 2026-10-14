@@ -16,3 +16,12 @@ export {
   resolveInteractiveTextFallback,
 } from "../interactive/payload.js";
 export { hasCoreInteractiveHandler } from "../plugins/interactive-core.js";
+
+// Ids a chat message posted before the rename hands back when it is clicked
+// (operator ruling 45). The extensions cannot import the canon directly.
+export {
+  LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS,
+  LEGACY_SLACK_ACTION_ID_PREFIXES,
+  LEGACY_SLACK_COMMAND_ARG_ACTION_IDS,
+  normalizeLegacySlackActionId,
+} from "../canon/legacy-names.js";

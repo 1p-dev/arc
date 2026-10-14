@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { isAgentTurnContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
 
 type AnthropicContentBlock = {
@@ -315,7 +316,7 @@ function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
   if (raw[TEAM_CHAT_GUIDANCE_WIRE_STAMP] === true) {
     return true;
   }
-  const system = raw.playerOneSystem;
+  const system = raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system];
   return (
     !!system &&
     typeof system === "object" &&

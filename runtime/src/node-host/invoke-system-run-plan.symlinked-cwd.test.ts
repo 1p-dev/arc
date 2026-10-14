@@ -6,11 +6,12 @@ import { hardenApprovedExecutionPaths, revalidateApprovedCwdSnapshot } from "./i
 
 /**
  * An ask-approved exec must survive a state directory reached through a
- * symlink.
+ * compatibility symlink.
  *
- * A symlinked state directory (`~/.1p -> /data/1p`, say) puts a symlink under
- * a writable parent in EVERY workspace cwd. Judging the REQUESTED spelling
- * refused all of them; the
+ * `~/.openclaw -> .1p` (the re-home shape the host step leaves so stored
+ * absolute paths under an old state directory still resolve) puts a symlink
+ * under a writable parent in EVERY workspace cwd spelled the old way. Judging
+ * the REQUESTED spelling refused all of them; the
  * canonical chain is what the exec actually runs in, and it is what the
  * revalidation on the other side of the approval already re-examines.
  */
@@ -29,7 +30,7 @@ type ReHomeFixture = {
   home: string;
   /** `<home>/.1p/workspaces/w1`, the directory that really exists. */
   realWorkspace: string;
-  /** `<home>/.1p/workspaces/w1`, the same directory through the symlink. */
+  /** `<home>/.openclaw/workspaces/w1`, the same directory through the symlink. */
   spelledWorkspace: string;
 };
 
@@ -40,11 +41,11 @@ function createReHomeFixture(): ReHomeFixture {
   const realWorkspace = path.join(home, ".1p", "workspaces", "w1");
   fs.mkdirSync(realWorkspace, { recursive: true });
   // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".1p", path.join(home, ".1p"));
+  fs.symlinkSync(".1p", path.join(home, ".openclaw"));
   return {
     home,
     realWorkspace,
-    spelledWorkspace: path.join(home, ".1p", "workspaces", "w1"),
+    spelledWorkspace: path.join(home, ".openclaw", "workspaces", "w1"),
   };
 }
 
@@ -58,7 +59,7 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     // is dishonest: it is the same directory, spelled through the link the
     // installer left behind.
     expect(fs.accessSync(fixture.home, fs.constants.W_OK)).toBeUndefined();
-    expect(fs.lstatSync(path.join(fixture.home, ".1p")).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(path.join(fixture.home, ".openclaw")).isSymbolicLink()).toBe(true);
 
     const hardened = hardenApprovedExecutionPaths({
       approvedByAsk: true,

@@ -1649,6 +1649,42 @@ describe("message-converter system entries", () => {
     expect(custom?.system?.type).toBe("system-notice");
   });
 
+  it("routes an older build's system entry, stored under openclawSystem, to the system slot", () => {
+    const raw = [
+      {
+        role: "user",
+        content: "[system] Voice call started: replies on this session are now spoken aloud.",
+        openclawSystem: { type: "system-notice", severity: "info", rollupKey: "voice:call-started" },
+        __playerOne: { seq: 7 },
+      },
+    ];
+    const mapped = mapRawChatMessages(raw);
+    expect(mapped[0].system?.type).toBe("system-notice");
+    const out = convertToThreadMessages(mapped);
+    expect(out).toHaveLength(1);
+    expect(out[0].role).toBe("system");
+  });
+
+  it("skips an older build's persisted abort partial, marked openclawAbort, as it skips a current one", () => {
+    const mapped = mapRawChatMessages([
+      { role: "user", content: "write me a poem", __playerOne: { seq: 1 } },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Roses are" }],
+        openclawAbort: { aborted: true },
+        __playerOne: { seq: 2 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Roses are" }],
+        playerOneAbort: { aborted: true },
+        __playerOne: { seq: 3 },
+      },
+    ]);
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0].role).toBe("user");
+  });
+
   it("routes a large audio transcript hand-off to the system slot instead of a user bubble", () => {
     const out = convertToThreadMessages(
       mapRawChatMessages([

@@ -88,7 +88,8 @@ describe("the agent label on a pairing notice", () => {
     // Operator, 2026-09-23: a row that said "eira" was an agent the roster
     // calls something else. The roster's order: identity.name, then name.
     const ours = publication({ hostAgentId: "eira", displayName: "Testy" });
-    const cfg = (entry: Record<string, unknown>) => ({ agents: { list: [{ id: "eira", ...entry }] } }) as PlayerOneConfig;
+    const cfg = (entry: Record<string, unknown>) =>
+      ({ agents: { list: [{ id: "eira", ...entry }] } }) as PlayerOneConfig;
     expect(
       a2aPairingNoticeAgentLabel(
         notice({ direction: "export", publication: ours }),
@@ -150,7 +151,7 @@ describe("where a pairing notice sends a person", () => {
     );
     expect(made).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
     // And the other person's step is said to be on THEIR Player One.
-    expect(made).toMatch(/on their own PlayerOne/);
+    expect(made).toMatch(/on their own Player One/);
     const opened = a2aPairingNoticeTextForTests(
       notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
     );

@@ -3,6 +3,7 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { parseSidekickCdpEventPayload } from "../browser/cdp-relay/contract.js";
 import { deliverCdpRelayEventForNode, failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
+import { normalizeLegacyNodeEvent } from "../canon/legacy-names.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
@@ -35,7 +36,6 @@ import {
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
-import { announceSidekickModeChange } from "./sidekick-mode-entry.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
 import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
 import {
@@ -43,6 +43,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "./session-utils.js";
+import { announceSidekickModeChange } from "./sidekick-mode-entry.js";
 import { formatForLog } from "./ws-log.js";
 
 const MAX_EXEC_EVENT_OUTPUT_CHARS = 180;
@@ -307,7 +308,8 @@ async function sendReceiptAck(params: {
 }
 
 export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt: NodeEvent) => {
-  switch (evt.event) {
+  // An installed Sidekick from before the rename sends its events under the old namespace (ruling 45).
+  switch (normalizeLegacyNodeEvent(evt.event)) {
     case "voice.transcript": {
       const obj = parsePayloadObject(evt.payloadJSON);
       if (!obj) {

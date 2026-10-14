@@ -11,6 +11,7 @@ import {
 import "../../prompt/register-core-hooks.js";
 import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
+import { LEGACY_CUSTOM_TYPES } from "../../../canon/legacy-names.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
@@ -292,6 +293,9 @@ type PromptBuildHookRunner = {
 };
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "player-one.sessions_yield_interrupt";
+/** The interrupt, as this build writes it or as an older build left it at a yielded chat's end. */
+const isSessionsYieldInterruptCustomType = (customType: unknown): boolean =>
+  customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE || customType === LEGACY_CUSTOM_TYPES.sessionsYieldInterrupt;
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "player-one.sessions_yield";
 const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.PLAYER_ONE_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
@@ -468,7 +472,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
       strippedMessages.pop();
       continue;
     }
-    if (last?.role === "custom" && "customType" in last && last.customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE) {
+    if (last?.role === "custom" && "customType" in last && isSessionsYieldInterruptCustomType(last.customType)) {
       strippedMessages.pop();
       continue;
     }
@@ -507,7 +511,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
     const isYieldAbortAssistant =
       last.type === "message" && last.message?.role === "assistant" && last.message?.stopReason === "aborted";
     const isYieldInterruptMessage =
-      last.type === "custom_message" && last.customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE;
+      last.type === "custom_message" && isSessionsYieldInterruptCustomType(last.customType);
     if (!isYieldAbortAssistant && !isYieldInterruptMessage) {
       break;
     }
@@ -4201,7 +4205,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           model: params.model.id,
           sessionKey: params.sessionKey,
         });
-        if (playerOneCompactionPausedRequest && !playerOneCompactionPausePropagated && !removedPlayerOneCompactionSyntheticTail) {
+        if (
+          playerOneCompactionPausedRequest &&
+          !playerOneCompactionPausePropagated &&
+          !removedPlayerOneCompactionSyntheticTail
+        ) {
           // The runtime did not propagate the typed pause and its resolved
           // error tail was not the exact Pi control artefact. Treat it as an
           // ordinary assistant failure instead of removing real history.
@@ -4549,7 +4557,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         ),
         attemptUsage: getUsageTotals(),
         compactionCount: getCompactionCount(),
-        playerOneCompactionRequest: playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
+        playerOneCompactionRequest:
+          playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
         playerOneCompactionPaused: playerOneCompactionPaused || undefined,
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)

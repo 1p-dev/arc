@@ -15,7 +15,7 @@ import { isToolAllowedByPolicies } from "../agents/tool-policy-match.js";
 import { resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import { MANIFEST_KEY } from "../compat/legacy-names.js";
+import { readPackageManifestBlock } from "../compat/legacy-names.js";
 import { resolveNativeSkillsEnabled } from "../config/commands.js";
 import type { PlayerOneConfig, ConfigFileSnapshot } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
@@ -89,8 +89,7 @@ async function readPluginManifestExtensions(pluginPath: string): Promise<string[
     return [];
   }
 
-  const parsed = JSON.parse(raw) as Partial<Record<typeof MANIFEST_KEY, { extensions?: unknown }>> | null;
-  const extensions = parsed?.[MANIFEST_KEY]?.extensions;
+  const extensions = readPackageManifestBlock<{ extensions?: unknown }>(JSON.parse(raw))?.extensions;
   if (!Array.isArray(extensions)) {
     return [];
   }
@@ -1206,7 +1205,8 @@ export async function collectPluginsCodeSafetyFindings(params: {
         severity: "critical",
         title: `Plugin "${pluginName}" has extension entry path traversal`,
         detail: `Found extension entries that escape the plugin directory:\n${escapedEntries.map((entry) => `  - ${entry}`).join("\n")}`,
-        remediation: "Update the plugin manifest so all player-one.extensions entries stay inside the plugin directory.",
+        remediation:
+          "Update the plugin manifest so all player-one.extensions entries stay inside the plugin directory.",
       });
     }
 

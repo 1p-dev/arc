@@ -66,7 +66,7 @@ describe("resolveSafeInstallDir", () => {
       }),
     ).toEqual({
       ok: true,
-      path: path.join("/tmp/plugins", "@player_one__matrix"),
+      path: path.join("/tmp/plugins", "@1p-dev__matrix"),
     });
   });
 

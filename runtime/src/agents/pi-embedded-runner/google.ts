@@ -2,11 +2,14 @@ import { EventEmitter } from "node:events";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
+import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
+import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
 import { prepareRemoteLiveVoiceMessagesForModel } from "../../voice/remote-live-voice.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
@@ -32,8 +35,6 @@ import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, typ
 import { log } from "./logger.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
-import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
-import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
 
 const GOOGLE_TURN_ORDERING_CUSTOM_TYPE = "google-turn-ordering-bootstrap";
 const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
@@ -551,9 +552,11 @@ export async function sanitizeSessionHistory(params: {
   // cards, outside pi's loop, so the run that sent one never carried the copy.
   // The model reads the send in its own tool call; the copy stays out of every
   // request, so a replay is the request that was sent (#888).
-  const withoutAborted = params.messages.filter(
-    (m) => !(m as unknown as Record<string, unknown>).playerOneAbort && !isTeamChatOutgoingMirror(m),
-  );
+  // A partial an older build persisted carries the old abort key.
+  const withoutAborted = params.messages.filter((m) => {
+    const raw = m as unknown as Record<string, unknown>;
+    return !(raw.playerOneAbort || raw[LEGACY_TRANSCRIPT_KEYS.abort]) && !isTeamChatOutgoingMirror(m);
+  });
   // A `ui_response` marker that did not come through a card press (typed, a
   // peer, a channel, a harness) is quoted text to the model, never an answer
   // (planning/ui-cards, marker hygiene).

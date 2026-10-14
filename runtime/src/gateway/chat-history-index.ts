@@ -35,8 +35,9 @@ import { stat as statAsync } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
@@ -592,7 +593,7 @@ function classifyLine(text: string): ClassifiedLine | null {
         ? (parsed.message as Record<string, unknown>)
         : undefined;
     const role = messageRole(message);
-    const rawTurnNo = message?.playerOneTurn;
+    const rawTurnNo = message?.playerOneTurn ?? message?.[LEGACY_TRANSCRIPT_KEYS.turn];
     const turnNo = typeof rawTurnNo === "number" && Number.isSafeInteger(rawTurnNo) && rawTurnNo > 0 ? rawTurnNo : null;
     return {
       kind,
@@ -1621,9 +1622,9 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  */
 function readOrphanSweepCursor(): string {
   try {
-    const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(ORPHAN_SWEEP_CURSOR_META_KEY) as
-      | { value?: unknown }
-      | undefined;
+    const row = getPlayerOneDb()
+      .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+      .get(ORPHAN_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
     return typeof row?.value === "string" ? row.value : "";
   } catch {
     return "";
@@ -2177,7 +2178,8 @@ function ensureFresh(
         header &&
         header.transcriptPath === transcriptPath &&
         headerMatchesSnapshot(header, snapshot) &&
-        (authoritativePlayerOneSessionVersion === undefined || header.playerOneSessionVersion === authoritativePlayerOneSessionVersion)
+        (authoritativePlayerOneSessionVersion === undefined ||
+          header.playerOneSessionVersion === authoritativePlayerOneSessionVersion)
       ) {
         markLocatorReadyBestEffort(locatorSessionKey, header.itemCount);
         return header;
@@ -2200,7 +2202,14 @@ function ensureFresh(
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
       // line growth, or failed prefix proof are all new lineages.
-      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativePlayerOneSessionVersion, locatorSessionKey);
+      return buildFull(
+        sessionId,
+        transcriptPath,
+        fd,
+        snapshot,
+        authoritativePlayerOneSessionVersion,
+        locatorSessionKey,
+      );
     });
   } catch (error) {
     if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
@@ -2231,7 +2240,12 @@ export function getSessionTranscriptStats(params: {
   sessionKey?: string;
   playerOneSessionVersion?: number;
 }): SessionTranscriptStats {
-  const header = ensureFresh(params.sessionId, params.transcriptPath, params.playerOneSessionVersion, params.sessionKey);
+  const header = ensureFresh(
+    params.sessionId,
+    params.transcriptPath,
+    params.playerOneSessionVersion,
+    params.sessionKey,
+  );
   const rows = getPlayerOneDb()
     .prepare(
       `SELECT kind, COUNT(*) AS count

@@ -1,4 +1,5 @@
 import { URL } from "node:url";
+import { APNS_RELAY_SEND_SIGNATURE_LABEL } from "../canon/legacy-names.js";
 import {
   APNS_RELAY_DEVICE_ID_HEADER,
   APNS_RELAY_SIGNATURE_HEADER,
@@ -79,13 +80,23 @@ function parseReason(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+/**
+ * Stored format: the first line of every payload the gateway signs for the
+ * APNs relay, a separately deployed service that verifies these exact bytes.
+ * It keeps the spelling the relay was built against for good, with the
+ * header names in `canon/wire-headers.ts` (operator ruling 45,
+ * planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { APNS_RELAY_SEND_SIGNATURE_LABEL };
+
 function buildRelayGatewaySignaturePayload(params: {
   gatewayDeviceId: string;
   signedAtMs: number;
   bodyJson: string;
 }): string {
   return [
-    "player-one-relay-send-v1",
+    APNS_RELAY_SEND_SIGNATURE_LABEL,
     params.gatewayDeviceId.trim(),
     String(Math.trunc(params.signedAtMs)),
     params.bodyJson,

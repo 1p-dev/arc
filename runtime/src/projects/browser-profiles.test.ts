@@ -69,6 +69,20 @@ describe("project browser profile bindings", () => {
     expect(listProjectBrowserProfiles(second.id)).toEqual([]);
   });
 
+  it("reads a default profile linked before the rename under its old name as player-one (ruling 45)", () => {
+    const project = createProject({ name: "Older" });
+    // Linked through the writer, which stores the name it is given: the row an
+    // older build left behind. Literal on purpose.
+    linkProjectBrowserProfile({ projectId: project.id, profileName: "openclaw" });
+
+    expect(getProjectDefaultBrowserProfile(project.id)).toBe("player-one");
+    expect(listProjectBrowserProfiles(project.id)).toEqual([
+      expect.objectContaining({ profileName: "player-one", isDefault: true }),
+    ]);
+    expect(unlinkProjectBrowserProfile(project.id, "player-one")).toBe(true);
+    expect(listProjectBrowserProfiles(project.id)).toEqual([]);
+  });
+
   it("cascades bindings when a project is deleted", () => {
     const project = createProject({ name: "Temporary" });
     linkProjectBrowserProfile({ projectId: project.id, profileName: "temporary" });

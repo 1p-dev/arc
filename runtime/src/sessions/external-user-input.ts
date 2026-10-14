@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { normalizeInputProvenance } from "./input-provenance.js";
 import { readDisplayedMidTurnText } from "./transcript-records.js";
 
@@ -58,7 +59,10 @@ export function isExternalUserConversationalMessage(message: unknown): boolean {
   if (normalizeInputProvenance(record.provenance)?.kind === "internal_system") {
     return false;
   }
-  if (asRecord(record.playerOneSystem) || hasToolResultContent(record.content)) {
+  if (
+    asRecord(record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system]) ||
+    hasToolResultContent(record.content)
+  ) {
     return false;
   }
   const text = readMessageTextContent(record.content);
@@ -110,17 +114,18 @@ function normalizeTurnNo(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
+/** The turn stamp on one record, under its key or under the one an older build wrote. */
+function readTurnStamp(record: Record<string, unknown> | undefined): number | undefined {
+  return normalizeTurnNo(record?.playerOneTurn) ?? normalizeTurnNo(record?.[LEGACY_TRANSCRIPT_KEYS.turn]);
+}
+
 /** Read a turn stamp from an agent message or either raw transcript record shape. */
 export function readStampedTurnNo(entry: unknown): number | undefined {
   const record = asRecord(entry);
   if (!record) {
     return undefined;
   }
-  return (
-    normalizeTurnNo(record.playerOneTurn) ??
-    normalizeTurnNo(asRecord(record.message)?.playerOneTurn) ??
-    normalizeTurnNo(asRecord(record.details)?.playerOneTurn)
-  );
+  return readTurnStamp(record) ?? readTurnStamp(asRecord(record.message)) ?? readTurnStamp(asRecord(record.details));
 }
 
 export function stampMessageWithTurn(message: AgentMessage, turnNo: number): AgentMessage {

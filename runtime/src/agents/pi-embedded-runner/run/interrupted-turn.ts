@@ -23,6 +23,7 @@
  */
 
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../../canon/legacy-names.js";
 import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-methods/chat-transcript-inject.js";
 import { isAppendedWithoutRunMessage } from "../../../sessions/appended-without-run.js";
 import {
@@ -52,7 +53,8 @@ export function closeInterruptedTurnIfNeeded(sessionManager: InterruptedTurnSess
   let cursor = sessionManager.getLeafEntry();
   while (cursor?.type === "message" && cursor.message.role === "user") {
     const message = cursor.message as unknown as Record<string, unknown>;
-    const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem);
+    // An older build's row carries the metadata under the old key.
+    const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]);
     if (!systemMeta && !isAppendedWithoutRunMessage(message)) {
       hasDanglingUserTurn = true;
       break;

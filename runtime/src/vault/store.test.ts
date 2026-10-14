@@ -377,4 +377,28 @@ describe("vault store", () => {
     ).rejects.toThrow(/size limit/i);
     expect(store.countItems()).toBe(0);
   });
+
+  it("reads a grant an older build made to a renamed provider as that provider's grant (ruling 45)", async () => {
+    const first = open();
+    const item = await first.createItem({
+      metadata: { kind: "api-key", title: "Voice key", tags: [], aliases: [] },
+      material: Buffer.from("voice-material"),
+    });
+    // Literal on purpose: the principal a grant row written before the rename carries.
+    first.addGrant({
+      itemId: item.id,
+      principalType: "integration",
+      principalId: "provider:easy-voice",
+      actions: ["use"],
+    });
+    first.addGrant({ itemId: item.id, principalType: "integration", principalId: "provider:groq", actions: ["use"] });
+    first.close();
+
+    const principals = open()
+      .listGrants(item.id)
+      .map((grant) => grant.principalId)
+      .toSorted();
+
+    expect(principals).toEqual(["provider:groq", "provider:player-one-voice"]);
+  });
 });

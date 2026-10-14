@@ -1,3 +1,4 @@
+import { LEGACY_SLACK_ACTION_ID_PREFIXES } from "player-one/plugin-sdk/interactive-runtime";
 import { truncateSlackText } from "../../truncate.js";
 import type { SlackMonitorContext } from "../context.js";
 import {
@@ -184,7 +185,10 @@ export function registerSlackInteractionEvents(params: { ctx: SlackMonitorContex
   if (typeof ctx.app.view !== "function") {
     return;
   }
-  const modalMatcher = new RegExp(`^${PLAYER_ONE_ACTION_PREFIX}`);
+  // A modal opened before the rename carries the old callback prefix.
+  const modalMatcher = new RegExp(
+    `^(?:${[PLAYER_ONE_ACTION_PREFIX, ...Object.keys(LEGACY_SLACK_ACTION_ID_PREFIXES)].join("|")})`,
+  );
 
   // Handle Player One modal submissions with callback_ids scoped by our prefix.
   registerModalLifecycleHandler({

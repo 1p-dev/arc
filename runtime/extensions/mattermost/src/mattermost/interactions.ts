@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS } from "player-one/plugin-sdk/interactive-runtime";
 import { isTrustedProxyAddress, resolveClientIp, type PlayerOneConfig } from "../runtime-api.js";
 import { getMattermostRuntime } from "../runtime.js";
 import { updateMattermostPost, type MattermostClient, type MattermostPost } from "./client.js";
@@ -12,10 +13,19 @@ const INTERACTION_BODY_TIMEOUT_MS = 10_000;
  */
 export const SIGNED_CHANNEL_ID_CONTEXT_KEY = "__player_one_channel_id";
 
-/** The signed channel id off an inbound context. "" if absent. */
+/**
+ * The signed channel id off an inbound context. "" if absent. A button posted
+ * before the rename carries it under an old key; the token was verified over
+ * the context as it arrived, so the key is only read here, never renamed.
+ */
 export function readSignedChannelId(context: Record<string, unknown>): string {
-  const value = context[SIGNED_CHANNEL_ID_CONTEXT_KEY];
-  return typeof value === "string" && value.trim() ? value.trim() : "";
+  for (const key of [SIGNED_CHANNEL_ID_CONTEXT_KEY, ...LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS]) {
+    const value = context[key];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return "";
 }
 
 /**
@@ -164,8 +174,18 @@ export function resolveInteractionCallbackUrl(accountId: string, cfg?: Interacti
 const interactionSecrets = new Map<string, string>();
 let defaultInteractionSecret: string | undefined;
 
+/**
+ * Stored format: the HMAC key the interaction secret is derived under. Every
+ * button already posted carries a token signed with the secret, and a click
+ * on it can come years later, so the key keeps the spelling it was first
+ * written with for good (operator ruling 45,
+ * planning/rename-player-one/PLAN.md). Pinned by
+ * `src/canon/held-stored-formats.test.ts`.
+ */
+export const MATTERMOST_INTERACTION_SECRET_KEY = "openclaw-mattermost-interactions";
+
 function deriveInteractionSecret(botToken: string): string {
-  return createHmac("sha256", "player-one-mattermost-interactions").update(botToken).digest("hex");
+  return createHmac("sha256", MATTERMOST_INTERACTION_SECRET_KEY).update(botToken).digest("hex");
 }
 
 export function setInteractionSecret(accountIdOrBotToken: string, botToken?: string): void {

@@ -32,7 +32,11 @@ import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { deriveLastCallOutputTokens, deriveSessionTotalTokens, normalizeUsage } from "../agents/usage.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
-import { classifyTranscriptSeqEntry, type TranscriptSeqEntryKind } from "./transcript-records.js";
+import {
+  classifyTranscriptSeqEntry,
+  isMidTurnMessageCustomType,
+  type TranscriptSeqEntryKind,
+} from "./transcript-records.js";
 
 const NEWLINE = 0x0a;
 function addProjectedTokens(left: number, right: number): number {
@@ -172,7 +176,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     const parentId = typeof parsed?.parentId === "string" ? parsed.parentId : null;
     const isDisplayedMidTurn =
       parsed?.type === "custom_message" &&
-      parsed?.customType === "player-one.mid_turn_message" &&
+      isMidTurnMessageCustomType(parsed?.customType) &&
       typeof parsed?.details?.displayText === "string";
     const role = isDisplayedMidTurn
       ? "user"

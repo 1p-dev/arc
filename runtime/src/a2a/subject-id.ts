@@ -24,7 +24,7 @@
  * for an older peer.
  */
 
-import { a2aInstanceHmac } from "./instance-hmac.js";
+import { A2A_SUBJECT_HMAC_PURPOSE, a2aInstanceHmac } from "./instance-hmac.js";
 
 /** Who on this instance is speaking. */
 export type A2aLocalSubject =
@@ -52,5 +52,5 @@ export function deriveA2aSubjectId(subject: A2aLocalSubject): string | undefined
   }
   // A display fact: a key that cannot be derived costs the other side a
   // stable key for this speaker, never the message.
-  return a2aInstanceHmac("player-one.a2a.subject", subjectInput(subject));
+  return a2aInstanceHmac(A2A_SUBJECT_HMAC_PURPOSE, subjectInput(subject));
 }

@@ -1,3 +1,4 @@
+import { dynamicToolSecretSlotOf } from "../agents/tools/dynamic/secret-slot-alias.js";
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
 import { listVoiceCredentialVaultBindings, type VoiceCredentialVaultBinding } from "../voice/credentials.js";
@@ -8,8 +9,6 @@ import {
   type VaultItemReferenceSource,
 } from "./references.js";
 import type { VaultStoredItem } from "./types.js";
-
-const DYNAMIC_TOOL_SLOT_ALIAS_PREFIX = "player-one:dynamic-tool-secret:";
 
 type FoldSourceReferenceRecord = {
   id: string;
@@ -100,10 +99,7 @@ export function createPlayerOneVaultReferenceSource(
       }
 
       for (const alias of item.metadata.aliases) {
-        if (!alias.startsWith(DYNAMIC_TOOL_SLOT_ALIAS_PREFIX)) {
-          continue;
-        }
-        const slot = alias.slice(DYNAMIC_TOOL_SLOT_ALIAS_PREFIX.length);
+        const slot = dynamicToolSecretSlotOf(alias);
         if (!slot) {
           continue;
         }

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { VAULT_RECORD_CONTEXT_LABEL } from "../canon/legacy-names.js";
 import type { VaultKeyProvider, VaultWrappedKey } from "./key-provider.js";
 
 const PAYLOAD_ALGORITHM = "aes-256-gcm-v1";
@@ -20,9 +21,20 @@ export interface EncryptedVaultRecord {
   wrappedKey: VaultWrappedKey;
 }
 
+/**
+ * Stored format: the label at the head of every vault record's AES-GCM
+ * associated data and of the context its data key is wrapped under
+ * (`key-provider.ts`). Every row of `vault_versions` and
+ * `vault_system_secrets` is authenticated against these exact bytes, so the
+ * label keeps the spelling it was first written with for good (operator ruling
+ * 45, planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { VAULT_RECORD_CONTEXT_LABEL };
+
 function contextString(context: VaultRecordContext, purpose: "payload" | "data-key"): string {
   return JSON.stringify([
-    "player-one-vault",
+    VAULT_RECORD_CONTEXT_LABEL,
     1,
     context.vaultId,
     context.recordType,

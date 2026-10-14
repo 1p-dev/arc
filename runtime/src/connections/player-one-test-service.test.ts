@@ -95,6 +95,8 @@ describe("environment-gated Player One OAuth test connection", () => {
       service: {} as any,
     });
     await expect(enabled.runtime.catalogue()).resolves.toEqual([
+      expect.objectContaining({ id: "google-workspace" }),
+      expect.objectContaining({ id: "microsoft-365" }),
       expect.objectContaining({
         id: "player-one-test-service",
         setup: {
@@ -104,8 +106,6 @@ describe("environment-gated Player One OAuth test connection", () => {
           ],
         },
       }),
-      expect.objectContaining({ id: "google-workspace" }),
-      expect.objectContaining({ id: "microsoft-365" }),
     ]);
   });
 

@@ -22,11 +22,22 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
+import { MOVE_SIGNATURE_LABEL, MOVE_SIGNING_KEY_LABEL } from "../../canon/legacy-names.js";
 import { MOVE_AUTH_HEADER, MOVE_CLAIM_HEADER, MOVE_PULLER_HEADER } from "../../canon/wire-headers.js";
 import { moveSourceSidePeerId } from "../full-contracts.js";
 
-/** Version tag every signed string starts with. */
-const SIGNATURE_LABEL = "player-one-move-1";
+/**
+ * `MOVE_SIGNATURE_LABEL`: the version tag every signed string starts with.
+ * `MOVE_SIGNING_KEY_LABEL`: the HMAC message the request-signing key is
+ * derived under; the old instance stores the derived key.
+ *
+ * Stored formats: the two instances of a move may run different builds, and
+ * a different label would make every code already issued unverifiable, so
+ * both keep the spelling they were first written with for good (operator
+ * ruling 45, planning/rename-player-one/PLAN.md). Declared in
+ * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { MOVE_SIGNATURE_LABEL, MOVE_SIGNING_KEY_LABEL };
 /** How far a request's time may be from this instance's clock. */
 export const MOVE_SIGNATURE_WINDOW_MS = 60_000;
 /** Nonces remembered at most, so a flood cannot grow the map without bound. */
@@ -46,7 +57,7 @@ export function moveKeyId(secret: string): string {
 
 /** The request-signing key both sides derive from the secret; the only form of it the old instance keeps. */
 export function moveSigningKey(secret: string): Buffer {
-  return createHmac("sha256", Buffer.from(secret, "utf8")).update("player-one-move-1 request signing").digest();
+  return createHmac("sha256", Buffer.from(secret, "utf8")).update(MOVE_SIGNING_KEY_LABEL).digest();
 }
 
 /** A fresh 32-byte secret or claim token, base64url. */
@@ -102,7 +113,7 @@ function signedString(p: {
   body: Buffer | null;
 }): string {
   return [
-    SIGNATURE_LABEL,
+    MOVE_SIGNATURE_LABEL,
     p.method.toUpperCase(),
     p.path,
     String(p.time),

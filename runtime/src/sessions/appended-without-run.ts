@@ -23,6 +23,8 @@
  * and a sibling field on the same row follows it.
  */
 
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
+
 /** Field name on the persisted transcript message. */
 export const APPENDED_WITHOUT_RUN_FIELD = "playerOneAppendedWithoutRun";
 
@@ -34,5 +36,6 @@ export function isAppendedWithoutRunMessage(message: unknown): boolean {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return false;
   }
-  return (message as Record<string, unknown>)[APPENDED_WITHOUT_RUN_FIELD] === true;
+  const record = message as Record<string, unknown>;
+  return record[APPENDED_WITHOUT_RUN_FIELD] === true || record[LEGACY_TRANSCRIPT_KEYS.appendedWithoutRun] === true;
 }

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "../agents/usage.js";
+import { LEGACY_TRANSCRIPT_KEYS, LEGACY_TRANSCRIPT_ONLY_PROVIDER } from "../canon/legacy-names.js";
 import { relativeWithin } from "../canon/paths.js";
 import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import {
@@ -27,11 +28,11 @@ import {
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
+import { readUiResponseStamp } from "../ui-cards/stamp.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
-import { readUiResponseStamp } from "../ui-cards/stamp.js";
 
 type SessionTitleFields = {
   firstUserMessage: string | null;
@@ -234,8 +235,10 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     st.messageSeq += 1;
     // Surface a system entry (errors, limits, restarts, notices) under
     // __playerOne.kind so the UI can render it as a system notice rather than
-    // a normal user bubble. See sessions/system-entry.ts.
-    const systemMeta = normalizeSystemEntryMeta((parsed.message as Record<string, unknown>).playerOneSystem);
+    // a normal user bubble. See sessions/system-entry.ts. A row an older build
+    // wrote carries the metadata under the old key.
+    const message = parsed.message as Record<string, unknown>;
+    const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]);
     st.messages.push(
       attachPlayerOneTranscriptMeta(parsed.message, {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
@@ -1210,7 +1213,10 @@ function extractLatestUsageFromTranscriptChunk(chunk: string): SessionTranscript
           : typeof parsed.model === "string"
             ? parsed.model.trim()
             : undefined;
-      const isDeliveryMirror = modelProvider === "player-one" && model === "delivery-mirror";
+      // An older build stamped its mirrors with the old transcript-only provider.
+      const isDeliveryMirror =
+        (modelProvider === "player-one" || modelProvider === LEGACY_TRANSCRIPT_ONLY_PROVIDER) &&
+        model === "delivery-mirror";
       const hasMeaningfulUsage =
         hasNonzeroUsage(usage) ||
         typeof totalTokens === "number" ||

@@ -456,7 +456,7 @@ describe("run-level fallback failure event", () => {
 
   it("never names the platform's managed Groq transcription account as a connected provider (#764)", async () => {
     const data = await outsideChainHintFor({
-      profileId: "groq:player-one-infrastructure",
+      profileId: "groq:easy-infrastructure",
       metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
     });
 

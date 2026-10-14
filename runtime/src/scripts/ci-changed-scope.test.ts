@@ -155,7 +155,7 @@ describe("detectChangedScope", () => {
   });
 
   it("runs changed-smoke for install and packaging surfaces", () => {
-    expect(detectChangedScope(["scripts/install.sh"])).toEqual({
+    expect(detectChangedScope(["scripts/docker/setup.sh"])).toEqual({
       runNode: true,
       runMacos: false,
       runAndroid: false,

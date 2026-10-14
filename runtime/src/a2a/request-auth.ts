@@ -15,7 +15,7 @@
  *
  * WHAT IS BOUND. `@method`, `@authority`, `@path`, `content-type` and
  * `content-digest`, plus the signature parameters `created`, `expires`,
- * `keyid`, `alg`, `nonce` and `tag`. The tag is `player-one-a2a-v1`: a signature
+ * `keyid`, `alg`, `nonce` and `tag`. The tag is `A2A_SIGNATURE_TAG`: a signature
  * minted for some other protocol on the same host cannot be lifted into the
  * A2A ingress, because the tag is inside the signature base.
  *
@@ -46,6 +46,7 @@
 
 import crypto from "node:crypto";
 import { createSigner, createVerifier, httpbis } from "http-message-signatures";
+import { A2A_SIGNATURE_TAG } from "../canon/legacy-names.js";
 // The one DER prefix for an Ed25519 SPKI key in this runtime. Restating it here
 // would be a second copy of a constant that must match byte for byte.
 import { ED25519_SPKI_PREFIX } from "../infra/device-identity.js";
@@ -53,8 +54,15 @@ import { ED25519_SPKI_PREFIX } from "../infra/device-identity.js";
 /** The signature label. One signature per request; extra labels are ignored. */
 export const A2A_SIGNATURE_NAME = "a2a";
 
-/** Inside the signature base, so a signature cannot cross protocols. */
-export const A2A_SIGNATURE_TAG = "player-one-a2a-v1";
+/**
+ * Inside the signature base, so a signature cannot cross protocols.
+ *
+ * Stored format: a peer on any build signs and verifies with these exact
+ * bytes, so the tag keeps the spelling it was first written with for good
+ * (operator ruling 45, planning/rename-player-one/PLAN.md). Declared in
+ * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { A2A_SIGNATURE_TAG };
 
 export const A2A_SIGNATURE_ALG = "ed25519";
 

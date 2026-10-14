@@ -1,5 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
+import { LEGACY_GATEWAY_CLIENT_IDS } from "../../canon/legacy-names.js";
 import { GATEWAY_CLIENT_IDS, isControlUiClientId, normalizeGatewayClientId } from "./client-info.js";
 import { GatewayClientIdSchema } from "./schema/primitives.js";
 
@@ -26,5 +27,15 @@ describe("gateway client id", () => {
     expect(isControlUiClientId("player-one-control-ui")).toBe(true);
     expect(isControlUiClientId("webchat-ui")).toBe(false);
     expect(isControlUiClientId(undefined)).toBe(false);
+  });
+
+  it("admits an older client's id at the handshake and reads it as ours (ruling 45)", () => {
+    for (const [old, next] of Object.entries(LEGACY_GATEWAY_CLIENT_IDS)) {
+      expect(Value.Check(GatewayClientIdSchema, old), old).toBe(true);
+      expect(normalizeGatewayClientId(old), old).toBe(next);
+    }
+    expect(isControlUiClientId("easy-control-ui")).toBe(true);
+    expect(isControlUiClientId(" OpenClaw-Control-UI ")).toBe(true);
+    expect(Value.Check(GatewayClientIdSchema, "easy-cli")).toBe(false);
   });
 });

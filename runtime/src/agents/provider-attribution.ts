@@ -1,3 +1,8 @@
+import {
+  OPENROUTER_ATTRIBUTION_REFERER,
+  PROVIDER_ATTRIBUTION_ORIGINATOR,
+  PROVIDER_ATTRIBUTION_PRODUCT,
+} from "../canon/legacy-names.js";
 import type { RuntimeVersionEnv } from "../version.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { normalizeProviderId } from "./model-selection.js";
@@ -24,8 +29,9 @@ export type ProviderAttributionPolicy = {
 
 export type ProviderAttributionIdentity = Pick<ProviderAttributionPolicy, "product" | "version">;
 
-const OPENCLAW_ATTRIBUTION_PRODUCT = "OpenClaw";
-const OPENCLAW_ATTRIBUTION_ORIGINATOR = "openclaw";
+// Held: the names OpenAI and OpenRouter know this client by (canon/legacy-names.ts).
+const OPENCLAW_ATTRIBUTION_PRODUCT = PROVIDER_ATTRIBUTION_PRODUCT;
+const OPENCLAW_ATTRIBUTION_ORIGINATOR = PROVIDER_ATTRIBUTION_ORIGINATOR;
 
 export function resolveProviderAttributionIdentity(
   env: RuntimeVersionEnv = process.env as RuntimeVersionEnv,
@@ -49,7 +55,7 @@ function buildOpenRouterAttributionPolicy(
     reviewNote: "Documented app attribution headers. Verified in OpenClaw runtime wrapper.",
     ...identity,
     headers: {
-      "HTTP-Referer": "https://openclaw.ai",
+      "HTTP-Referer": OPENROUTER_ATTRIBUTION_REFERER,
       "X-OpenRouter-Title": identity.product,
       "X-OpenRouter-Categories": "cli-agent",
     },

@@ -34,8 +34,8 @@ describe("the vault migration entry-point registry", () => {
     const calls: Array<[string, Promise<unknown>]> = [
       ["scan provider environment", scanProviderEnvironmentMigration(RUNTIME)],
       ["import provider environment", importProviderEnvironmentMigration(RUNTIME)],
-      ["scan 1p config", scanPlayerOneConfigMigration(RUNTIME)],
-      ["import 1p config", importPlayerOneConfigMigration(RUNTIME)],
+      ["scan Player One config", scanPlayerOneConfigMigration(RUNTIME)],
+      ["import Player One config", importPlayerOneConfigMigration(RUNTIME)],
     ];
     for (const [action, call] of calls) {
       // Each names the action it refused, says it is a wiring fault, and says in

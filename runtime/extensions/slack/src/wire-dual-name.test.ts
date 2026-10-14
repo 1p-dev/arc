@@ -63,6 +63,15 @@ describe("slack reply action ids", () => {
     expect(isSlackReplyActionId("codex:1")).toBe(false);
   });
 
+  it("recognises a click on a reply block posted before the rename", () => {
+    // Literal on purpose: these ids already sit in posted messages.
+    for (const id of ["easy:reply_button:1", "openclaw:reply_button", "easy:reply_select"]) {
+      expect(isSlackReplyActionId(id), id).toBe(true);
+    }
+    expect(isSlackReplyActionId("easy:reply_buttons")).toBe(false);
+    expect(isSlackReplyActionId("other:reply_button")).toBe(false);
+  });
+
   it("renders new messages under the reply action ids and block ids", () => {
     const blocks = buildSlackInteractiveBlocks({
       blocks: [

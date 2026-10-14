@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { capArrayByJsonBytes } from "../../gateway/session-utils.fs.js";
@@ -242,7 +243,9 @@ function readHistorySystemFields(
 ): Pick<HistorySummaryRow, "eventType" | "eventState" | "eventSeverity" | "eventReason" | "operationId"> {
   const message = historyRecord(value);
   const marker = historyRecord(message?.__playerOne);
-  const system = historyRecord(message?.playerOneSystem) ?? historyRecord(historyRecord(marker)?.system);
+  const system =
+    historyRecord(message?.playerOneSystem ?? message?.[LEGACY_TRANSCRIPT_KEYS.system]) ??
+    historyRecord(historyRecord(marker)?.system);
   const data = historyRecord(system?.data);
   const eventType =
     typeof system?.type === "string" && system.type

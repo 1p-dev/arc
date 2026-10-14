@@ -174,7 +174,7 @@ describe("push-apns.relay", () => {
       expect(
         verifyDeviceSignature(
           relayGatewayIdentity.publicKey,
-          ["player-one-relay-send-v1", sent?.gatewayDeviceId, String(sent?.signedAtMs), sent?.bodyJson].join("\n"),
+          ["openclaw-relay-send-v1", sent?.gatewayDeviceId, String(sent?.signedAtMs), sent?.bodyJson].join("\n"),
           sent?.signature ?? "",
         ),
       ).toBe(true);

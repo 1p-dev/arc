@@ -3,7 +3,7 @@
  *
  * An installation given `GROQ_API_KEY` carries the platform's key for voice.
  * It used to sit in the operator's auth-profile store as a `groq` account
- * (`groq:player-one-infrastructure`), where every chat reader had to remember to skip
+ * (`groq:easy-infrastructure`), where every chat reader had to remember to skip
  * it, and `auth-profiles/order.ts` kept it as a last-resort account for Groq
  * chat: an explicit `groq/<model>` pick, and the raw protocol proxy, ran
  * customer chat on the platform's key (#764's "mechanism still owed").

@@ -1,3 +1,4 @@
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { normalizeInputProvenance, readFlowInputSource } from "./input-provenance.js";
 import { systemEntryMemoryPolicy } from "./system-entry.js";
 
@@ -22,9 +23,10 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * labels or counts a chat's messages asks this one question instead.
  *
  * One answer for each shape an entry takes:
- *   - as stored: `playerOneSystem`, whatever its type. A type an older catalogue
- *     knew and this one does not is still an entry, so this checks for the
- *     object, never for a valid type;
+ *   - as stored: `playerOneSystem`, or `LEGACY_TRANSCRIPT_KEYS.system` on a row
+ *     an older build wrote, whatever its type. A type an older catalogue knew
+ *     and this one does not is still an entry, so this checks for the object,
+ *     never for a valid type;
  *   - as the gateway reader surfaces it: `__playerOne.system` (`chat.history`);
  *   - as converted for the model, live or replayed: the adapter drops
  *     `playerOneSystem` and stamps `provenance.kind = "internal_system"`;
@@ -42,7 +44,10 @@ export function isTypedSystemEntry(message: unknown): boolean {
   if (!record) {
     return false;
   }
-  if (asRecord(record.playerOneSystem) || asRecord(asRecord(record.__playerOne)?.system)) {
+  if (
+    asRecord(record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system]) ||
+    asRecord(asRecord(record.__playerOne)?.system)
+  ) {
     return true;
   }
   return (
@@ -57,7 +62,9 @@ export function isTypedSystemEntry(message: unknown): boolean {
  */
 export function readSystemEntryType(message: unknown): string | undefined {
   const record = asRecord(message);
-  const meta = asRecord(record?.playerOneSystem) ?? asRecord(asRecord(record?.__playerOne)?.system);
+  const meta =
+    asRecord(record?.playerOneSystem ?? record?.[LEGACY_TRANSCRIPT_KEYS.system]) ??
+    asRecord(asRecord(record?.__playerOne)?.system);
   return typeof meta?.type === "string" && meta.type ? meta.type : undefined;
 }
 

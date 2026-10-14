@@ -22,10 +22,22 @@
 
 import { createHmac, createPrivateKey, hkdfSync } from "node:crypto";
 import fs from "node:fs";
+import { A2A_OPEN_VISITOR_HMAC_PURPOSE, A2A_SUBJECT_HMAC_PURPOSE } from "../canon/legacy-names.js";
 import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "./identity.js";
 
+/**
+ * Stored formats: the HKDF salts of a speaker's subject id (`subject-id.ts`)
+ * and of a public-link visitor's declared id (`open/visitor-declaration.ts`).
+ * Peers key our agents and our operator by the one digest, and returning
+ * visitors' contacts are filed under the other, so both keep the spelling
+ * they were first written with for good (operator ruling 45,
+ * planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
+ * pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { A2A_OPEN_VISITOR_HMAC_PURPOSE, A2A_SUBJECT_HMAC_PURPOSE };
+
 /** What a digest is for. Each purpose is its own HKDF salt, so its own key. */
-export type A2aInstanceHmacPurpose = "player-one.a2a.subject" | "player-one.a2a.open.visitor";
+export type A2aInstanceHmacPurpose = typeof A2A_SUBJECT_HMAC_PURPOSE | typeof A2A_OPEN_VISITOR_HMAC_PURPOSE;
 
 const KEY_INFO = "v1";
 

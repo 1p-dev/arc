@@ -17,6 +17,7 @@ import {
   parseFrontmatter as parseHookFrontmatter,
 } from "../hooks/frontmatter.js";
 import { FRONTMATTER_METADATA_KEY, readFrontmatterMetadataBlock } from "./frontmatter-metadata-key.js";
+import { LEGACY_FRONTMATTER_METADATA_KEYS } from "./legacy-names.js";
 
 const nested = (key: string) =>
   [
@@ -74,6 +75,17 @@ describe("the skill reader, over both shapes the shipped tree uses", () => {
 
   it("control: a block under some other key is not ours to read", () => {
     expect(resolvePlayerOneMetadata(parseSkillFrontmatter(nested("someoneelse")))).toBeUndefined();
+  });
+
+  it("reads an older skill's block under its old key, ours first (ruling 45)", () => {
+    for (const key of LEGACY_FRONTMATTER_METADATA_KEYS) {
+      const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(nested(key)));
+      expect(`${meta?.emoji} ${meta?.always}`, key).toBe("🔍 true");
+    }
+    // Literal on purpose: the old keys a skill on disk carries, in the old precedence.
+    expect(readFrontmatterMetadataBlock({ openclaw: { emoji: "O" }, easy: { emoji: "E" } })?.emoji).toBe("E");
+    expect(readFrontmatterMetadataBlock({ easy: { emoji: "E" }, "player-one": { emoji: "P" } })?.emoji).toBe("P");
+    expect(readFrontmatterMetadataBlock({ clawdbot: { emoji: "C" } })).toBeUndefined();
   });
 });
 

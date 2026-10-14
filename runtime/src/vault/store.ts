@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { normalizeLegacyVaultPrincipalId } from "../canon/legacy-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
@@ -3213,7 +3214,11 @@ export class VaultStore {
       id: row.id,
       itemId: row.item_id,
       principalType: row.principal_type as VaultPrincipalType,
-      principalId: row.principal_id || undefined,
+      // A grant an older build made to a renamed provider's integration
+      // reads as that provider's grant now (ruling 45); the row is not rewritten.
+      principalId:
+        (row.principal_type === "integration" ? normalizeLegacyVaultPrincipalId(row.principal_id) : row.principal_id) ||
+        undefined,
       projectId: row.project_id || undefined,
       effect: row.effect === "deny" ? "deny" : "allow",
       actions: JSON.parse(row.actions_json) as VaultAction[],

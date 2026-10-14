@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -73,5 +73,27 @@ describe("node pairing tokens", () => {
     await expect(verifyNodeToken("node-1", multibyteToken, baseDir)).resolves.toEqual({
       ok: false,
     });
+  });
+});
+
+describe("a node paired before the rename (ruling 45)", () => {
+  test("reads its stored Sidekick caps under the new namespace", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-node-pairing-"));
+    await mkdir(join(baseDir, "nodes"), { recursive: true });
+    // Literal on purpose: the namespace an older Sidekick declared, as stored.
+    const stored = {
+      "node-old": {
+        nodeId: "node-old",
+        token: "t",
+        caps: ["rider.mode:observe", "rider.surface:desktop", "vault.substitute"],
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+    };
+    await writeFile(join(baseDir, "nodes", "paired.json"), JSON.stringify(stored), "utf8");
+
+    const node = await getPairedNode("node-old", baseDir);
+
+    expect(node?.caps).toEqual(["sidekick.mode:observe", "sidekick.surface:desktop", "vault.substitute"]);
   });
 });

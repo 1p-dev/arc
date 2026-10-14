@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { OAUTH_REFRESH_CREDENTIAL_HASH_SALT } from "../../canon/legacy-names.js";
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import {
@@ -263,12 +264,21 @@ export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshF
   return { code: "exchange_failed" };
 }
 
+/**
+ * Stored format: the salt at the head of a refresh credential's fingerprint.
+ * `oauthRefreshFailure` state in the auth-profile store is keyed by the
+ * digest, so the salt keeps the spelling it was first written with for good
+ * (operator ruling 45, planning/rename-player-one/PLAN.md). Declared in
+ * `canon/legacy-names.ts`; pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { OAUTH_REFRESH_CREDENTIAL_HASH_SALT };
+
 /** One-way identity for durable state; no credential material is persisted. */
 export function hashOAuthRefreshCredential(
   credential: Pick<ResolvedOAuthCredential, "provider" | "refresh">, // secret-scan-ok: hashed only
 ): string {
   return createHash("sha256")
-    .update("player-one-oauth-refresh-v1\0", "utf8")
+    .update(`${OAUTH_REFRESH_CREDENTIAL_HASH_SALT}\0`, "utf8")
     .update(credential.provider.trim().toLowerCase(), "utf8")
     .update("\0", "utf8")
     .update(credential.refresh, "utf8") // secret-scan-ok: one-way hash input

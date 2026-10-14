@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizeLegacyNodeCaps } from "../canon/legacy-names.js";
 import {
   createAsyncLock,
   pruneExpiredPending,
@@ -64,6 +65,13 @@ async function loadState(baseDir?: string): Promise<NodePairingStateFile> {
     pendingById: pending ?? {},
     pairedByNodeId: paired ?? {},
   };
+  // A node paired before the rename is stored with its caps under the old
+  // namespace; they read as ours, and the next save writes them so (ruling 45).
+  for (const node of Object.values(state.pairedByNodeId)) {
+    if (Array.isArray(node.caps)) {
+      node.caps = normalizeLegacyNodeCaps(node.caps);
+    }
+  }
   pruneExpiredPending(state.pendingById, Date.now(), PENDING_TTL_MS);
   return state;
 }

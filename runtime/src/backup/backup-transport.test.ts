@@ -70,7 +70,8 @@ vi.mock("./apply.js", async (importOriginal) => {
 
 const { compositeReadsOpenForTests, createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath } =
   await import("../agents/tools/serve-file.js");
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../player-one-db/orchestration-store.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../player-one-db/orchestration-store.js");
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
 const { formatPartFileName, formatPreparedSetManifestFileName, PART_HEADER_ENTRY } =
   await import("./full-contracts.js");
@@ -647,7 +648,7 @@ describe("the note beside a set", () => {
     expect(status.infoUrl).toMatch(new RegExp(`export-${exportId}-info\\.txt$`));
     const body = (await fetchServed(status.infoUrl!)).body;
     // Never encrypted, whatever the set.
-    expect(body.subarray(0, 14).toString("utf-8")).toBe("A Player One backup");
+    expect(body.subarray(0, 19).toString("utf-8")).toBe("A Player One backup");
     return body.toString("utf-8");
   }
 

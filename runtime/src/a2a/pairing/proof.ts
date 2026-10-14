@@ -48,6 +48,7 @@
  */
 
 import crypto from "node:crypto";
+import { A2A_PAIRING_PROOF_KEY_LABEL, A2A_PAIRING_PROOF_TRANSCRIPT_LABEL } from "../../canon/legacy-names.js";
 import { normalizeA2aPairingSecret } from "../pairing-code.js";
 
 /**
@@ -55,11 +56,15 @@ import { normalizeA2aPairingSecret } from "../pairing-code.js";
  *
  * NO VERSION IN IT, deliberately. The wire version is a field of the
  * transcript, and a version here as well would bind it twice.
+ *
+ * Stored format: both sides of a pairing derive the key from it, including a
+ * peer on an older build, so it keeps the spelling it was first written with
+ * for good (operator ruling 45, planning/rename-player-one/PLAN.md). So does
+ * the transcript label, the first field of every transcript, so a MAC from
+ * this scheme is no other's. Both are declared in `canon/legacy-names.ts` and
+ * pinned by `canon/held-stored-formats.test.ts`.
  */
-const PROOF_KEY_LABEL = "player-one-a2a-pair-proof-key";
-
-/** First field of every transcript, so a MAC from this scheme is no other's. */
-const PROOF_TRANSCRIPT_LABEL = "player-one-a2a-pair-proof-transcript";
+export { A2A_PAIRING_PROOF_KEY_LABEL, A2A_PAIRING_PROOF_TRANSCRIPT_LABEL };
 
 /** An Ed25519 public key, raw. */
 const IDENTITY_KEY_BYTES = 32;
@@ -155,7 +160,7 @@ function wireVersionBytes(wireVersion: number): Buffer {
 /** The exact bytes the MAC covers. Exported for the tests that pin each field. */
 export function a2aPairingProofTranscriptBytes(transcript: A2aPairingProofTranscript): Buffer {
   return Buffer.concat([
-    lengthPrefixed(PROOF_TRANSCRIPT_LABEL),
+    lengthPrefixed(A2A_PAIRING_PROOF_TRANSCRIPT_LABEL),
     lengthPrefixed(transcript.role),
     lengthPrefixed(wireVersionBytes(transcript.wireVersion)),
     lengthPrefixed(identityKeyBytes(transcript.requesterPublicKey)),
@@ -181,7 +186,7 @@ function proofKey(secret: string): Buffer | null {
     return null;
   }
   const ikm = Buffer.from(normalised, "utf8");
-  const key = Buffer.from(crypto.hkdfSync("sha256", ikm, Buffer.alloc(0), PROOF_KEY_LABEL, PROOF_BYTES));
+  const key = Buffer.from(crypto.hkdfSync("sha256", ikm, Buffer.alloc(0), A2A_PAIRING_PROOF_KEY_LABEL, PROOF_BYTES));
   ikm.fill(0);
   return key;
 }

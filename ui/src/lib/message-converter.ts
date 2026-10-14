@@ -9,6 +9,7 @@ import { parseCallerSenderLabel, type CallerSender } from "@/lib/telephony-calls
 import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/localSources";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
+import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
@@ -768,8 +769,10 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     }
     // Skip persisted abort partials -- these duplicate text already in the
     // transcript from the Pi runner's own flush.  The runtime writes them as
-    // a safety net with an `playerOneAbort` marker.
-    if ((msg as Record<string, unknown>).playerOneAbort) {
+    // a safety net with an `playerOneAbort` marker (an older build's partial
+    // carries the old key).
+    const rawMsg = msg as Record<string, unknown>;
+    if (rawMsg.playerOneAbort || rawMsg[LEGACY_TRANSCRIPT_KEYS.abort]) {
       if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
     }
@@ -949,7 +952,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       const systemMeta = readSystemEntryMeta(ocMeta.system);
       if (systemMeta) entry.system = systemMeta;
     } else {
-      const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).playerOneSystem);
+      const raw = msg as Record<string, unknown>;
+      // A row an older build wrote carries the metadata under the old key.
+      const systemMeta = readSystemEntryMeta(raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system]);
       if (systemMeta) entry.system = systemMeta;
     }
 

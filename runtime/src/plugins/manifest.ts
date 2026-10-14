@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
-import { MANIFEST_KEY } from "../compat/legacy-names.js";
+import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
 import type { PluginConfigUiHint, PluginKind, ProviderAuthKind } from "./types.js";
@@ -342,10 +342,7 @@ export type PackageManifest = {
 export function getPackageManifestMetadata(
   manifest: PackageManifest | undefined,
 ): PlayerOnePackageManifest | undefined {
-  if (!manifest) {
-    return undefined;
-  }
-  return manifest[MANIFEST_KEY];
+  return readPackageManifestBlock<PlayerOnePackageManifest>(manifest);
 }
 
 export function resolvePackageExtensionEntries(manifest: PackageManifest | undefined): PackageExtensionResolution {

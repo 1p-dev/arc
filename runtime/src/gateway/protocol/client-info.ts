@@ -8,6 +8,8 @@
  * of whoever pressed stop. `connectParams.client.id` is left exactly as the
  * client sent it, because the device signature is computed over that string.
  */
+import { normalizeLegacyGatewayClientId } from "../../canon/legacy-names.js";
+
 export const GATEWAY_CLIENT_IDS = {
   WEBCHAT_UI: "webchat-ui",
   CONTROL_UI: "player-one-control-ui",
@@ -115,13 +117,16 @@ const GATEWAY_CLIENT_MODE_SET = new Set<GatewayClientMode>(Object.values(GATEWAY
 /**
  * The canon for "which client is this": a known id, trimmed and lower-cased,
  * or undefined for an unknown string. Every equality check against a
- * `GATEWAY_CLIENT_IDS` member goes through here.
+ * `GATEWAY_CLIENT_IDS` member goes through here, so an older client's id (the
+ * handshake admits it, a paired-device row stores it) reads as the id it was
+ * renamed to (`LEGACY_GATEWAY_CLIENT_IDS`, operator ruling 45).
  */
 export function normalizeGatewayClientId(raw?: string | null): GatewayClientId | undefined {
-  const normalized = raw?.trim().toLowerCase();
-  if (!normalized) {
+  const trimmed = raw?.trim().toLowerCase();
+  if (!trimmed) {
     return undefined;
   }
+  const normalized = normalizeLegacyGatewayClientId(trimmed);
   return GATEWAY_CLIENT_ID_SET.has(normalized as GatewayClientId) ? (normalized as GatewayClientId) : undefined;
 }
 

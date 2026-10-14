@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { MANIFEST_KEY } from "../compat/legacy-names.js";
+import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { resolveSafeInstallDir, unscopedPackageName } from "../infra/install-safe-path.js";
 import { type NpmIntegrityDrift, type NpmSpecResolution } from "../infra/install-source-utils.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
@@ -100,7 +100,7 @@ export function resolveHookInstallDir(hookId: string, hooksDir?: string): string
 }
 
 async function ensurePlayerOneHooks(manifest: HookPackageManifest) {
-  const hooks = manifest[MANIFEST_KEY]?.hooks;
+  const hooks = readPackageManifestBlock<{ hooks?: unknown }>(manifest)?.hooks;
   if (!Array.isArray(hooks)) {
     throw new Error("package.json missing player-one.hooks");
   }

@@ -43,6 +43,21 @@ describe("canon plugin-manifest-filename", () => {
     expect(hasPluginManifestIn(dir)).toBe(true);
   });
 
+  it("reads a plugin installed before the rename under its old manifest name, ours first (ruling 45)", () => {
+    const dir = makeTempDir();
+    // Literal on purpose: the names an installed plugin's manifest carries.
+    fs.writeFileSync(path.join(dir, "openclaw.plugin.json"), "{}", "utf8");
+    expect(resolvePluginManifestPathIn(dir)).toBe(path.join(dir, "openclaw.plugin.json"));
+    fs.writeFileSync(path.join(dir, "easy.plugin.json"), "{}", "utf8");
+    expect(resolvePluginManifestPathIn(dir)).toBe(path.join(dir, "easy.plugin.json"));
+    expect(hasPluginManifestIn(dir)).toBe(true);
+    fs.writeFileSync(
+      resolvePluginManifestPathIn(dir).replace("easy.plugin.json", PLAYER_ONE_PLUGIN_MANIFEST_FILENAME),
+      "{}",
+    );
+    expect(resolvePluginManifestPathIn(dir)).toBe(path.join(dir, PLAYER_ONE_PLUGIN_MANIFEST_FILENAME));
+  });
+
   it("does not create the directory it is asked about", () => {
     const dir = path.join(makeTempDir(), "absent");
     expect(hasPluginManifestIn(dir)).toBe(false);
@@ -58,7 +73,9 @@ describe("canon plugin-manifest-filename", () => {
 describe("canon plugin-manifest-filename: source pins on the copies", () => {
   it("the build-script copy", () => {
     const source = readRepoFile("runtime/scripts/lib/plugin-manifest-filenames.mjs");
-    expect(source).toContain(`export const PLAYER_ONE_PLUGIN_MANIFEST_FILENAME = "${PLAYER_ONE_PLUGIN_MANIFEST_FILENAME}";`);
+    expect(source).toContain(
+      `export const PLAYER_ONE_PLUGIN_MANIFEST_FILENAME = "${PLAYER_ONE_PLUGIN_MANIFEST_FILENAME}";`,
+    );
   });
 
   it("the container preflight", () => {

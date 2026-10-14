@@ -1,10 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  LEGACY_META_TABLE,
+  LEGACY_MIGRATION_MARKER_PREFIX,
+  LEGACY_SESSION_VERSION_KEY,
+} from "../canon/legacy-names.js";
+import {
   ENGRAM_DEFAULT_THRESHOLD_FILES,
   ENGRAM_DEFAULT_THRESHOLD_MINUTES,
   ENGRAM_RUN_DAILY_HISTORY_LIMIT,
   ENGRAM_RUN_DETAIL_HISTORY_LIMIT,
 } from "../engram/types.js";
+import { PLAYER_ONE_MIGRATION_MARKER_PREFIX } from "../migrations/marker-key.js";
 import {
   DEFAULT_PROJECT_AGENT_IDS,
   DEFAULT_PROJECT_ID,
@@ -1463,7 +1469,144 @@ function repairSingleProjectLinks(db: DatabaseSync): void {
   }
 }
 
+/** What `renameLegacyPlayerOneDbNames` found and did, for its tests and its one warning. */
+export type LegacyDbRenameReport = {
+  /**
+   * DB1. `renamed`: `easy_meta` became `player_one_meta`. `replaced-empty`:
+   * an empty `player_one_meta` was dropped first. `conflict`: both tables
+   * hold rows, so neither is touched and the new one stays authoritative.
+   */
+  metaTable: "renamed" | "replaced-empty" | "conflict" | "none";
+  /** DB2. Migration markers moved from `easy_migration:<id>` to `player_one_migration:<id>`. */
+  markersRenamed: number;
+  /** DB3. `renamed`: the column took its new name. `copied`: both existed, values moved across. */
+  sessionVersionColumn: "renamed" | "copied" | "none";
+};
+
+const NEW_SESSION_VERSION_COLUMN = "playerOneSessionVersion";
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+}
+
+/**
+ * The names an older build gave things inside `1p.db`, renamed the first time
+ * this build opens the file (operator ruling 45, planning/rename-player-one/
+ * PLAN.md; scripts/rename-player-one/host/RULES.md DB1 to DB3). Stored data
+ * is otherwise read as it is; tables and columns are the exception because
+ * SQL names them, so they are renamed once rather than read both ways.
+ *
+ * DB1: `easy_meta` becomes `player_one_meta`. Without it this build would
+ * create an empty meta table, read schema version 0 and lose every migration
+ * marker, so every boot-once migration would run again.
+ * DB2: a marker key `easy_migration:<id>` becomes `player_one_migration:<id>`,
+ * unless the new key is already there.
+ * DB3: `chat_history_index.easySessionVersion` becomes
+ * `playerOneSessionVersion`; if both columns exist the values move across and
+ * the old column stays, emptied.
+ *
+ * Guarded and idempotent: each step looks before it writes, so a database
+ * already in the new shape is read and not written, and a second open finds
+ * nothing to do. Runs before anything else touches the file, inside one
+ * transaction.
+ */
+export function renameLegacyPlayerOneDbNames(db: DatabaseSync): LegacyDbRenameReport {
+  const report: LegacyDbRenameReport = { metaTable: "none", markersRenamed: 0, sessionVersionColumn: "none" };
+  const legacyMeta = tableExists(db, LEGACY_META_TABLE);
+  const newMeta = tableExists(db, "player_one_meta");
+  const renamableMarker = (): boolean =>
+    tableExists(db, "player_one_meta") &&
+    db
+      .prepare(
+        `SELECT 1 FROM player_one_meta AS legacy
+          WHERE substr(legacy.key, 1, ?) = ?
+            AND NOT EXISTS (SELECT 1 FROM player_one_meta AS taken WHERE taken.key = ? || substr(legacy.key, ?))
+          LIMIT 1`,
+      )
+      .get(
+        LEGACY_MIGRATION_MARKER_PREFIX.length,
+        LEGACY_MIGRATION_MARKER_PREFIX,
+        PLAYER_ONE_MIGRATION_MARKER_PREFIX,
+        LEGACY_MIGRATION_MARKER_PREFIX.length + 1,
+      ) !== undefined;
+  const historyColumns = tableExists(db, "chat_history_index")
+    ? (db.prepare("PRAGMA table_info(chat_history_index)").all() as Array<{ name: string }>).map((c) => c.name)
+    : [];
+  const hasLegacyColumn = historyColumns.includes(LEGACY_SESSION_VERSION_KEY);
+  const hasNewColumn = historyColumns.includes(NEW_SESSION_VERSION_COLUMN);
+  const legacyColumnHoldsValues =
+    hasLegacyColumn &&
+    hasNewColumn &&
+    db.prepare(`SELECT 1 FROM chat_history_index WHERE ${LEGACY_SESSION_VERSION_KEY} IS NOT NULL LIMIT 1`).get() !==
+      undefined;
+  if (!legacyMeta && !renamableMarker() && !(hasLegacyColumn && (!hasNewColumn || legacyColumnHoldsValues))) {
+    return report;
+  }
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (legacyMeta && !newMeta) {
+      db.exec(`ALTER TABLE ${LEGACY_META_TABLE} RENAME TO player_one_meta`);
+      report.metaTable = "renamed";
+    } else if (legacyMeta) {
+      const newMetaHoldsRows = db.prepare("SELECT 1 FROM player_one_meta LIMIT 1").get() !== undefined;
+      if (newMetaHoldsRows) {
+        report.metaTable = "conflict";
+      } else {
+        db.exec("DROP TABLE player_one_meta");
+        db.exec(`ALTER TABLE ${LEGACY_META_TABLE} RENAME TO player_one_meta`);
+        report.metaTable = "replaced-empty";
+      }
+    }
+    if (renamableMarker()) {
+      const moved = db
+        .prepare(
+          `UPDATE player_one_meta
+              SET key = ? || substr(key, ?)
+            WHERE substr(key, 1, ?) = ?
+              AND NOT EXISTS (
+                SELECT 1 FROM player_one_meta AS taken WHERE taken.key = ? || substr(player_one_meta.key, ?)
+              )`,
+        )
+        .run(
+          PLAYER_ONE_MIGRATION_MARKER_PREFIX,
+          LEGACY_MIGRATION_MARKER_PREFIX.length + 1,
+          LEGACY_MIGRATION_MARKER_PREFIX.length,
+          LEGACY_MIGRATION_MARKER_PREFIX,
+          PLAYER_ONE_MIGRATION_MARKER_PREFIX,
+          LEGACY_MIGRATION_MARKER_PREFIX.length + 1,
+        );
+      report.markersRenamed = Number(moved.changes ?? 0);
+    }
+    if (hasLegacyColumn && !hasNewColumn) {
+      db.exec(
+        `ALTER TABLE chat_history_index RENAME COLUMN ${LEGACY_SESSION_VERSION_KEY} TO ${NEW_SESSION_VERSION_COLUMN}`,
+      );
+      report.sessionVersionColumn = "renamed";
+    } else if (legacyColumnHoldsValues) {
+      db.exec(
+        `UPDATE chat_history_index
+            SET ${NEW_SESSION_VERSION_COLUMN} = COALESCE(${NEW_SESSION_VERSION_COLUMN}, ${LEGACY_SESSION_VERSION_KEY}),
+                ${LEGACY_SESSION_VERSION_KEY} = NULL
+          WHERE ${LEGACY_SESSION_VERSION_KEY} IS NOT NULL`,
+      );
+      report.sessionVersionColumn = "copied";
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (report.metaTable === "conflict") {
+    console.warn(
+      `[1p.db] both ${LEGACY_META_TABLE} and player_one_meta hold rows; left ${LEGACY_META_TABLE} untouched and kept player_one_meta`,
+    );
+  }
+  return report;
+}
+
 export function migratePlayerOneDb(db: DatabaseSync): void {
+  renameLegacyPlayerOneDbNames(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS player_one_meta (
       key   TEXT PRIMARY KEY,

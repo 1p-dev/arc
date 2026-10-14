@@ -1,0 +1,980 @@
+/**
+ * Canon fact: the spellings data written before the rename to Player One
+ * carries, and the spelling this build reads each of them as.
+ *
+ * Operator ruling 45 (planning/rename-player-one/PLAN.md): keep old
+ * spellings, but from now on write new ones. Stored data is not converted in
+ * bulk. A reader of data an older build wrote, or of a value another system
+ * sends back, accepts the old spelling in one of two ways: a field reader
+ * falls back to the old key or value named here (`row.new ?? row[LEGACY_...]`),
+ * and an entry point (config validation, the auth-profile store, a client id)
+ * passes the whole value through one of the normalizers here. Either way, only
+ * the new spelling is held in memory, and every WRITE uses it, so a config or
+ * auth-profile store comes back in the new spelling on its next save. The one
+ * in-place conversion is the database's, renamed once at first open
+ * (`player-one-db/schema.ts`).
+ *
+ * The rules, for every function in this module:
+ *   - pure: no I/O, no clock, no logging;
+ *   - idempotent: new-spelling input comes back unchanged, and normalizing
+ *     twice equals normalizing once;
+ *   - copy on write: an input with nothing to rename is returned as the same
+ *     object, and a changed one is a shallow copy, never a mutation;
+ *   - exact: a value is renamed only when it IS an old spelling (an exact
+ *     value, an exact key, or an exact prefix of a known shape), never because
+ *     it merely contains the letters. Message text is never edited here.
+ *
+ * Inventory and recognition rules: scripts/rename-player-one/host/RULES.md,
+ * sections 1 and 2 (the rule ids are cited beside each block). Names that
+ * cannot be read both ways (the vault label, the A2A signing purposes, the
+ * voice-bot labels, the OAuth refresh salt) are declared here too, in the
+ * "Held stored formats" section at the end: they keep their old spelling for
+ * everyone, new installs included, their owners export them under the names
+ * they always had, and `held-stored-formats.test.ts` pins every byte.
+ *
+ * A LEAF ON PURPOSE: this module imports nothing. Canon owners import their
+ * old spellings from here (`internal-context-marker.ts`, `wire-headers.ts`),
+ * so an import in the other direction would be a cycle. The new spelling on
+ * the right of each map is therefore written out, and
+ * `legacy-names.test.ts` pins every one of them to the module that owns it.
+ * Extensions cannot import `src/`; a channel reader keeps a local copy of its
+ * map, pinned against this module by a parity test, as the canon README says.
+ */
+
+type PlainRecord = Record<string, unknown>;
+
+/** The product token every old spelling maps to, in its kebab form. */
+const PLAYER_ONE = "player-one";
+
+function isRecord(value: unknown): value is PlainRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasOwn(record: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+/** Assign an own data property, so a stored `__proto__` key stays a key. */
+function setOwn(record: PlainRecord, key: string, value: unknown): void {
+  Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function lookup(map: Readonly<Record<string, string>>, key: string): string | undefined {
+  return hasOwn(map, key) ? map[key] : undefined;
+}
+
+/**
+ * `record` with each key in `map` renamed, in its place. When the new key is
+ * already present it wins and the old one is dropped. The same object comes
+ * back when no key needed renaming.
+ */
+function renameKeys<T extends PlainRecord>(record: T, map: Readonly<Record<string, string>>): T {
+  if (!Object.keys(record).some((key) => hasOwn(map, key))) {
+    return record;
+  }
+  const out: PlainRecord = {};
+  for (const [key, value] of Object.entries(record)) {
+    const next = lookup(map, key) ?? key;
+    if (next !== key && hasOwn(record, next)) {
+      continue;
+    }
+    setOwn(out, next, value);
+  }
+  return out as T;
+}
+
+/** `value` with an old prefix swapped for its new one, or `value` itself. */
+function swapPrefix(value: string, prefixes: Readonly<Record<string, string>>): string {
+  for (const [from, to] of Object.entries(prefixes)) {
+    if (value.startsWith(from)) {
+      return `${to}${value.slice(from.length)}`;
+    }
+  }
+  return value;
+}
+
+/** Map each element, drop the duplicates the mapping creates, keep the order. Same array when unchanged. */
+function mapUnique(values: readonly string[], map: (value: string) => string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let changed = false;
+  for (const value of values) {
+    const next = map(value);
+    if (seen.has(next)) {
+      changed = true;
+      continue;
+    }
+    seen.add(next);
+    out.push(next);
+    changed ||= next !== value;
+  }
+  return changed ? out : (values as string[]);
+}
+
+/** Set `key` on a copy of `record` when `next` differs from what it holds. */
+function withField<T extends PlainRecord>(record: T, key: string, next: unknown): T {
+  if (record[key] === next) {
+    return record;
+  }
+  const out = { ...record } as PlainRecord;
+  setOwn(out, key, next);
+  return out as T;
+}
+
+/** Apply `normalize` to `record[key]` when it is a string. */
+function mapStringField<T extends PlainRecord>(record: T, key: string, normalize: (value: string) => string): T {
+  const value = record[key];
+  return typeof value === "string" ? withField(record, key, normalize(value)) : record;
+}
+
+// ---------------------------------------------------------------------------
+// D2. Vault and connection references.
+
+/** The `provider` an older build stamped on a native vault or connection ref. */
+export const LEGACY_REF_PROVIDERS: readonly string[] = ["easy", "openclaw"];
+
+/** Connection adapters renamed with the product. */
+export const LEGACY_CONNECTION_ADAPTERS: Readonly<Record<string, string>> = {
+  "easy-test-service": "player-one-test-service",
+};
+
+const VAULT_REF_KEYS = new Set(["source", "provider", "id"]);
+const CONNECTION_REF_KEYS = new Set(["source", "provider", "adapter", "id"]);
+
+function hasOnlyKeys(record: PlainRecord, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(record).every((key) => allowed.has(key));
+}
+
+/**
+ * A native vault ref (`{ source: "vault", provider, id }`) or connection ref
+ * (`{ source: "connection", provider, adapter?, id }`) with an old provider,
+ * as the ref this build writes. Anything else comes back as it is: an `env`,
+ * `file` or `exec` ref's provider is an operator's alias, and an object with
+ * any extra key is not a ref.
+ */
+export function normalizeLegacySecretRef<T>(value: T): T {
+  if (!isRecord(value) || typeof value.provider !== "string" || !LEGACY_REF_PROVIDERS.includes(value.provider)) {
+    return value;
+  }
+  if (typeof value.id !== "string" || value.id.trim() === "") {
+    return value;
+  }
+  if (value.source === "vault" && hasOnlyKeys(value, VAULT_REF_KEYS)) {
+    return { ...value, provider: PLAYER_ONE } as T;
+  }
+  if (value.source === "connection" && hasOnlyKeys(value, CONNECTION_REF_KEYS)) {
+    const adapter = typeof value.adapter === "string" ? lookup(LEGACY_CONNECTION_ADAPTERS, value.adapter) : undefined;
+    return { ...value, provider: PLAYER_ONE, ...(adapter ? { adapter } : {}) } as T;
+  }
+  return value;
+}
+
+const MAX_WALK_DEPTH = 64;
+
+/**
+ * `value` with every native vault and connection ref inside it normalized,
+ * at any depth, for a structure read whole: a config file, a session entry,
+ * an auth-profile store, a stored JSON column. Copy on write along the path
+ * to each change; untouched branches are shared.
+ */
+export function normalizeLegacyRefsDeep<T>(value: T): T {
+  return walkRefs(value, 0) as T;
+}
+
+function walkRefs(value: unknown, depth: number): unknown {
+  if (depth > MAX_WALK_DEPTH || value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    let out: unknown[] | undefined;
+    value.forEach((item, index) => {
+      const next = walkRefs(item, depth + 1);
+      if (next !== item) {
+        out ??= [...value];
+        out[index] = next;
+      }
+    });
+    return out ?? value;
+  }
+  const ref = normalizeLegacySecretRef(value);
+  if (ref !== value) {
+    return ref;
+  }
+  let out: PlainRecord | undefined;
+  for (const [key, item] of Object.entries(value as PlainRecord)) {
+    const next = walkRefs(item, depth + 1);
+    if (next !== item) {
+      out ??= { ...(value as PlainRecord) };
+      setOwn(out, key, next);
+    }
+  }
+  return out ?? value;
+}
+
+// ---------------------------------------------------------------------------
+// D3. Provider ids, model refs, auth profile ids.
+
+/** Provider ids an older build wrote, by the id this build reads them as. */
+export const LEGACY_PROVIDER_IDS: Readonly<Record<string, string>> = {
+  "easy-voice": "player-one-voice",
+  "easy-dev-fake": "player-one-dev-fake",
+  "easy-test-harness": "player-one-test-harness",
+  "easy-proxy": "player-one-proxy",
+};
+
+/** Model ids that carried the product name. */
+export const LEGACY_MODEL_IDS: Readonly<Record<string, string>> = {
+  "easy-proxy-model": "player-one-proxy-model",
+};
+
+/**
+ * The provider an older build stamped on an assistant transcript row that is
+ * not model output (a delivery mirror, a gateway-injected notice), and on a
+ * session entry whose model is one of `LEGACY_TRANSCRIPT_ONLY_MODELS` (S3).
+ * On a transcript row (T5) it is read where a chat's usage and model are
+ * taken from its rows (`gateway/session-utils.fs.ts`); the readers of a live
+ * run's rows see only rows this build wrote. `openclaw` is never a provider id
+ * anywhere else.
+ */
+export const LEGACY_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
+
+/** The models a transcript-only provider pairs with on a session entry. */
+export const LEGACY_TRANSCRIPT_ONLY_MODELS: readonly string[] = ["delivery-mirror", "gateway-injected"];
+
+/** A provider id, as this build reads it. */
+export function normalizeLegacyProviderId(id: string): string {
+  return lookup(LEGACY_PROVIDER_IDS, id) ?? id;
+}
+
+/**
+ * A model ref, `provider/model` or a bare model id, as this build reads it:
+ * the provider before the first `/`, and a model id that carried the name.
+ */
+export function normalizeLegacyModelRef(ref: string): string {
+  const slash = ref.indexOf("/");
+  if (slash < 0) {
+    return lookup(LEGACY_MODEL_IDS, ref) ?? ref;
+  }
+  const provider = ref.slice(0, slash);
+  const model = ref.slice(slash + 1);
+  const nextProvider = normalizeLegacyProviderId(provider);
+  const nextModel = lookup(LEGACY_MODEL_IDS, model) ?? model;
+  return nextProvider === provider && nextModel === model ? ref : `${nextProvider}/${nextModel}`;
+}
+
+/**
+ * An auth profile id, `<provider>:<name>`, by its provider part. The name
+ * part is the operator's or a stored id and is never touched:
+ * `groq:easy-infrastructure` stays as it is, because the boot clean-up finds
+ * that row by its stored id (`LEGACY_MANAGED_GROQ_PROFILE_ID`).
+ */
+export function normalizeLegacyAuthProfileId(id: string): string {
+  const colon = id.indexOf(":");
+  if (colon < 0) {
+    return normalizeLegacyProviderId(id);
+  }
+  const provider = id.slice(0, colon);
+  const next = normalizeLegacyProviderId(provider);
+  return next === provider ? id : `${next}${id.slice(colon)}`;
+}
+
+/**
+ * The vault integration principal a provider's grants name, `provider:<id>`
+ * (V1): `provider:easy-voice` on a grant row reads as `provider:player-one-voice`.
+ */
+export function normalizeLegacyVaultPrincipalId(principalId: string): string {
+  const prefix = "provider:";
+  if (!principalId.startsWith(prefix)) {
+    return principalId;
+  }
+  const provider = principalId.slice(prefix.length);
+  const next = normalizeLegacyProviderId(provider);
+  return next === provider ? principalId : `${prefix}${next}`;
+}
+
+// ---------------------------------------------------------------------------
+// D4. Shipped skill ids.
+
+/** Shipped skills renamed with the product, by the id each ships under now. */
+export const LEGACY_SKILL_IDS: Readonly<Record<string, string>> = {
+  "easy-system": "player-one-system",
+  "easy-agents": "player-one-agents",
+  "easy-architecture": "player-one-architecture",
+  "easy-context-search": "player-one-context-search",
+  "easy-deploy": "player-one-deploy",
+  "easy-flows": "player-one-flows",
+  "easy-gateway": "player-one-gateway",
+  "easy-gateway-usage": "player-one-gateway-usage",
+  "easy-memory-search": "player-one-memory-search",
+  "easy-models-auth": "player-one-models-auth",
+  "easy-orchestration": "player-one-orchestration",
+  "easy-skills-prompts": "player-one-skills-prompts",
+  "easy-ui": "player-one-ui",
+  "easy-voice": "player-one-voice",
+  "easy-workspaces": "player-one-workspaces",
+  "easy-rider-setup": "sidekick-setup",
+  "easy-rider-troubleshoot": "sidekick-troubleshoot",
+  "easy-rider-use": "sidekick-use",
+  "ui-rider-app": "ui-sidekick-app",
+  "ui-rider-browser-panel": "ui-sidekick-browser-panel",
+  "ui-rider-panel": "ui-sidekick-panel",
+  "rider-router": "sidekick-router",
+};
+
+/** A skill id, as this build reads it. */
+export function normalizeLegacySkillId(id: string): string {
+  return lookup(LEGACY_SKILL_IDS, id) ?? id;
+}
+
+/** A list of skill ids (an agent's `skills`, `loadedSkills`, `forceLoaded`), duplicates dropped. */
+export function normalizeLegacySkillIds(ids: readonly string[]): string[] {
+  return mapUnique(ids, normalizeLegacySkillId);
+}
+
+// ---------------------------------------------------------------------------
+// D6. Plugin ids.
+
+/** Bundled plugins renamed with the product. */
+export const LEGACY_PLUGIN_IDS: Readonly<Record<string, string>> = {
+  "easy-models": "player-one-models",
+};
+
+/** A plugin id (a `plugins.entries` key, an allow or deny entry, a manifest `id`). */
+export function normalizeLegacyPluginId(id: string): string {
+  return lookup(LEGACY_PLUGIN_IDS, id) ?? id;
+}
+
+// ---------------------------------------------------------------------------
+// D7. Sidekick (formerly Easy Rider) and gateway client values.
+
+/** Chat surfaces a Sidekick reports, and that session entries and system entries store. */
+export const LEGACY_SIDEKICK_SURFACES: Readonly<Record<string, string>> = {
+  "rider-desktop": "sidekick-desktop",
+  "rider-browser": "sidekick-browser",
+};
+
+/** Typed system entry types. */
+export const LEGACY_SYSTEM_ENTRY_TYPES: Readonly<Record<string, string>> = {
+  "rider-mode-changed": "sidekick-mode-changed",
+};
+
+/**
+ * Prefixes of the keys Sidekick lines and identities are stored under: the
+ * system entry rollup key, the idempotency keys of the connection lines, and
+ * the vault runtime identity of a Sidekick node.
+ */
+export const LEGACY_SIDEKICK_KEY_PREFIXES: Readonly<Record<string, string>> = {
+  "rider-mode:": "sidekick-mode:",
+  "rider-line:": "sidekick-line:",
+  "rider-conn:": "sidekick-conn:",
+  "rider-node:": "sidekick-node:",
+};
+
+/**
+ * The capability namespace a Sidekick node declares (`rider.mode:`,
+ * `rider.tool:`, `rider.shell:`, `rider.files:`, `rider.files.all:`,
+ * `rider.surface:`), on the wire from an older app and in `nodes/paired.json`.
+ */
+export const LEGACY_NODE_CAP_PREFIXES: Readonly<Record<string, string>> = {
+  "rider.": "sidekick.",
+};
+
+/** Node events an older Sidekick sends. */
+export const LEGACY_NODE_EVENTS: Readonly<Record<string, string>> = {
+  "rider.mode.changed": "sidekick.mode.changed",
+  "rider.cdp.event": "sidekick.cdp.event",
+};
+
+/** Gateway client ids an older client connects with, and `devices/paired.json` stores. */
+export const LEGACY_GATEWAY_CLIENT_IDS: Readonly<Record<string, string>> = {
+  "openclaw-control-ui": "player-one-control-ui",
+  "easy-control-ui": "player-one-control-ui",
+  "openclaw-macos": "player-one-macos",
+  "openclaw-ios": "player-one-ios",
+  "openclaw-android": "player-one-android",
+  "openclaw-probe": "player-one-probe",
+};
+
+/** A chat surface (`origin.surface`, a system entry's `data.surface`). */
+export function normalizeLegacySidekickSurface(surface: string): string {
+  return lookup(LEGACY_SIDEKICK_SURFACES, surface) ?? surface;
+}
+
+/** A typed system entry's `type`. */
+export function normalizeLegacySystemEntryType(type: string): string {
+  return lookup(LEGACY_SYSTEM_ENTRY_TYPES, type) ?? type;
+}
+
+/** A rollup key, idempotency key or runtime identity under a Sidekick prefix. */
+export function normalizeLegacySidekickKey(key: string): string {
+  return swapPrefix(key, LEGACY_SIDEKICK_KEY_PREFIXES);
+}
+
+/** One node capability. */
+export function normalizeLegacyNodeCap(cap: string): string {
+  return swapPrefix(cap, LEGACY_NODE_CAP_PREFIXES);
+}
+
+/** A node's capability list, duplicates dropped. */
+export function normalizeLegacyNodeCaps(caps: readonly string[]): string[] {
+  return mapUnique(caps, normalizeLegacyNodeCap);
+}
+
+/** A node event name. */
+export function normalizeLegacyNodeEvent(event: string): string {
+  return lookup(LEGACY_NODE_EVENTS, event) ?? event;
+}
+
+/** A gateway client id. */
+export function normalizeLegacyGatewayClientId(id: string): string {
+  return lookup(LEGACY_GATEWAY_CLIENT_IDS, id) ?? id;
+}
+
+// ---------------------------------------------------------------------------
+// D8, C3 to C6. Browser profiles and drivers.
+
+/**
+ * The default browser profile's old names, in the old resolver's precedence:
+ * `easy` wins over `openclaw` (`e8024bfa6f` `browser/config.ts`
+ * `ensureDefaultProfile`).
+ */
+export const LEGACY_BROWSER_PROFILE_NAMES: readonly string[] = ["easy", "openclaw"];
+
+/** The managed (CDP) driver's old values. */
+export const LEGACY_BROWSER_DRIVERS: readonly string[] = ["openclaw", "clawd"];
+
+/**
+ * A browser profile name (`browser.defaultProfile`, an allowlist entry, a
+ * project's profile row). Matched on the trimmed lower-case form, as the
+ * project profile table compares names.
+ */
+export function normalizeLegacyBrowserProfileName(name: string): string {
+  return LEGACY_BROWSER_PROFILE_NAMES.includes(name.trim().toLowerCase()) ? PLAYER_ONE : name;
+}
+
+/** A profile's `driver`. */
+export function normalizeLegacyBrowserDriver(driver: string): string {
+  return LEGACY_BROWSER_DRIVERS.includes(driver) ? PLAYER_ONE : driver;
+}
+
+/**
+ * `browser.profiles` with the default profile under its new key (C4). A
+ * `player-one` profile already present wins and the old ones are dropped;
+ * otherwise `easy` is taken, then `openclaw`, as the old resolver did. Each
+ * kept profile's `driver` is normalized too.
+ */
+export function normalizeLegacyBrowserProfiles<T>(profiles: Readonly<Record<string, T>>): Record<string, T> {
+  const source = profiles as Record<string, T>;
+  const keys = Object.keys(source);
+  const legacyKeys = keys.filter((key) => LEGACY_BROWSER_PROFILE_NAMES.includes(key));
+  let out: Record<string, T> = source;
+  if (legacyKeys.length > 0) {
+    const keep = hasOwn(source, PLAYER_ONE)
+      ? undefined
+      : LEGACY_BROWSER_PROFILE_NAMES.find((name) => hasOwn(source, name));
+    out = {};
+    for (const key of keys) {
+      if (!LEGACY_BROWSER_PROFILE_NAMES.includes(key)) {
+        setOwn(out as PlainRecord, key, source[key]);
+      } else if (key === keep) {
+        setOwn(out as PlainRecord, PLAYER_ONE, source[key]);
+      }
+    }
+  }
+  let copied = out !== source;
+  for (const [key, profile] of Object.entries(out)) {
+    if (!isRecord(profile) || typeof profile.driver !== "string") {
+      continue;
+    }
+    const driver = normalizeLegacyBrowserDriver(profile.driver);
+    if (driver !== profile.driver) {
+      if (!copied) {
+        out = { ...out };
+        copied = true;
+      }
+      setOwn(out as PlainRecord, key, { ...profile, driver } as T);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// C7. Tool groups.
+
+/**
+ * Tool group names renamed with the product: an `allow`, `deny` or
+ * `alsoAllow` entry in the config, an agent file or a per-agent tool override.
+ */
+export const LEGACY_TOOL_GROUPS: Readonly<Record<string, string>> = {
+  "group:openclaw": "group:player-one",
+};
+
+/** One `allow`, `deny` or `alsoAllow` entry, as the group expansion reads it. */
+export function normalizeLegacyToolGroup(entry: string): string {
+  return lookup(LEGACY_TOOL_GROUPS, entry) ?? entry;
+}
+
+// ---------------------------------------------------------------------------
+// T1, S1. The session version key (and the `chat_history_index` column named after it, DB3).
+
+/**
+ * The session version key an older build wrote on a transcript header and a
+ * session entry. No reader takes it there: an entry without the new key is a
+ * legacy chat and is stamped on its first read
+ * (`sessions/legacy-session-version.ts`). `player-one-db/schema.ts` renames the
+ * history index column of the same name once.
+ */
+export const LEGACY_SESSION_VERSION_KEY = "easySessionVersion";
+
+const SESSION_VERSION_KEYS: Readonly<Record<string, string>> = {
+  [LEGACY_SESSION_VERSION_KEY]: "playerOneSessionVersion",
+};
+
+// ---------------------------------------------------------------------------
+// T3, T7. Transcript rows an older build wrote.
+//
+// This build writes the new spellings. The readers an old chat depends on (the
+// model's context, the chat history, the turn index, memory and compaction)
+// read these beside them; a tail-only, cache or diagnostic reader does not,
+// because an old row there stops mattering after the chat's next turn.
+
+/** Keys an older build wrote on a transcript `message` (`turn` also on the entry and its `details`). */
+export const LEGACY_TRANSCRIPT_KEYS = {
+  /** A typed system entry's metadata, read beside `playerOneSystem`. */
+  system: "openclawSystem",
+  /** The durable turn number, read beside `playerOneTurn`. */
+  turn: "openclawTurn",
+  /** An assistant row's display policy, read beside `playerOneDisplay`. */
+  display: "openclawDisplay",
+  /** The mark on a persisted abort partial, read beside `playerOneAbort`. */
+  abort: "openclawAbort",
+  /** A person's row appended without a run, read beside `playerOneAppendedWithoutRun`. */
+  appendedWithoutRun: "openclawAppendedWithoutRun",
+} as const;
+
+/** `customType` values an older build wrote, each read beside the constant it names. */
+export const LEGACY_CUSTOM_TYPES = {
+  /** `MID_TURN_MESSAGE_CUSTOM_TYPE`: a message sent while a turn ran. */
+  midTurnMessage: "openclaw.mid_turn_message",
+  /** The interrupt a `sessions_yield` leaves at a chat's end (`pi-embedded-runner/run/attempt.ts`). */
+  sessionsYieldInterrupt: "openclaw.sessions_yield_interrupt",
+} as const;
+
+// ---------------------------------------------------------------------------
+// T8. The internal-context marker.
+
+/**
+ * The marker's spellings before it named no product. Read wherever the marker
+ * is recognized (`internal-context-marker.ts` and the UI's copy); only in
+ * user-role and custom-role text, never in assistant text.
+ */
+export const LEGACY_INTERNAL_CONTEXT_MARKERS: readonly string[] = [
+  "Easy runtime context (internal):",
+  "OpenClaw runtime context (internal):",
+];
+
+// ---------------------------------------------------------------------------
+// S1 to S7. Session entries.
+
+const SESSION_PROVIDER_FIELDS = ["modelProvider", "providerOverride", "usageModelProvider"] as const;
+const SESSION_MODEL_REF_FIELDS = [
+  "model",
+  "modelOverride",
+  "fallbackNoticeSelectedModel",
+  "fallbackNoticeActiveModel",
+] as const;
+
+function skillsSnapshotNamesLegacySkill(snapshot: unknown): boolean {
+  if (snapshot === undefined) {
+    return false;
+  }
+  let text: string;
+  try {
+    text = JSON.stringify(snapshot) ?? "";
+  } catch {
+    return false;
+  }
+  return Object.keys(LEGACY_SKILL_IDS).some((id) => text.includes(`"${id}"`));
+}
+
+/**
+ * A session entry (a `sessions.json` value or a `sessions.db` row's
+ * `data_json`), as this build reads it: the version key (S1), provider and
+ * model fields (S3), `loadedSkills` (S4), `origin.surface` (S6) and every
+ * native ref in it (S7). A `skillsSnapshot` that names an old skill id is
+ * dropped (S5): it is a cache, rebuilt on the next turn, and keeping it would
+ * offer the model skills under names nothing ships.
+ */
+export function normalizeLegacySessionEntry<T>(entry: T): T {
+  if (!isRecord(entry)) {
+    return entry;
+  }
+  let out: PlainRecord = renameKeys(entry, SESSION_VERSION_KEYS);
+  const model = typeof out.model === "string" ? out.model : undefined;
+  for (const field of SESSION_PROVIDER_FIELDS) {
+    out = mapStringField(out, field, (provider) =>
+      provider === LEGACY_TRANSCRIPT_ONLY_PROVIDER &&
+      model !== undefined &&
+      LEGACY_TRANSCRIPT_ONLY_MODELS.includes(model)
+        ? PLAYER_ONE
+        : normalizeLegacyProviderId(provider),
+    );
+  }
+  for (const field of SESSION_MODEL_REF_FIELDS) {
+    out = mapStringField(out, field, normalizeLegacyModelRef);
+  }
+  out = mapStringField(out, "authProfileOverride", normalizeLegacyAuthProfileId);
+  if (Array.isArray(out.loadedSkills) && out.loadedSkills.every((id) => typeof id === "string")) {
+    out = withField(out, "loadedSkills", normalizeLegacySkillIds(out.loadedSkills as string[]));
+  }
+  if (skillsSnapshotNamesLegacySkill(out.skillsSnapshot)) {
+    out = { ...out };
+    delete out.skillsSnapshot;
+  }
+  if (isRecord(out.origin)) {
+    out = withField(out, "origin", mapStringField(out.origin, "surface", normalizeLegacySidekickSurface));
+  }
+  return normalizeLegacyRefsDeep(out) as T;
+}
+
+// ---------------------------------------------------------------------------
+// A1 to A3. Auth profiles.
+
+/** The vault cut-over marker an older build stamped on a migrated profile (A2). */
+export const LEGACY_VAULT_CUTOVER_MARKERS: Readonly<Record<string, string>> = {
+  "easy-vault-v1": "player-one-vault-v1",
+};
+
+/** A profile's `metadata.vaultCutover`. */
+export function normalizeLegacyVaultCutoverMarker(marker: string): string {
+  return lookup(LEGACY_VAULT_CUTOVER_MARKERS, marker) ?? marker;
+}
+
+function renameRecordKeys<T>(
+  record: Readonly<Record<string, T>>,
+  normalize: (key: string) => string,
+): Record<string, T> {
+  const source = record as Record<string, T>;
+  if (!Object.keys(source).some((key) => normalize(key) !== key)) {
+    return source;
+  }
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(source)) {
+    const next = normalize(key);
+    if (next !== key && hasOwn(source, next)) {
+      continue;
+    }
+    setOwn(out as PlainRecord, next, value);
+  }
+  return out;
+}
+
+function normalizeProfile(profile: unknown): unknown {
+  if (!isRecord(profile)) {
+    return profile;
+  }
+  let out = mapStringField(profile, "provider", normalizeLegacyProviderId);
+  if (isRecord(out.metadata)) {
+    out = withField(out, "metadata", mapStringField(out.metadata, "vaultCutover", normalizeLegacyVaultCutoverMarker));
+  }
+  return out;
+}
+
+function normalizeProfileIdList(value: unknown): unknown {
+  if (Array.isArray(value) && value.every((id) => typeof id === "string")) {
+    return mapUnique(value as string[], normalizeLegacyAuthProfileId);
+  }
+  return typeof value === "string" ? normalizeLegacyAuthProfileId(value) : value;
+}
+
+/**
+ * An auth-profile store (`auth-profiles.json`, or the config's `auth`
+ * block): profile ids as keys of `profiles` and `usageStats` (A3), the
+ * providers keying `order` and `lastGood` and the ids they list (A3), each
+ * profile's `provider` and `metadata.vaultCutover` (A2), and every native ref
+ * (A1). `oauthRefreshFailure` is left alone: its fingerprints are keyed by
+ * the held salt (A4).
+ */
+export function normalizeLegacyAuthProfileStore<T>(store: T): T {
+  if (!isRecord(store)) {
+    return store;
+  }
+  let out: PlainRecord = store;
+  if (isRecord(out.profiles)) {
+    const profiles = renameRecordKeys(out.profiles, normalizeLegacyAuthProfileId);
+    let mapped: PlainRecord = profiles;
+    for (const [id, profile] of Object.entries(profiles)) {
+      const next = normalizeProfile(profile);
+      if (next !== profile) {
+        mapped = mapped === profiles ? { ...profiles } : mapped;
+        setOwn(mapped, id, next);
+      }
+    }
+    out = withField(out, "profiles", mapped);
+  }
+  if (isRecord(out.usageStats)) {
+    out = withField(out, "usageStats", renameRecordKeys(out.usageStats, normalizeLegacyAuthProfileId));
+  }
+  for (const field of ["order", "lastGood"] as const) {
+    const value = out[field];
+    if (!isRecord(value)) {
+      continue;
+    }
+    const keyed = renameRecordKeys(value, normalizeLegacyProviderId);
+    let mapped: PlainRecord = keyed;
+    for (const [provider, ids] of Object.entries(keyed)) {
+      const next = normalizeProfileIdList(ids);
+      if (next !== ids) {
+        mapped = mapped === keyed ? { ...keyed } : mapped;
+        setOwn(mapped, provider, next);
+      }
+    }
+    out = withField(out, field, mapped);
+  }
+  return normalizeLegacyRefsDeep(out) as T;
+}
+
+// ---------------------------------------------------------------------------
+// DB1 to DB3. 1p.db names, renamed once when the file is first opened
+// (`player-one-db/schema.ts`), so this build only ever reads the new ones.
+
+/** The meta table an older build kept its schema version and migration markers in. */
+export const LEGACY_META_TABLE = "easy_meta";
+
+/** The migration-marker key prefix an older build wrote in that table. */
+export const LEGACY_MIGRATION_MARKER_PREFIX = "easy_migration:";
+
+// ---------------------------------------------------------------------------
+// SK1. Front-matter metadata keys.
+
+/**
+ * The keys an older skill or hook keeps its settings under inside its
+ * `metadata:` block, in the old reader's precedence: `easy`, then
+ * `openclaw` (`e8024bfa6f` `canon/frontmatter-metadata-key.ts`). Third-party
+ * skills still write `openclaw`. `clawdbot` was never read and is not here.
+ * Read after `player-one` by `readFrontmatterMetadataBlock`.
+ */
+export const LEGACY_FRONTMATTER_METADATA_KEYS: readonly string[] = ["easy", "openclaw"];
+
+// ---------------------------------------------------------------------------
+// PL1, PL2. Plugin manifests.
+
+/**
+ * A plugin's manifest file name before `1p.plugin.json`, in the old
+ * resolver's precedence: `easy.plugin.json` wins when both exist
+ * (`e8024bfa6f` `canon/plugin-manifest-filename.ts`). An installed plugin
+ * keeps the name it was installed with; `resolvePluginManifestPathIn` reads
+ * these after the new name.
+ */
+export const LEGACY_PLUGIN_MANIFEST_FILENAMES: readonly string[] = ["easy.plugin.json", "openclaw.plugin.json"];
+
+/**
+ * The top-level `package.json` key an older plugin or hook pack keeps its
+ * block under, read after `player-one` (`compat/legacy-names.ts`).
+ */
+export const LEGACY_PACKAGE_MANIFEST_KEYS: readonly string[] = ["openclaw", "easy"];
+
+// ---------------------------------------------------------------------------
+// Values chat platforms send back: posted buttons, menus and modals. The
+// extensions reach these through `plugin-sdk/interactive-runtime`.
+
+/** Slack action ids and modal callback ids a posted message carries: `easy:reply_button:1`, `openclaw:<x>`. */
+export const LEGACY_SLACK_ACTION_ID_PREFIXES: Readonly<Record<string, string>> = {
+  "easy:": "player-one:",
+  "openclaw:": "player-one:",
+};
+
+/** Slack command-argument button action ids, whole, as a posted argument menu carries them. */
+export const LEGACY_SLACK_COMMAND_ARG_ACTION_IDS: Readonly<Record<string, string>> = {
+  easy_cmdarg: "player_one_cmdarg",
+  openclaw_cmdarg: "player_one_cmdarg",
+};
+
+/** A Slack action id or modal callback id from a posted message, as this build reads it. */
+export function normalizeLegacySlackActionId(id: string): string {
+  return swapPrefix(id, LEGACY_SLACK_ACTION_ID_PREFIXES);
+}
+
+/**
+ * The keys a posted Mattermost button's integration context carried the
+ * signed channel id under. The token is computed over the context as it
+ * arrives, so a reader verifies the context first and reads the channel id
+ * through these keys after; it never renames keys before the check.
+ */
+export const LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS: readonly string[] = [
+  "__easy_channel_id",
+  "__openclaw_channel_id",
+];
+
+// ---------------------------------------------------------------------------
+// Values peers and outside callers send.
+
+/**
+ * Inbound header prefixes an older caller sends (a webhook, the voice-bot, a
+ * hook script). Accepted on read, never sent; `wire-headers.ts` owns the
+ * mapping because it owns the new prefix.
+ */
+export const LEGACY_WIRE_HEADER_PREFIXES: readonly string[] = ["x-easy-", "x-openclaw-"];
+
+// ---------------------------------------------------------------------------
+// V2. Vault item aliases.
+
+/**
+ * The alias prefix a dynamic-tool secret slot was attached under,
+ * `easy:dynamic-tool-secret:<slot>`. Aliases live inside the encrypted item
+ * metadata, so they are read under either prefix and never rewritten.
+ */
+export const LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
+
+// ---------------------------------------------------------------------------
+// C2 to C10. The config file.
+
+/** Apply `map` to `record[key]` when the key is there. */
+function mapAt(record: PlainRecord, key: string, map: (value: unknown) => unknown): PlainRecord {
+  return hasOwn(record, key) ? withField(record, key, map(record[key])) : record;
+}
+
+/** `map` applied one level down, at `key`, when the value is an object. */
+function within(key: string, map: (value: unknown) => unknown): (value: unknown) => unknown {
+  return (value) => (isRecord(value) ? mapAt(value, key, map) : value);
+}
+
+/** A string list mapped element by element, duplicates dropped. */
+function eachString(normalize: (value: string) => string): (value: unknown) => unknown {
+  return (value) =>
+    Array.isArray(value) && value.every((item) => typeof item === "string") ? mapUnique(value, normalize) : value;
+}
+
+/** A record with its keys mapped. */
+function eachKey(normalize: (key: string) => string): (value: unknown) => unknown {
+  return (value) => (isRecord(value) ? renameRecordKeys(value, normalize) : value);
+}
+
+/**
+ * A config object (`1p.json` with its includes resolved, or a candidate a
+ * write validates), as this build reads it. Called once, before schema
+ * validation (`config/validation.ts`), so the strict schema sees new
+ * spellings and a write persists them:
+ *   - every native vault and connection ref (C2);
+ *   - `browser.defaultProfile`, the `browser.profiles` keys and drivers (C3
+ *     to C5) and `nodeHost.browserProxy.allowProfiles` (C6);
+ *   - the plugin ids in `plugins.entries`, `plugins.installs`,
+ *     `plugins.allow` and `plugins.deny` (C10);
+ *   - the skill ids in `skills.allowBundled` and the `skills.entries` keys
+ *     (C8);
+ *   - the `models.providers` and `agents.defaults.models` keys, and the
+ *     `auth` block as an auth-profile store (C9).
+ * Tool groups (C7) and an agent's own skill list are read where they are
+ * expanded, so agent files and per-agent overrides are covered too.
+ */
+export function normalizeLegacyConfig<T>(config: T): T {
+  if (!isRecord(config)) {
+    return config;
+  }
+  let out: PlainRecord = normalizeLegacyRefsDeep(config);
+  out = mapAt(out, "browser", (browser) => {
+    if (!isRecord(browser)) {
+      return browser;
+    }
+    const named = mapStringField(browser, "defaultProfile", normalizeLegacyBrowserProfileName);
+    return isRecord(named.profiles)
+      ? withField(named, "profiles", normalizeLegacyBrowserProfiles(named.profiles))
+      : named;
+  });
+  out = mapAt(
+    out,
+    "nodeHost",
+    within("browserProxy", within("allowProfiles", eachString(normalizeLegacyBrowserProfileName))),
+  );
+  out = mapAt(out, "plugins", (plugins) => {
+    let next = plugins;
+    for (const key of ["entries", "installs"]) {
+      next = within(key, eachKey(normalizeLegacyPluginId))(next);
+    }
+    for (const key of ["allow", "deny"]) {
+      next = within(key, eachString(normalizeLegacyPluginId))(next);
+    }
+    return next;
+  });
+  out = mapAt(out, "skills", (skills) =>
+    within(
+      "entries",
+      eachKey(normalizeLegacySkillId),
+    )(within("allowBundled", eachString(normalizeLegacySkillId))(skills)),
+  );
+  out = mapAt(out, "models", within("providers", eachKey(normalizeLegacyProviderId)));
+  out = mapAt(out, "agents", within("defaults", within("models", eachKey(normalizeLegacyModelRef))));
+  out = mapAt(out, "auth", normalizeLegacyAuthProfileStore);
+  return out as T;
+}
+
+// ---------------------------------------------------------------------------
+// Held stored formats. Names that cannot be read both ways: they sit inside a
+// MAC, a key derivation or an AEAD's associated data, or another program
+// checks them byte for byte. They keep their first spelling for everyone, new
+// installs included. Each owner exports its own under the name below; the
+// bytes are pinned by `held-stored-formats.test.ts` and listed in
+// planning/rename-player-one/held-names.md. The Mattermost button key and the
+// voice-bot's own copy of its labels are the two that cannot import this
+// module, and are pinned by source there instead.
+
+/** The vault record AEAD label (`vault/crypto.ts`): every stored vault row authenticates against it. */
+export const VAULT_RECORD_CONTEXT_LABEL = "easy-vault";
+
+/** HKDF salt of a speaker's A2A subject id (`a2a/instance-hmac.ts`): peers key our agents by the digest. */
+export const A2A_SUBJECT_HMAC_PURPOSE = "easy.a2a.subject";
+
+/** HKDF salt of a public-link visitor's declared id (`a2a/instance-hmac.ts`): visitor contacts are filed by it. */
+export const A2A_OPEN_VISITOR_HMAC_PURPOSE = "easy.a2a.open.visitor";
+
+/** HKDF info of the A2A pairing proof key (`a2a/pairing/proof.ts`): both sides of a pairing derive it. */
+export const A2A_PAIRING_PROOF_KEY_LABEL = "easy-a2a-pair-proof-key";
+
+/** First field of every A2A pairing proof transcript (`a2a/pairing/proof.ts`), held with the key label. */
+export const A2A_PAIRING_PROOF_TRANSCRIPT_LABEL = "easy-a2a-pair-proof-transcript";
+
+/** The A2A request signature tag (`a2a/request-auth.ts`): inside every peer's signature base. */
+export const A2A_SIGNATURE_TAG = "easy-a2a-v1";
+
+/** HMAC message of the voice-bot credential (`voice/gateway-identity.ts`; the voice-bot's `auth.py` derives it too). */
+export const VOICE_BOT_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1";
+
+/** First line of a signed voice call start (`voice/gateway-identity.ts`; `auth.py` `START_PROOF_LABEL`). */
+export const VOICE_START_PROOF_LABEL = "easy-voice-start-v1";
+
+/** Salt of a refresh credential's fingerprint (`agents/auth-profiles/oauth-refresh-failure.ts`): stored failure state is keyed by it. */
+export const OAUTH_REFRESH_CREDENTIAL_HASH_SALT = "easy-oauth-refresh-v1";
+
+/** Version tag every move request signature starts with (`backup/move/auth.ts`): the two instances may run different builds. */
+export const MOVE_SIGNATURE_LABEL = "easy-move-1";
+
+/** HMAC message the move request-signing key is derived under (`backup/move/auth.ts`): the old instance stores the key. */
+export const MOVE_SIGNING_KEY_LABEL = "easy-move-1 request signing";
+
+/** First line of every payload signed for the APNs push relay (`infra/push-apns.relay.ts`), a separately deployed service. */
+export const APNS_RELAY_SEND_SIGNATURE_LABEL = "openclaw-relay-send-v1";
+
+/** The header names the APNs push relay reads (`canon/wire-headers.ts`), outside our header family. */
+export const APNS_RELAY_DEVICE_ID_HEADER = "x-openclaw-gateway-device-id";
+export const APNS_RELAY_SIGNATURE_HEADER = "x-openclaw-gateway-signature";
+export const APNS_RELAY_SIGNED_AT_HEADER = "x-openclaw-gateway-signed-at-ms";
+
+/**
+ * The auth profile id an earlier build linked the platform's Groq key as
+ * (`vault/managed-infrastructure-credentials.ts` finds and removes that row
+ * at boot by this exact id). Read only, never written.
+ */
+export const LEGACY_MANAGED_GROQ_PROFILE_ID = "groq:easy-infrastructure";
+
+/**
+ * What outside services know us by (held third-party names, RULES.md section
+ * 5): the attribution OpenAI and OpenRouter receive
+ * (`agents/provider-attribution.ts`; the OpenAI originator is checked against
+ * the Codex client) and the referrer xAI's OAuth flow is registered with
+ * (`agents/auth-profiles/oauth-start.ts`). Renaming them is the vendor's
+ * change to make, not ours.
+ */
+export const PROVIDER_ATTRIBUTION_PRODUCT = "OpenClaw";
+export const PROVIDER_ATTRIBUTION_ORIGINATOR = "openclaw";
+export const OPENROUTER_ATTRIBUTION_REFERER = "https://openclaw.ai";
+export const XAI_OAUTH_REFERRER = "openclaw";

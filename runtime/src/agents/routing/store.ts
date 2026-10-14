@@ -1,11 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/legacy-names.js";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
-import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { canonicalModelKey } from "../model-key.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 import { emitRouteEvent } from "./events.js";
@@ -453,12 +454,25 @@ function bump(s: StoreState): void {
   s.revision += 1;
 }
 
+/**
+ * A string in a stored routing value, read the way this build names it: a
+ * provider id or `provider/model` ref an older build wrote under a renamed
+ * provider (`canon/legacy-names.ts`, ruling 45) comes back under the new id,
+ * and every other string comes back unchanged. The next write stores it so.
+ */
+function reviveLegacyModelRef(_key: string, value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  return value.includes("/") ? normalizeLegacyModelRef(value) : normalizeLegacyProviderId(value);
+}
+
 function parseJson<T>(raw: string | null | undefined): T | undefined {
   if (!raw) {
     return undefined;
   }
   try {
-    return JSON.parse(raw) as T;
+    return JSON.parse(raw, reviveLegacyModelRef) as T;
   } catch {
     return undefined;
   }

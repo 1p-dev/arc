@@ -1,3 +1,5 @@
+import { DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME } from "../browser/constants.js";
+import { LEGACY_BROWSER_PROFILE_NAMES, normalizeLegacyBrowserProfileName } from "../canon/legacy-names.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { emitProjectsChanged } from "./events.js";
 import type { ProjectBrowserProfile } from "./types.js";
@@ -22,6 +24,21 @@ function normalizeProfileName(value: string): string {
   return nonEmpty(value, "browser_profile_required").toLowerCase();
 }
 
+/**
+ * The spellings a profile may be stored under. An older build linked the
+ * default profile under its old names; those rows read as the default
+ * profile (ruling 45) and are unlinked with it.
+ */
+function storedProfileNames(profileName: string): string[] {
+  return profileName === DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
+    ? [profileName, ...LEGACY_BROWSER_PROFILE_NAMES]
+    : [profileName];
+}
+
+function placeholders(values: readonly unknown[]): string {
+  return values.map(() => "?").join(", ");
+}
+
 function assertProject(projectId: string): string {
   const normalized = nonEmpty(projectId, "project_id_required");
   const found = getPlayerOneDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(normalized);
@@ -34,7 +51,7 @@ function assertProject(projectId: string): string {
 function fromRow(row: BrowserProfileRow): ProjectBrowserProfile {
   return {
     projectId: row.project_id,
-    profileName: row.profile_name,
+    profileName: normalizeLegacyBrowserProfileName(row.profile_name),
     isDefault: row.is_default === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -63,7 +80,7 @@ export function getProjectDefaultBrowserProfile(projectIdValue: string): string 
         WHERE project_id = ? AND is_default = 1`,
     )
     .get(projectId) as { profile_name: string } | undefined;
-  return row?.profile_name ?? null;
+  return row ? normalizeLegacyBrowserProfileName(row.profile_name) : null;
 }
 
 export function linkProjectBrowserProfile(input: {
@@ -111,11 +128,13 @@ export function setProjectDefaultBrowserProfile(projectId: string, profileName: 
 
 export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameValue: string): boolean {
   const projectId = assertProject(projectIdValue);
-  const profileName = normalizeProfileName(profileNameValue);
+  const profileNames = storedProfileNames(normalizeProfileName(profileNameValue));
   const changed = Number(
     getPlayerOneDb()
-      .prepare("DELETE FROM project_browser_profiles WHERE project_id = ? AND profile_name = ?")
-      .run(projectId, profileName).changes ?? 0,
+      .prepare(
+        `DELETE FROM project_browser_profiles WHERE project_id = ? AND profile_name IN (${placeholders(profileNames)})`,
+      )
+      .run(projectId, ...profileNames).changes ?? 0,
   );
   if (changed > 0) {
     emitProjectsChanged({ action: "browser_profile_unlink", projectId });
@@ -124,9 +143,11 @@ export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameV
 }
 
 export function removeBrowserProfileBindings(profileNameValue: string): number {
-  const profileName = normalizeProfileName(profileNameValue);
+  const profileNames = storedProfileNames(normalizeProfileName(profileNameValue));
   const changed = Number(
-    getPlayerOneDb().prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?").run(profileName).changes ?? 0,
+    getPlayerOneDb()
+      .prepare(`DELETE FROM project_browser_profiles WHERE profile_name IN (${placeholders(profileNames)})`)
+      .run(...profileNames).changes ?? 0,
   );
   if (changed > 0) {
     emitProjectsChanged({ action: "browser_profile_delete" });

@@ -360,6 +360,9 @@ function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The product's name is two words, and keeps both capitals in a sentence-cased label. */
+const PRODUCT_NAME_WORDS = /\bplayer one\b/giu;
+
 /**
  * An identifier as words: "player-one-workspaces" and "my_custom_skill" become
  * "Player One workspaces" and "My custom skill". Generic on purpose, because skills
@@ -372,7 +375,7 @@ export function humaniseName(raw: string): string {
     .replace(/[-_./\\]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return words ? sentenceCase(words) : raw;
+  return words ? sentenceCase(words).replace(PRODUCT_NAME_WORDS, "Player One") : raw;
 }
 
 export function toolProgressLabel(raw: string): string {

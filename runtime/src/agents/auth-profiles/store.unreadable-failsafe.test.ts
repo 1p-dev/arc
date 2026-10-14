@@ -198,4 +198,33 @@ describe("auth store unreadable fail-safe", () => {
     const onDisk = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
     expect(onDisk.profiles).toEqual(result?.profiles);
   });
+
+  it("reads a store an older build wrote under the new provider, profile and vault names (ruling 45)", () => {
+    // Literal on purpose: the spellings a store written before the rename carries.
+    const older = {
+      version: AUTH_STORE_VERSION,
+      profiles: {
+        "easy-voice:platform": {
+          type: "api_key",
+          provider: "easy-voice",
+          keyRef: { source: "vault", provider: "easy", id: "groq-item" },
+          metadata: { vaultCutover: "easy-vault-v1" },
+        },
+      },
+      order: { "easy-voice": ["easy-voice:platform"] },
+    };
+    fs.writeFileSync(authPath, `${JSON.stringify(older)}\n`, "utf8");
+
+    const store = loadAuthProfileStore();
+
+    expect(store.profiles).toEqual({
+      "player-one-voice:platform": {
+        type: "api_key",
+        provider: "player-one-voice",
+        keyRef: { source: "vault", provider: "player-one", id: "groq-item" },
+        metadata: { vaultCutover: "player-one-vault-v1" },
+      },
+    });
+    expect(store.order).toEqual({ "player-one-voice": ["player-one-voice:platform"] });
+  });
 });

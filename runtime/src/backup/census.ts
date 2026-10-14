@@ -42,10 +42,10 @@
 // inventory".
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
-import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
+import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
 import { INSTANCE_ARCHIVE_PATHS, censusKey, isSafeRelativePath } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
@@ -198,14 +198,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "1p.json",
     "The live config travels key by key (the `config:` entries) in instance/config.json, never as a file, so its instance-bound keys stay on the target.",
   ),
-  pathOwner(
-    "leave",
-    "state",
-    "1p.json",
-    "The live config under its older name; travels key by key like 1p.json.",
-  ),
   pathOwner("leave", "state", "1p.json.*", "The config backup ring and last-good copies; the target keeps its own."),
-  pathOwner("leave", "state", "1p.json.*", "The config backup ring under the older name."),
   pathOwner("leave", "state", "config-backups", "Gateway config backups; the target keeps its own."),
   pathOwner(
     "leave",
@@ -487,7 +480,6 @@ export const CENSUS: readonly CensusEntry[] = [
     "1p.json",
     "A compatibility link to the live config, or on older tenants the search indexer's own tree; the target keeps its own.",
   ),
-  pathOwner("keepTarget", "home", "1p.json", "A compatibility link to the live config; the target keeps its own."),
   packedBy(
     "home",
     "workspaces",
@@ -550,12 +542,7 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "packer", packer: "chat" },
     "Each chat's catalogue row travels with the chat.",
   ),
-  table(
-    "1p.db",
-    "session_projects",
-    { owner: "packer", packer: "chat" },
-    "Each chat's projects travel with the chat.",
-  ),
+  table("1p.db", "session_projects", { owner: "packer", packer: "chat" }, "Each chat's projects travel with the chat."),
   table("1p.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
   table(
     "1p.db",

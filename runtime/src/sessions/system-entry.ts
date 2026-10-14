@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { normalizeLegacySidekickKey, normalizeLegacySystemEntryType } from "../canon/legacy-names.js";
 
 /**
  * System transcript entries.
@@ -383,6 +384,10 @@ function normalizeOptionalString(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+function mapOptional(value: string | undefined, map: (value: string) => string): string | undefined {
+  return value === undefined ? undefined : map(value);
+}
+
 function normalizeModelContextLimit(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
@@ -398,7 +403,10 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
     return undefined;
   }
   const record = value as Record<string, unknown>;
-  if (!isSystemEntryType(record.type)) {
+  // An older build stored the Sidekick line type and rollup keys under their
+  // old names; read them as the new ones.
+  const type = typeof record.type === "string" ? normalizeLegacySystemEntryType(record.type) : record.type;
+  if (!isSystemEntryType(type)) {
     return undefined;
   }
   const severity = isSystemSeverity(record.severity) ? record.severity : "info";
@@ -408,12 +416,12 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
       : undefined;
   const modelContextLimit = normalizeModelContextLimit(record.modelContextLimit);
   return {
-    type: record.type,
+    type,
     severity,
     // Old transcripts can contain false. Upgrade those records at read time so
     // the forwarding flag never suppresses an entry; keyed rollup is separate.
     forwardToModel: true,
-    rollupKey: normalizeOptionalString(record.rollupKey),
+    rollupKey: mapOptional(normalizeOptionalString(record.rollupKey), normalizeLegacySidekickKey),
     ...(modelContextLimit !== undefined ? { modelContextLimit } : {}),
     ...(data ? { data } : {}),
   };

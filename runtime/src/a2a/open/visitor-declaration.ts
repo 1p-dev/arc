@@ -34,7 +34,7 @@
  * SDK can grow the object without this reader refusing it.
  */
 
-import { a2aInstanceHmac } from "../instance-hmac.js";
+import { A2A_OPEN_VISITOR_HMAC_PURPOSE, a2aInstanceHmac } from "../instance-hmac.js";
 
 /** The metadata key a public caller declares its visitor id under. */
 export const A2A_OPEN_VISITOR_METADATA_KEY = "player-one.visitor";
@@ -66,7 +66,7 @@ export function readA2aOpenVisitorDeclaration(metadata: unknown): string | undef
 export function a2aOpenDeclaredVisitorKey(publicationId: string, visitorId: string): string | undefined {
   // The newline cannot occur in either half (a publication id is a uuid and
   // the visitor id is base64url), so the pair is unambiguous.
-  const digest = a2aInstanceHmac("player-one.a2a.open.visitor", `${publicationId}\n${visitorId}`);
+  const digest = a2aInstanceHmac(A2A_OPEN_VISITOR_HMAC_PURPOSE, `${publicationId}\n${visitorId}`);
   return digest ? `${A2A_OPEN_DECLARED_VISITOR_KEY_MARK}${digest}` : undefined;
 }
 

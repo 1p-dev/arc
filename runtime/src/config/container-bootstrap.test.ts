@@ -462,7 +462,7 @@ describe("container config bootstrap", () => {
     );
 
     expect(applied?.config.plugins.load.paths).toEqual([]);
-    expect(applied?.config.plugins.allow).toEqual(["player-one-models", "email"]);
+    expect(applied?.config.plugins.allow).toEqual(["email", "player-one-models"]);
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
     // The chunk-23 seed named /app/team-orchestration; the flip retires that
     // path and the seeded entry in the same pass.
@@ -902,7 +902,7 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
       env,
     );
 
-    expect(applied?.config.plugins.allow).toEqual(["player-one-models", "email", "telegram"]);
+    expect(applied?.config.plugins.allow).toEqual(["email", "player-one-models", "telegram"]);
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
   });
 
@@ -957,7 +957,10 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
   it("never removes an operator-added id", () => {
     containerWithEmail();
     const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [] }, allow: ["operator-custom", "player-one-models"] }, channels: enabled("telegram") },
+      {
+        plugins: { load: { paths: [] }, allow: ["operator-custom", "player-one-models"] },
+        channels: enabled("telegram"),
+      },
       env,
     );
 
@@ -970,7 +973,7 @@ describe("the bundled-safe plugin allowlist (#77)", () => {
       { plugins: { load: { paths: [] }, allow: ["telegram", "player-one-models"] }, channels: enabled("telegram") },
       env,
     );
-    expect(first?.config.plugins.allow).toEqual(["player-one-models", "email", "telegram"]);
+    expect(first?.config.plugins.allow).toEqual(["email", "player-one-models", "telegram"]);
 
     const second = applyContainerConfigBootstrap(first?.config as PlayerOneConfig, env);
     expect(second?.config.plugins.allow).toEqual(first?.config.plugins.allow);

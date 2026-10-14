@@ -1,10 +1,16 @@
+import { normalizeLegacySkillId } from "../../canon/legacy-names.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 
+/**
+ * A declared skill list, trimmed. A shipped skill's old id an agent was
+ * created with (`LEGACY_SKILL_IDS`) reads as the id it ships under now
+ * (operator ruling 45).
+ */
 export function normalizeSkillFilter(skillFilter?: ReadonlyArray<unknown>): string[] | undefined {
   if (skillFilter === undefined) {
     return undefined;
   }
-  return normalizeStringEntries(skillFilter);
+  return normalizeStringEntries(skillFilter).map(normalizeLegacySkillId);
 }
 
 export function normalizeSkillFilterForComparison(skillFilter?: ReadonlyArray<unknown>): string[] | undefined {

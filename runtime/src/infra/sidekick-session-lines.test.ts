@@ -158,7 +158,11 @@ describe("planSidekickLineEntries", () => {
   it("finds an announcement that already carried the line, and does not repeat it", () => {
     // A mode change or reconnect announcement lands mid-conversation in the
     // chats that were driving the computer, with the line after the change.
-    const history = [USER, sidekickEntry("n-pc", { computer: "Frank's PC", connection: "up", line: PC.line }), ASSISTANT];
+    const history = [
+      USER,
+      sidekickEntry("n-pc", { computer: "Frank's PC", connection: "up", line: PC.line }),
+      ASSISTANT,
+    ];
 
     expect(planSidekickLineEntries({ messages: history, nodes: [PC] })).toEqual([]);
   });
@@ -212,7 +216,11 @@ describe("listSidekickLineNodes", () => {
   it("lists the computers that report a mode, with the line the prompt builder would render, in its order", () => {
     setSidekickPromptNodeSource({
       listConnected: () => [
-        { nodeId: "n-pc", displayName: "Frank's PC", caps: ["sidekick.mode:full-access", "sidekick.shell:PowerShell 7"] },
+        {
+          nodeId: "n-pc",
+          displayName: "Frank's PC",
+          caps: ["sidekick.mode:full-access", "sidekick.shell:PowerShell 7"],
+        },
         { nodeId: "n-box", displayName: "runner-host", caps: [] },
         { nodeId: "n-mac", displayName: "Frank's MacBook", caps: ["sidekick.mode:observe"] },
       ],
@@ -248,5 +256,15 @@ describe("withoutOperatorDeviceEntries", () => {
   it("returns the same array when there is nothing to take out, so the payload is untouched", () => {
     const messages = [USER, ASSISTANT];
     expect(withoutOperatorDeviceEntries(messages)).toBe(messages);
+  });
+
+  it("takes out a surface entry written before the rename, under its old surface name (ruling 45)", () => {
+    // Literal on purpose: the surface an older Sidekick reported, as stored.
+    const oldBrowser = buildSystemEntryMessage({
+      type: "system-notice",
+      text: "Surface attached: rider-browser",
+      data: { source: "surface", surface: "rider-browser", event: "attached", instanceId: "b1" },
+    });
+    expect(withoutOperatorDeviceEntries([USER, oldBrowser, ASSISTANT])).toEqual([USER, ASSISTANT]);
   });
 });

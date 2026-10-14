@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 
 export const INTERNAL_SYSTEM_TURN_DISPLAY_REASON = "internal-system-entry-turn";
 
@@ -11,7 +12,9 @@ function readDisplayMetadata(message: unknown): PlayerOneDisplayMetadata | undef
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
-  const value = (message as Record<string, unknown>).playerOneDisplay;
+  const record = message as Record<string, unknown>;
+  // A row an older build wrote carries the policy under the old key.
+  const value = record.playerOneDisplay ?? record[LEGACY_TRANSCRIPT_KEYS.display];
   return value && typeof value === "object" && !Array.isArray(value) ? (value as PlayerOneDisplayMetadata) : undefined;
 }
 
@@ -52,10 +55,15 @@ export function isHiddenInternalSystemTurnAssistant(message: unknown): boolean {
 
 /** Remove Player One-only display policy before an agent message reaches a provider. */
 export function stripMessageDisplayMetadata(message: AgentMessage): AgentMessage {
-  if (!message || typeof message !== "object" || !("playerOneDisplay" in message)) {
+  if (
+    !message ||
+    typeof message !== "object" ||
+    !("playerOneDisplay" in message || LEGACY_TRANSCRIPT_KEYS.display in message)
+  ) {
     return message;
   }
   const next = { ...(message as unknown as Record<string, unknown>) };
   delete next.playerOneDisplay;
+  delete next[LEGACY_TRANSCRIPT_KEYS.display];
   return next as unknown as AgentMessage;
 }

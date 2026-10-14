@@ -6,6 +6,7 @@ import {
 } from "player-one/plugin-sdk/command-auth";
 import { type ChatCommandDefinition, type CommandArgs } from "player-one/plugin-sdk/command-auth";
 import { resolveNativeCommandsEnabled, resolveNativeSkillsEnabled } from "player-one/plugin-sdk/config-runtime";
+import { LEGACY_SLACK_COMMAND_ARG_ACTION_IDS } from "player-one/plugin-sdk/interactive-runtime";
 import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { chunkItems } from "player-one/plugin-sdk/text-runtime";
@@ -827,4 +828,8 @@ export async function registerSlackMonitorSlashCommands(params: {
     });
   };
   registerArgAction(SLACK_COMMAND_ARG_ACTION_ID);
+  // An argument menu posted before the rename carries the old action id.
+  for (const legacy of Object.keys(LEGACY_SLACK_COMMAND_ARG_ACTION_IDS)) {
+    registerArgAction(legacy);
+  }
 }

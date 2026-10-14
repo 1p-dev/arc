@@ -61,7 +61,7 @@ describe("parsePresentation", () => {
       "?presentation=compact&surface=sidekick-desktop" +
         "&os=Windows&osVersion=11&device=host.example.com" +
         "&hardware=Dell%20XPS%2015%209530%2C%20Intel%20Core%20i7-13700H%2C%2032%20GB" +
-        "&app=Player One%20Sidekick%20desktop&appVersion=1.2.0" +
+        "&app=Sidekick%20desktop&appVersion=1.2.0" +
         "&browser=Chrome&browserVersion=140" +
         "&token=secret&userAgent=Mozilla",
     );
@@ -141,7 +141,7 @@ describe("parsePresentation, the side panel", () => {
       parsePresentation(
         "/sidekick/mai/8f0c",
         "?presentation=sidebar&surface=sidekick-desktop&os=Windows&osVersion=11" +
-          "&device=host.example.com&app=Player One%20Sidekick%20desktop&appVersion=1.2.0&token=secret",
+          "&device=host.example.com&app=Sidekick%20desktop&appVersion=1.2.0&token=secret",
       ),
     ).toEqual({
       compact: false,

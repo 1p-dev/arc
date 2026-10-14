@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
 import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX, type SystemEntryMeta } from "../sessions/system-entry.js";
 
@@ -127,7 +128,9 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   const raw = message as unknown as Record<string, unknown>;
   const next = { ...raw };
   delete next.playerOneSystem;
+  delete next[LEGACY_TRANSCRIPT_KEYS.system];
   delete next.playerOneAbort;
+  delete next[LEGACY_TRANSCRIPT_KEYS.abort];
 
   if (raw.role === "assistant") {
     delete next.api;
@@ -172,7 +175,7 @@ export function isAgentTurnContextMessage(message: unknown): boolean {
   if (raw[AGENT_TURN_CONTEXT_WIRE_STAMP] === true) {
     return true;
   }
-  const system = raw.playerOneSystem;
+  const system = raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system];
   return (
     !!system &&
     typeof system === "object" &&
@@ -303,7 +306,8 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
   const converted: AgentMessage[] = [];
   for (const message of messages) {
     const raw = message as unknown as Record<string, unknown>;
-    const meta = normalizeSystemEntryMeta(raw.playerOneSystem);
+    // A replayed row an older build wrote carries the old key.
+    const meta = normalizeSystemEntryMeta(raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system]);
     if (!meta) {
       converted.push(message);
       continue;

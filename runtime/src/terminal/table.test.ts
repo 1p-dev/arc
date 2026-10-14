@@ -94,7 +94,8 @@ describe("renderTable", () => {
 
   it("trims leading spaces on wrapped ANSI-colored continuation lines", () => {
     const out = renderTable({
-      width: 113,
+      // Sized so the Description wraps with "Use when" starting a continuation line.
+      width: 115,
       columns: [
         { key: "Status", header: "Status", minWidth: 10 },
         { key: "Skill", header: "Skill", minWidth: 18, flex: true },

@@ -64,7 +64,7 @@ const ALLOWLIST: Record<string, string> = {
   "runtime/src/sessions/session-lineage-backfill.ts":
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
   "runtime/src/player-one-db/schema.ts":
-    "the migrator that owns player_one_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker.",
+    "the migrator that owns player_one_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker. It also renames an older build's easy_migration:<id> markers to the runner's prefix once, when the file is first opened (operator ruling 45); it moves markers the runner wrote and never writes a new one.",
   "runtime/src/gateway/chat-history-index.ts":
     "orphan-sweep cursor. A resumable position for a recurring sweep, not a one-time marker; losing it repeats one slice.",
   "runtime/src/gateway/compaction-reports-store.ts":

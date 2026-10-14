@@ -1,3 +1,4 @@
+import { LEGACY_CUSTOM_TYPES, LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import { FLOW_SOURCE_CHANNEL, isHttpApiSourceChannel, MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
@@ -274,14 +275,17 @@ function answeredPromptId(record: Record<string, unknown>): string | undefined {
   const message = isPlainObject(record.message) ? record.message : undefined;
   let text: string | undefined;
   if (message) {
-    if (message.role !== "user" || message.playerOneSystem !== undefined) {
+    if (message.role !== "user" || (message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]) !== undefined) {
       return undefined;
     }
     if (!isPersonsAnswerRow(message.provenance, message.teamChat)) {
       return undefined;
     }
     text = messageText(message.content);
-  } else if (record.type === "custom_message" && record.customType === MID_TURN_MESSAGE_CUSTOM_TYPE) {
+  } else if (
+    record.type === "custom_message" &&
+    (record.customType === MID_TURN_MESSAGE_CUSTOM_TYPE || record.customType === LEGACY_CUSTOM_TYPES.midTurnMessage)
+  ) {
     const details = isPlainObject(record.details) ? record.details : {};
     if (details.source !== "user" || !isPersonsAnswerRow(details.inputProvenance, details.teamChat)) {
       return undefined;

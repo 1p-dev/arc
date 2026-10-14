@@ -16,14 +16,28 @@
  * through the product (operator finding, 2026-09-03). A neutral marker never
  * needs renaming again.
  *
+ * Transcripts written before the marker named no product carry one of two
+ * older spellings, which every reader still recognizes (operator ruling 45,
+ * planning/rename-player-one/PLAN.md: keep old spellings, write new ones).
+ * They are `LEGACY_INTERNAL_CONTEXT_MARKERS` in `legacy-names.ts`; this build
+ * only ever emits the neutral one.
+ *
  * The UI's copy, `ui/src/lib/internal-context-marker.ts`, is pinned to this
  * module by `internal-context-marker.ui-parity.test.ts`.
  */
 
+import { LEGACY_INTERNAL_CONTEXT_MARKERS } from "./legacy-names.js";
+
 /** The marker the runtime emits. */
 export const INTERNAL_CONTEXT_MARKER = "Runtime context (internal):";
 
-/** Does this text already carry a runtime-context block? */
+/** Every spelling a reader recognizes, the emitted one first. */
+export const INTERNAL_CONTEXT_MARKERS: readonly string[] = [
+  INTERNAL_CONTEXT_MARKER,
+  ...LEGACY_INTERNAL_CONTEXT_MARKERS,
+];
+
+/** Does this text already carry a runtime-context block, under any spelling? */
 export function hasInternalContextMarker(text: string): boolean {
-  return text.includes(INTERNAL_CONTEXT_MARKER);
+  return INTERNAL_CONTEXT_MARKERS.some((marker) => text.includes(marker));
 }

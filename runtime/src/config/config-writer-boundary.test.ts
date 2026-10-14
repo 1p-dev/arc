@@ -20,6 +20,9 @@ const NON_PRODUCTION_CODE_FILES = new Set([
   path.join(RUNTIME_ROOT, "src", "gateway", "test-helpers.mocks.ts"),
   path.join(RUNTIME_ROOT, "src", "gateway", "test-helpers.server.ts"),
   path.join(RUNTIME_ROOT, "src", "gateway", "test-temp-config.ts"),
+  // Writes the agents list into a temp-directory `1p.json` for the A2A suites;
+  // a helper rather than a `.test.ts`, and imported only by tests.
+  path.join(RUNTIME_ROOT, "src", "a2a", "a2a.test-helpers.ts"),
 ]);
 
 async function readRuntimeSource(relativePath: string): Promise<string> {
@@ -501,12 +504,16 @@ describe("production config writer boundary", () => {
     expect(source).toMatch(/writeConfigFile\(next,\s*writeOptions\)/u);
   });
 
-  it("keeps the doctor legacy config copy strictly missing-only", async () => {
+  it("keeps the doctor preflight from copying any config file", async () => {
+    // The preflight once copied a ~/.clawdbot or ~/.moldbot config into place,
+    // missing-only. The rename to Player One dropped that copy: the host step
+    // folds those old configs into 1p.json (RULES.md H13), so the preflight
+    // now reads the config and never writes or copies one.
     const source = await readRuntimeSource("src/commands/doctor-config-preflight.ts");
     const copyCalls = [...source.matchAll(/\bfs\.copyFile\s*\(([^)]*)\)/gu)].map((match) => match[1] ?? "");
 
-    expect(copyCalls).toEqual(["legacyPath, targetPath, fs.constants.COPYFILE_EXCL"]);
-    expect(source).toMatch(/await fs\.access\(targetPath\);\s*return changes;/u);
+    expect(copyCalls).toEqual([]);
+    expect(source).not.toMatch(/\b(?:copyFile|writeFile|rename)(?:Sync)?\s*\(/u);
   });
 
   it("runs non-wizard channel lifecycle effects only after the central write", async () => {
@@ -789,7 +796,7 @@ describe("production config writer boundary", () => {
       [
         "runtime/scripts/podman/setup.sh: non-exclusive first create",
         podmanSetup,
-        /if \[\[ ! -f "\$PLAYER_ONE_CONFIG\/player-one\.json" \]\]; then[\s\S]*?cat > '\$PLAYER_ONE_CONFIG\/player-one\.json'/u,
+        /if \[\[ ! -f "\$PLAYER_ONE_CONFIG\/1p\.json" \]\]; then[\s\S]*?cat > '\$PLAYER_ONE_CONFIG\/1p\.json'/u,
       ],
       [
         "runtime/scripts/run-player-one-podman.sh: non-exclusive first create",

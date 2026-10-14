@@ -159,6 +159,6 @@ describe("UpdateGate inside the app router (#616 sibling)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /skip update/i }));
     // "Player One is ready to use" rather than "You're up to date": a skip clears as
     // operator-deferred, which is the completion screen's follow-up wording.
-    expect(await screen.findByText(/player-one is ready to use/i)).toBeInTheDocument();
+    expect(await screen.findByText(/player one is ready to use/i)).toBeInTheDocument();
   });
 });

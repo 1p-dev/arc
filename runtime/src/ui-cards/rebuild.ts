@@ -1,6 +1,13 @@
 import { normalizeInputProvenance } from "../sessions/input-provenance.js";
-import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
-import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers, startOverData } from "./build.js";
+import { isMidTurnMessageCustomType } from "../sessions/transcript-records.js";
+import {
+  answerData,
+  type CardBuildDeps,
+  createCardBuilder,
+  planCardUpdate,
+  reopenedNumbers,
+  startOverData,
+} from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withNeutralLabels, withoutAnswers } from "./recipes/fill.js";
 import { getRecipe, type RecipeComponent } from "./recipes/index.js";
@@ -102,7 +109,10 @@ function operatorWroteIt(message: Record<string, unknown>): boolean {
   if (!provenance) {
     return true;
   }
-  return provenance.kind === "external_user" && (provenance.sourceChannel === undefined || provenance.sourceChannel === "webchat");
+  return (
+    provenance.kind === "external_user" &&
+    (provenance.sourceChannel === undefined || provenance.sourceChannel === "webchat")
+  );
 }
 
 type ToolCallBlock = { id: string; name: string; args: Record<string, unknown> };
@@ -113,7 +123,12 @@ function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
   }
   const calls: ToolCallBlock[] = [];
   for (const block of message.content) {
-    if (!isPlainObject(block) || block.type !== "toolCall" || typeof block.id !== "string" || typeof block.name !== "string") {
+    if (
+      !isPlainObject(block) ||
+      block.type !== "toolCall" ||
+      typeof block.id !== "string" ||
+      typeof block.name !== "string"
+    ) {
       continue;
     }
     const raw = block.arguments ?? block.args ?? block.input;
@@ -131,7 +146,11 @@ function shownAllowedSenders(message: Record<string, unknown>): string[] | null 
   const details = message.details;
   const channel = isPlainObject(details) ? details.channel : undefined;
   const senders = isPlainObject(channel) ? channel.allowedSenders : undefined;
-  if (!Array.isArray(senders) || senders.length === 0 || !senders.every((sender) => typeof sender === "string" && sender !== "")) {
+  if (
+    !Array.isArray(senders) ||
+    senders.length === 0 ||
+    !senders.every((sender) => typeof sender === "string" && sender !== "")
+  ) {
     return null;
   }
   return senders as string[];
@@ -154,16 +173,30 @@ function toolResultPayload(message: Record<string, unknown>): Record<string, unk
  * The arguments a filled card was built from: the card its result's details kept, with the call's data and wait,
  * else the recipe filled again as it ships; null when neither can be had.
  */
-function filledShowArgs(args: Record<string, unknown>, details: unknown): { name: string; show: Record<string, unknown> } | null {
+function filledShowArgs(
+  args: Record<string, unknown>,
+  details: unknown,
+): { name: string; show: Record<string, unknown> } | null {
   const kept = isPlainObject(details) ? details[FILL_DETAILS_KEY] : undefined;
-  if (isPlainObject(kept) && typeof kept.recipe === "string" && typeof kept.title === "string" && Array.isArray(kept.components)) {
+  if (
+    isPlainObject(kept) &&
+    typeof kept.recipe === "string" &&
+    typeof kept.title === "string" &&
+    Array.isArray(kept.components)
+  ) {
     const { recipe: name, ...card } = kept;
     // The fill took out the person's answers the agent seeded (`withoutAnswers`, against the recipe's sample), gave a
     // page link with no words "See the page" and a row's disclosure with something to open and no words "Details"
     // (`withNeutralLabels`); the call's data says none of it.
     const components = card.components as RecipeComponent[];
-    const data = withNeutralLabels(components, withoutAnswers(getRecipe(currentRecipeName(name))?.data, components, args.data));
-    return { name: currentRecipeName(name), show: { ...card, data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
+    const data = withNeutralLabels(
+      components,
+      withoutAnswers(getRecipe(currentRecipeName(name))?.data, components, args.data),
+    );
+    return {
+      name: currentRecipeName(name),
+      show: { ...card, data, ...(args.wait !== undefined ? { wait: args.wait } : {}) },
+    };
   }
   const recipe = typeof args.recipe === "string" ? getRecipe(currentRecipeName(args.recipe)) : undefined;
   const filled = recipe ? fillRecipe(recipe, args) : null;
@@ -189,7 +222,14 @@ export function rebuildSessionCards(params: {
     if (press.action === REOPEN_ACTION) {
       if (card.state === "answered") {
         // A deck's Start over clears its marks as the door did; any other reopen keeps the answer chosen.
-        cards.set(card.uiId, { ...card, state: "open", ...reopenedNumbers(card), data: startOverData(card, values) ?? card.data, answeredEntryId: null, updatedAt: at });
+        cards.set(card.uiId, {
+          ...card,
+          state: "open",
+          ...reopenedNumbers(card),
+          data: startOverData(card, values) ?? card.data,
+          answeredEntryId: null,
+          updatedAt: at,
+        });
       }
       return;
     }
@@ -199,7 +239,13 @@ export function rebuildSessionCards(params: {
     if (press.action === DISMISS_ACTION) {
       cards.set(card.uiId, { ...card, state: "closed", updatedAt: at });
     } else if (card.finalActions.includes(press.action)) {
-      cards.set(card.uiId, { ...card, state: "answered", data: answerData(card.data, values), answeredEntryId: entryId, updatedAt: at });
+      cards.set(card.uiId, {
+        ...card,
+        state: "answered",
+        data: answerData(card.data, values),
+        answeredEntryId: entryId,
+        updatedAt: at,
+      });
     }
   };
   // The metadata the door stamped is the first word; the marker in the text
@@ -224,7 +270,7 @@ export function rebuildSessionCards(params: {
   };
 
   for (const entry of activeBranch(params.entries)) {
-    if (entry.type === "custom_message" && entry.customType === MID_TURN_MESSAGE_CUSTOM_TYPE) {
+    if (entry.type === "custom_message" && isMidTurnMessageCustomType(entry.customType)) {
       const details = isPlainObject(entry.details) ? entry.details : {};
       const display = typeof details.displayText === "string" ? details.displayText : textOf(entry.content);
       answer(display, entry.id, entry.timestamp, readUiResponseStamp({ uiResponse: details.uiResponse }));
@@ -258,10 +304,16 @@ export function rebuildSessionCards(params: {
         if (isRecipeFill(show.args) && !filled) {
           continue;
         }
-        const built = builder.build(filled ? filled.show : show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
+        const built = builder.build(
+          filled ? filled.show : show.args,
+          { sessionKey: params.sessionKey, agentId: params.agentId },
+          { uiId, at: entry.timestamp },
+        );
         if (built.ok) {
           const allowedSenders = shownAllowedSenders(message);
-          const record = filled ? { ...built.record, recipe: { name: filled.name, filled: true as const } } : built.record;
+          const record = filled
+            ? { ...built.record, recipe: { name: filled.name, filled: true as const } }
+            : built.record;
           cards.set(uiId, allowedSenders ? { ...record, allowedSenders } : record);
         }
         continue;

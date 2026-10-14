@@ -15,14 +15,26 @@
  * merely happens to share a spelling.
  */
 
+import { LEGACY_FRONTMATTER_METADATA_KEYS } from "./legacy-names.js";
+
 /** The key our settings sit under in front matter. */
 export const FRONTMATTER_METADATA_KEY = "player-one";
 
-/** Our block inside an already-parsed `metadata:` object. */
+/**
+ * Our block inside an already-parsed `metadata:` object: under
+ * `player-one`, else under an older skill's key, in the old precedence
+ * (`LEGACY_FRONTMATTER_METADATA_KEYS`, operator ruling 45). Shipped files
+ * and everything this build writes use `player-one`.
+ */
 export function readFrontmatterMetadataBlock(metadata: unknown): Record<string, unknown> | undefined {
   if (!metadata || typeof metadata !== "object") {
     return undefined;
   }
-  const candidate = (metadata as Record<string, unknown>)[FRONTMATTER_METADATA_KEY];
-  return candidate && typeof candidate === "object" ? (candidate as Record<string, unknown>) : undefined;
+  for (const key of [FRONTMATTER_METADATA_KEY, ...LEGACY_FRONTMATTER_METADATA_KEYS]) {
+    const candidate = (metadata as Record<string, unknown>)[key];
+    if (candidate && typeof candidate === "object") {
+      return candidate as Record<string, unknown>;
+    }
+  }
+  return undefined;
 }

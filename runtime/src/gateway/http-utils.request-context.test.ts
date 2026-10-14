@@ -43,6 +43,23 @@ describe("resolveGatewayRequestContext", () => {
 
     expect(result.sessionKey).toContain("openresponses-user:alice");
   });
+
+  it("reads the agent, session and channel a caller configured before the rename sends (ruling 45)", () => {
+    // Literal on purpose: the header names an older webhook or hook script sends.
+    const result = resolveGatewayRequestContext({
+      req: createReq({
+        "x-easy-agent-id": "Nova",
+        "x-openclaw-session-key": "agent:nova:hook:1",
+        "x-easy-message-channel": "custom-channel",
+      }),
+      model: "player-one",
+      sessionPrefix: "openai",
+      defaultMessageChannel: "webchat",
+      useMessageChannelHeader: true,
+    });
+
+    expect(result).toEqual({ agentId: "nova", sessionKey: "agent:nova:hook:1", messageChannel: "custom-channel" });
+  });
 });
 
 /**

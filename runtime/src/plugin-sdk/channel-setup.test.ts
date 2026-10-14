@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runSetupWizardFinalize } from "../../test/helpers/extensions/setup-wizard.js";
+import { DOCS_ROOT } from "../terminal/links.js";
 import { createOptionalChannelSetupSurface } from "./channel-setup.js";
 
 describe("createOptionalChannelSetupSurface", () => {
@@ -20,7 +21,8 @@ describe("createOptionalChannelSetupSurface", () => {
       }),
     ).toContain("@1p-dev/example");
     expect(setup.setupWizard.channel).toBe("example");
-    expect(setup.setupWizard.status.unconfiguredHint).toContain("/channels/example");
+    // The docs have no per-channel pages, so a relative docs path links the docs home.
+    expect(setup.setupWizard.status.unconfiguredHint).toContain(`Docs: ${DOCS_ROOT}`);
     await expect(
       runSetupWizardFinalize({
         finalize: setup.setupWizard.finalize,

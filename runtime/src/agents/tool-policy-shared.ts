@@ -1,3 +1,4 @@
+import { normalizeLegacyToolGroup } from "../canon/legacy-names.js";
 import { CORE_TOOL_GROUPS, resolveCoreToolProfilePolicy, type ToolProfileId } from "./tool-catalog.js";
 
 type ToolProfilePolicy = {
@@ -29,7 +30,8 @@ export function expandToolGroups(list?: string[]) {
   const normalized = normalizeToolList(list);
   const expanded: string[] = [];
   for (const value of normalized) {
-    const group = TOOL_GROUPS[value];
+    // An older config or tool override names the core group by its old name (`LEGACY_TOOL_GROUPS`, ruling 45).
+    const group = TOOL_GROUPS[normalizeLegacyToolGroup(value)];
     if (group) {
       expanded.push(...group);
       continue;

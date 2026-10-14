@@ -36,9 +36,6 @@ describe("the header table", () => {
       "x-player-one-idempotency-key",
       "x-player-one-voice-model",
       "x-player-one-voice-model-provider",
-      "x-player-one-gateway-device-id",
-      "x-player-one-gateway-signature",
-      "x-player-one-gateway-signed-at-ms",
       "x-player-one-routing-surface",
       "x-player-one-harness-session",
       "x-player-one-harness-run",
@@ -101,5 +98,17 @@ describe("readWireHeader", () => {
 
   it("does not answer from a neighbouring header", () => {
     expect(readWireHeader(readerFor({ [SESSION_KEY_HEADER]: "value" }), TRANSPORT_HEADER)).toBeUndefined();
+  });
+
+  it("reads a caller configured before the rename under its old prefix, ours first (ruling 45)", () => {
+    // Literal on purpose: the names an older hook script or webhook sends.
+    expect(readWireHeader(readerFor({ "x-easy-session-key": "s-old" }), SESSION_KEY_HEADER)).toBe("s-old");
+    expect(readWireHeader(readerFor({ "x-openclaw-session-key": "s-older" }), SESSION_KEY_HEADER)).toBe("s-older");
+    expect(
+      readWireHeader(readerFor({ [SESSION_KEY_HEADER]: "s-new", "x-easy-session-key": "s-old" }), SESSION_KEY_HEADER),
+    ).toBe("s-new");
+    expect(readWireHeader(readerFor({ "x-easy-session-key": "  " }), SESSION_KEY_HEADER)).toBeUndefined();
+    // A name outside our family has no older spelling to fall back to.
+    expect(readWireHeader(readerFor({ "x-easy-authorization": "t" }), "authorization")).toBeUndefined();
   });
 });

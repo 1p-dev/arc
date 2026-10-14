@@ -28,10 +28,10 @@ import type {
   VaultRef,
   VaultStoredItem,
 } from "../../../vault/types.js";
+import { dynamicToolSecretAlias, dynamicToolSecretSlotOf } from "./secret-slot-alias.js";
 
 const SOURCE_TYPE = "dynamic-tool-secret";
 const INTEGRATION_ID = "dynamic-tools";
-const SLOT_ALIAS_PREFIX = "player-one:dynamic-tool-secret:";
 
 interface LegacySecretEntry {
   value: string;
@@ -93,15 +93,10 @@ function legacyFilePath(): string {
   return path.join(resolvePlayerOneStateDir(), "tool-secrets.json");
 }
 
-function slotAlias(name: string): string {
-  return `${SLOT_ALIAS_PREFIX}${name}`;
-}
-
 function slotNames(item: VaultStoredItem): string[] {
   const names = item.metadata.aliases
-    .filter((alias) => alias.startsWith(SLOT_ALIAS_PREFIX))
-    .map((alias) => alias.slice(SLOT_ALIAS_PREFIX.length))
-    .filter((name) => /^[a-z][a-z0-9_]{1,63}$/.test(name));
+    .map(dynamicToolSecretSlotOf)
+    .filter((name): name is string => name !== undefined && /^[a-z][a-z0-9_]{1,63}$/.test(name));
   const provenance = item.metadata.provenance;
   if (provenance?.sourceType === SOURCE_TYPE && provenance.sourceId?.startsWith(`${SOURCE_TYPE}:`)) {
     const legacyName = provenance.sourceId.slice(SOURCE_TYPE.length + 1);
@@ -148,15 +143,13 @@ function metadataWithSlot(item: VaultStoredItem, name: string, description: stri
     ...item.metadata,
     description: item.metadata.description ?? description,
     tags: [...new Set([...item.metadata.tags, "dynamic-tool", "tool-secret"])],
-    aliases: [...new Set([...item.metadata.aliases, name, slotAlias(name)])],
+    aliases: [...new Set([...item.metadata.aliases, name, dynamicToolSecretAlias(name)])],
   };
 }
 
 function metadataWithoutSlot(item: VaultStoredItem, name: string): VaultItemMetadata {
-  const aliases = item.metadata.aliases.filter((alias) => alias !== slotAlias(name));
-  const remainingSlots = aliases
-    .filter((alias) => alias.startsWith(SLOT_ALIAS_PREFIX))
-    .map((alias) => alias.slice(SLOT_ALIAS_PREFIX.length));
+  const aliases = item.metadata.aliases.filter((alias) => dynamicToolSecretSlotOf(alias) !== name);
+  const remainingSlots = aliases.map(dynamicToolSecretSlotOf).filter((slot): slot is string => slot !== undefined);
   const provenance = item.metadata.provenance;
   const removingLegacySource = provenance?.sourceId === sourceId(name);
   return {
@@ -261,7 +254,7 @@ async function saveSecret(
     title: existing?.metadata.title ?? name,
     description: params.description ?? existing?.metadata.description,
     tags: [...new Set([...(existing?.metadata.tags ?? []), "dynamic-tool", "tool-secret"])],
-    aliases: [...new Set([...(existing?.metadata.aliases ?? []), name, slotAlias(name)])],
+    aliases: [...new Set([...(existing?.metadata.aliases ?? []), name, dynamicToolSecretAlias(name)])],
     provenance: {
       ...existing?.metadata.provenance,
       sourceType: SOURCE_TYPE,

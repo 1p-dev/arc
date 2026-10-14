@@ -16,7 +16,15 @@
  *
  * READING a header: `readWireHeader`, which trims and treats an empty value as
  * absent.
+ *
+ * OLDER CALLERS. A webhook, a hook script or a voice-bot configured before the
+ * rename sends one of the old prefixes. Operator ruling 45
+ * (planning/rename-player-one/PLAN.md) keeps those readable and never sent:
+ * `readWireHeader` falls back to `legacyWireHeaderNames`, from the prefixes in
+ * `legacy-names.ts`.
  */
+
+import { LEGACY_WIRE_HEADER_PREFIXES } from "./legacy-names.js";
 
 const PREFIX = "x-player-one-";
 
@@ -68,14 +76,21 @@ export const VOICE_MODEL_HEADER = `${PREFIX}voice-model`;
 /** The provider of that pin. */
 export const VOICE_MODEL_PROVIDER_HEADER = `${PREFIX}voice-model-provider`;
 
-// -- The APNs push relay.
-
-/** Which gateway device signed the relay call. */
-export const APNS_RELAY_DEVICE_ID_HEADER = `${PREFIX}gateway-device-id`;
-/** The signature over the relay call. */
-export const APNS_RELAY_SIGNATURE_HEADER = `${PREFIX}gateway-signature`;
-/** When it was signed, for the relay's replay window. */
-export const APNS_RELAY_SIGNED_AT_HEADER = `${PREFIX}gateway-signed-at-ms`;
+// -- The APNs push relay. Stored format: the relay is a separately deployed
+//    service outside this repository that reads these exact names, so they
+//    keep the spelling it was built against for good, with the signature
+//    label in `infra/push-apns.relay.ts` (operator ruling 45,
+//    planning/rename-player-one/PLAN.md). They are another party's names, so
+//    they sit outside our family and outside `WIRE_HEADER_NAMES`: nothing
+//    here reads them, and the family filters must not act on them. Declared
+//    in `legacy-names.ts` (which gateway device signed the relay call, the
+//    signature over it, and when it was signed, for the relay's replay
+//    window); pinned by `canon/held-stored-formats.test.ts`.
+export {
+  APNS_RELAY_DEVICE_ID_HEADER,
+  APNS_RELAY_SIGNATURE_HEADER,
+  APNS_RELAY_SIGNED_AT_HEADER,
+} from "./legacy-names.js";
 
 // -- Model routing, test harness, vault, hosted sites, the protocol proxy.
 
@@ -155,9 +170,6 @@ export const WIRE_HEADER_NAMES: readonly string[] = [
   IDEMPOTENCY_KEY_HEADER,
   VOICE_MODEL_HEADER,
   VOICE_MODEL_PROVIDER_HEADER,
-  APNS_RELAY_DEVICE_ID_HEADER,
-  APNS_RELAY_SIGNATURE_HEADER,
-  APNS_RELAY_SIGNED_AT_HEADER,
   ROUTING_SURFACE_HEADER,
   HARNESS_SESSION_HEADER,
   HARNESS_RUN_HEADER,
@@ -187,6 +199,21 @@ export function isWireHeaderName(name: string): boolean {
   return name.toLowerCase().startsWith(PREFIX);
 }
 
+/**
+ * The older spellings of one of our header names, for a reader that looks a
+ * header up by name (`readWireHeader`): `legacyWireHeaderNames(AGENT_ID_HEADER)`
+ * is the agent-id header under each of `LEGACY_WIRE_HEADER_PREFIXES`. Empty
+ * for a name outside the family. Never used to name a header we send.
+ */
+export function legacyWireHeaderNames(name: string): string[] {
+  const lower = name.toLowerCase();
+  if (!lower.startsWith(PREFIX)) {
+    return [];
+  }
+  const suffix = lower.slice(PREFIX.length);
+  return LEGACY_WIRE_HEADER_PREFIXES.map((legacy) => `${legacy}${suffix}`);
+}
+
 /** A header lookup: whatever container the caller has, reduced to one call. */
 export type WireHeaderReader = (name: string) => string | string[] | undefined;
 
@@ -195,7 +222,17 @@ function firstValue(value: string | string[] | undefined): string {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
-/** Read a header, trimmed; an empty or whitespace-only value counts as absent. */
+/**
+ * Read a header, trimmed; an empty or whitespace-only value counts as absent.
+ * A caller configured before the rename sends the old spelling of one of our
+ * names, which is read when ours is absent.
+ */
 export function readWireHeader(read: WireHeaderReader, name: string): string | undefined {
-  return firstValue(read(name)) || undefined;
+  for (const candidate of [name, ...legacyWireHeaderNames(name)]) {
+    const value = firstValue(read(candidate));
+    if (value) {
+      return value;
+    }
+  }
+  return undefined;
 }

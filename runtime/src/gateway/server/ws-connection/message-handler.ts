@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import type { WebSocket } from "ws";
+import { normalizeLegacyNodeCaps } from "../../../canon/legacy-names.js";
 import { loadConfig } from "../../../config/config.js";
 import { resolveControlUiHostHeaderOriginFallback } from "../../../config/gateway-control-ui-defaults.js";
 import {
@@ -65,7 +66,6 @@ import {
   validateConnectParams,
   validateRequestFrame,
 } from "../../protocol/index.js";
-import { announceSidekickConnectionChange } from "../../sidekick-mode-entry.js";
 import { parseGatewayRole } from "../../role-policy.js";
 import {
   MAX_BUFFERED_BYTES,
@@ -76,6 +76,7 @@ import {
 import { handleGatewayRequest } from "../../server-methods.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../../server-methods/types.js";
 import { formatError } from "../../server-utils.js";
+import { announceSidekickConnectionChange } from "../../sidekick-mode-entry.js";
 import { formatForLog, logWs } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
@@ -369,6 +370,12 @@ export function attachGatewayWsMessageHandler(params: {
 
         const frame = parsed;
         const connectParams = frame.params as ConnectParams;
+        // An installed Sidekick from before the rename declares its caps under
+        // the old namespace; every reader downstream takes them as ours (ruling
+        // 45). Caps are not covered by the device signature.
+        if (Array.isArray(connectParams.caps)) {
+          connectParams.caps = normalizeLegacyNodeCaps(connectParams.caps);
+        }
         // The machine phrase reaches the agent's prompt, so it is cleaned once,
         // here, and every later reader (the pairing record, the node registry,
         // the standing Sidekick line) takes what this left. A phrase that survives
@@ -807,7 +814,9 @@ export function attachGatewayWsMessageHandler(params: {
           const claimedHardware = isInternalNetworkDevice ? undefined : connectParams.client.hardware;
           const claimedMachineId = isInternalNetworkDevice ? undefined : connectParams.client.machineId;
           const clientPairingMetadata = {
-            displayName: isInternalNetworkDevice ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice
+              ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
+              : connectParams.client.displayName,
             platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
             deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
             hardware: claimedHardware,
@@ -819,7 +828,9 @@ export function attachGatewayWsMessageHandler(params: {
             remoteIp: reportedClientIp,
           };
           const clientAccessMetadata = {
-            displayName: isInternalNetworkDevice ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
+            displayName: isInternalNetworkDevice
+              ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
+              : connectParams.client.displayName,
             ...(isInternalNetworkDevice
               ? { platform: undefined, deviceFamily: undefined, hardware: undefined, machineId: undefined }
               : {}),

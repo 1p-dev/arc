@@ -1,5 +1,5 @@
 import type { Block, KnownBlock } from "@slack/web-api";
-import { reduceInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
+import { normalizeLegacySlackActionId, reduceInteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import type { InteractiveReply } from "player-one/plugin-sdk/interactive-runtime";
 import { truncateSlackText } from "./truncate.js";
 
@@ -24,8 +24,12 @@ export function slackReplyButtonActionId(index: number): string {
   return `${SLACK_REPLY_BUTTON_ACTION_ID}:${index}`;
 }
 
-/** Did this click come from one of our reply blocks, with or without a button's place? */
-export function isSlackReplyActionId(actionId: string): boolean {
+/**
+ * Did this click come from one of our reply blocks, with or without a button's
+ * place? A message posted before the rename carries the old prefix.
+ */
+export function isSlackReplyActionId(rawActionId: string): boolean {
+  const actionId = normalizeLegacySlackActionId(rawActionId);
   if (SLACK_REPLY_ACTION_IDS.has(actionId)) {
     return true;
   }

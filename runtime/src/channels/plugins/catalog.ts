@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MANIFEST_KEY } from "../../compat/legacy-names.js";
+import { MANIFEST_KEY, readPackageManifestBlock } from "../../compat/legacy-names.js";
 import { resolvePlayerOnePackageRootSync } from "../../infra/player-one-root.js";
 import { resolveBundledPluginsDir } from "../../plugins/bundled-dir.js";
 import { discoverPlayerOnePlugins } from "../../plugins/discovery.js";
@@ -291,7 +291,7 @@ function buildCatalogEntry(candidate: {
 }
 
 function buildExternalCatalogEntry(entry: ExternalCatalogEntry): ChannelPluginCatalogEntry | null {
-  const manifest = entry[MANIFEST_KEY];
+  const manifest = readPackageManifestBlock<PlayerOnePackageManifest>(entry);
   return buildCatalogEntry({
     packageName: entry.name,
     packageManifest: manifest,

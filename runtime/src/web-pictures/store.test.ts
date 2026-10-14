@@ -252,7 +252,7 @@ describe("when the store cannot hand out addresses", () => {
 
   it("is active on a public https origin, and keeps the origin's own form", async () => {
     const pictures = createWebPictures({
-      deps: storeDeps(upstream, { origin: () => "https://PlayerOne.Example.org/some/path" }),
+      deps: storeDeps(upstream, { origin: () => "https://Player-One.Example.org/some/path" }),
     });
     expect(pictures.active()).toBe(true);
     const handle = await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" });

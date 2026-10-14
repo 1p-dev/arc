@@ -25,6 +25,7 @@
  *     at all, and without this the titler sees an empty string.
  */
 
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import {
   type ChatAttachmentManifestRef,
@@ -51,7 +52,7 @@ const TITLE_ATTACHMENT_NAMES_MAX = 3;
 /** The instruction sent to the model, verbatim from the browser titler. */
 export const AUTO_TITLE_PROMPT = [
   "Generate a short title for this conversation: aim for 2 to 5 words, never more than 6.",
-  "Name the topic, not the request: no openers such as \"Help with\" or \"Question about\".",
+  'Name the topic, not the request: no openers such as "Help with" or "Question about".',
   "Reply with ONLY the title text, nothing else. No quotes, no punctuation at the end.",
 ].join("\n");
 
@@ -138,7 +139,7 @@ export function toAutoTitleMessage(message: unknown): AutoTitleMessage | undefin
     const text = autoTitleMessageText(record.content).trim();
     return text ? { role: "user", text } : undefined;
   }
-  if (record.role !== "assistant" || asRecord(record.playerOneSystem)) {
+  if (record.role !== "assistant" || asRecord(record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system])) {
     return undefined;
   }
   const text = autoTitleMessageText(record.content).trim();

@@ -6,20 +6,25 @@ import {
 } from "../agents/auth-profiles.js";
 import { updateAuthProfileStoreWithLock } from "../agents/auth-profiles/store.js";
 import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID } from "../canon/player-one-voice.js";
-import { MANAGED_GROQ_ENV_NAME, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
+import {
+  LEGACY_MANAGED_GROQ_PROFILE_ID,
+  MANAGED_GROQ_ENV_NAME,
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+} from "./managed-items.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata, VaultStoredItem } from "./types.js";
 
-export { MANAGED_GROQ_ENV_NAME };
+export { LEGACY_MANAGED_GROQ_PROFILE_ID, MANAGED_GROQ_ENV_NAME };
 export const MANAGED_GROQ_SOURCE_ID = `managed-infrastructure-env:${MANAGED_GROQ_ENV_NAME}`;
 /**
  * The profile the platform key is linked as: Player One Provider's, never a `groq`
- * account (canon/player-one-voice.ts). It used to be `groq:player-one-infrastructure`
- * (`LEGACY_MANAGED_GROQ_PROFILE_ID`), where Groq chat could reach it.
+ * account (canon/player-one-voice.ts). It used to be `groq:easy-infrastructure`
+ * (`LEGACY_MANAGED_GROQ_PROFILE_ID`), where Groq chat could reach it. That id
+ * is stored data and keeps its spelling: the boot clean-up finds an old store's
+ * row by it (operator ruling 45).
  */
 export const MANAGED_GROQ_PROFILE_ID = PLAYER_ONE_VOICE_PROFILE_ID;
-export const LEGACY_MANAGED_GROQ_PROFILE_ID = "groq:player-one-infrastructure";
 export const MANAGED_GROQ_PROFILE_MARKER = "managed-infrastructure-groq-v1";
 
 const LEGACY_GROQ_PROCESS_SOURCE_ID = `process-env:${MANAGED_GROQ_ENV_NAME}`;
@@ -197,7 +202,7 @@ function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<s
 
 /**
  * The `groq` accounts an earlier boot linked the platform key as (the old
- * `groq:player-one-infrastructure`, or a legacy import's `groq:<env>` profile). They
+ * `groq:easy-infrastructure`, or a legacy import's `groq:<env>` profile). They
  * are removed: the key is Player One Provider's now, and a `groq` account holding it
  * is what let Groq chat run on it.
  */

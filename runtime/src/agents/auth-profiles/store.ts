@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
+import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
@@ -368,7 +369,10 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
-  const record = raw as Record<string, unknown>;
+  // A store an older build wrote: its ref providers, renamed provider and
+  // profile ids and vault cut-over marker read as this build's (ruling 45).
+  // The next save writes them that way.
+  const record = normalizeLegacyAuthProfileStore(raw) as Record<string, unknown>;
   if (!record.profiles || typeof record.profiles !== "object") {
     return null;
   }

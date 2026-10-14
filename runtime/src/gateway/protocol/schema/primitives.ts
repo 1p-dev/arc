@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { LEGACY_GATEWAY_CLIENT_IDS } from "../../../canon/legacy-names.js";
 import { ENV_SECRET_REF_ID_RE } from "../../../config/types.secrets.js";
 import {
   EXEC_SECRET_REF_ID_JSON_SCHEMA_PATTERN,
@@ -8,7 +9,7 @@ import {
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
-import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../client-info.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, type GatewayClientId } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
 export const CHAT_SEND_SESSION_KEY_MAX_LENGTH = 512;
@@ -144,9 +145,13 @@ export const TeamChatRunContextSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const GatewayClientIdSchema = Type.Union(
-  Object.values(GATEWAY_CLIENT_IDS).map((value) => Type.Literal(value)),
-);
+export const GatewayClientIdSchema = Type.Union([
+  ...Object.values(GATEWAY_CLIENT_IDS).map((value) => Type.Literal(value)),
+  // An older client connects under the id it was built with. The id stays as
+  // sent (the device signature covers it); `normalizeGatewayClientId` reads
+  // it as ours wherever it is compared (operator ruling 45).
+  ...Object.keys(LEGACY_GATEWAY_CLIENT_IDS).map((value) => Type.Literal(value as GatewayClientId)),
+]);
 
 export const GatewayClientModeSchema = Type.Union(
   Object.values(GATEWAY_CLIENT_MODES).map((value) => Type.Literal(value)),

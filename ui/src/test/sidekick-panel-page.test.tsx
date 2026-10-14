@@ -188,7 +188,7 @@ describe("the side panel, agent selected", () => {
     // No face for the open agent in the header: the row is the others.
     const faces = container.querySelector("[aria-label='Recent agents']") as HTMLElement;
     expect(within(faces).queryByRole("button", { name: /^Mai$/ })).toBeNull();
-    expect(getByRole("button", { name: /^PlayerOne$/ })).toBeTruthy();
+    expect(getByRole("button", { name: /^Player One$/ })).toBeTruthy();
     expect(getByRole("button", { name: /^Nora$/ })).toBeTruthy();
     expect(getByRole("button", { name: /^Dina$/ })).toBeTruthy();
     // The open agent is named in the bar below, with the picker's chevron.
