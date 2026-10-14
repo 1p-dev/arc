@@ -8,6 +8,20 @@ on:
   push:
     branches:
       - 'main'
+    # A push to main builds only when something the image is made from
+    # changed (Actions minutes are rationed on the Team plan). Tags always build:
+    # GitHub does not apply path filters to tag pushes.
+    paths:
+      - 'ui/**'
+      - 'Dockerfile.ui'
+      - 'runtime/src/flowdown/lib/**'
+      - 'flowdown/runtime/js/entry-point-schema.mjs'
+      - 'runtime/src/gateway/control-ui-*.ts'
+      - 'runtime/src/gateway/rider-extension-origins.ts'
+      - 'runtime/src/infra/rider-extension-ids.ts'
+      - 'runtime/scripts/generate-ui-nginx-policy.ts'
+      - 'scripts/ci/ui-image-framing-smoke.sh'
+      - '.github/workflows/ui-build.yml'
     tags:
       - 'v*'
       - 'ui-v*'
