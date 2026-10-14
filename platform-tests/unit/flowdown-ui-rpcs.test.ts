@@ -80,9 +80,10 @@ describe("the surface registerFlowdownUiRpcs claims", () => {
    * this runtime does not ship, so one disappearing is a broken operator screen
    * rather than a compile error.
    */
-  it("registers exactly eleven methods", () => {
+  it("registers exactly twelve methods", () => {
     expect([...methods.keys()].toSorted()).toEqual([
       "flowdown.cancelRun",
+      "flowdown.deleteFlow",
       "flowdown.getRun",
       "flowdown.getRunEvents",
       "flowdown.getRunTree",
@@ -94,6 +95,46 @@ describe("the surface registerFlowdownUiRpcs claims", () => {
       "flowdown.startRun",
       "provider.test",
     ]);
+  });
+});
+
+describe("flowdown.deleteFlow", () => {
+  /**
+   * Destructive, so strict about its arguments (#548): a key it does not know
+   * is refused before anything is read, and nothing is listed or deleted. The
+   * delete itself is covered in flowdown-delete.test.ts.
+   */
+  it("refuses a key it does not understand and deletes nothing", async () => {
+    const { ok, data } = await call("flowdown.deleteFlow", { workspaceId: "w", flowName: "f", path: "flows/f" });
+    expect(ok).toBe(false);
+    expect(data.error).toBe("unknown_params");
+    expect(data.message).toContain("path");
+    expect(data.message).toContain("Nothing was deleted");
+    expect(workspaces.get).not.toHaveBeenCalled();
+    expect(flows.list).not.toHaveBeenCalled();
+  });
+
+  it("needs both a workspace and a flow name", async () => {
+    expect((await call("flowdown.deleteFlow", { flowName: "f" })).data.error).toBe("missing_workspace_id");
+    expect((await call("flowdown.deleteFlow", { workspaceId: "w", flowName: " " })).data.error).toBe("missing_flow_name");
+    expect(workspaces.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps a filesystem error's host path out of the answer", async () => {
+    workspaces.get.mockResolvedValue({ id: "w", localPath: "/srv/secret/home/ws" });
+    flows.list.mockRejectedValue(new Error("EACCES: permission denied, scandir '/srv/secret/home/ws/flows'"));
+    const { ok, data } = await call("flowdown.deleteFlow", { workspaceId: "w", flowName: "f" });
+    expect(ok).toBe(false);
+    expect(data.error).toBe("delete_flow_failed");
+    expect(data.message).toBe("The flow's folder could not be deleted.");
+    expect(JSON.stringify(data)).not.toContain("/srv/secret");
+  });
+
+  it("answers a refusal with its code", async () => {
+    workspaces.get.mockResolvedValue(null);
+    const { ok, data } = await call("flowdown.deleteFlow", { workspaceId: "w", flowName: "f" });
+    expect(ok).toBe(false);
+    expect(data.error).toBe("workspace_not_found");
   });
 });
 

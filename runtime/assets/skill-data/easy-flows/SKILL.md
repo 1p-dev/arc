@@ -92,7 +92,7 @@ A flow's own page is `/manage/flows/flow/<workspaceId>/<flowName>` (the name URL
 
 - **Overview** says what needs the operator, then the last run, the recent runs, the next scheduled run and the build; the triggers with on/off switches, test fire, last and next fire and the provider they listen to; the accepted build with its acceptance tests (each linking to its test run) and the inputs a run asks for; and the latest runs. **Run** starts the accepted build (asking for the Entry Point's inputs when it declares any; a flow that runs in its chat opens there), **Edit** opens the flow's editing chat with the flow drawn beside it, and the menu has Show in Files and turning every trigger on or off.
 - **Runs** (`.../runs`) is every run of this flow; **Definition** (`.../definition`) has its steps, lint and requirements and its file; **Projects** (`.../projects`) its project membership.
-- There is no Delete button: a flow is its folder in a workspace, so it is deleted from Files.
+- **Delete flow**, in a Library row's menu and in the flow page's menu, asks first, naming the flow and its folder. It deletes the flow's folder under `flows/` (the FLOW.md and the files beside it), turns its triggers off and removes it from its projects; its past runs stay in the run history, and it cannot be undone. It is refused while a run is in progress (stop the runs first), when the folder also holds another flow, and when two flows share the name; delete those from Files. The runtime call is `flowdown.deleteFlow` with `workspaceId` and `flowName`; there is no agent tool for it.
 
 A run's page is `/manage/flows/:runId`:
 

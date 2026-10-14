@@ -20,6 +20,7 @@ import {
   RefreshCw,
   ShieldAlert,
   SquareArrowOutUpRight,
+  Trash2,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -67,6 +68,7 @@ import {
 import { flowFolderHref, flowPageHref } from "./flow-links";
 import { useFlowActivity } from "./useFlowActivity";
 import { useFlowEditorOpener, useFlowRunStarter } from "./useFlowRunStarter";
+import { useFlowDelete } from "./useFlowDelete";
 import { FlowStatusGlyph, FlowTableSurface, RecentRunsBar, TriggerStateTag } from "./flow-ui";
 import { STATUS_TEXT, flowStatus, relativeTime } from "./flow-format";
 import { useRowClock } from "./useRowClock";
@@ -194,6 +196,7 @@ function FlowList({ onCountChange }: FlowLibraryTableProps) {
     onStarted: () => { void refresh(); void activity.refresh(); },
   });
   const openEditor = useFlowEditorOpener();
+  const flowDelete = useFlowDelete({ onDeleted: () => { void refresh(); void activity.refresh(); } });
 
   const markBusy = useCallback((ids: string[], busy: boolean) => {
     setBusyIds((previous) => {
@@ -383,6 +386,8 @@ function FlowList({ onCountChange }: FlowLibraryTableProps) {
                 onOpen={(row, tab) => navigate(flowPageHref(row.flow, tab))}
                 onSetTriggers={(row, target) => void setFlowTriggers(row.flow, target)}
                 onShowFiles={(row) => navigate(flowFolderHref(row.flow.workspaceId, row.flow.path))}
+                onDelete={(row) => flowDelete.requestDelete(row.flow)}
+                isDeleting={flowDelete.isDeleting}
               />
             ))
           )}
@@ -390,6 +395,7 @@ function FlowList({ onCountChange }: FlowLibraryTableProps) {
       )}
 
       {runStarter.dialog}
+      {flowDelete.dialog}
 
       <AlertDialog open={killConfirm} onOpenChange={setKillConfirm}>
         <AlertDialogContent>
@@ -433,6 +439,8 @@ interface RowHandlers {
   onOpen: (row: Row, tab?: "runs" | "projects") => void;
   onSetTriggers: (row: Row, target: "active" | "disabled") => void;
   onShowFiles: (row: Row) => void;
+  onDelete: (row: Row) => void;
+  isDeleting: (flow: FlowSummary) => boolean;
 }
 
 function FlowGroupRows({ group, rows, ...handlers }: { group: Row["health"]["group"]; rows: Row[] } & RowHandlers) {
@@ -530,6 +538,8 @@ function FlowListRow({
   onOpen,
   onSetTriggers,
   onShowFiles,
+  onDelete,
+  isDeleting,
 }: { row: Row } & RowHandlers) {
   const { flow, health } = row;
   const starting = isStarting(flow);
@@ -562,6 +572,20 @@ function FlowListRow({
   }
   actions.push({ key: "files", label: "Show in Files", icon: FolderOpen, separatorBefore: true, onSelect: () => onShowFiles(row) });
   if (projectsEnabled) actions.push({ key: "projects", label: "Projects", icon: Users, onSelect: () => onOpen(row, "projects") });
+  // A live run is the operator's to stop first; the runtime refuses it too.
+  const deleting = isDeleting(flow);
+  const live = health.liveRuns.length > 0;
+  actions.push({
+    key: "delete",
+    label: deleting ? "Deleting…" : "Delete flow",
+    icon: Trash2,
+    destructive: true,
+    separatorBefore: true,
+    disabled: deleting || live,
+    hint: live ? "Stop its runs first" : undefined,
+    // Guarded here too: the shared menu passes clicks on a disabled item.
+    onSelect: () => { if (!deleting && !live) onDelete(row); },
+  });
 
   return (
     <RowActionsContextMenu items={actions}>

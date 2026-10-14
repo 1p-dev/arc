@@ -25,6 +25,7 @@ import {
   Play,
   RefreshCw,
   SearchX,
+  Trash2,
   Workflow,
   X,
 } from "lucide-react";
@@ -75,6 +76,7 @@ import {
 } from "@/pages/flows/flow-links";
 import { useFlowActivity } from "@/pages/flows/useFlowActivity";
 import { useFlowEditorOpener, useFlowRunStarter } from "@/pages/flows/useFlowRunStarter";
+import { useFlowDelete } from "@/pages/flows/useFlowDelete";
 import { FlowSurface, RecentRunsBar, TriggerRows } from "@/pages/flows/flow-ui";
 import { STATUS_TEXT, TONE_FILL, flowStatus, fullTime, relativeTime } from "@/pages/flows/flow-format";
 
@@ -145,6 +147,8 @@ export default function FlowDetail() {
   }, [activity, refreshFlows]);
   const runStarter = useFlowRunStarter({ source: "flow-page-run", onStarted: refreshAll });
   const openEditor = useFlowEditorOpener();
+  // Deleted, the page has nothing to show: back to the list it came from.
+  const flowDelete = useFlowDelete({ onDeleted: () => navigate("/manage/flows", { replace: true }) });
 
   const markBusy = useCallback((ids: string[], busy: boolean) => {
     setBusyIds((previous) => {
@@ -210,6 +214,20 @@ export default function FlowDetail() {
         : { key: "on", label: "Turn all triggers on", icon: Play, disabled: triggersBusy, onSelect: () => void setAllTriggers("active") }]
       : []),
     { key: "refresh", label: "Refresh", icon: RefreshCw, separatorBefore: true, onSelect: refreshAll },
+    {
+      key: "delete",
+      label: flowDelete.isDeleting(flow) ? "Deleting…" : "Delete flow",
+      icon: Trash2,
+      destructive: true,
+      separatorBefore: true,
+      // A live run is the operator's to stop first; the runtime refuses it too.
+      disabled: flowDelete.isDeleting(flow) || (health?.liveRuns.length ?? 0) > 0,
+      hint: (health?.liveRuns.length ?? 0) > 0 ? "Stop its runs first" : undefined,
+      // Guarded here too: the shared menu passes clicks on a disabled item.
+      onSelect: () => {
+        if (!flowDelete.isDeleting(flow) && (health?.liveRuns.length ?? 0) === 0) flowDelete.requestDelete(flow);
+      },
+    },
   ] : [];
 
   const visibleTabs = FLOW_PAGE_TABS.filter((value) => value !== "projects" || projectsEnabled);
@@ -322,6 +340,7 @@ export default function FlowDetail() {
         </FlowSurface>
       )}
       {runStarter.dialog}
+      {flowDelete.dialog}
     </PageShell>
   );
 }

@@ -4,6 +4,7 @@ import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
 } from "./lib/resolver.js";
+import { deleteFlow, FlowDeleteError } from "./delete.js";
 import { listFlows as flowListFlows } from "./list.js";
 import { stopArtifactRun } from "./runtime/artifact-runner.js";
 import {
@@ -120,6 +121,44 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
       respond(true, { flows });
     } catch (e: any) {
       respond(false, { error: "list_flows_failed", message: e?.message ?? String(e) });
+    }
+  });
+
+  // Delete a flow: its folder under flows/, its triggers and its project links;
+  // builds and run history stay (flowdown/delete.ts). Strict about arguments,
+  // like every destructive verb here since #548: a key it does not know is
+  // refused rather than ignored, and the folder is never taken from the caller.
+  //
+  // Params: { workspaceId: string, flowName: string }
+  api.registerGatewayMethod("flowdown.deleteFlow", async ({ params, respond }: any) => {
+    const workspaceId = params?.workspaceId;
+    const flowName = params?.flowName;
+    const unknown = Object.keys(params ?? {}).filter((key) => key !== "workspaceId" && key !== "flowName");
+    if (unknown.length > 0) {
+      return respond(false, {
+        error: "unknown_params",
+        message: `flowdown.deleteFlow takes workspaceId and flowName only; it does not understand ${unknown.join(", ")}. Nothing was deleted.`,
+      });
+    }
+    if (typeof workspaceId !== "string" || !workspaceId.trim()) {
+      return respond(false, { error: "missing_workspace_id" });
+    }
+    if (typeof flowName !== "string" || !flowName.trim()) {
+      return respond(false, { error: "missing_flow_name" });
+    }
+    try {
+      const result = await deleteFlow({ workspaceId, flowName });
+      respond(true, { deleted: true, ...result });
+    } catch (e: any) {
+      // A refusal's sentence is written for the operator. Anything else may
+      // be a filesystem error carrying the host's absolute path, so only the
+      // files layer's own codes pass through.
+      const message = e instanceof FlowDeleteError
+        ? e.message
+        : typeof e?.message === "string" && /^workspace_[a-z_]+$/.test(e.message)
+          ? e.message
+          : "The flow's folder could not be deleted.";
+      respond(false, { error: e instanceof FlowDeleteError ? e.code : "delete_flow_failed", message });
     }
   });
 

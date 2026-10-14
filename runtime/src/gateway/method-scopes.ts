@@ -825,6 +825,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "flowdown.respondToWait",
     "flowdown.cancelRun",
     "flowdown.listFlows",
+    "flowdown.deleteFlow",
     "flowdown.resolveFlow",
     "provider.test",
     "flowdown.invalidateFlowIndex",

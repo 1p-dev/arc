@@ -108,6 +108,28 @@ export async function setTriggerState(
   }
 }
 
+/**
+ * Delete a flow (`flowdown.deleteFlow`): its folder under flows/, its triggers
+ * and its project links. Builds and run history stay. The runtime refuses a
+ * flow with a live run, a folder shared with another flow and a name two flows
+ * share, and says why; that sentence is the error returned here.
+ */
+export async function deleteFlow(
+  gw: GatewayClient,
+  flow: { workspaceId: string; name: string },
+): Promise<{ ok: boolean; error?: string; warnings?: string[] }> {
+  try {
+    const res = await gw.request("flowdown.deleteFlow", { workspaceId: flow.workspaceId, flowName: flow.name });
+    if (res.ok) {
+      const warnings = (res.payload as { warnings?: unknown } | undefined)?.warnings;
+      return { ok: true, warnings: Array.isArray(warnings) ? warnings.map(String) : [] };
+    }
+    return { ok: false, error: errorMessage(res.error) ?? errorMessage(res.payload) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function testFireTrigger(
   gw: GatewayClient,
   id: string,

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { HTMLAttributes, ReactNode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FlowSummary } from "@/hooks/useFlows";
@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   refreshFlows: vi.fn(),
   setTriggerState: vi.fn(),
   testFireTrigger: vi.fn(),
+  deleteFlow: vi.fn(),
   activity: { builds: [] as unknown[], runs: [] as unknown[], asks: [] as unknown[], buildsLoaded: true },
   activityParams: null as Record<string, unknown> | null,
   runsTableProps: null as Record<string, unknown> | null,
@@ -47,6 +48,7 @@ vi.mock("@/hooks/useFlows", () => ({
   },
   setTriggerState: state.setTriggerState,
   testFireTrigger: state.testFireTrigger,
+  deleteFlow: state.deleteFlow,
 }));
 vi.mock("@/pages/flows/useFlowActivity", () => ({
   useFlowActivity: (params: Record<string, unknown>) => {
@@ -137,6 +139,7 @@ beforeEach(() => {
   state.refreshFlows.mockReset();
   state.setTriggerState.mockReset().mockResolvedValue({ ok: true });
   state.testFireTrigger.mockReset().mockResolvedValue({ ok: true });
+  state.deleteFlow.mockReset().mockResolvedValue({ ok: true, warnings: [] });
   state.activity = { builds: [BUILD], runs: [], asks: [], buildsLoaded: true };
   state.runsTableProps = null;
   state.lint = null;
@@ -260,6 +263,57 @@ describe("A flow's own page", () => {
     unmount();
     state.flows = [FLOW];
     renderPage("/manage/flows/flow/ws-a/Refund%20check/nonsense");
+    expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/ws-a/Refund%20check");
+  });
+
+  it("deletes the flow from its menu after a confirmation that names it, then goes back to the list", async () => {
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    await act(async () => {
+      fireEvent.keyDown(screen.getAllByRole("button", { name: "Flow actions" })[0], { key: "Enter" });
+      await Promise.resolve();
+    });
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Delete flow/ }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText('Delete "Refund check"?')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("flows/refund-check");
+    expect(dialog).toHaveTextContent("cannot be undone");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete flow" }));
+
+    await waitFor(() => expect(state.deleteFlow).toHaveBeenCalledWith(gateway, expect.objectContaining({ workspaceId: "ws-a", name: "Refund check" })));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/flows$/));
+  });
+
+  it("will not delete a flow with a run in progress, even when the disabled item is clicked", async () => {
+    state.activity = {
+      builds: [BUILD],
+      runs: [{ id: "run-live", workspaceId: "ws-a", flowName: "Refund check", status: "running", startedAt: new Date().toISOString(), completedAt: null }],
+      asks: [],
+      buildsLoaded: true,
+    };
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    await act(async () => {
+      fireEvent.keyDown(screen.getAllByRole("button", { name: "Flow actions" })[0], { key: "Enter" });
+      await Promise.resolve();
+    });
+    const item = within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Delete flow/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("Stop its runs first");
+    fireEvent.click(item);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.deleteFlow).not.toHaveBeenCalled();
+  });
+
+  it("stays on the page and says why when the runtime refuses", async () => {
+    state.deleteFlow.mockResolvedValue({ ok: false, error: '"Refund check" has a run in progress. Stop its runs first, then delete it.' });
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    await act(async () => {
+      fireEvent.keyDown(screen.getAllByRole("button", { name: "Flow actions" })[0], { key: "Enter" });
+      await Promise.resolve();
+    });
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Delete flow/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete flow" }));
+    await waitFor(() => expect(state.deleteFlow).toHaveBeenCalled());
     expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/ws-a/Refund%20check");
   });
 });
