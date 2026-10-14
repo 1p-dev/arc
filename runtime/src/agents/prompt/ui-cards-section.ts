@@ -187,6 +187,20 @@ export function holdsUiShow(tools: ToolTiers): boolean {
   );
 }
 
+/** The project's saved recipes for the list; none without a project, and none, with a warning, when they cannot be read. */
+function savedHintsOf(projectId: string | undefined): Array<{ name: string; hint: string }> {
+  if (!projectId) {
+    return [];
+  }
+  try {
+    return savedRecipeHints(projectId);
+  } catch (error) {
+    // Fail open as well: the bundled list stands without them.
+    console.warn(`[ui-cards] the saved recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
+    return [];
+  }
+}
+
 /**
  * The cards section as an agent of this project holds it: the nano layer and the recipe names, the project's saved
  * recipes after the bundled ones (DECISIONS 100), as the last group `renderRecipeList` gives names it does not group. A
@@ -201,16 +215,10 @@ export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: s
     // Fail open: a broken recipe file costs this turn its list, never the turn.
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
   }
-  let saved: Array<{ name: string; hint: string }> = [];
-  if (!params.sandboxed && params.projectId) {
-    try {
-      saved = savedRecipeHints(params.projectId);
-    } catch (error) {
-      // Fail open as well: the bundled list stands without them.
-      console.warn(`[ui-cards] the saved recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
-    }
-  }
-  const list = renderRecipeList(params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : [...recipes, ...saved]);
+  // A sandboxed agent: the recipes that ask, and never a saved one.
+  const list = renderRecipeList(
+    params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : [...recipes, ...savedHintsOf(params.projectId)],
+  );
   const nano = params.sandboxed ? UI_CARDS_NANO_SANDBOXED : UI_CARDS_NANO;
   return list ? `${nano}\n${list}` : nano;
 }
