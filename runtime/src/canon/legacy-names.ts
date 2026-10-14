@@ -1017,7 +1017,8 @@ function eachKey(normalize: (key: string) => string): (value: unknown) => unknow
  *   - the skill ids in `skills.allowBundled` and the `skills.entries` keys
  *     (C8);
  *   - the `models.providers` and `agents.defaults.models` keys, and the
- *     `auth` block as an auth-profile store (C9).
+ *     `auth` block as an auth-profile store (C9);
+ *   - the env names in `env.vars` and on `env` itself (C1, by D5).
  * Tool groups (C7) and an agent's own skill list are read where they are
  * expanded, so agent files and per-agent overrides are covered too.
  */
@@ -1059,6 +1060,7 @@ export function normalizeLegacyConfig<T>(config: T): T {
   out = mapAt(out, "models", within("providers", eachKey(normalizeLegacyProviderId)));
   out = mapAt(out, "agents", within("defaults", within("models", eachKey(normalizeLegacyModelRef))));
   out = mapAt(out, "auth", normalizeLegacyAuthProfileStore);
+  out = mapAt(out, "env", normalizeLegacyConfigEnv);
   return out as T;
 }
 
@@ -1268,6 +1270,161 @@ export const LEGACY_PLATFORM_CREDENTIAL_ENV_NAMES: readonly string[] = [
 
 /** The vault capability prefixes an older build set (`vault/platform-credential-env.ts`). */
 export const LEGACY_PLATFORM_CREDENTIAL_ENV_PREFIXES: readonly string[] = ["EASY_VAULT_", "OPENCLAW_VAULT_"];
+
+// ---------------------------------------------------------------------------
+// D5, C1. Env names the config sets: the keys of `env.vars`, and the names set
+// on `env` itself, which the config applies the same way. This build reads
+// only `PLAYER_ONE_*` names, so a setting stored under an old one would stop
+// applying without a word.
+
+/**
+ * The prefixes an older build's env names carry, in the order the old build
+ * ranked them: when two old names land on one new name, the earlier prefix
+ * wins. `EASY_X` beat `OPENCLAW_X`, as `applyEasyEnvAliases` had it, and the
+ * old readers consulted a `CLAWDBOT_` name after both
+ * (`EASY_GATEWAY_TOKEN || CLAWDBOT_GATEWAY_TOKEN`). That ranking is how D5's
+ * `CLAWDBOT_GATEWAY_TOKEN` becomes `PLAYER_ONE_GATEWAY_TOKEN` only when no
+ * other spelling of that token is set.
+ */
+export const LEGACY_ENV_NAME_PREFIXES: readonly string[] = ["EASY_", "OPENCLAW_", "CLAWDBOT_"];
+
+/** The prefix an old env name takes in place of its own. */
+const PLAYER_ONE_ENV_NAME_PREFIX = "PLAYER_ONE_";
+
+/**
+ * Old env names that do not simply swap their prefix (D5). The old public
+ * origin, `OPENCLAW_GATEWAY_URL`, and `CLAWDBOT_GATEWAY_URL`, its older twin,
+ * are the new listen URL; the old internal sidecar URL, `EASY_GATEWAY_URL`,
+ * is the new gateway URL. The two are never merged.
+ */
+export const LEGACY_ENV_NAMES: Readonly<Record<string, string>> = {
+  OPENCLAW_GATEWAY_URL: "PLAYER_ONE_GATEWAY_LISTEN_URL",
+  CLAWDBOT_GATEWAY_URL: "PLAYER_ONE_GATEWAY_LISTEN_URL",
+  EASY_GATEWAY_LISTEN_URL: "PLAYER_ONE_GATEWAY_LISTEN_URL",
+  EASY_GATEWAY_URL: "PLAYER_ONE_GATEWAY_URL",
+};
+
+/** What follows an old prefix in a name this module renames. */
+const ENV_NAME_REST = /^[A-Z0-9_]+$/u;
+
+/** An env name, as this build reads it. A name without an old prefix comes back as it is. */
+export function normalizeLegacyEnvName(name: string): string {
+  const named = lookup(LEGACY_ENV_NAMES, name);
+  if (named !== undefined) {
+    return named;
+  }
+  const prefix = LEGACY_ENV_NAME_PREFIXES.find((candidate) => name.startsWith(candidate));
+  const rest = prefix === undefined ? "" : name.slice(prefix.length);
+  return ENV_NAME_REST.test(rest) ? `${PLAYER_ONE_ENV_NAME_PREFIX}${rest}` : name;
+}
+
+/** A value a name carries. An empty or blank string is none, as the old build's env reads had it. */
+function isSetEnvValue(value: unknown): boolean {
+  return typeof value === "string" ? value.trim() !== "" : value !== undefined && value !== null;
+}
+
+/**
+ * For each new name an old one lands on, looking at `records` together, the
+ * old name whose value it takes. A new name already set in any of them takes
+ * none, so it wins. Between old names, one with a value beats a blank one,
+ * then the prefix's place in `LEGACY_ENV_NAME_PREFIXES` decides, then the
+ * name. Undefined when no record holds an old name.
+ */
+function legacyEnvNameWinners(records: readonly PlainRecord[]): Map<string, string> | undefined {
+  const candidates = new Map<string, Map<string, boolean>>();
+  for (const record of records) {
+    for (const [key, value] of Object.entries(record)) {
+      const next = normalizeLegacyEnvName(key);
+      if (next === key) {
+        continue;
+      }
+      const names = candidates.get(next) ?? new Map<string, boolean>();
+      names.set(key, names.get(key) === true || isSetEnvValue(value));
+      candidates.set(next, names);
+    }
+  }
+  if (candidates.size === 0) {
+    return undefined;
+  }
+  const winners = new Map<string, string>();
+  for (const [next, names] of candidates) {
+    if (records.some((record) => hasOwn(record, next) && isSetEnvValue(record[next]))) {
+      continue;
+    }
+    const rank = (name: string) =>
+      (names.get(name) ? 0 : LEGACY_ENV_NAME_PREFIXES.length) +
+      LEGACY_ENV_NAME_PREFIXES.findIndex((prefix) => name.startsWith(prefix));
+    const [winner] = [...names.keys()].toSorted((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+    winners.set(next, winner);
+  }
+  return winners;
+}
+
+/**
+ * `record` with each old env name in it renamed in its place when it is the
+ * winner for its new name, and dropped when it is not. A blank new name gives
+ * way to a winner beside it. The same object comes back when the record holds
+ * no old name.
+ */
+function renameLegacyEnvNames<T>(record: Record<string, T>, winners: ReadonlyMap<string, string>): Record<string, T> {
+  if (Object.keys(record).every((key) => normalizeLegacyEnvName(key) === key)) {
+    return record;
+  }
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    const next = normalizeLegacyEnvName(key);
+    if (next !== key) {
+      if (winners.get(next) === key) {
+        setOwn(out as PlainRecord, next, value);
+      }
+      continue;
+    }
+    const winner = winners.get(key);
+    if (winner !== undefined && hasOwn(record, winner)) {
+      continue;
+    }
+    setOwn(out as PlainRecord, key, value);
+  }
+  return out;
+}
+
+/**
+ * A record keyed by env name with each old name renamed in its place (D5). A
+ * name already set under its new spelling wins and the old one is dropped;
+ * between old names that land on one new name, the old build's ranking picks
+ * (`legacyEnvNameWinners`) and the rest are dropped. Every other key
+ * (`shellEnv`, `vars`, an operator's own `MY_TOKEN`) is left as it is. The
+ * same object comes back when nothing needed renaming.
+ */
+export function normalizeLegacyEnvNames<T>(record: Readonly<Record<string, T>>): Record<string, T> {
+  const source = record as Record<string, T>;
+  const winners = legacyEnvNameWinners([source as PlainRecord]);
+  return winners === undefined ? source : renameLegacyEnvNames(source, winners);
+}
+
+/**
+ * A config's `env` block with its env names as this build reads them: the
+ * names set on `env` itself and the keys of `env.vars` (C1). The two are
+ * ranked together, since both reach one environment (a new name in either
+ * beats an old name in either, and `EASY_X` on `env` beats `OPENCLAW_X` in
+ * `env.vars` as it would the other way round); a name that is the same in
+ * both keeps the config's own order, `env` over `env.vars`. Config
+ * validation runs it through `normalizeLegacyConfig`, and
+ * `config/config-env-vars.ts` runs it on the block it applies to the process
+ * environment, which at boot is the file as read, before validation.
+ */
+export function normalizeLegacyConfigEnv<T>(env: T): T {
+  if (!isRecord(env)) {
+    return env;
+  }
+  const vars = isRecord(env.vars) ? env.vars : undefined;
+  const winners = legacyEnvNameWinners(vars === undefined ? [env] : [env, vars]);
+  if (winners === undefined) {
+    return env;
+  }
+  const named = renameLegacyEnvNames(env, winners);
+  return (vars === undefined ? named : withField(named, "vars", renameLegacyEnvNames(vars, winners))) as T;
+}
 
 /**
  * The config-home directory names an older build used, either of which was

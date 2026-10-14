@@ -10,7 +10,8 @@ import {
   createConfigRuntimeEnv,
   readStateDirDotEnvVars,
 } from "./env-vars.js";
-import { withEnvOverride, withTempHome, writeStateDirDotEnv } from "./test-helpers.js";
+import { createConfigIO } from "./io.js";
+import { withEnvOverride, withTempHome, withTempHomeConfig, writeStateDirDotEnv } from "./test-helpers.js";
 import type { PlayerOneConfig } from "./types.js";
 
 describe("config env vars", () => {
@@ -193,6 +194,116 @@ describe("config env vars", () => {
           } as PlayerOneConfig,
         }).MY_KEY,
       ).toBe("from-config");
+    });
+  });
+});
+
+// RULES C1 by D5, under ruling 45. `env.vars` on the hosts holds names an older
+// build set; this build reads only PLAYER_ONE_* names, so each old name is
+// applied under its new one, and nothing writes the old one into the process.
+// PLAYER_ONE_RESTART_AT is the name `gateway.restart` stamps
+// (`gateway/server-methods/system.ts`); the old build stamped EASY_RESTART_AT,
+// with OPENCLAW_RESTART_AT as its alias.
+describe("config env vars an older build named", () => {
+  it("applies EASY_RESTART_AT and OPENCLAW_RESTART_AT as PLAYER_ONE_RESTART_AT", () => {
+    for (const oldName of ["EASY_RESTART_AT", "OPENCLAW_RESTART_AT"]) {
+      const env: NodeJS.ProcessEnv = {};
+      applyConfigEnvVars({ env: { vars: { [oldName]: "2026-10-01T00:00:00.000Z" } } } as PlayerOneConfig, env);
+      expect(env).toEqual({ PLAYER_ONE_RESTART_AT: "2026-10-01T00:00:00.000Z" });
+    }
+  });
+
+  it("lets the new name win when the old and the new one are both set", () => {
+    const env: NodeJS.ProcessEnv = {};
+    applyConfigEnvVars(
+      {
+        env: { vars: { EASY_RESTART_AT: "old", PLAYER_ONE_RESTART_AT: "new", OPENCLAW_RESTART_AT: "older" } },
+      } as PlayerOneConfig,
+      env,
+    );
+    expect(env).toEqual({ PLAYER_ONE_RESTART_AT: "new" });
+  });
+
+  it("leaves an unrelated key alone", () => {
+    const env: NodeJS.ProcessEnv = {};
+    applyConfigEnvVars(
+      { env: { vars: { GOG_ACCOUNT: "me", MY_EASY_TOKEN: "t", EASY_RESTART_AT: "x" } } } as PlayerOneConfig,
+      env,
+    );
+    expect(env).toEqual({ GOG_ACCOUNT: "me", MY_EASY_TOKEN: "t", PLAYER_ONE_RESTART_AT: "x" });
+  });
+
+  it("maps the names set on env itself, and the service env as well", () => {
+    const config = { env: { EASY_RESTART_AT: "1", vars: { OPENCLAW_GATEWAY_URL: "https://public.example" } } };
+    expect(collectConfigRuntimeEnvVars(config as PlayerOneConfig)).toEqual({
+      PLAYER_ONE_RESTART_AT: "1",
+      PLAYER_ONE_GATEWAY_LISTEN_URL: "https://public.example",
+    });
+    expect(collectDurableServiceEnvVars({ env: {}, config: config as PlayerOneConfig })).toEqual({
+      PLAYER_ONE_RESTART_AT: "1",
+      PLAYER_ONE_GATEWAY_LISTEN_URL: "https://public.example",
+    });
+  });
+
+  // A name set on env itself reaches the same environment as env.vars, so the
+  // two are ranked together: the new name wins wherever it sits, and a losing
+  // old name never reaches the process.
+  it("lets the new name win across env and env.vars, and drops every losing old name", () => {
+    const cases: Array<[PlayerOneConfig["env"], NodeJS.ProcessEnv]> = [
+      [{ EASY_FOO: "old", vars: { PLAYER_ONE_FOO: "new" } }, { PLAYER_ONE_FOO: "new" }],
+      [{ PLAYER_ONE_FOO: "new", vars: { EASY_FOO: "old" } }, { PLAYER_ONE_FOO: "new" }],
+      [{ CLAWDBOT_GATEWAY_TOKEN: "clawd", vars: { OPENCLAW_GATEWAY_TOKEN: "oc" } }, { PLAYER_ONE_GATEWAY_TOKEN: "oc" }],
+      [{ vars: { EASY_GATEWAY_TOKEN: "e", CLAWDBOT_GATEWAY_TOKEN: "c" } }, { PLAYER_ONE_GATEWAY_TOKEN: "e" }],
+      [{ OPENCLAW_FOO: "o", vars: { EASY_FOO: "e" } }, { PLAYER_ONE_FOO: "e" }],
+      [{ vars: { PLAYER_ONE_FOO: "", EASY_FOO: "v" } }, { PLAYER_ONE_FOO: "v" }],
+      [{ PLAYER_ONE_FOO: " ", vars: { EASY_FOO: "v" } }, { PLAYER_ONE_FOO: "v" }],
+      [{ CLAWDBOT_GATEWAY_URL: "https://public.example" }, { PLAYER_ONE_GATEWAY_LISTEN_URL: "https://public.example" }],
+    ];
+    for (const [envBlock, expected] of cases) {
+      const env: NodeJS.ProcessEnv = {};
+      applyConfigEnvVars({ env: envBlock } as PlayerOneConfig, env);
+      expect(env).toEqual(expected);
+    }
+  });
+
+  it("does not override a new name the process already has", () => {
+    const env: NodeJS.ProcessEnv = { PLAYER_ONE_RESTART_AT: "from-unit" };
+    applyConfigEnvVars({ env: { vars: { EASY_RESTART_AT: "from-config" } } } as PlayerOneConfig, env);
+    expect(env).toEqual({ PLAYER_ONE_RESTART_AT: "from-unit" });
+  });
+
+  it("reaches the process under the new names when 1p.json is read at boot", async () => {
+    const older = {
+      env: {
+        vars: {
+          GOG_ACCOUNT: "me",
+          EASY_RESTART_AT: "2026-10-01T00:00:00.000Z",
+          OPENCLAW_GATEWAY_URL: "https://public.example",
+          EASY_GATEWAY_URL: "http://127.0.0.1:8081",
+        },
+      },
+    };
+    await withTempHomeConfig(older, async ({ home }) => {
+      const expected = {
+        GOG_ACCOUNT: "me",
+        PLAYER_ONE_RESTART_AT: "2026-10-01T00:00:00.000Z",
+        PLAYER_ONE_GATEWAY_LISTEN_URL: "https://public.example",
+        PLAYER_ONE_GATEWAY_URL: "http://127.0.0.1:8081",
+      };
+
+      const bootEnv: NodeJS.ProcessEnv = {};
+      const config = createConfigIO({ env: bootEnv, homedir: () => home }).loadConfig();
+      expect(config.env?.vars).toEqual(expected);
+      expect(bootEnv).toEqual(expected);
+
+      const snapshotEnv: NodeJS.ProcessEnv = {};
+      const { snapshot } = await createConfigIO({
+        env: snapshotEnv,
+        homedir: () => home,
+      }).readConfigFileSnapshotForWrite();
+      expect(snapshot.valid).toBe(true);
+      expect(snapshot.config.env?.vars).toEqual(expected);
+      expect(snapshotEnv).toEqual(expected);
     });
   });
 });

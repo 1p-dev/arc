@@ -32,6 +32,7 @@ describe("a config written before the rename", () => {
         },
       },
     },
+    env: { vars: { GOG_ACCOUNT: "me", EASY_RESTART_AT: "2026-10-01T00:00:00.000Z" } },
   };
 
   it("validates, every old value read as this build's", () => {
@@ -56,6 +57,7 @@ describe("a config written before the rename", () => {
       provider: "player-one",
       id: "fake-key",
     });
+    expect(config.env?.vars).toEqual({ GOG_ACCOUNT: "me", PLAYER_ONE_RESTART_AT: "2026-10-01T00:00:00.000Z" });
   });
 
   it("leaves the input as it was, and an operator's own names alone", () => {

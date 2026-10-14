@@ -1,3 +1,4 @@
+import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -11,7 +12,10 @@ function isBlockedConfigEnvVar(key: string): boolean {
 }
 
 function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, string> {
-  const envConfig = cfg?.env;
+  // Names an older build set (EASY_RESTART_AT) apply under the name this build
+  // reads (PLAYER_ONE_RESTART_AT), ruling 45. Validation renames them too, but
+  // the boot read applies the file's env block before it validates.
+  const envConfig = normalizeLegacyConfigEnv(cfg?.env);
   if (!envConfig) {
     return {};
   }
@@ -67,7 +71,10 @@ export function collectConfigEnvVars(cfg?: PlayerOneConfig): Record<string, stri
   return collectConfigRuntimeEnvVars(cfg);
 }
 
-export function createConfigRuntimeEnv(cfg: PlayerOneConfig, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function createConfigRuntimeEnv(
+  cfg: PlayerOneConfig,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
   const env = { ...baseEnv };
   applyConfigEnvVars(cfg, env);
   return env;
