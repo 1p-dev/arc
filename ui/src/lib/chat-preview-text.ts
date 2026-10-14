@@ -24,7 +24,7 @@
  *     replies, job-needs-input, voice interrupts, page events, `[[e:say]]`);
  *   - the `[Team Chat Message]:` transport wrapper and the CLI team-chat block;
  *   - `[Subagent Context]` / `[Subagent Task]:` kickoffs and the
- *     `(Easy|OpenClaw) runtime context (internal):` completion block;
+ *     `Runtime context (internal):` completion block (and its legacy spellings);
  *   - `[system]` / `[System message]` system entries, the `System: [...]` event
  *     block a person's row once carried, cron and reminder prompts, sentry polls
  *     and acknowledgements;
@@ -40,6 +40,7 @@ import {
   parseSubagentContext,
   SUBAGENT_CONTEXT_MARKER,
 } from "@/components/assistant-ui/thread/parsing";
+import { internalContextMarkerIndex } from "@/lib/internal-context-marker";
 import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
 
 /**
@@ -83,10 +84,6 @@ const TEAM_CHAT_MODEL_BLOCK_RE = /^\s*\[Team chat\b[^\]\n]*\]\n\[thread=[^\]\n]*
 const SYSTEM_EVENTS_BLOCK_RE = /^(?:System: [^\n]*\n)*System: [^\n]*\n\n(?=\S)/;
 const SYSTEM_EVENT_LINE_RE = /^\s*System:\s*\[/;
 const SYSTEM_ENTRY_RE = /^\s*\[(?:system|System message)\]/i;
-// The completion block's heading, `<Product> runtime context (internal):`, found by
-// its fixed tail (see internalContextStart).
-const INTERNAL_CONTEXT_TAIL = " runtime context (internal):";
-const PRODUCT_NAME_CHAR_RE = /[\w-]/;
 const MARKER_HEAD_RE = /^\[\[(oc|e):([a-z0-9-]+)/i;
 const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
 const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder)|$)/;
@@ -114,21 +111,6 @@ const SILENT_MARKERS = new Set([
  * position across a long run of one character class (a hex dump, a base64 blob,
  * a run of spaces). Such a pattern measured 20s on 100k characters.
  */
-
-/**
- * Where the runtime's `<Product> runtime context (internal):` heading starts, or
- * -1. Loose on the product name on purpose, so a rename cannot leak the block
- * again: the fixed tail is found first and the name is the word characters
- * directly in front of it.
- */
-function internalContextStart(text: string): number {
-  for (let at = text.indexOf(INTERNAL_CONTEXT_TAIL); at !== -1; at = text.indexOf(INTERNAL_CONTEXT_TAIL, at + 1)) {
-    let start = at;
-    while (start > 0 && PRODUCT_NAME_CHAR_RE.test(text[start - 1])) start -= 1;
-    if (start < at) return start;
-  }
-  return -1;
-}
 
 /** The text without its hidden `<!-- ... -->` comments; one with no close (cut off) runs to the end. */
 function stripComments(text: string): string {
@@ -326,7 +308,7 @@ function subagentKickoff(text: string): ChatPreview {
  */
 function cleanProse(text: string): string {
   let out = text;
-  const internal = internalContextStart(out);
+  const internal = internalContextMarkerIndex(out);
   if (internal !== -1) out = out.slice(0, internal);
   out = stripComments(out)
     .replace(/^[ \t]*\[\[oc:[^\n]*$/gm, "")
@@ -393,7 +375,7 @@ function readPreview(raw: string): ChatPreview {
     return preview(labelled("Job complete", text.match(JOB_COMPLETION_TITLE_RE)?.[1]), "job");
   }
 
-  const internal = internalContextStart(text);
+  const internal = internalContextMarkerIndex(text);
   if (internal !== -1 && !text.slice(0, internal).trim()) return internalCompletion(text);
   if (text.startsWith(INTERNAL_EVENT_MARKER)) return internalCompletion(text);
   if (text.startsWith(SUBAGENT_CONTEXT_MARKER)) return subagentKickoff(text);

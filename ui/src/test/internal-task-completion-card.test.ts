@@ -2,19 +2,24 @@ import { describe, expect, it } from "vitest";
 import { parseInternalTaskCompletionMarker } from "@/components/chat/InternalTaskCompletionCard";
 
 /**
- * The card's header gate takes both spellings of the runtime marker.
+ * The card's header gate takes every spelling of the runtime marker.
  *
- * The runtime emits "Easy runtime context (internal):" since 2026-09-03, when
- * the operator found a main agent introducing itself as running "through
- * OpenClaw" and the marker turned out to be one of the few places the model is
- * told a platform name at all. Runtime and UI ship from one commit, so the new
- * spelling arrives here the moment it is emitted -- but every transcript
- * already on disk carries the old one, and a gate that took only the new name
+ * The runtime emits the neutral "Runtime context (internal):" since the rename
+ * to Player One: the marker is one of the few places the model is told a
+ * platform name at all, and on 2026-09-03 a main agent introduced itself as
+ * running "through OpenClaw" because of it. Runtime and UI ship from one
+ * commit, so the new spelling arrives here the moment it is emitted -- but
+ * transcripts already on disk carry the legacy Easy and OpenClaw ones until the
+ * legacy conversion rewrites them, and a gate that took only the new name
  * would show the raw internal block in the operator's chat for the whole of
- * their history. Both are pinned, and the fixture is built from whichever
+ * their history. All three are pinned, and the fixture is built from whichever
  * marker the case is about so nothing is asserted for one spelling alone.
  */
-const MARKERS = ["Easy runtime context (internal):", "OpenClaw runtime context (internal):"] as const;
+const MARKERS = [
+  "Runtime context (internal):",
+  "Easy runtime context (internal):",
+  "OpenClaw runtime context (internal):",
+] as const;
 
 const eventWith = (marker: string) => [
   marker,
@@ -57,11 +62,12 @@ describe("parseInternalTaskCompletionMarker", () => {
     });
   }
 
-  it("names both spellings outright, so tidying one away fails here", () => {
-    // The pair is a contract with stored history, not an implementation
+  it("names every spelling outright, so tidying one away fails here", () => {
+    // The legacy pair is a contract with stored history, not an implementation
     // detail: a loop over a list that had quietly lost a member would still
     // pass every case above.
     expect([...MARKERS]).toEqual([
+      "Runtime context (internal):",
       "Easy runtime context (internal):",
       "OpenClaw runtime context (internal):",
     ]);

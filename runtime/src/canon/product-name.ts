@@ -1,8 +1,9 @@
 /**
  * Canon fact: what the product calls itself when it prints its own name.
  *
- * The operator ruled on 2026-09-02 that the product is **Easy**, and that no
- * other spelling of it survives where a person reads it. Before this module the
+ * The product is **Player One** (operator rulings of 2026-10-14; it was Easy
+ * from 2026-09-02, and OpenClaw before that). No other spelling of it survives
+ * where a person reads it. Before this module the
  * name was a literal in four places that all print the same line -- the root
  * `--version` fast path in `entry.ts`, the Commander `--version` handler in
  * `cli/program/help.ts`, the interactive banner in `cli/banner.ts`, and the
@@ -22,16 +23,18 @@
  *   - `infra/clawhub.ts`'s `satisfiesGatewayMinimum` accepts the same shape.
  *
  * So this is a name with readers, and the readers are pinned beside their own
- * sources. What it is NOT is an identity: the npm package (`easy`), the CLI
- * command word, the config directory, the systemd unit and the Windows
- * scheduled task each own their own spelling and none of them is this constant.
+ * sources. What it is NOT is an identity: the npm package, the CLI command
+ * word, the config directory, the systemd unit and the Windows scheduled task
+ * each own their own spelling and none of them is this constant. Note the name
+ * is two words, which the readers above take: each parses the version by
+ * regex, not by position.
  */
 
 /** The product's name, as printed to a person. */
-export const PRODUCT_NAME = "Easy";
+export const PRODUCT_NAME = "Player One";
 
-/** The banner's lobster, kept beside the name it always precedes. */
-export const PRODUCT_EMOJI = "🦞";
+/** The banner's mark, kept beside the name it always precedes (ruling 4: a game controller). */
+export const PRODUCT_EMOJI = "🎮";
 
 /**
  * The version line every `--version` surface prints: the product, the version,

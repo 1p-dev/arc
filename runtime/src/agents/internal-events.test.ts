@@ -38,12 +38,14 @@ const EVENT: AgentInternalEvent = {
 };
 
 describe("the runtime-context block the model reads", () => {
-  it("opens with the Easy marker and names no other platform", () => {
+  it("opens with the neutral marker and names no product", () => {
     const rendered = formatAgentInternalEventsForPrompt([EVENT]);
 
-    expect(rendered.split("\n")[0]).toBe("Easy runtime context (internal):");
+    expect(rendered.split("\n")[0]).toBe("Runtime context (internal):");
     expect(rendered.split("\n")[0]).toBe(INTERNAL_CONTEXT_MARKER);
     expect(rendered.toLowerCase()).not.toContain("openclaw");
+    expect(rendered.toLowerCase()).not.toContain("easy");
+    expect(rendered.toLowerCase()).not.toContain("player one");
     // The control: the rest of the block is unchanged, so the pin above is
     // reading a real render and not an empty string.
     expect(rendered).toContain("[Internal task completion event]");
@@ -57,8 +59,8 @@ describe("the runtime-context block the model reads", () => {
   });
 });
 
-describe("the marker readers accept both spellings", () => {
-  it("recognises the Easy marker and every legacy one", () => {
+describe("the marker readers accept the emitted and the legacy spellings", () => {
+  it("recognises the emitted marker and every legacy one", () => {
     expect(hasInternalContextMarker(`${INTERNAL_CONTEXT_MARKER}\nbody`)).toBe(true);
     for (const legacy of LEGACY_INTERNAL_CONTEXT_MARKERS) {
       expect(`${legacy}: ${hasInternalContextMarker(`${legacy}\nbody`)}`).toBe(`${legacy}: true`);
@@ -68,10 +70,14 @@ describe("the marker readers accept both spellings", () => {
     expect(hasInternalContextMarker("Please summarise the OpenClaw docs")).toBe(false);
   });
 
-  it("names the legacy spelling the transcripts actually carry", () => {
+  it("names the legacy spellings the transcripts actually carry", () => {
     // Spelled out once, so a well-meaning tidy of the canon list fails here
-    // rather than silently orphaning every stored transcript.
-    expect([...LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual(["OpenClaw runtime context (internal):"]);
+    // rather than silently orphaning every stored transcript before the legacy
+    // conversion has rewritten them.
+    expect([...LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([
+      "Easy runtime context (internal):",
+      "OpenClaw runtime context (internal):",
+    ]);
   });
 });
 
@@ -83,7 +89,7 @@ describe("prepending the block to a turn", () => {
     expect(out.endsWith("\n\nHello")).toBe(true);
   });
 
-  it("leaves a turn that already carries a block alone, under EITHER spelling", () => {
+  it("leaves a turn that already carries a block alone, under ANY spelling", () => {
     for (const marker of [INTERNAL_CONTEXT_MARKER, ...LEGACY_INTERNAL_CONTEXT_MARKERS]) {
       const already = `${marker}\nsomething the last build wrote\n\nHello`;
       expect(`${marker}: ${prependAgentInternalEventContext(already, [EVENT])}`).toBe(`${marker}: ${already}`);

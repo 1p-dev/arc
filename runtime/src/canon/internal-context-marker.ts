@@ -9,29 +9,30 @@
  *     (`commands/agent.ts`);
  *   - the UI, which hides the plumbing and renders a compact completion card
  *     instead of the raw block;
- *   - stored transcripts, which already carry whatever was emitted at the
- *     time and are never rewritten.
+ *   - stored transcripts, which carry whatever was emitted at the time.
  *
- * The operator's finding of 2026-09-03 is why the emitted spelling changed: a
- * main agent on the reference install introduced itself as "connected to
- * Claude, through OpenClaw". No prompt text says that; this marker, sitting in
- * the model's own context, was one of the places the name came from.
+ * The emitted spelling names no product (2026-10-14, the rename to Player One):
+ * this line sits in the model's own context, and a product name there is how a
+ * main agent once introduced itself as running "through OpenClaw" (operator
+ * finding, 2026-09-03). A neutral marker never needs renaming again.
  *
- * So the pair is the ordinary dual-name shape: ONE spelling is emitted, BOTH
- * are accepted for good. Renaming only the emitter would break the UI pairing;
- * renaming both sides would orphan every transcript already on disk.
+ * The two legacy spellings are still READ: stored transcripts on mai and host.example.com
+ * carry them until the one-time legacy conversion rewrites those transcripts
+ * (rulings 34 and 38 of planning/rename-player-one/PLAN.md). That pass deletes
+ * them from here and from the UI's copy, `ui/src/lib/internal-context-marker.ts`,
+ * which `internal-context-marker.ui-parity.test.ts` pins to this module.
  */
 
-/** The marker the runtime emits today. */
-export const INTERNAL_CONTEXT_MARKER = "Easy runtime context (internal):";
+/** The marker the runtime emits. */
+export const INTERNAL_CONTEXT_MARKER = "Runtime context (internal):";
 
-/**
- * Spellings emitted by earlier builds. Accepted for ever: a transcript is not
- * rewritten, and a peer on an older build still emits this one.
- */
-export const LEGACY_INTERNAL_CONTEXT_MARKERS = ["OpenClaw runtime context (internal):"] as const;
+/** Spellings earlier builds emitted, read until the legacy conversion rewrites stored transcripts. */
+export const LEGACY_INTERNAL_CONTEXT_MARKERS = [
+  "Easy runtime context (internal):",
+  "OpenClaw runtime context (internal):",
+] as const;
 
-/** Every spelling a reader must accept, canonical first. */
+/** Every spelling a reader must accept, the emitted one first. */
 export const INTERNAL_CONTEXT_MARKERS = [INTERNAL_CONTEXT_MARKER, ...LEGACY_INTERNAL_CONTEXT_MARKERS] as const;
 
 /** Does this text already carry a runtime-context block, under any spelling? */

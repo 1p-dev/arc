@@ -24,15 +24,15 @@ const PRINTING_SITES = [
 ] as const;
 
 describe("the product name", () => {
-  it("is Easy", () => {
-    expect(PRODUCT_NAME).toBe("Easy");
-    expect(PRODUCT_EMOJI).toBe("🦞");
+  it("is Player One", () => {
+    expect(PRODUCT_NAME).toBe("Player One");
+    expect(PRODUCT_EMOJI).toBe("🎮");
   });
 
   it("formats the version line with and without a commit", () => {
-    expect(formatProductVersionLine("0.3.182-dev", "abc1234")).toBe("Easy 0.3.182-dev (abc1234)");
-    expect(formatProductVersionLine("0.3.182-dev")).toBe("Easy 0.3.182-dev");
-    expect(formatProductVersionLine("0.3.182-dev", null)).toBe("Easy 0.3.182-dev");
+    expect(formatProductVersionLine("0.3.182-dev", "abc1234")).toBe("Player One 0.3.182-dev (abc1234)");
+    expect(formatProductVersionLine("0.3.182-dev")).toBe("Player One 0.3.182-dev");
+    expect(formatProductVersionLine("0.3.182-dev", null)).toBe("Player One 0.3.182-dev");
   });
 
   it("is the only spelling in every surface that prints it", () => {

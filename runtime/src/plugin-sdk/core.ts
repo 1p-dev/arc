@@ -522,12 +522,3 @@ export function createChannelPluginBase<TResolvedAccount>(
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
 // with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.
-export type { EasyConfig as OpenClawConfig } from "../config/config.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginApi as OpenClawPluginApi } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginConfigSchema as OpenClawPluginConfigSchema } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginCommandDefinition as OpenClawPluginCommandDefinition } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginDefinition as OpenClawPluginDefinition } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginService as OpenClawPluginService } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginServiceContext as OpenClawPluginServiceContext } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginToolContext as OpenClawPluginToolContext } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginToolFactory as OpenClawPluginToolFactory } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS

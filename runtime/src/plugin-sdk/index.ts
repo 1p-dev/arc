@@ -77,6 +77,3 @@ export { onDiagnosticEvent } from "../infra/diagnostic-events.js";
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
 // with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.
-export type { EasyConfig as OpenClawConfig } from "../config/config.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginApi as OpenClawPluginApi } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
-export type { EasyPluginConfigSchema as OpenClawPluginConfigSchema } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS

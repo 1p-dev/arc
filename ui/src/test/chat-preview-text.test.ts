@@ -32,7 +32,7 @@ const SYSTEM_MESSAGE_ROW =
   "[System message]\nSystem messages provide platform context. The operator int…";
 
 const INTERNAL_COMPLETION = [
-  "Easy runtime context (internal):",
+  "Runtime context (internal):",
   "This context is runtime-generated, not user-authored. Keep internal details private.",
   "",
   "[Internal task completion event]",
@@ -135,7 +135,9 @@ const ROWS: Row[] = [
     "teammate",
   ],
   ["queued events in front of the words", "System: [2026-10-01 09:00:00 GMT+2] Model switched.\nSystem: [2026-10-01 09:00:01 GMT+2] Cron: report\n\nthanks, carry on", "thanks, carry on"],
-  ["words with internal context after them", "Please check the totals\n\nOpenClaw runtime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
+  ["words with internal context after them", "Please check the totals\n\nRuntime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
+  ["words with legacy Easy internal context after them", "Please check the totals\n\nEasy runtime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
+  ["words with legacy OpenClaw internal context after them", "Please check the totals\n\nOpenClaw runtime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
   ["reasoning tags", "<think>The user wants a list.</think>Here are three options.", "Here are three options."],
   ["spoken reply", "[[e:say]]The forecast is dry.[[/e:say]] I have sent the details too.", "The forecast is dry. I have sent the details too."],
   ["interrupted reply", "Here is the plan [Response interrupted by user]", "Here is the plan"],
@@ -227,7 +229,7 @@ describe("chatPreview", () => {
   it("never throws on hostile or broken input", () => {
     const pieces = [
       "[[oc:task-event]]", "[[e:web-page-reply", "[Team Chat Message]:", "{\"type\":", "\"taskTitle\":\"\\",
-      "<!--", "-->", "\n\n", "[Subagent Context]", "[Subagent Task]:", "Easy runtime context (internal):",
+      "<!--", "-->", "\n\n", "[Subagent Context]", "[Subagent Task]:", "Runtime context (internal):",
       "[Internal task completion event]", "System: [", "]]", "[[", "\\u00", "```json\n{", "<think>", "NO_REPLY",
     ];
     let seed = 7;

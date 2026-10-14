@@ -50,11 +50,12 @@ export const EASY_CONFIG_FILENAME = "easy.json";
  * old name. Fall back to the old name only when the Easy name is absent.
  *
  * The rule this replaces was "any older name present always wins", chosen in
- * R1 stage 1 when the Easy names could only have arrived by accident. That is
- * no longer true: the first-boot migration
- * (`migrations/easy-name-aliases.ts`) creates them deliberately on every
- * bare-metal install, and the operator's complaint was the consequence --
- * every displayed path still said `.openclaw` on a platform called Easy.
+ * R1 stage 1 when the Easy names could only have arrived by accident. That
+ * stopped being true when a first-boot migration (since retired) created them
+ * deliberately on every bare-metal install, and the operator's complaint was
+ * the consequence -- every displayed path still said `.openclaw` on a platform
+ * called Easy. This pair collapses to Player One's names in Phase C5 of the
+ * rename (planning/rename-player-one/PLAN.md).
  *
  * Nothing on disk moves and nothing is renamed. Old spellings keep working
  * through the SYMLINK, not through this resolver: a tenant-authored skill, a

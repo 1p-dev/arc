@@ -158,5 +158,3 @@ export {
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
 // with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.
-export { importEasyConfigMigration as importOpenClawConfigMigration } from "../vault/migration/registry.js"; // EASY-ID-RENAME-ALIAS
-export { scanEasyConfigMigration as scanOpenClawConfigMigration } from "../vault/migration/registry.js"; // EASY-ID-RENAME-ALIAS

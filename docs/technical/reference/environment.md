@@ -118,7 +118,7 @@ Where the installation keeps its files. Everything else resolves from these, thr
 | --- | --- | --- | --- | --- |
 | `AGENCY_BUNDLED_TEMPLATES_DIR` |  | Override for the bundled agent template directory. | the directory beside the installed runtime | `runtime/src/agents/template-registry.ts` |
 | `EASY_BUNDLED_PLUGINS_DIR` | `OPENCLAW_BUNDLED_PLUGINS_DIR` | Directory the bundled extensions are loaded from. | the directory beside the installed runtime | `runtime/src/plugins/bundled-dir.ts` |
-| `EASY_CONFIG_DIR` | `OPENCLAW_CONFIG_DIR` | Config directory pin used by the Docker self-host flow. When set, the name migration treats the layout as environment pinned and renames nothing. |  | `runtime/src/migrations/easy-name-aliases.ts` |
+| `EASY_CONFIG_DIR` | `OPENCLAW_CONFIG_DIR` | Config directory pin used by the Docker self-host flow. The runtime no longer reads it: its one reader, the name-alias migration, was retired in the rename to Player One. |  | (none) |
 | `EASY_CONFIG_PATH` | `OPENCLAW_CONFIG_PATH` | Live config file. Overrides the file the runtime loads and writes. | `<stateDir>/easy.json` | `runtime/src/canon/config-path.ts` |
 | `EASY_HOME` | `OPENCLAW_HOME` | Effective home the config home hangs off. | `HOME` | `runtime/src/infra/home-dir.ts` |
 | `EASY_STATE_DIR` | `OPENCLAW_STATE_DIR` | State directory: the live config file, per-agent state, credentials, logs and the databases. | the first historical state directory that exists, else `~/.easy` | `runtime/src/canon/config-path.ts` |

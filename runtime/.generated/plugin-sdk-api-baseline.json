@@ -10,7 +10,7 @@
           "exportName": "buildFalImageGenerationProvider",
           "kind": "function",
           "source": {
-            "line": 168,
+            "line": 188,
             "path": "extensions/fal/image-generation-provider.ts"
           }
         },
@@ -19,7 +19,7 @@
           "exportName": "buildGoogleImageGenerationProvider",
           "kind": "function",
           "source": {
-            "line": 83,
+            "line": 100,
             "path": "extensions/google/image-generation-provider.ts"
           }
         },
@@ -28,7 +28,7 @@
           "exportName": "buildOpenAIImageGenerationProvider",
           "kind": "function",
           "source": {
-            "line": 22,
+            "line": 23,
             "path": "extensions/openai/image-generation-provider.ts"
           }
         },
@@ -55,7 +55,7 @@
           "exportName": "onDiagnosticEvent",
           "kind": "function",
           "source": {
-            "line": 223,
+            "line": 236,
             "path": "src/infra/diagnostic-events.ts"
           }
         },
@@ -73,7 +73,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 11,
+            "line": 12,
             "path": "src/agents/tools/common.ts"
           }
         },
@@ -82,7 +82,7 @@
           "exportName": "ChannelAccountSnapshot",
           "kind": "type",
           "source": {
-            "line": 138,
+            "line": 144,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -109,7 +109,7 @@
           "exportName": "ChannelCapabilities",
           "kind": "type",
           "source": {
-            "line": 235,
+            "line": 247,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -172,7 +172,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 525,
+            "line": 537,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -181,7 +181,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 491,
+            "line": 503,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -325,7 +325,7 @@
           "exportName": "DiagnosticEventPayload",
           "kind": "type",
           "source": {
-            "line": 150,
+            "line": 162,
             "path": "src/infra/diagnostic-events.ts"
           }
         },
@@ -343,7 +343,7 @@
           "exportName": "EasyPluginApi",
           "kind": "type",
           "source": {
-            "line": 1296,
+            "line": 1318,
             "path": "src/plugins/types.ts"
           }
         },
@@ -352,7 +352,7 @@
           "exportName": "EasyPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 85,
+            "line": 87,
             "path": "src/plugins/types.ts"
           }
         },
@@ -379,7 +379,7 @@
           "exportName": "ImageGenerationProvider",
           "kind": "type",
           "source": {
-            "line": 75,
+            "line": 82,
             "path": "src/image-generation/types.ts"
           }
         },
@@ -424,34 +424,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 943,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "OpenClawConfig",
-          "kind": "type",
-          "source": {
-            "line": 22,
-            "path": "src/config/types.easy.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "OpenClawPluginApi",
-          "kind": "type",
-          "source": {
-            "line": 1296,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "OpenClawPluginConfigSchema",
-          "kind": "type",
-          "source": {
-            "line": 85,
+            "line": 958,
             "path": "src/plugins/types.ts"
           }
         },
@@ -460,7 +433,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 58,
+            "line": 60,
             "path": "src/plugins/types.ts"
           }
         },
@@ -469,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 285,
+            "line": 300,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -478,7 +451,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 165,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -487,7 +460,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 150,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -496,7 +469,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 301,
+            "line": 307,
             "path": "src/plugins/types.ts"
           }
         },
@@ -550,7 +523,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 927,
+            "line": 942,
             "path": "src/plugins/types.ts"
           }
         },
@@ -604,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 33,
+            "line": 34,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -613,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 88,
+            "line": 94,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -1024,7 +997,7 @@
           "exportName": "DmPolicySchema",
           "kind": "const",
           "source": {
-            "line": 361,
+            "line": 363,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1033,7 +1006,7 @@
           "exportName": "GroupPolicySchema",
           "kind": "const",
           "source": {
-            "line": 359,
+            "line": 361,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1042,7 +1015,7 @@
           "exportName": "MarkdownConfigSchema",
           "kind": "const",
           "source": {
-            "line": 393,
+            "line": 395,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1071,7 +1044,7 @@
           "exportName": "BaseProbeResult",
           "kind": "type",
           "source": {
-            "line": 565,
+            "line": 577,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1080,7 +1053,7 @@
           "exportName": "BaseTokenResolution",
           "kind": "type",
           "source": {
-            "line": 571,
+            "line": 583,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1089,7 +1062,7 @@
           "exportName": "ChannelAccountSnapshot",
           "kind": "type",
           "source": {
-            "line": 138,
+            "line": 144,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1107,7 +1080,7 @@
           "exportName": "ChannelGroupContext",
           "kind": "type",
           "source": {
-            "line": 221,
+            "line": 233,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1116,7 +1089,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 525,
+            "line": 537,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1125,7 +1098,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 491,
+            "line": 503,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1179,7 +1152,7 @@
           "exportName": "ChannelThreadingContext",
           "kind": "type",
           "source": {
-            "line": 381,
+            "line": 393,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1188,7 +1161,7 @@
           "exportName": "ChannelThreadingToolContext",
           "kind": "type",
           "source": {
-            "line": 395,
+            "line": 407,
             "path": "src/channels/plugins/types.core.ts"
           }
         }
@@ -1545,7 +1518,7 @@
           "exportName": "BaseProbeResult",
           "kind": "type",
           "source": {
-            "line": 565,
+            "line": 577,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1554,7 +1527,7 @@
           "exportName": "BaseTokenResolution",
           "kind": "type",
           "source": {
-            "line": 571,
+            "line": 583,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1563,7 +1536,7 @@
           "exportName": "ChannelAccountSnapshot",
           "kind": "type",
           "source": {
-            "line": 138,
+            "line": 144,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1581,7 +1554,7 @@
           "exportName": "ChannelAgentPromptAdapter",
           "kind": "type",
           "source": {
-            "line": 472,
+            "line": 484,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1626,7 +1599,7 @@
           "exportName": "ChannelCapabilities",
           "kind": "type",
           "source": {
-            "line": 235,
+            "line": 247,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1716,7 +1689,7 @@
           "exportName": "ChannelDirectoryEntry",
           "kind": "type",
           "source": {
-            "line": 478,
+            "line": 490,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1725,7 +1698,7 @@
           "exportName": "ChannelDirectoryEntryKind",
           "kind": "type",
           "source": {
-            "line": 476,
+            "line": 488,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1797,7 +1770,7 @@
           "exportName": "ChannelGroupContext",
           "kind": "type",
           "source": {
-            "line": 221,
+            "line": 233,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1833,7 +1806,7 @@
           "exportName": "ChannelIngressAdmissionCheck",
           "kind": "type",
           "source": {
-            "line": 276,
+            "line": 288,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1842,7 +1815,7 @@
           "exportName": "ChannelIngressAdmissionResult",
           "kind": "type",
           "source": {
-            "line": 284,
+            "line": 296,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1851,7 +1824,7 @@
           "exportName": "ChannelIngressExpectation",
           "kind": "type",
           "source": {
-            "line": 270,
+            "line": 282,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1905,7 +1878,7 @@
           "exportName": "ChannelLogSink",
           "kind": "type",
           "source": {
-            "line": 214,
+            "line": 226,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1914,7 +1887,7 @@
           "exportName": "ChannelMentionAdapter",
           "kind": "type",
           "source": {
-            "line": 289,
+            "line": 301,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1923,7 +1896,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 525,
+            "line": 537,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1932,7 +1905,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 491,
+            "line": 503,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1986,7 +1959,7 @@
           "exportName": "ChannelMessagingAdapter",
           "kind": "type",
           "source": {
-            "line": 411,
+            "line": 423,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2049,7 +2022,7 @@
           "exportName": "ChannelPollContext",
           "kind": "type",
           "source": {
-            "line": 554,
+            "line": 566,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2058,7 +2031,7 @@
           "exportName": "ChannelPollResult",
           "kind": "type",
           "source": {
-            "line": 545,
+            "line": 557,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2103,7 +2076,7 @@
           "exportName": "ChannelSecurityContext",
           "kind": "type",
           "source": {
-            "line": 259,
+            "line": 271,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2112,7 +2085,7 @@
           "exportName": "ChannelSecurityDmPolicy",
           "kind": "type",
           "source": {
-            "line": 250,
+            "line": 262,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2157,7 +2130,7 @@
           "exportName": "ChannelStreamingAdapter",
           "kind": "type",
           "source": {
-            "line": 295,
+            "line": 307,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2166,7 +2139,7 @@
           "exportName": "ChannelStructuredComponents",
           "kind": "type",
           "source": {
-            "line": 304,
+            "line": 316,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2175,7 +2148,7 @@
           "exportName": "ChannelThreadingAdapter",
           "kind": "type",
           "source": {
-            "line": 338,
+            "line": 350,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2184,7 +2157,7 @@
           "exportName": "ChannelThreadingContext",
           "kind": "type",
           "source": {
-            "line": 381,
+            "line": 393,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2193,7 +2166,7 @@
           "exportName": "ChannelThreadingToolContext",
           "kind": "type",
           "source": {
-            "line": 395,
+            "line": 407,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2202,7 +2175,7 @@
           "exportName": "ChannelToolSend",
           "kind": "type",
           "source": {
-            "line": 518,
+            "line": 530,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2413,7 +2386,7 @@
           "exportName": "buildCommandsMessage",
           "kind": "function",
           "source": {
-            "line": 902,
+            "line": 906,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2422,7 +2395,7 @@
           "exportName": "buildCommandsMessagePaginated",
           "kind": "function",
           "source": {
-            "line": 911,
+            "line": 915,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2440,7 +2413,7 @@
           "exportName": "buildCommandText",
           "kind": "function",
           "source": {
-            "line": 185,
+            "line": 184,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2449,7 +2422,7 @@
           "exportName": "buildCommandTextFromArgs",
           "kind": "function",
           "source": {
-            "line": 268,
+            "line": 267,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2458,7 +2431,7 @@
           "exportName": "buildHelpMessage",
           "kind": "function",
           "source": {
-            "line": 784,
+            "line": 788,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2467,7 +2440,7 @@
           "exportName": "buildModelsProviderData",
           "kind": "function",
           "source": {
-            "line": 37,
+            "line": 38,
             "path": "src/auto-reply/reply/commands-models.ts"
           }
         },
@@ -2485,7 +2458,7 @@
           "exportName": "findCommandByNativeName",
           "kind": "function",
           "source": {
-            "line": 178,
+            "line": 177,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2494,7 +2467,7 @@
           "exportName": "formatModelsAvailableHeader",
           "kind": "function",
           "source": {
-            "line": 201,
+            "line": 208,
             "path": "src/auto-reply/reply/commands-models.ts"
           }
         },
@@ -2503,7 +2476,7 @@
           "exportName": "getCommandDetection",
           "kind": "function",
           "source": {
-            "line": 410,
+            "line": 403,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2530,7 +2503,7 @@
           "exportName": "isCommandEnabled",
           "kind": "function",
           "source": {
-            "line": 95,
+            "line": 94,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2539,7 +2512,7 @@
           "exportName": "isCommandMessage",
           "kind": "function",
           "source": {
-            "line": 405,
+            "line": 398,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2557,7 +2530,7 @@
           "exportName": "isNativeCommandSurface",
           "kind": "function",
           "source": {
-            "line": 491,
+            "line": 484,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2566,7 +2539,7 @@
           "exportName": "listChatCommands",
           "kind": "function",
           "source": {
-            "line": 87,
+            "line": 86,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2575,7 +2548,7 @@
           "exportName": "listChatCommandsForConfig",
           "kind": "function",
           "source": {
-            "line": 114,
+            "line": 113,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2584,7 +2557,7 @@
           "exportName": "listNativeCommandSpecs",
           "kind": "function",
           "source": {
-            "line": 164,
+            "line": 163,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2593,7 +2566,7 @@
           "exportName": "listNativeCommandSpecsForConfig",
           "kind": "function",
           "source": {
-            "line": 171,
+            "line": 170,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2611,7 +2584,16 @@
           "exportName": "listSkillCommandsForAgents",
           "kind": "function",
           "source": {
-            "line": 48,
+            "line": 118,
+            "path": "src/auto-reply/skill-commands.ts"
+          }
+        },
+        {
+          "declaration": "export function listSkillCommandsForAgentsInSlices(params: { cfg: EasyConfig; agentIds?: string[] | undefined; yieldBetween?: (() => Promise<void>) | undefined; }): Promise<SkillCommandSpec[]>;",
+          "exportName": "listSkillCommandsForAgentsInSlices",
+          "kind": "function",
+          "source": {
+            "line": 139,
             "path": "src/auto-reply/skill-commands.ts"
           }
         },
@@ -2629,7 +2611,7 @@
           "exportName": "maybeResolveTextAlias",
           "kind": "function",
           "source": {
-            "line": 443,
+            "line": 436,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2638,7 +2620,7 @@
           "exportName": "normalizeCommandBody",
           "kind": "function",
           "source": {
-            "line": 356,
+            "line": 349,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2647,7 +2629,7 @@
           "exportName": "parseCommandArgs",
           "kind": "function",
           "source": {
-            "line": 237,
+            "line": 236,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2656,7 +2638,7 @@
           "exportName": "resolveCommandArgChoices",
           "kind": "function",
           "source": {
-            "line": 290,
+            "line": 283,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2665,7 +2647,7 @@
           "exportName": "resolveCommandArgMenu",
           "kind": "function",
           "source": {
-            "line": 318,
+            "line": 311,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2701,7 +2683,7 @@
           "exportName": "resolveDirectDmAuthorizationOutcome",
           "kind": "function",
           "source": {
-            "line": 113,
+            "line": 114,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -2728,7 +2710,7 @@
           "exportName": "resolveModelsCommandReply",
           "kind": "function",
           "source": {
-            "line": 217,
+            "line": 224,
             "path": "src/auto-reply/reply/commands-models.ts"
           }
         },
@@ -2746,7 +2728,7 @@
           "exportName": "resolveSenderCommandAuthorization",
           "kind": "function",
           "source": {
-            "line": 142,
+            "line": 143,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -2755,7 +2737,7 @@
           "exportName": "resolveSenderCommandAuthorizationWithRuntime",
           "kind": "function",
           "source": {
-            "line": 131,
+            "line": 132,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -2769,11 +2751,11 @@
           }
         },
         {
-          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; }): StoredModelOverride | null;",
+          "declaration": "export function resolveStoredModelOverride(params: { sessionEntry?: SessionEntry | undefined; storePath?: string | undefined; sessionKey?: string | undefined; parentSessionKey?: string | undefined; cfg?: EasyConfig | undefined; }): StoredModelOverride | null;",
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
-            "line": 97,
+            "line": 100,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         },
@@ -2782,7 +2764,7 @@
           "exportName": "resolveTextCommand",
           "kind": "function",
           "source": {
-            "line": 464,
+            "line": 457,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2791,7 +2773,7 @@
           "exportName": "serializeCommandArgs",
           "kind": "function",
           "source": {
-            "line": 251,
+            "line": 250,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2809,7 +2791,7 @@
           "exportName": "shouldHandleTextCommands",
           "kind": "function",
           "source": {
-            "line": 498,
+            "line": 491,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2881,7 +2863,7 @@
           "exportName": "CommandAuthorizationRuntime",
           "kind": "type",
           "source": {
-            "line": 97,
+            "line": 98,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -2962,7 +2944,7 @@
           "exportName": "ResolvedCommandArgChoice",
           "kind": "type",
           "source": {
-            "line": 288,
+            "line": 281,
             "path": "src/auto-reply/commands-registry.ts"
           }
         },
@@ -2989,7 +2971,7 @@
           "exportName": "ResolveSenderCommandAuthorizationParams",
           "kind": "type",
           "source": {
-            "line": 80,
+            "line": 81,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -2998,7 +2980,7 @@
           "exportName": "ResolveSenderCommandAuthorizationWithRuntimeParams",
           "kind": "type",
           "source": {
-            "line": 105,
+            "line": 106,
             "path": "src/plugin-sdk/command-auth.ts"
           }
         },
@@ -3016,7 +2998,7 @@
           "exportName": "StoredModelOverride",
           "kind": "type",
           "source": {
-            "line": 67,
+            "line": 70,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         }
@@ -3045,7 +3027,7 @@
           "exportName": "buildAgentSessionKey",
           "kind": "function",
           "source": {
-            "line": 108,
+            "line": 109,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3369,7 +3351,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 11,
+            "line": 12,
             "path": "src/agents/tools/common.ts"
           }
         },
@@ -3378,7 +3360,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 491,
+            "line": 503,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -3387,7 +3369,7 @@
           "exportName": "ChannelMessagingAdapter",
           "kind": "type",
           "source": {
-            "line": 411,
+            "line": 423,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -3396,7 +3378,7 @@
           "exportName": "ChannelOutboundSessionRoute",
           "kind": "type",
           "source": {
-            "line": 325,
+            "line": 337,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -3432,7 +3414,7 @@
           "exportName": "EasyPluginApi",
           "kind": "type",
           "source": {
-            "line": 1296,
+            "line": 1318,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3441,7 +3423,7 @@
           "exportName": "EasyPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1058,
+            "line": 1073,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3450,7 +3432,7 @@
           "exportName": "EasyPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 85,
+            "line": 87,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3459,7 +3441,7 @@
           "exportName": "EasyPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1280,
+            "line": 1302,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3468,7 +3450,7 @@
           "exportName": "EasyPluginService",
           "kind": "type",
           "source": {
-            "line": 1269,
+            "line": 1291,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3477,7 +3459,7 @@
           "exportName": "EasyPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1261,
+            "line": 1283,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3486,7 +3468,7 @@
           "exportName": "EasyPluginToolContext",
           "kind": "type",
           "source": {
-            "line": 100,
+            "line": 102,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3495,7 +3477,7 @@
           "exportName": "EasyPluginToolFactory",
           "kind": "type",
           "source": {
-            "line": 132,
+            "line": 138,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3513,7 +3495,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 132,
+            "line": 155,
             "path": "src/gateway/server-methods/types.ts"
           }
         },
@@ -3522,88 +3504,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 943,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "OpenClawConfig",
-          "kind": "type",
-          "source": {
-            "line": 22,
-            "path": "src/config/types.easy.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "OpenClawPluginApi",
-          "kind": "type",
-          "source": {
-            "line": 1296,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
-          "exportName": "OpenClawPluginCommandDefinition",
-          "kind": "type",
-          "source": {
-            "line": 1058,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "OpenClawPluginConfigSchema",
-          "kind": "type",
-          "source": {
-            "line": 85,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
-          "exportName": "OpenClawPluginDefinition",
-          "kind": "type",
-          "source": {
-            "line": 1280,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginService = EasyPluginService;",
-          "exportName": "OpenClawPluginService",
-          "kind": "type",
-          "source": {
-            "line": 1269,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
-          "exportName": "OpenClawPluginServiceContext",
-          "kind": "type",
-          "source": {
-            "line": 1261,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginToolContext = EasyPluginToolContext;",
-          "exportName": "OpenClawPluginToolContext",
-          "kind": "type",
-          "source": {
-            "line": 100,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginToolFactory = EasyPluginToolFactory;",
-          "exportName": "OpenClawPluginToolFactory",
-          "kind": "type",
-          "source": {
-            "line": 132,
+            "line": 958,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3612,7 +3513,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 958,
+            "line": 973,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3621,7 +3522,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1087,
+            "line": 1102,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3630,7 +3531,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 58,
+            "line": 60,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3639,7 +3540,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 285,
+            "line": 300,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3648,7 +3549,7 @@
           "exportName": "ProviderAugmentModelCatalogContext",
           "kind": "type",
           "source": {
-            "line": 577,
+            "line": 583,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3657,7 +3558,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 165,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3666,7 +3567,7 @@
           "exportName": "ProviderAuthDoctorHintContext",
           "kind": "type",
           "source": {
-            "line": 452,
+            "line": 458,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3675,7 +3576,7 @@
           "exportName": "ProviderAuthMethod",
           "kind": "type",
           "source": {
-            "line": 241,
+            "line": 247,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3684,7 +3585,7 @@
           "exportName": "ProviderAuthMethodNonInteractiveContext",
           "kind": "type",
           "source": {
-            "line": 227,
+            "line": 233,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3693,7 +3594,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 150,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3702,7 +3603,7 @@
           "exportName": "ProviderBuildMissingAuthMessageContext",
           "kind": "type",
           "source": {
-            "line": 505,
+            "line": 511,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3711,7 +3612,7 @@
           "exportName": "ProviderBuiltInModelSuppressionContext",
           "kind": "type",
           "source": {
-            "line": 521,
+            "line": 527,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3720,7 +3621,7 @@
           "exportName": "ProviderBuiltInModelSuppressionResult",
           "kind": "type",
           "source": {
-            "line": 530,
+            "line": 536,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3729,7 +3630,7 @@
           "exportName": "ProviderCacheTtlEligibilityContext",
           "kind": "type",
           "source": {
-            "line": 493,
+            "line": 499,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3738,7 +3639,7 @@
           "exportName": "ProviderCatalogContext",
           "kind": "type",
           "source": {
-            "line": 260,
+            "line": 266,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3747,7 +3648,7 @@
           "exportName": "ProviderCatalogResult",
           "kind": "type",
           "source": {
-            "line": 283,
+            "line": 289,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3756,7 +3657,7 @@
           "exportName": "ProviderDefaultThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 554,
+            "line": 560,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3765,7 +3666,7 @@
           "exportName": "ProviderDiscoveryContext",
           "kind": "type",
           "source": {
-            "line": 593,
+            "line": 599,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3774,7 +3675,7 @@
           "exportName": "ProviderFetchUsageSnapshotContext",
           "kind": "type",
           "source": {
-            "line": 433,
+            "line": 439,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3783,7 +3684,7 @@
           "exportName": "ProviderModernModelPolicyContext",
           "kind": "type",
           "source": {
-            "line": 564,
+            "line": 570,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3792,7 +3693,7 @@
           "exportName": "ProviderNormalizeResolvedModelContext",
           "kind": "type",
           "source": {
-            "line": 344,
+            "line": 350,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3801,7 +3702,7 @@
           "exportName": "ProviderPreparedRuntimeAuth",
           "kind": "type",
           "source": {
-            "line": 380,
+            "line": 386,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3810,7 +3711,7 @@
           "exportName": "ProviderPrepareDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 335,
+            "line": 341,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3819,7 +3720,7 @@
           "exportName": "ProviderPrepareExtraParamsContext",
           "kind": "type",
           "source": {
-            "line": 466,
+            "line": 472,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3828,7 +3729,7 @@
           "exportName": "ProviderPrepareRuntimeAuthContext",
           "kind": "type",
           "source": {
-            "line": 359,
+            "line": 365,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3837,7 +3738,7 @@
           "exportName": "ProviderResolvedUsageAuth",
           "kind": "type",
           "source": {
-            "line": 420,
+            "line": 426,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3846,7 +3747,7 @@
           "exportName": "ProviderResolveDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 318,
+            "line": 324,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3855,7 +3756,7 @@
           "exportName": "ProviderResolveUsageAuthContext",
           "kind": "type",
           "source": {
-            "line": 401,
+            "line": 407,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3864,7 +3765,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 301,
+            "line": 307,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3873,7 +3774,7 @@
           "exportName": "ProviderThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 542,
+            "line": 548,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3891,7 +3792,7 @@
           "exportName": "ProviderWrapStreamFnContext",
           "kind": "type",
           "source": {
-            "line": 483,
+            "line": 489,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3900,7 +3801,7 @@
           "exportName": "RoutePeer",
           "kind": "type",
           "source": {
-            "line": 24,
+            "line": 25,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3909,7 +3810,7 @@
           "exportName": "RoutePeerKind",
           "kind": "type",
           "source": {
-            "line": 22,
+            "line": 23,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3936,7 +3837,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 927,
+            "line": 942,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4091,7 +3992,7 @@
           "exportName": "EngramMemoryCoordinatorState",
           "kind": "type",
           "source": {
-            "line": 276,
+            "line": 290,
             "path": "src/engram/types.ts"
           }
         },
@@ -4100,7 +4001,7 @@
           "exportName": "EngramMemoryDeletion",
           "kind": "type",
           "source": {
-            "line": 232,
+            "line": 246,
             "path": "src/engram/types.ts"
           }
         },
@@ -4118,7 +4019,7 @@
           "exportName": "EngramMemorySettingsPatch",
           "kind": "type",
           "source": {
-            "line": 90,
+            "line": 103,
             "path": "src/engram/types.ts"
           }
         },
@@ -4127,7 +4028,7 @@
           "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 272,
+            "line": 287,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -4136,7 +4037,7 @@
           "exportName": "EngramSleepTriggerInput",
           "kind": "type",
           "source": {
-            "line": 227,
+            "line": 241,
             "path": "src/engram/types.ts"
           }
         },
@@ -4145,7 +4046,7 @@
           "exportName": "EngramSleepTriggerResult",
           "kind": "type",
           "source": {
-            "line": 263,
+            "line": 277,
             "path": "src/engram/types.ts"
           }
         }
@@ -4165,7 +4066,7 @@
           "exportName": "canonicalMemorySpaceRoot",
           "kind": "function",
           "source": {
-            "line": 94,
+            "line": 99,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4174,7 +4075,7 @@
           "exportName": "maintainMemorySpaceBaseline",
           "kind": "function",
           "source": {
-            "line": 440,
+            "line": 474,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4183,7 +4084,7 @@
           "exportName": "memorySpaceRootFingerprint",
           "kind": "function",
           "source": {
-            "line": 102,
+            "line": 107,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4192,7 +4093,7 @@
           "exportName": "MEMORY_SPACE_BASELINE_LOCK_PATHS",
           "kind": "const",
           "source": {
-            "line": 65,
+            "line": 70,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4491,7 +4392,7 @@
           "exportName": "AnyAgentTool",
           "kind": "type",
           "source": {
-            "line": 11,
+            "line": 12,
             "path": "src/agents/tools/common.ts"
           }
         },
@@ -4509,7 +4410,7 @@
           "exportName": "EasyPluginApi",
           "kind": "type",
           "source": {
-            "line": 1296,
+            "line": 1318,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4518,7 +4419,7 @@
           "exportName": "EasyPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1058,
+            "line": 1073,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4527,7 +4428,7 @@
           "exportName": "EasyPluginConfigSchema",
           "kind": "type",
           "source": {
-            "line": 85,
+            "line": 87,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4536,7 +4437,7 @@
           "exportName": "EasyPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1280,
+            "line": 1302,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4545,7 +4446,7 @@
           "exportName": "EasyPluginService",
           "kind": "type",
           "source": {
-            "line": 1269,
+            "line": 1291,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4554,7 +4455,7 @@
           "exportName": "EasyPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1261,
+            "line": 1283,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4563,70 +4464,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 943,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyConfig = EasyConfig;",
-          "exportName": "OpenClawConfig",
-          "kind": "type",
-          "source": {
-            "line": 22,
-            "path": "src/config/types.easy.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginApi = EasyPluginApi;",
-          "exportName": "OpenClawPluginApi",
-          "kind": "type",
-          "source": {
-            "line": 1296,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
-          "exportName": "OpenClawPluginCommandDefinition",
-          "kind": "type",
-          "source": {
-            "line": 1058,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
-          "exportName": "OpenClawPluginConfigSchema",
-          "kind": "type",
-          "source": {
-            "line": 85,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
-          "exportName": "OpenClawPluginDefinition",
-          "kind": "type",
-          "source": {
-            "line": 1280,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginService = EasyPluginService;",
-          "exportName": "OpenClawPluginService",
-          "kind": "type",
-          "source": {
-            "line": 1269,
-            "path": "src/plugins/types.ts"
-          }
-        },
-        {
-          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
-          "exportName": "OpenClawPluginServiceContext",
-          "kind": "type",
-          "source": {
-            "line": 1261,
+            "line": 958,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4635,7 +4473,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 958,
+            "line": 973,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4644,7 +4482,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1087,
+            "line": 1102,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4653,7 +4491,7 @@
           "exportName": "PluginLogger",
           "kind": "type",
           "source": {
-            "line": 58,
+            "line": 60,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4662,7 +4500,7 @@
           "exportName": "ProviderAugmentModelCatalogContext",
           "kind": "type",
           "source": {
-            "line": 577,
+            "line": 583,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4671,7 +4509,7 @@
           "exportName": "ProviderAuthContext",
           "kind": "type",
           "source": {
-            "line": 165,
+            "line": 171,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4680,7 +4518,7 @@
           "exportName": "ProviderAuthDoctorHintContext",
           "kind": "type",
           "source": {
-            "line": 452,
+            "line": 458,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4689,7 +4527,7 @@
           "exportName": "ProviderAuthMethod",
           "kind": "type",
           "source": {
-            "line": 241,
+            "line": 247,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4698,7 +4536,7 @@
           "exportName": "ProviderAuthMethodNonInteractiveContext",
           "kind": "type",
           "source": {
-            "line": 227,
+            "line": 233,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4707,7 +4545,7 @@
           "exportName": "ProviderAuthResult",
           "kind": "type",
           "source": {
-            "line": 150,
+            "line": 156,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4716,7 +4554,7 @@
           "exportName": "ProviderBuildMissingAuthMessageContext",
           "kind": "type",
           "source": {
-            "line": 505,
+            "line": 511,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4725,7 +4563,7 @@
           "exportName": "ProviderBuiltInModelSuppressionContext",
           "kind": "type",
           "source": {
-            "line": 521,
+            "line": 527,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4734,7 +4572,7 @@
           "exportName": "ProviderBuiltInModelSuppressionResult",
           "kind": "type",
           "source": {
-            "line": 530,
+            "line": 536,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4743,7 +4581,7 @@
           "exportName": "ProviderCacheTtlEligibilityContext",
           "kind": "type",
           "source": {
-            "line": 493,
+            "line": 499,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4752,7 +4590,7 @@
           "exportName": "ProviderCatalogContext",
           "kind": "type",
           "source": {
-            "line": 260,
+            "line": 266,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4761,7 +4599,7 @@
           "exportName": "ProviderCatalogResult",
           "kind": "type",
           "source": {
-            "line": 283,
+            "line": 289,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4770,7 +4608,7 @@
           "exportName": "ProviderDefaultThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 554,
+            "line": 560,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4779,7 +4617,7 @@
           "exportName": "ProviderDiscoveryContext",
           "kind": "type",
           "source": {
-            "line": 593,
+            "line": 599,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4788,7 +4626,7 @@
           "exportName": "ProviderFetchUsageSnapshotContext",
           "kind": "type",
           "source": {
-            "line": 433,
+            "line": 439,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4797,7 +4635,7 @@
           "exportName": "ProviderModernModelPolicyContext",
           "kind": "type",
           "source": {
-            "line": 564,
+            "line": 570,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4806,7 +4644,7 @@
           "exportName": "ProviderNormalizeResolvedModelContext",
           "kind": "type",
           "source": {
-            "line": 344,
+            "line": 350,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4815,7 +4653,7 @@
           "exportName": "ProviderPreparedRuntimeAuth",
           "kind": "type",
           "source": {
-            "line": 380,
+            "line": 386,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4824,7 +4662,7 @@
           "exportName": "ProviderPrepareDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 335,
+            "line": 341,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4833,7 +4671,7 @@
           "exportName": "ProviderPrepareExtraParamsContext",
           "kind": "type",
           "source": {
-            "line": 466,
+            "line": 472,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4842,7 +4680,7 @@
           "exportName": "ProviderPrepareRuntimeAuthContext",
           "kind": "type",
           "source": {
-            "line": 359,
+            "line": 365,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4851,7 +4689,7 @@
           "exportName": "ProviderResolvedUsageAuth",
           "kind": "type",
           "source": {
-            "line": 420,
+            "line": 426,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4860,7 +4698,7 @@
           "exportName": "ProviderResolveDynamicModelContext",
           "kind": "type",
           "source": {
-            "line": 318,
+            "line": 324,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4869,7 +4707,7 @@
           "exportName": "ProviderResolveUsageAuthContext",
           "kind": "type",
           "source": {
-            "line": 401,
+            "line": 407,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4878,7 +4716,7 @@
           "exportName": "ProviderRuntimeModel",
           "kind": "type",
           "source": {
-            "line": 301,
+            "line": 307,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4887,7 +4725,7 @@
           "exportName": "ProviderThinkingPolicyContext",
           "kind": "type",
           "source": {
-            "line": 542,
+            "line": 548,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4896,7 +4734,7 @@
           "exportName": "ProviderWrapStreamFnContext",
           "kind": "type",
           "source": {
-            "line": 483,
+            "line": 489,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4905,7 +4743,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 927,
+            "line": 942,
             "path": "src/plugins/types.ts"
           }
         }
@@ -4934,7 +4772,7 @@
           "exportName": "applyCloudflareAiGatewayConfig",
           "kind": "function",
           "source": {
-            "line": 80,
+            "line": 68,
             "path": "extensions/cloudflare-ai-gateway/onboard.ts"
           }
         },
@@ -4943,7 +4781,7 @@
           "exportName": "applyCloudflareAiGatewayProviderConfig",
           "kind": "function",
           "source": {
-            "line": 38,
+            "line": 42,
             "path": "extensions/cloudflare-ai-gateway/onboard.ts"
           }
         },
@@ -4961,7 +4799,7 @@
           "exportName": "applyProviderConfigWithDefaultModel",
           "kind": "function",
           "source": {
-            "line": 124,
+            "line": 128,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -4970,12 +4808,12 @@
           "exportName": "applyProviderConfigWithDefaultModelPreset",
           "kind": "function",
           "source": {
-            "line": 145,
+            "line": 149,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): EasyConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api?: \"github-copilot\" | \"openai-completions\" | ... 6 more ... | undefined; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithDefaultModels",
           "kind": "function",
           "source": {
@@ -4988,7 +4826,7 @@
           "exportName": "applyProviderConfigWithDefaultModelsPreset",
           "kind": "function",
           "source": {
-            "line": 215,
+            "line": 219,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -4997,7 +4835,7 @@
           "exportName": "applyProviderConfigWithModelCatalog",
           "kind": "function",
           "source": {
-            "line": 252,
+            "line": 256,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -5006,7 +4844,7 @@
           "exportName": "applyProviderConfigWithModelCatalogPreset",
           "kind": "function",
           "source": {
-            "line": 284,
+            "line": 288,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -5015,7 +4853,7 @@
           "exportName": "applyVercelAiGatewayConfig",
           "kind": "function",
           "source": {
-            "line": 24,
+            "line": 35,
             "path": "extensions/vercel-ai-gateway/onboard.ts"
           }
         },
@@ -5024,7 +4862,7 @@
           "exportName": "applyVercelAiGatewayProviderConfig",
           "kind": "function",
           "source": {
-            "line": 5,
+            "line": 31,
             "path": "extensions/vercel-ai-gateway/onboard.ts"
           }
         },
@@ -5033,7 +4871,7 @@
           "exportName": "createDefaultModelPresetAppliers",
           "kind": "function",
           "source": {
-            "line": 201,
+            "line": 205,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -5042,7 +4880,7 @@
           "exportName": "createDefaultModelsPresetAppliers",
           "kind": "function",
           "source": {
-            "line": 238,
+            "line": 242,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -5051,7 +4889,7 @@
           "exportName": "createModelCatalogPresetAppliers",
           "kind": "function",
           "source": {
-            "line": 305,
+            "line": 309,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         },
@@ -5060,7 +4898,7 @@
           "exportName": "ensureModelAllowlistEntry",
           "kind": "function",
           "source": {
-            "line": 5,
+            "line": 4,
             "path": "src/plugins/provider-model-allowlist.ts"
           }
         },
@@ -5071,24 +4909,6 @@
           "source": {
             "line": 34,
             "path": "src/plugins/provider-onboarding-config.ts"
-          }
-        },
-        {
-          "declaration": "export const CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF: \"cloudflare-ai-gateway/claude-sonnet-4-5\";",
-          "exportName": "CLOUDFLARE_AI_GATEWAY_DEFAULT_MODEL_REF",
-          "kind": "const",
-          "source": {
-            "line": 5,
-            "path": "src/agents/cloudflare-ai-gateway.ts"
-          }
-        },
-        {
-          "declaration": "export const VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF: \"vercel-ai-gateway/anthropic/claude-opus-4.6\";",
-          "exportName": "VERCEL_AI_GATEWAY_DEFAULT_MODEL_REF",
-          "kind": "const",
-          "source": {
-            "line": 3,
-            "path": "extensions/vercel-ai-gateway/onboard.ts"
           }
         },
         {
@@ -5132,7 +4952,7 @@
           "exportName": "ModelProviderConfig",
           "kind": "type",
           "source": {
-            "line": 91,
+            "line": 94,
             "path": "src/config/types.models.ts"
           }
         },
@@ -5141,7 +4961,7 @@
           "exportName": "ProviderOnboardPresetAppliers",
           "kind": "type",
           "source": {
-            "line": 168,
+            "line": 172,
             "path": "src/plugins/provider-onboarding-config.ts"
           }
         }
@@ -5406,7 +5226,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 285,
+            "line": 300,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5536,7 +5356,7 @@
           "exportName": "ChannelAccountSnapshot",
           "kind": "type",
           "source": {
-            "line": 138,
+            "line": 144,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -5572,7 +5392,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 285,
+            "line": 300,
             "path": "src/plugins/runtime/types.ts"
           }
         },
