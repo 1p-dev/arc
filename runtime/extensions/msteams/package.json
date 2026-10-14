@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/msteams",
+  "name": "@1p-dev/msteams",
   "version": "2026.3.22",
   "description": "Player One Microsoft Teams channel plugin",
   "type": "module",
@@ -40,7 +40,7 @@
       "order": 60
     },
     "install": {
-      "npmSpec": "@player-one/msteams",
+      "npmSpec": "@1p-dev/msteams",
       "localPath": "extensions/msteams",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

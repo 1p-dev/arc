@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/feishu",
+  "name": "@1p-dev/feishu",
   "version": "2026.3.22",
   "description": "Player One Feishu/Lark channel plugin (community maintained by @m1heng)",
   "type": "module",
@@ -42,7 +42,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/feishu",
+      "npmSpec": "@1p-dev/feishu",
       "localPath": "extensions/feishu",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

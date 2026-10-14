@@ -372,7 +372,7 @@ describe("setupChannels", () => {
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([
       {
         id: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
         meta: {
           id: "msteams",
           label: "Microsoft Teams",
@@ -381,7 +381,7 @@ describe("setupChannels", () => {
           blurb: "teams channel",
         },
         install: {
-          npmSpec: "@player-one/msteams",
+          npmSpec: "@1p-dev/msteams",
         },
       } satisfies ChannelPluginCatalogEntry,
     ]);
@@ -390,7 +390,7 @@ describe("setupChannels", () => {
         const registry = createEmptyPluginRegistry();
         if (channel === "msteams") {
           registry.channels.push({
-            pluginId: "@player-one/msteams-plugin",
+            pluginId: "@1p-dev/msteams-plugin",
             source: "test",
             plugin: {
               id: "msteams",
@@ -440,7 +440,7 @@ describe("setupChannels", () => {
         },
         plugins: {
           entries: {
-            "@player-one/msteams-plugin": { enabled: true },
+            "@1p-dev/msteams-plugin": { enabled: true },
           },
         },
       } as PlayerOneConfig,
@@ -450,7 +450,7 @@ describe("setupChannels", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       }),
     );
     expect(multiselect).not.toHaveBeenCalled();
@@ -461,7 +461,7 @@ describe("setupChannels", () => {
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([
       {
         id: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
         meta: {
           id: "msteams",
           label: "Microsoft Teams",
@@ -470,14 +470,14 @@ describe("setupChannels", () => {
           blurb: "teams channel",
         },
         install: {
-          npmSpec: "@player-one/msteams",
+          npmSpec: "@1p-dev/msteams",
         },
       } satisfies ChannelPluginCatalogEntry,
     ]);
     manifestRegistryMocks.loadPluginManifestRegistry.mockReturnValue({
       plugins: [
         {
-          id: "@player-one/msteams-plugin",
+          id: "@1p-dev/msteams-plugin",
           channels: ["msteams"],
         } as never,
       ],
@@ -488,7 +488,7 @@ describe("setupChannels", () => {
         const registry = createEmptyPluginRegistry();
         if (channel === "msteams") {
           registry.channelSetups.push({
-            pluginId: "@player-one/msteams-plugin",
+            pluginId: "@1p-dev/msteams-plugin",
             source: "test",
             plugin: {
               id: "msteams",
@@ -544,7 +544,7 @@ describe("setupChannels", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       }),
     );
     expect(multiselect).not.toHaveBeenCalled();

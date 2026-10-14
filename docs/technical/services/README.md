@@ -74,7 +74,7 @@ State: shipped and on by default. If it fails to start the runtime keeps serving
 
 ## player-one-docs
 
-The deterministic document toolchain: builds, inspects, renders, patches and checks PDF and PowerPoint files. Package `@player-one/player-one-docs`, one CLI at `services/player-one-docs/cli.mjs` with a Python side-car, `pdf_ops.py`.
+The deterministic document toolchain: builds, inspects, renders, patches and checks PDF and PowerPoint files. Package `@1p-dev/player-one-docs`, one CLI at `services/player-one-docs/cli.mjs` with a Python side-car, `pdf_ops.py`.
 
 There is no port and no socket. The `document-runtime` Docker stage installs it at `/usr/local/bin/player-one-docs` and agents run it as a shell command under the `pdf` and `presentations` skills. The PowerPoint preview in the web UI is a separate path that shells out to LibreOffice directly (`runtime/src/workspaces/pptx-preview.ts`).
 

@@ -48,7 +48,7 @@ describe("diff viewer readiness dataset keys", () => {
   it("the shipped bundle still sets a key the reader accepts", () => {
     // Written to survive the rebuild rather than to record its absence: it
     // passes on the bundle in the tree today (legacy key) and on the bundle a
-    // `pnpm --filter @player-one/diffs build:viewer` produces (both keys).
+    // `pnpm --filter @1p-dev/diffs build:viewer` produces (both keys).
     const bundle = readFileSync(new URL("../assets/viewer-runtime.js", import.meta.url), "utf8");
     expect(ACCEPTED_VIEWER_READY_DATASET_KEYS.some((key) => bundle.includes(key))).toBe(true);
     expect(ACCEPTED_VIEWER_ERROR_DATASET_KEYS.some((key) => bundle.includes(key))).toBe(true);

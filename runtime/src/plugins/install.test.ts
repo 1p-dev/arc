@@ -58,7 +58,7 @@ const DYNAMIC_ARCHIVE_TEMPLATE_PRESETS = [
     outName: "bad.tgz",
     withDistIndex: false,
     packageJson: {
-      name: "@player-one/nope",
+      name: "@1p-dev/nope",
       version: "0.0.1",
     } as Record<string, unknown>,
   },
@@ -296,7 +296,7 @@ function setupDualFormatInstallFixture(params: { bundleFormat: "codex" | "claude
   fs.writeFileSync(
     path.join(pluginDir, "package.json"),
     JSON.stringify({
-      name: "@player-one/native-dual",
+      name: "@1p-dev/native-dual",
       version: "0.0.1",
       openclaw: { extensions: ["./dist/index.js"] },
       dependencies: { "left-pad": "1.3.0" },
@@ -428,7 +428,7 @@ beforeAll(async () => {
   fs.writeFileSync(
     path.join(installPluginFromDirTemplateDir, "package.json"),
     JSON.stringify({
-      name: "@player-one/test-plugin",
+      name: "@1p-dev/test-plugin",
       version: "0.0.1",
       openclaw: { extensions: ["./dist/index.js"] },
       dependencies: { "left-pad": "1.3.0" },
@@ -442,7 +442,7 @@ beforeAll(async () => {
   fs.writeFileSync(
     path.join(manifestInstallTemplateDir, "package.json"),
     JSON.stringify({
-      name: "@player-one/cognee-player-one",
+      name: "@1p-dev/cognee-player-one",
       version: "0.0.1",
       openclaw: { extensions: ["./dist/index.js"] },
     }),
@@ -492,7 +492,7 @@ describe("installPluginFromArchive", () => {
       archivePath: archiveV1,
       extensionsDir,
     });
-    expectSuccessfulArchiveInstall({ result: first, stateDir, pluginId: "@player-one/voice-call" });
+    expectSuccessfulArchiveInstall({ result: first, stateDir, pluginId: "@1p-dev/voice-call" });
 
     const duplicate = await installPluginFromArchive({
       archivePath: archiveV1,
@@ -531,13 +531,13 @@ describe("installPluginFromArchive", () => {
       archivePath,
       extensionsDir,
     });
-    expectSuccessfulArchiveInstall({ result, stateDir, pluginId: "@player-one/zipper" });
+    expectSuccessfulArchiveInstall({ result, stateDir, pluginId: "@1p-dev/zipper" });
   });
 
   it("installs flat-root plugin archives from ClawHub-style downloads", async () => {
     const result = await installArchivePackageAndReturnResult({
       packageJson: {
-        name: "@player-one/rootless",
+        name: "@1p-dev/rootless",
         version: "0.0.1",
         openclaw: { extensions: ["./dist/index.js"] },
       },
@@ -565,7 +565,7 @@ describe("installPluginFromArchive", () => {
 
   it("rejects packages without player-one.extensions", async () => {
     const result = await installArchivePackageAndReturnResult({
-      packageJson: { name: "@player-one/nope", version: "0.0.1" },
+      packageJson: { name: "@1p-dev/nope", version: "0.0.1" },
       outName: "bad.tgz",
     });
     expect(result.ok).toBe(false);
@@ -581,7 +581,7 @@ describe("installPluginFromArchive", () => {
     fs.writeFileSync(
       path.join(pluginDir, "package.json"),
       JSON.stringify({
-        name: "@player-one/legacy-entry-fallback",
+        name: "@1p-dev/legacy-entry-fallback",
         version: "0.0.1",
       }),
       "utf-8",
@@ -764,7 +764,7 @@ describe("installPluginFromDir", () => {
     expectInstalledWithPluginId(res, extensionsDir, "memory-cognee");
     expect(
       infoMessages.some((msg) =>
-        msg.includes('Plugin manifest id "memory-cognee" differs from npm package name "@player-one/cognee-player-one"'),
+        msg.includes('Plugin manifest id "memory-cognee" differs from npm package name "@1p-dev/cognee-player-one"'),
       ),
     ).toBe(true);
   });
@@ -784,7 +784,7 @@ describe("installPluginFromDir", () => {
       },
       {
         setup: () => setupInstallPluginFromDirFixture(),
-        expectedPluginId: "@player-one/test-plugin",
+        expectedPluginId: "@1p-dev/test-plugin",
         install: (pluginDir: string, extensionsDir: string) =>
           installPluginFromDir({
             dirPath: pluginDir,
@@ -793,7 +793,7 @@ describe("installPluginFromDir", () => {
       },
       {
         setup: () => setupInstallPluginFromDirFixture(),
-        expectedPluginId: "@player-one/test-plugin",
+        expectedPluginId: "@1p-dev/test-plugin",
         install: (pluginDir: string, extensionsDir: string) =>
           installPluginFromDir({
             dirPath: pluginDir,
@@ -1030,8 +1030,8 @@ describe("installPluginFromNpmSpec", () => {
           code: 0,
           stdout: JSON.stringify([
             {
-              id: "@player-one/voice-call@0.0.1",
-              name: "@player-one/voice-call",
+              id: "@1p-dev/voice-call@0.0.1",
+              name: "@1p-dev/voice-call",
               version: "0.0.1",
               filename: packedName,
               integrity: "sha512-plugin-test",
@@ -1048,7 +1048,7 @@ describe("installPluginFromNpmSpec", () => {
     });
 
     const result = await installPluginFromNpmSpec({
-      spec: "@player-one/voice-call@0.0.1",
+      spec: "@1p-dev/voice-call@0.0.1",
       extensionsDir,
       logger: { info: () => {}, warn: () => {} },
     });
@@ -1056,12 +1056,12 @@ describe("installPluginFromNpmSpec", () => {
     if (!result.ok) {
       return;
     }
-    expect(result.npmResolution?.resolvedSpec).toBe("@player-one/voice-call@0.0.1");
+    expect(result.npmResolution?.resolvedSpec).toBe("@1p-dev/voice-call@0.0.1");
     expect(result.npmResolution?.integrity).toBe("sha512-plugin-test");
 
     expectSingleNpmPackIgnoreScriptsCall({
       calls: run.mock.calls,
-      expectedSpec: "@player-one/voice-call@0.0.1",
+      expectedSpec: "@1p-dev/voice-call@0.0.1",
     });
 
     expect(packTmpDir).not.toBe("");
@@ -1080,8 +1080,8 @@ describe("installPluginFromNpmSpec", () => {
   it("aborts when integrity drift callback rejects the fetched artifact", async () => {
     const run = vi.mocked(runCommandWithTimeout);
     mockNpmPackMetadataResult(run, {
-      id: "@player-one/voice-call@0.0.1",
-      name: "@player-one/voice-call",
+      id: "@1p-dev/voice-call@0.0.1",
+      name: "@1p-dev/voice-call",
       version: "0.0.1",
       filename: "voice-call-0.0.1.tgz",
       integrity: "sha512-new",
@@ -1090,7 +1090,7 @@ describe("installPluginFromNpmSpec", () => {
 
     const onIntegrityDrift = vi.fn(async () => false);
     const result = await installPluginFromNpmSpec({
-      spec: "@player-one/voice-call@0.0.1",
+      spec: "@1p-dev/voice-call@0.0.1",
       expectedIntegrity: "sha512-old",
       onIntegrityDrift,
     });
@@ -1114,7 +1114,7 @@ describe("installPluginFromNpmSpec", () => {
     });
 
     const result = await installPluginFromNpmSpec({
-      spec: "@player-one/not-found",
+      spec: "@1p-dev/not-found",
       logger: { info: () => {}, warn: () => {} },
     });
     expect(result.ok).toBe(false);
@@ -1125,8 +1125,8 @@ describe("installPluginFromNpmSpec", () => {
 
   it("handles prerelease npm specs correctly", async () => {
     const prereleaseMetadata = {
-      id: "@player-one/voice-call@0.0.2-beta.1",
-      name: "@player-one/voice-call",
+      id: "@1p-dev/voice-call@0.0.2-beta.1",
+      name: "@1p-dev/voice-call",
       version: "0.0.2-beta.1",
       filename: "voice-call-0.0.2-beta.1.tgz",
       integrity: "sha512-beta",
@@ -1138,13 +1138,13 @@ describe("installPluginFromNpmSpec", () => {
       mockNpmPackMetadataResult(run, prereleaseMetadata);
 
       const result = await installPluginFromNpmSpec({
-        spec: "@player-one/voice-call",
+        spec: "@1p-dev/voice-call",
         logger: { info: () => {}, warn: () => {} },
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.error).toContain("prerelease version 0.0.2-beta.1");
-        expect(result.error).toContain('"@player-one/voice-call@beta"');
+        expect(result.error).toContain('"@1p-dev/voice-call@beta"');
       }
     }
 
@@ -1176,7 +1176,7 @@ describe("installPluginFromNpmSpec", () => {
         version: "0.0.1",
       });
       const result = await installPluginFromNpmSpec({
-        spec: "@player-one/voice-call@beta",
+        spec: "@1p-dev/voice-call@beta",
         extensionsDir,
         logger: { info: () => {}, warn: () => {} },
       });
@@ -1185,10 +1185,10 @@ describe("installPluginFromNpmSpec", () => {
         return;
       }
       expect(result.npmResolution?.version).toBe("0.0.2-beta.1");
-      expect(result.npmResolution?.resolvedSpec).toBe("@player-one/voice-call@0.0.2-beta.1");
+      expect(result.npmResolution?.resolvedSpec).toBe("@1p-dev/voice-call@0.0.2-beta.1");
       expectSingleNpmPackIgnoreScriptsCall({
         calls: run.mock.calls,
-        expectedSpec: "@player-one/voice-call@beta",
+        expectedSpec: "@1p-dev/voice-call@beta",
       });
       expect(packTmpDir).not.toBe("");
     }

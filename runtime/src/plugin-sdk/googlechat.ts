@@ -101,7 +101,7 @@ export function resolveGoogleChatGroupRequireMention(params: GoogleChatGroupCont
 const googlechatSetup = createOptionalChannelSetupSurface({
   channel: "googlechat",
   label: "Google Chat",
-  npmSpec: "@player-one/googlechat",
+  npmSpec: "@1p-dev/googlechat",
   docsPath: "/channels/googlechat",
 });
 

@@ -10,44 +10,44 @@ import {
 
 describe("npm registry spec validation", () => {
   it("accepts bare package names, exact versions, and dist-tags", () => {
-    expect(validateRegistryNpmSpec("@player-one/voice-call")).toBeNull();
-    expect(validateRegistryNpmSpec("@player-one/voice-call@1.2.3")).toBeNull();
-    expect(validateRegistryNpmSpec("@player-one/voice-call@1.2.3-beta.4")).toBeNull();
-    expect(validateRegistryNpmSpec("@player-one/voice-call@latest")).toBeNull();
-    expect(validateRegistryNpmSpec("@player-one/voice-call@beta")).toBeNull();
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call")).toBeNull();
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@1.2.3")).toBeNull();
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@1.2.3-beta.4")).toBeNull();
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@latest")).toBeNull();
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@beta")).toBeNull();
   });
 
   it("rejects semver ranges", () => {
-    expect(validateRegistryNpmSpec("@player-one/voice-call@^1.2.3")).toContain("exact version or dist-tag");
-    expect(validateRegistryNpmSpec("@player-one/voice-call@~1.2.3")).toContain("exact version or dist-tag");
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@^1.2.3")).toContain("exact version or dist-tag");
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@~1.2.3")).toContain("exact version or dist-tag");
   });
 
   it("rejects unsupported registry protocols and malformed selectors", () => {
     expect(validateRegistryNpmSpec("https://npmjs.org/pkg.tgz")).toContain("URLs are not allowed");
     expect(validateRegistryNpmSpec("git+ssh://github.com/openclaw/openclaw")).toContain("URLs are not allowed");
-    expect(validateRegistryNpmSpec("@player-one/voice-call@")).toContain("missing version/tag after @");
-    expect(validateRegistryNpmSpec("@player-one/voice-call@../beta")).toContain("invalid version/tag");
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@")).toContain("missing version/tag after @");
+    expect(validateRegistryNpmSpec("@1p-dev/voice-call@../beta")).toContain("invalid version/tag");
   });
 });
 
 describe("npm registry spec parsing helpers", () => {
   it("parses bare, tag, and exact prerelease specs", () => {
-    expect(parseRegistryNpmSpec("@player-one/voice-call")).toEqual({
-      name: "@player-one/voice-call",
-      raw: "@player-one/voice-call",
+    expect(parseRegistryNpmSpec("@1p-dev/voice-call")).toEqual({
+      name: "@1p-dev/voice-call",
+      raw: "@1p-dev/voice-call",
       selectorKind: "none",
       selectorIsPrerelease: false,
     });
-    expect(parseRegistryNpmSpec("@player-one/voice-call@beta")).toEqual({
-      name: "@player-one/voice-call",
-      raw: "@player-one/voice-call@beta",
+    expect(parseRegistryNpmSpec("@1p-dev/voice-call@beta")).toEqual({
+      name: "@1p-dev/voice-call",
+      raw: "@1p-dev/voice-call@beta",
       selector: "beta",
       selectorKind: "tag",
       selectorIsPrerelease: false,
     });
-    expect(parseRegistryNpmSpec("@player-one/voice-call@1.2.3-beta.1")).toEqual({
-      name: "@player-one/voice-call",
-      raw: "@player-one/voice-call@1.2.3-beta.1",
+    expect(parseRegistryNpmSpec("@1p-dev/voice-call@1.2.3-beta.1")).toEqual({
+      name: "@1p-dev/voice-call",
+      raw: "@1p-dev/voice-call@1.2.3-beta.1",
       selector: "1.2.3-beta.1",
       selectorKind: "exact-version",
       selectorIsPrerelease: true,
@@ -64,7 +64,7 @@ describe("npm registry spec parsing helpers", () => {
 
 describe("npm prerelease resolution policy", () => {
   it("blocks prerelease resolutions for bare specs", () => {
-    const spec = parseRegistryNpmSpec("@player-one/voice-call");
+    const spec = parseRegistryNpmSpec("@1p-dev/voice-call");
     expect(spec).not.toBeNull();
     expect(
       isPrereleaseResolutionAllowed({
@@ -75,7 +75,7 @@ describe("npm prerelease resolution policy", () => {
   });
 
   it("blocks prerelease resolutions for latest", () => {
-    const spec = parseRegistryNpmSpec("@player-one/voice-call@latest");
+    const spec = parseRegistryNpmSpec("@1p-dev/voice-call@latest");
     expect(spec).not.toBeNull();
     expect(
       isPrereleaseResolutionAllowed({
@@ -86,8 +86,8 @@ describe("npm prerelease resolution policy", () => {
   });
 
   it("allows prerelease resolutions when the user explicitly opted in", () => {
-    const tagSpec = parseRegistryNpmSpec("@player-one/voice-call@beta");
-    const versionSpec = parseRegistryNpmSpec("@player-one/voice-call@1.2.3-beta.1");
+    const tagSpec = parseRegistryNpmSpec("@1p-dev/voice-call@beta");
+    const versionSpec = parseRegistryNpmSpec("@1p-dev/voice-call@1.2.3-beta.1");
 
     expect(tagSpec).not.toBeNull();
     expect(versionSpec).not.toBeNull();
@@ -106,8 +106,8 @@ describe("npm prerelease resolution policy", () => {
   });
 
   it("allows stable resolutions even for bare and latest specs", () => {
-    const bareSpec = parseRegistryNpmSpec("@player-one/voice-call");
-    const latestSpec = parseRegistryNpmSpec("@player-one/voice-call@latest");
+    const bareSpec = parseRegistryNpmSpec("@1p-dev/voice-call");
+    const latestSpec = parseRegistryNpmSpec("@1p-dev/voice-call@latest");
 
     expect(bareSpec).not.toBeNull();
     expect(latestSpec).not.toBeNull();
@@ -126,8 +126,8 @@ describe("npm prerelease resolution policy", () => {
   });
 
   it("formats prerelease resolution guidance based on selector intent", () => {
-    const bareSpec = parseRegistryNpmSpec("@player-one/voice-call");
-    const tagSpec = parseRegistryNpmSpec("@player-one/voice-call@beta");
+    const bareSpec = parseRegistryNpmSpec("@1p-dev/voice-call");
+    const tagSpec = parseRegistryNpmSpec("@1p-dev/voice-call@beta");
 
     expect(bareSpec).not.toBeNull();
     expect(tagSpec).not.toBeNull();
@@ -136,7 +136,7 @@ describe("npm prerelease resolution policy", () => {
         spec: bareSpec!,
         resolvedVersion: "1.2.3-beta.1",
       }),
-    ).toContain(`Use "@player-one/voice-call@beta"`);
+    ).toContain(`Use "@1p-dev/voice-call@beta"`);
     expect(
       formatPrereleaseResolutionError({
         spec: tagSpec!,

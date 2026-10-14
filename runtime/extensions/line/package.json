@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/line",
+  "name": "@1p-dev/line",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One LINE channel plugin",
@@ -31,7 +31,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/line",
+      "npmSpec": "@1p-dev/line",
       "localPath": "extensions/line",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

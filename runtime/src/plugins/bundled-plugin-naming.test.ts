@@ -78,7 +78,7 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
 }
 
 function resolveAllowedPackageNamesForId(pluginId: string): string[] {
-  return ALLOWED_PACKAGE_SUFFIXES.map((suffix) => `@player-one/${pluginId}${suffix}`);
+  return ALLOWED_PACKAGE_SUFFIXES.map((suffix) => `@1p-dev/${pluginId}${suffix}`);
 }
 
 describe("bundled plugin naming guardrails", () => {
@@ -89,7 +89,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled extension package names must stay anchored to the manifest id via @player-one/<id> or an approved suffix (${ALLOWED_PACKAGE_SUFFIXES.join(", ")}). Update the plugin naming docs and this invariant before adding a new naming form.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled extension package names must stay anchored to the manifest id via @1p-dev/<id> or an approved suffix (${ALLOWED_PACKAGE_SUFFIXES.join(", ")}). Update the plugin naming docs and this invariant before adding a new naming form.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 

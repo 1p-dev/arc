@@ -9,12 +9,12 @@ describe("package-json helpers", () => {
     await withTempDir({ prefix: "player-one-package-json-" }, async (root) => {
       await fs.writeFile(
         path.join(root, "package.json"),
-        JSON.stringify({ version: " 1.2.3 ", name: "  @player-one/demo  " }),
+        JSON.stringify({ version: " 1.2.3 ", name: "  @1p-dev/demo  " }),
         "utf8",
       );
 
       await expect(readPackageVersion(root)).resolves.toBe("1.2.3");
-      await expect(readPackageName(root)).resolves.toBe("@player-one/demo");
+      await expect(readPackageName(root)).resolves.toBe("@1p-dev/demo");
     });
   });
 
@@ -33,7 +33,7 @@ describe("package-json helpers", () => {
 
       await fs.writeFile(
         path.join(root, "package.json"),
-        JSON.stringify({ version: "   ", name: "@player-one/demo" }),
+        JSON.stringify({ version: "   ", name: "@1p-dev/demo" }),
         "utf8",
       );
       await expect(readPackageVersion(root)).resolves.toBeNull();

@@ -1,4 +1,4 @@
-# @player-one/diffs
+# @1p-dev/diffs
 
 Read-only diff viewer plugin for **Player One** agents.
 

@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/whatsapp",
+  "name": "@1p-dev/whatsapp",
   "version": "2026.3.22",
   "description": "Player One WhatsApp channel plugin",
   "type": "module",
@@ -34,7 +34,7 @@
       "systemImage": "message"
     },
     "install": {
-      "npmSpec": "@player-one/whatsapp",
+      "npmSpec": "@1p-dev/whatsapp",
       "localPath": "extensions/whatsapp",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

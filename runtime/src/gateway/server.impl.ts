@@ -930,7 +930,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     const lines = formatPluginInstallPathIssue({
       issue: matrixInstallPathIssue,
       pluginLabel: "Matrix",
-      defaultInstallCommand: "1p plugins install @player-one/matrix",
+      defaultInstallCommand: "1p plugins install @1p-dev/matrix",
       repoInstallCommand: "1p plugins install ./extensions/matrix",
       formatCommand: formatCliCommand,
     });

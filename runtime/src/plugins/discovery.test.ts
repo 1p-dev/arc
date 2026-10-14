@@ -153,7 +153,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/voice-call",
+      packageName: "@1p-dev/voice-call",
       extensions: ["./src/index.ts"],
     });
     fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
@@ -171,7 +171,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/ollama-provider",
+      packageName: "@1p-dev/ollama-provider",
       extensions: ["./src/index.ts"],
     });
     fs.writeFileSync(path.join(globalExt, "src", "index.ts"), "export default function () {}", "utf-8");
@@ -194,12 +194,12 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: elevenlabsDir,
-      packageName: "@player-one/elevenlabs-speech",
+      packageName: "@1p-dev/elevenlabs-speech",
       extensions: ["./src/index.ts"],
     });
     writePluginPackageManifest({
       packageDir: microsoftDir,
-      packageName: "@player-one/microsoft-speech",
+      packageName: "@1p-dev/microsoft-speech",
       extensions: ["./src/index.ts"],
     });
 
@@ -222,7 +222,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: packDir,
-      packageName: "@player-one/demo-plugin-dir",
+      packageName: "@1p-dev/demo-plugin-dir",
       extensions: ["./index.js"],
     });
     fs.writeFileSync(path.join(packDir, "index.js"), "module.exports = {}", "utf-8");
@@ -335,7 +335,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/escape-pack",
+      packageName: "@1p-dev/escape-pack",
       extensions: ["../../outside.js"],
     });
     fs.writeFileSync(outside, "export default function () {}", "utf-8");
@@ -353,7 +353,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/missing-entry-pack",
+      packageName: "@1p-dev/missing-entry-pack",
       extensions: ["./missing.ts"],
     });
 
@@ -379,7 +379,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/pack",
+      packageName: "@1p-dev/pack",
       extensions: ["./linked/escape.ts"],
     });
 
@@ -412,7 +412,7 @@ describe("discoverPlayerOnePlugins", () => {
 
     writePluginPackageManifest({
       packageDir: globalExt,
-      packageName: "@player-one/pack",
+      packageName: "@1p-dev/pack",
       extensions: ["./escape.ts"],
     });
 
@@ -437,7 +437,7 @@ describe("discoverPlayerOnePlugins", () => {
     fs.writeFileSync(
       outsideManifest,
       JSON.stringify({
-        name: "@player-one/pack",
+        name: "@1p-dev/pack",
         openclaw: { extensions: ["./entry.ts"] },
       }),
       "utf-8",

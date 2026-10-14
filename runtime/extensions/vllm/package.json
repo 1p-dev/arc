@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/vllm-provider",
+  "name": "@1p-dev/vllm-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One vLLM provider plugin",

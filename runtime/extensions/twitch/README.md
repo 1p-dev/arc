@@ -1,4 +1,4 @@
-# @player-one/twitch
+# @1p-dev/twitch
 
 Twitch channel plugin for Player One.
 
@@ -11,7 +11,7 @@ Twitch channel plugin for Player One.
 ## Install (npm)
 
 ```bash
-1p plugins install @player-one/twitch
+1p plugins install @1p-dev/twitch
 ```
 
 Onboarding: select Twitch and confirm the install prompt to fetch the plugin automatically.

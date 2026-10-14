@@ -19,7 +19,7 @@ vi.mock("./install-source-utils.js", async (importOriginal) => {
 });
 
 describe("installFromNpmSpecArchive", () => {
-  const baseSpec = "@player-one/test@1.0.0";
+  const baseSpec = "@1p-dev/test@1.0.0";
   const baseArchivePath = "/tmp/player-one-test.tgz";
 
   const mockPackedSuccess = (overrides?: {
@@ -79,7 +79,7 @@ describe("installFromNpmSpecArchive", () => {
 
     const result = await installFromNpmSpecArchive({
       tempDirPrefix: "player-one-test-",
-      spec: "@player-one/test@1.0.0",
+      spec: "@1p-dev/test@1.0.0",
       timeoutMs: 1000,
       installFromArchive,
     });
@@ -108,7 +108,7 @@ describe("installFromNpmSpecArchive", () => {
   });
 
   it("returns resolution metadata and installer result on success", async () => {
-    mockPackedSuccess({ name: "@player-one/test", version: "1.0.0" });
+    mockPackedSuccess({ name: "@1p-dev/test", version: "1.0.0" });
     const installFromArchive = vi.fn(async () => ({ ok: true as const, target: "done" }));
 
     const result = await runInstall({
@@ -118,7 +118,7 @@ describe("installFromNpmSpecArchive", () => {
 
     const okResult = expectWrappedOkResult(result, { ok: true, target: "done" });
     expect(okResult.integrityDrift).toBeUndefined();
-    expect(okResult.npmResolution.resolvedSpec).toBe("@player-one/test@1.0.0");
+    expect(okResult.npmResolution.resolvedSpec).toBe("@1p-dev/test@1.0.0");
     expect(okResult.npmResolution.resolvedAt).toBeTruthy();
     expect(installFromArchive).toHaveBeenCalledWith({ archivePath: "/tmp/player-one-test.tgz" });
   });
@@ -154,7 +154,7 @@ describe("installFromNpmSpecArchive", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: "aborted: npm package integrity drift detected for @player-one/test@1.0.0",
+      error: "aborted: npm package integrity drift detected for @1p-dev/test@1.0.0",
     });
     expect(installFromArchive).not.toHaveBeenCalled();
   });
@@ -176,7 +176,7 @@ describe("installFromNpmSpecArchive", () => {
       actualIntegrity: "sha512-new",
     });
     expect(warn).toHaveBeenCalledWith(
-      "Integrity drift detected for @player-one/test@1.0.0: expected sha512-old, got sha512-new",
+      "Integrity drift detected for @1p-dev/test@1.0.0: expected sha512-old, got sha512-new",
     );
   });
 
@@ -198,7 +198,7 @@ describe("installFromNpmSpecArchive", () => {
       ok: true,
       archivePath: baseArchivePath,
       metadata: {
-        resolvedSpec: "@player-one/test@latest",
+        resolvedSpec: "@1p-dev/test@latest",
         integrity: "sha512-same",
         version: "1.1.0-beta.1",
       },
@@ -207,7 +207,7 @@ describe("installFromNpmSpecArchive", () => {
 
     const result = await installFromNpmSpecArchive({
       tempDirPrefix: "player-one-test-",
-      spec: "@player-one/test@latest",
+      spec: "@1p-dev/test@latest",
       timeoutMs: 1000,
       installFromArchive,
     });
@@ -225,7 +225,7 @@ describe("installFromNpmSpecArchive", () => {
       ok: true,
       archivePath: baseArchivePath,
       metadata: {
-        resolvedSpec: "@player-one/test@beta",
+        resolvedSpec: "@1p-dev/test@beta",
         integrity: "sha512-same",
         version: "1.1.0-beta.1",
       },
@@ -234,7 +234,7 @@ describe("installFromNpmSpecArchive", () => {
 
     const result = await installFromNpmSpecArchive({
       tempDirPrefix: "player-one-test-",
-      spec: "@player-one/test@beta",
+      spec: "@1p-dev/test@beta",
       timeoutMs: 1000,
       installFromArchive,
     });
@@ -254,7 +254,7 @@ describe("installFromNpmSpecArchiveWithInstaller", () => {
       ok: true,
       archivePath: "/tmp/player-one-plugin.tgz",
       metadata: {
-        resolvedSpec: "@player-one/voice-call@1.0.0",
+        resolvedSpec: "@1p-dev/voice-call@1.0.0",
         integrity: "sha512-same",
       },
     });
@@ -265,7 +265,7 @@ describe("installFromNpmSpecArchiveWithInstaller", () => {
 
     const result = await installFromNpmSpecArchiveWithInstaller({
       tempDirPrefix: "player-one-test-",
-      spec: "@player-one/voice-call@1.0.0",
+      spec: "@1p-dev/voice-call@1.0.0",
       timeoutMs: 1000,
       installFromArchive,
       archiveInstallParams: { pluginId: "voice-call" },
@@ -298,7 +298,7 @@ describe("finalizeNpmSpecArchiveInstall", () => {
       ok: true,
       installResult: { ok: false, error: "install failed" },
       npmResolution: {
-        resolvedSpec: "@player-one/test@1.0.0",
+        resolvedSpec: "@1p-dev/test@1.0.0",
         integrity: "sha512-same",
         resolvedAt: "2026-01-01T00:00:00.000Z",
       },
@@ -312,7 +312,7 @@ describe("finalizeNpmSpecArchiveInstall", () => {
       ok: true,
       installResult: { ok: true, pluginId: "voice-call" },
       npmResolution: {
-        resolvedSpec: "@player-one/voice-call@1.0.0",
+        resolvedSpec: "@1p-dev/voice-call@1.0.0",
         integrity: "sha512-same",
         resolvedAt: "2026-01-01T00:00:00.000Z",
       },
@@ -326,7 +326,7 @@ describe("finalizeNpmSpecArchiveInstall", () => {
       ok: true,
       pluginId: "voice-call",
       npmResolution: {
-        resolvedSpec: "@player-one/voice-call@1.0.0",
+        resolvedSpec: "@1p-dev/voice-call@1.0.0",
         integrity: "sha512-same",
         resolvedAt: "2026-01-01T00:00:00.000Z",
       },

@@ -41,7 +41,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
   for (const name of ["easy", "openclaw"]) {
     it(`strips the gateway link named ${name} from every section and keeps the rest`, () => {
       const dir = manifestDir({
-        name: "@player-one/discord",
+        name: "@1p-dev/discord",
         dependencies: { "discord-api-types": "^0.38.0" },
         devDependencies: { [name]: "workspace:*", vitest: "^3.0.0" },
         peerDependencies: { [name]: ">=2026.3.22", zod: "^4.0.0" },
@@ -51,7 +51,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
       sanitizeBundledManifestForRuntimeInstall(dir);
 
       expect(readManifest(dir)).toEqual({
-        name: "@player-one/discord",
+        name: "@1p-dev/discord",
         dependencies: { "discord-api-types": "^0.38.0" },
         devDependencies: { vitest: "^3.0.0" },
         peerDependencies: { zod: "^4.0.0" },
@@ -61,7 +61,7 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
 
   it("strips both names when a manifest carries both", () => {
     const dir = manifestDir({
-      name: "@player-one/matrix",
+      name: "@1p-dev/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
       devDependencies: { easy: "workspace:*", openclaw: "workspace:*" },
       peerDependencies: { easy: ">=2026.3.22", openclaw: ">=2026.3.22" },
@@ -71,14 +71,14 @@ describe("sanitizeBundledManifestForRuntimeInstall", () => {
     sanitizeBundledManifestForRuntimeInstall(dir);
 
     expect(readManifest(dir)).toEqual({
-      name: "@player-one/matrix",
+      name: "@1p-dev/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
     });
   });
 
   it("leaves a manifest without the gateway link byte-identical", () => {
     const dir = manifestDir({
-      name: "@player-one/acpx",
+      name: "@1p-dev/acpx",
       dependencies: { "@agentclientprotocol/sdk": "^0.20.0" },
       devDependencies: { vitest: "^3.0.0" },
     });
@@ -123,7 +123,7 @@ function writeDistExtension(repoRoot: string, id: string, manifest: Record<strin
 
 function stagedManifest(id: string, dependencies: Record<string, string>): Record<string, unknown> {
   return {
-    name: `@player-one/${id}`,
+    name: `@1p-dev/${id}`,
     version: "2026.3.22",
     dependencies,
     devDependencies: { easy: "workspace:*" },
@@ -201,11 +201,11 @@ describe("stageBundledPluginRuntimeDeps", () => {
   it("stages only opted-in extensions and clears a stale tree from the rest", async () => {
     const repoRoot = repoRootDir();
     const optedOut = writeDistExtension(repoRoot, "matrix", {
-      name: "@player-one/matrix",
+      name: "@1p-dev/matrix",
       dependencies: { "matrix-js-sdk": "^1.0.0" },
     });
     const noDeps = writeDistExtension(repoRoot, "diffs", {
-      name: "@player-one/diffs",
+      name: "@1p-dev/diffs",
       openclaw: { bundle: { stageRuntimeDependencies: true } },
     });
     writeDistExtension(repoRoot, "acpx", stagedManifest("acpx", { acpx: "^1.0.0" }));

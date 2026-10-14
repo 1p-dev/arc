@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/groq-provider",
+  "name": "@1p-dev/groq-provider",
   "version": "2026.3.14",
   "private": true,
   "description": "Player One Groq media-understanding provider",

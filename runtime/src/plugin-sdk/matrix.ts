@@ -159,7 +159,7 @@ export {
 const matrixSetup = createOptionalChannelSetupSurface({
   channel: "matrix",
   label: "Matrix",
-  npmSpec: "@player-one/matrix",
+  npmSpec: "@1p-dev/matrix",
   docsPath: "/channels/matrix",
 });
 

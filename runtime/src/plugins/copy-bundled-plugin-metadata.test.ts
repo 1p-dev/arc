@@ -46,7 +46,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["./skills"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/acpx",
+      name: "@1p-dev/acpx",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -94,7 +94,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/tlon",
+      name: "@1p-dev/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
     const staleNodeModulesSkillDir = path.join(
@@ -143,7 +143,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/tlon",
+      name: "@1p-dev/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -171,7 +171,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["node_modules/@tloncorp/tlon-skill"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/tlon",
+      name: "@1p-dev/tlon",
       openclaw: { extensions: ["./index.ts"] },
     });
     const staleBundledSkillDir = path.join(
@@ -209,7 +209,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["./skills"],
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/diffs",
+      name: "@1p-dev/diffs",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -262,7 +262,7 @@ describe("copyBundledPluginMetadata", () => {
       skills: ["./bundled-skills/@scope/skill"],
     });
     writeJson(path.join(repoRoot, "dist", "extensions", "removed-plugin", "package.json"), {
-      name: "@player-one/removed-plugin",
+      name: "@1p-dev/removed-plugin",
     });
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
 
@@ -283,7 +283,7 @@ describe("copyBundledPluginMetadata", () => {
       configSchema: { type: "object" },
     });
     writeJson(path.join(staleDistDir, "package.json"), {
-      name: "@player-one/google-gemini-cli-auth",
+      name: "@1p-dev/google-gemini-cli-auth",
     });
 
     copyBundledPluginMetadata({ repoRoot });
@@ -300,7 +300,7 @@ describe("copyBundledPluginMetadata", () => {
       configSchema: { type: "object" },
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/acpx-plugin",
+      name: "@1p-dev/acpx-plugin",
       openclaw: { extensions: ["./index.ts"] },
     });
 
@@ -318,10 +318,10 @@ describe("copyBundledPluginMetadata", () => {
       configSchema: { type: "object" },
     });
     writeJson(path.join(pluginDir, "package.json"), {
-      name: "@player-one/whatsapp",
+      name: "@1p-dev/whatsapp",
       openclaw: {
         extensions: ["./index.ts"],
-        install: { npmSpec: "@player-one/whatsapp" },
+        install: { npmSpec: "@1p-dev/whatsapp" },
       },
     });
 

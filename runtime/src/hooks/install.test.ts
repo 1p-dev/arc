@@ -85,7 +85,7 @@ function writeHookPackManifest(params: { pkgDir: string; hooks: string[]; depend
   fs.writeFileSync(
     path.join(params.pkgDir, "package.json"),
     JSON.stringify({
-      name: "@player-one/test-hooks",
+      name: "@1p-dev/test-hooks",
       version: "0.0.1",
       openclaw: { hooks: params.hooks },
       ...(params.dependencies ? { dependencies: params.dependencies } : {}),
@@ -313,8 +313,8 @@ describe("installHooksFromNpmSpec", () => {
           code: 0,
           stdout: JSON.stringify([
             {
-              id: "@player-one/test-hooks@0.0.1",
-              name: "@player-one/test-hooks",
+              id: "@1p-dev/test-hooks@0.0.1",
+              name: "@1p-dev/test-hooks",
               version: "0.0.1",
               filename: packedName,
               integrity: "sha512-hook-test",
@@ -332,7 +332,7 @@ describe("installHooksFromNpmSpec", () => {
 
     const hooksDir = path.join(stateDir, "hooks");
     const result = await installHooksFromNpmSpec({
-      spec: "@player-one/test-hooks@0.0.1",
+      spec: "@1p-dev/test-hooks@0.0.1",
       hooksDir,
       logger: { info: () => {}, warn: () => {} },
     });
@@ -341,13 +341,13 @@ describe("installHooksFromNpmSpec", () => {
       return;
     }
     expect(result.hookPackId).toBe("test-hooks");
-    expect(result.npmResolution?.resolvedSpec).toBe("@player-one/test-hooks@0.0.1");
+    expect(result.npmResolution?.resolvedSpec).toBe("@1p-dev/test-hooks@0.0.1");
     expect(result.npmResolution?.integrity).toBe("sha512-hook-test");
     expect(fs.existsSync(path.join(result.targetDir, "hooks", "one-hook", "HOOK.md"))).toBe(true);
 
     expectSingleNpmPackIgnoreScriptsCall({
       calls: run.mock.calls,
-      expectedSpec: "@player-one/test-hooks@0.0.1",
+      expectedSpec: "@1p-dev/test-hooks@0.0.1",
     });
 
     expect(packTmpDir).not.toBe("");
@@ -357,8 +357,8 @@ describe("installHooksFromNpmSpec", () => {
   it("aborts when integrity drift callback rejects the fetched artifact", async () => {
     const run = vi.mocked(runCommandWithTimeout);
     mockNpmPackMetadataResult(run, {
-      id: "@player-one/test-hooks@0.0.1",
-      name: "@player-one/test-hooks",
+      id: "@1p-dev/test-hooks@0.0.1",
+      name: "@1p-dev/test-hooks",
       version: "0.0.1",
       filename: "test-hooks-0.0.1.tgz",
       integrity: "sha512-new",
@@ -367,7 +367,7 @@ describe("installHooksFromNpmSpec", () => {
 
     const onIntegrityDrift = vi.fn(async () => false);
     const result = await installHooksFromNpmSpec({
-      spec: "@player-one/test-hooks@0.0.1",
+      spec: "@1p-dev/test-hooks@0.0.1",
       expectedIntegrity: "sha512-old",
       onIntegrityDrift,
     });
@@ -384,8 +384,8 @@ describe("installHooksFromNpmSpec", () => {
 
     const run = vi.mocked(runCommandWithTimeout);
     mockNpmPackMetadataResult(run, {
-      id: "@player-one/test-hooks@0.0.2-beta.1",
-      name: "@player-one/test-hooks",
+      id: "@1p-dev/test-hooks@0.0.2-beta.1",
+      name: "@1p-dev/test-hooks",
       version: "0.0.2-beta.1",
       filename: "test-hooks-0.0.2-beta.1.tgz",
       integrity: "sha512-beta",
@@ -393,13 +393,13 @@ describe("installHooksFromNpmSpec", () => {
     });
 
     const result = await installHooksFromNpmSpec({
-      spec: "@player-one/test-hooks",
+      spec: "@1p-dev/test-hooks",
       logger: { info: () => {}, warn: () => {} },
     });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain("prerelease version 0.0.2-beta.1");
-      expect(result.error).toContain('"@player-one/test-hooks@beta"');
+      expect(result.error).toContain('"@1p-dev/test-hooks@beta"');
     }
   });
 });

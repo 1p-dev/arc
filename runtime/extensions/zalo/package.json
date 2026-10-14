@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/zalo",
+  "name": "@1p-dev/zalo",
   "version": "2026.3.22",
   "description": "Player One Zalo channel plugin",
   "type": "module",
@@ -40,7 +40,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/zalo",
+      "npmSpec": "@1p-dev/zalo",
       "localPath": "extensions/zalo",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

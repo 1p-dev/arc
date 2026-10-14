@@ -77,7 +77,7 @@ describe("collectBundledExtensionManifestErrors", () => {
           id: "broken",
           packageJson: {
             openclaw: {
-              install: { npmSpec: "@player-one/broken", minHostVersion: "2026.3.14" },
+              install: { npmSpec: "@1p-dev/broken", minHostVersion: "2026.3.14" },
             },
           },
         },

@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/zalouser",
+  "name": "@1p-dev/zalouser",
   "version": "2026.3.22",
   "description": "Player One Zalo Personal Account plugin via native zca-js integration",
   "type": "module",
@@ -41,7 +41,7 @@
       "quickstartAllowFrom": false
     },
     "install": {
-      "npmSpec": "@player-one/zalouser",
+      "npmSpec": "@1p-dev/zalouser",
       "localPath": "extensions/zalouser",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

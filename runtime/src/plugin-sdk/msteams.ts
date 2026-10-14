@@ -114,7 +114,7 @@ export { normalizeStringEntries } from "../shared/string-normalization.js";
 const msteamsSetup = createOptionalChannelSetupSurface({
   channel: "msteams",
   label: "Microsoft Teams",
-  npmSpec: "@player-one/msteams",
+  npmSpec: "@1p-dev/msteams",
   docsPath: "/channels/msteams",
 });
 

@@ -215,7 +215,7 @@ describe("matrix migration snapshots", () => {
         });
         expect(detection.plans).toHaveLength(1);
         expect(detection.warnings).toContain(
-          "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @player-one/matrix so Player One can inspect the old rust crypto store before upgrading.",
+          "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @1p-dev/matrix so Player One can inspect the old rust crypto store before upgrading.",
         );
         expect(
           hasActionableMatrixMigration({

@@ -7,7 +7,7 @@ describe("createOptionalChannelSetupSurface", () => {
     const setup = createOptionalChannelSetupSurface({
       channel: "example",
       label: "Example",
-      npmSpec: "@player-one/example",
+      npmSpec: "@1p-dev/example",
       docsPath: "/channels/example",
     });
 
@@ -18,7 +18,7 @@ describe("createOptionalChannelSetupSurface", () => {
         accountId: "default",
         input: {},
       }),
-    ).toContain("@player-one/example");
+    ).toContain("@1p-dev/example");
     expect(setup.setupWizard.channel).toBe("example");
     expect(setup.setupWizard.status.unconfiguredHint).toContain("/channels/example");
     await expect(
@@ -30,6 +30,6 @@ describe("createOptionalChannelSetupSurface", () => {
           exit: async () => {},
         },
       }),
-    ).rejects.toThrow("@player-one/example");
+    ).rejects.toThrow("@1p-dev/example");
   });
 });

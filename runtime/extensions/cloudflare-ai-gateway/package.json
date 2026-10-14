@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/cloudflare-ai-gateway-provider",
+  "name": "@1p-dev/cloudflare-ai-gateway-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Cloudflare AI Gateway provider plugin",

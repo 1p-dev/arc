@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/memory-lancedb",
+  "name": "@1p-dev/memory-lancedb",
   "version": "2026.3.22",
   "description": "Player One LanceDB-backed long-term memory plugin with auto-recall/capture",
   "type": "module",
@@ -13,7 +13,7 @@
       "./index.ts"
     ],
     "install": {
-      "npmSpec": "@player-one/memory-lancedb",
+      "npmSpec": "@1p-dev/memory-lancedb",
       "localPath": "extensions/memory-lancedb",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

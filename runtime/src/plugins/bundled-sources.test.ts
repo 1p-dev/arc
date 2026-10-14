@@ -28,26 +28,26 @@ describe("bundled plugin sources", () => {
         {
           origin: "global",
           rootDir: "/global/feishu",
-          packageName: "@player-one/feishu",
-          packageManifest: { install: { npmSpec: "@player-one/feishu" } },
+          packageName: "@1p-dev/feishu",
+          packageManifest: { install: { npmSpec: "@1p-dev/feishu" } },
         },
         {
           origin: "bundled",
           rootDir: "/app/extensions/feishu",
-          packageName: "@player-one/feishu",
-          packageManifest: { install: { npmSpec: "@player-one/feishu" } },
+          packageName: "@1p-dev/feishu",
+          packageManifest: { install: { npmSpec: "@1p-dev/feishu" } },
         },
         {
           origin: "bundled",
           rootDir: "/app/extensions/feishu-dup",
-          packageName: "@player-one/feishu",
-          packageManifest: { install: { npmSpec: "@player-one/feishu" } },
+          packageName: "@1p-dev/feishu",
+          packageManifest: { install: { npmSpec: "@1p-dev/feishu" } },
         },
         {
           origin: "bundled",
           rootDir: "/app/extensions/msteams",
-          packageName: "@player-one/msteams",
-          packageManifest: { install: { npmSpec: "@player-one/msteams" } },
+          packageName: "@1p-dev/msteams",
+          packageManifest: { install: { npmSpec: "@1p-dev/msteams" } },
         },
       ],
       diagnostics: [],
@@ -73,7 +73,7 @@ describe("bundled plugin sources", () => {
     expect(map.get("feishu")).toEqual({
       pluginId: "feishu",
       localPath: "/app/extensions/feishu",
-      npmSpec: "@player-one/feishu",
+      npmSpec: "@1p-dev/feishu",
     });
   });
 
@@ -83,8 +83,8 @@ describe("bundled plugin sources", () => {
         {
           origin: "bundled",
           rootDir: "/app/extensions/feishu",
-          packageName: "@player-one/feishu",
-          packageManifest: { install: { npmSpec: "@player-one/feishu" } },
+          packageName: "@1p-dev/feishu",
+          packageManifest: { install: { npmSpec: "@1p-dev/feishu" } },
         },
       ],
       diagnostics: [],
@@ -92,10 +92,10 @@ describe("bundled plugin sources", () => {
     loadPluginManifestMock.mockReturnValue({ ok: true, manifest: { id: "feishu" } });
 
     const resolved = findBundledPluginSource({
-      lookup: { kind: "npmSpec", value: "@player-one/feishu" },
+      lookup: { kind: "npmSpec", value: "@1p-dev/feishu" },
     });
     const missing = findBundledPluginSource({
-      lookup: { kind: "npmSpec", value: "@player-one/not-found" },
+      lookup: { kind: "npmSpec", value: "@1p-dev/not-found" },
     });
 
     expect(resolved?.pluginId).toBe("feishu");
@@ -137,8 +137,8 @@ describe("bundled plugin sources", () => {
         {
           origin: "bundled",
           rootDir: "/app/extensions/diffs",
-          packageName: "@player-one/diffs",
-          packageManifest: { install: { npmSpec: "@player-one/diffs" } },
+          packageName: "@1p-dev/diffs",
+          packageManifest: { install: { npmSpec: "@1p-dev/diffs" } },
         },
       ],
       diagnostics: [],
@@ -164,7 +164,7 @@ describe("bundled plugin sources", () => {
         {
           pluginId: "feishu",
           localPath: "/app/extensions/feishu",
-          npmSpec: "@player-one/feishu",
+          npmSpec: "@1p-dev/feishu",
         },
       ],
     ]);
@@ -177,12 +177,12 @@ describe("bundled plugin sources", () => {
     ).toEqual({
       pluginId: "feishu",
       localPath: "/app/extensions/feishu",
-      npmSpec: "@player-one/feishu",
+      npmSpec: "@1p-dev/feishu",
     });
     expect(
       findBundledPluginSourceInMap({
         bundled,
-        lookup: { kind: "npmSpec", value: "@player-one/feishu" },
+        lookup: { kind: "npmSpec", value: "@1p-dev/feishu" },
       })?.pluginId,
     ).toBe("feishu");
   });

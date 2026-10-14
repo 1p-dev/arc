@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/nostr",
+  "name": "@1p-dev/nostr",
   "version": "2026.3.22",
   "description": "Player One Nostr channel plugin for NIP-04 encrypted DMs",
   "type": "module",
@@ -37,7 +37,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/nostr",
+      "npmSpec": "@1p-dev/nostr",
       "localPath": "extensions/nostr",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

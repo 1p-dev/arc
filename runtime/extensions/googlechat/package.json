@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/googlechat",
+  "name": "@1p-dev/googlechat",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Google Chat channel plugin",
@@ -38,7 +38,7 @@
       "order": 55
     },
     "install": {
-      "npmSpec": "@player-one/googlechat",
+      "npmSpec": "@1p-dev/googlechat",
       "localPath": "extensions/googlechat",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

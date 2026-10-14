@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/twitch",
+  "name": "@1p-dev/twitch",
   "version": "2026.3.22",
   "description": "Player One Twitch channel plugin",
   "type": "module",

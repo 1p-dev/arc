@@ -15,7 +15,7 @@ const MATRIX_HELPER_CANDIDATES = [
 ] as const;
 
 export const MATRIX_LEGACY_CRYPTO_INSPECTOR_UNAVAILABLE_MESSAGE =
-  "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @player-one/matrix so Player One can inspect the old rust crypto store before upgrading.";
+  "Legacy Matrix encrypted state was detected, but the Matrix plugin helper is unavailable. Install or repair @1p-dev/matrix so Player One can inspect the old rust crypto store before upgrading.";
 
 type MatrixLegacyCryptoInspectorParams = {
   cryptoRootDir: string;
@@ -151,7 +151,7 @@ export async function loadMatrixLegacyCryptoInspector(params: {
   }
   if (resolution.status === "unsafe") {
     throw new Error(
-      `Matrix plugin helper path is unsafe: ${resolution.candidatePath}. Reinstall @player-one/matrix and try again.`,
+      `Matrix plugin helper path is unsafe: ${resolution.candidatePath}. Reinstall @1p-dev/matrix and try again.`,
     );
   }
   const helperPath = resolution.helperPath;
@@ -178,7 +178,7 @@ export async function loadMatrixLegacyCryptoInspector(params: {
     const inspectLegacyMatrixCryptoStore = resolveInspectorExport(loaded);
     if (!inspectLegacyMatrixCryptoStore) {
       throw new Error(
-        `Matrix plugin helper at ${helperPath} does not export inspectLegacyMatrixCryptoStore(). Reinstall @player-one/matrix and try again.`,
+        `Matrix plugin helper at ${helperPath} does not export inspectLegacyMatrixCryptoStore(). Reinstall @1p-dev/matrix and try again.`,
       );
     }
     return inspectLegacyMatrixCryptoStore;

@@ -33,7 +33,7 @@ describe("isCorePackage", () => {
 
   it("rejects any other name, and a directory with no manifest", async () => {
     await expect(isCorePackage(await checkoutNamed("easyclaw"))).resolves.toBe(false);
-    await expect(isCorePackage(await checkoutNamed("@player-one/voice-call"))).resolves.toBe(false);
+    await expect(isCorePackage(await checkoutNamed("@1p-dev/voice-call"))).resolves.toBe(false);
     await expect(isCorePackage(await checkoutNamed(null))).resolves.toBe(false);
   });
 });

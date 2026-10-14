@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/matrix",
+  "name": "@1p-dev/matrix",
   "version": "2026.3.22",
   "description": "Player One Matrix channel plugin",
   "type": "module",
@@ -41,7 +41,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/matrix",
+      "npmSpec": "@1p-dev/matrix",
       "localPath": "extensions/matrix",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

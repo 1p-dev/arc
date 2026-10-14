@@ -11,7 +11,7 @@ describe("plugin install plan helpers", () => {
     const findBundledSource = vi.fn().mockReturnValue({
       pluginId: "voice-call",
       localPath: "/tmp/extensions/voice-call",
-      npmSpec: "@player-one/voice-call",
+      npmSpec: "@1p-dev/voice-call",
     });
 
     const result = resolveBundledInstallPlanBeforeNpm({
@@ -27,7 +27,7 @@ describe("plugin install plan helpers", () => {
   it("skips bundled pre-plan for scoped npm specs", () => {
     const findBundledSource = vi.fn();
     const result = resolveBundledInstallPlanBeforeNpm({
-      rawSpec: "@player-one/voice-call",
+      rawSpec: "@1p-dev/voice-call",
       findBundledSource,
     });
 
@@ -43,7 +43,7 @@ describe("plugin install plan helpers", () => {
           return {
             pluginId: "voice-call",
             localPath: "/tmp/extensions/voice-call",
-            npmSpec: "@player-one/voice-call",
+            npmSpec: "@1p-dev/voice-call",
           };
         }
         return undefined;
@@ -51,7 +51,7 @@ describe("plugin install plan helpers", () => {
 
     const result = resolveBundledInstallPlanForCatalogEntry({
       pluginId: "voice-call",
-      npmSpec: "@player-one/voice-call",
+      npmSpec: "@1p-dev/voice-call",
       findBundledSource,
     });
 
@@ -67,7 +67,7 @@ describe("plugin install plan helpers", () => {
           return {
             pluginId: "not-voice-call",
             localPath: "/tmp/extensions/not-voice-call",
-            npmSpec: "@player-one/voice-call",
+            npmSpec: "@1p-dev/voice-call",
           };
         }
         return undefined;
@@ -75,7 +75,7 @@ describe("plugin install plan helpers", () => {
 
     const result = resolveBundledInstallPlanForCatalogEntry({
       pluginId: "voice-call",
-      npmSpec: "@player-one/voice-call",
+      npmSpec: "@1p-dev/voice-call",
       findBundledSource,
     });
 
@@ -90,7 +90,7 @@ describe("plugin install plan helpers", () => {
           return {
             pluginId: "whatsapp",
             localPath: "/tmp/extensions/whatsapp",
-            npmSpec: "@player-one/whatsapp",
+            npmSpec: "@1p-dev/whatsapp",
           };
         }
         return undefined;
@@ -109,17 +109,17 @@ describe("plugin install plan helpers", () => {
     const findBundledSource = vi.fn().mockReturnValue({
       pluginId: "voice-call",
       localPath: "/tmp/extensions/voice-call",
-      npmSpec: "@player-one/voice-call",
+      npmSpec: "@1p-dev/voice-call",
     });
     const result = resolveBundledInstallPlanForNpmFailure({
-      rawSpec: "@player-one/voice-call",
+      rawSpec: "@1p-dev/voice-call",
       code: PLUGIN_INSTALL_ERROR_CODE.NPM_PACKAGE_NOT_FOUND,
       findBundledSource,
     });
 
     expect(findBundledSource).toHaveBeenCalledWith({
       kind: "npmSpec",
-      value: "@player-one/voice-call",
+      value: "@1p-dev/voice-call",
     });
     expect(result?.warning).toContain("npm package unavailable");
   });
@@ -127,7 +127,7 @@ describe("plugin install plan helpers", () => {
   it("skips fallback for non-not-found npm failures", () => {
     const findBundledSource = vi.fn();
     const result = resolveBundledInstallPlanForNpmFailure({
-      rawSpec: "@player-one/voice-call",
+      rawSpec: "@1p-dev/voice-call",
       code: "INSTALL_FAILED",
       findBundledSource,
     });

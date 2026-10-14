@@ -80,7 +80,7 @@ describe("bundled plugin metadata", () => {
     tempDirs.push(tempRoot);
 
     writeJson(path.join(tempRoot, "extensions", "alpha", "package.json"), {
-      name: "@player-one/alpha",
+      name: "@1p-dev/alpha",
       version: "0.0.1",
       openclaw: {
         extensions: ["./index.ts"],

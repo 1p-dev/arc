@@ -201,7 +201,7 @@ describe("stageBundledPluginRuntime", () => {
     fs.mkdirSync(path.join(distPluginDir, "assets"), { recursive: true });
     fs.writeFileSync(
       path.join(distPluginDir, "package.json"),
-      JSON.stringify({ name: "@player-one/diffs", openclaw: { extensions: ["./index.js"] } }, null, 2),
+      JSON.stringify({ name: "@1p-dev/diffs", openclaw: { extensions: ["./index.js"] } }, null, 2),
       "utf8",
     );
     fs.writeFileSync(path.join(distPluginDir, "1p.plugin.json"), "{}\n", "utf8");
@@ -230,7 +230,7 @@ describe("stageBundledPluginRuntime", () => {
       path.join(distPluginDir, "package.json"),
       JSON.stringify(
         {
-          name: "@player-one/demo",
+          name: "@1p-dev/demo",
           openclaw: {
             extensions: ["./main.js"],
             setupEntry: "./setup.js",

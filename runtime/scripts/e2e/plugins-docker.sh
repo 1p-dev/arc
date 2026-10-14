@@ -219,7 +219,7 @@ write_fixture_plugin() {
   mkdir -p "$dir"
   cat > "$dir/package.json" <<JSON
 {
-  "name": "@player-one/$id",
+  "name": "@1p-dev/$id",
   "version": "$version",
   "player-one": { "extensions": ["./index.js"] }
 }
@@ -313,7 +313,7 @@ pack_dir="$(mktemp -d "/tmp/player-one-plugin-pack.XXXXXX")"
 mkdir -p "$pack_dir/package"
 cat > "$pack_dir/package/package.json" <<'JSON'
 {
-  "name": "@player-one/demo-plugin-tgz",
+  "name": "@1p-dev/demo-plugin-tgz",
   "version": "0.0.1",
   "player-one": { "extensions": ["./index.js"] }
 }
@@ -360,7 +360,7 @@ echo "Testing install from local folder (plugins.load.paths)..."
 dir_plugin="$(mktemp -d "/tmp/player-one-plugin-dir.XXXXXX")"
 cat > "$dir_plugin/package.json" <<'JSON'
 {
-  "name": "@player-one/demo-plugin-dir",
+  "name": "@1p-dev/demo-plugin-dir",
   "version": "0.0.1",
   "player-one": { "extensions": ["./index.js"] }
 }
@@ -407,7 +407,7 @@ file_pack_dir="$(mktemp -d "/tmp/player-one-plugin-filepack.XXXXXX")"
 mkdir -p "$file_pack_dir/package"
 cat > "$file_pack_dir/package/package.json" <<'JSON'
 {
-  "name": "@player-one/demo-plugin-file",
+  "name": "@1p-dev/demo-plugin-file",
   "version": "0.0.1",
   "player-one": { "extensions": ["./index.js"] }
 }
@@ -507,7 +507,7 @@ echo "Testing /plugin install with auto-restart..."
 slash_install_dir="$(mktemp -d "/tmp/player-one-plugin-slash-install.XXXXXX")"
 cat > "$slash_install_dir/package.json" <<'JSON'
 {
-  "name": "@player-one/slash-install-plugin",
+  "name": "@1p-dev/slash-install-plugin",
   "version": "0.0.1",
   "player-one": { "extensions": ["./index.js"] }
 }

@@ -1,4 +1,4 @@
-# @player-one/zalo
+# @1p-dev/zalo
 
 Zalo channel plugin for Player One (Bot API).
 
@@ -11,7 +11,7 @@ Zalo channel plugin for Player One (Bot API).
 ## Install (npm)
 
 ```bash
-1p plugins install @player-one/zalo
+1p plugins install @1p-dev/zalo
 ```
 
 Onboarding: select Zalo and confirm the install prompt to fetch the plugin automatically.

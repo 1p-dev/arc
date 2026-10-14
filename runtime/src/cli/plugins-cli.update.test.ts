@@ -141,9 +141,9 @@ describe("plugins cli update", () => {
         installs: {
           "voice-call": {
             source: "npm",
-            spec: "@player-one/voice-call",
+            spec: "@1p-dev/voice-call",
             installPath: "/tmp/voice-call",
-            resolvedName: "@player-one/voice-call",
+            resolvedName: "@1p-dev/voice-call",
           },
         },
       },
@@ -155,14 +155,14 @@ describe("plugins cli update", () => {
       outcomes: [],
     });
 
-    await runPluginsCommand(["plugins", "update", "@player-one/voice-call@beta"]);
+    await runPluginsCommand(["plugins", "update", "@1p-dev/voice-call@beta"]);
 
     expect(updateNpmInstalledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({
         config,
         pluginIds: ["voice-call"],
         specOverrides: {
-          "voice-call": "@player-one/voice-call@beta",
+          "voice-call": "@1p-dev/voice-call@beta",
         },
       }),
     );
@@ -242,7 +242,7 @@ describe("plugins cli update", () => {
         installs: {
           alpha: {
             source: "npm",
-            spec: "@player-one/alpha@1.0.0",
+            spec: "@1p-dev/alpha@1.0.0",
           },
         },
       },
@@ -252,7 +252,7 @@ describe("plugins cli update", () => {
         installs: {
           alpha: {
             source: "npm",
-            spec: "@player-one/alpha@1.1.0",
+            spec: "@1p-dev/alpha@1.1.0",
           },
         },
       },

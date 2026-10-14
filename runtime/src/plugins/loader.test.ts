@@ -760,7 +760,7 @@ describe("loadPlayerOnePlugins", () => {
   it("preserves package.json metadata for bundled memory plugins", () => {
     const registry = loadBundledMemoryPluginRegistry({
       packageMeta: {
-        name: "@player-one/memory-core",
+        name: "@1p-dev/memory-core",
         version: "1.2.3",
         description: "Memory plugin package",
       },
@@ -2171,7 +2171,7 @@ module.exports = {
       fixture: {
         id: "setup-entry-test",
         label: "Setup Entry Test",
-        packageName: "@player-one/setup-entry-test",
+        packageName: "@1p-dev/setup-entry-test",
         fullBlurb: "full entry should not run in setup-only mode",
         setupBlurb: "setup entry",
         configured: false,
@@ -2199,7 +2199,7 @@ module.exports = {
       fixture: {
         id: "setup-runtime-test",
         label: "Setup Runtime Test",
-        packageName: "@player-one/setup-runtime-test",
+        packageName: "@1p-dev/setup-runtime-test",
         fullBlurb: "full entry should not run while unconfigured",
         setupBlurb: "setup runtime",
         configured: false,
@@ -2223,7 +2223,7 @@ module.exports = {
       fixture: {
         id: "setup-runtime-preferred-test",
         label: "Setup Runtime Preferred Test",
-        packageName: "@player-one/setup-runtime-preferred-test",
+        packageName: "@1p-dev/setup-runtime-preferred-test",
         fullBlurb: "full entry should be deferred while startup is still cold",
         setupBlurb: "setup runtime preferred",
         configured: true,
@@ -2255,7 +2255,7 @@ module.exports = {
       fixture: {
         id: "setup-runtime-not-preferred-test",
         label: "Setup Runtime Not Preferred Test",
-        packageName: "@player-one/setup-runtime-not-preferred-test",
+        packageName: "@1p-dev/setup-runtime-not-preferred-test",
         fullBlurb: "full entry should still load without explicit startup opt-in",
         setupBlurb: "setup runtime not preferred",
         configured: true,

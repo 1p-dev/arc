@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/ollama-provider",
+  "name": "@1p-dev/ollama-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Ollama provider plugin",

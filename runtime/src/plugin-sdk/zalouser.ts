@@ -75,7 +75,7 @@ export { chunkTextForOutbound } from "./text-chunking.js";
 const zalouserSetup = createOptionalChannelSetupSurface({
   channel: "zalouser",
   label: "Zalo Personal",
-  npmSpec: "@player-one/zalouser",
+  npmSpec: "@1p-dev/zalouser",
   docsPath: "/channels/zalouser",
 });
 

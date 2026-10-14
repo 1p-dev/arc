@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/mcp",
+  "name": "@1p-dev/mcp",
   "version": "0.1.0",
   "private": true,
   "description": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",

@@ -155,7 +155,7 @@ describe("channelsAddCommand", () => {
     setActivePluginRegistry(createTestRegistry());
     const catalogEntry: ChannelPluginCatalogEntry = {
       id: "msteams",
-      pluginId: "@player-one/msteams-plugin",
+      pluginId: "@1p-dev/msteams-plugin",
       meta: {
         id: "msteams",
         label: "Microsoft Teams",
@@ -164,7 +164,7 @@ describe("channelsAddCommand", () => {
         blurb: "teams channel",
       },
       install: {
-        npmSpec: "@player-one/msteams",
+        npmSpec: "@1p-dev/msteams",
       },
     };
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([catalogEntry]);
@@ -205,7 +205,7 @@ describe("channelsAddCommand", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       }),
     );
     expect(configMocks.writeConfigFile).toHaveBeenCalledWith(
@@ -227,7 +227,7 @@ describe("channelsAddCommand", () => {
     setActivePluginRegistry(createTestRegistry());
     const catalogEntry: ChannelPluginCatalogEntry = {
       id: "msteams",
-      pluginId: "@player-one/msteams-plugin",
+      pluginId: "@1p-dev/msteams-plugin",
       meta: {
         id: "msteams",
         label: "Microsoft Teams",
@@ -236,14 +236,14 @@ describe("channelsAddCommand", () => {
         blurb: "teams channel",
       },
       install: {
-        npmSpec: "@player-one/msteams",
+        npmSpec: "@1p-dev/msteams",
       },
     };
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([catalogEntry]);
     manifestRegistryMocks.loadPluginManifestRegistry.mockReturnValue({
       plugins: [
         {
-          id: "@player-one/msteams-plugin",
+          id: "@1p-dev/msteams-plugin",
           channels: ["msteams"],
         } as never,
       ],
@@ -286,7 +286,7 @@ describe("channelsAddCommand", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       }),
     );
     expect(configMocks.writeConfigFile).toHaveBeenCalledWith(
@@ -306,7 +306,7 @@ describe("channelsAddCommand", () => {
     setActivePluginRegistry(createTestRegistry());
     const catalogEntry: ChannelPluginCatalogEntry = {
       id: "msteams",
-      pluginId: "@player-one/msteams-plugin",
+      pluginId: "@1p-dev/msteams-plugin",
       meta: {
         id: "msteams",
         label: "Microsoft Teams",
@@ -315,7 +315,7 @@ describe("channelsAddCommand", () => {
         blurb: "teams channel",
       },
       install: {
-        npmSpec: "@player-one/msteams",
+        npmSpec: "@1p-dev/msteams",
       },
     };
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([catalogEntry]);

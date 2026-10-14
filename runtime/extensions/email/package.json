@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/email",
+  "name": "@1p-dev/email",
   "version": "0.1.0",
   "private": true,
   "description": "Email channel plugin for the Player One gateway (IMAP inbound, SMTP outbound).",

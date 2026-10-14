@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/dev-fake-channel",
+  "name": "@1p-dev/dev-fake-channel",
   "version": "0.1.0",
   "private": true,
   "description": "Development-only fake operator channel: the platform's sends land in an in-memory outbox and gateway methods speak as the operator. Loads only where the dev-fake gate is open.",

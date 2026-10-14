@@ -1,4 +1,4 @@
-# @player-one/voice-call
+# @1p-dev/voice-call
 
 Official Voice Call plugin for **Player One**.
 
@@ -16,7 +16,7 @@ Docs: `https://docs.openclaw.ai/plugins/voice-call` Plugin system: `https://docs
 ### Option A: install via Player One (recommended)
 
 ```bash
-1p plugins install @player-one/voice-call
+1p plugins install @1p-dev/voice-call
 ```
 
 Restart the Gateway afterwards.

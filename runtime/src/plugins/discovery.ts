@@ -348,7 +348,7 @@ function deriveIdHint(params: { filePath: string; packageName?: string; hasMulti
   }
 
   // Prefer the unscoped name so config keys stay stable even when the npm
-  // package is scoped (example: @player-one/voice-call -> voice-call).
+  // package is scoped (example: @1p-dev/voice-call -> voice-call).
   const unscoped = rawPackageName.includes("/") ? (rawPackageName.split("/").pop() ?? rawPackageName) : rawPackageName;
   const canonicalPackageId = CANONICAL_PACKAGE_ID_ALIASES[unscoped] ?? unscoped;
   const normalizedPackageId =

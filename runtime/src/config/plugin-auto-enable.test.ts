@@ -287,7 +287,7 @@ describe("applyPluginAutoEnable", () => {
       JSON.stringify({
         entries: [
           {
-            name: "@player-one/env-secondary",
+            name: "@1p-dev/env-secondary",
             openclaw: {
               channel: {
                 id: "env-secondary",
@@ -298,7 +298,7 @@ describe("applyPluginAutoEnable", () => {
                 preferOver: ["env-primary"],
               },
               install: {
-                npmSpec: "@player-one/env-secondary",
+                npmSpec: "@1p-dev/env-secondary",
               },
             },
           },

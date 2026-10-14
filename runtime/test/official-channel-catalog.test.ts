@@ -31,7 +31,7 @@ describe("buildOfficialChannelCatalog", () => {
   it("includes publishable official channel plugins and skips non-publishable entries", () => {
     const repoRoot = makeRepoRoot("player-one-official-channel-catalog-");
     writeJson(path.join(repoRoot, "extensions", "whatsapp", "package.json"), {
-      name: "@player-one/whatsapp",
+      name: "@1p-dev/whatsapp",
       version: "2026.3.23",
       description: "Player One WhatsApp channel plugin",
       openclaw: {
@@ -44,7 +44,7 @@ describe("buildOfficialChannelCatalog", () => {
           blurb: "works with your own number; recommend a separate phone + eSIM.",
         },
         install: {
-          npmSpec: "@player-one/whatsapp",
+          npmSpec: "@1p-dev/whatsapp",
           localPath: "extensions/whatsapp",
           defaultChoice: "npm",
         },
@@ -54,7 +54,7 @@ describe("buildOfficialChannelCatalog", () => {
       },
     });
     writeJson(path.join(repoRoot, "extensions", "local-only", "package.json"), {
-      name: "@player-one/local-only",
+      name: "@1p-dev/local-only",
       openclaw: {
         channel: {
           id: "local-only",
@@ -75,7 +75,7 @@ describe("buildOfficialChannelCatalog", () => {
     expect(buildOfficialChannelCatalog({ repoRoot })).toEqual({
       entries: [
         {
-          name: "@player-one/whatsapp",
+          name: "@1p-dev/whatsapp",
           version: "2026.3.23",
           description: "Player One WhatsApp channel plugin",
           openclaw: {
@@ -88,7 +88,7 @@ describe("buildOfficialChannelCatalog", () => {
               blurb: "works with your own number; recommend a separate phone + eSIM.",
             },
             install: {
-              npmSpec: "@player-one/whatsapp",
+              npmSpec: "@1p-dev/whatsapp",
               localPath: "extensions/whatsapp",
               defaultChoice: "npm",
             },
@@ -101,7 +101,7 @@ describe("buildOfficialChannelCatalog", () => {
   it("writes the official catalog under dist", () => {
     const repoRoot = makeRepoRoot("player-one-official-channel-catalog-write-");
     writeJson(path.join(repoRoot, "extensions", "whatsapp", "package.json"), {
-      name: "@player-one/whatsapp",
+      name: "@1p-dev/whatsapp",
       openclaw: {
         channel: {
           id: "whatsapp",
@@ -111,7 +111,7 @@ describe("buildOfficialChannelCatalog", () => {
           blurb: "wa",
         },
         install: {
-          npmSpec: "@player-one/whatsapp",
+          npmSpec: "@1p-dev/whatsapp",
         },
         release: {
           publishToNpm: true,
@@ -126,7 +126,7 @@ describe("buildOfficialChannelCatalog", () => {
     expect(JSON.parse(fs.readFileSync(outputPath, "utf8"))).toEqual({
       entries: [
         {
-          name: "@player-one/whatsapp",
+          name: "@1p-dev/whatsapp",
           openclaw: {
             channel: {
               id: "whatsapp",
@@ -136,7 +136,7 @@ describe("buildOfficialChannelCatalog", () => {
               blurb: "wa",
             },
             install: {
-              npmSpec: "@player-one/whatsapp",
+              npmSpec: "@1p-dev/whatsapp",
             },
           },
         },

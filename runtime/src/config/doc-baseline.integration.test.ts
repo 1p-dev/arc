@@ -119,7 +119,7 @@ describe("config doc baseline integration", () => {
       label: "Matrix",
       help: "open protocol; install the plugin to enable.",
     });
-    expect(byPath.get("channels.msteams")?.label).not.toContain("@player-one/");
+    expect(byPath.get("channels.msteams")?.label).not.toContain("@1p-dev/");
     expect(byPath.get("channels.matrix")?.help).not.toContain("homeserver");
   });
 

@@ -27,7 +27,7 @@ export { createLoggerBackedRuntime } from "./runtime.js";
 const tlonSetup = createOptionalChannelSetupSurface({
   channel: "tlon",
   label: "Tlon",
-  npmSpec: "@player-one/tlon",
+  npmSpec: "@1p-dev/tlon",
   docsPath: "/channels/tlon",
 });
 

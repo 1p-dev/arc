@@ -34,7 +34,7 @@ export { mapAllowFromEntries } from "./channel-config-helpers.js";
 const nostrSetup = createOptionalChannelSetupSurface({
   channel: "nostr",
   label: "Nostr",
-  npmSpec: "@player-one/nostr",
+  npmSpec: "@1p-dev/nostr",
   docsPath: "/channels/nostr",
 });
 

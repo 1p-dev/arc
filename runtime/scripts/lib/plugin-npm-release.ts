@@ -152,8 +152,8 @@ export function collectPublishablePluginPackageErrors(candidate: PublishablePlug
   const packageVersion = packageJson.version?.trim() ?? "";
   const extensions = packageJson.openclaw?.extensions ?? [];
 
-  if (!packageName.startsWith("@player-one/")) {
-    errors.push(`package name must start with "@player-one/"; found "${packageName || "<missing>"}".`);
+  if (!packageName.startsWith("@1p-dev/")) {
+    errors.push(`package name must start with "@1p-dev/"; found "${packageName || "<missing>"}".`);
   }
   if (packageJson.private === true) {
     errors.push("package.json private must not be true.");

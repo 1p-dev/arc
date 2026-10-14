@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/huggingface-provider",
+  "name": "@1p-dev/huggingface-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Hugging Face provider plugin",

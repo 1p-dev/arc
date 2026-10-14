@@ -197,7 +197,7 @@ describe("resolvePlayerOneMetadata", () => {
           events: ["command"],
           install: [
             { id: "bundled", kind: "bundled", label: "Bundled with Player One" },
-            { id: "npm", kind: "npm", package: "@player-one/hook" },
+            { id: "npm", kind: "npm", package: "@1p-dev/hook" },
           ],
         },
       }),
@@ -207,7 +207,7 @@ describe("resolvePlayerOneMetadata", () => {
     expect(result?.install).toHaveLength(2);
     expect(result?.install?.[0].kind).toBe("bundled");
     expect(result?.install?.[1].kind).toBe("npm");
-    expect(result?.install?.[1].package).toBe("@player-one/hook");
+    expect(result?.install?.[1].package).toBe("@1p-dev/hook");
   });
 
   it("handles os restrictions", () => {

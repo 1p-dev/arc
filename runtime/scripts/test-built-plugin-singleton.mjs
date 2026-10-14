@@ -79,7 +79,7 @@ fs.writeFileSync(
   path.join(distPluginDir, "package.json"),
   JSON.stringify(
     {
-      name: "@player-one/build-smoke-plugin",
+      name: "@1p-dev/build-smoke-plugin",
       type: "module",
       openclaw: {
         extensions: ["./index.js"],

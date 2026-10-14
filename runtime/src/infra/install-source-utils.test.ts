@@ -247,16 +247,16 @@ describe("packNpmSpecToArchive", () => {
     const cwd = await createFixtureDir();
     mockPackCommandResult({
       stdout: "",
-      stderr: "npm error code E404\nnpm error 404  '@player-one/whatsapp@*' is not in this registry.",
+      stderr: "npm error code E404\nnpm error 404  '@1p-dev/whatsapp@*' is not in this registry.",
       code: 1,
     });
 
-    const result = await runPack("@player-one/whatsapp", cwd);
+    const result = await runPack("@1p-dev/whatsapp", cwd);
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain("Package not found on npm");
-      expect(result.error).toContain("@player-one/whatsapp");
+      expect(result.error).toContain("@1p-dev/whatsapp");
       expect(result.error).toContain("docs.openclaw.ai/tools/plugin");
     }
   });
@@ -283,18 +283,18 @@ describe("packNpmSpecToArchive", () => {
         "npm notice creating package\n" +
         JSON.stringify([
           {
-            id: "@player-one/plugin-demo@2.0.0",
+            id: "@1p-dev/plugin-demo@2.0.0",
             filename: "player-one-plugin-demo-2.0.0.tgz",
           },
         ]),
     });
 
-    const result = await runPack("@player-one/plugin-demo@2.0.0", cwd);
+    const result = await runPack("@1p-dev/plugin-demo@2.0.0", cwd);
     expect(result).toEqual({
       ok: true,
       archivePath: path.join(cwd, "player-one-plugin-demo-2.0.0.tgz"),
       metadata: {
-        resolvedSpec: "@player-one/plugin-demo@2.0.0",
+        resolvedSpec: "@1p-dev/plugin-demo@2.0.0",
       },
     });
   });

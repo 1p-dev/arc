@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/irc",
+  "name": "@1p-dev/irc",
   "version": "2026.3.22",
   "description": "Player One IRC channel plugin",
   "type": "module",

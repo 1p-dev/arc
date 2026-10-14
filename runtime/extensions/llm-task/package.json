@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/llm-task",
+  "name": "@1p-dev/llm-task",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One JSON-only LLM task plugin",

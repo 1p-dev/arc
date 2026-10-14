@@ -25,7 +25,7 @@ describe("email bundled-extension declarations", () => {
   it("declares the email channel under its frozen id and leaves the entry to the generated metadata", () => {
     expect(manifest.id).toBe("email");
     expect(manifest.channels).toEqual(["email"]);
-    expect(packageJson.name).toBe("@player-one/email");
+    expect(packageJson.name).toBe("@1p-dev/email");
     expect(packageJson.openclaw.extensions).toEqual(["./index.ts"]);
     expect(packageJson.openclaw.channel.id).toBe("email");
     // Siblings carry no `entry`: the generated bundled metadata owns the built

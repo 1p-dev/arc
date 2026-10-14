@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/anthropic-provider",
+  "name": "@1p-dev/anthropic-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Anthropic provider plugin",

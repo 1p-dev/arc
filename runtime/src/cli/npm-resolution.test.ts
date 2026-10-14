@@ -11,52 +11,52 @@ import {
 describe("npm-resolution helpers", () => {
   it("keeps original spec when pin is disabled", () => {
     const result = resolvePinnedNpmSpec({
-      rawSpec: "@player-one/plugin-alpha@latest",
+      rawSpec: "@1p-dev/plugin-alpha@latest",
       pin: false,
-      resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+      resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
     });
     expect(result).toEqual({
-      recordSpec: "@player-one/plugin-alpha@latest",
+      recordSpec: "@1p-dev/plugin-alpha@latest",
     });
   });
 
   it("warns when pin is enabled but resolved spec is missing", () => {
     const result = resolvePinnedNpmSpec({
-      rawSpec: "@player-one/plugin-alpha@latest",
+      rawSpec: "@1p-dev/plugin-alpha@latest",
       pin: true,
     });
     expect(result).toEqual({
-      recordSpec: "@player-one/plugin-alpha@latest",
+      recordSpec: "@1p-dev/plugin-alpha@latest",
       pinWarning: "Could not resolve exact npm version for --pin; storing original npm spec.",
     });
   });
 
   it("returns pinned spec notice when resolved spec is available", () => {
     const result = resolvePinnedNpmSpec({
-      rawSpec: "@player-one/plugin-alpha@latest",
+      rawSpec: "@1p-dev/plugin-alpha@latest",
       pin: true,
-      resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+      resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
     });
     expect(result).toEqual({
-      recordSpec: "@player-one/plugin-alpha@1.2.3",
-      pinNotice: "Pinned npm install record to @player-one/plugin-alpha@1.2.3.",
+      recordSpec: "@1p-dev/plugin-alpha@1.2.3",
+      pinNotice: "Pinned npm install record to @1p-dev/plugin-alpha@1.2.3.",
     });
   });
 
   it("maps npm resolution metadata to install fields", () => {
     expect(
       mapNpmResolutionMetadata({
-        name: "@player-one/plugin-alpha",
+        name: "@1p-dev/plugin-alpha",
         version: "1.2.3",
-        resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+        resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
         integrity: "sha512-abc",
         shasum: "deadbeef",
         resolvedAt: "2026-02-21T00:00:00.000Z",
       }),
     ).toEqual({
-      resolvedName: "@player-one/plugin-alpha",
+      resolvedName: "@1p-dev/plugin-alpha",
       resolvedVersion: "1.2.3",
-      resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+      resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
       integrity: "sha512-abc",
       shasum: "deadbeef",
       resolvedAt: "2026-02-21T00:00:00.000Z",
@@ -66,24 +66,24 @@ describe("npm-resolution helpers", () => {
   it("builds common npm install record fields", () => {
     expect(
       buildNpmInstallRecordFields({
-        spec: "@player-one/plugin-alpha@1.2.3",
+        spec: "@1p-dev/plugin-alpha@1.2.3",
         installPath: "/tmp/player-one/extensions/alpha",
         version: "1.2.3",
         resolution: {
-          name: "@player-one/plugin-alpha",
+          name: "@1p-dev/plugin-alpha",
           version: "1.2.3",
-          resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+          resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
           integrity: "sha512-abc",
         },
       }),
     ).toEqual({
       source: "npm",
-      spec: "@player-one/plugin-alpha@1.2.3",
+      spec: "@1p-dev/plugin-alpha@1.2.3",
       installPath: "/tmp/player-one/extensions/alpha",
       version: "1.2.3",
-      resolvedName: "@player-one/plugin-alpha",
+      resolvedName: "@1p-dev/plugin-alpha",
       resolvedVersion: "1.2.3",
-      resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+      resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
       integrity: "sha512-abc",
       shasum: undefined,
       resolvedAt: undefined,
@@ -110,14 +110,14 @@ describe("npm-resolution helpers", () => {
     const logs: string[] = [];
     const warns: string[] = [];
     const record = resolvePinnedNpmInstallRecord({
-      rawSpec: "@player-one/plugin-alpha@latest",
+      rawSpec: "@1p-dev/plugin-alpha@latest",
       pin: true,
       installPath: "/tmp/player-one/extensions/alpha",
       version: "1.2.3",
       resolution: {
-        name: "@player-one/plugin-alpha",
+        name: "@1p-dev/plugin-alpha",
         version: "1.2.3",
-        resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+        resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
       },
       log: (message) => logs.push(message),
       warn: (message) => warns.push(message),
@@ -125,24 +125,24 @@ describe("npm-resolution helpers", () => {
 
     expect(record).toEqual({
       source: "npm",
-      spec: "@player-one/plugin-alpha@1.2.3",
+      spec: "@1p-dev/plugin-alpha@1.2.3",
       installPath: "/tmp/player-one/extensions/alpha",
       version: "1.2.3",
-      resolvedName: "@player-one/plugin-alpha",
+      resolvedName: "@1p-dev/plugin-alpha",
       resolvedVersion: "1.2.3",
-      resolvedSpec: "@player-one/plugin-alpha@1.2.3",
+      resolvedSpec: "@1p-dev/plugin-alpha@1.2.3",
       integrity: undefined,
       shasum: undefined,
       resolvedAt: undefined,
     });
-    expect(logs).toEqual(["Pinned npm install record to @player-one/plugin-alpha@1.2.3."]);
+    expect(logs).toEqual(["Pinned npm install record to @1p-dev/plugin-alpha@1.2.3."]);
     expect(warns).toEqual([]);
   });
 
   it("resolves pinned install record for CLI and formats warning output", () => {
     const logs: string[] = [];
     const record = resolvePinnedNpmInstallRecordForCli(
-      "@player-one/plugin-alpha@latest",
+      "@1p-dev/plugin-alpha@latest",
       true,
       "/tmp/player-one/extensions/alpha",
       "1.2.3",
@@ -153,7 +153,7 @@ describe("npm-resolution helpers", () => {
 
     expect(record).toEqual({
       source: "npm",
-      spec: "@player-one/plugin-alpha@latest",
+      spec: "@1p-dev/plugin-alpha@latest",
       installPath: "/tmp/player-one/extensions/alpha",
       version: "1.2.3",
       resolvedName: undefined,

@@ -52,7 +52,7 @@ describe("loadChannelConfigSurfaceModule", () => {
     fs.mkdirSync(path.join(packageRoot, "src"), { recursive: true });
     fs.writeFileSync(
       path.join(packageRoot, "package.json"),
-      JSON.stringify({ name: "@player-one/demo", type: "module" }, null, 2),
+      JSON.stringify({ name: "@1p-dev/demo", type: "module" }, null, 2),
       "utf8",
     );
     fs.writeFileSync(

@@ -70,7 +70,7 @@ describe("channelsRemoveCommand", () => {
     });
     const catalogEntry: ChannelPluginCatalogEntry = {
       id: "msteams",
-      pluginId: "@player-one/msteams-plugin",
+      pluginId: "@1p-dev/msteams-plugin",
       meta: {
         id: "msteams",
         label: "Microsoft Teams",
@@ -79,7 +79,7 @@ describe("channelsRemoveCommand", () => {
         blurb: "teams channel",
       },
       install: {
-        npmSpec: "@player-one/msteams",
+        npmSpec: "@1p-dev/msteams",
       },
     };
     catalogMocks.listChannelPluginCatalogEntries.mockReturnValue([catalogEntry]);
@@ -111,7 +111,7 @@ describe("channelsRemoveCommand", () => {
       .mockReturnValueOnce(
         createTestRegistry([
           {
-            pluginId: "@player-one/msteams-plugin",
+            pluginId: "@1p-dev/msteams-plugin",
             plugin: scopedPlugin,
             source: "test",
           },
@@ -136,7 +136,7 @@ describe("channelsRemoveCommand", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       }),
     );
     expect(configMocks.writeConfigFile).toHaveBeenCalledWith(

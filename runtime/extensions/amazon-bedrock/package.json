@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/amazon-bedrock-provider",
+  "name": "@1p-dev/amazon-bedrock-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Amazon Bedrock provider plugin",

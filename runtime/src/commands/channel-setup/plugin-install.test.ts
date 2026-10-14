@@ -81,7 +81,7 @@ const baseEntry: ChannelPluginCatalogEntry = {
     blurb: "Test",
   },
   install: {
-    npmSpec: "@player-one/zalo",
+    npmSpec: "@1p-dev/zalo",
     localPath: "extensions/zalo",
   },
 };
@@ -149,9 +149,9 @@ describe("ensureChannelSetupPluginInstalled", () => {
     expect(result.cfg.plugins?.entries?.zalo?.enabled).toBe(true);
     expect(result.cfg.plugins?.allow).toContain("zalo");
     expect(result.cfg.plugins?.installs?.zalo?.source).toBe("npm");
-    expect(result.cfg.plugins?.installs?.zalo?.spec).toBe("@player-one/zalo");
+    expect(result.cfg.plugins?.installs?.zalo?.spec).toBe("@1p-dev/zalo");
     expect(result.cfg.plugins?.installs?.zalo?.installPath).toBe("/tmp/zalo");
-    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(expect.objectContaining({ spec: "@player-one/zalo" }));
+    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(expect.objectContaining({ spec: "@1p-dev/zalo" }));
   });
 
   it("uses local path when selected", async () => {
@@ -186,15 +186,15 @@ describe("ensureChannelSetupPluginInstalled", () => {
       entry: {
         ...baseEntry,
         id: "teams",
-        pluginId: "@player-one/msteams-plugin",
+        pluginId: "@1p-dev/msteams-plugin",
       },
       prompter,
       runtime,
     });
 
     expect(result.installed).toBe(true);
-    expect(result.pluginId).toBe("@player-one/msteams-plugin");
-    expect(result.cfg.plugins?.entries?.["@player-one/msteams-plugin"]?.enabled).toBe(true);
+    expect(result.pluginId).toBe("@1p-dev/msteams-plugin");
+    expect(result.cfg.plugins?.entries?.["@1p-dev/msteams-plugin"]?.enabled).toBe(true);
   });
 
   it("defaults to local on dev channel when local path exists", async () => {
@@ -218,7 +218,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
           {
             pluginId: "zalo",
             localPath: "/opt/player-one/extensions/zalo",
-            npmSpec: "@player-one/zalo",
+            npmSpec: "@1p-dev/zalo",
           },
         ],
       ]),
@@ -257,7 +257,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
           {
             pluginId: "whatsapp",
             localPath: "/opt/player-one/extensions/whatsapp",
-            npmSpec: "@player-one/whatsapp",
+            npmSpec: "@1p-dev/whatsapp",
           },
         ],
       ]),
@@ -446,7 +446,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
       cfg,
       runtime,
       channel: "msteams",
-      pluginId: "@player-one/msteams-plugin",
+      pluginId: "@1p-dev/msteams-plugin",
       workspaceDir: "/tmp/player-one-workspace",
     });
 
@@ -455,7 +455,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
         config: cfg,
         workspaceDir: "/tmp/player-one-workspace",
         cache: false,
-        onlyPluginIds: ["@player-one/msteams-plugin"],
+        onlyPluginIds: ["@1p-dev/msteams-plugin"],
         includeSetupOnlyChannelPlugins: true,
         activate: false,
       }),

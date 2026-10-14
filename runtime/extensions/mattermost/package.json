@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/mattermost",
+  "name": "@1p-dev/mattermost",
   "version": "2026.3.22",
   "description": "Player One Mattermost channel plugin",
   "type": "module",
@@ -37,7 +37,7 @@
       "order": 65
     },
     "install": {
-      "npmSpec": "@player-one/mattermost",
+      "npmSpec": "@1p-dev/mattermost",
       "localPath": "extensions/mattermost",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

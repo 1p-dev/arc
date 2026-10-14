@@ -12,7 +12,7 @@ import {
 
 describe("unscopedPackageName", () => {
   it.each([
-    { value: "@player-one/matrix", expected: "matrix" },
+    { value: "@1p-dev/matrix", expected: "matrix" },
     { value: " matrix ", expected: "matrix" },
     { value: "", expected: "" },
   ])("normalizes package names for %j", ({ value, expected }) => {
@@ -61,7 +61,7 @@ describe("resolveSafeInstallDir", () => {
     expect(
       resolveSafeInstallDir({
         baseDir: "/tmp/plugins",
-        id: "@player-one/matrix",
+        id: "@1p-dev/matrix",
         invalidNameMessage: "invalid plugin name",
       }),
     ).toEqual({

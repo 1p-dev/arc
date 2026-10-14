@@ -109,7 +109,7 @@
 
 ### Highlights
 
-- First public release of the @player-one/voice-call plugin.
+- First public release of the @1p-dev/voice-call plugin.
 
 ### Features
 

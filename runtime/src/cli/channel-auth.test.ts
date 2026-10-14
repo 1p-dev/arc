@@ -209,7 +209,7 @@ describe("channel-auth", () => {
   it("installs a catalog-backed channel plugin on demand for login", async () => {
     const catalogEntry = {
       id: "whatsapp",
-      pluginId: "@player-one/whatsapp",
+      pluginId: "@1p-dev/whatsapp",
       meta: {
         id: "whatsapp",
         label: "WhatsApp",
@@ -218,7 +218,7 @@ describe("channel-auth", () => {
         blurb: "wa",
       },
       install: {
-        npmSpec: "@player-one/whatsapp",
+        npmSpec: "@1p-dev/whatsapp",
       },
     };
     mocks.getChannelPlugin.mockReturnValueOnce(undefined);
@@ -259,7 +259,7 @@ describe("channel-auth", () => {
     mocks.listChannelPluginCatalogEntries.mockReturnValueOnce([
       {
         id: "whatsapp",
-        pluginId: "@player-one/whatsapp",
+        pluginId: "@1p-dev/whatsapp",
         meta: {
           id: "whatsapp",
           label: "WhatsApp",
@@ -268,7 +268,7 @@ describe("channel-auth", () => {
           blurb: "wa",
         },
         install: {
-          npmSpec: "@player-one/whatsapp",
+          npmSpec: "@1p-dev/whatsapp",
         },
       },
     ]);

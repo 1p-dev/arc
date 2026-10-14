@@ -107,7 +107,7 @@ describe("updateNpmInstalledPlugins", () => {
     installPluginFromNpmSpecMock.mockResolvedValue({
       ok: false,
       code: "npm_package_not_found",
-      error: "Package not found on npm: @player-one/missing.",
+      error: "Package not found on npm: @1p-dev/missing.",
     });
 
     const result = await updateNpmInstalledPlugins({
@@ -116,7 +116,7 @@ describe("updateNpmInstalledPlugins", () => {
           installs: {
             missing: {
               source: "npm",
-              spec: "@player-one/missing",
+              spec: "@1p-dev/missing",
               installPath: "/tmp/missing",
             },
           },
@@ -130,7 +130,7 @@ describe("updateNpmInstalledPlugins", () => {
       {
         pluginId: "missing",
         status: "error",
-        message: "Failed to check missing: npm package not found for @player-one/missing.",
+        message: "Failed to check missing: npm package not found for @1p-dev/missing.",
       },
     ]);
   });
@@ -349,7 +349,7 @@ describe("updateNpmInstalledPlugins", () => {
   it("migrates legacy unscoped install keys when a scoped npm package updates", async () => {
     installPluginFromNpmSpecMock.mockResolvedValue({
       ok: true,
-      pluginId: "@player-one/voice-call",
+      pluginId: "@1p-dev/voice-call",
       targetDir: "/tmp/player-one-voice-call",
       version: "0.0.2",
       extensions: ["index.ts"],
@@ -370,7 +370,7 @@ describe("updateNpmInstalledPlugins", () => {
           installs: {
             "voice-call": {
               source: "npm",
-              spec: "@player-one/voice-call",
+              spec: "@1p-dev/voice-call",
               installPath: "/tmp/voice-call",
             },
           },
@@ -381,21 +381,21 @@ describe("updateNpmInstalledPlugins", () => {
 
     expect(installPluginFromNpmSpecMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        spec: "@player-one/voice-call",
+        spec: "@1p-dev/voice-call",
         expectedPluginId: "voice-call",
       }),
     );
-    expect(result.config.plugins?.allow).toEqual(["@player-one/voice-call"]);
-    expect(result.config.plugins?.deny).toEqual(["@player-one/voice-call"]);
-    expect(result.config.plugins?.slots?.memory).toBe("@player-one/voice-call");
-    expect(result.config.plugins?.entries?.["@player-one/voice-call"]).toEqual({
+    expect(result.config.plugins?.allow).toEqual(["@1p-dev/voice-call"]);
+    expect(result.config.plugins?.deny).toEqual(["@1p-dev/voice-call"]);
+    expect(result.config.plugins?.slots?.memory).toBe("@1p-dev/voice-call");
+    expect(result.config.plugins?.entries?.["@1p-dev/voice-call"]).toEqual({
       enabled: false,
       hooks: { allowPromptInjection: false },
     });
     expect(result.config.plugins?.entries?.["voice-call"]).toBeUndefined();
-    expect(result.config.plugins?.installs?.["@player-one/voice-call"]).toMatchObject({
+    expect(result.config.plugins?.installs?.["@1p-dev/voice-call"]).toMatchObject({
       source: "npm",
-      spec: "@player-one/voice-call",
+      spec: "@1p-dev/voice-call",
       installPath: "/tmp/player-one-voice-call",
       version: "0.0.2",
     });
@@ -504,7 +504,7 @@ describe("syncPluginsForUpdateChannel", () => {
           {
             pluginId: "feishu",
             localPath: "/app/extensions/feishu",
-            npmSpec: "@player-one/feishu",
+            npmSpec: "@1p-dev/feishu",
           },
         ],
       ]),
@@ -520,7 +520,7 @@ describe("syncPluginsForUpdateChannel", () => {
               source: "path",
               sourcePath: "/app/extensions/feishu",
               installPath: "/app/extensions/feishu",
-              spec: "@player-one/feishu",
+              spec: "@1p-dev/feishu",
             },
           },
         },
@@ -542,7 +542,7 @@ describe("syncPluginsForUpdateChannel", () => {
           {
             pluginId: "feishu",
             localPath: "/app/extensions/feishu",
-            npmSpec: "@player-one/feishu",
+            npmSpec: "@1p-dev/feishu",
           },
         ],
       ]),
@@ -558,7 +558,7 @@ describe("syncPluginsForUpdateChannel", () => {
               source: "path",
               sourcePath: "/app/extensions/feishu",
               installPath: "/tmp/old-feishu",
-              spec: "@player-one/feishu",
+              spec: "@1p-dev/feishu",
             },
           },
         },
@@ -571,7 +571,7 @@ describe("syncPluginsForUpdateChannel", () => {
       source: "path",
       sourcePath: "/app/extensions/feishu",
       installPath: "/app/extensions/feishu",
-      spec: "@player-one/feishu",
+      spec: "@1p-dev/feishu",
     });
     expect(installPluginFromNpmSpecMock).not.toHaveBeenCalled();
   });
@@ -602,7 +602,7 @@ describe("syncPluginsForUpdateChannel", () => {
           {
             pluginId: "feishu",
             localPath: `${bundledHome}/plugins/feishu`,
-            npmSpec: "@player-one/feishu",
+            npmSpec: "@1p-dev/feishu",
           },
         ],
       ]),
@@ -626,7 +626,7 @@ describe("syncPluginsForUpdateChannel", () => {
                 source: "path",
                 sourcePath: "~/plugins/feishu",
                 installPath: "~/plugins/feishu",
-                spec: "@player-one/feishu",
+                spec: "@1p-dev/feishu",
               },
             },
           },

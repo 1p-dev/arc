@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/player-one-models",
+  "name": "@1p-dev/player-one-models",
   "version": "0.1.0",
   "private": true,
   "description": "Curated model catalogues for the Player One gateway: prunes each bundled provider to the gateway's curated model set.",

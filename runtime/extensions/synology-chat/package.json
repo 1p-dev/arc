@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/synology-chat",
+  "name": "@1p-dev/synology-chat",
   "version": "2026.3.22",
   "description": "Synology Chat channel plugin for Player One",
   "type": "module",
@@ -24,7 +24,7 @@
       "order": 90
     },
     "install": {
-      "npmSpec": "@player-one/synology-chat",
+      "npmSpec": "@1p-dev/synology-chat",
       "localPath": "extensions/synology-chat",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

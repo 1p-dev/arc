@@ -96,11 +96,11 @@ describe("handleCommands /plugins install", () => {
       targetDir: "/tmp/clawhub-demo",
       version: "1.2.3",
       extensions: ["index.js"],
-      packageName: "@player-one/clawhub-demo",
+      packageName: "@1p-dev/clawhub-demo",
       clawhub: {
         source: "clawhub",
         clawhubUrl: "https://clawhub.ai",
-        clawhubPackage: "@player-one/clawhub-demo",
+        clawhubPackage: "@1p-dev/clawhub-demo",
         clawhubFamily: "code-plugin",
         clawhubChannel: "official",
         version: "1.2.3",
@@ -113,7 +113,7 @@ describe("handleCommands /plugins install", () => {
     await withTempHome("player-one-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
       const params = buildCommandTestParams(
-        "/plugins install clawhub:@player-one/clawhub-demo@1.2.3",
+        "/plugins install clawhub:@1p-dev/clawhub-demo@1.2.3",
         {
           commands: {
             text: true,
@@ -129,7 +129,7 @@ describe("handleCommands /plugins install", () => {
       expect(result.reply?.text).toContain('Installed plugin "clawhub-demo"');
       expect(installPluginFromClawHubMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          spec: "clawhub:@player-one/clawhub-demo@1.2.3",
+          spec: "clawhub:@1p-dev/clawhub-demo@1.2.3",
         }),
       );
       expect(persistPluginInstallMock).toHaveBeenCalledWith(
@@ -137,11 +137,11 @@ describe("handleCommands /plugins install", () => {
           pluginId: "clawhub-demo",
           install: expect.objectContaining({
             source: "clawhub",
-            spec: "clawhub:@player-one/clawhub-demo@1.2.3",
+            spec: "clawhub:@1p-dev/clawhub-demo@1.2.3",
             installPath: "/tmp/clawhub-demo",
             version: "1.2.3",
             integrity: "sha512-demo",
-            clawhubPackage: "@player-one/clawhub-demo",
+            clawhubPackage: "@1p-dev/clawhub-demo",
             clawhubChannel: "official",
           }),
         }),
@@ -156,11 +156,11 @@ describe("handleCommands /plugins install", () => {
       targetDir: "/tmp/alias-demo",
       version: "1.0.0",
       extensions: ["index.js"],
-      packageName: "@player-one/alias-demo",
+      packageName: "@1p-dev/alias-demo",
       clawhub: {
         source: "clawhub",
         clawhubUrl: "https://clawhub.ai",
-        clawhubPackage: "@player-one/alias-demo",
+        clawhubPackage: "@1p-dev/alias-demo",
         clawhubFamily: "code-plugin",
         clawhubChannel: "official",
         version: "1.0.0",
@@ -173,7 +173,7 @@ describe("handleCommands /plugins install", () => {
     await withTempHome("player-one-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
       const params = buildCommandTestParams(
-        "/plugin add clawhub:@player-one/alias-demo@1.0.0",
+        "/plugin add clawhub:@1p-dev/alias-demo@1.0.0",
         {
           commands: {
             text: true,
@@ -189,7 +189,7 @@ describe("handleCommands /plugins install", () => {
       expect(result.reply?.text).toContain('Installed plugin "alias-demo"');
       expect(installPluginFromClawHubMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          spec: "clawhub:@player-one/alias-demo@1.0.0",
+          spec: "clawhub:@1p-dev/alias-demo@1.0.0",
         }),
       );
     });

@@ -50,7 +50,7 @@ describe("installFromValidatedNpmSpecArchive", () => {
 
     await expect(
       installFromValidatedNpmSpecArchive({
-        spec: "  @player-one/demo@beta  ",
+        spec: "  @1p-dev/demo@beta  ",
         timeoutMs: 45_000,
         tempDirPrefix: "player-one-npm-",
         expectedIntegrity: "sha512-demo",
@@ -63,7 +63,7 @@ describe("installFromValidatedNpmSpecArchive", () => {
 
     expect(installFromNpmSpecArchiveWithInstallerMock).toHaveBeenCalledWith({
       tempDirPrefix: "player-one-npm-",
-      spec: "@player-one/demo@beta",
+      spec: "@1p-dev/demo@beta",
       timeoutMs: 45_000,
       expectedIntegrity: "sha512-demo",
       onIntegrityDrift,

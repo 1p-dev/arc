@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/tlon",
+  "name": "@1p-dev/tlon",
   "version": "2026.3.22",
   "description": "Player One Tlon/Urbit channel plugin",
   "type": "module",
@@ -40,7 +40,7 @@
       "quickstartAllowFrom": true
     },
     "install": {
-      "npmSpec": "@player-one/tlon",
+      "npmSpec": "@1p-dev/tlon",
       "localPath": "extensions/tlon",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"

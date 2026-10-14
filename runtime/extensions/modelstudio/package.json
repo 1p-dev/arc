@@ -1,5 +1,5 @@
 {
-  "name": "@player-one/modelstudio-provider",
+  "name": "@1p-dev/modelstudio-provider",
   "version": "2026.3.22",
   "private": true,
   "description": "Player One Model Studio provider plugin",
