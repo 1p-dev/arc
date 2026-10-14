@@ -35,8 +35,30 @@
  * nothing, and `open/route-graph.test.ts` names it rather than ignoring it.
  */
 
+import { LEGACY_A2A_METADATA_KEY } from "../../canon/legacy-names.js";
+
 /** The single key Player One writes into an A2A metadata bag. */
 export const A2A_PLAYER_ONE_METADATA_KEY = "player-one.a2a";
+
+/**
+ * Every key a Player One envelope can arrive under: this build's, and the one
+ * a peer still on an older build writes (ruling 45). Every strip deletes all
+ * of them, because a reader that accepts the old key would otherwise let a
+ * stranger slip an envelope past a strip that only knows the new one.
+ */
+export const A2A_ENVELOPE_METADATA_KEYS = [A2A_PLAYER_ONE_METADATA_KEY, LEGACY_A2A_METADATA_KEY] as const;
+
+/** The envelope bag in a metadata object, under this build's key or else an older build's. */
+export function readA2aEnvelopeBag(metadata: Record<string, unknown>): unknown {
+  return metadata[A2A_PLAYER_ONE_METADATA_KEY] ?? metadata[LEGACY_A2A_METADATA_KEY];
+}
+
+/** Delete every envelope key from a metadata object. */
+export function deleteA2aEnvelopeBags(metadata: Record<string, unknown>): void {
+  for (const key of A2A_ENVELOPE_METADATA_KEYS) {
+    delete metadata[key];
+  }
+}
 
 /**
  * The envelope version this build emits under the key. Owned here beside the

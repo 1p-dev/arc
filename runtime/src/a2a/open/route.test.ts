@@ -12,7 +12,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LEGACY_A2A_METADATA_KEY } from "../../canon/legacy-names.js";
 import { A2A_OPEN_ROUTE_REFUSALS, parseA2aOpenPath, stripPlayerOneEnvelopeFromOpenBody } from "../http/open-route.js";
+import { readPlayerOneWireEnvelope } from "../wire/envelope.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { call } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";
@@ -218,6 +220,20 @@ describe("the Player One envelope, which is refused rather than unrequired", () 
     // one key, not a scrub of the caller's metadata.
     expect(stripped.params.message.metadata["something.else"]).toEqual({ kept: true });
     expect(stripped.params.message.parts).toEqual([{ text: "hello" }]);
+  });
+
+  it("strips an envelope under an older build's key too, since the readers accept it", () => {
+    const envelope = { v: 1, author: { kind: "human", displayName: "Dana" } };
+    const body = {
+      params: {
+        message: { parts: [{ text: "hello" }], metadata: { [LEGACY_A2A_METADATA_KEY]: envelope } },
+        metadata: { [LEGACY_A2A_METADATA_KEY]: envelope },
+      },
+    };
+    const stripped = stripPlayerOneEnvelopeFromOpenBody(body) as typeof body;
+    expect(stripped.params.message.metadata[LEGACY_A2A_METADATA_KEY]).toBeUndefined();
+    expect(stripped.params.metadata[LEGACY_A2A_METADATA_KEY]).toBeUndefined();
+    expect(readPlayerOneWireEnvelope(stripped.params.message.metadata)).toEqual({ ok: false, reason: "absent" });
   });
 
   it("leaves a body with no metadata, and a malformed one, alone rather than throwing", () => {

@@ -111,7 +111,7 @@ import { findA2aConversationForTask } from "../transport/hosted-task.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport/reply-stream.js";
 import type { A2aSdk } from "../transport/sdk-load.js";
 import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName } from "../transport/sdk-mapping.js";
-import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
+import { deleteA2aEnvelopeBags } from "../wire/metadata-key.js";
 import { writeA2aReplyAuthorMetadata } from "../wire/reply-author.js";
 import { readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
@@ -807,7 +807,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // The envelope the generator wrote goes; who answered stays, as the
         // author alone (`wire/reply-author.ts`).
         const kept = message.metadata && typeof message.metadata === "object" ? { ...message.metadata } : {};
-        delete kept[A2A_PLAYER_ONE_METADATA_KEY];
+        deleteA2aEnvelopeBags(kept);
         message.metadata = { ...kept, ...writeA2aReplyAuthorMetadata(params.call.publishedAgentName) };
       }
       yield sdk.StreamResponse.fromJSON(json);

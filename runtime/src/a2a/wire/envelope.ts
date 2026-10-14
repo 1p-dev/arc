@@ -31,7 +31,7 @@
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
 import { readA2aPictureVersion } from "../profile/picture-version.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION } from "./metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readA2aEnvelopeBag } from "./metadata-key.js";
 import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
 /**
@@ -288,7 +288,7 @@ export function readPlayerOneWireEnvelope(metadata: unknown): A2aWireEnvelopeRea
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return { ok: false, reason: "absent" };
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
+  const raw = readA2aEnvelopeBag(metadata as Record<string, unknown>);
   if (raw === undefined || raw === null) {
     return { ok: false, reason: "absent" };
   }
@@ -375,7 +375,7 @@ export function readPlayerOneWireReceipt(metadata: unknown): A2aWireReceiptRead 
   if (!metadata || typeof metadata !== "object") {
     return { ok: false, reason: "absent" };
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY] as Record<string, unknown>;
+  const raw = readA2aEnvelopeBag(metadata as Record<string, unknown>) as Record<string, unknown>;
   return readA2aWireReceipt(raw.receipt);
 }
 

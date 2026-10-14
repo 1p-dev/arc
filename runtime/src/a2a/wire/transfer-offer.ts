@@ -21,7 +21,7 @@
  * REUSE. `A2A_PLAYER_ONE_METADATA_KEY`. New mechanism count: zero.
  */
 
-import { A2A_PLAYER_ONE_METADATA_KEY } from "./metadata-key.js";
+import { A2A_PLAYER_ONE_METADATA_KEY, readA2aEnvelopeBag } from "./metadata-key.js";
 
 /** What the manifest address answers with. */
 export const A2A_TRANSFER_OFFER_MEDIA_TYPE = "application/json";
@@ -44,7 +44,7 @@ export function readA2aWireTransferOffer(metadata: unknown): unknown {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return undefined;
   }
-  const namespaced = (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
+  const namespaced = readA2aEnvelopeBag(metadata as Record<string, unknown>);
   if (!namespaced || typeof namespaced !== "object" || Array.isArray(namespaced)) {
     return undefined;
   }

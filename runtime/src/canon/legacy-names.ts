@@ -921,6 +921,13 @@ export function normalizeLegacyConfig<T>(config: T): T {
 /** The vault record AEAD label (`vault/crypto.ts`): every stored vault row authenticates against it. */
 export const VAULT_RECORD_CONTEXT_LABEL = "easy-vault";
 
+/**
+ * The A2A metadata bag an older build writes its envelope and file offers
+ * under (`a2a/wire/metadata-key.ts`). Read from a peer that has not yet
+ * upgraded, and stripped from a stranger's body wherever the new key is.
+ */
+export const LEGACY_A2A_METADATA_KEY = "easy.a2a";
+
 /** HKDF salt of a speaker's A2A subject id (`a2a/instance-hmac.ts`): peers key our agents by the digest. */
 export const A2A_SUBJECT_HMAC_PURPOSE = "easy.a2a.subject";
 

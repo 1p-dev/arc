@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LEGACY_A2A_METADATA_KEY } from "../../canon/legacy-names.js";
 import {
   A2A_AVATAR_PATH_MAX_CHARS,
   A2A_DISPLAY_NAME_MAX_CHARS,
@@ -13,6 +14,7 @@ import {
   resolveA2aWireAuthor,
   writePlayerOneWireEnvelope,
 } from "./envelope.js";
+import { readA2aWireTransferOffer } from "./transfer-offer.js";
 
 /**
  * The versioned envelope, and what happens when a build cannot read one.
@@ -37,9 +39,21 @@ describe("the Player One A2A wire envelope", () => {
       {},
       { [A2A_PLAYER_ONE_METADATA_KEY]: "nonsense" },
       { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION } },
-      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "operator", displayName: "Dana" } } },
-      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "  " } } },
-      { [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } } },
+      {
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
+          author: { kind: "operator", displayName: "Dana" },
+        },
+      },
+      {
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "  " } },
+      },
+      {
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION + 1,
+          author: { kind: "human", displayName: "Dana" },
+        },
+      },
       {
         [A2A_PLAYER_ONE_METADATA_KEY]: {
           v: A2A_PLAYER_ONE_WIRE_MIN_READABLE_VERSION - 1,
@@ -60,9 +74,30 @@ describe("the Player One A2A wire envelope", () => {
     const read = readPlayerOneWireEnvelope(bag);
     expect(read).toEqual({
       ok: true,
-      envelope: { version: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" }, contextId: "ctx-1" },
+      envelope: {
+        version: A2A_PLAYER_ONE_WIRE_VERSION,
+        author: { kind: "human", displayName: "Dana" },
+        contextId: "ctx-1",
+      },
     });
     expect(resolveA2aWireAuthor(read, "Rae")).toEqual({ kind: "human", displayName: "Dana" });
+  });
+
+  it("reads an envelope a peer still on an older build wrote under the old key", () => {
+    const old = { [LEGACY_A2A_METADATA_KEY]: CURRENT[A2A_PLAYER_ONE_METADATA_KEY] };
+    expect(resolveA2aWireAuthor(readPlayerOneWireEnvelope(old), "Rae")).toEqual({ kind: "human", displayName: "Dana" });
+    // An offer an older peer makes is read the same way.
+    expect(
+      readA2aWireTransferOffer({ [LEGACY_A2A_METADATA_KEY]: { transfer: { manifestUrl: "https://p.example/m" } } }),
+    ).toEqual({
+      manifestUrl: "https://p.example/m",
+    });
+    // This build's key wins when a bag carries both.
+    const both = {
+      ...old,
+      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
+    };
+    expect(resolveA2aWireAuthor(readPlayerOneWireEnvelope(both), "Rae")).toEqual({ kind: "agent", displayName: "Rae" });
   });
 
   it("writes exactly one key, so the whole envelope is versioned together", () => {
@@ -78,13 +113,17 @@ describe("the Player One A2A wire envelope", () => {
       reason: "malformed",
     });
     expect(
-      readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } },
+      }),
     ).toEqual({ ok: false, reason: "unsupported_version", observedVersion: 99 });
   });
 
   it("refuses rather than degrades when understanding it is the point", () => {
     const tooNew = requireReadablePlayerOneWireEnvelope(
-      readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
+      readPlayerOneWireEnvelope({
+        [A2A_PLAYER_ONE_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } },
+      }),
     );
     expect(tooNew).toMatchObject({ ok: false, reason: "wire_version_unsupported" });
     expect(tooNew.ok ? "" : tooNew.detail).toContain("99");
@@ -96,7 +135,9 @@ describe("the Player One A2A wire envelope", () => {
       reason: "wire_envelope_absent",
     });
     expect(
-      requireReadablePlayerOneWireEnvelope(readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { author: {} } })),
+      requireReadablePlayerOneWireEnvelope(
+        readPlayerOneWireEnvelope({ [A2A_PLAYER_ONE_METADATA_KEY]: { author: {} } }),
+      ),
     ).toMatchObject({ reason: "wire_envelope_malformed" });
   });
 
@@ -145,7 +186,10 @@ describe("the Player One A2A wire envelope", () => {
   it("keeps a speaker's plain picture path and drops any path that could leave it", () => {
     const withPath = (avatarPath: unknown, kind = "agent") =>
       readPlayerOneWireEnvelope({
-        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind, displayName: "Rae", avatarPath } },
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
+          author: { kind, displayName: "Rae", avatarPath },
+        },
       });
 
     expect(withPath("/__avatars__/rae")).toMatchObject({
@@ -196,7 +240,10 @@ describe("the Player One A2A wire envelope", () => {
     const VERSION = "Ab_c-0123456789defGHIJk";
     const withAuthor = (author: Record<string, unknown>) =>
       readPlayerOneWireEnvelope({
-        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae", ...author } },
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
+          author: { kind: "agent", displayName: "Rae", ...author },
+        },
       });
 
     expect(withAuthor({ avatarPath: "/__avatars__/rae", avatarVersion: VERSION })).toMatchObject({
@@ -229,7 +276,10 @@ describe("the Player One A2A wire envelope", () => {
     const subjectId = "a".repeat(10) + "B_c-9".repeat(4) + "z".repeat(13);
     const withSubject = (value: unknown, kind = "agent") =>
       readPlayerOneWireEnvelope({
-        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind, displayName: "Rae", subjectId: value } },
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
+          author: { kind, displayName: "Rae", subjectId: value },
+        },
       });
 
     expect(withSubject(subjectId)).toMatchObject({ ok: true, envelope: { author: { subjectId } } });

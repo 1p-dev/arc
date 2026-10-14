@@ -65,7 +65,7 @@ import {
 import { a2aOpenTokenHandle } from "../open/token.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
-import { A2A_PLAYER_ONE_METADATA_KEY } from "../wire/metadata-key.js";
+import { deleteA2aEnvelopeBags } from "../wire/metadata-key.js";
 import { resolveA2aClientAddress } from "./client-address.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
@@ -274,7 +274,7 @@ export function stripPlayerOneEnvelopeFromOpenBody(body: unknown): unknown {
   if (message && typeof message === "object") {
     const metadata = (message as Record<string, unknown>).metadata;
     if (metadata && typeof metadata === "object") {
-      delete (metadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
+      deleteA2aEnvelopeBags(metadata as Record<string, unknown>);
     }
   }
   // The request's OWN metadata bag, which `params.metadata` is on several
@@ -282,7 +282,7 @@ export function stripPlayerOneEnvelopeFromOpenBody(body: unknown): unknown {
   // today: "not read today" is how the first one got in.
   const requestMetadata = (params as Record<string, unknown>).metadata;
   if (requestMetadata && typeof requestMetadata === "object") {
-    delete (requestMetadata as Record<string, unknown>)[A2A_PLAYER_ONE_METADATA_KEY];
+    deleteA2aEnvelopeBags(requestMetadata as Record<string, unknown>);
   }
   return body;
 }
