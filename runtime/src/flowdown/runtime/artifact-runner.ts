@@ -18,6 +18,7 @@ import {
 } from "../builds/acceptance.js";
 import { type FlowArtifactSpec, normaliseRuntimeAgents } from "../builds/artifact-spec.js";
 import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
+import { getFlowBuild } from "../builds/registry.js";
 import type { FlowRun, FlowRunStatus } from "../lib/types.js";
 import { appendRuntimeEvent, applyTransition, createRun, FlowRunNotFoundError, getRun, newId } from "../store/runs.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
@@ -41,6 +42,7 @@ import {
 // The two param types describe the executor contract, so they live with it.
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
+import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { playerOneStatePath as statePath } from "../../canon/paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
@@ -423,7 +425,10 @@ export function flowRuntimePrincipalId(workspaceId: string, flowName: string): s
   return `flow:${requiredString(workspaceId, "workspaceId")}:${requiredString(flowName, "flowName")}`;
 }
 
-export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindingDefinition[] {
+export function parseFlowVaultBindingDefinitions(input: unknown): FlowVaultBindingDefinition[] {
+  // A build compiled before the rename sealed its vault and connection refs
+  // with the old native provider; they name the same item (ruling 46).
+  const value = normalizeLegacyRefsDeep(input);
   const credentials =
     isPlainObject(value) && Array.isArray(value.credentials) ? value.credentials : Array.isArray(value) ? value : [];
   if (credentials.length > 32) {
@@ -1153,6 +1158,8 @@ function buildFlowInvocationEnvironment(params: {
   resumeEnvironment?: Record<string, string>;
   configPath?: string | null;
   vaultDescriptors?: FlowVaultInvocation["descriptors"];
+  /** Also set the names an artifact compiled before the rename reads. */
+  legacyEnvNames?: boolean;
 }): Record<string, string> {
   const installationProfile = runtimeDependencies().installationProfile;
   const artifactEnvironment = { ...params.artifactEnv };
@@ -1201,7 +1208,31 @@ function buildFlowInvocationEnvironment(params: {
     // capabilities remain in the gateway-memory invocation registry.
     env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(serialiseFlowVaultChildMetadata(params.vaultDescriptors));
   }
+  if (params.legacyEnvNames) {
+    for (const [name, legacyName] of Object.entries(LEGACY_FLOW_ARTIFACT_ENV_NAMES)) {
+      if (env[name] !== undefined) {
+        env[legacyName] = env[name];
+      }
+    }
+  }
   return env;
+}
+
+/**
+ * Whether a run's artifact may read the environment names a build before the
+ * rename set. The flow runtime vendored into the artifact is what reads them,
+ * and the build records its hash: an artifact pinned to the runtime this build
+ * ships reads only the new names. When the build or the hash is unknown, the
+ * answer is yes, because extra names cost an artifact nothing and missing ones
+ * cost it its input (ruling 46).
+ */
+function artifactReadsLegacyEnvNames(run: FlowRun): boolean {
+  const shippedRuntime = resolveFlowdownRuntimeJsDir();
+  const builtWith = run.buildId ? getFlowBuild(run.buildId)?.runtimeVersion : null;
+  if (!shippedRuntime || !builtWith) {
+    return true;
+  }
+  return builtWith !== computeRuntimeVersion(shippedRuntime);
 }
 
 const activeArtifacts = new Map<string, ActiveArtifact>();
@@ -1356,6 +1387,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     ensureExecutableIfPossible(flowdownCliPath);
     const environment = buildFlowInvocationEnvironment({
       platform: runtime.platform,
+      legacyEnvNames: artifactReadsLegacyEnvNames(run),
       artifactEnv: artifact.env,
       run,
       invocationReason: params.invocationReason ?? "trigger",
@@ -1727,6 +1759,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       cwd,
       env: buildFlowInvocationEnvironment({
         platform: runtime.platform,
+        legacyEnvNames: artifactReadsLegacyEnvNames(run),
         artifactEnv: artifact.env,
         run,
         invocationReason: "resume",

@@ -996,6 +996,25 @@ export const XAI_OAUTH_REFERRER = "openclaw";
 export const FLOW_TRIGGER_ID_STATE_DIRNAME = ".openclaw";
 
 /**
+ * The environment names a flow artifact compiled by an older build reads its
+ * run context and input under, keyed by the name this build sets
+ * (`flowdown/runtime/artifact-runner.ts`). The runner sets both for such an
+ * artifact, so an old-compiled flow keeps its input without a recompile
+ * (ruling 46, under ruling 45). It goes once every flow is recompiled.
+ */
+export const LEGACY_FLOW_ARTIFACT_ENV_NAMES: Readonly<Record<string, string>> = {
+  PLAYER_ONE_RUN_ID: "EASY_RUN_ID",
+  PLAYER_ONE_WORKSPACE_ID: "EASY_WORKSPACE_ID",
+  PLAYER_ONE_FLOW_NAME: "EASY_FLOW_NAME",
+  PLAYER_ONE_AGENT_ID: "EASY_AGENT_ID",
+  PLAYER_ONE_INVOCATION_REASON: "EASY_INVOCATION_REASON",
+  PLAYER_ONE_FLOW_INPUT_JSON: "EASY_FLOW_INPUT_JSON",
+  PLAYER_ONE_FLOW_INPUT_PATH: "EASY_FLOW_INPUT_PATH",
+  PLAYER_ONE_RESUME_EVENT_JSON: "EASY_RESUME_EVENT_JSON",
+  PLAYER_ONE_RESUME_EVENT_PATH: "EASY_RESUME_EVENT_PATH",
+};
+
+/**
  * Platform credentials under the names an older build set them by
  * (`vault/platform-credential-env.ts`). A host or container that still sets
  * one must not hand it to an agent's child process, so the deny-list keeps

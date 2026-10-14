@@ -31,6 +31,10 @@ import {
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../runtime/src/flowdown/builds/artifacts.js";
+import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, LEGACY_REF_PROVIDERS } from "../../runtime/src/canon/legacy-names.js";
+
+const OLD_INPUT_ENV = LEGACY_FLOW_ARTIFACT_ENV_NAMES.PLAYER_ONE_FLOW_INPUT_JSON;
+const OLD_RUN_ID_ENV = LEGACY_FLOW_ARTIFACT_ENV_NAMES.PLAYER_ONE_RUN_ID;
 
 let tmpDir: string;
 let tmpDb: string;
@@ -289,6 +293,25 @@ describe("flow artifact runner", () => {
     ).toThrow(/heal-vault-migration.*Plaintext fallback is disabled/iu);
   });
 
+  it("reads a connection reference a build before the rename sealed with the old provider", () => {
+    const [definition] = parseFlowVaultBindingDefinitions({
+      credentials: [
+        {
+          name: "calendar",
+          connectionRef: { source: "connection", provider: LEGACY_REF_PROVIDERS[0], adapter: "google-workspace", id: "connected-account-1" },
+          capability: "calendar",
+          access: "readwrite",
+        },
+      ],
+    });
+    expect(definition.connectionRef).toEqual({
+      source: "connection",
+      provider: "player-one",
+      adapter: "google-workspace",
+      id: "connected-account-1",
+    });
+  });
+
   it("accepts a stable connection reference and resolves it to an approved binding", async () => {
     const [definition] = parseFlowVaultBindingDefinitions({
       credentials: [
@@ -476,6 +499,38 @@ describe("flow artifact runner", () => {
       if (previousToken == null) delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       else process.env.PLAYER_ONE_GATEWAY_TOKEN = previousToken;
     }
+  });
+
+  // A flow compiled before the rename to Player One reads its input and run
+  // context under the old names. With no build to say which runtime it was
+  // compiled against, the runner sets both (ruling 46).
+  it("hands an artifact with no known build its input under the old names too", async () => {
+    const scriptPath = nodePath.join(tmpDir, "print-old-input.js");
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        `console.log(JSON.stringify({ input: process.env.${OLD_INPUT_ENV}, newInput: process.env.PLAYER_ONE_FLOW_INPUT_JSON, runId: Boolean(process.env.${OLD_RUN_ID_ENV}) }));`,
+        "process.exit(0);",
+      ].join("\n"),
+    );
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "old-compiled-input-test",
+      input: { greeting: "hello" },
+      artifact: { command: process.execPath, args: [scriptPath], cwd: tmpDir },
+    });
+    if (!started.ok) throw new Error(JSON.stringify(started.payload));
+    const runId = started.payload.run.id;
+    await waitFor(() => getRun(runId)?.status === "completed");
+    const output = listEvents({ runId })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => String(payloadOf(event).text ?? ""))
+      .join("");
+    const printed = JSON.parse(output.trim().split("\n").at(-1) ?? "{}");
+    expect(JSON.parse(printed.input)).toEqual({ greeting: "hello" });
+    expect(printed.input).toBe(printed.newInput);
+    expect(printed.runId).toBe(true);
   });
 
   // Until local-ai #7 a compatibility installation also passed the gateway's
