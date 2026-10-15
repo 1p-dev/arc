@@ -686,7 +686,7 @@ export function createMemorySystemDeleteTool() {
         // the Space is untouched and the delete can simply be retried; doing it
         // after the trash would leave a registered Space whose system_root no
         // longer exists, and an unresolvable root faults its Space on every
-        // Engram scan (issue #342). Until agency-agent#643 this tool made no
+        // Engram scan (issue #342). Until old tracker #643 this tool made no
         // coordinator call at all, so every Space an agent deleted left an
         // `engram_memory_settings` row behind, still marked sleep-enabled.
         let coordinator: Awaited<ReturnType<typeof deleteCoordinatedMemory>>;

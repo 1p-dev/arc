@@ -30,7 +30,7 @@ const API_LABELS: Record<TestHarnessApi, string> = {
 /**
  * A model the runner must treat as unable to carry tools. `supportsTools: false`
  * empties the whole per-turn tool array, so this is the fixture for the
- * fallback-drops-its-tools path behind agency-agent#283. One per wire path at
+ * fallback-drops-its-tools path behind old tracker #283. One per wire path at
  * the widest window; the context size is irrelevant to what it exercises.
  */
 const TOOL_LESS_WINDOW = 128_000;
@@ -39,7 +39,7 @@ const TOOL_LESS_WINDOW = 128_000;
  * The one model that declares image input. Every other harness row is text-only,
  * which makes this the primary half of a multimodal fallback chain: put it ahead
  * of any sized model and the chain has an image surface to lose, which is the
- * fixture for agency-agent#242. Same window as the tool-less row, and for the
+ * fixture for old tracker #242. Same window as the tool-less row, and for the
  * same reason -- the context size is irrelevant to what it exercises.
  */
 const VISION_WINDOW = 128_000;

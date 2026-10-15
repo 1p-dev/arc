@@ -103,7 +103,7 @@ export type TestHarnessStep =
       /**
        * Filler to grow the checkpoint to roughly this many tokens. Combined
        * with a request cap the harness honours, this reproduces the finished
-       * checkpoint that came back cut mid-sentence (agency-agent#579) without
+       * checkpoint that came back cut mid-sentence (old tracker #579) without
        * a model in the loop.
        */
       padTokens?: number;

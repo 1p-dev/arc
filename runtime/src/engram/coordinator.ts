@@ -857,7 +857,7 @@ export class EngramCoordinator {
   /**
    * A healthy or repaired baseline that still carries a code is an advisory:
    * something for the operator that does not stop the Space sleeping, such as
-   * old inbox notes it could not admit (agency-agent#900). Said once, when the
+   * old inbox notes it could not admit (old tracker #900). Said once, when the
    * finding first appears; the stored code is what remembers it was said, so a
    * restart does not repeat it, and a check that finds nothing clears it.
    */
@@ -1009,7 +1009,7 @@ export class EngramCoordinator {
 
   /**
    * A health check went unanswered. On its own that is not evidence of a stall
-   * (agency-agent#627): the typed turn can only join the run between model
+   * (old tracker #627): the typed turn can only join the run between model
    * turns, and one long generation blocks it for minutes. The deciding signal
    * is the run's own activity. A session that is still writing is alive, so
    * the reply window rolls forward and the probe is offered again; a session
@@ -1755,7 +1755,7 @@ export class EngramCoordinator {
     if (!isPermanentMemorySpaceFailure(outcome.failure)) {
       // The run told us what was still pending; carry it through so the row
       // records it. Status stays "failed" -- whether an accepted fault should
-      // read `faulted` instead is an open question on agency-agent#644 and is
+      // read `faulted` instead is an open question on old tracker #644 and is
       // not being decided in passing here.
       await this.failSuspicious(
         trigger,
@@ -1861,7 +1861,7 @@ export class EngramCoordinator {
 
   /**
    * The session ended cleanly without the verified-completion call
-   * (agency-agent#710). Fail closed for THIS Memory Space: it is parked like
+   * (old tracker #710). Fail closed for THIS Memory Space: it is parked like
    * any other fault confined to one Space. Until this existed the branch took
    * the global episode and one quiet model on one space parked memory work
    * everywhere for a day.
@@ -2008,7 +2008,7 @@ export class EngramCoordinator {
     /**
      * Only for a fault the run itself accepted, where the run told us what was
      * still pending. A lease sweep or a stalled run has nothing to offer here
-     * and must keep passing nothing (agency-agent#644).
+     * and must keep passing nothing (old tracker #644).
      */
     pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
@@ -2656,7 +2656,7 @@ export class EngramCoordinator {
       // Say WHICH keys, and which of them arrived after the run was admitted.
       // Without this the fault is only diagnosable by reading the run's own
       // transcript on the instance, because the after-snapshot is not persisted
-      // on a faulted finish (agency-agent#644).
+      // on a faulted finish (old tracker #644).
       const admitted = new Set(active.pendingSnapshot);
       const arrived = pending.pendingKeys.filter((key) => !admitted.has(key));
       log.warn(

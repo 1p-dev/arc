@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * agency-agent#643: `memory_system_delete` unregistered a Memory Space and
+ * old tracker #643: `memory_system_delete` unregistered a Memory Space and
  * trashed its folder but never told the runtime coordinator, so the
  * `engram_memory_settings` row outlived the Space forever -- still marked
  * sleep-enabled, because unlike the `memory_systems.delete` RPC this path did

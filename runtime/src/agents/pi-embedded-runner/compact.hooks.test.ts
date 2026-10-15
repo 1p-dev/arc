@@ -1187,7 +1187,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   });
 
   it("sizes the cut with the provider's own prefix count when the path cannot estimate one", async () => {
-    // agency-agent#634. On the managed path `systemPromptOverride()` is the
+    // old tracker #634. On the managed path `systemPromptOverride()` is the
     // compactor's base-promptless prompt with tools shed, so the estimate is
     // structurally 0 -- as it was before #630's fix too, since the byte count
     // of "" is also 0. The cross-family residual used to be the only non-zero

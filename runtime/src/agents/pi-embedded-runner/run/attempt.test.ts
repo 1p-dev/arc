@@ -1624,7 +1624,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
   // The call site the defect bit at: the merge runs here only when a prior
   // replay sanitisation changed the array, which is why a phone turn lost its
-  // words on some turns and not others (agency-agent#695). String content is
+  // words on some turns and not others (old tracker #695). String content is
   // the ordinary case for a typed system entry and for a stored user turn, and
   // the merger used to delete it.
   it("keeps string user content when revalidating turns after a dropped replay turn", async () => {
@@ -1761,7 +1761,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
   // Anthropic rejects a tool_result with is_error true unless every block in it
   // is text, and the offending markers persist in the transcript, so the turn
   // replays and bricks the chat until something repairs the outbound payload
-  // (agency-agent#324). Nothing upstream changes these messages, so this also
+  // (old tracker #324). Nothing upstream changes these messages, so this also
   // pins the repair to the always-runs branch of the wrapper.
   it("clears the error flag on an Anthropic error tool result carrying an image", async () => {
     const messages = [
@@ -2001,7 +2001,7 @@ describe("wrapStreamFnRepairMalformedToolCallArguments", () => {
     // adapter has already parsed the deltas and finalised block.arguments
     // before the consumer sees the first toolcall_delta. event.partial and
     // event.message are that same live block, so the wrapper must never write
-    // {} over it for a stream that needs no repair (agency-agent#334 note).
+    // {} over it for a stream that needs no repair (old tracker #334 note).
     const finalisedToolCall = {
       type: "toolCall",
       name: "exec",

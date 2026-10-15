@@ -1,6 +1,6 @@
 /**
  * Turn Sleep back on for Memory Spaces that were turned off for good only
- * because their folder had no workspace registration (agency-agent#901).
+ * because their folder had no workspace registration (old tracker #901).
  *
  * Before this release that gap was a permanent fault: the Space was disabled
  * and stayed disabled, although its files and Fold index were intact and one

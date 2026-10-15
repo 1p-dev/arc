@@ -129,7 +129,7 @@ describe("Engram core bridge", () => {
         sleepEnabled: false,
       }),
     ).resolves.toMatchObject({ sleepEnabled: false });
-    // `deleteMemory` widens this surface deliberately (agency-agent#643). The
+    // `deleteMemory` widens this surface deliberately (old tracker #643). The
     // Memory Space delete tool had no way to remove the coordinator's own row,
     // so every deleted Space left one behind. Keep this list exact: it is the
     // whole point of the assertion that a new capability cannot appear here

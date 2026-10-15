@@ -126,7 +126,7 @@ export type DeliverSessionInputParams = {
    *
    * A steer is declined when the run is not streaming at that exact instant --
    * which on an Engram sleep run is most of the time, because the request is
-   * in flight or a tool is executing (agency-agent#627). One attempt therefore
+   * in flight or a tool is executing (old tracker #627). One attempt therefore
    * loses a race it could win a second later. Absent means one attempt, which
    * is every other interrupt caller's behaviour, byte for byte.
    */

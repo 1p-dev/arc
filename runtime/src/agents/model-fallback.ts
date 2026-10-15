@@ -506,7 +506,7 @@ function sameActiveModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean
  * a chain can drop such a candidate before burning an attempt on it. Scoped the
  * same way as the runner's own guard: only a genuine LOSS is refused, so a run
  * that wants no tools, a directly requested primary, and a chain whose primary
- * is itself tool-less all pass through untouched (agency-agent#283).
+ * is itself tool-less all pass through untouched (old tracker #283).
  *
  * The runner keeps its guard for what the catalogue cannot see: a discovered or
  * operator-defined model arrives with `compat.supportsTools` and no row here.
@@ -541,7 +541,7 @@ function declaresNoImageInput(inputs: ModelInputType[] | undefined): boolean {
  * An image travels with the PERSISTED user turn, so a fallback continuation
  * resends it from history (`continueFailedTurn`) even though the runner stops
  * attaching prompt images to a text-only model. The provider then rejects the
- * whole request, which is agency-agent#242: a long multimodal conversation
+ * whole request, which is old tracker #242: a long multimodal conversation
  * fails during fallback instead of routing to a model that can serve it.
  *
  * `input` is the same catalogue fact dispatch reads (`modelSupportsImages`), so
@@ -1143,7 +1143,7 @@ export async function runWithModelFallback<T>(params: {
   /**
    * Does this run need tools? Defaults true, the ordinary agent turn. When set,
    * a fallback candidate the catalogue grades `tool-use: "unsupported"` is
-   * skipped rather than answering with an empty tool array (agency-agent#283).
+   * skipped rather than answering with an empty tool array (old tracker #283).
    * Callers that deliberately run tool-free pass false.
    */
   requiresTools?: boolean;
@@ -1151,7 +1151,7 @@ export async function runWithModelFallback<T>(params: {
    * Does this run carry image input? Defaults false, an ordinary text turn.
    * When set, a fallback candidate whose catalogue `input` list has no "image"
    * is skipped rather than handed a request the provider rejects
-   * (agency-agent#242). The image reaches it either way: it travels with the
+   * (old tracker #242). The image reaches it either way: it travels with the
    * persisted user turn a continuation resends.
    */
   requiresImageInput?: boolean;

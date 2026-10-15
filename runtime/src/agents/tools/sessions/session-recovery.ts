@@ -1,5 +1,5 @@
 /**
- * Session-recovery tools (agency-agent/agency-agent#74).
+ * Session-recovery tools (old tracker #74).
  *
  * !!! TEMPORARY (TEMPORARY-#74-RECOVERY-TOOLS) !!!
  *

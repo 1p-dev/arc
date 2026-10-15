@@ -110,7 +110,7 @@ export function formatManagedBrowserExitLine(params: {
 /**
  * Records why a managed browser process ended. Without this the runtime log has
  * launches and no deaths, so a browser that dies seconds after a healthy start
- * is indistinguishable from one that stopped answering (agency-agent#373).
+ * is indistinguishable from one that stopped answering (old tracker #373).
  *
  * Retains a bounded stderr tail for the process lifetime: the stream stays in
  * flowing mode so the pipe cannot fill, and only the last chunk of output is

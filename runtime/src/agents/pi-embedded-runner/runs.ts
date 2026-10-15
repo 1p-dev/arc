@@ -262,7 +262,7 @@ export function steerEmbeddedPiAgentMessage(
   message: AgentMessage,
   // Widened to the full steer options so a caller can learn WHY a steer was
   // refused. Without that, "not_streaming" was only ever visible at debug level
-  // and an undelivered Engram health check left no trace (agency-agent#627).
+  // and an undelivered Engram health check left no trace (old tracker #627).
   opts?: EmbeddedSteerOptions,
 ): object | null {
   return steerEmbeddedPiMessages(sessionId, [{ kind: "agent", message }], opts)?.[0] ?? null;

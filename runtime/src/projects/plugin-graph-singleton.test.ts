@@ -21,7 +21,7 @@ import { bulkMembership, createProject, linkEntity, setSystemAgentIds } from "./
  * an empty copy: the guard would silently stop refusing anything while every
  * same-graph unit test still passed. That is why the registry lives on
  * `globalThis` via `resolveGlobalMap` keyed with `Symbol.for`. These tests hold
- * both graphs at once and assert they meet. Background: agency-agent#240 and the
+ * both graphs at once and assert they meet. Background: old tracker #240 and the
  * vault's equivalent guard in `src/vault/plugin-graph-singleton.test.ts`.
  */
 

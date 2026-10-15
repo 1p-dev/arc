@@ -2,7 +2,7 @@
 #
 # Run EVERY test this repository owns, in one command.
 #
-# Why this exists (agency-agent#506): CI deliberately runs only runtime's
+# Why this exists (old tracker #506): CI deliberately runs only runtime's
 # `unit-fast` sub-lane -- 1,306 of 3,433 runtime test files. The operator's
 # ruling is that CI stays that way and the LOCAL run covers 100%. Before this
 # script, "the full run" existed only as ad-hoc commands in individual agents'
@@ -580,7 +580,7 @@ t = open(sys.argv[1], errors="replace").read()
 # that "looked right" would have shipped and left CI exactly as broken.
 t = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", t)
 
-# MUST-RUN FILES (agency-agent#690). A suite that skips itself is neither a pass
+# MUST-RUN FILES (old tracker #690). A suite that skips itself is neither a pass
 # nor a failure: vitest prints a `↓` line, the counts stay green, and the table
 # says nothing. For a suite guarding a security boundary that is a lie by
 # omission -- three tests proving a credential stays out of a world-readable
@@ -620,7 +620,7 @@ def _must_run_skipped(text, list_path):
 must_run = _must_run_skipped(t, sys.argv[2] if len(sys.argv) > 2 else "")
 must_run_flag = " MUST-RUN-SKIPPED:" + ",".join(must_run) if must_run else ""
 
-# TIMEOUTS (agency-agent#692). A test the runner killed on the clock and a test
+# TIMEOUTS (old tracker #692). A test the runner killed on the clock and a test
 # that asserted and failed are different facts, and a table that renders them
 # identically loses the second among the first: run 33784096559's auto-reply
 # lane had FOUR failing tests, three of them timeouts and one a real assertion

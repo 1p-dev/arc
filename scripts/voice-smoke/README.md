@@ -2,7 +2,7 @@
 
 One live voice call on a tenant, unattended, with a verdict. It signs a headless Chromium in to the tenant's web UI, starts a call from a new chat's composer, speaks a short request into a fake microphone, listens for the bot's answer, hangs up, and prints a PASS / FAIL / NOT RUN table. It exits 1 on any FAIL.
 
-It exists for the shakedown rule that every shakedown includes one live voice call on a Kubernetes tenant. Only the Kubernetes UI container serves the real Content-Security-Policy, so a call on a bare-metal host proves nothing about it: [#903](https://github.com/agency-agent/agency-agent/issues/903) blocked every Kubernetes call for two weeks while calls elsewhere worked.
+It exists for the shakedown rule that every shakedown includes one live voice call on a Kubernetes tenant. Only the Kubernetes UI container serves the real Content-Security-Policy, so a call on a bare-metal host proves nothing about it: old tracker #903 blocked every Kubernetes call for two weeks while calls elsewhere worked.
 
 ## Running it
 

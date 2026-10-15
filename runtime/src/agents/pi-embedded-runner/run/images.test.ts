@@ -228,7 +228,7 @@ describe("modelSupportsImages", () => {
 });
 
 /**
- * agency-agent#242 hinges on this answer. The fallback chain refuses a
+ * old tracker #242 hinges on this answer. The fallback chain refuses a
  * text-only candidate only when the turn actually carries an image, and a
  * webchat upload carries it as a workspace REFERENCE in the message text --
  * never as inline bytes. Reading only `images` answers "no" for the ordinary

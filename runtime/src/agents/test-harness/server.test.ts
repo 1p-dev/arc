@@ -118,7 +118,7 @@ describe("test harness catalogue and request context", () => {
       expect(model.input).toEqual(["text", "image"]);
     }
     // Every other row stays text-only, which is what gives a chain led by a
-    // vision model an image surface to lose (agency-agent#242).
+    // vision model an image surface to lose (old tracker #242).
     for (const model of config.models ?? []) {
       if (!model.id.endsWith("-vision")) {
         expect(model.input).toEqual(["text"]);
@@ -613,7 +613,7 @@ describe("test harness HTTP provider", () => {
     });
   });
 
-  // Regression: agency-agent#334. pi's anthropic-messages adapter overwrites the
+  // Regression: old tracker #334. pi's anthropic-messages adapter overwrites the
   // tool call's arguments at content_block_stop with whatever the input_json_delta
   // buffer accumulated. A relay that ships the whole input on content_block_start
   // and streams no delta leaves that buffer empty, so every parameterised call
@@ -667,7 +667,7 @@ describe("test harness HTTP provider", () => {
     },
   );
 
-  // Regression: agency-agent#418. The kimi repair wrapper cleared finalised
+  // Regression: old tracker #418. The kimi repair wrapper cleared finalised
   // arguments whenever a delta carried a closing brace but the buffer needed no
   // repair. A local HTTP response lands in one burst, so the adapter finalises
   // the block before the consumer drains the queued events -- the same ordering
@@ -799,7 +799,7 @@ describe("test harness HTTP provider", () => {
 
   // The output cap. A harness that ignored max_tokens could not exercise the
   // path where a provider cuts a finished reply short -- the path that
-  // discarded real compaction work in agency-agent#579 while the fixtures
+  // discarded real compaction work in old tracker #579 while the fixtures
   // stayed green because they never truncated anything.
   describe("output cap", () => {
     const longReply = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
@@ -1004,7 +1004,7 @@ describe("test harness HTTP provider", () => {
         (await (await post(`${origin}/v1/chat/completions`, compactionChat(extra), "session:shapes")).json())
           .choices[0] as { message: { content: string }; finish_reason: string };
 
-      // agency-agent#579: the model finished, the cap cut it, and the close
+      // old tracker #579: the model finished, the cap cut it, and the close
       // tag was in the part that never arrived.
       const cut = await read({ max_tokens: 1_000 });
       expect(cut.finish_reason).toBe("length");

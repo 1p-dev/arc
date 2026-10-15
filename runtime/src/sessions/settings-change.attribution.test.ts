@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import { announceSessionSettingsChange, formatModelSwitchEvent } from "./settings-change.js";
 
-// agency-agent/agency-agent#331: the agent can switch its own model through the
+// old tracker #331: the agent can switch its own model through the
 // `models` tool, and until now the announcement was word-for-word the one the
 // operator's picker produces, so a support report could not be attributed
 // without a live session probe. These pin the two texts apart, and pin that

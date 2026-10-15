@@ -7,7 +7,7 @@ import { _routerInternals } from "./routing/router.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 /**
- * agency-agent#242. A turn carrying an image must never be handed to a model
+ * old tracker #242. A turn carrying an image must never be handed to a model
  * that only accepts text: the image travels with the persisted user turn, so a
  * fallback continuation resends it and the provider rejects the whole request.
  * These pin the chain's half of the guard -- the candidate is dropped before an

@@ -67,7 +67,7 @@ interface WireRequest {
    * Honoured, not merely recorded. A harness that returned the whole reply
    * regardless of the cap could not exercise the path where a provider cuts a
    * finished answer short -- which is exactly the path that discarded real
-   * compaction work in agency-agent#579 while every fixture stayed green.
+   * compaction work in old tracker #579 while every fixture stayed green.
    */
   maxOutputTokens?: number;
 }

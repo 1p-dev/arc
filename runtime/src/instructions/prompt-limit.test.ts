@@ -9,7 +9,7 @@ import {
   measureInstructionPromptCut,
 } from "./prompt-limit.js";
 
-// agency-agent#859: a 20,088-character AGENTS.md reached the prompt as about
+// old tracker #859: a 20,088-character AGENTS.md reached the prompt as about
 // 18,110 characters, with nothing logged and nothing shown to the operator.
 describe("the always-on instruction prompt limit", () => {
   it("carries a file at the limit whole", () => {

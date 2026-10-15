@@ -512,7 +512,7 @@ describe("Engram coordinator safety loop", () => {
     const caller = { agentId: "engram", sessionKey: run.sessionKey };
     const admittedBeforeExpiry = coordinator.beginOperation(caller);
 
-    // Past the reply deadline AND its lease grace (agency-agent#627): the lease
+    // Past the reply deadline AND its lease grace (old tracker #627): the lease
     // now outlives the deadline it protects, and revocation follows the lease.
     vi.setSystemTime(BASE_TIME + 15 * 60_000 + 30_000 + 1);
 
@@ -2478,7 +2478,7 @@ describe("Engram coordinator safety loop", () => {
       [],
       // The session's last write is the checkpoint at ten minutes and nothing
       // after it. An unanswered check alone no longer faults a run
-      // (agency-agent#627); fifteen minutes of silence does.
+      // (old tracker #627); fifteen minutes of silence does.
       vi.fn(async () => BASE_TIME + 10 * 60_000),
     );
     const abortAll = vi.fn();
@@ -2537,7 +2537,7 @@ describe("Engram coordinator safety loop", () => {
   });
 
   /**
-   * The watchdog rebuilt on activity (agency-agent#627). These drive
+   * The watchdog rebuilt on activity (old tracker #627). These drive
    * `superviseHealth` on the coordinator's REAL five-second tick rather than
    * hand-stepped minutes: the first fix counted ticks, its "three extensions"
    * lasted twenty seconds on mai, and a hand-stepped test passed it anyway.

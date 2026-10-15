@@ -44,7 +44,7 @@ export function parseEngramFailureFromError(error: unknown): EngramFailureClassi
 
 /**
  * A health check went unanswered AND the run's session has written nothing for
- * longer than the idle limit (agency-agent#627). The unanswered probe alone is
+ * longer than the idle limit (old tracker #627). The unanswered probe alone is
  * not evidence: it can only join the run between model turns, and a long
  * generation blocks it for minutes. Silence is the evidence.
  *
@@ -70,7 +70,7 @@ export function engramRunSilentFailure(slug: string, idleMs: number): EngramFail
 
 /**
  * A run that ended without calling `memory_system_sleep_complete`
- * (agency-agent#710). The coordinator cannot tell a model that finished
+ * (old tracker #710). The coordinator cannot tell a model that finished
  * quietly from a run that failed, so it still fails closed -- but for THIS
  * Memory Space only: `memory_space` scope, and never `permanent`, so nothing
  * disables the space and the sibling spaces keep sleeping.
@@ -118,7 +118,7 @@ export function engramRunErroredFailure(slug: string, error: string | undefined)
 /**
  * A run recovered by the lease sweep. Always `system`: an expired lease is the
  * coordinator's problem, never the Memory Space's, and a `memory_space` scope
- * would disable an innocent Space (agency-agent#627). Before this the sweep
+ * would disable an innocent Space (old tracker #627). Before this the sweep
  * faulted with no classification at all, which is why the operator notice lost
  * its Classification and Remediation lines.
  */
@@ -156,7 +156,7 @@ export function isPermanentMemorySpaceFailure(
 
 /**
  * A fault confined to one Memory Space that is not certainly permanent
- * (agency-agent#775). It parks only that Space for a cooldown; the systemic
+ * (old tracker #775). It parks only that Space for a cooldown; the systemic
  * counter decides whether several Spaces failing the same way pause sleep
  * everywhere.
  */

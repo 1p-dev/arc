@@ -331,7 +331,7 @@ async function workspaceAddress(row: MemorySystemRow): Promise<{
   let match = await containingWorkspace(target);
   if (!match) {
     // An intact Space whose folder only lost its workspace row is repaired,
-    // not turned off for good (agency-agent#901); anything else stays the
+    // not turned off for good (old tracker #901); anything else stays the
     // permanent fault it always was, now saying what to register.
     const repair = await repairMemorySpaceContainer(row);
     if (!repair.repaired) {

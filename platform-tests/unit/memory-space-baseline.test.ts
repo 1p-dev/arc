@@ -115,7 +115,7 @@ describe("Memory Space structural baseline", () => {
       reason: null,
     });
     // The old route is admitted, never moved: the original stays for rollback
-    // and the active inbox gets a verified copy (agency-agent#900).
+    // and the active inbox gets a verified copy (old tracker #900).
     expect(readFileSync(join(root, "inbox", "legacy.md"), "utf8")).toBe(
       "a note on the old root inbox route\n",
     );

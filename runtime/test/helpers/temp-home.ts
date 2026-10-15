@@ -107,7 +107,7 @@ async function allocateTempHomeBase(prefix: string): Promise<string> {
  * which time vitest has started the next test, which installed its own temp
  * home and is midway through reading a fixture inside it. The next test then
  * reads the WRONG root, finds nothing, and reports its caller's fallback: a
- * plausible product failure with no defect behind it (agency-agent#693, run
+ * plausible product failure with no defect behind it (old tracker #693, run
  * 33784096559, where status.test.ts:916 timed out and :952 immediately
  * afterwards received `3 tokens` and an epoch timestamp for a 1.0k fixture).
  *

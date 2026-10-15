@@ -694,7 +694,7 @@ export async function workspaceTouch(id: string): Promise<void> {
  * The registered Memory Spaces that deleting this workspace would strand: each
  * lies inside it, and no other registered workspace contains it. Sleep reaches
  * a Space only through a workspace that contains it, so a Space left outside
- * every workspace stops consolidating (agency-agent#901). A Space that another
+ * every workspace stops consolidating (old tracker #901). A Space that another
  * workspace also contains, such as a nested one, is not stranded.
  */
 function memorySpacesStrandedByDeleting(id: string, localPath: string): MemorySystemRow[] {

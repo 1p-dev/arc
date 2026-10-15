@@ -1120,7 +1120,7 @@ export interface SessionGroupMember {
      * the card subtitle; absent when the session has no recorded cwd. */
     cwd?: string;
     /** The model the harness reports as current, in its own namespace (not a
-     * catalogue ref), as the ACP runtime last stated it (agency-agent#852).
+     * catalogue ref), as the ACP runtime last stated it (old tracker #852).
      * Absent when the harness names none. */
     currentModel?: string;
   };

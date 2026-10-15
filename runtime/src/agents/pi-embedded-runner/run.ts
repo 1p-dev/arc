@@ -641,7 +641,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             // needs is missing, so hand the chain its next candidate before any
             // session activity. Without it a fallback onto a `supportsTools: false`
             // model empties the whole per-turn tool array and the chat keeps
-            // answering with every tool reporting "not found" (agency-agent#283).
+            // answering with every tool reporting "not found" (old tracker #283).
             const fallbackTransition = params.fallbackTransition;
             if (
               fallbackTransition &&

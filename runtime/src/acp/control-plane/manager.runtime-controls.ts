@@ -247,13 +247,13 @@ export async function applyManagerRuntimeControls(params: {
     runtime: params.runtime,
     handle: params.handle,
   });
-  // Send only a model the agent advertises (agency-agent#852). A pin it lacks
+  // Send only a model the agent advertises (old tracker #852). A pin it lacks
   // is dropped, so the agent keeps its own default, and a catalogue default it
   // lacks becomes the newest catalogue row it offers; either way the notice
   // says so. An agent that states no list gets the model as before.
   let modelNotice: string | undefined;
   // The model the agent reports as current once the controls are applied, as
-  // the runtime's status states it (agency-agent#852). `reportedBefore` is the
+  // the runtime's status states it (old tracker #852). `reportedBefore` is the
   // agent's current model before anything is sent.
   let reportedBefore: string | undefined;
   let currentModel: string | undefined;

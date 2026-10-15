@@ -60,7 +60,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     // toRegistryModels hand-lists the fields it forwards, so dropping one is a
     // plausible refactor slip that nothing else would notice. compat is the
     // load-bearing one: it carries supportsToolSearch (prompt-cache behaviour on
-    // the gpt-5.4+ rows) and, since agency-agent#283, the supportsTools flag
+    // the gpt-5.4+ rows) and, since old tracker #283, the supportsTools flag
     // derived from `capabilities["tool-use"]`. Derived from the catalogue rather
     // than pinned to an id, so a model prune cannot break it.
     const registry = await discoverModels(discoverAuthStorage(dir), dir);

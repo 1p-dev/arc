@@ -8,7 +8,7 @@
  * so a boot step that creates a timer without a guard creates another one per
  * reload. This monitor was that step: after one reload the journal carried the
  * blocked warnings in pairs, and the count grew with the restarts
- * (https://github.com/agency-agent/agency-agent/issues/685).
+ * (old tracker #685).
  *
  * The guard is first-call-wins rather than dispose-and-restart, because the
  * monitor holds nothing that belongs to a particular boot -- the logger is the

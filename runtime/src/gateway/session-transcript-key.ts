@@ -66,7 +66,7 @@ export interface SessionTranscriptKeyCacheStatus {
 
 /**
  * Snapshot of the binding cache state for operator inspection
- * (sessions.cache_status RPC -- agency-agent/agency-agent#66).
+ * (sessions.cache_status RPC -- old tracker #66).
  */
 export function getSessionTranscriptKeyCacheStatus(): SessionTranscriptKeyCacheStatus {
   const total = transcriptKeyCacheHits + transcriptKeyCacheMisses;
@@ -118,7 +118,7 @@ function sessionKeyMatchesTranscriptPath(params: {
 /**
  * Clear the in-process binding cache that maps transcript paths to session
  * keys. Called by production paths (sessions.repoint / sessions.reload RPCs --
- * agency-agent/agency-agent#66) as well as tests. SIGUSR1 does not clear this
+ * old tracker #66) as well as tests. SIGUSR1 does not clear this
  * cache; only this function or a full process restart does. Also resets
  * hit/miss telemetry so the post-clear window has a fresh baseline.
  */

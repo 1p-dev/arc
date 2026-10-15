@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  *   `readSync`'s return value, and each settled `FileHandle#read`'s
  *   `bytesRead` -- and turns it off the moment the measured call settles, so
  *   only reads issued during that one call are ever summed. This replaced a
- *   whole-process `/proc/self/io` delta (agency-agent#801): that figure is the
+ *   whole-process `/proc/self/io` delta (old tracker #801): that figure is the
  *   KERNEL's, not the reader's, and on CI's non-isolated unit lane, where files
  *   run one after another sharing one fork, reads an earlier file's async work
  *   left in flight land during this file's window and get counted as if this
@@ -155,7 +155,7 @@ function report(line: string): void {
  * Bytes this process has read, from the kernel. `undefined` off Linux. Kept
  * for the control read below and for gating the byte cases (`bytesAvailable`)
  * -- NOT for a reader's own bytes any more (`measureReaderBytes` does that;
- * see the file-top comment, agency-agent#801). The control deliberately wants
+ * see the file-top comment, old tracker #801). The control deliberately wants
  * "close to the whole file", so contamination from another file's in-flight
  * reads can only inflate this number, and every assertion that reads it
  * (`> fileSize * 0.9`, and as the denominator of a ratio bound) gets EASIER to

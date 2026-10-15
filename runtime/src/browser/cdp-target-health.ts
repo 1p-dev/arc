@@ -8,7 +8,7 @@ import { type CdpSendFn, withCdpSocket } from "./cdp.helpers.js";
  * Playwright's connectOverCDP waits for every existing page to initialize
  * before it resolves (crBrowser `_waitForAllPagesToBeInitialized`), with no
  * per-page budget, so a single wedged renderer times out the whole attach and
- * keeps timing it out until that target is gone (agency-agent#373).
+ * keeps timing it out until that target is gone (old tracker #373).
  */
 export type UnresponsivePageTarget = {
   targetId: string;

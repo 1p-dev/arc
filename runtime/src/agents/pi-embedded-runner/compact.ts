@@ -1569,7 +1569,7 @@ export async function compactEmbeddedPiSessionDirect(
           compactor: { provider, id: modelId },
         });
         // The AGENT's immutable prompt, in the AGENT's currency -- not the
-        // compactor's (agency-agent#634). Two sources, in order:
+        // compactor's (old tracker #634). Two sources, in order:
         //
         // The provider's own count, when the thread was measured on a model
         // that reports cache accounting. Exact, in the real tokeniser, and the

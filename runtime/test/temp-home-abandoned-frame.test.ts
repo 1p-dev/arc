@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { withTempHome } from "./helpers/temp-home.ts";
 
 /**
- * A test that vitest gave up on does not stop running (agency-agent#693).
+ * A test that vitest gave up on does not stop running (old tracker #693).
  *
  * `testTimeout` rejects the test's promise; it does not cancel the async
  * function behind it. So an abandoned `withTempHome` call finishes whenever its

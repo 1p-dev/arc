@@ -2,7 +2,7 @@
  * Delete `engram_memory_settings` rows whose Memory Space is no longer
  * registered.
  *
- * agency-agent#643 made `memory_system_delete` tell the coordinator, so a Space
+ * old tracker #643 made `memory_system_delete` tell the coordinator, so a Space
  * deleted from now on takes its settings row with it. Nothing removed the rows
  * that were orphaned before that fix: verify-34 found 22 settings rows on mai
  * against 19 registered Spaces, four of them still `sleep_enabled = 1`, dated

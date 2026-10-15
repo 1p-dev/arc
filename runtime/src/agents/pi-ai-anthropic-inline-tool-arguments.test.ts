@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 //
 // A provider that ships the complete `input` up front and streams no delta
 // leaves that buffer empty, so the overwrite replaced real arguments with `{}`
-// and every parameterised tool call arrived empty (agency-agent#334, found on
+// and every parameterised tool call arrived empty (old tracker #334, found on
 // Kimi K3's coding subscription). These tests run against the patched
 // node_modules, so they fail if the patch stops applying.
 

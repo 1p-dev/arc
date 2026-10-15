@@ -207,7 +207,7 @@ export function inboundImagePaths(entries?: readonly { data?: Record<string, unk
  * WORKSPACE REFERENCE, whose bytes never cross the RPC, so it reaches the model
  * only as a path in the message text that `detectAndLoadPromptImages` then
  * resolves. Asking about `images` alone answers "no" for the ordinary webchat
- * upload, which is the exact case agency-agent#242 was reported against.
+ * upload, which is the exact case old tracker #242 was reported against.
  *
  * Used by the fallback chain to refuse a text-only candidate before dispatch,
  * so it deliberately mirrors what the attempt itself would load rather than

@@ -468,7 +468,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
      * Its only caller is the wait-visibility log -- the delivery service asks
      * "how many are blocked behind the busy slots" so the journal can say so.
      * The queue used to log nothing at all while an item waited, which is how a
-     * 13-minute starvation (agency-agent#595) left no trace; this is the count
+     * 13-minute starvation (old tracker #595) left no trace; this is the count
      * that makes the wait visible. It mirrors the head-selection of
      * `claimReadyHeads` exactly so the number it reports is the number that
      * would be claimed if a slot were free.

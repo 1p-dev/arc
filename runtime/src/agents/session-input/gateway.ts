@@ -422,7 +422,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         item,
         callbacks: guardedCallbacks,
         // An Engram health check that cannot reach its run is the whole of
-        // agency-agent#627, and it used to leave no trace above debug level.
+        // old tracker #627, and it used to leave no trace above debug level.
         // One info line, with the reason and the queue id, makes the next
         // occurrence a pod-log diagnosis instead of transcript archaeology.
         ...(isEngramHealthCheck(item)
@@ -779,7 +779,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         // A duplicate REPLACES the stored capability rather than discarding it.
         // An Engram health admission is bound to the exact reply deadline it
         // was minted against, and that deadline moves while the typed turn is
-        // still undelivered (agency-agent#627). Keeping the first capability
+        // still undelivered (old tracker #627). Keeping the first capability
         // would leave the queued item holding one that no longer validates, so
         // every later steer would be refused and the retry could never land.
         const previous = engramAdmissions.get(result.deliveryId);

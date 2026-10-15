@@ -233,7 +233,7 @@ export type ProjectedModelCompat = CuratedModelCompat & {
  * `tool-use: "unsupported"` is load-bearing, unlike the `native`/`limited`
  * grades either side of it, which only record route evidence. A model graded
  * unsupported gets an EMPTY tool array, so the chat stays online while every
- * tool answers "Tool <name> not found" -- the failure behind agency-agent#283.
+ * tool answers "Tool <name> not found" -- the failure behind old tracker #283.
  * Grading a row therefore both excludes it from tool-using fallback chains and
  * sets its dispatch compat, from this one declaration.
  *
@@ -932,7 +932,7 @@ const NEED_RANK_CACHE_CAP = 64;
  *     row order.
  *
  * Plan-served rows lead both needs: a per-token row costs real money on every
- * call, and routing it in unasked is the leak agency-agent#37 was. The list
+ * call, and routing it in unasked is the leak old tracker #37 was. The list
  * then gives each provider's best row before any provider's second one, so a
  * fallback reaches another provider first, as the implicit default does: among
  * the rows that cost nothing first, then among the rest, so that spreading

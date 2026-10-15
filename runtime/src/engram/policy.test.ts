@@ -197,7 +197,7 @@ describe("Engram scheduling policy", () => {
     expect(verifiedEngramProgress(["a", "b"], ["a", "b", "arrived"])).toBe(false);
   });
 
-  // agency-agent#644. These two used to expect `false`, and that expectation
+  // old tracker #644. These two used to expect `false`, and that expectation
   // was the bug: both describe a run that cleared its admitted work while a new
   // inbox item arrived beside it. Keys that were never admitted say nothing
   // about this run.

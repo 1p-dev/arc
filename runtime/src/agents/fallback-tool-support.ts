@@ -12,7 +12,7 @@ type ModelToolCapability = { compat?: unknown };
  * `runEmbeddedAttempt` (`toolsEnabled`), and nothing between the fallback chain
  * and the runner filters such a model out. The chat then stays online with a
  * complete system prompt while every previously available tool answers
- * "Tool <name> not found" -- reported as agency-agent#283, where a primary hit
+ * "Tool <name> not found" -- reported as old tracker #283, where a primary hit
  * its usage limit, the next provider rate-limited, and the surviving candidate
  * left the main agent unable to call `context_search`, `tools_load` or anything
  * else. Failing this candidate over is the recoverable outcome: the chain moves

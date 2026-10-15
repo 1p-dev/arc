@@ -22,7 +22,7 @@ import {
 } from "../../runtime/src/workspaces/manager.js";
 
 /**
- * agency-agent#901 at its source: deleting a workspace that still holds a
+ * old tracker #901 at its source: deleting a workspace that still holds a
  * registered Memory Space left the Space outside every workspace, and Sleep
  * turned it off for good. Deleting such a workspace is refused, by name, with
  * what to do instead. A Space another workspace also contains is not stranded,

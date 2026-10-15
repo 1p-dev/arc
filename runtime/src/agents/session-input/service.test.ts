@@ -916,7 +916,7 @@ describe("session input delivery service", () => {
   });
 });
 
-// agency-agent#595: the global capacity slot must be held only until a turn
+// old tracker #595: the global capacity slot must be held only until a turn
 // dispatches, not for the whole run, or two long runs starve every other
 // session; and the session-busy marker must outlive dispatch, or a chat's own
 // inputs reorder. These pin both halves and the wait-visibility log.

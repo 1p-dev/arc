@@ -635,7 +635,7 @@ describe("/model chat UX", () => {
   });
 });
 
-describe("persistInlineDirectives /model context-window guard (agency-agent#67)", () => {
+describe("persistInlineDirectives /model context-window guard (old tracker #67)", () => {
   // The guard refuses mid-session model switches whose candidate window
   // can't hold the current thread (with 15% margin). Lookup is via the
   // runtime context-token cache, which we prime per test.

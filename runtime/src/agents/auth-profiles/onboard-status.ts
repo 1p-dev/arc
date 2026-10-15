@@ -457,7 +457,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // just symlink bridges), while on bare-metal the state-dir default usually IS
   // the canonical. Reading only the state-dir paths missed the credential on a
   // single-store tenant whose per-agent symlink bridge was absent, wrongly
-  // forcing onboarding (agency-agent#103).
+  // forcing onboarding (old tracker #103).
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
   for (const agentDir of agentDirs) {
     // RULING 1 (operator, 2026-08-30): the runtime's onboard handlers read

@@ -5,7 +5,7 @@
  * `printf '%s' '<secret>' | ... vault import ...`, and the exec approval flow
  * wrote the whole command line into three system messages. The transcript on
  * disk, the UI and the search index all kept the secrets in the clear
- * (https://github.com/agency-agent/agency-agent/issues/682).
+ * (old tracker #682).
  *
  * The rule this module implements: a durable surface never receives a secret.
  * It receives a rendering in which a literal that looks like a credential has

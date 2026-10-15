@@ -132,7 +132,7 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
 // A harness CLI only runs the models its own build knows. Player One's catalogue can
 // be ahead of an operator's CLI (or behind it), so the id Player One asks for is
 // checked against the list the ACP agent advertises for the session before it
-// is sent (agency-agent#852). Nothing here keeps an id list: the candidates are
+// is sent (old tracker #852). Nothing here keeps an id list: the candidates are
 // the catalogue's rows, translated through harnessModelIdFor, and the agent's
 // own list.
 
@@ -207,7 +207,7 @@ function requestedRowName(ref: string): string | undefined {
 
 /**
  * The notice's first half: who lacks the model, named by what the operator can
- * change (agency-agent#852). An adapter Player One runs for itself is Player One's, so it
+ * change (old tracker #852). An adapter Player One runs for itself is Player One's, so it
  * "doesn't offer ... yet" when it is behind the catalogue, and the operator is
  * never told to update a CLI for it. A CLI on PATH is the operator's own. With
  * no source, the agent is named and nothing is blamed.

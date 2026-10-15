@@ -81,7 +81,7 @@ export type SessionAcpMeta = {
    * not a catalogue `<provider>/<id>` ref: nothing that prices or picks models
    * reads it. Recorded when a turn's model is applied and refreshed after each
    * persistent turn, so what a spawn's note said can be checked afterwards
-   * (agency-agent#852). Absent when the agent names none.
+   * (old tracker #852). Absent when the agent names none.
    */
   currentModel?: string;
 };
@@ -269,7 +269,7 @@ export type SessionEntry = {
    * Set by `sessions.patch` when the agent switches itself through its own
    * `models` tool, and cleared by any other writer, so the run that first
    * executes on the new model can stamp the actor onto its model snapshot and
-   * the divider can say who moved the session (agency-agent/agency-agent#331).
+   * the divider can say who moved the session (old tracker #331).
    * Absent means the operator did it, which is the ordinary case.
    */
   modelInitiatedBy?: "agent";

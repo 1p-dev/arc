@@ -1508,7 +1508,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
         key: sessionKey,
         // The operator cannot otherwise tell this apart from their own picker
         // change: every path announces the same sentence. Say it was us
-        // (agency-agent/agency-agent#331).
+        // (old tracker #331).
         initiatedBy: "agent",
         ...(rawModel ? { model: resetModelToDefault ? null : rawModel } : {}),
         ...(rawThinking ? { thinkingLevel: resetThinkingToDefault ? null : rawThinking } : {}),

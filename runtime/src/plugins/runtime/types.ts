@@ -291,7 +291,7 @@ export type PluginRuntimeEngram = {
   /**
    * Remove a Memory Space from the coordinator, settling any queued or running
    * work for it first. Without this the coordinator row outlives the Space
-   * (agency-agent#643).
+   * (old tracker #643).
    */
   deleteMemory: (slug: string) => Promise<EngramMemoryDeletion>;
 };

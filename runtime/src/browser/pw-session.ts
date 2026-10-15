@@ -486,7 +486,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
     // Playwright's attach waits for every existing page to initialize, so one
     // wedged renderer times out the whole connection and keeps doing so until
     // that target is gone. Find it, close it, and let the next attempt through
-    // (agency-agent#373).
+    // (old tracker #373).
     const recoverFromWedgedTargets = async (browserWsUrl: string): Promise<void> => {
       if (recoveryAttempted) {
         return;

@@ -22,7 +22,7 @@ import {
 import type { MemorySystemRow } from "./memory-systems.js";
 
 /**
- * agency-agent#900: notes left on an old inbox route beside a modern Memory
+ * old tracker #900: notes left on an old inbox route beside a modern Memory
  * Space were never admitted and never reported. The shapes below are the two
  * the audit found: an agent's former Engram beside its primary Space at
  * `<workspace>/memory` (`engram/inbox`, `fold/engram/inbox`), and a Space

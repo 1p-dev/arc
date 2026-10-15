@@ -2466,7 +2466,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
             contextKey: `engram:${notice.kind}`,
           });
           // A Space turned off for good, or an advisory that needs a person,
-          // also goes to the operator directly (agency-agent#900, #901).
+          // also goes to the operator directly (old tracker #900, #901).
           const bell = engramOperatorBellNotice(notice);
           if (bell) {
             void notifyOperatorOfMemorySpace(bell);

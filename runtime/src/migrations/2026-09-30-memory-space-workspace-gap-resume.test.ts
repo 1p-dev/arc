@@ -7,7 +7,7 @@ import { MEMORY_SPACE_WORKSPACE_GAP_RESUME_ID, migration } from "./2026-09-30-me
 import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
- * agency-agent#901: a Memory Space turned off for good only because its folder
+ * old tracker #901: a Memory Space turned off for good only because its folder
  * had no workspace registration gets Sleep back on upgrade, so its next run
  * either registers the folder or faults again with a notice that now reaches
  * the operator. Nothing else that is off may be touched.

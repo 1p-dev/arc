@@ -128,7 +128,7 @@ function estimateMessageChars(msg: AgentMessage): number {
     // Only `content` reaches the provider (pi-ai builds function_call_output
     // and tool_result blocks from it). `details` is UI metadata that is never
     // sent, and counting it once made a 244k-token chat read as 2.7M chars
-    // and trim itself on every call (agency-agent#783).
+    // and trim itself on every call (old tracker #783).
     return estimateContentBlockChars(getToolResultContent(msg));
   }
 

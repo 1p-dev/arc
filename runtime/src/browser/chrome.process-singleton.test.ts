@@ -181,7 +181,7 @@ describe("Chromium ProcessSingleton cleanup", () => {
   });
 });
 
-// agency-agent#847: kill(pid, 0) and kill(-pgid, 0) both succeed for zombies,
+// old tracker #847: kill(pid, 0) and kill(-pgid, 0) both succeed for zombies,
 // which is what Chromium's children become under a PID 1 that never reaps.
 describe.runIf(process.platform === "linux")("zombie-aware process liveness", () => {
   function fakeProcRoot(entries: Record<number, { state: string; pgrp: number }>): string {

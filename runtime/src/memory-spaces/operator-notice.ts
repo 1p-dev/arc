@@ -6,7 +6,7 @@
  * Engram's own notices also land in the main chat as a system event, which
  * waits for the next turn, lives only in memory and reaches a person only when
  * the model relays it. A Space that stopped consolidating, or needs a person to
- * act, cannot rely on that (agency-agent#900, #901). Delivery is best effort
+ * act, cannot rely on that (old tracker #900, #901). Delivery is best effort
  * and never throws: a notice that cannot be delivered must not fail the repair
  * or the fault handling that raised it.
  *

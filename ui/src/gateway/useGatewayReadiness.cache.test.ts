@@ -6,7 +6,7 @@ import {
   READINESS_CACHE_VERSION,
 } from "./useGatewayReadiness";
 
-// Regression coverage for agency-agent#103: a stale onboarding-readiness cache
+// Regression coverage for old tracker #103: a stale onboarding-readiness cache
 // must NOT survive an upgrade and pin the provider-setup page. The cache is
 // guarded by a version stamp + TTL; old/expired entries are discarded on load.
 

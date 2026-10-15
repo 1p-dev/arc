@@ -5,7 +5,7 @@ import { FailoverError } from "./failover-error.js";
 import type { FallbackAttempt } from "./model-fallback.types.js";
 
 /**
- * agency-agent#686: a transient Anthropic overload became a
+ * old tracker #686: a transient Anthropic overload became a
  * total outage because the entry BELOW it answered `Not Found`.
  *
  * The walk, from a log:

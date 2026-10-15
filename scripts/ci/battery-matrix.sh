@@ -39,7 +39,7 @@
 #
 # `scale` is the SECOND fact about hosted runners, and a different one: the job
 # timeout is how long the lane may take, while the scale is how long ONE TEST
-# may take before vitest kills it (agency-agent#692). A lane that finishes well
+# may take before vitest kills it (old tracker #692). A lane that finishes well
 # inside its job timeout can still be full of `Test timed out in 120000ms`,
 # which is what made the battery NOT CLEAN on every run and hid the real reds.
 # The runtime lanes measure 2.5x the dev box per test at the same sha (the

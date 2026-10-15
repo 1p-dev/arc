@@ -11,7 +11,7 @@ import {
 import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**
- * agency-agent#900 on upgrade: every modern Space's stranded legacy inbox
+ * old tracker #900 on upgrade: every modern Space's stranded legacy inbox
  * notes are admitted once, originals kept, and a note this Space has already
  * consolidated under the same name -- the copy an operator made by hand before
  * the fix -- is held back instead of consolidated twice. The registry is read

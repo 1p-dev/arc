@@ -1,5 +1,5 @@
 /**
- * Legacy inbox content left beside a modern Memory Space (agency-agent#900).
+ * Legacy inbox content left beside a modern Memory Space (old tracker #900).
  *
  * A Space registered in the modern shape admits notes from one place only:
  * `<root>/memory/inbox`. Spaces that started life as a legacy Engram can still

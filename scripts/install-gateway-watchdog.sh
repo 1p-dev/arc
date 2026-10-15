@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install, verify or remove the runtime liveness watchdog on a bare-metal host
-# (agency-agent#468). Pairs with runtime/src/infra/systemd-watchdog.ts.
+# (old tracker #468). Pairs with runtime/src/infra/systemd-watchdog.ts.
 #
 # What it installs, all under the invoking user's systemd --user tree:
 #   ~/.config/systemd/user/<unit>.service.d/35-liveness-watchdog.conf
@@ -113,7 +113,7 @@ write_hook() {
   mkdir -p "$HOOK_DIR"
   cat > "$HOOK.tmp" <<'HOOK'
 #!/bin/sh
-# ExecStopPost hook for the runtime liveness watchdog (agency-agent#468).
+# ExecStopPost hook for the runtime liveness watchdog (old tracker #468).
 # Installed by scripts/install-gateway-watchdog.sh; do not edit by hand.
 # systemd exposes $SERVICE_RESULT only here, never to the next ExecStart, so a
 # watchdog kill is recorded in a marker the runtime consumes at its next boot
@@ -133,7 +133,7 @@ HOOK
 write_dropin() {
   mkdir -p "$DROPIN_DIR"
   cat > "$DROPIN.tmp" <<EOF
-# Runtime liveness watchdog (agency-agent#468).
+# Runtime liveness watchdog (old tracker #468).
 # Installed by scripts/install-gateway-watchdog.sh; re-run it to change, --uninstall to remove.
 #
 # The runtime sends WATCHDOG=1 from a timer on its event loop every

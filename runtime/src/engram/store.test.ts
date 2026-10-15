@@ -1207,7 +1207,7 @@ describe("Engram coordinator store", () => {
       healthCheckDeadline: null,
       // The reply deadline plus its grace. Setting the lease to the deadline
       // exactly let the expired-lease sweep win every tie and report a missed
-      // reply in its own generic words (agency-agent#627).
+      // reply in its own generic words (old tracker #627).
       leaseExpiresAt: BASE_TIME + 15 * 60_000 + 30_000,
     });
   });
@@ -1815,7 +1815,7 @@ describe("Engram coordinator store", () => {
   });
 
   it("lets the health supervisor see a missed reply before the lease sweep does", () => {
-    // agency-agent#627: the lease used to expire at the same instant as the
+    // old tracker #627: the lease used to expire at the same instant as the
     // reply deadline, and `healthTick` runs the sweep first, so every missed
     // reply was reported in the sweep's generic words and the supervisor's
     // accurate branch was unreachable. The grace reverses that order.
@@ -1875,7 +1875,7 @@ describe("Engram coordinator store", () => {
   });
 
   it("extends a lapsed reply deadline for a run the supervisor has judged alive", () => {
-    // agency-agent#627: the deadline has normally already passed when the
+    // old tracker #627: the deadline has normally already passed when the
     // coordinator decides, from the session's own activity, to hold the window
     // open. A run whose check is not outstanding cannot be extended.
     const db = createDb();
@@ -1949,7 +1949,7 @@ describe("Engram coordinator store", () => {
     });
   });
 
-  // agency-agent#644. An accepted fault used to leave these columns NULL, so a
+  // old tracker #644. An accepted fault used to leave these columns NULL, so a
   // reader could not tell "the run cleared nothing" from "nobody wrote it
   // down" -- and the first reading of the customer's data took the NULLs at
   // face value. The run reported what was still pending; record it.
@@ -2275,7 +2275,7 @@ describe("deleteEngramMemory", () => {
       queueItemSettled: false,
       cancelledRunId: null,
     });
-    // The row is the whole point: before agency-agent#643 it survived the
+    // The row is the whole point: before old tracker #643 it survived the
     // delete forever, still marked sleep-enabled.
     expect(getEngramMemorySettings("alpha", db)).toBeNull();
     const remaining = db.prepare("SELECT count(*) AS n FROM engram_memory_settings WHERE slug = ?").get("alpha") as {

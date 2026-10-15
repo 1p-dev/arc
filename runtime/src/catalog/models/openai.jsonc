@@ -343,7 +343,7 @@
   // of their deprecation and removal from the API on February 26, 2027", replacement "gpt-live-transcribe or
   // gpt-transcribe" (deprecations page, notice of 2026-08-26). gpt-live-transcribe gets no row: "The model doesn't
   // support server_vad or semantic_vad" (realtime transcription guide), so no live path here can drive it
-  // (agency-agent#819).
+  // (#12).
   "transcription": {
     "models": [
       // "GPT Transcribe is a speech-to-text model for completed audio files, streamed file transcripts, and committed
@@ -386,7 +386,7 @@
       // (pricing page, 2026-09-24): gpt-transcribe costs half as much again ($0.0045 a minute), so this move rests on
       // the withdrawal rule, not the same-or-cheaper one. Of OpenAI's two named replacements it is the one that takes
       // server VAD (checked on mai, see its row) and serves /audio/transcriptions, so it replaces the old model for
-      // files and live calls (agency-agent#819). It was the default for files and live calls until revision 178. Fast
+      // files and live calls (#12). It was the default for files and live calls until revision 178. Fast
       // voice's caller transcript still uses this id, until the voice-bot's Pipecat parses the session reply for
       // gpt-transcribe (see its row).
       "gpt-4o-mini-transcribe": "gpt-transcribe",

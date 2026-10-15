@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * agency-agent#865: the startup-file path (ROLE.md for every agent, AGENTS.md
+ * old tracker #865: the startup-file path (ROLE.md for every agent, AGENTS.md
  * for sandboxed ones) cut an oversized file to 90% of its limit with only an
  * inline marker. It now uses the instruction limit's budget and wording
  * (instructions/prompt-limit.ts), tells the agent above the text what is

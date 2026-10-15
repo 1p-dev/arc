@@ -176,7 +176,7 @@ export const ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 /**
  * Distinct Memory Spaces parked with the same failure signature inside the
  * window that make the fault systemic: the first Space plus three others
- * (agency-agent#775). The fourth pauses sleep everywhere through the ordinary
+ * (old tracker #775). The fourth pauses sleep everywhere through the ordinary
  * global episode, which is what stops a shared fault spending model budget on
  * every Space in turn.
  */
@@ -1919,7 +1919,7 @@ export function markEngramHealthCheckSent(
 
 /**
  * Roll an unanswered health check's reply deadline forward because the run is
- * demonstrably still alive (agency-agent#627): its session is still being
+ * demonstrably still alive (old tracker #627): its session is still being
  * written. The typed probe can only join the run between model turns, so an
  * unanswered check is not evidence of a stall; silence is, and the caller
  * decides that from the session's own activity before calling this.
@@ -2151,9 +2151,9 @@ export function cancelActiveEngram(
  * alone, an active row for a Space that has gone is discovered by the next scan
  * and put through `failSuspicious` ("The target Memory Space disappeared from
  * the registry during its active Engram run"), which advances the consecutive
- * failure counter behind the 24h cooldown (agency-agent#627).
+ * failure counter behind the 24h cooldown (old tracker #627).
  *
- * Before agency-agent#643 nothing removed this row at all: `memory_system_delete`
+ * Before old tracker #643 nothing removed this row at all: `memory_system_delete`
  * unregistered the Space plugin-side, trashed the folder, and left the
  * coordinator row behind with `sleep_enabled = 1` forever. Those orphans are
  * inert, because the scan skips slugs that are no longer registered, but they
@@ -2400,7 +2400,7 @@ function faultQueueRowInTransaction(
    * run itself accepted. Only `finishEngramRun` used to record this, and a
    * fault settled through a failure episode never reaches it -- so the
    * after-columns were NULL on every faulted run and a reader could not tell
-   * "the run cleared nothing" from "nobody wrote it down" (agency-agent#644).
+   * "the run cleared nothing" from "nobody wrote it down" (old tracker #644).
    */
   pendingSnapshotAfter?: readonly string[] | null,
 ): { runIds: string[]; orphaned: boolean } {
@@ -2812,7 +2812,7 @@ export function recordEngramFailureEpisode(
      * What was still pending when the run reported completion, for a fault the
      * run accepted rather than one swept up after it. Recorded on the trigger's
      * own run rows so the fault is diagnosable from the database instead of
-     * from the run's transcript on the instance (agency-agent#644).
+     * from the run's transcript on the instance (old tracker #644).
      */
     pendingSnapshotAfter?: readonly string[] | null;
     now?: number;
@@ -3034,7 +3034,7 @@ export function recoverExpiredEngramLeases(
       .all(now) as QueueRow[];
     // The owner matters. Passing null made `foreignOwner` permanently false, so
     // a row left behind by a previous runtime process was reported as this
-    // coordinator's own missed deadline (agency-agent#627).
+    // coordinator's own missed deadline (old tracker #627).
     result = recoverEngramRowsInTransaction(expired, now, currentOwner, db);
     const failureReason =
       result.failureEvents.length === 1

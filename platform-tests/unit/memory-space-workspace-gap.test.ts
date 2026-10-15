@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * agency-agent#901: a Memory Space whose folder merely lost its workspace
+ * old tracker #901: a Memory Space whose folder merely lost its workspace
  * registration was turned off for good ("not inside a registered workspace")
  * although its files and index were intact, and the operator was not told. It
  * recovered the moment the operator registered the same folder by hand.

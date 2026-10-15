@@ -114,7 +114,7 @@ export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
 
 /**
  * The line the spawner reads first when the harness's CLI does not offer the
- * model Player One would send it (agency-agent#852): what was asked for and what the
+ * model Player One would send it (old tracker #852): what was asked for and what the
  * session runs on instead. Read from the agent's advertised list once the
  * session exists; the first turn makes the same choice when it sends the
  * model. Best effort: a failed read is no notice, never a failed spawn.

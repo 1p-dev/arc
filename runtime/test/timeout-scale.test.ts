@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveTestTimeoutScale, scaleTestTimeout, TEST_TIMEOUT_SCALE_ENV } from "./helpers/timeout-scale.ts";
 
 /**
- * The per-lane test timeout multiplier (agency-agent#692).
+ * The per-lane test timeout multiplier (old tracker #692).
  *
  * The dial is read by runtime/vitest.config.ts, which every scoped config
  * spreads, and by the timing probe's own budget. That makes it the sort of

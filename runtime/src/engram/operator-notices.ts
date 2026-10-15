@@ -120,7 +120,7 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
  * The main-chat line is a system event: it waits for the next turn, lives only
  * in memory, and reaches the operator only if the model relays it. For most
  * notices that is enough, because they resolve themselves. A Memory Space
- * turned off for good does not (agency-agent#901: a Space stayed off for days
+ * turned off for good does not (old tracker #901: a Space stayed off for days
  * with nobody told), and neither does an advisory that needs a person, so both
  * also go to the operator directly, with the remediation.
  */

@@ -6,7 +6,7 @@ import {
   reloadBrowserControlServerWithConfig,
 } from "./server.control-server.test-harness.js";
 
-// agency-agent#853: a browser.* hot reload restarted browser control, and the
+// old tracker #853: a browser.* hot reload restarted browser control, and the
 // restart closed every managed browser, including one a tool call was using.
 describe("a browser config hot reload", () => {
   installBrowserControlServerHooks();

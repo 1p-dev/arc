@@ -165,7 +165,7 @@ export const SessionsPatchParamsSchema = Type.Object(
      * Set by a caller patching a session on the agent's behalf rather than the
      * operator's, so the announced change can say who asked. Only the agent's
      * own `models` tool sends it; every operator surface omits it and reads as
-     * before (agency-agent/agency-agent#331).
+     * before (old tracker #331).
      */
     initiatedBy: Type.Optional(Type.Literal("agent")),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
@@ -199,7 +199,7 @@ export const SessionsResetParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// agency-agent/agency-agent#66 -- atomic recovery primitive. Repoints an
+// old tracker #66 -- atomic recovery primitive. Repoints an
 // existing sessionKey at a different sessionId (typically restoring an archived
 // JSONL after a botched reset or reconnecting a session whose transcript was
 // moved). Also clears `sessionFile` so the derived path takes over, and
@@ -217,7 +217,7 @@ export const SessionsRepointParamsSchema = Type.Object(
     skipExistenceCheck: Type.Optional(Type.Boolean()),
     /**
      * Create the sessions.json entry when no entry exists for this sessionKey
-     * (orphan recovery, agency-agent#66). Without this flag the call refuses;
+     * (orphan recovery, old tracker #66). Without this flag the call refuses;
      * with it, a fresh minimal entry is created pointing at the target
      * sessionId. Combine with skipExistenceCheck only when the JSONL is being
      * adopted from an immediate rename.
@@ -233,13 +233,13 @@ export const SessionsRepointParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// agency-agent/agency-agent#66 -- clear the in-process binding cache without
+// old tracker #66 -- clear the in-process binding cache without
 // restarting the runtime. SIGUSR1 doesn't do this; only a full process restart
 // (which drops every WebSocket) does today. Companion to `sessions.repoint`
 // but also useful standalone after manual sessions.json edits.
 export const SessionsReloadParamsSchema = Type.Object({}, { additionalProperties: false });
 
-// agency-agent/agency-agent#66 -- inspect the binding cache so operators can
+// old tracker #66 -- inspect the binding cache so operators can
 // see if it's filling up or under-performing without grepping logs. Returns
 // size + maxSize, hits/misses/evictions, hit rate.
 export const SessionsCacheStatusParamsSchema = Type.Object({}, { additionalProperties: false });

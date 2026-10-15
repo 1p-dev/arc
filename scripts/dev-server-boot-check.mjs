@@ -26,7 +26,7 @@
  *   * The dev server serves HTTPS with a self-signed certificate. Fetching
  *     http:// returns nothing at all and reads as "the server is dead" -- the
  *     log said it was fine. `rejectUnauthorized: false` for that certificate.
- *   * AND THE SAME TRAP THE OTHER WAY ROUND (agency-agent#691). `ui/vite.config.ts`
+ *   * AND THE SAME TRAP THE OTHER WAY ROUND (old tracker #691). `ui/vite.config.ts`
  *     serves HTTPS only when `dev-certs/_wildcard.localhost+1{,-key}.pem` are
  *     present, and `dev-certs/` is GITIGNORED. So a machine that once ran
  *     `mkcert` serves HTTPS and a fresh checkout serves HTTP -- and this check,

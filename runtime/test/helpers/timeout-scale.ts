@@ -1,5 +1,5 @@
 /**
- * The per-lane test timeout multiplier (agency-agent#692).
+ * The per-lane test timeout multiplier (old tracker #692).
  *
  * A family of tests goes red on the GitHub-hosted 4-vCPU runners and green on
  * the 6-core dev box at the same sha, every one of them with

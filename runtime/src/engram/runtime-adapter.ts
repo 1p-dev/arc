@@ -122,7 +122,7 @@ function buildHealthCheckMessage(message: string): string {
     "- If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure`, then stop.",
     "A plain-text reply does not acknowledge this health check.",
     "",
-    // This check now joins a run that is still in progress (agency-agent#627),
+    // This check now joins a run that is still in progress (old tracker #627),
     // so it can land between two of your own tool calls. On 2026-07-23 a model
     // read an out-of-band health signal as a fault and submitted a completion
     // failure, which cancelled an innocent sibling run. Say plainly that this
@@ -180,7 +180,7 @@ function assertAllAdmittedPendingStillExist(snapshot: MemorySpaceSnapshot, admit
  * Only the first moves on every write. The store's `updated_at` is stamped by
  * turn PREPARATION (`persist-session-entry`), run start and run end -- not by
  * the transcript appends a working run makes between them. Read alone it froze
- * at 09:31:48Z for a whole 28-minute run on mai (agency-agent#627): the last
+ * at 09:31:48Z for a whole 28-minute run on mai (old tracker #627): the last
  * thing that had prepared a turn was the health check's own queued fallback,
  * and every extension after that saw `idleSeconds` climb by 300. The mtime is
  * the signal; the store is kept as a floor for a transcript that cannot be
@@ -340,7 +340,7 @@ export function createGatewayEngramRuntimeAdapter(params: {
         // in as an interrupt and keeps trying until a steering window opens.
         // `consumeOnClaim` is deliberately absent: it forbids interrupt mode,
         // and the stable idempotency key already makes a repeat delivery a
-        // no-op (agency-agent#627).
+        // no-op (old tracker #627).
         steerMode: "interrupt",
         steerRetry: {
           attempts: ENGRAM_HEALTH_STEER_ATTEMPTS,

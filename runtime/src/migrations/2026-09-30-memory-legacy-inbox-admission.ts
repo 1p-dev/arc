@@ -1,6 +1,6 @@
 /**
  * Admit the notes stranded in old inbox folders beside modern Memory Spaces
- * (agency-agent#900).
+ * (old tracker #900).
  *
  * A Space registered in the modern shape consolidates only `memory/inbox`.
  * Notes left on an old route -- inside the Space by a modernisation that did

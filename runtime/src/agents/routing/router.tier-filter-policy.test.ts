@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * agency-agent#345 was not a wrong filter, it was a MISSING one. Only the
+ * old tracker #345 was not a wrong filter, it was a MISSING one. Only the
  * implicit default chain validated credentials; every other tier compiled
  * through `compileChain`, which looks at parseability, catalogue membership
  * and the unavailable flag and never at whether the operator has connected the

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The admission gate for agency-agent#242 lives in `runWithModelFallback`, and
+ * The admission gate for old tracker #242 lives in `runWithModelFallback`, and
  * its own tests pass a `requiresImageInput` the caller had to supply. So every
  * one of those tests still passes if the three production call sites stop
  * supplying it -- the gate goes inert, the text-only candidate is dispatched

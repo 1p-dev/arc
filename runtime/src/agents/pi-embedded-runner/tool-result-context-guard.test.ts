@@ -383,7 +383,7 @@ describe("installToolResultContextGuard", () => {
 });
 
 /**
- * agency-agent#783: the guard sized the chat from the transcript, not from the
+ * old tracker #783: the guard sized the chat from the transcript, not from the
  * request. It counted tool-result `details` (never sent) and weighted every
  * tool-result character twice, so a 244k-token chat on a 372k window read as
  * 2.7M chars against a 1.1M budget. It then freed exactly the excess, so every

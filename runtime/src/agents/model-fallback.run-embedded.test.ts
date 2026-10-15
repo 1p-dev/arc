@@ -630,7 +630,7 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
 });
 
 /**
- * agency-agent#283: after a fallback the main agent stayed online but every
+ * old tracker #283: after a fallback the main agent stayed online but every
  * tool answered "Tool <name> not found" -- `context_search`, `tools_load`, file
  * reading, skill loading, agent creation. A model whose `compat.supportsTools`
  * is false empties the entire per-turn tool array in the runner, and nothing

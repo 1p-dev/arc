@@ -2088,7 +2088,7 @@ describe("AcpSessionManager", () => {
   });
 
   it("names a pinned model the harness does not advertise in the turn's first status line, and sends none", async () => {
-    // agency-agent#852: the pin is dropped so the agent keeps its own default,
+    // old tracker #852: the pin is dropped so the agent keeps its own default,
     // and the turn says so before the harness's own events. Fake ids only.
     const runtimeState = createRuntime();
     runtimeState.getStatus.mockResolvedValue({
@@ -2133,7 +2133,7 @@ describe("AcpSessionManager", () => {
   });
 
   it.each(["oneshot", "persistent"] as const)(
-    "records the model the agent reports as current on a %s session's row (agency-agent#852)",
+    "records the model the agent reports as current on a %s session's row (old tracker #852)",
     async (mode) => {
       // A pin the agent lacks is not sent, so the agent's own current model is
       // the one used, and the row says so after the turn. Fake ids only.

@@ -915,7 +915,7 @@ describe("model-selection", () => {
       expect(result).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
     });
 
-    it("prefers safelisted providers; arbitrary providers only when nothing else exists (agency-agent#37)", () => {
+    it("prefers safelisted providers; arbitrary providers only when nothing else exists (old tracker #37)", () => {
       // The #37 lesson, recast for the router's implicit default: a
       // non-safelisted provider (OpenRouter) must NEVER be picked over a
       // safelisted one. When it is the ONLY provider configured, its flagship

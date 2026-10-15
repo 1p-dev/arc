@@ -149,7 +149,7 @@ function validateTurnsWithConsecutiveMerge<TRole extends "assistant" | "user">(p
  * into its neighbour contributed nothing and its text left the payload without
  * a trace -- a phone turn reached the model as a bare timestamp wearing the
  * caller's label, and the model answered the utterance before it
- * (agency-agent#695).
+ * (old tracker #695).
  *
  * Normalise first: an array passes through, a non-empty string becomes one text
  * block, and anything else (an absent content, an empty string) contributes
@@ -227,7 +227,7 @@ function markToolResultErrorInText(content: unknown): unknown {
  * inside the tool_result. Because both markers persist in the transcript, the
  * illegal turn replays at a fixed index on every later request and the chat is
  * bricked for good: no message, model switch or new turn clears it
- * (agency-agent#324).
+ * (old tracker #324).
  *
  * Keep the content and drop the wire-level error flag, stating the failure in
  * text instead. Stripping the content would delete the user's image, and for a

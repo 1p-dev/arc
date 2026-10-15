@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureCatalogue, fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { chooseHarnessModel } from "./harness-model.js";
 
-// agency-agent#852: a harness CLI runs only the models its own build knows, so
+// old tracker #852: a harness CLI runs only the models its own build knows, so
 // the model Player One asks for is checked against the list the ACP agent advertises.
 // The fixture's coding provider (player-one-fixture-l17) has a recommended row, two
 // older dated rows, an undated one, harness names on two rows and a superseded
@@ -181,7 +181,7 @@ describe("chooseHarnessModel", () => {
     });
   });
 
-  // agency-agent#852 follow-up: the notice names what the operator can change.
+  // old tracker #852 follow-up: the notice names what the operator can change.
   describe("the notice names how the agent is launched", () => {
     const bundled = { kind: "bundled" as const, package: "@player-one-fixture/l17-adapter" };
     const onPath = { kind: "path" as const, command: "l17-cli" };

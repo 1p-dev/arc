@@ -8,7 +8,7 @@ export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
 export const ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS = 14 * 24 * 60 * 60_000;
 
 /**
- * Health-check delivery (agency-agent#627). A steer is refused whenever the run
+ * Health-check delivery (old tracker #627). A steer is refused whenever the run
  * is not streaming at that exact instant. On mai a single model generation ran
  * for 2 min 19 s with every two-second attempt refused, so the window is only
  * BETWEEN turns, not "most of the time". Delivery is therefore opportunistic:
@@ -151,7 +151,7 @@ export function evaluateAutomaticEngramCandidate(params: {
  * what we started with" -- which fails the moment a new inbox item arrives while
  * the run is working. On a Memory Space taking notes continuously that is
  * unavoidable, and it faulted runs that had finished everything in front of
- * them (agency-agent#644). Proof from mai run `dc27ddd6`: pendingBefore 6,
+ * them (old tracker #644). Proof from mai run `dc27ddd6`: pendingBefore 6,
  * pendingAfter 1, faulted. Six to one passed the count clause, so only the
  * subset clause could have failed it, so the single remaining key was not one
  * of the six. The run's own summary said `processed: 6, remaining: 0`.

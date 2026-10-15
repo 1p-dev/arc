@@ -170,7 +170,7 @@ describe("dev-server-boot-check cleans up the server it started", () => {
 
 /**
  * The scheme the check probes must be the one the server is actually serving
- * (agency-agent#691).
+ * (old tracker #691).
  *
  * `ui/vite.config.ts` serves HTTPS only when `dev-certs/_wildcard.localhost+1{,-key}.pem`
  * exist, and `dev-certs/` is gitignored. So the dev server speaks HTTPS on a

@@ -838,7 +838,7 @@ export class AcpSessionManager {
             const eventGate = { open: true };
             const turnPromise = (async () => {
               // The turn's first status line names a model the harness does not
-              // offer, and the one it runs on instead (agency-agent#852).
+              // offer, and the one it runs on instead (old tracker #852).
               if (modelNotice && input.onEvent) {
                 await input.onEvent({ type: "status", text: modelNotice });
               }
@@ -1689,7 +1689,7 @@ export class AcpSessionManager {
 
   /**
    * Records the model the agent reports as current on the session's row
-   * (`acp.currentModel`, agency-agent#852), so what a spawn's note said can be
+   * (`acp.currentModel`, old tracker #852), so what a spawn's note said can be
    * checked afterwards. Best effort, like the other metadata writes.
    */
   private async recordCurrentModel(params: {

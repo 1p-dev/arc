@@ -6,7 +6,7 @@ import type { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
 
-// Wire-payload pins for agency-agent#665: forced tool_choice on the
+// Wire-payload pins for old tracker #665: forced tool_choice on the
 // Anthropic proxy path.
 //
 // Claude Fable 5.1 returns 400 invalid_request_error for both forced

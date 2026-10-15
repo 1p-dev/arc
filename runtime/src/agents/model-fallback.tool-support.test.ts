@@ -10,7 +10,7 @@ import { _routerInternals } from "./routing/router.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 /**
- * agency-agent#283. A model the catalogue grades `tool-use: "unsupported"` gets
+ * old tracker #283. A model the catalogue grades `tool-use: "unsupported"` gets
  * an EMPTY tool array, so a chain must not quietly fall onto one: the chat stays
  * online while every tool answers "Tool <name> not found". These pin the chain's
  * half of the guard -- the candidate is dropped before an attempt is spent.

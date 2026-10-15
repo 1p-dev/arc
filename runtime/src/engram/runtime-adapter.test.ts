@@ -736,7 +736,7 @@ describe("gateway Engram runtime adapter", () => {
         sessionKey: request.sessionKey,
         idempotencyKey: request.idempotencyKey,
         // Interrupt mode is what lets the check join a run that is still
-        // working, and it forbids consumeOnClaim (agency-agent#627). The
+        // working, and it forbids consumeOnClaim (old tracker #627). The
         // stable idempotency key is what keeps the retries from duplicating
         // the check into the transcript.
         steerMode: "interrupt",
@@ -762,7 +762,7 @@ describe("gateway Engram runtime adapter", () => {
   });
 
   it("takes the transcript mtime as the activity signal, with the store only as a floor", () => {
-    // agency-agent#627: the store's updated_at is stamped by turn preparation
+    // old tracker #627: the store's updated_at is stamped by turn preparation
     // and run start/end, not by transcript appends. A working run's mtime runs
     // ahead of it for the whole run; a run whose transcript cannot be read
     // still has the store's figure; a session with neither has nothing.
@@ -783,7 +783,7 @@ describe("gateway Engram runtime adapter", () => {
   });
 
   it("moves the activity reading when the transcript is appended while updated_at stands still", () => {
-    // The shape of the live defect (agency-agent#627): the store's updated_at
+    // The shape of the live defect (old tracker #627): the store's updated_at
     // was stamped once by the health check's own queued fallback and never
     // again, while the run appended 335 entries. The reading must follow the
     // file, not the row.

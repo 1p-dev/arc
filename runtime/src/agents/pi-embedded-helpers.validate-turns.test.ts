@@ -395,7 +395,7 @@ describe("mergeConsecutiveUserTurns", () => {
 
 // A message's content is `string | Block[]`, and both mergers used to keep the
 // array case alone, so a string-content neighbour was deleted from the payload
-// without a trace (agency-agent#695). String content is the ordinary case:
+// without a trace (old tracker #695). String content is the ordinary case:
 // buildSystemEntryMessage stores every typed system entry's text as a string,
 // and so does a stored user turn.
 describe("mergeConsecutiveUserMessages", () => {

@@ -1739,7 +1739,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       thinkingLevelIsOverride: thinking.isOverride,
     });
   },
-  // agency-agent/agency-agent#66 -- atomic recovery primitive. Repoints an
+  // old tracker #66 -- atomic recovery primitive. Repoints an
   // existing sessionKey at a different sessionId, clears `sessionFile` so the
   // derived path takes over, invalidates the in-process binding cache, and
   // broadcasts sessions.changed so the UI re-renders. Replaces the
@@ -1871,7 +1871,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         // between scan and adopt -- the runtime created a fresh entry with a
         // new sessionId, and our scanned sessionId is now stale. Without
         // this check we'd clobber the user's just-started chat.
-        // agency-agent#66 recovery safety.
+        // old tracker #66 recovery safety.
         if (existing && p.create && existing.sessionId && existing.sessionId !== newSessionId) {
           return {
             ok: false,
@@ -1882,7 +1882,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           } as const;
         }
         if (!existing) {
-          // create-on-missing path (agency-agent/agency-agent#66 orphan recovery):
+          // create-on-missing path (old tracker #66 orphan recovery):
           // sessions.json has no entry for this key but the caller has an
           // existing JSONL it wants to adopt. Build a minimal entry; the
           // resolver will derive the transcript path from sessionId.
@@ -2025,7 +2025,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       reason: created ? "adopt" : "repoint",
     });
   },
-  // agency-agent/agency-agent#66 -- clear the in-process binding cache without
+  // old tracker #66 -- clear the in-process binding cache without
   // restarting the runtime. SIGUSR1 doesn't clear it; only a full process
   // restart (which drops every WebSocket) does. Use after a manual edit to
   // sessions.json or when a session appears to be reading the wrong transcript.
@@ -2044,7 +2044,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  // agency-agent/agency-agent#66 -- inspect the binding cache (size, hit
+  // old tracker #66 -- inspect the binding cache (size, hit
   // rate, evictions) without restarting or grepping logs. Use to spot a
   // cache that's running hot (low hit rate = lots of churn) or filling up
   // (evictions > 0 means we've hit the cap and started rolling).

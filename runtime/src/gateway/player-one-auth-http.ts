@@ -1121,7 +1121,7 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
-  // lifetime; it must not keep a disk read on that path (agency-agent#377).
+  // lifetime; it must not keep a disk read on that path (old tracker #377).
   //
   // Only `ready` is final, though. `failed` is re-checked against the
   // in-process state on every probe (a global read, no disk): the warm-up

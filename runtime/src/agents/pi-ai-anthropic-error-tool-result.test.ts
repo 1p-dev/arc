@@ -7,7 +7,7 @@ import { sanitizeAnthropicErrorToolResults } from "./pi-embedded-helpers.js";
 // block inside it is text: "all content must be type text if is_error is true".
 // Two of our own paths produce that shape, and because both markers persist in
 // the transcript the illegal turn replays on every later request and bricks the
-// chat for good (agency-agent#324):
+// chat for good (old tracker #324):
 //
 //   1. a failing tool that still returns an image;
 //   2. a failing tool result carrying `addedToolNames`, which the serializer

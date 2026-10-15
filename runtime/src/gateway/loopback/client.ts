@@ -44,7 +44,7 @@ export async function withLoopbackGateway<T>(
  * Open a one-shot loopback runtime client authenticated as an admin operator.
  *
  * Exposed for the temporary session-recovery tools in
- * `agents/tools/sessions/session-recovery.ts` (agency-agent/agency-agent#74).
+ * `agents/tools/sessions/session-recovery.ts` (old tracker #74).
  * Drop the `export` back to default visibility when those tools are removed.
  */
 export async function connectGatewayClient(params: {

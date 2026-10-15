@@ -91,7 +91,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// agency-agent#737: the gateway launched this Chromium, its devtools websocket
+// old tracker #737: the gateway launched this Chromium, its devtools websocket
 // went silent, and the broker had been restarted so it held no handle for it.
 describe("a wedged managed browser the runtime holds no handle for (#737)", () => {
   it("adopts the browser its own profile lock names, stops it and relaunches", async () => {
@@ -183,7 +183,7 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
   });
 });
 
-// agency-agent#847: nothing answers on the port at all, yet a Chromium of ours
+// old tracker #847: nothing answers on the port at all, yet a Chromium of ours
 // still holds the profile. Launching beside it hands the profile over, and every
 // launch failed with "Failed to start Chrome CDP" while it lived.
 describe("a silent managed browser that still holds the profile, with the port not answering (#847)", () => {

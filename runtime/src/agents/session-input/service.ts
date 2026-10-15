@@ -490,14 +490,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
   // In-process only, by design: a restart loses the budget and the item falls
-  // back to the queued turn exactly as it did before agency-agent#627.
+  // back to the queued turn exactly as it did before old tracker #627.
   const steerRetries = new Map<string, SessionInputSteerRetry>();
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
   const inFlightSessions = new Set<string>();
   // The global concurrency slots, held only from claim until the turn is
-  // DISPATCHED -- not for the whole run. This is the fix for agency-agent#595:
+  // DISPATCHED -- not for the whole run. This is the fix for old tracker #595:
   // one entry used to occupy a slot for its entire run, so two 15-minute turns
   // held both of the runtime's two slots for 15 minutes and every other
   // session's queued delivery starved (a lint verdict waited 13m23s with
@@ -980,7 +980,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         // Only a plain refusal ("not streaming right now") is worth another
         // try. A THROWN steer means the target itself rejected the input --
         // an Engram admission that is no longer valid, a session that is gone
-        // -- and waiting changes nothing (agency-agent#627: ninety seconds of
+        // -- and waiting changes nothing (old tracker #627: ninety seconds of
         // two-second hammering against a run that had already been aborted).
         if (outcome !== "not-active" || attemptsLeft <= 0) {
           break;
@@ -1093,7 +1093,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   // The queue logged nothing while an item waited, so a 13-minute starvation
-  // left no trace in the journal (agency-agent#595). This makes the wait
+  // left no trace in the journal (old tracker #595). This makes the wait
   // visible without spamming: at most one line per interval while blocked.
   let lastWaitLogAt = 0;
   const logBlockedWaiters = (): void => {

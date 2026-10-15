@@ -11,7 +11,7 @@ import { _routerInternals, resolveRoute } from "./router.js";
  * connected-provider filter reads exactly those three signals, so before this
  * exemption every harness model was dropped from a resolved chain as "provider
  * not connected" -- which made the harness unusable for the fallback-chain
- * behaviour it exists to test. Found while trying to verify agency-agent#242 on
+ * behaviour it exists to test. Found while trying to verify old tracker #242 on
  * the development runtime: the chain collapsed to the platform default and the
  * candidate under test was never reached.
  */

@@ -6,7 +6,7 @@
 // model with a smaller window, the next agent run dies inside the runtime
 // with a context-overflow error. The session is left in a broken state and
 // recovery cascades into the four-surface session-state divergence tracked
-// in agency-agent/agency-agent#66. Guarding the entry door prevents most of
+// in old tracker #66. Guarding the entry door prevents most of
 // the recovery work from ever being needed (see #67).
 
 import { resolveSessionThreadMeasurement, type SessionEntry } from "../config/sessions/types.js";

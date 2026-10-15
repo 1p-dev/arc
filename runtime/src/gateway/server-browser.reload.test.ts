@@ -8,7 +8,7 @@ function server(reload?: BrowserControlServer["reload"]): BrowserControlServer &
   return { stop: vi.fn(async () => {}), ...(reload ? { reload } : {}) };
 }
 
-// agency-agent#853: a browser.* hot reload stopped browser control, and the stop
+// old tracker #853: a browser.* hot reload stopped browser control, and the stop
 // closed every managed browser, including one a tool call was still using.
 describe("reloadBrowserControl", () => {
   it("applies the change in place and keeps browser control running when it can", async () => {

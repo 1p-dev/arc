@@ -26,7 +26,7 @@ export const READINESS_CACHE_KEY = "oc:readiness";
 export const READINESS_CACHE_VERSION = 2;
 // Stale entries past this age are ignored and re-probed live. An upgrade can
 // change what onboard.status reports (e.g. a provider migration); a cache older
-// than this should never silently drive the gate. See agency-agent#103.
+// than this should never silently drive the gate. See old tracker #103.
 const READINESS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 
 interface ReadinessCache {
@@ -36,7 +36,7 @@ interface ReadinessCache {
   ts: number;
 }
 
-// Exported for regression tests (agency-agent#103 item 2). Internal otherwise.
+// Exported for regression tests (old tracker #103 item 2). Internal otherwise.
 export function loadReadinessCache(): ReadinessCache | null {
   try {
     const raw = localStorage.getItem(READINESS_CACHE_KEY);
@@ -45,7 +45,7 @@ export function loadReadinessCache(): ReadinessCache | null {
     if (typeof parsed.hasModels !== "boolean" || typeof parsed.ts !== "number") return null;
     // Discard entries from an older cache version or past the TTL. This is the
     // upgrade-safety guard: a stale {hasModels:false} from before an upgrade must
-    // not survive to pin the onboarding/provider-setup page (agency-agent#103).
+    // not survive to pin the onboarding/provider-setup page (old tracker #103).
     if (parsed.v !== READINESS_CACHE_VERSION) return null;
     if (Date.now() - parsed.ts > READINESS_CACHE_TTL_MS) return null;
     return parsed;
@@ -79,7 +79,7 @@ export function useGatewayReadiness(): GatewayReadiness {
   // A cached `true` (configured) fast-paths past the spinner: the safe, common
   // case. A cached `false` is NOT trusted to drive the gate -- we seed null and
   // force a live onboard.status before showing the provider-setup page. This is
-  // the upgrade-safety guard for agency-agent#103: a stale "not configured" from
+  // the upgrade-safety guard for old tracker #103: a stale "not configured" from
   // a transient pre-credential/boot window at upgrade can otherwise pin the
   // onboarding screen even after the backend reports configured. Worst case for a
   // genuinely-unconfigured tenant is a brief spinner; we never wrongly assert

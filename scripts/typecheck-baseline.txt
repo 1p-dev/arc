@@ -97,7 +97,7 @@ tc-web-sdk=0
 # SessionMeta, InlineRun and MemorySystemSettings omitted required fields, so
 # they were shapes their loaders never produce.
 #
-# The rest is listed in agency-agent#574, which also replaces the citation this
+# The rest is listed in old tracker #574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
 # 2026-08-31: 44 -> 23, measured after the chunk-23 rider + R4 content move.

@@ -4,7 +4,7 @@ import { classifyFailoverReason, classifyFailoverReasonFromHttpStatus, isModelNo
 /**
  * A provider's bare `Not Found` is a MODEL verdict, not an unreadable error.
  *
- * Live evidence (agency-agent#686), from a log:
+ * Live evidence (old tracker #686), from a log:
  *
  *   [model-fallback/decision] decision=candidate_failed
  *     requested=anthropic/claude-opus-5 candidate=anthropic/claude-opus-5

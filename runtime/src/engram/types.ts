@@ -64,7 +64,7 @@ export type EngramMemorySettings = {
    * This Memory Space's own safety cooldown (epoch ms), set when one of its
    * runs ends with a fault confined to it that is not certainly permanent,
    * including a run that ended without verified completion
-   * (agency-agent#710, #775). Only this space waits; the coordinator's
+   * (old tracker #710, #775). Only this space waits; the coordinator's
    * global cooldown is untouched.
    */
   cooldownUntil: number | null;
@@ -394,7 +394,7 @@ export type EngramRuntimeAdapter = {
   /**
    * When the run's session last wrote anything, as epoch milliseconds, or null
    * when it has no record. The liveness signal for a run whose health check
-   * went unanswered (agency-agent#627): a session that is still writing is
+   * went unanswered (old tracker #627): a session that is still writing is
    * alive whether or not the typed probe ever reached it.
    */
   sessionActivityAt: (sessionKey: string) => Promise<number | null>;
@@ -482,7 +482,7 @@ export type EngramOperatorFaultNotice =
       /**
        * A Memory Space's baseline check found something the operator has to
        * resolve that does not stop it sleeping, such as notes in an old inbox
-       * folder it could not admit (agency-agent#900). Sent once when the
+       * folder it could not admit (old tracker #900). Sent once when the
        * finding appears; it clears on the first check that no longer finds it.
        */
       kind: "memory_advisory";

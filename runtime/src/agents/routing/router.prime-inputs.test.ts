@@ -10,7 +10,7 @@ vi.mock("../model-catalog.runtime.js", () => ({
 const { _routerInternals, getPrimedInputModalities, primeRouterCatalog } = await import("./router.js");
 
 /**
- * The seam that makes the agency-agent#242 admission gate live rather than
+ * The seam that makes the old tracker #242 admission gate live rather than
  * inert: `input` is declared on every catalogue row, but the fallback chain can
  * only read it if the prime carries it across. Nothing else in the runtime
  * exercises this, and a prime that quietly dropped the field would leave every

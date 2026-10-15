@@ -61,7 +61,7 @@ export function diffSessionSettings(
  * with), which is the ordinary case and reads as before. `"agent"` marks a
  * switch the agent made for itself through its own `models` tool — a real
  * capability, but one an operator has no other way to tell apart, because the
- * event text is identical on every path (agency-agent/agency-agent#331).
+ * event text is identical on every path (old tracker #331).
  */
 export type SessionSettingsOrigin = "agent";
 

@@ -95,7 +95,7 @@ export function estimateCompactionImmutablePromptTokens(params: {
  * exists because the managed compaction path cannot estimate: it assembles the
  * compactor's base-promptless prompt with tools shed (plan 12), so the agent's
  * prompt is never built there and any estimate of it is structurally 0
- * (agency-agent#634).
+ * (old tracker #634).
  *
  * On the first turn `cacheRead` is 0 and `cacheWrite` is the whole prefix; on
  * later turns the sum grows with history, which is why only the first turn

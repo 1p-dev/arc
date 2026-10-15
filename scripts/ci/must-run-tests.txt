@@ -4,7 +4,7 @@
 # pass nor a failure, so the lane goes green and the table says nothing. That is
 # fine for a suite whose absence is a stated decision. It is NOT fine for a
 # suite that guards a security boundary and skips because the ENVIRONMENT was
-# never set up: agency-agent#690, where three tests proving a credential stays
+# never set up: old tracker #690, where three tests proving a credential stays
 # out of a world-readable /proc/<pid>/cmdline had never run in CI, and the two
 # readings ("skipped in CI", "fails on the box") were combined into
 # "environmental, not a defect".

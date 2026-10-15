@@ -1197,11 +1197,11 @@ function ensureEngramFailureColumns(db: DatabaseSync): void {
   );
   ensureColumn("engram_memory_settings", "fault_category", "TEXT");
   ensureColumn("engram_memory_settings", "fault_code", "TEXT");
-  // A per-Memory-Space safety cooldown (agency-agent#710): a run that ends
+  // A per-Memory-Space safety cooldown (old tracker #710): a run that ends
   // without verified completion parks its own space, not the coordinator.
   ensureColumn("engram_memory_settings", "cooldown_until", "INTEGER");
   // The Space's entry in the systemic-failure counter and its park backoff
-  // (agency-agent#775): a fault confined to one Space parks that Space, and
+  // (old tracker #775): a fault confined to one Space parks that Space, and
   // enough Spaces parked the same way pause sleep everywhere.
   ensureColumn("engram_memory_settings", "park_signature", "TEXT");
   ensureColumn("engram_memory_settings", "parked_at", "INTEGER");

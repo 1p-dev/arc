@@ -1,5 +1,5 @@
 /**
- * A Memory Space whose folder lost its workspace registration (agency-agent#901).
+ * A Memory Space whose folder lost its workspace registration (old tracker #901).
  *
  * Sleep addresses a Space through the registered workspace that contains it.
  * When no registered workspace contains the Space, the Space itself can be

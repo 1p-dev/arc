@@ -240,7 +240,7 @@ describe("Engram base prompt contract", () => {
       "A missing or invalid `failure` classification, or any system-wide classification, takes the cautious global safety path.",
     );
     // A transient or unknown fault confined to one Space parks that Space, and
-    // the systemic counter keys on category and code (agency-agent#775).
+    // the systemic counter keys on category and code (old tracker #775).
     expect(prompt).toContain("A transient or unknown `memory_space` fault pauses only the current Memory Space");
     expect(prompt).toContain("name the kind of fault in those two fields, never this Memory Space, a path or a file");
     expect(prompt).toContain("The tools enforce the active target and its zone policies");

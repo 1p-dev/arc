@@ -23,7 +23,7 @@ The runtime re-reads `1p.json` on every restart and validates it against [player
 3. The dashboard shows "Error: Upgrade failed" -- misleading. The pod is in CrashLoopBackOff because the file you wrote is unloadable.
 4. Recovery needs shell on the host: scale deploy to 0, mount the PVC in a fix-pod, hand-edit the JSON, scale back. The customer cannot self-heal.
 
-This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/63). Treat any write as a potential platform shutdown.
+This is old tracker issue #63. Treat any write as a potential platform shutdown.
 
 ## The non-negotiables
 

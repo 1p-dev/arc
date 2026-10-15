@@ -20,7 +20,7 @@ import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
  *
  * So a stale config row or a leftover auth profile silently resurrected a
  * provider the operator had switched off, and the route kept offering its
- * models. Found by the routing/fallover audit (agency-agent#488); the same
+ * models. Found by the routing/fallover audit (old tracker #488); the same
  * two bypasses are why a catalogue miss could be recorded against a provider
  * the instance holds no credential for.
  *

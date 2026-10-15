@@ -12,7 +12,7 @@ import { isModelUnavailableOnAccountErrorMessage } from "./failover-matches.js";
  * NAME, and that is an ACCOUNT verdict about one model -- not a missing model,
  * and not a bad credential.
  *
- * Live evidence (agency-agent#732, tenant.example.com 0.3.230, chat
+ * Live evidence (old tracker #732, tenant.example.com 0.3.230, chat
  * agent:main:aa:feaa586b, 2026-09-14 19:12-20:21Z), verbatim:
  *
  *   The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT

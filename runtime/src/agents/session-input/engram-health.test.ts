@@ -390,7 +390,7 @@ describe("Engram summarise_file continuation admission", () => {
   });
 });
 
-describe("Engram health check reaches a run that is still working (agency-agent#627)", () => {
+describe("Engram health check reaches a run that is still working (old tracker #627)", () => {
   /**
    * The failure this reproduces: `markEngramHealthCheckSent` arms the reply
    * deadline, a single steer is attempted, the run happens not to be streaming
@@ -517,7 +517,7 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     // A plain refusal means "not streaming right now" and is worth waiting
     // out. A THROWN steer means the admission is dead -- the run was aborted
     // -- and on mai the first fix hammered that every two seconds for ninety
-    // seconds (agency-agent#627).
+    // seconds (old tracker #627).
     const db = createDb();
     const health = prepareRunningHealthCheck(db);
     mocks.loadSessionEntry.mockReturnValue({
@@ -642,7 +642,7 @@ describe("Engram health check reaches a run that is still working (agency-agent#
   });
 });
 
-describe("Engram health-check steer diagnostics (agency-agent#627)", () => {
+describe("Engram health-check steer diagnostics (old tracker #627)", () => {
   it("logs at info, with the reason and the queue id, when the run refuses the steer", async () => {
     const db = createDb();
     const health = prepareRunningHealthCheck(db);

@@ -406,7 +406,7 @@ class InPlaceReader {
 /**
  * A membership whose entity is not present once the entities have been written
  * is dropped rather than applied, because writing it would recreate the
- * dangling row that inflates project counts (agency-agent#240). The plan is
+ * dangling row that inflates project counts (old tracker #240). The plan is
  * filtered at plan time, so anything landing here is an entity whose write was
  * skipped or failed afterwards -- worth a line, never worth failing the import.
  */

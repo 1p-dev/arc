@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * agency-agent#859: an always-on instruction file over the prompt limit was cut
+ * old tracker #859: an always-on instruction file over the prompt limit was cut
  * with no log line, and the prompt gave the agent only a marker in the middle
  * of the text. The cut is now logged once per file size, and the agent is told
  * before the text that the file is not whole, and where the gap is.

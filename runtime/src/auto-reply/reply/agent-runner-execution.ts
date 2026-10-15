@@ -333,7 +333,7 @@ async function runAgentTurnWithFallbackUnchecked(
         runId,
         includeFallbackTransition: true,
         // The image travels with the persisted user turn, so a continuation
-        // resends it to whichever candidate answers (agency-agent#242).
+        // resends it to whichever candidate answers (old tracker #242).
         requiresImageInput: turnCarriesImageInput({
           prompt: imageReferenceText(params.commandBody, params.followupRun.inboundSystemEntries),
           imagePaths: inboundImagePaths(params.followupRun.inboundSystemEntries),

@@ -343,7 +343,7 @@ export async function teardownAgentRegistration(params: {
     // The coordinator's own row goes with each Space, before the registry row
     // that locates it. Deleting an agent is the commonest way a Memory Space
     // disappears, so skipping this is how `engram_memory_settings` orphans
-    // accumulated in the first place (agency-agent#643).
+    // accumulated in the first place (old tracker #643).
     //
     // Its Fold project goes too, the way step 2 already deletes the workspace
     // corpus project: the files stay on disk by contract, but the index is

@@ -1427,7 +1427,7 @@ function wrapStreamRepairMalformedToolCallArguments(
             // object, and when SSE arrives in a burst the adapter has already
             // finalised the real arguments on it before this consumer runs --
             // so the only sound mutation is writing a repair computed here,
-            // never a placeholder for "no repair needed" (agency-agent#418).
+            // never a placeholder for "no repair needed" (old tracker #418).
             const raw = partialJsonByIndex.get(event.contentIndex);
             const repair = raw ? tryParseMalformedToolCallArguments(raw) : undefined;
             if (repair) {

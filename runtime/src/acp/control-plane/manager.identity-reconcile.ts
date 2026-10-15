@@ -86,7 +86,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     params.setCachedHandle(params.sessionKey, nextHandle);
   }
 
-  // The agent's current model as the status states it (agency-agent#852): a
+  // The agent's current model as the status states it (old tracker #852): a
   // persistent session's harness can move model between turns, so the row
   // follows it. A status that names none leaves the recorded one alone.
   const reportedModel = runtimeStatus?.currentModel?.trim() || undefined;

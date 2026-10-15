@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # `models.*` -- provider catalog and model definitions
 
-This is the most failure-prone section. Issue [#63](https://github.com/agency-agent/agency-agent/issues/63) was a write to this section.
+This is the most failure-prone section. Old tracker issue #63 was a write to this section.
 
 ## READ FIRST -- provider connection has moved out of config
 

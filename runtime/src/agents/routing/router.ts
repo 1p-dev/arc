@@ -813,7 +813,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
  * Providers safe to pick implicitly, scanned FIRST. Subscription-style
  * (Claude Pro OAuth, Codex OAuth) with predictable per-token cost. Other
  * providers are still considered afterwards in declared order -- the operator
- * connected them deliberately -- but never ahead of these. (agency-agent#37:
+ * connected them deliberately -- but never ahead of these. (old tracker #37:
  * implicitly preferring an arbitrary API-key provider caused a billing leak.)
  */
 const IMPLICIT_DEFAULT_PREFERRED_PROVIDERS = ["anthropic", "openai-codex"] as const;
@@ -900,7 +900,7 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
   // row -- while this answer is built from three contributions, so the other two
   // have to honour it explicitly. Without that, a stale config row or a leftover
   // auth profile silently resurrects a provider the operator switched off, and
-  // the router keeps offering its models (agency-agent#488).
+  // the router keeps offering its models (old tracker #488).
   //
   // The derivation itself is the canon's (one owner: absence of a row is NOT a
   // disable, only an explicit `enabled: false` counts, alias-normalised so the
@@ -932,7 +932,7 @@ function connectedProviderIds(cfg: PlayerOneConfig): string[] {
  * to skip what cannot answer, and an unauthenticated provider cannot answer at
  * all: without this a capability or rule chain hands a worker a model it can
  * never dispatch, and the run dies at startup instead of falling through to a
- * provider the operator actually connected (agency-agent#345).
+ * provider the operator actually connected (old tracker #345).
  *
  * FAIL-OPEN on an empty connected set. No visible connection means the signals
  * are missing, not that the instance has no providers, and filtering every
@@ -1084,7 +1084,7 @@ export function resolveProviderFlagships(cfg: PlayerOneConfig): Record<string, s
  * configuration).
  *
  * Feeds the models.list `routed` annotation so pickers can show that a model
- * excluded from every chain is still manually selectable (agency-agent#181:
+ * excluded from every chain is still manually selectable (old tracker #181:
  * operators read "removed from routing" as "gone", then report a bug when the
  * picker still offers it). Uses the same compiled cache as resolution, so it
  * stays consistent with what resolveRoute would actually pick.
@@ -1625,7 +1625,7 @@ function resolveBelowNeedTiers(params: {
     const resolved = resolveListRef({ use: { role: ctx.scope }, compiled, where: "capability" });
     // The catalogue grades models, it does not know who is connected, so this
     // is where a coding/reasoning worker would otherwise be handed a provider
-    // it has no credentials for and fail to start (agency-agent#345).
+    // it has no credentials for and fail to start (old tracker #345).
     const chain =
       resolved &&
       restrictToConnectedProviders({

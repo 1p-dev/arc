@@ -855,7 +855,7 @@ describe("routing store", () => {
  * flagged model is demoted to the back of the chain rather than deleted from
  * it (`appendLastResortQuarantined`). These cover the split that makes that
  * safe: only `model_not_found` comes back, and only where it can dispatch.
- * Background: agency-agent#346, and the 2026-07-29 false-quarantine fix.
+ * Background: old tracker #346, and the 2026-07-29 false-quarantine fix.
  */
 describe("quarantine last-resort demotion", () => {
   it("prefers healthy models and appends the flagged one behind them", () => {
@@ -917,7 +917,7 @@ describe("quarantine last-resort demotion", () => {
     }
   });
 
-  it("keeps a collapsed per-chat pin usable after the healthy chain (agency-agent#346)", async () => {
+  it("keeps a collapsed per-chat pin usable after the healthy chain (old tracker #346)", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET] } });
     await setSessionRoute("agent:main:pinned", { models: [GPT] });
@@ -1011,7 +1011,7 @@ describe("quarantine last-resort demotion", () => {
     // Both are quarantined and both are retryable, so ONLY connectivity
     // separates them: anthropic comes back as a last resort, openai does not.
     // Retrying an unconnected provider cannot succeed, and appending it would
-    // hand the run the very thing agency-agent#345 removed.
+    // hand the run the very thing old tracker #345 removed.
     expect(`${route.primary?.provider}/${route.primary?.model}`).toBe(SONNET);
     expect(route.fallbacks).toEqual([HAIKU]);
     expect(route.restoredQuarantined).toEqual([HAIKU]);

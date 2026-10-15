@@ -31,7 +31,7 @@ Inspect before changing anything:
 
 `workspace_manage_access_required`, or the Memory equivalent, on a resource the operator can plainly see is this fault, not a broken tool. `use` grants read; `manage` is what deletion and editing need, and a resource holding only `use` links has no caller who can supply it.
 
-It arises from history rather than from a live defect. Deleting a project used to re-home its members into Default Project on `use` regardless of the access they held, stranding them there ([#403](https://github.com/agency-agent/agency-agent/issues/403), fixed in 0.3.157). The re-home now carries the access forward, so this stops being created, but existing rows were never rewritten: once the source project is gone there is no record of what the access should have been, so nothing repairs them automatically.
+It arises from history rather than from a live defect. Deleting a project used to re-home its members into Default Project on `use` regardless of the access they held, stranding them there (old tracker #403, fixed in 0.3.157). The re-home now carries the access forward, so this stops being created, but existing rows were never rewritten: once the source project is gone there is no record of what the access should have been, so nothing repairs them automatically.
 
 `unmanaged` reports each one with its projects, plus the `bulk_update` template that raises it. Pass `query` with the resource name or id when you are chasing a specific complaint: an instance that has carried this a while lists dozens, and the list is capped, so the one you were asked about may not be in the first page. Two things it deliberately does not do:
 

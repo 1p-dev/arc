@@ -5,7 +5,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { AcpRuntime, AcpRuntimeStatus } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
 
-// agency-agent#852: before a turn sends the harness a model, the agent's
+// old tracker #852: before a turn sends the harness a model, the agent's
 // advertised list (the runtime's status) decides whether it is sent. The route
 // is stubbed so a catalogue default can name a fixture row; the choice itself
 // (chooseHarnessModel) runs for real on the fixture catalogue.
@@ -203,7 +203,7 @@ describe("chooseSessionHarnessModel, the spawn's read of the same choice", () =>
   });
 });
 
-describe("the notice is worded by how the backend launches the agent (agency-agent#852 follow-up)", () => {
+describe("the notice is worded by how the backend launches the agent (old tracker #852 follow-up)", () => {
   useFixtureCatalogue();
 
   beforeEach(() => {
@@ -255,7 +255,7 @@ describe("the notice is worded by how the backend launches the agent (agency-age
   });
 });
 
-describe("the model the agent reports as current (agency-agent#852 follow-up)", () => {
+describe("the model the agent reports as current (old tracker #852 follow-up)", () => {
   useFixtureCatalogue();
 
   beforeEach(() => {

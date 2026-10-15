@@ -1,4 +1,4 @@
-// A coding provider for the advertised-model check (lane {L17}, 2026-09-25, agency-agent#852): a harness CLI offers
+// A coding provider for the advertised-model check (lane {L17}, 2026-09-25, old tracker #852): a harness CLI offers
 // only the models its own build knows, and Player One picks from that list. Four coding rows, three dated and one undated,
 // so "the newest row the CLI offers" has an answer; harness names on two of them, as the Claude adapter's tiers are;
 // and a superseded id, the kind of id an older CLI still offers.

@@ -440,7 +440,7 @@ export function resolveModelRefFromString(params: {
 /**
  * The instance's default model: the Model Router's answer for a run with no
  * context. Implicit defaults (no catch-all configured) are embedded in the
- * router, including the agency-agent#37 billing safety (subscription
+ * router, including the old tracker #37 billing safety (subscription
  * providers preferred). Undefined when the router has no model at all, which
  * is an instance with no provider connected: there is no model to name, and a
  * caller that needs one to run a turn refuses rather than inventing one.

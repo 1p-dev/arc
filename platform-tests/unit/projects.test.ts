@@ -240,7 +240,7 @@ describe("project schema and data layer", () => {
     });
   });
 
-  // agency-agent#240: membership accepted references to jobs that were never
+  // old tracker #240: membership accepted references to jobs that were never
   // created, and removing the last one re-homed the row into Default Project
   // where it kept inflating the job count with no way to clear it.
   it("refuses membership for a job that does not exist and clears legacy orphan rows", () => {
@@ -298,7 +298,7 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("contact_list")).toEqual({ list_main: [project.id] });
   });
 
-  // agency-agent#401: the same gap, for the type whose id names its Workspace.
+  // old tracker #401: the same gap, for the type whose id names its Workspace.
   it("refuses a flow whose Workspace is gone and keeps one whose Workspace survives", () => {
     const timestamp = "2026-07-10T10:00:00.000Z";
     getDb()

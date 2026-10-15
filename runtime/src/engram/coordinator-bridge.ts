@@ -190,7 +190,7 @@ export async function triggerCoordinatedSleep(slug: string): Promise<EngramSleep
  * two ways: the row still outlived the Space forever, and only the
  * `memory_systems.delete` RPC ever called it -- the `memory_system_delete` tool
  * did not, so a Space deleted by an agent left a coordinator row that was still
- * marked enabled (agency-agent#643).
+ * marked enabled (old tracker #643).
  *
  * Call this BEFORE unregistering the Space, while the registry row still
  * resolves, and AFTER any filesystem work: the coordinator delete and the

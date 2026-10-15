@@ -788,7 +788,7 @@ describe("native PDF provider API calls", () => {
     expect(JSON.parse(opts.body).system).toBeUndefined();
   });
 
-  it("anthropicAnalyzePdf authenticates an OAuth token as a bearer credential (agency-agent#420)", async () => {
+  it("anthropicAnalyzePdf authenticates an OAuth token as a bearer credential (old tracker #420)", async () => {
     const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
     const fetchMock = mockFetchResponse({
       ok: true,
