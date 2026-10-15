@@ -40,6 +40,22 @@ MATRIX="${2:?}"
 BOOT_RESULT="${3:-skipped}"
 SHA="${4:-unknown}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# A CHANGED-FILES BATTERY (env, so a ref without these reads none of them):
+#   BATTERY_CHANGED_SINCE  the base sha; set only for such a run
+#   BATTERY_SKIPPED_JSON   [{lane, reason}] the matrix left out: nothing they
+#                          cover changed, so they took no runner
+#   BOOT_SCOPE             `skip` when the boot rehearsal's reach saw no change
+#   BATTERY_LANE_FILTER    the dispatch's lanes input, for the closing line
+# Each row then gains a scope -- full (why), affected-only (N of M) or skipped
+# (why, and the run it stands on) -- so a skipped lane is never read as a pass
+# of everything, and the verdict says the run is evidence only together with
+# the one at the base.
+SINCE="${BATTERY_CHANGED_SINCE:-}"
+SKIPPED_JSON="${BATTERY_SKIPPED_JSON:-}"
+[ -n "$SKIPPED_JSON" ] || SKIPPED_JSON="[]"
+BOOT_SCOPE="${BOOT_SCOPE:-}"
+LANE_FILTER_GIVEN="${BATTERY_LANE_FILTER:-}"
+SHORT_SINCE="${SINCE:0:12}"
 
 baseline_for() {
   local v
@@ -66,10 +82,46 @@ for entry in matrix:
     slices[lane].append((i, n, entry.get("id") or lane))
 
 COUNTS = re.compile(r"files (\d+)/(\d+)f(?:/(\d+)s)? tests (\d+)/(\d+)f(?:/(\d+)s)?")
-RANK = {"pass": 0, "fail": 1, "harness": 2}
+# `unaffected` (a changed-files slice that ran nothing) ranks below a pass:
+# it never makes a lane worse, and a lane is unaffected only if every slice is.
+RANK = {"unaffected": -1, "pass": 0, "fail": 1, "harness": 2}
+SCOPE = re.compile(r" SCOPE:(\S+)")
 
 def body(line):
     return re.sub(r" ===$", "", re.sub(r"^=== \S+ (exit=\d+ )?", "", line))
+
+def fold_scope(scopes):
+    """One lane's scope from its slices': full if any slice ran whole for a
+    reason of its own, skipped if every slice found nothing, and otherwise the
+    affected counts summed, N of M, with how each was selected."""
+    known = [s for s in scopes if s]
+    if not known:
+        return None
+    for s in known:
+        if s.startswith("full:") and not s.startswith("full:all-affected"):
+            return s
+    if len(known) == len(scopes) and all(s.startswith("skip:") for s in known):
+        if all(s.startswith("skip:no-affected:") for s in known):
+            total = sum(int(s.rsplit("/", 1)[1]) for s in known)
+            return f"skip:no-affected:0/{total}"
+        return known[0]
+    n = m = g = r = o = 0
+    for s in known:
+        parts = s.split(":")
+        if s.startswith("affected:") and len(parts) >= 2:
+            a, b = (int(x) for x in parts[1].split("/"))
+            n, m = n + a, m + b
+            if len(parts) >= 3:
+                x, y, z = (int(v) for v in parts[2].split("/"))
+                g, r, o = g + x, r + y, o + z
+        elif s.startswith("full:all-affected") or s.startswith("skip:no-affected"):
+            a, b = (int(x) for x in parts[-1].split("/"))
+            n, m = n + a, m + b
+            if s.startswith("full:"):
+                g += a
+    if m and n == m:
+        return f"full:all-affected:{n}/{m}"
+    return f"affected:{n}/{m}:{g}/{r}/{o}"
 
 for lane in order:
     parts = sorted(slices[lane])
@@ -89,15 +141,27 @@ for lane in order:
     if not present:
         continue  # no row at all: the lane is NO RESULT, exactly as unsharded
     n = parts[0][1]
+    # A changed-files slice carries its scope on its line; it is folded on its
+    # own and kept out of the counts.
+    slice_scopes = []
+    for _, _, f in present:
+        m = SCOPE.search(f[2])
+        slice_scopes.append(m.group(1) if m else None)
+        f[2] = SCOPE.sub("", f[2])
+    lane_scope = fold_scope(slice_scopes)
     rc = max(int(f[1]) if f[1].isdigit() else 1 for _, _, f in present)
     lane_exit = max(
         int(m.group(1)) if (m := re.search(r" exit=(\d+)", f[2])) else rc for _, _, f in present
     )
     worst = max(present, key=lambda p: RANK.get(p[2][4], 1))
     status, verdict = worst[2][4] or "fail", worst[2][3]
-    summaries = [(i, body(f[2])) for i, _, f in present]
+    # Slices that ran nothing have no counts to add.
+    ran_slices = [p for p in present if p[2][4] != "unaffected"]
+    summaries = [(i, body(f[2])) for i, _, f in ran_slices]
     counts = [COUNTS.search(s) for _, s in summaries]
-    if all(counts):
+    if not ran_slices:
+        summary = "UNAFFECTED (no affected tests in any slice)"
+    elif all(counts):
         tot = [sum(int(m.group(k) or 0) for m in counts) for k in range(1, 7)]
         flags = []
         for name in ("ZERO-TEST", "SUB-LANES", "TIMEOUTS"):
@@ -135,6 +199,8 @@ for lane in order:
         summary += " MISSING-SHARDS:" + ",".join(missing)
         rc = max(rc, 1)
         status = status if RANK.get(status, 1) >= 1 else "fail"
+    if lane_scope:
+        summary += f" SCOPE:{lane_scope}"
     line = f"=== {lane} exit={lane_exit} {summary} ==="
     with open(os.path.join(out, lane + ".tsv"), "w") as fh:
         fh.write("\t".join([lane, str(rc), line, verdict, status]) + "\n")
@@ -144,7 +210,19 @@ PY
   echo "battery-summary: could not read the matrix or fold its rows." >&2
   exit 1
 }
-if [ -z "$expected" ]; then
+# The lanes a changed-files run skipped before any job started, as
+# "<lane>\t<reason>" lines.
+skipped_rows="$(python3 -c '
+import json, sys
+for e in json.loads(sys.argv[1] or "[]"):
+    print(str(e.get("lane", "?")) + "\t" + str(e.get("reason", "")))
+' "$SKIPPED_JSON")" || {
+  echo "battery-summary: could not read BATTERY_SKIPPED_JSON." >&2
+  exit 1
+}
+if [ -z "$expected" ] && [ -z "$skipped_rows" ]; then
+  # An empty matrix is a report only when a changed-files run skipped every
+  # lane by name; otherwise it ran nothing and there is nothing to say.
   echo "battery-summary: the matrix names no lanes -- nothing to report on." >&2
   exit 1
 fi
@@ -157,27 +235,82 @@ if [ "$BOOT_RESULT" != "skipped" ]; then
 boot-matrix"
 fi
 
+# A scope token as the table says it.
+scope_text() {
+  local s="$1" n m g r o rest
+  case "$s" in
+    "") echo "full" ;;
+    full:all-affected:*) echo "full (every test is affected: ${s##*:})" ;;
+    full:*) echo "full (${s#full:})" ;;
+    affected:*)
+      rest="${s#affected:}"
+      n="${rest%%/*}"
+      rest="${rest#*/}"
+      m="${rest%%:*}"
+      rest="${rest#*:}"
+      g="${rest%%/*}"
+      rest="${rest#*/}"
+      r="${rest%%/*}"
+      o="${rest#*/}"
+      echo "affected-only (${n} of ${m}; ${g} by import, ${r} by name, ${o} opaque)"
+      ;;
+    skip:no-affected:*) echo "skipped (no affected tests: ${s##*:}; evidence \`${SHORT_SINCE}\`)" ;;
+    skip:*) echo "skipped ($(printf '%s' "${s#skip:}" | tr '-' ' '); evidence \`${SHORT_SINCE}\`)" ;;
+    *) echo "$s" ;;
+  esac
+}
+
 echo "## Release battery -- \`${SHA}\`"
 echo
-echo "| lane | exit | files | tests | failures | note |"
-echo "|---|---|---|---|---|---|"
+if [ -n "$SINCE" ]; then
+  echo "Changed-files run: each lane ran whole, ran only the tests the files changed since \`${SHORT_SINCE}\` can affect, or was skipped, as its scope says."
+  echo
+  echo "| lane | exit | files | tests | failures | note | scope |"
+  echo "|---|---|---|---|---|---|---|"
+else
+  echo "| lane | exit | files | tests | failures | note |"
+  echo "|---|---|---|---|---|---|"
+fi
 
 failed=0
 partial=""
 harness_faults=""
 must_run_skips=""
 did_not_run=""
+n_full=0
+n_affected=0
+n_skipped=0
+# The scope cell, in a changed-files run only.
+scope_cell() {
+  [ -n "$SINCE" ] && printf ' %s |' "$1"
+  return 0
+}
 while read -r lane; do
   [ -n "$lane" ] || continue
   row="$FOLDED/${lane}.tsv"
   if [ ! -f "$row" ]; then
-    echo "| \`$lane\` | - | - | - | - | **NO RESULT** -- the job wrote no row (cancelled, timed out or crashed) |"
+    echo "| \`$lane\` | - | - | - | - | **NO RESULT** -- the job wrote no row (cancelled, timed out or crashed) |$(scope_cell -)"
     failed=1
     continue
   fi
   # Field 4 is the lane's own RESULT: line; the exit column already carries it.
   IFS=$'\t' read -r _ rc line _verdict status < "$row"
   summary="$(printf '%s' "$line" | sed -E 's/^=== [^ ]+ (exit=[0-9]+ )?//; s/ ===$//')"
+  # The scope is its own token; it goes to its own column, not the note.
+  lane_scope="$(printf '%s' "$summary" | sed -nE 's/.* ?SCOPE:([^ ]+).*/\1/p')"
+  summary="$(printf '%s' "$summary" | sed -E 's/ ?SCOPE:[^ ]+//')"
+  if [ "$lane" != "boot-matrix" ]; then
+    case "$lane_scope" in
+      skip:*) n_skipped=$(( n_skipped + 1 )) ;;
+      affected:*) n_affected=$(( n_affected + 1 )) ;;
+      *) n_full=$(( n_full + 1 )) ;;
+    esac
+  fi
+  if [ "${status:-}" = "unaffected" ]; then
+    echo "| \`$lane\` | $rc | - | - | - | ran nothing: no test it runs can be reached by the change |$(scope_cell "$(scope_text "${lane_scope:-skip:no-affected}")")"
+    [ "$rc" = "0" ] || failed=1
+    continue
+  fi
   files="-"
   tests="-"
   fails="-"
@@ -269,10 +402,21 @@ while read -r lane; do
       ;;
   esac
   [ "$rc" = "0" ] || failed=1
-  echo "| \`$lane\` | $rc | $files | $tests | $fails | ${note:- } |"
+  echo "| \`$lane\` | $rc | $files | $tests | $fails | ${note:- } |$(scope_cell "$(scope_text "$lane_scope")")"
 done <<EOF
 $expected
 EOF
+# The lanes the path stage skipped before any job started: named, with why.
+while IFS=$'\t' read -r lane reason; do
+  [ -n "$lane" ] || continue
+  n_skipped=$(( n_skipped + 1 ))
+  echo "| \`$lane\` | - | - | - | - | not run: nothing it covers changed |$(scope_cell "$(scope_text "skip:${reason}")")"
+done <<EOF
+$skipped_rows
+EOF
+if [ "$BOOT_SCOPE" = "skip" ] && [ ! -f "$FOLDED/boot-matrix.tsv" ]; then
+  echo "| \`boot-matrix\` | - | - | - | - | not run: nothing it builds or boots changed |$(scope_cell "skipped (no change in reach; evidence \`${SHORT_SINCE}\`)")"
+fi
 
 echo
 echo "Counts are \`scripts/test-all.sh\`'s own, in its \`files N/Ff tests N/Ff\` shape."
@@ -299,6 +443,10 @@ elif [ -n "$harness_faults" ]; then
   echo "**RESULT: HARNESS FAULT -- ${harness_faults}.** Those lanes produced no readable"
   echo "counts, so this battery says nothing about them either way. Read their uploaded"
   echo "logs; the rest of the table stands on its own."
+elif [ "$failed" = "0" ] && [ -n "$SINCE" ]; then
+  echo "**RESULT: clean for what ran.** Changed-files run since \`${SHORT_SINCE}\`: ${n_full} full, ${n_affected} affected-only, ${n_skipped} skipped."
+  echo "A skipped or affected-only lane is evidence only together with the run at \`${SHORT_SINCE}\`."
+  [ -n "$partial" ] && echo "PARTIAL lanes as well: ${partial}; cite the run that covered the other slices."
 elif [ "$failed" = "0" ] && [ -n "$partial" ]; then
   echo "**RESULT: clean for what ran; PARTIAL lanes: ${partial}.** The slices this battery"
   echo "was not asked for have no result here: cite the run that covered them."
@@ -310,5 +458,12 @@ fi
 if [ "$failed" != "0" ] && [ -n "$partial" ]; then
   echo
   echo "Also PARTIAL by request: ${partial}."
+fi
+# What the next changed-files battery may stand on. A filtered run covered only
+# the lanes it ran, so it cannot be the base for the ones it did not.
+echo
+echo "This sha may be the next \`changed_since\` only if RESULT is clean and \`lanes\` was empty."
+if [ -n "$LANE_FILTER_GIVEN" ]; then
+  echo "It was not empty here (\`lanes=${LANE_FILTER_GIVEN}\`), so this run is no base for the lanes it left out."
 fi
 exit "$failed"

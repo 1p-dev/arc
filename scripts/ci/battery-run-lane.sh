@@ -30,6 +30,12 @@
 #   fail     the lane ran and its verdict is not clean              exit 1
 #   harness  no parseable summary, or no lane line at all           exit 2
 #
+# and a fourth in a changed-files battery (BATTERY_CHANGED_SINCE):
+#
+#   unaffected  nothing this lane runs can be reached by the change,  exit 0
+#               so it ran nothing (test-all.sh's UNAFFECTED); its
+#               evidence is the battery at the base
+#
 # The verdict itself is never re-derived here: `pass` and `fail` are
 # test-all.sh's own exit code, which is what keeps a known-red typecheck (tc-*
 # exits non-zero every run against its baseline) reading correctly. `harness`
@@ -76,6 +82,10 @@ rc=0
 # runtime-e2e exists only under --with-e2e; any other lane is unaffected by it.
 extra=()
 [ "$LANE" = "runtime-e2e" ] && extra+=(--with-e2e)
+# A changed-files battery: test-all.sh decides whether this lane runs whole,
+# runs only its affected tests, or runs nothing (UNAFFECTED), from the list in
+# TEST_ALL_CHANGED_FILES that the lanes job computed.
+[ -n "${BATTERY_CHANGED_SINCE:-}" ] && extra+=("--changed-since=${BATTERY_CHANGED_SINCE}")
 
 # THE MEMORY PROBE (BATTERY_MEM_PROBE=1, tc-runtime today). That lane was killed
 # on hosted runners with exit 143 and an empty log, so nothing said how much it
@@ -174,6 +184,14 @@ case "$summary" in
     status=harness
     exit_code=2
     ;;
+  # Nothing this lane runs could be affected by the change. Not a failure, and
+  # not a pass either: the summary shows it as skipped, with the run it stands
+  # on, and the job does not fail.
+  UNAFFECTED*)
+    status=unaffected
+    exit_code=0
+    [ "$rc" = "0" ] || { status=fail; exit_code=1; }
+    ;;
   *)
     if [ "$rc" = "0" ]; then
       status=pass
@@ -185,10 +203,26 @@ case "$summary" in
     ;;
 esac
 
+# The lane's scope in a changed-files run (full, affected-only, or skipped,
+# with its reason) is its own line in the transcript, so the classification
+# above never sees it: NO-SUMMARY is matched for equality. It joins the row's
+# lane line only now, for the summary's scope column.
+scope="$(grep -E "^=== ${LANE} SCOPE:" "$transcript" | tail -1 | sed -E 's/^=== [^ ]+ (SCOPE:[^ ]+) ===$/\1/' | tr -d '\t"')"
+[ -n "$scope" ] && line="${line% ===} ${scope} ==="
+
 printf '%s\t%s\t%s\t%s\t%s\n' "$LANE" "$exit_code" "$line" "$verdict" "$status" \
   > "$ROWS_DIR/${ROW_ID}.tsv"
 
 lane_log="$OUT_DIR/${LANE}.log"
+# Every changed-files job leaves both files, whatever happened: the upload
+# refuses an empty directory, and a reader looks for the selection where the
+# evidence would be.
+if [ -n "${BATTERY_CHANGED_SINCE:-}" ]; then
+  [ -f "$lane_log" ] || printf '%s\n%s\n' "$line" "$verdict" > "$lane_log"
+  [ -f "$OUT_DIR/${LANE}.selection.json" ] \
+    || printf '{"lane":"%s","scope":"%s","since":"%s"}\n' "$LANE" "${scope#SCOPE:}" "$BATTERY_CHANGED_SINCE" \
+      > "$OUT_DIR/${LANE}.selection.json"
+fi
 
 # THE SUMMARY-LINE PROBE. test-all.sh parses each lane's counts out of the
 # vitest summary with `^ +Test Files`, and on the first CI battery that matched
@@ -235,8 +269,10 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
 fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  heading="${status} (lane exit ${lane_exit})"
+  [ "$status" = "unaffected" ] && heading="skipped (no affected tests)"
   {
-    echo "### ${ROW_ID} -- ${status} (lane exit ${lane_exit})"
+    echo "### ${ROW_ID} -- ${heading}"
     echo
     echo '```'
     echo "$line"

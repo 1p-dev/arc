@@ -4,7 +4,7 @@
 #
 #   scripts/ci/battery-matrix.sh [lane-filter]
 #
-# battery-capabilities: slices
+# battery-capabilities: slices changed-since
 #
 # (That line is read by battery.yml, which comes from the default branch while
 # this script comes from the ref under test: a dispatch asking for a slice
@@ -192,13 +192,36 @@ args=(--list)
 [ -n "$LANE_FILTER" ] && args+=("--lanes=$LANE_FILTER")
 args+=(${e2e_args[@]+"${e2e_args[@]}"})
 
-list="$(bash "$ROOT/scripts/test-all.sh" "${args[@]}")"
+# CHANGED-FILES MODE (BATTERY_CHANGED_SINCE, with the list of changed files in
+# TEST_ALL_CHANGED_FILES): the listing gains test-all.sh's SCOPE column,
+# computed ONCE here from the paths alone (scripts/lane-scope.py). A lane it
+# skips takes no runner: it leaves the matrix and is named, with its reason, in
+# $BATTERY_MATRIX_SIDE/skipped.json for the summary. Every other entry carries
+# `scope` (full or candidate) and `reason`; a candidate lane's own job decides
+# which of its tests run. The shard probe below is not given the changed list:
+# how a lane slices does not depend on what changed.
+CHANGED_SINCE="${BATTERY_CHANGED_SINCE:-}"
+list_args=("${args[@]}")
+[ -n "$CHANGED_SINCE" ] && list_args+=("--changed-since=$CHANGED_SINCE")
+list="$(bash "$ROOT/scripts/test-all.sh" "${list_args[@]}")"
 
 # Column 1 is the lane, column 2 its directory -- or the literal "(SKIPPED)"
-# when the filter excluded it. Row 1 is the header.
+# when the filter excluded it -- and, in changed-files mode, column 3 its
+# scope. Row 1 is the header.
 lanes="$(printf '%s\n' "$list" | awk 'NR>1 && $2 != "(SKIPPED)" { print $1 }')"
+declare -A SCOPE=()
+if [ -n "$CHANGED_SINCE" ]; then
+  while read -r lane _dir scope _rest; do
+    [ -n "$lane" ] && SCOPE["$lane"]="$scope"
+  done <<EOF
+$(printf '%s\n' "$list" | awk 'NR>1 && $2 != "(SKIPPED)"')
+EOF
+fi
 
 count="$(printf '%s' "$lanes" | grep -c . || true)"
+# (In changed-files mode an EMPTY MATRIX is allowed below, and only there: it
+# means every lane was skipped, each named with its reason in skipped.json for
+# the summary, which reports them rather than a green nothing.)
 if [ "${count:-0}" -eq 0 ]; then
   # An empty matrix would spawn no jobs and let the battery report green having
   # run nothing at all -- the exact silent pass test-all.sh's per-lane split
@@ -210,8 +233,24 @@ fi
 
 json="["
 sep=""
+skipped_json="["
+skipped_sep=""
 while read -r lane; do
   [ -n "$lane" ] || continue
+  extra=""
+  if [ -n "$CHANGED_SINCE" ]; then
+    lane_scope="${SCOPE[$lane]:-full:undeclared}"
+    lane_reason="$(printf '%s' "${lane_scope#*:}" | tr -d '"\\')"
+    case "$lane_scope" in
+      skip:*)
+        skipped_json="${skipped_json}${skipped_sep}{\"lane\":\"${lane}\",\"reason\":\"${lane_reason}\"}"
+        skipped_sep=","
+        continue
+        ;;
+      candidate*) extra=",\"scope\":\"candidate\",\"reason\":\"${lane_reason}\"" ;;
+      *) extra=",\"scope\":\"full\",\"reason\":\"${lane_reason}\"" ;;
+    esac
+  fi
   case "$lane" in
     runtime-unit | tests-unit) t=120 ;;
     runtime-channels | runtime-agents) t=90 ;;
@@ -308,7 +347,7 @@ while read -r lane; do
       id="$lane"
       title="$lane"
     fi
-    json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${st},\"scale\":${s},\"shard\":${i},\"shards\":${n},\"id\":\"${id}\",\"name\":\"${title}\"}"
+    json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${st},\"scale\":${s},\"shard\":${i},\"shards\":${n},\"id\":\"${id}\",\"name\":\"${title}\"${extra}}"
     sep=","
     i=$(( i + 1 ))
   done
@@ -316,5 +355,20 @@ done <<EOF
 $lanes
 EOF
 json="${json}]"
+skipped_json="${skipped_json}]"
+
+# The side outputs: the lanes this changed-files run skips, and whether the
+# boot rehearsal runs. The boot rehearsal is not a test-all.sh lane, so its
+# reach is its own file, pinned against its Dockerfile's COPY lines.
+if [ -n "${BATTERY_MATRIX_SIDE:-}" ]; then
+  mkdir -p "$BATTERY_MATRIX_SIDE"
+  printf '%s\n' "$skipped_json" > "$BATTERY_MATRIX_SIDE/skipped.json"
+  boot="full"
+  if [ -n "$CHANGED_SINCE" ] && [ -n "${TEST_ALL_CHANGED_FILES:-}" ]; then
+    boot="$(python3 "$ROOT/scripts/lane-scope.py" boot --root "$ROOT" \
+      --changed "$TEST_ALL_CHANGED_FILES" --reach "$ROOT/scripts/boot-matrix/reach.txt")" || boot="full:scope-engine-failed"
+  fi
+  printf '%s\n' "$boot" > "$BATTERY_MATRIX_SIDE/boot-scope"
+fi
 
 printf '%s\n' "$json"

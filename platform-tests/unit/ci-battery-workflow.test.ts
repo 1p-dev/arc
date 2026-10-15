@@ -532,7 +532,11 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
 
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toContain("if: ${{ steps.lane.outputs.lane_status != 'pass' }}");
+    // `unaffected` is the one other status that is not a failure: a
+    // changed-files lane that ran nothing, which the summary shows as skipped.
+    expect(yaml).toContain(
+      "if: ${{ steps.lane.outputs.lane_status != 'pass' && steps.lane.outputs.lane_status != 'unaffected' }}",
+    );
     expect(yaml).toContain("Battery harness fault");
     expect(yaml).toContain("Battery lane failed");
   });
@@ -1585,5 +1589,359 @@ describe("the boot matrix cannot skip itself green (#857)", () => {
     const runSh = readFileSync(join(ROOT, "scripts/boot-matrix/run.sh"), "utf8");
     expect(runSh).toContain('CPUS="${BOOT_MATRIX_CPUS-1}"');
     expect(runSh).toContain('if [ -n "$CPUS" ]; then args+=(--cpus "$CPUS"); fi');
+  });
+});
+
+// Operator, 2026-10-15: "we always seem to test everything, even when it's
+// already passed and nothing has changed". A dispatch with changed_since runs
+// each lane whole, runs only the tests the change can affect, or skips it --
+// and every one of those says so in the summary.
+describe("a changed-files battery", () => {
+  const MATRIX = join(ROOT, "scripts/ci/battery-matrix.sh");
+  const changedFile = (paths: string[]) => {
+    const file = join(tempTree(), "changed.txt");
+    writeFileSync(file, `${paths.join("\n")}\n`);
+    return file;
+  };
+  type ChangedEntry = MatrixEntry & { scope?: string; reason?: string };
+  const changedMatrix = (paths: string[], filter?: string) => {
+    const side = join(tempTree(), "side");
+    const out = sh(MATRIX, filter ? [filter] : [], ROOT, {
+      BATTERY_CHANGED_SINCE: "HEAD",
+      TEST_ALL_CHANGED_FILES: changedFile(paths),
+      BATTERY_MATRIX_SIDE: side,
+    });
+    return {
+      entries: JSON.parse(out) as ChangedEntry[],
+      skipped: JSON.parse(readFileSync(join(side, "skipped.json"), "utf8")) as Array<{ lane: string; reason: string }>,
+      boot: readFileSync(join(side, "boot-scope"), "utf8").trim(),
+    };
+  };
+
+  it("leaves a skipped lane out of the matrix and names it, with its reason, for the summary", () => {
+    const r = changedMatrix(["ui/src/components/setup/SetupForm.tsx"]);
+    const ran = matrixLanes(r.entries);
+    const skipped = r.skipped.map((s) => s.lane);
+    // Every lane is either in the matrix or named as skipped, never neither.
+    expect([...ran, ...skipped].sort()).toEqual(declaredLanes().sort());
+    expect(skipped).toEqual(expect.arrayContaining(["search-indexer", "runtime-lint", "tc-runtime"]));
+    expect(r.skipped.find((s) => s.lane === "runtime-lint")!.reason).toBe("no-change-in-roots");
+    const entry = (lane: string) => r.entries.find((e) => e.lane === lane)!;
+    expect([entry("ui").scope, entry("ui").reason]).toEqual(["candidate", "in-reach"]);
+    expect([entry("tc-ui").scope, entry("tc-ui").reason]).toEqual([
+      "full",
+      "root=ui/src/components/setup/SetupForm.tsx",
+    ]);
+    // A UI change reaches nothing the boot rehearsal builds.
+    expect(r.boot).toBe("skip:no-change-in-roots");
+  });
+
+  it("gives an empty matrix when every lane is skipped, which only a changed-files run may", () => {
+    // Spelt in pieces: this file naming the path literally would make
+    // tests-unit a candidate for it, by the reference rule.
+    const r = changedMatrix([["engram", "events", "2026-10-15-note.md"].join("/")]);
+    expect(r.entries).toEqual([]);
+    expect(r.skipped.map((s) => s.lane).sort()).toEqual(declaredLanes().sort());
+    expect(r.boot).toMatch(/^skip:/);
+  });
+
+  it("runs the boot rehearsal on a change to anything its image copies", () => {
+    expect(changedMatrix(["runtime/src/gateway/x.ts"], "tc-ui").boot).toBe("full:root=runtime/src/gateway/x.ts");
+  });
+
+  it("leaves a full battery's entries exactly as they were", () => {
+    for (const entry of matrixEntries()) {
+      expect(Object.keys(entry).sort(), entry.id).toEqual(["id", "lane", "name", "scale", "shard", "shards", "timeout"]);
+    }
+  });
+
+  it("covers every COPY source of the boot rehearsal's Dockerfile in its reach", () => {
+    const reach = readFileSync(join(ROOT, "scripts/boot-matrix/reach.txt"), "utf8")
+      .split("\n")
+      .map((line) => line.replace(/#.*/, "").trim())
+      .filter(Boolean);
+    // lane-scope.py's dialect: `**` crosses directories, `*` does not.
+    const re = (glob: string) =>
+      new RegExp(
+        `^${glob
+          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*\*\//g, "\u0000")
+          .replace(/\*\*/g, "\u0001")
+          .replace(/\*/g, "[^/]*")
+          .replace(/\u0000/g, "(?:.*/)?")
+          .replace(/\u0001/g, ".*")}$`,
+      );
+    const sources = readFileSync(join(ROOT, "scripts/boot-matrix/Dockerfile"), "utf8")
+      .split("\n")
+      .filter((line) => /^COPY\s/.test(line) && !/--from=/.test(line))
+      .flatMap((line) => line.replace(/^COPY\s+/, "").replace(/--\S+\s+/g, "").trim().split(/\s+/).slice(0, -1));
+    expect(sources.length).toBeGreaterThan(3);
+    for (const source of sources) {
+      // A directory is covered when a file inside it is.
+      const probe = source.endsWith("/") ? `${source}x` : `${source}/x`;
+      expect(
+        reach.some((glob) => re(glob).test(source) || re(glob).test(probe)),
+        source,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses changed_since against a ref whose matrix script predates it", () => {
+    const probe = (matrixScript: string, since: string) => {
+      const dir = tempTree();
+      mkdirSync(join(dir, "scripts/ci"), { recursive: true });
+      writeFileSync(join(dir, "scripts/ci/battery-matrix.sh"), matrixScript);
+      const step = join(dir, "step.sh");
+      writeFileSync(step, `set -eo pipefail\n${workflowStep("Check the tested ref supports what was asked")}\n`);
+      return shAny(step, [], dir, { LANE_FILTER: "", SHA: "0123abc", BATTERY_CHANGED_SINCE: since });
+    };
+    const current = readFileSync(MATRIX, "utf8");
+    expect(current).toMatch(/^# battery-capabilities: .*\bchanged-since\b/m);
+    const slicesOnly = current.replace(/^# battery-capabilities:.*$/m, "# battery-capabilities: slices");
+    const refused = probe(slicesOnly, "abc");
+    expect(refused.status).toBe(1);
+    expect(refused.out).toContain("predates 'changed-since'");
+    expect(probe(slicesOnly, "").status).toBe(0);
+    expect(probe(current, "abc").status).toBe(0);
+  });
+
+  it("is a dispatch input and never a pushed tag's, and gates the jobs that may have nothing to do", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("      changed_since:");
+    expect(yaml).toContain(
+      "BATTERY_CHANGED_SINCE: ${{ github.event_name == 'workflow_dispatch' && inputs.changed_since || '' }}",
+    );
+    // GitHub refuses a matrix with no entries, so the lane job is gated on one.
+    expect(yaml).toContain("if: ${{ needs.lanes.outputs.matrix != '[]' }}");
+    expect(yaml).toContain("if: ${{ inputs.boot_matrix != 'no' && needs.lanes.outputs.boot_scope != 'skip' }}");
+    // The lane job gets the resolved base and the list the lanes job made.
+    expect(yaml).toContain("BATTERY_CHANGED_SINCE: ${{ needs.lanes.outputs.since }}");
+    expect(yaml).toContain("name: battery-changes");
+    // The list is a targeted, blob-less fetch and a tree diff, and the
+    // workflow file running the battery is compared with the base's.
+    expect(yaml).toContain('bash scripts/ci/battery-changes.sh "$BATTERY_CHANGED_SINCE" "$SHA"');
+    expect(yaml).toContain("BATTERY_WORKFLOW_SHA: ${{ github.workflow_sha }}");
+    const changes = readFileSync(join(ROOT, "scripts/ci/battery-changes.sh"), "utf8");
+    expect(changes).toContain("--depth=1 --filter=blob:none origin");
+    expect(changes).toContain("git diff --name-only --no-renames");
+  });
+
+  it("hands the summary what it needs through env, so an older ref's summary ignores it", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    for (const line of [
+      "BATTERY_SKIPPED_JSON: ${{ needs.lanes.outputs.skipped }}",
+      "BATTERY_CHANGED_SINCE: ${{ needs.lanes.outputs.since }}",
+      "BOOT_SCOPE: ${{ inputs.boot_matrix != 'no' && needs.lanes.outputs.boot_scope || '' }}",
+      "BATTERY_LANE_FILTER: ${{ inputs.lanes }}",
+    ]) {
+      expect(yaml).toContain(line);
+    }
+    expect(yaml).toContain('bash scripts/ci/battery-summary.sh rows "$MATRIX" "$BOOT_RESULT" "$SHA"');
+  });
+});
+
+describe("a changed-files lane's row", () => {
+  const stub = (transcript: string) => {
+    const dir = tempTree();
+    mkdirSync(join(dir, "scripts/ci"), { recursive: true });
+    writeFileSync(
+      join(dir, "scripts/ci/battery-run-lane.sh"),
+      readFileSync(join(ROOT, "scripts/ci/battery-run-lane.sh")),
+    );
+    writeFileSync(
+      join(dir, "scripts/test-all.sh"),
+      `#!/usr/bin/env bash\nprintf '%s ' "$@" > "$(dirname "$0")/argv.txt"\ncat <<'TRANSCRIPT'\n${transcript}\nTRANSCRIPT\n`,
+    );
+    return dir;
+  };
+  const run = (dir: string, lane: string, shard = "1/1") =>
+    shAny(join(dir, "scripts/ci/battery-run-lane.sh"), [lane, shard], dir, {
+      TEST_ALL_OUT: join(dir, "logs"),
+      BATTERY_ROWS: join(dir, "rows"),
+      BATTERY_CHANGED_SINCE: "0123456789abcdef0123456789abcdef01234567",
+      BATTERY_STREAM: "0",
+    });
+
+  it("calls a lane that ran nothing unaffected, passes its job, and still leaves its log and selection", () => {
+    const dir = stub(
+      [
+        "=== search-indexer SCOPE:skip:no-change-in-reach ===",
+        "=== search-indexer exit=0 UNAFFECTED (no-change-in-reach) ===",
+        "RESULT: clean for what ran -- UNAFFECTED (evidence is 0123456789abcdef0123456789abcdef01234567): search-indexer; AFFECTED-ONLY: none",
+      ].join("\n"),
+    );
+    const r = run(dir, "search-indexer");
+    expect(r.status, r.out).toBe(0);
+    expect(readFileSync(join(dir, "scripts/argv.txt"), "utf8")).toContain(
+      "--changed-since=0123456789abcdef0123456789abcdef01234567",
+    );
+    const row = readFileSync(join(dir, "rows/search-indexer.tsv"), "utf8").trim().split("\t");
+    expect(row[4]).toBe("unaffected");
+    expect(row[2]).toBe("=== search-indexer exit=0 UNAFFECTED (no-change-in-reach) SCOPE:skip:no-change-in-reach ===");
+    expect(existsSync(join(dir, "logs/search-indexer.log"))).toBe(true);
+    expect(existsSync(join(dir, "logs/search-indexer.selection.json"))).toBe(true);
+  });
+
+  it("carries an affected-only slice's scope into its row, beside its counts", () => {
+    const dir = stub(
+      [
+        "=== runtime-unit SCOPE:affected:98/530:72/9/17 ===",
+        "=== runtime-unit exit=0 files 98/0f tests 900/0f SUB-LANES:4 ===",
+        "RESULT: clean for what ran -- UNAFFECTED (evidence is x): none; AFFECTED-ONLY: runtime-unit",
+      ].join("\n"),
+    );
+    const r = run(dir, "runtime-unit", "3/4");
+    expect(r.status, r.out).toBe(0);
+    const row = readFileSync(join(dir, "rows/runtime-unit-3of4.tsv"), "utf8").trim().split("\t");
+    expect(row[4]).toBe("pass");
+    expect(row[2]).toBe("=== runtime-unit exit=0 files 98/0f tests 900/0f SUB-LANES:4 SCOPE:affected:98/530:72/9/17 ===");
+  });
+
+  it("keeps a harness fault a harness fault, whatever its scope", () => {
+    const dir = stub(["=== ui SCOPE:full:all-affected:3/3 ===", "=== ui exit=1 NO-SUMMARY ===", "RESULT: NOT CLEAN"].join("\n"));
+    const r = run(dir, "ui");
+    expect(r.status).toBe(2);
+    expect(readFileSync(join(dir, "rows/ui.tsv"), "utf8").split("\t")[4]!.trim()).toBe("harness");
+  });
+});
+
+describe("the summary of a changed-files battery", () => {
+  const summary = join(ROOT, "scripts/ci/battery-summary.sh");
+  const SINCE = "0123456789abcdef0123456789abcdef01234567";
+  const rowsDir = (rows: Record<string, string>) => {
+    const dir = join(tempTree(), "rows");
+    mkdirSync(dir, { recursive: true });
+    for (const [id, line] of Object.entries(rows)) writeFileSync(join(dir, `${id}.tsv`), line);
+    return dir;
+  };
+  const row = (lane: string, rc: number, text: string, status: string) =>
+    `${lane}\t${rc}\t=== ${lane} exit=${rc} ${text} ===\tRESULT: x\t${status}\n`;
+  const slices = (lane: string, n: number) =>
+    Array.from({ length: n }, (_, k) => ({ lane, shard: k + 1, shards: n, id: `${lane}-${k + 1}of${n}` }));
+  const env = (extra: Record<string, string> = {}) => ({ BATTERY_CHANGED_SINCE: SINCE, ...extra });
+
+  it("gives every lane its scope, and folds slices into one N of M", () => {
+    const dir = rowsDir({
+      "runtime-unit-1of2": row("runtime-unit", 0, "UNAFFECTED (no affected tests: 0 of 530) SCOPE:skip:no-affected:0/530", "unaffected"),
+      "runtime-unit-2of2": row("runtime-unit", 0, "files 3/0f tests 30/0f SCOPE:affected:3/528:2/1/0", "pass"),
+      "tc-ui": row("tc-ui", 0, "clean SCOPE:full:root=ui/src/x.tsx", "pass"),
+    });
+    const matrix = JSON.stringify([...slices("runtime-unit", 2), { lane: "tc-ui", id: "tc-ui" }]);
+    const table = sh(summary, [dir, matrix, "skipped", "abc1234"], ROOT, env());
+    expect(table).toContain("| lane | exit | files | tests | failures | note | scope |");
+    expect(table).toContain("| `runtime-unit` | 0 | 3/0f | 30/0f | files 0, tests 0 |");
+    expect(table).toContain("affected-only (3 of 1058; 2 by import, 1 by name, 0 opaque)");
+    expect(table).toContain("| full (root=ui/src/x.tsx) |");
+    expect(table).toContain("**RESULT: clean for what ran.** Changed-files run since `0123456789ab`: 1 full, 1 affected-only, 0 skipped.");
+    expect(table).toContain("A skipped or affected-only lane is evidence only together with the run at `0123456789ab`.");
+    expect(table).not.toContain("every lane clean");
+  });
+
+  it("calls a lane skipped only when every slice of it ran nothing, and that fails nothing", () => {
+    const dir = rowsDir({
+      "tests-unit-1of2": row("tests-unit", 0, "UNAFFECTED (x) SCOPE:skip:no-affected:0/90", "unaffected"),
+      "tests-unit-2of2": row("tests-unit", 0, "UNAFFECTED (x) SCOPE:skip:no-affected:0/91", "unaffected"),
+    });
+    const table = sh(summary, [dir, JSON.stringify(slices("tests-unit", 2)), "skipped", "abc1234"], ROOT, env());
+    expect(table).toContain("| `tests-unit` | 0 | - | - | - | ran nothing: no test it runs can be reached by the change |");
+    expect(table).toContain("skipped (no affected tests: 0/181; evidence `0123456789ab`)");
+    expect(table).toContain("0 full, 0 affected-only, 1 skipped");
+  });
+
+  it("names the lanes the matrix skipped, and reports a battery that skipped them all", () => {
+    const table = sh(summary, [rowsDir({}), "[]", "skipped", "abc1234"], ROOT, {
+      ...env(),
+      BATTERY_SKIPPED_JSON: JSON.stringify([
+        { lane: "search-indexer", reason: "no-change-in-reach" },
+        { lane: "tc-ui", reason: "no-change-in-roots" },
+      ]),
+      BOOT_SCOPE: "skip",
+    });
+    expect(table).toContain(
+      "| `search-indexer` | - | - | - | - | not run: nothing it covers changed | skipped (no change in reach; evidence `0123456789ab`) |",
+    );
+    expect(table).toContain(
+      "| `boot-matrix` | - | - | - | - | not run: nothing it builds or boots changed | skipped (no change in reach; evidence `0123456789ab`) |",
+    );
+    expect(table).toContain("0 full, 0 affected-only, 2 skipped");
+    // ...while an empty matrix with nothing named is still nothing to report.
+    expect(shFails(summary, [rowsDir({}), "[]", "skipped", "abc1234"], ROOT, env()).out).toContain("names no lanes");
+  });
+
+  it("lets a failure lead, and says when this run can be the next base", () => {
+    const dir = rowsDir({ ui: row("ui", 1, "files 13/1f tests 98/1f SCOPE:affected:14/761:2/11/1", "fail") });
+    const failed = shFails(summary, [dir, JSON.stringify([{ lane: "ui", id: "ui" }]), "skipped", "abc1234"], ROOT, {
+      ...env(),
+      BATTERY_LANE_FILTER: "ui",
+    });
+    expect(failed.status).toBe(1);
+    expect(failed.out).toContain("**RESULT: NOT CLEAN");
+    expect(failed.out).toContain("This sha may be the next `changed_since` only if RESULT is clean and `lanes` was empty.");
+    expect(failed.out).toContain("It was not empty here (`lanes=ui`)");
+  });
+});
+
+describe("battery-changes.sh lists what differs between two commits", () => {
+  // An origin with two commits, and a depth-1 clone of the second: the shape of
+  // the lanes job's checkout. The base is fetched by sha.
+  const setup = () => {
+    const dir = tempTree();
+    const origin = join(dir, "origin");
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=fixture", ...args], { cwd, encoding: "utf8" }).trim();
+    mkdirSync(join(origin, ".github/workflows"), { recursive: true });
+    git(origin, "init", "-q");
+    writeFileSync(join(origin, ".github/workflows/battery.yml"), "name: one\n");
+    writeFileSync(join(origin, "a.txt"), "a\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", "base");
+    const base = git(origin, "rev-parse", "HEAD");
+    writeFileSync(join(origin, "b.txt"), "b\n");
+    writeFileSync(join(origin, "a.txt"), "a2\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", "tip");
+    const tip = git(origin, "rev-parse", "HEAD");
+    writeFileSync(join(origin, ".github/workflows/battery.yml"), "name: two\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", "workflow");
+    const workflow = git(origin, "rev-parse", "HEAD");
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+    git(origin, "config", "uploadpack.allowFilter", "true");
+    // The tip alone, at depth 1, as actions/checkout leaves the lanes job.
+    const clone = join(dir, "clone");
+    mkdirSync(clone);
+    git(clone, "init", "-q");
+    git(clone, "remote", "add", "origin", `file://${origin}`);
+    git(clone, "fetch", "-q", "--depth=1", "origin", tip);
+    git(clone, "checkout", "-q", "FETCH_HEAD");
+    return { clone, base, tip, workflow };
+  };
+  const run = (cwd: string, args: string[], env: Record<string, string> = {}) =>
+    shAny(join(ROOT, "scripts/ci/battery-changes.sh"), args, cwd, {
+      GITHUB_OUTPUT: join(cwd, "github-output"),
+      ...env,
+    });
+
+  it("fetches the base by sha and lists the files that differ, nothing more", () => {
+    const { clone, base, tip } = setup();
+    const r = run(clone, [base, tip], { BATTERY_WORKFLOW_SHA: base });
+    expect(r.status, r.out).toBe(0);
+    expect(readFileSync(join(clone, "battery-changes/changed.txt"), "utf8")).toBe("a.txt\nb.txt\n");
+    expect(readFileSync(join(clone, "github-output"), "utf8")).toContain(`since=${base}`);
+  });
+
+  it("runs everything when the workflow file running the battery differs from the base's", () => {
+    const { clone, base, tip, workflow } = setup();
+    const r = run(clone, [base, tip], { BATTERY_WORKFLOW_SHA: workflow });
+    expect(r.status, r.out).toBe(0);
+    const listed = readFileSync(join(clone, "battery-changes/changed.txt"), "utf8");
+    expect(listed).toMatch(/^#force-all: \.github\/workflows\/battery\.yml running this battery/m);
+  });
+
+  it("refuses a base it cannot read, by name", () => {
+    const { clone, tip } = setup();
+    const r = run(clone, ["0123456789abcdef0123456789abcdef01234567", tip]);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("::error title=changed_since cannot be read::");
   });
 });

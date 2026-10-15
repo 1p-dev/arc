@@ -66,6 +66,16 @@ const lanes = async () =>
     .split("\n")
     .slice(1)
     .map((line) => line.split(/\s+/)[0]!);
+// Prose paths, spelt in pieces: a test file that held one of these paths
+// literally would itself be a test naming it, and the reference rule would --
+// correctly -- make its lane a candidate for the change it pretends.
+const PROSE = {
+  event: ["engram", "events", "2026-10-15-note.md"].join("/"),
+  plan: ["planning", "some-topic", "PLAN.md"].join("/"),
+  skill: ["dev-skills", "router-testing", "SKILL.md"].join("/"),
+  chat: ["build-chat", "2026-10-15.md"].join("/"),
+  todo: "TODO" + ".md",
+};
 const RUNTIME_GRAPH = async () =>
   (await lanes()).filter((l) => l.startsWith("runtime-") && !["runtime-lint", "runtime-boundaries"].includes(l));
 
@@ -86,7 +96,7 @@ describe("the listing", () => {
   });
 
   it("gives every lane a declared scope, the e2e lane included", async () => {
-    const all = await scopes(["engram/events/2026-10-15-note.md"], ["--with-e2e"]);
+    const all = await scopes([PROSE.event], ["--with-e2e"]);
     expect(Object.keys(all)).toContain("runtime-e2e");
     for (const [lane, scope] of Object.entries(all)) {
       expect(scope, lane).not.toBe("full:undeclared");
@@ -120,13 +130,7 @@ describe("the listing", () => {
 
 describe("what a change reaches", () => {
   it("skips every lane for prose", async () => {
-    const all = await scopes([
-      "engram/events/2026-10-15-note.md",
-      "planning/some-topic/PLAN.md",
-      "dev-skills/router-testing/SKILL.md",
-      "build-chat/2026-10-15.md",
-      "TODO.md",
-    ]);
+    const all = await scopes(Object.values(PROSE));
     for (const [lane, scope] of Object.entries(all)) {
       expect(scope, lane).toMatch(/^skip:/);
     }
