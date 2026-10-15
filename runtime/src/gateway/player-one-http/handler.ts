@@ -27,17 +27,8 @@ import {
   VaultCredentialKindChangeError,
   VaultCredentialNameOwnedError,
 } from "../../vault/user-prompt-vault.js";
-import { getVoiceBotPublicUrl, setAgentVoiceConfig } from "../../voice/config.js";
-import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
-import {
-  endVoiceSession,
-  getVoiceSession,
-  primeVoiceCall,
-  recordVoiceCallEnded,
-  startVoiceSession,
-} from "../../voice/sessions.js";
+import { listVoiceCredentials, removeVoiceCredential } from "../../voice/credentials.js";
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
-import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../workspaces/file-cache.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -78,7 +69,6 @@ const MEDIA_STORE_INBOUND_DIR = ["inbound"] as const;
 /** Where a chat workspace keeps its copies of received media. */
 const WORKSPACE_INBOUND_MEDIA_DIR = INBOUND_MEDIA_RELATIVE_DIR.split("/");
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
-const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
 const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
 const VAULT_BASE_PATH = "/__jobs__/vault";
 const DEVICE_BOOTSTRAP_BASE_PATH = "/__jobs__/device-bootstrap";
@@ -196,16 +186,6 @@ function getGatewayToken(): string | undefined {
   // so the supervisor's `pnpm gateway:dev` (which doesn't export the token
   // env var) can still serve /__jobs__/* uploads without manual env setup.
   return process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || readGatewayTokenFromConfig() || undefined;
-}
-
-/**
- * The id the voice tunnel connects with, for the legacy voice-session route's
- * answer: read from the tunnel client itself, so it is the id the voice-bot
- * routes this runtime's calls by and there is no second derivation to drift.
- * Undefined when this runtime has no voice tunnel.
- */
-export function getVoiceGatewayId(): string | undefined {
-  return getVoiceTunnelClient()?.getGatewayId();
 }
 
 function timingSafeCompare(a: string, b: string): boolean {
@@ -773,194 +753,6 @@ async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<
     req.on("end", () => resolveBody(Buffer.concat(chunks)));
     req.on("error", rejectBody);
   });
-}
-
-async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, UPLOAD_CORS_HEADERS);
-    res.end();
-    return;
-  }
-
-  if (!checkBearerAuth(req)) {
-    json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
-    return;
-  }
-
-  if (req.method !== "POST") {
-    json(res, 405, { error: "method_not_allowed", message: "Use POST" });
-    return;
-  }
-
-  let payload: any = {};
-  try {
-    const raw = await readRequestBody(req, 256 * 1024);
-    payload = raw.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
-      return;
-    }
-    json(res, 400, {
-      error: "invalid_body",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return;
-  }
-
-  const action = url.pathname.slice(`${VOICE_SESSION_BASE_PATH}/`.length);
-  const sessionKey = typeof payload?.sessionKey === "string" ? payload.sessionKey : payload?.session_key;
-  const callId = typeof payload?.callId === "string" ? payload.callId : payload?.call_id;
-  const instanceId = typeof payload?.instanceId === "string" ? payload.instanceId : payload?.instance_id;
-
-  try {
-    if (action === "start") {
-      // Reconnects of a live call (start against a registered sessionKey)
-      // skip the call-started entry, same as the runtime RPC path.
-      const preexistingCall = sessionKey ? getVoiceSession({ sessionKey }) : undefined;
-      const sessionInput = {
-        agentId: payload?.agentId ?? payload?.agent_id,
-        callId,
-        instanceId,
-        sessionKey,
-        transport: payload?.transport,
-        sttProvider: payload?.sttProvider ?? payload?.stt_provider,
-        sttModel: payload?.sttModel ?? payload?.stt_model,
-        sttLanguage: payload?.sttLanguage ?? payload?.stt_language,
-        sttCredentialId: payload?.sttCredentialId ?? payload?.stt_credential_id,
-        ttsProvider: payload?.ttsProvider ?? payload?.tts_provider,
-        ttsModel: payload?.ttsModel ?? payload?.tts_model,
-        ttsVoiceId: payload?.ttsVoiceId ?? payload?.tts_voice_id ?? payload?.voiceId ?? payload?.voice_id,
-        ttsInstructions: payload?.ttsInstructions ?? payload?.tts_instructions,
-        ttsSpeed:
-          payload?.ttsSpeed != null
-            ? Number(payload.ttsSpeed)
-            : payload?.tts_speed != null
-              ? Number(payload.tts_speed)
-              : undefined,
-        ttsCredentialId: payload?.ttsCredentialId ?? payload?.tts_credential_id,
-        metadata:
-          payload?.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
-            ? payload.metadata
-            : undefined,
-      };
-      // Validate and resolve credentials before registering the call. The HTTP
-      // compatibility route must not leave an active voice marker behind when
-      // the selected provider has no usable key.
-      const runtime = await resolveVoiceCredentials({
-        stateDir: getStateDir(),
-        sttProvider: sessionInput.sttProvider ?? preexistingCall?.sttProvider,
-        ttsProvider: sessionInput.ttsProvider ?? preexistingCall?.ttsProvider,
-        sttCredentialId: sessionInput.sttCredentialId ?? preexistingCall?.sttCredentialId,
-        ttsCredentialId: sessionInput.ttsCredentialId ?? preexistingCall?.ttsCredentialId,
-      });
-      const session = startVoiceSession({
-        ...sessionInput,
-        sttCredentialId: runtime.sttCredentialId,
-        ttsCredentialId: runtime.ttsCredentialId,
-      });
-      if (!preexistingCall) {
-        try {
-          await primeVoiceCall(session);
-        } catch (error) {
-          endVoiceSession({
-            sessionKey: session.sessionKey,
-            callId: session.callId,
-            instanceId: session.instanceId,
-          });
-          throw error;
-        }
-      }
-      json(res, 200, {
-        ok: true,
-        session,
-        sessionKey: session.sessionKey,
-        callId: session.callId,
-        instanceId: session.instanceId,
-        gatewayId: getVoiceGatewayId(),
-        voiceBotUrl: getVoiceBotPublicUrl(),
-      });
-      return;
-    }
-
-    if (action === "get") {
-      if (!sessionKey && !callId) {
-        json(res, 400, {
-          error: "voice_session_missing_locator",
-          message: "Provide sessionKey or callId.",
-        });
-        return;
-      }
-      const session = getVoiceSession({ sessionKey, callId, instanceId });
-      if (!session) {
-        json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
-        return;
-      }
-      json(res, 200, {
-        ok: true,
-        session,
-        sessionKey: session.sessionKey,
-        callId: session.callId,
-        instanceId: session.instanceId,
-      });
-      return;
-    }
-
-    if (action === "end") {
-      if (!sessionKey && !callId) {
-        json(res, 400, {
-          error: "voice_session_missing_locator",
-          message: "Provide sessionKey or callId.",
-        });
-        return;
-      }
-      const session = endVoiceSession({ sessionKey, callId, instanceId });
-      if (!session) {
-        json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
-        return;
-      }
-      recordVoiceCallEnded(session);
-      json(res, 200, {
-        ok: true,
-        session,
-        sessionKey: session.sessionKey,
-        callId: session.callId,
-        instanceId: session.instanceId,
-      });
-      return;
-    }
-
-    if (action === "update-config") {
-      const agentId = payload?.agentId ?? payload?.agent_id;
-      if (!agentId) {
-        json(res, 400, { error: "missing_agent_id", message: "agentId is required." });
-        return;
-      }
-      const patch: Record<string, unknown> = {};
-      if (payload?.ttsSpeed != null) {
-        patch.ttsSpeed = Number(payload.ttsSpeed);
-      }
-      if (payload?.ttsVoiceId != null) {
-        patch.ttsVoiceId = String(payload.ttsVoiceId);
-      }
-      if (payload?.ttsModel != null) {
-        patch.ttsModel = String(payload.ttsModel);
-      }
-      if (payload?.ttsInstructions != null) {
-        patch.ttsInstructions = String(payload.ttsInstructions);
-      }
-      const updated = setAgentVoiceConfig(agentId, patch as any);
-      json(res, 200, { ok: true, config: updated });
-      return;
-    }
-
-    json(res, 404, { error: "not_found", message: "Unknown voice session endpoint." });
-  } catch (error) {
-    json(res, 500, {
-      error: "voice_session_error",
-      message: error instanceof Error ? error.message : String(error),
-    });
-  }
 }
 
 async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -2368,11 +2160,6 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
     await handleWorkspaceUpload(req, res, url);
-    return true;
-  }
-
-  if (url.pathname === VOICE_SESSION_BASE_PATH || url.pathname.startsWith(`${VOICE_SESSION_BASE_PATH}/`)) {
-    await handleVoiceSession(req, res, url);
     return true;
   }
 

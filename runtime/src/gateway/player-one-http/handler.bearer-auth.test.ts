@@ -4,10 +4,10 @@
  * A signed file link (`?expires=&sig=&deviceId=`) is what the browser puts in
  * an `<img>` or `<video>` or opens in a tab, and it authorises the two file
  * reads (`workspace-file`, `media-file`) and nothing else. Uploads, the vault
- * routes, the voice routes and device-bootstrap issue read the Authorization
- * header only. A paired device's operator token is accepted for uploads and
- * the vault when the device holds the write scope; device-bootstrap issue and
- * the voice routes take the shared runtime token alone.
+ * routes, the voice credential route and device-bootstrap issue read the
+ * Authorization header only. A paired device's operator token is accepted for
+ * uploads and the vault when the device holds the write scope; device-bootstrap
+ * issue and the voice credential route take the shared runtime token alone.
  */
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
@@ -162,8 +162,16 @@ describe("device-bootstrap issue", () => {
 
 describe("the voice routes", () => {
   it("refuse a signed file link", async () => {
-    expect((await call("POST", `/__jobs__/voice-session/start?${signedFileQuery(WRITER)}`, {}, {})).status).toBe(401);
     expect((await call("POST", `/__jobs__/voice-credential?${signedFileQuery(WRITER)}`, {}, {})).status).toBe(401);
+  });
+
+  it("no longer serve the voice-session route, even with the runtime token", async () => {
+    // Only voice-bots from before the tunnel called it; calls now start and
+    // end over the tunnel (`control.*`) and the `voice.*` RPCs.
+    for (const action of ["start", "get", "end", "update-config"]) {
+      const req = { method: "POST", url: `/__jobs__/voice-session/${action}`, headers: bearer(RUNTIME_TOKEN) };
+      expect(await jobsHttpHandler(req as never, {} as never)).toBe(false);
+    }
   });
 });
 

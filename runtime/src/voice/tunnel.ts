@@ -43,13 +43,6 @@ type TunnelRequest = {
 
 const MAX_RECONNECT_DELAY = 30_000;
 export const VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK = "preparation-ack-v1";
-/**
- * What this runtime announces on its tunnel: it signs each call start itself
- * (`signStart`), so the voice-bot starts calls for this gateway on that
- * signature rather than the shared `VOICE_AUTH_SECRET` token. A voice-bot that
- * predates the check ignores the field.
- */
-export const VOICE_TUNNEL_CAPABILITY_START_PROOF = "start-proof-v1";
 
 export { deriveGatewayId, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
 
@@ -117,7 +110,6 @@ export class VoiceTunnelClient {
           type: "auth",
           gatewayId: this.gatewayId,
           credential: this.credential, // secret-scan-ok: derived at runtime
-          capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
         }),
       );
     });
@@ -158,7 +150,10 @@ export class VoiceTunnelClient {
     return this.gatewayId;
   }
 
-  /** This gateway's own token for one call start (`voiceTokenV2` on the voice-bot's `/start`). */
+  /**
+   * This gateway's own token for one call start (`voiceTokenV2` on the
+   * voice-bot's `/start`): the only start the voice-bot accepts for it.
+   */
   signStart(start: { agentId: string; sessionKey: string; expires: number }): string {
     return signVoiceStart(this.credential, { gatewayId: this.gatewayId, ...start });
   }

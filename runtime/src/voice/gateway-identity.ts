@@ -1,30 +1,28 @@
 /**
  * This runtime's identity on the shared voice-bot: the one owner of how it is
- * derived, read by the voice tunnel (`tunnel.ts`), the start signature and the
- * legacy `/__jobs__/voice-session` route, so the id the runtime connects with
- * and the id it names in a call cannot drift apart.
+ * derived, read by the voice tunnel (`tunnel.ts`) and the start signature, so
+ * the id the runtime connects with and the id it names in a call cannot drift
+ * apart.
  *
  * The runtime never sends its token to the voice-bot. It sends a credential
  * derived from it (an HMAC, which cannot be turned back into the token) and a
  * gateway id that is a hash of that credential, so the voice-bot can check the
- * pair without knowing the tenant. The voice-bot derives the same credential
- * from the token that runtimes before this change sent
- * (`gatewayId = sha256(token)[:16]`), which is how it carries a call in
- * progress across the upgrade (`services/voice-bot/src/voice_bot/tunnel/registry.py`).
+ * pair without knowing the tenant, and it signs each call start with that
+ * credential. The voice-bot accepts nothing else
+ * (`services/voice-bot/src/voice_bot/auth.py`).
  *
- * The labels are shared with `services/voice-bot/src/voice_bot/auth.py`; the
- * test vectors in `tunnel.test.ts` and `tests/test_voice_auth.py` pin both
- * sides to the same bytes.
+ * The test vectors in `tunnel.test.ts` and the voice-bot's
+ * `tests/test_voice_auth.py` pin both sides to the same bytes.
  */
 import { createHash, createHmac } from "node:crypto";
 import { VOICE_BOT_CREDENTIAL_LABEL, VOICE_START_PROOF_LABEL } from "../canon/legacy-names.js";
 
 /**
  * Stored formats: the HMAC message the voice-bot credential is derived under
- * (`auth.py` `TUNNEL_CREDENTIAL_LABEL`) and the first line of a signed call
- * start (`auth.py` `START_PROOF_LABEL`). The shared voice-bot derives with the
- * same bytes and serves runtimes on every build, so both keep the spelling
- * they were first written with for good (operator ruling 45,
+ * and the first line of a signed call start (`auth.py` `START_PROOF_LABEL`).
+ * The gateway id a voice-bot knows this runtime by is a hash of the credential,
+ * and the voice-bot checks every start with the same bytes, so both keep the
+ * spelling they were first written with for good (operator ruling 45,
  * planning/rename-player-one/PLAN.md). Declared in `canon/legacy-names.ts`;
  * pinned by `canon/held-stored-formats.test.ts`.
  */

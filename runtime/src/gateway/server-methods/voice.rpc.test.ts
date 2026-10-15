@@ -534,7 +534,6 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     recordVoiceCallStartFailed.mockReset().mockResolvedValue(undefined);
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
-    vi.stubEnv("VOICE_AUTH_SECRET", "voice-auth-test-secret"); // secret-scan-ok: test fixture
   });
 
   afterEach(() => {
@@ -588,26 +587,23 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
       gatewayId: "gateway-test",
       resumed: true,
     });
-    // The token the voice-bot checks: HMAC(secret, "<sessionKey>:<expires>"), five minutes ahead at most.
+    // The gateway's own token, signed by its tunnel over the gateway, agent,
+    // chat and an expiry five minutes ahead at most: the only start the
+    // voice-bot accepts.
     const expires = sent.body.voiceExpires as number;
     const now = Math.floor(Date.now() / 1000);
     expect(expires).toBeGreaterThan(now);
     expect(expires - now).toBeLessThanOrEqual(300);
-    const { createHmac } = await import("node:crypto");
-    expect(sent.body.voiceToken).toBe(
-      createHmac("sha256", "voice-auth-test-secret").update(`${session.sessionKey}:${expires}`).digest("hex"),
-    );
-    // The gateway's own token, signed by its tunnel over the gateway, agent,
-    // chat and the same expiry: the one a voice-bot that checks it requires.
     expect(sent.body.voiceTokenV2).toBe(`signed:${session.agentId}:${session.sessionKey}:${expires}`);
-    // What the browser may not see stays here: the Realtime instructions, and the tokens.
+    // What the browser may not see stays here: the Realtime instructions, and the token.
     expect(sent.body).not.toHaveProperty("realtimeInstructions");
-    expect(JSON.stringify(response)).not.toContain(String(sent.body.voiceToken));
     expect(JSON.stringify(response)).not.toContain(String(sent.body.voiceTokenV2));
   });
 
-  it("signs the start with the gateway's own token when no shared secret is set", async () => {
-    vi.stubEnv("VOICE_AUTH_SECRET", "");
+  it("sends no shared-secret token, even where VOICE_AUTH_SECRET is still set", async () => {
+    // Deployments still set it for voice-bots that predate the signed start;
+    // the runtime no longer reads it, and the voice-bot no longer accepts it.
+    vi.stubEnv("VOICE_AUTH_SECRET", "left-over-shared-secret"); // secret-scan-ok: test fixture
     fetchMock.mockResolvedValue(answer(200, { sessionId: "vb-session-1", wsUrl: "/ws/vb-session-1" }));
     getVoiceSession.mockReturnValue(session);
 
@@ -616,6 +612,7 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const sent = JSON.parse(init.body as string) as { body: Record<string, unknown> };
     expect(sent.body).not.toHaveProperty("voiceToken");
+    expect(init.body as string).not.toContain("left-over-shared-secret");
     const expires = sent.body.voiceExpires as number;
     expect(sent.body.voiceTokenV2).toBe(`signed:${session.agentId}:${session.sessionKey}:${expires}`);
   });

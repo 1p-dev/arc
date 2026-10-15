@@ -81,7 +81,7 @@ function describeVoiceBotStatus(status: number, statusText: string, detail?: str
   switch (status) {
     case 401:
     case 403:
-      return "The voice bot refused the call's voice token. Check that VOICE_AUTH_SECRET is the same on the runtime and the voice bot.";
+      return "The voice bot refused the call's signed start. The runtime's voice tunnel may have reconnected meanwhile; try again in a moment.";
     case 404:
       return "Voice bot endpoint not found. The voice bot may not be deployed at VOICE_BOT_URL.";
     case 422:
@@ -176,8 +176,8 @@ export async function endVoiceBotCall(locator: {
 
 /**
  * The voice-bot's view of a call, or null when it holds no such call. The view
- * carries the call's transcript, so the voice-bot asks for the call's
- * `instanceId` too; a voice-bot that predates that check ignores it.
+ * carries the call's transcript, so the voice-bot shows it only to a caller
+ * that names the call's `instanceId`.
  */
 export async function getVoiceBotCall(callId: string, instanceId?: string): Promise<Record<string, unknown> | null> {
   const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : "";

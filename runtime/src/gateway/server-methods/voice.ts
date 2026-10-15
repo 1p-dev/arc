@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
@@ -344,37 +343,28 @@ function trimmed(value: unknown): string {
 }
 
 /**
- * The call's voice tokens, both good for five minutes. `voiceTokenV2` is this
- * gateway's own, signed by its tunnel over the gateway id, the agent and the
- * chat: the voice-bot takes that one for a gateway that announced it on its
- * tunnel. `voiceToken` is the older HMAC over the chat keyed by the shared
- * `VOICE_AUTH_SECRET`; it is still sent, so a voice-bot that predates the
- * signed token keeps accepting the call. Empty when there is neither a tunnel
- * nor a secret.
+ * The call's start proof, good for five minutes: this gateway's own signature,
+ * made by its tunnel with the credential the voice-bot checked it by, over the
+ * gateway id, the agent, the chat and the expiry. The voice-bot starts a call
+ * on nothing else, and only while this gateway's tunnel is connected. Empty
+ * without a tunnel, which leaves nothing to sign with; the voice-bot then
+ * refuses the start and says the tunnel is not connected.
  */
-function mintVoiceTokens(
+function signVoiceBotStart(
   session: { agentId: string; sessionKey: string },
   tunnel: { signStart: (start: { agentId: string; sessionKey: string; expires: number }) => string } | null | undefined,
-): { voiceExpires?: number; voiceToken?: string; voiceTokenV2?: string } {
-  const secret = process.env.VOICE_AUTH_SECRET?.trim();
-  if (!session.sessionKey || (!secret && !tunnel)) {
+): { voiceExpires?: number; voiceTokenV2?: string } {
+  if (!session.sessionKey || !tunnel) {
     return {};
   }
   const voiceExpires = Math.floor(Date.now() / 1000) + 300;
   return {
     voiceExpires,
-    ...(secret
-      ? { voiceToken: createHmac("sha256", secret).update(`${session.sessionKey}:${voiceExpires}`).digest("hex") }
-      : {}),
-    ...(tunnel
-      ? {
-          voiceTokenV2: tunnel.signStart({
-            agentId: session.agentId,
-            sessionKey: session.sessionKey,
-            expires: voiceExpires,
-          }),
-        }
-      : {}),
+    voiceTokenV2: tunnel.signStart({
+      agentId: session.agentId,
+      sessionKey: session.sessionKey,
+      expires: voiceExpires,
+    }),
   };
 }
 
@@ -831,7 +821,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const started = await startVoiceBotCall({
         ...browserVoiceSession(session),
         ...(gatewayId ? { gatewayId } : {}),
-        ...mintVoiceTokens(session, tunnel),
+        ...signVoiceBotStart(session, tunnel),
         // The voice-bot greets a call that resumes a conversation with a short cue.
         ...(params?.resumed === true ? { resumed: true } : {}),
       });

@@ -95,7 +95,6 @@ const {
   deriveVoiceBotCredential,
   signVoiceStart,
   VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK,
-  VOICE_TUNNEL_CAPABILITY_START_PROOF,
   VoiceTunnelClient,
 } = await import("./tunnel.js");
 
@@ -148,7 +147,7 @@ describe("gateway identity", () => {
     expect(deriveGatewayId("tok-abd")).not.toBe(id);
     // The token itself must not be recoverable from, or present in, the id.
     expect(id).not.toContain("tok-abc");
-    // Nor is it the id runtimes before this change derived from the token.
+    // Nor is the id a plain hash of the token.
     expect(id.startsWith(createHash("sha256").update("tok-abc").digest("hex").slice(0, 16))).toBe(false);
   });
 
@@ -158,9 +157,9 @@ describe("gateway identity", () => {
   });
 
   // The same vector is in services/voice-bot/tests/test_voice_auth.py: the
-  // voice-bot checks the id against the credential this runtime sends, derives
-  // the same credential from the token older runtimes sent, and checks the
-  // start signature, so the two sides must agree to the byte.
+  // voice-bot checks the id against the credential this runtime sends and the
+  // start signature against that credential, so the two sides must agree to
+  // the byte.
   it("derives the credential, the id and a start signature exactly as the voice-bot checks them", () => {
     const credential = deriveVoiceBotCredential("tok-abc"); // secret-scan-ok: shared test vector
     expect(credential).toBe("df7c4f6449838fb593e23b35a2d18b304ee009acca4e63ef88080addfeb2e3f1");
@@ -195,14 +194,12 @@ describe("connecting", () => {
     client.connect();
     const socket = sockets.at(-1)!;
     socket.emit("open");
-    // A voice-bot that predates the credential accepts any auth message with a
-    // gatewayId; one that checks it verifies sha256(credential)[:32] == gatewayId.
+    // The voice-bot accepts the tunnel only when sha256(credential)[:32] == gatewayId.
     expect(socket.frames()).toEqual([
       {
         type: "auth",
         gatewayId: client.getGatewayId(),
         credential: deriveVoiceBotCredential("tok-abc"), // secret-scan-ok: derived test value
-        capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
       },
     ]);
     expect(client.getGatewayId()).toBe(
