@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_FAMILIES, resolveProviderFamily } from "@/components/modelProviders";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
-import { MENU_LOGO_PLATES, PROVIDER_LOGOS } from "@/lib/providerLogos";
+import { MENU_LOGO_PLATES, PROVIDER_LOGOS, PROVIDERS_WITHOUT_LOGO } from "@/lib/providerLogos";
 import { parseJsonc } from "@/test/helpers/models";
 
 /**
@@ -24,16 +24,8 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PUBLIC_DIR = join(REPO_ROOT, "ui/public");
 const LOGO_DIR = join(PUBLIC_DIR, "provider-logos");
 
-/** Providers that show initials on purpose. */
-const NO_LOGO: Record<string, string> = {
-  // AWS allows its Architecture Icons "to create architecture diagrams" and in
-  // materials such as whitepapers and presentations, not in a product's
-  // interface, and its trademark guidelines need written permission for any
-  // other use of the AWS Marks.
-  "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
-  "copilot-proxy": "the operator's own local proxy, with no brand of its own",
-  "player-one-dev-fake": "a development fixture",
-};
+/** Providers that show initials on purpose (one list, read by the platform test too). */
+const NO_LOGO = PROVIDERS_WITHOUT_LOGO;
 
 function curatedProviders(): string[] {
   const index = parseJsonc(readFileSync(join(REPO_ROOT, "runtime/src/catalog/models/index.jsonc"), "utf8")) as {
@@ -97,7 +89,8 @@ function squareSide(file: string): number | string {
 const onDisk = (src: string) => join(PUBLIC_DIR, src);
 
 describe("every provider has a logo", () => {
-  it.each(curatedProviders())("curated provider %s", (provider) => {
+  // A curated provider can show initials on purpose too (Amazon Bedrock).
+  it.each(curatedProviders().filter((id) => !(id in NO_LOGO)))("curated provider %s", (provider) => {
     const logo = PROVIDER_LOGOS[provider];
     expect(logo, `${provider} is curated but has no entry in PROVIDER_LOGOS`).toBeDefined();
     expect(existsSync(onDisk(logo.src)), `${logo.src} does not exist`).toBe(true);

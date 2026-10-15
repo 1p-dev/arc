@@ -241,6 +241,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   moonshot: { name: "Kimi API", color: "bg-teal-500/10 text-teal-600" },
+  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */

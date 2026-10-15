@@ -38,6 +38,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
+  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
   "player-one-dev-fake": { name: "Player One Development", color: "bg-violet-500/10 text-violet-600" },
 };
 

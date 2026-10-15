@@ -39,6 +39,21 @@ const VOLCENGINE = file("volcengine.svg");
 const QIANFAN = file("qianfan.svg");
 const BYTEPLUS = file("byteplus.svg");
 
+/**
+ * Providers that show initials on purpose, each with the reason. The UI's logo
+ * test and the platform's cross-check of the runtime's connect cards both read
+ * this one list, so the two cannot disagree about which cards go without.
+ */
+export const PROVIDERS_WITHOUT_LOGO: Readonly<Record<string, string>> = {
+  // AWS allows its Architecture Icons "to create architecture diagrams" and in
+  // materials such as whitepapers and presentations, not in a product's
+  // interface, and its trademark guidelines need written permission for any
+  // other use of the AWS Marks.
+  "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
+  "copilot-proxy": "the operator's own local proxy, with no brand of its own",
+  "player-one-dev-fake": "a development fixture",
+};
+
 export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   anthropic: CLAUDE,
   "anthropic-api": CLAUDE,
