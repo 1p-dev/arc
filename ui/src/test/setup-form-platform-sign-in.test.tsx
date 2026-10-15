@@ -196,8 +196,8 @@ describe("a platform-backed installation's login page", () => {
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     expect(screen.queryByLabelText("Username")).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
-    // What the Sidekick shells probe for, in place of password inputs.
-    expect(document.querySelector('[data-sign-in="required"]')).not.toBeNull();
+    // No login page at all while leaving: no branding panel, no heading.
+    expect(screen.queryByText(/Your AI operations/)).toBeNull();
     expect(readFlow()?.returnTo).toBe("/");
   });
 
@@ -217,6 +217,11 @@ describe("a platform-backed installation's login page", () => {
     renderAt("/login");
     const button = await screen.findByRole("button", { name: BUTTON });
     expect(button).toBeEnabled();
+    // A plain page: the notice and the button carry what the Sidekick shells
+    // probe for, and none of the password form's split layout.
+    expect(document.querySelector('[data-sign-in="required"]')).not.toBeNull();
+    expect(screen.queryByText(/Your AI operations/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.leave).not.toHaveBeenCalled();
     // The mark is spent: the next document leaves at once again.

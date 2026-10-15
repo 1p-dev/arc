@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { PLAYER_ONE_SURFACE, PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
+import { PlayerOneLoader } from "@/components/PlayerOneLoader";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getPlayerOneAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
@@ -33,7 +34,6 @@ import {
   PLATFORM_SIGN_IN_BUTTON,
   PLATFORM_SIGN_IN_COMPLETING,
   PLATFORM_SIGN_IN_FROM_PANEL,
-  PLATFORM_SIGN_IN_INTRO,
   PLATFORM_SIGN_IN_UNAVAILABLE,
 } from "./setupErrors";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -527,6 +527,83 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const waiting = !signInKnown || (platformSignIn && !framed && (completing || (starting && !flowError)));
   const waitingLabel = !signInKnown ? "Checking how this installation signs you in" : "Signing you in";
 
+  if (waiting) {
+    // The same picture as the boot splash in index.html: the logo's three
+    // bars, big, centred on a plain page. No login layout, no branding panel,
+    // nothing that the next moment might take away.
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <PlayerOneLoader size="clamp(3.5rem, 11vw, 6rem)" label={waitingLabel} />
+      </div>
+    );
+  }
+
+  if (platformSignIn) {
+    // A platform-backed installation has no login page: when it is not
+    // leaving for the auth server it has something to say (no access, a
+    // failed exchange, the platform not ready, a sign-out just ended, a Back
+    // restored this) and one button, on a plain page. The split layout with
+    // the heading and the intro belongs to the password form alone.
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-6" data-sign-in="required">
+        <div className="w-full max-w-sm space-y-6">
+          <div className="flex justify-center">
+            <LoginLogo className="h-7" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
+          </div>
+          {/* No credentials are typed here; the auth server takes them, and
+              the gateway exchanges what comes back for the same session a
+              password login mints. */}
+          <div className="space-y-5" data-platform-sign-in>
+            {framed ? (
+              // Inside the Sidekick panel the host seeds the sign-in; a
+              // top-level redirect from inside a frame is never attempted.
+              <p className="text-sm text-muted-foreground">{PLATFORM_SIGN_IN_FROM_PANEL}</p>
+            ) : (<>
+              {!platformReady && !completing && (
+                <div className="space-y-2">
+                  <ErrorInfoBox info={PLATFORM_SIGN_IN_UNAVAILABLE} tone="info" />
+                  {signIn.platform?.error && (
+                    <p className="break-words text-xs text-muted-foreground">{signIn.platform.error}</p>
+                  )}
+                </div>
+              )}
+
+              {flowError && !completing ? (
+                <ErrorInfoBox
+                  info={getPlatformSignInErrorInfo(flowError)}
+                  tone={flowError === "login_required" ? "info" : "error"}
+                />
+              ) : !completing && hasError ? (
+                <ErrorDetail error={displayError} />
+              ) : null}
+
+              <Button
+                type="button"
+                size="lg"
+                className="w-full"
+                disabled={platformBusy || !platformReady}
+                onClick={() => void startPlatformFlow(anotherAccount ? "login" : undefined)}
+              >
+                {platformBusy && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {completing
+                  ? PLATFORM_SIGN_IN_COMPLETING
+                  : isConnecting
+                    ? "Connecting…"
+                    : anotherAccount
+                      ? PLATFORM_SIGN_IN_ANOTHER_ACCOUNT
+                      : PLATFORM_SIGN_IN_BUTTON}
+              </Button>
+
+              {!hasError && status !== "disconnected" && (
+                <ConnectionStatus status={status} error={null} />
+              )}
+            </>)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     // `data-sign-in="required"` marks the document as needing a sign-in, for
     // the Sidekick shells to probe instead of looking for password inputs
@@ -580,12 +657,6 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
         <div className="w-full max-w-sm">
-          {waiting ? (
-          /* Nothing is drawn that the next moment might take away. */
-          <div className="flex justify-center py-10" role="status" aria-label={waitingLabel}>
-            <Loader2 className="animate-spin text-muted-foreground" aria-hidden="true" />
-          </div>
-          ) : (<>
           <div className="space-y-2 mb-8">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
               {direct ? "Connect to runtime" : "Sign in"}
@@ -593,65 +664,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
             <p className="text-sm text-muted-foreground">
               {direct
                 ? "Enter your runtime URL and token."
-                : platformSignIn
-                  ? PLATFORM_SIGN_IN_INTRO
-                  : "Enter your installation URL and credentials to get started."}
+                : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
-          {platformSignIn ? (
-          /* Sign in with Player One: the branding, the notices and one
-             button. No credentials are typed here; the auth server takes
-             them, and the gateway exchanges what comes back for the same
-             session a password login mints. */
-          <div className="space-y-5" data-platform-sign-in>
-            {framed ? (
-              // Inside the Sidekick panel the host seeds the sign-in; a
-              // top-level redirect from inside a frame is never attempted.
-              <p className="text-sm text-muted-foreground">{PLATFORM_SIGN_IN_FROM_PANEL}</p>
-            ) : (<>
-              {!platformReady && !completing && (
-                <div className="space-y-2">
-                  <ErrorInfoBox info={PLATFORM_SIGN_IN_UNAVAILABLE} tone="info" />
-                  {signIn.platform?.error && (
-                    <p className="break-words text-xs text-muted-foreground">{signIn.platform.error}</p>
-                  )}
-                </div>
-              )}
-
-              {flowError && !completing ? (
-                <ErrorInfoBox
-                  info={getPlatformSignInErrorInfo(flowError)}
-                  tone={flowError === "login_required" ? "info" : "error"}
-                />
-              ) : !completing && hasError ? (
-                <ErrorDetail error={displayError} />
-              ) : null}
-
-              <Button
-                type="button"
-                size="lg"
-                className="w-full"
-                disabled={platformBusy || !platformReady}
-                onClick={() => void startPlatformFlow(anotherAccount ? "login" : undefined)}
-              >
-                {platformBusy && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {completing
-                  ? PLATFORM_SIGN_IN_COMPLETING
-                  : isConnecting
-                    ? "Connecting…"
-                    : anotherAccount
-                      ? PLATFORM_SIGN_IN_ANOTHER_ACCOUNT
-                      : PLATFORM_SIGN_IN_BUTTON}
-              </Button>
-
-              {!hasError && status !== "disconnected" && (
-                <ConnectionStatus status={status} error={null} />
-              )}
-            </>)}
-          </div>
-          ) : (
-          <form onSubmit={handleLogin} className="space-y-5">
+                    <form onSubmit={handleLogin} className="space-y-5">
             {direct ? (<>
             {/* Direct mode: Runtime URL + Token */}
             <div className="space-y-2">
@@ -853,8 +870,6 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <ConnectionStatus status={status} error={null} />
             )}
           </form>
-          )}
-          </>)}
         </div>
         </div>
       </div>
