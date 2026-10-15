@@ -2384,7 +2384,7 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(await turn()).toBe(first);
     setSessionProjectId(ASSISTANT_SESSION, saving);
     const moved = await turn();
-    expect(moved).toBe(assistantFinal(`${CARDS_NANO}\n${RECIPES.slice(0, -1)}; team-figures (team numbers by week).`));
+    expect(moved).toBe(assistantFinal(`${CARDS_NANO}\n${RECIPES} Saved in this project: team-figures (team numbers by week).`));
     expect(await turn()).toBe(moved);
     setSessionProjectId(ASSISTANT_SESSION, travel);
     expect(await turn()).toBe(first);

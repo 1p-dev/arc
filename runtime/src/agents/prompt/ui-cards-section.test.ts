@@ -21,6 +21,7 @@ import {
   QUIZ_SKILL,
   renderRecipeList,
   renderUiCardsSection,
+  SAVED_LEAD,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -330,9 +331,20 @@ describe("a project's saved recipes", () => {
 
   afterEach(() => closeSavedRecipesDb());
 
-  it("follows the bundled recipes in the Recipes line, as its last group", async () => {
-    expect(await build({ projectId: saving })).toBe(`${NANO}\n${RECIPES_LINE.slice(0, -1)}; team-figures (team numbers by week).`);
+  it("follows the bundled recipes on the Recipes line, marked as this project's own", async () => {
+    expect(await build({ projectId: saving })).toBe(`${NANO}\n${RECIPES_LINE} Saved in this project: team-figures (team numbers by week).`);
     expect(renderUiCardsSection({ sandboxed: false, projectId: saving })).toBe(await build({ projectId: saving }));
+  });
+
+  // Unmarked, the saved names sat in the bundled line's last group, and an agent asked which recipes the project had
+  // saved spent 34 steps searching tools, memory and source for a list (live check on mai, 2026-10-15).
+  it("names only the saved recipes after the lead, so an agent can tell them from the bundled ones", async () => {
+    const line = (await build({ projectId: saving })).split("\n").at(-1)!;
+    const [bundled, saved] = line.split(SAVED_LEAD);
+    expect(saved).toBe("team-figures (team numbers by week).");
+    expect(bundled).not.toContain("team-figures");
+    expect(saveFrom(saving, "week-plan", "meals by day")).toEqual({ ok: true, replaced: false });
+    expect((await build({ projectId: saving })).split(SAVED_LEAD)[1]).toBe("team-figures (team numbers by week), week-plan (meals by day).");
   });
 
   it("leaves a project that saved none byte for byte as before, and a chat with no project the same", async () => {

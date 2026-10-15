@@ -27,7 +27,8 @@
  * `RECIPE_SHAPE_GROUPS` gives them.
  *
  * SAVED RECIPES (DECISIONS 100). The recipes the chat's project saved follow
- * the bundled ones, from a map in memory (`ui-cards/recipes/saved.ts`). They
+ * the bundled ones on the same line under "Saved in this project:", from a map
+ * in memory (`ui-cards/recipes/saved.ts`), so no turn reads the db for them. They
  * change only when an agent of that project saves one, so the bytes hold from
  * one save to the next; a project with none carries the bundled bytes alone.
  * The section may pass its 4,000-byte ceiling for a project that saves: each
@@ -173,6 +174,18 @@ export function renderRecipeList(recipes: ReadonlyArray<{ name: string; hint: st
     : "";
 }
 
+/** What the project's saved recipes start with, after the bundled ones on the same line. */
+export const SAVED_LEAD = "Saved in this project: ";
+
+/**
+ * The project's saved recipes, `name (hint)`, under their own lead; the empty string when it saved none. Marked apart
+ * from the bundled ones because an agent asked which recipes the project had saved could not tell them apart, and spent
+ * 34 steps searching tools, memory and source for a list (live check on mai, 2026-10-15).
+ */
+export function renderSavedList(saved: ReadonlyArray<{ name: string; hint: string }>): string {
+  return saved.length > 0 ? `${SAVED_LEAD}${saved.map((recipe) => `${recipe.name} (${recipe.hint})`).join(", ")}.` : "";
+}
+
 /** The tiers of one turn's tool visibility, by name: any tier the agent may call or load counts. */
 type ToolTiers = {
   forceLoaded: ReadonlyArray<{ name: string }>;
@@ -189,8 +202,8 @@ export function holdsUiShow(tools: ToolTiers): boolean {
 
 /**
  * The cards section as an agent of this project holds it: the nano layer and the recipe names, the project's saved
- * recipes after the bundled ones (DECISIONS 100), as the last group `renderRecipeList` gives names it does not group. A
- * sandboxed agent gets the recipes that ask and never a saved one; a project with none keeps the bundled bytes.
+ * recipes after the bundled ones (DECISIONS 100) under their own lead (`renderSavedList`). A sandboxed agent gets the
+ * recipes that ask and never a saved one; a project with none keeps the bundled bytes.
  * `ui_show` reads its size for the save result.
  */
 export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: string }): string {
@@ -202,9 +215,13 @@ export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: s
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
   }
   // A sandboxed agent: the recipes that ask, and never a saved one.
-  const list = renderRecipeList(
-    params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : [...recipes, ...(params.projectId ? savedRecipeHints(params.projectId) : [])],
-  );
+  const saved = params.sandboxed || !params.projectId ? [] : savedRecipeHints(params.projectId);
+  const list = [
+    renderRecipeList(params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : recipes),
+    renderSavedList(saved),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const nano = params.sandboxed ? UI_CARDS_NANO_SANDBOXED : UI_CARDS_NANO;
   return list ? `${nano}\n${list}` : nano;
 }

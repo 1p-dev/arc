@@ -97,7 +97,7 @@ describe("a composed card shown with save", () => {
     const card = store.get(shown.out.uiId as string);
     expect(card).not.toBeNull();
     // The result gives the section's size now, its new line included.
-    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain("; team-figures (team numbers by week).");
+    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(" Saved in this project: team-figures (team numbers by week).");
     expect(shown.out.save).toBe(savedLine("team-figures", sectionBytes(projectA)));
     expect(sectionBytes(projectA)).toBeGreaterThan(Buffer.byteLength(renderUiCardsSection({ sandboxed: false })));
 
@@ -179,7 +179,7 @@ describe("a name another recipe holds is never a saved recipe's", () => {
     const prefixed = await show(ctxOf(SESSION_A), { recipe: "saved-picture-tiles" });
     expect(prefixed.text.split("\n")[0]).toBe("Recipe saved-picture-tiles, when: our own tiles");
     expect(readRecipeCard(prefixed.text)?.components).toEqual(getRecipe("figures")!.components);
-    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain("; saved-picture-tiles (our own tiles).");
+    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(" Saved in this project: saved-picture-tiles (our own tiles).");
   });
 });
 
