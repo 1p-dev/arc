@@ -321,6 +321,48 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("forward reads say how far they inspected, past rows that render nothing", async () => {
+    // The search indexer pages forward with `after`. A window of rows the
+    // gateway reads but does not render (here effort markers with no level; in
+    // real sessions unchanged model and effort markers and hidden replies) came
+    // back as an empty page with hasMore, and the indexer had no way to tell
+    // how far to advance. throughSeq tells it.
+    const { sessionFile } = await seedSession({ text: "first message" });
+    expect(sessionFile).toBeTruthy();
+    const marker = JSON.stringify({ type: "thinking_level_change", timestamp: "2026-10-15T12:00:00.000Z" });
+    await fs.appendFile(sessionFile!, `${marker}\n${marker}\n`, "utf8");
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const read = async (query: string) => {
+        const response = await fetch(
+          `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?${query}`,
+          { headers: apiKeyHeader("history.read") },
+        );
+        expect(response.status).toBe(200);
+        return (await response.json()) as {
+          items: unknown[];
+          hasMore: boolean;
+          latestSeq: number;
+          throughSeq?: number;
+        };
+      };
+
+      const empty = await read("after=1&limit=1");
+      expect(empty.items).toEqual([]);
+      expect(empty.hasMore).toBe(true);
+      expect(empty.latestSeq).toBe(3);
+      expect(empty.throughSeq).toBe(2);
+
+      expect(await read("after=2&limit=1000")).toMatchObject({ items: [], hasMore: false, throughSeq: 3 });
+
+      // A backward page has its own cursor and carries no forward one.
+      expect(await read("limit=1")).not.toHaveProperty("throughSeq");
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("serves a bounded catalog page with authority title and typed Trash projection", async () => {
     const { storePath, sessionFile } = await seedSession({ text: "catalogued" });
     expect(sessionFile).toBeTruthy();

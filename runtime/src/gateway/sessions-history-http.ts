@@ -149,6 +149,13 @@ type PaginatedSessionHistory = {
   lineage: string | null;
   totalCount: number;
   latestSeq: number;
+  /**
+   * Forward (`after`) reads only: the highest seq this page inspected,
+   * including rows it read but did not render. A forward reader continues
+   * from here; item seqs alone cannot carry it past a window of suppressed
+   * markers, which comes back empty with `hasMore`.
+   */
+  throughSeq?: number;
   resolvedEntryId?: string;
 };
 
@@ -198,6 +205,7 @@ function paginateSessionMessages(
     lineage: page.lineage,
     totalCount: page.totalCount,
     latestSeq: page.latestSeq,
+    ...(after === undefined ? {} : { throughSeq: page.throughSeq }),
     ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
     ...(after === undefined && page.hasMore && page.oldestSeq !== null ? { nextCursor: String(page.oldestSeq) } : {}),
   };
