@@ -11,8 +11,19 @@
  *
  * So this test makes and deletes agents through this module's own writers and
  * asserts that the indexer's reader names exactly the agents the runtime
- * composes, in the same order. If you change how agents are stored, listed or
- * deleted, this fails until the indexer's copy moves with you.
+ * composes, in the same order. The rules it holds together: which directories
+ * register an agent (tombstones, sessions-only dirs, bad JSON, a missing
+ * wrapper, an id that is not its directory's or not in canonical form), the
+ * bootstrap `main` (nothing registered, or no file usable) against an empty
+ * answer (a list of nothing but invalid ids), list entries matched to files by
+ * normalised id with the file winning in place, file-only agents appended by
+ * id, and the explicit-agentDir collision guard. If you change one of those,
+ * this fails until the indexer's copy moves with you.
+ *
+ * Two runtime rules are not copied, so nothing here pins them: the zod schema
+ * check on each file (the indexer takes any entry whose id is right, and reads
+ * only a few named fields from it), and the filter on imported (a2a) agents in
+ * resolveDefaultAgentId, which needs a registry the indexer cannot see.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +42,7 @@ import type { PlayerOneConfig } from "./config.js";
 type IndexerAgentRoster = {
   readAgentRoster: (params: { stateDir: string; list?: unknown }) => {
     agents: Array<{ id: string; entry: { name?: string } }>;
+    bootstrap: boolean;
     failedIds: string[];
   };
 };
@@ -118,5 +130,67 @@ describe("the search indexer's agent roster", () => {
       (agent) => agent.id === "listed",
     );
     expect(listed?.entry.name).toBe("From the file");
+  });
+
+  it("matches list entries to files by normalised id, so the file still replaces the entry in place", () => {
+    const { stateDir, env } = makeState();
+    const config: PlayerOneConfig = {
+      agents: { list: [{ id: " Listed " }, { id: "main", default: true }, { id: "ZETA" }] },
+    };
+    writeAgentEntryFileIfChanged({ id: "listed", name: "From the file" }, env);
+    writeAgentEntryFileIfChanged({ id: "zeta" }, env);
+    writeAgentEntryFileIfChanged({ id: "alpha" }, env);
+
+    expect(indexerIds(config, stateDir)).toEqual(runtimeIds(config, env));
+    expect(indexerIds(config, stateDir)).toEqual(["listed", "main", "zeta", "alpha"]);
+  });
+
+  it("skips a file-only agent whose explicit agentDir another agent already holds", () => {
+    const { stateDir, env } = makeState();
+    const sharedDir = path.join(stateDir, "agents", "main", "agent");
+    const pairDir = path.join(stateDir, "agents", "pair", "agent");
+    const config: PlayerOneConfig = { agents: { list: [{ id: "main", agentDir: sharedDir }] } };
+    writeAgentEntryFileIfChanged({ id: "zeta", agentDir: sharedDir }, env);
+    // Two file-only agents on one agentDir: the first by id keeps it.
+    writeAgentEntryFileIfChanged({ id: "theta", agentDir: pairDir }, env);
+    writeAgentEntryFileIfChanged({ id: "eta", agentDir: pairDir }, env);
+    writeAgentEntryFileIfChanged({ id: "solo" }, env);
+
+    expect(indexerIds(config, stateDir)).toEqual(runtimeIds(config, env));
+    expect(indexerIds(config, stateDir)).toEqual(["main", "eta", "solo"]);
+  });
+
+  it("names no agent for a list of nothing but invalid ids, and main for one of nothing at all", () => {
+    const { stateDir, env } = makeState();
+    const invalidOnly: PlayerOneConfig = { agents: { list: [{ id: "UPPER" }, { id: "not valid!" }] } };
+    const empty: PlayerOneConfig = { agents: { list: [] } };
+
+    expect(indexerIds(invalidOnly, stateDir)).toEqual(runtimeIds(invalidOnly, env));
+    expect(indexerIds(invalidOnly, stateDir)).toEqual([]);
+    expect(indexerIds(empty, stateDir)).toEqual(runtimeIds(empty, env));
+    expect(indexerIds(empty, stateDir)).toEqual(["main"]);
+  });
+
+  it("keeps no agent whose directory and id are not in canonical form", () => {
+    const { stateDir, env } = makeState();
+    writeAgentEntryFileIfChanged({ id: "beta" }, env);
+    writeRaw(stateDir, "Alpha", JSON.stringify({ schemaVersion: 1, agent: { id: "Alpha" } }));
+
+    expect(indexerIds({}, stateDir)).toEqual(runtimeIds({}, env));
+    expect(indexerIds({}, stateDir)).toEqual(["beta"]);
+  });
+
+  it("answers the bootstrap main as the runtime does when no agent file can be used, and says why", () => {
+    // What the index does with that answer is its own policy: it keeps every
+    // last good document rather than index a bare main (sources/player-one.ts).
+    const { stateDir, env } = makeState();
+    writeRaw(stateDir, "main", "{ half-written");
+    writeRaw(stateDir, "beta", JSON.stringify({ schemaVersion: 1 }));
+
+    expect(indexerIds({}, stateDir)).toEqual(runtimeIds({}, env));
+    expect(indexerIds({}, stateDir)).toEqual(["main"]);
+    const roster = readAgentRoster({ stateDir });
+    expect(roster.bootstrap).toBe(true);
+    expect(roster.failedIds.toSorted()).toEqual(["beta", "main"]);
   });
 });
