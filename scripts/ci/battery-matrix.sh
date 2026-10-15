@@ -4,10 +4,37 @@
 #
 #   scripts/ci/battery-matrix.sh [lane-filter]
 #
+# battery-capabilities: slices
+#
+# (That line is read by battery.yml, which comes from the default branch while
+# this script comes from the ref under test: a dispatch asking for a slice
+# against a ref whose copy lacks the word refuses by name, instead of the old
+# script dropping the token it does not understand and running the rest.)
+#
 # Prints one JSON array of {"lane","timeout","scale","shard","shards","id","name"}
 # objects on stdout: one per lane, or one per SLICE of a sharded lane (below).
 # `id` names the lane's artifacts and row file and is unique per job; `name` is
 # the job's title, `runtime-unit 2/4` for a slice and the bare lane otherwise.
+#
+# THE FILTER is comma separated, and each token is a whole lane or ONE SLICE of
+# a sharded lane (operator, 2026-10-15: "can you not selectively run lanes, or
+# break the lanes into smaller chunks"):
+#
+#   runtime-unit,tc-tests         two whole lanes
+#   runtime-unit:2/4              only the second of runtime-unit's four slices
+#   runtime-unit:1/4,runtime-unit:3/4,tc-tests
+#
+# A slice's entry is byte for byte the one the full matrix gives that slice --
+# same id, name and timeout -- so its artifacts and its summary row line up
+# with every other battery's. `n` must be the count this ref shards the lane
+# into (shards_for below): a slice of a different cut is a different set of
+# files, and evidence about it says nothing about any slice of this one.
+#
+# EVERY TOKEN IS CHECKED against the lanes test-all.sh declares, before
+# anything else. The filter used to go straight to `--lanes=`, which only
+# filters: `runtime-unti,tc-tests` quietly ran tc-tests alone and exited 0, and
+# `runtime-e2e` without with_e2e did the same. A refusal names the token and
+# the form it wanted.
 #
 # There is no lane table here and there must never be one. The lanes come from
 # `test-all.sh --list`, which prints what the script itself declares -- and the
@@ -86,10 +113,84 @@ FILTER="${1:-}"
 DEFAULT_TIMEOUT=30
 DEFAULT_SCALE=1
 
-args=(--list)
-[ -n "$FILTER" ] && args+=("--lanes=$FILTER")
+refuse() {
+  echo "battery-matrix: $*" >&2
+  exit 1
+}
+
 # The e2e lane is opt-in in test-all.sh, so the battery asks for it the same way.
-[ "${BATTERY_WITH_E2E:-}" = "1" ] && args+=(--with-e2e)
+e2e_args=()
+[ "${BATTERY_WITH_E2E:-}" = "1" ] && e2e_args+=(--with-e2e)
+
+# ── The filter, token by token ──────────────────────────────────────────────
+# WHOLE: lanes named whole. SLICES: "<lane> <i>" lines for lanes named by slice.
+# LANE_FILTER: the unique lane names, in the order given, for test-all.sh.
+WHOLE=","
+SLICES=""
+LANE_FILTER=""
+if [ -n "$FILTER" ]; then
+  declared="$(bash "$ROOT/scripts/test-all.sh" --list ${e2e_args[@]+"${e2e_args[@]}"} | awk 'NR>1 && NF { print $1 }')"
+  declared_e2e="$(bash "$ROOT/scripts/test-all.sh" --list --with-e2e | awk 'NR>1 && NF { print $1 }')"
+  seen=","
+  IFS=',' read -r -a tokens <<<"$FILTER"
+  for raw in "${tokens[@]}"; do
+    token="$(printf '%s' "$raw" | tr -d '[:space:]')"
+    [ -n "$token" ] || continue
+    # Exact duplicates are the same request twice, not a conflict.
+    case "$seen" in *",$token,"*) continue ;; esac
+    seen="${seen}${token},"
+    if printf '%s' "$token" | grep -qE '^[a-z0-9][a-z0-9-]*$'; then
+      lane="$token"
+      slice=""
+    elif printf '%s' "$token" | grep -qE '^[a-z0-9][a-z0-9-]*:[0-9]+/[0-9]+$'; then
+      lane="${token%%:*}"
+      slice="${token#*:}"
+    else
+      refuse "'${token}' is not a lane or a slice. Name a lane (runtime-unit) or one slice of it (runtime-unit:2/4)."
+    fi
+    if ! printf '%s\n' "$declared" | grep -qxF "$lane"; then
+      if [ "$lane" = "runtime-e2e" ] && printf '%s\n' "$declared_e2e" | grep -qxF "$lane"; then
+        refuse "'${token}' names runtime-e2e, which exists only with with_e2e=yes (BATTERY_WITH_E2E=1). Set it, or leave the lane out."
+      fi
+      refuse "'${token}' names no lane scripts/test-all.sh declares. Lanes: $(printf '%s' "$declared" | tr '\n' ' ')"
+    fi
+    case ",$LANE_FILTER," in *",$lane,"*) ;; *) LANE_FILTER="${LANE_FILTER}${LANE_FILTER:+,}${lane}" ;; esac
+    if [ -z "$slice" ]; then
+      WHOLE="${WHOLE}${lane},"
+      continue
+    fi
+    i="${slice%/*}"
+    n="${slice#*/}"
+    want="$(shards_for "$lane")"
+    if [ "$want" -le 1 ]; then
+      refuse "'${token}': ${lane} is not sliced at this ref, so it runs whole. Name it whole: ${lane}"
+    fi
+    if [ "$n" != "$want" ]; then
+      refuse "'${token}': ${lane} is cut into ${want} slices at this ref, not ${n}. Name one of ${lane}:1/${want} .. ${lane}:${want}/${want}"
+    fi
+    if [ "$i" -lt 1 ] || [ "$i" -gt "$want" ]; then
+      refuse "'${token}': slice ${i} is outside 1..${want}. Name one of ${lane}:1/${want} .. ${lane}:${want}/${want}"
+    fi
+    SLICES="${SLICES}${lane} ${i}
+"
+  done
+  if [ -z "$LANE_FILTER" ]; then
+    refuse "the filter '${FILTER}' names nothing. Leave it empty to run every lane."
+  fi
+  # Whole AND sliced is two answers to one question: which files run.
+  while read -r lane _; do
+    [ -n "$lane" ] || continue
+    case "$WHOLE" in
+      *",$lane,"*) refuse "'${lane}' is named both whole and as a slice. Name it whole, or name only the slices you want." ;;
+    esac
+  done <<EOF
+$SLICES
+EOF
+fi
+
+args=(--list)
+[ -n "$LANE_FILTER" ] && args+=("--lanes=$LANE_FILTER")
+args+=(${e2e_args[@]+"${e2e_args[@]}"})
 
 list="$(bash "$ROOT/scripts/test-all.sh" "${args[@]}")"
 
@@ -183,8 +284,23 @@ while read -r lane; do
   else
     st=$t
   fi
+  # A lane named by slice emits only those slices, through the same lines as
+  # the full matrix, so each entry is the one a full battery gives it.
+  chosen=""
+  if printf '%s' "$SLICES" | grep -q "^${lane} "; then
+    chosen=" $(printf '%s' "$SLICES" | awk -v l="$lane" '$1 == l { printf "%s ", $2 }')"
+  fi
   i=1
   while [ "$i" -le "$n" ]; do
+    if [ -n "$chosen" ]; then
+      case "$chosen" in
+        *" $i "*) ;;
+        *)
+          i=$(( i + 1 ))
+          continue
+          ;;
+      esac
+    fi
     if [ "$n" -gt 1 ]; then
       id="${lane}-${i}of${n}"
       title="${lane} ${i}/${n}"

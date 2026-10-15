@@ -357,7 +357,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // reports a green battery having run nothing at all.
     const refused = shFails(join(ROOT, "scripts/ci/battery-matrix.sh"), ["no-such-lane"]);
     expect(refused.status).toBe(1);
-    expect(refused.out).toContain("declared NO lanes");
+    expect(refused.out).toContain("'no-such-lane' names no lane scripts/test-all.sh declares");
   });
 
   it("takes its matrix from that script and keeps no lane list of its own", () => {
@@ -537,6 +537,138 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(yaml).toContain("Battery lane failed");
   });
 });
+
+// Operator, 2026-10-15: "can you not selectively run lanes, or break the lanes
+// into smaller chunks". A dispatch can name ONE slice of a sliced lane
+// (lanes=runtime-unit:2/4), so a red slice is re-run alone rather than with
+// its three green siblings.
+describe("a battery can run one slice of a lane", () => {
+  const MATRIX = join(ROOT, "scripts/ci/battery-matrix.sh");
+
+  it("gives a slice exactly the entry the full matrix gives it", () => {
+    // Deep equality, not a field check: the id names the artifacts and the row
+    // file, the name the job, the timeout the budget. An entry that differs in
+    // any of them would upload or fold differently from every other battery.
+    const full = matrixEntries();
+    for (const [lane, i] of [
+      ["runtime-unit", 2],
+      ["tests-unit", 4],
+      ["runtime-channels", 1],
+    ] as const) {
+      const whole = full.find((e) => e.lane === lane && e.shard === i);
+      expect(whole, `${lane} ${i}`).toBeDefined();
+      expect(matrixEntries(`${lane}:${i}/${whole!.shards}`)).toEqual([whole]);
+    }
+    const e2e = matrixEntries(undefined, { BATTERY_WITH_E2E: "1" }).find(
+      (e) => e.lane === "runtime-e2e" && e.shard === 5,
+    );
+    expect(matrixEntries("runtime-e2e:5/6", { BATTERY_WITH_E2E: "1" })).toEqual([e2e]);
+  });
+
+  it("takes several slices of one lane beside whole lanes, once each, in the full matrix's order", () => {
+    const full = matrixEntries();
+    const pick = (lane: string, i: number) => full.find((e) => e.lane === lane && e.shard === i)!;
+    expect(matrixEntries("tc-tests,runtime-unit:4/4,runtime-unit:1/4,runtime-unit:4/4")).toEqual([
+      pick("runtime-unit", 1),
+      pick("runtime-unit", 4),
+      pick("tc-tests", 1),
+    ]);
+  });
+
+  it("refuses every token it cannot honour, by name, before any job starts", () => {
+    // Each of these used to be dropped in silence (an unknown lane, the e2e
+    // lane without with_e2e) or did not exist; a dropped token is a battery
+    // that reports green for something it never ran.
+    const cases: Array<[string, string]> = [
+      ["runtime-unti,tc-tests", "'runtime-unti' names no lane scripts/test-all.sh declares"],
+      ["runtime-e2e,tc-tests", "exists only with with_e2e=yes"],
+      ["runtime-e2e:2/6", "exists only with with_e2e=yes"],
+      ["runtime-unit:2", "is not a lane or a slice"],
+      ["runtime-unit:a/4", "is not a lane or a slice"],
+      ["runtime-unit:2/3", "is cut into 4 slices at this ref, not 3"],
+      ["runtime-unit:5/4", "slice 5 is outside 1..4"],
+      ["runtime-unit:0/4", "slice 0 is outside 1..4"],
+      ["tc-ui:1/1", "is not sliced at this ref, so it runs whole. Name it whole: tc-ui"],
+      ["runtime-unit,runtime-unit:1/4", "named both whole and as a slice"],
+      [" , ", "names nothing"],
+    ];
+    for (const [filter, message] of cases) {
+      const refused = shFails(MATRIX, [filter]);
+      expect(refused.status, filter).toBe(1);
+      expect(refused.out, filter).toContain(`battery-matrix: `);
+      expect(refused.out, filter).toContain(message);
+    }
+  });
+
+  it("spells a slice the same way locally: --lanes=<lane>:<i>/<n> is --lanes=<lane> --shard=<i>/<n>", () => {
+    const testAll = join(ROOT, "scripts/test-all.sh");
+    expect(sh(testAll, ["--list", "--lanes=runtime-unit:2/4"])).toBe(
+      sh(testAll, ["--list", "--lanes=runtime-unit", "--shard=2/4"]),
+    );
+    expect(shFails(testAll, ["--list", "--lanes=runtime-unit:2/4", "--shard=1/4"]).out).toContain(
+      "already names a slice",
+    );
+    expect(shFails(testAll, ["--list", "--lanes=runtime-unit:2/4,tc-ui"]).out).toContain(
+      "must name a single <lane>:<i>/<n>",
+    );
+    // The shorthand is turned into the two flags while the arguments are
+    // parsed, so the lock forward -- which lists every flag it carries --
+    // forwards it as those two.
+    const forwarded = lockForward(["--lanes=runtime-unit:2/4"]);
+    expect(forwarded).toContain("--lanes=runtime-unit");
+    expect(forwarded).toContain("--shard=2/4");
+  });
+
+  it("says in its own header that it takes slices, which is what the workflow probes", () => {
+    expect(readFileSync(MATRIX, "utf8")).toMatch(/^# battery-capabilities: .*\bslices\b/m);
+  });
+
+  it("refuses a slice against a ref whose matrix script predates slices", () => {
+    // The workflow comes from the default branch and the matrix script from
+    // the ref under test. The old script took `runtime-unit:2/4,tc-tests` to
+    // test-all.sh's `--lanes=`, which only filters, and ran tc-tests alone.
+    const probe = (matrixScript: string, filter: string) => {
+      const dir = tempTree();
+      mkdirSync(join(dir, "scripts/ci"), { recursive: true });
+      writeFileSync(join(dir, "scripts/ci/battery-matrix.sh"), matrixScript);
+      const step = join(dir, "step.sh");
+      writeFileSync(step, `set -eo pipefail\n${workflowStep("Check the tested ref supports what was asked")}\n`);
+      return shAny(step, [], dir, { LANE_FILTER: filter, SHA: "0123abc", BATTERY_CHANGED_SINCE: "" });
+    };
+    const old = readFileSync(MATRIX, "utf8").replace(/^# battery-capabilities:.*$/m, "#");
+    const refused = probe(old, "runtime-unit:2/4,tc-tests");
+    expect(refused.status).toBe(1);
+    expect(refused.out).toContain("::error title=Battery input not supported at this ref::0123abc predates 'slices'");
+    // Whole lanes need nothing new, so the same old ref still runs them.
+    expect(probe(old, "runtime-unit,tc-tests").status).toBe(0);
+    // And the current script passes its own probe.
+    expect(probe(readFileSync(MATRIX, "utf8"), "runtime-unit:2/4").status).toBe(0);
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml.indexOf("- name: Check the tested ref supports what was asked")).toBeLessThan(
+      yaml.indexOf("- name: Derive the matrix from scripts/test-all.sh"),
+    );
+  });
+});
+
+/**
+ * What test-all.sh hands the lock helper when it re-executes itself under the
+ * lock: a stand-in helper that prints its arguments, so the forward is read
+ * from the real script's behaviour rather than from its text.
+ */
+function lockForward(args: string[], env?: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "battery-lock-"));
+  try {
+    const fake = join(dir, "lock.sh");
+    writeFileSync(fake, 'printf "%s\\n" "$@"\n');
+    return execFileSync("bash", [join(ROOT, "scripts/test-all.sh"), ...args], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, ...env, TEST_ALL_LOCK: fake, TEST_ALL_OUT: join(dir, "out") },
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
   /**
@@ -1262,6 +1394,43 @@ describe("the summary table cannot report a lane it never heard from", () => {
       // And with no slice reporting at all, the lane is NO RESULT as a whole.
       const none = shFails(summary, [rowsDir({}), sliced("tests-unit", 4), "skipped", "abc1234"]);
       expect(none.out).toContain("| `tests-unit` | - | - | - | - | **NO RESULT**");
+    });
+
+    it("calls a battery that ran only some slices PARTIAL, never every lane clean", () => {
+      // Measured before the fix: a matrix holding only runtime-unit-2of4, its
+      // one row green, printed `SHARDS:4` and "every lane clean", exit 0 -- a
+      // quarter of the lane reported as the lane.
+      const entry = JSON.parse(sliced("runtime-unit", 4))[1];
+      const dir = rowsDir({
+        "runtime-unit-2of4": row("runtime-unit", 0, "files 400/0f tests 3500/0f", "pass"),
+      });
+      const table = sh(summary, [dir, JSON.stringify([entry]), "skipped", "abc1234"]);
+      expect(table).toContain("**slice 2/4 only**: slices 1,3,4 were not run by this battery.");
+      expect(table).toContain("**RESULT: clean for what ran; PARTIAL lanes: runtime-unit (2/4 only).**");
+      expect(table).not.toContain("every lane clean");
+
+      // Two of four, and a red one among them: the failure leads, the partial
+      // is still said.
+      const two = JSON.parse(sliced("tests-unit", 4)).filter((e: { shard: number }) => e.shard !== 2 && e.shard !== 3);
+      const red = rowsDir({
+        "tests-unit-1of4": row("tests-unit", 0, "files 50/0f tests 500/0f", "pass"),
+        "tests-unit-4of4": row("tests-unit", 1, "files 49/1f tests 499/1f", "fail"),
+      });
+      const failed = shFails(summary, [red, JSON.stringify(two), "skipped", "abc1234"]);
+      expect(failed.status).toBe(1);
+      expect(failed.out).toContain("**slices 1,4/4 only**: slices 2,3 were not run by this battery.");
+      expect(failed.out).toContain("**RESULT: NOT CLEAN");
+      expect(failed.out).toContain("Also PARTIAL by request: tests-unit (1,4/4 only).");
+
+      // The full set of slices is no partial at all.
+      const all = rowsDir(
+        Object.fromEntries(
+          [1, 2, 3, 4].map((i) => [`runtime-unit-${i}of4`, row("runtime-unit", 0, "files 1/0f tests 1/0f", "pass")]),
+        ),
+      );
+      expect(sh(summary, [all, sliced("runtime-unit", 4), "skipped", "abc1234"])).toContain(
+        "**RESULT: every lane clean.**",
+      );
     });
 
     it("never sums around a slice it could not count", () => {

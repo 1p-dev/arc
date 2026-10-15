@@ -40,6 +40,9 @@
 #                                    # run only the i-th of n slices of that
 #                                    lane (see SHARDS below). CI uses it; a
 #                                    run without it is exactly what it was.
+#   scripts/test-all.sh --lanes=<lane>:<i>/<n>
+#                                    # the same slice, spelt the way a battery
+#                                    dispatch names it (lanes=runtime-unit:2/4)
 #
 # LOCKING: shares one machine with other agents, so it serialises through
 # scripts/lock.sh under the canonical `test-runner` resource. Pass
@@ -108,10 +111,33 @@ for arg in "$@"; do
     --no-lock) USE_LOCK=0 ;;
     --list) LIST_ONLY=1 ;;
     --shard=*) SHARD="${arg#*=}" ;;
-    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,/^# LOCKING:/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
+
+# THE SLICE SHORTHAND. `--lanes=runtime-unit:2/4` is the same run as
+# `--lanes=runtime-unit --shard=2/4`, and it is turned into exactly that HERE,
+# while the arguments are parsed: everything below -- the dry run, the lock
+# forward, the run -- then sees only the two flags it already knows. The battery
+# names slices this way (scripts/ci/battery-matrix.sh), so the local spelling
+# of a CI job's slice is the one the dispatch used.
+case "$ONLY_LANES" in
+  *:*)
+    if [ -n "$SHARD" ]; then
+      echo "test-all: '--lanes=${ONLY_LANES}' already names a slice; drop --shard=${SHARD}." >&2
+      exit 2
+    fi
+    case "$ONLY_LANES" in
+      *,*)
+        echo "test-all: a slice runs ONE lane, so '--lanes=${ONLY_LANES}' must name a single <lane>:<i>/<n>." >&2
+        exit 2
+        ;;
+    esac
+    SHARD="${ONLY_LANES#*:}"
+    ONLY_LANES="${ONLY_LANES%%:*}"
+    ;;
+esac
 
 # Does the unit lane already claim src/agents? Asked of the config itself
 # rather than hardcoded, so this script stays correct both before and after

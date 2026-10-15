@@ -15,6 +15,11 @@
 # lane NO RESULT for that slice by name -- the same rule as a lane with no row,
 # because three green slices say nothing about the fourth.
 #
+# A slice the MATRIX never had is a different fact: the dispatch asked for
+# only some slices (lanes=runtime-unit:2/4). Which ones ran is read from the
+# matrix entries, and the row says "slice 2/4 only" and the verdict "clean for
+# what ran; PARTIAL" -- not a failure, and never "every lane clean".
+#
 # Prints a markdown table on stdout and exits non-zero if the battery is not
 # clean. Two rules carried over from scripts/test-all.sh, because a summariser
 # is precisely the thing that reports green by finding nothing:
@@ -118,6 +123,14 @@ for lane in order:
         if counted:
             summary += f" (counted, see their logs: {','.join(counted)})"
     summary += f" SHARDS:{n}"
+    # A battery asked for only some slices (lanes=runtime-unit:2/4). Which
+    # slices the matrix HAS is the fact, read from the entries themselves, so
+    # an entry stays exactly the full matrix's. Before this, one slice's row
+    # read as the whole lane, and the battery said "every lane clean" over a
+    # quarter of runtime-unit.
+    ran = sorted({i for i, _, _ in parts})
+    if ran != list(range(1, n + 1)):
+        summary += f" PART:{','.join(str(i) for i in ran)}/{n}"
     if missing:
         summary += " MISSING-SHARDS:" + ",".join(missing)
         rc = max(rc, 1)
@@ -150,6 +163,7 @@ echo "| lane | exit | files | tests | failures | note |"
 echo "|---|---|---|---|---|---|"
 
 failed=0
+partial=""
 harness_faults=""
 must_run_skips=""
 did_not_run=""
@@ -196,6 +210,27 @@ while read -r lane; do
   fi
   case "$lane" in
     tc-*) note="${note} (baseline $(baseline_for "$lane"))" ;;
+  esac
+  # Only some slices were ASKED for. Not a failure and not NO RESULT -- the
+  # battery did what it was told -- but the row must not read as the lane.
+  case "$summary" in
+    *PART:*)
+      part="$(printf '%s' "$summary" | sed -nE 's/.*PART:([^ ]+).*/\1/p')"
+      ran="${part%/*}"
+      of="${part#*/}"
+      not_run=""
+      k=1
+      while [ "$k" -le "$of" ]; do
+        case ",$ran," in *",$k,"*) ;; *) not_run="${not_run}${not_run:+,}$k" ;; esac
+        k=$(( k + 1 ))
+      done
+      word="slice"
+      case "$ran" in *,*) word="slices" ;; esac
+      others="slices ${not_run} were"
+      case "$not_run" in *,*) ;; *) others="slice ${not_run} was" ;; esac
+      note="**${word} ${ran}/${of} only**: ${others} not run by this battery. ${note}"
+      partial="${partial:+$partial, }${lane} (${ran}/${of} only)"
+      ;;
   esac
   # A slice whose job wrote no row: the lane has NO RESULT for those files, so
   # the counts beside it are for the slices that did report, and say so.
@@ -264,9 +299,16 @@ elif [ -n "$harness_faults" ]; then
   echo "**RESULT: HARNESS FAULT -- ${harness_faults}.** Those lanes produced no readable"
   echo "counts, so this battery says nothing about them either way. Read their uploaded"
   echo "logs; the rest of the table stands on its own."
+elif [ "$failed" = "0" ] && [ -n "$partial" ]; then
+  echo "**RESULT: clean for what ran; PARTIAL lanes: ${partial}.** The slices this battery"
+  echo "was not asked for have no result here: cite the run that covered them."
 elif [ "$failed" = "0" ]; then
   echo "**RESULT: every lane clean.**"
 else
   echo "**RESULT: NOT CLEAN -- see the rows above with a non-zero exit or NO RESULT.**"
+fi
+if [ "$failed" != "0" ] && [ -n "$partial" ]; then
+  echo
+  echo "Also PARTIAL by request: ${partial}."
 fi
 exit "$failed"
