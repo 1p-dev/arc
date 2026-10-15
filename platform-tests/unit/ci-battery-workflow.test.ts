@@ -883,7 +883,8 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     );
     // Cached with the other npm installs, and keyed on the lockfile it installs
     // from, so a bumped peer dependency cannot restore a stale cache as current.
-    expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1' }}");
+    // On hosted runners only: a self-hosted runner keeps its npm cache locally.
+    expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1') && runner.environment == 'github-hosted' }}");
     expect(yaml).toContain("'planning/a2a-agent-sharing/sdk-proof/package-lock.json'");
     expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
   });
