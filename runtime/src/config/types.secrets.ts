@@ -1,3 +1,5 @@
+import { normalizeLegacySecretRef } from "../canon/legacy-names.js";
+
 export type SecretRefSource = "env" | "file" | "exec" | "vault"; // pragma: allowlist secret
 type LegacySecretRefSource = Exclude<SecretRefSource, "vault">;
 
@@ -77,7 +79,9 @@ export function parseEnvTemplateSecretRef(value: unknown, provider = DEFAULT_SEC
 
 export function coerceSecretRef(value: unknown, defaults?: SecretDefaults): SecretRef | null {
   if (isSecretRef(value)) {
-    return value;
+    // A vault ref an older build wrote names its old provider; every consumer
+    // reads refs through here, so each one sees this build's (ruling 46).
+    return normalizeLegacySecretRef(value);
   }
   if (isLegacySecretRefWithoutProvider(value)) {
     const provider =
