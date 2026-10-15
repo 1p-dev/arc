@@ -45,9 +45,7 @@ function answer(
 
 export function createPanelsHandlers(params: { service: () => PanelsService }): GatewayRequestHandlers {
   const withSession =
-    (
-      handle: (sessionKey: string, p: Record<string, unknown>) => Promise<unknown> | unknown,
-    ): GatewayRequestHandlers[string] =>
+    (handle: (sessionKey: string, p: Record<string, unknown>) => unknown): GatewayRequestHandlers[string] =>
     async ({ params: raw, respond }) => {
       const sessionKey = readSessionKey(raw);
       if (!sessionKey) {
@@ -55,7 +53,7 @@ export function createPanelsHandlers(params: { service: () => PanelsService }): 
         return;
       }
       try {
-        respond(true, await handle(sessionKey, (raw ?? {}) as Record<string, unknown>));
+        respond(true, await handle(sessionKey, raw ?? {}));
       } catch (error) {
         respond(
           false,

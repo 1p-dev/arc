@@ -718,7 +718,7 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
         it("holds no literal item value a fill could not replace: its words, pictures, links, options, facts, steps, pills and tabs are bound", () => {
           for (const component of recipe.components) {
             const literal = (prop: string) => component[prop] !== undefined && !isBinding(component[prop]);
-            const where = `${component.id}`;
+            const where = component.id;
             if (component.component === "Text" && literal("text")) {
               expect(CHROME[recipe.name] ?? [], where).toContain(component.text);
             }
@@ -746,7 +746,7 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
               ["Chart", "caption"],
             ]) {
               if (component.component === name) {
-                expect(literal(prop as string), `${where}.${prop}`).toBe(false);
+                expect(literal(prop), `${where}.${prop}`).toBe(false);
               }
             }
             if (component.component === "Tabs") {

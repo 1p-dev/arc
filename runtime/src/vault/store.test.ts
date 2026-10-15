@@ -397,7 +397,7 @@ describe("vault store", () => {
     const principals = open()
       .listGrants(item.id)
       .map((grant) => grant.principalId)
-      .toSorted();
+      .toSorted((a, b) => String(a).localeCompare(String(b)));
 
     expect(principals).toEqual(["provider:groq", "provider:player-one-voice"]);
   });

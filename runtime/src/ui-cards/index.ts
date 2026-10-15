@@ -349,7 +349,7 @@ async function showInTab(args: { sessionKey: string; uiId: string; title: string
 > {
   const panels = getPanelsService();
   const opener = { actor: "agent" as const, workspace: { sessionKey: args.sessionKey } };
-  const chars = [...args.title.replace(/\s+/g, " ").trim()];
+  const chars = Array.from(args.title.replace(/\s+/g, " ").trim());
   const title = chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("") || "Card";
   if (args.tabId) {
     const tab = panels.get(args.sessionKey).state.tabs.find((t) => t.id === args.tabId && t.kind === "card");

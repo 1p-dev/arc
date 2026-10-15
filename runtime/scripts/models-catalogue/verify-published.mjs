@@ -40,7 +40,9 @@ async function get(url, headers = {}) {
 let index;
 for (let attempt = 1; ; attempt++) {
   index = await get(indexUrl);
-  if (index.response.status === 200 && index.bytes.equals(signedIndex)) break;
+  if (index.response.status === 200 && index.bytes.equals(signedIndex)) {
+    break;
+  }
   if (attempt === 12) {
     console.error(
       `::error::${indexUrl} is not the index this run published (HTTP ${index.response.status}, ${index.bytes.length} bytes served, ${signedIndex.length} signed)`,
@@ -97,7 +99,9 @@ if (!etag) {
 }
 
 if (problems.length > 0) {
-  for (const problem of problems) console.error(`::error::${problem}`);
+  for (const problem of problems) {
+    console.error(`::error::${problem}`);
+  }
   process.exit(1);
 }
 console.log(

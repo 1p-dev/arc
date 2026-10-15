@@ -319,7 +319,7 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
       const title = snapshot.valid ? "Existing config detected" : "Invalid config";
       note(summarizeExistingConfig(baseConfig), title);
       if (!snapshot.valid && snapshot.issues.length > 0) {
-        note([...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`)].join("\n"), "Config issues");
+        note(snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`).join("\n"), "Config issues");
       }
       if (!snapshot.valid) {
         outro("Config invalid. Fix the reported issues, then re-run configure.");

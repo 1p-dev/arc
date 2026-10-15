@@ -514,7 +514,7 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
     expect(card).toMatchObject({ state: "answered", revision: 2, answeredEntryId: "u1", recipe: { name: "route-rows", filled: true } });
-    const data = (card as CardRecord).data;
+    const data = card.data;
     expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
     expect(data.selection).toBe("f2");
   });
@@ -604,7 +604,7 @@ describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", ()
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: stored.sessionKey, agentId: "main", deps: boot });
     expect(card).toMatchObject({ revision: 2, recipe: { name: "fanned-cards", filled: true }, spec: stored.spec });
-    expect(((card as CardRecord).data.items as Array<{ title: string }>)[0]?.title).toBe("AutoScout24");
+    expect((card.data.items as Array<{ title: string }>)[0]?.title).toBe("AutoScout24");
   });
 
   it("is left out when its result kept no card, as any fill whose recipe is gone: no fill of the fan ever did, the card kept since the fill shipped", () => {

@@ -63,7 +63,6 @@ beforeAll(() => {
   home = mkdtempSync(path.join(os.tmpdir(), "events-skill-watch-"));
   process.env.HOME = home;
   process.env.PLAYER_ONE_CONFIG_PATH = path.join(home, "absent", "1p.json");
-  process.env.PLAYER_ONE_CONFIG_PATH = process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   // The one root that follows HOME directly (`~/.agents/skills`).
   skillsRoot = path.join(home, ".agents", "skills");

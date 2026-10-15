@@ -39,10 +39,10 @@ export function normalizePanelTitle(raw: unknown): { ok: true; title: string } |
       `Every tab needs a short title the person reads on the tab, at most ${PANEL_TITLE_MAX} characters, naming the thing shown (for example "Q3 report").`,
     );
   }
-  if ([...title].length > PANEL_TITLE_MAX) {
+  if (Array.from(title).length > PANEL_TITLE_MAX) {
     return refuse(
       "title_too_long",
-      `Tab titles are at most ${PANEL_TITLE_MAX} characters; "${title}" is ${[...title].length}. Use a shorter name for the thing shown.`,
+      `Tab titles are at most ${PANEL_TITLE_MAX} characters; "${title}" is ${Array.from(title).length}. Use a shorter name for the thing shown.`,
     );
   }
   return { ok: true, title };
@@ -281,7 +281,7 @@ const DESCRIBED_VALUE_MAX = 200;
  */
 export function quotedValue(value: string | undefined): string {
   const text = value ?? "";
-  const chars = [...text];
+  const chars = Array.from(text);
   return chars.length <= DESCRIBED_VALUE_MAX
     ? JSON.stringify(text)
     : `${JSON.stringify(chars.slice(0, DESCRIBED_VALUE_MAX).join(""))} (cut from ${chars.length} characters)`;

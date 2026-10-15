@@ -79,7 +79,7 @@ describe.skipIf(!posix)("placing an import's files", () => {
     const ctx = context(true);
 
     mergeDirWithUndo(ctx, dest, src);
-    for (const undo of [...ctx.fsUndo!].reverse()) {
+    for (const undo of ctx.fsUndo!.toReversed()) {
       await undo();
     }
 

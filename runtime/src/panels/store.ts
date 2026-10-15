@@ -26,7 +26,7 @@ import {
 
 function clipTitle(raw: string): string {
   const one = raw.replace(/\s+/g, " ").trim() || "Preview";
-  const chars = [...one];
+  const chars = Array.from(one);
   return chars.length <= PANEL_TITLE_MAX ? one : `${chars.slice(0, PANEL_TITLE_MAX - 1).join("")}…`;
 }
 

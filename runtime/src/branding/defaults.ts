@@ -56,7 +56,9 @@ export function isDefaultSiteName(siteName: string | undefined): boolean {
  *  ui/src/index.css), the same as ui/src/lib/generate-icon.ts draws, which pins
  *  the copy. */
 export function fallbackIconSvg(siteName: string, use: "favicon" | "app" = "app"): string {
-  if (isDefaultSiteName(siteName)) return use === "favicon" ? PRODUCT_FAVICON_SVG : PRODUCT_ICON_SVG;
+  if (isDefaultSiteName(siteName)) {
+    return use === "favicon" ? PRODUCT_FAVICON_SVG : PRODUCT_ICON_SVG;
+  }
   const letter = (siteName || DEFAULT_SITE_NAME).charAt(0).toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#262523"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#FCFCFA">${escapeXml(letter)}</text></svg>`;
 }

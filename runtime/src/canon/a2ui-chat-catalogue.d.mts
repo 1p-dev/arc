@@ -322,7 +322,11 @@ export type ChildList = string[] | { componentId: string; path: string };
  */
 export interface A2UIComponent {
   id: string;
-  component: ComponentName | string;
+  /**
+   * A `ComponentName` in a valid card. Any string here, because the validator
+   * reads this shape before it refuses an unknown name.
+   */
+  component: string;
   [prop: string]: unknown;
 }
 

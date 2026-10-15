@@ -1189,7 +1189,7 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // replayed to the provider, where the model reads it as its own prior speech
     // and continues from a generation it never finished. The trailing case was
     // already stripped; one with a successful retry after it was not.
-    const withoutFailedTurns = dropFailedAssistantTurns(messages as AgentMessage[]);
+    const withoutFailedTurns = dropFailedAssistantTurns(messages);
     const droppedFailedAssistantTurns = withoutFailedTurns !== messages;
     const sanitized = sanitizeReplayToolCallInputs(withoutFailedTurns, allowedToolNames);
     let nextMessages = sanitized.messages;

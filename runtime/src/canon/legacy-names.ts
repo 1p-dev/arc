@@ -676,7 +676,7 @@ export function normalizeLegacySessionEntry<T>(entry: T): T {
   }
   out = mapStringField(out, "authProfileOverride", normalizeLegacyAuthProfileId);
   if (Array.isArray(out.loadedSkills) && out.loadedSkills.every((id) => typeof id === "string")) {
-    out = withField(out, "loadedSkills", normalizeLegacySkillIds(out.loadedSkills as string[]));
+    out = withField(out, "loadedSkills", normalizeLegacySkillIds(out.loadedSkills));
   }
   if (skillsSnapshotNamesLegacySkill(out.skillsSnapshot)) {
     out = { ...out };
@@ -733,7 +733,7 @@ function normalizeProfile(profile: unknown): unknown {
 
 function normalizeProfileIdList(value: unknown): unknown {
   if (Array.isArray(value) && value.every((id) => typeof id === "string")) {
-    return mapUnique(value as string[], normalizeLegacyAuthProfileId);
+    return mapUnique(value, normalizeLegacyAuthProfileId);
   }
   return typeof value === "string" ? normalizeLegacyAuthProfileId(value) : value;
 }

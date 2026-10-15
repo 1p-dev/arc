@@ -55,8 +55,12 @@ function lineNumber(value: unknown): number | null {
 
 /** "90", "1m30s" or "1h2m3s" as seconds; 0 when it is none of those. */
 function startSeconds(raw: string | null): number {
-  if (!raw) return 0;
-  if (/^\d+$/.test(raw)) return Number(raw);
+  if (!raw) {
+    return 0;
+  }
+  if (/^\d+$/.test(raw)) {
+    return Number(raw);
+  }
   const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
   return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
 }

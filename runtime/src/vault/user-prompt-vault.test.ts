@@ -74,10 +74,16 @@ beforeEach(async () => {
 afterEach(async () => {
   store.close();
   invalidateSandboxCache();
-  if (previousConfigPath === undefined) delete process.env.PLAYER_ONE_CONFIG_PATH;
-  else process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
-  if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
-  else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) {
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+  } else {
+    process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  }
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
 

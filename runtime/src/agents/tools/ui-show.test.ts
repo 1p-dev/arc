@@ -286,13 +286,13 @@ describe("ui_show { recipe }", () => {
   it("reads when it fits, what to vary and what to do first, then the card as one JSON object on the last line", async () => {
     // On mai at 478cef247 the instruction came after 2.5 KB of components and every hotel ask then loaded the skill.
     const recipe = getRecipe("picture-tiles")!;
-    const text = (await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "picture-tiles" })).content[0]!.text;
+    const text = (await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "picture-tiles" })).content[0].text;
     const lines = text.split("\n");
     expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(`Recipe picture-tiles, when: ${recipe.when}`);
     expect(lines[1]).toBe(`Vary: ${recipe.vary}`);
     expect(lines[2]).toBe(UI_SHOW_RECIPE_MESSAGE);
-    expect(JSON.parse(lines[3]!)).toEqual(result({ content: [{ type: "text", text }] }));
+    expect(JSON.parse(lines[3])).toEqual(result({ content: [{ type: "text", text }] }));
     expect(lines[3]).toMatch(/^\{"status":"recipe","recipe":"picture-tiles",/);
     // The when and vary lines are not repeated in the card.
     expect(lines[3]).not.toContain(recipe.when);
@@ -645,7 +645,7 @@ describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
     const uiShow = tools().uiShow({ sessionKey: SESSION });
     expect(Object.keys(RECIPE_RENAMES)).toHaveLength(20);
     for (const [old, now] of Object.entries(RECIPE_RENAMES)) {
-      const text = (await uiShow.execute("c", { recipe: ` ${old} ` })).content[0]!.text;
+      const text = (await uiShow.execute("c", { recipe: ` ${old} ` })).content[0].text;
       const lines = text.split("\n");
       expect(lines[0], old).toBe(`The recipe "${old}" is called "${now}" now; use that name.`);
       expect(lines[0], old).toBe(recipeRenamedHint(old, now));
@@ -653,7 +653,7 @@ describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
       // The card is the recipe's, named as it is now, and still the JSON on the last line.
       expect(readRecipeCard(text), old).toMatchObject({ status: "recipe", recipe: now, components: getRecipe(now)!.components });
       // The new name itself comes with no such line.
-      expect((await uiShow.execute("c", { recipe: now })).content[0]!.text.split("\n")[0], now).toBe(`Recipe ${now}, when: ${getRecipe(now)!.when}`);
+      expect((await uiShow.execute("c", { recipe: now })).content[0].text.split("\n")[0], now).toBe(`Recipe ${now}, when: ${getRecipe(now)!.when}`);
     }
     expect(store.listBySession(SESSION)).toEqual([]);
   });

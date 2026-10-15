@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe("a routing store an older build wrote", () => {
-  it("reads a renamed provider under its new id in rules, lists, settings and chat routes", () => {
+  it("reads a renamed provider under its new id in rules, lists, settings and chat routes", async () => {
     expect(OLD_PROVIDER).not.toBe("");
     freshStore();
     writeRoutingTable({
@@ -34,7 +34,7 @@ describe("a routing store an older build wrote", () => {
       default: { role: "chat", provider: OLD_PROVIDER },
       providerOrder: [OLD_PROVIDER, "anthropic"],
     });
-    setSessionRoute("agent:main:main", { models: [`${OLD_PROVIDER}/echo-32k`] });
+    await setSessionRoute("agent:main:main", { models: [`${OLD_PROVIDER}/echo-32k`] });
     closeRoutingStore();
 
     const table = readRoutingTable();

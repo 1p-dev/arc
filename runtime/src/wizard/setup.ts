@@ -71,10 +71,7 @@ export async function runSetupWizard(
   if (snapshot.exists && !snapshot.valid) {
     await prompter.note(onboardHelpers.summarizeExistingConfig(baseConfig), "Invalid config");
     if (snapshot.issues.length > 0) {
-      await prompter.note(
-        [...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`)].join("\n"),
-        "Config issues",
-      );
+      await prompter.note(snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`).join("\n"), "Config issues");
     }
     await prompter.outro("Config invalid. Fix the reported issues, then re-run setup.");
     runtime.exit(1);

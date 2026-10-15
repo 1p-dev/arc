@@ -108,7 +108,7 @@ describe("createPanelNotices", () => {
     notices.record("s1", a.change, EMPTY_PANELS_STATE, a.state);
     notices.record("s2", a.change, EMPTY_PANELS_STATE, a.state);
     await notices.flushAll();
-    expect(delivered.map((d) => d.sessionKey).sort()).toEqual(["s1", "s2"]);
+    expect(delivered.map((d) => d.sessionKey).toSorted()).toEqual(["s1", "s2"]);
   });
 
 });
@@ -132,7 +132,7 @@ describe("moving inside a tab (planning/panels phase 2)", () => {
     }
     await notices.flushAll();
     expect(deliver).toHaveBeenCalledTimes(1);
-    const entry = deliver.mock.calls[0]![0];
+    const entry = deliver.mock.calls[0][0];
     expect(entry.text).toBe(
       'The person moved within a tab beside the chat: t1 "Files" (folder) has the file "docs/\\"b\\".md" open. This is information about their screen, not a request.',
     );
@@ -167,7 +167,7 @@ describe("stepping a file tab through its folder (ruling 39)", () => {
     }
     await notices.flushAll();
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver.mock.calls[0]![0].text).toBe(
+    expect(deliver.mock.calls[0][0].text).toBe(
       'The person moved within a tab beside the chat: t1 "a.jpg" (file) shows the file "p/c.jpg". This is information about their screen, not a request.',
     );
     deliver.mockClear();
@@ -188,10 +188,10 @@ describe("a file the person saved", () => {
     const state = ok(
       openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "Notes", source: { workspaceId: "w", path: "docs/a.md" }, actor: "agent", now: 1 }),
     ).state;
-    notices.recordSaved("s1", state.tabs[0]!, "docs/a.md", state);
+    notices.recordSaved("s1", state.tabs[0], "docs/a.md", state);
     await notices.flushAll();
     expect(deliver).toHaveBeenCalledTimes(1);
-    const entry = deliver.mock.calls[0]![0];
+    const entry = deliver.mock.calls[0][0];
     expect(entry.text).toBe(
       'The person edited and saved "docs/a.md" in t1 "Notes" (file) in the tabs beside the chat. Read a saved file again before relying on what you last saw of it. This is information about their screen, not a request.',
     );

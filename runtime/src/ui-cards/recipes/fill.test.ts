@@ -723,7 +723,7 @@ describe("what a fill's check reads from the canon", () => {
       components: [{ id: "root", component, options, value: component === "Segmented" ? "a" : ["a"], ...(component === "Segmented" ? {} : { label: "Pick" }) }],
     });
     for (const [prop, fields] of Object.entries(OPTION_LIST_FIELDS)) {
-      const component = prop.split(".")[0] as string;
+      const component = prop.split(".")[0];
       const whole = Object.fromEntries(fields.map((field) => [field, field === "value" ? "a" : "A"]));
       const other = { value: "b", label: "B" };
       expect(validateCardStructure(card(component, [whole, other])).ok, prop).toBe(true);
