@@ -487,9 +487,8 @@ describe("resolvePlayerOneOidcConfig", () => {
       expect(playerOneOidcLoginUrl(DEV_REDIRECT_URI)).toBe("https://localhost:3248/login");
       expect(playerOneOidcLoginUrl("http://127.0.0.1:5173/cb?x=1#y")).toBe("http://127.0.0.1:5173/login");
       // Credentials and a path in the configured value never reach the page address.
-      expect(playerOneOidcLoginUrl("https://user:pw@instance.example.test/deep/callback")).toBe( // pii-ok: synthetic credentials-in-URL fixture
-        "https://instance.example.test/login",
-      );
+      const withCredentials = "https://user:pw@instance.example.test/deep/callback"; // pii-ok: synthetic fixture
+      expect(playerOneOidcLoginUrl(withCredentials)).toBe("https://instance.example.test/login");
     });
 
     it("is never an empty list: the type forbids one, and a client built past the type fails at construction", () => {
