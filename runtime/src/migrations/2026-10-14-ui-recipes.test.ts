@@ -1,22 +1,22 @@
 /**
- * The `ui_recipes` migration over a real `:memory:` easy.db, through the real schema migrator for everything that is
+ * The `ui_recipes` migration over a real `:memory:` main db, through the real schema migrator for everything that is
  * not this table: `verify` is false without the table and true after `run`, it reads the columns and the foreign key
  * from the schema, a second run changes nothing, and the rows go with their project.
  */
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { UI_RECIPES_COLUMNS, UI_RECIPES_TABLE } from "../ui-cards/recipes/saved.js";
 import { migration } from "./2026-10-14-ui-recipes.js";
-import { EASY_MIGRATIONS } from "./registry.js";
+import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
 const log = { info: () => {}, warn: () => {} };
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
-  migrateEasyDb(db);
+  migratePlayerOneDb(db);
   return db;
 }
 
@@ -35,7 +35,7 @@ describe("2026-10-14-ui-recipes", () => {
   it("is named, kinded and registered as the convention requires", () => {
     expect(migration.id).toBe("2026-10-14-ui-recipes");
     expect(migration.kind).toBe("schema");
-    expect(EASY_MIGRATIONS).toContain(migration);
+    expect(PLAYER_ONE_MIGRATIONS).toContain(migration);
   });
 
   it("creates the table with every column, keyed by project and name, and verifies from the schema", () => {

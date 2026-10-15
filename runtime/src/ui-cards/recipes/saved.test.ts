@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createProject, deleteProject } from "../../projects/store.js";
 import { sampleKeysLine } from "./fill.js";
 import { getRecipe, RECIPE_HINT_MAX_CHARS, RECIPE_LINE_MAX_CHARS, recipeProblems } from "./index.js";
@@ -38,13 +38,13 @@ afterEach(() => {
 });
 
 const rowsOf = (projectId: string) =>
-  (getEasyDb().prepare(`SELECT name FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{ name: string }>).map(
+  (getPlayerOneDb().prepare(`SELECT name FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{ name: string }>).map(
     (row) => row.name,
   );
 
 /** A row written past the store, as a restore or a later release would leave it. */
 const writeRow = (projectId: string, name: string, recipe: unknown) =>
-  getEasyDb()
+  getPlayerOneDb()
     .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`)
     .run(projectId, name, JSON.stringify(recipe));
 
@@ -226,11 +226,11 @@ describe("the map in memory", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // B's read takes the connection, which puts the table in place once; then it goes.
     expect(savedRecipeNames(projectB)).toEqual([]);
-    getEasyDb().exec(`DROP TABLE ${UI_RECIPES_TABLE}`);
+    getPlayerOneDb().exec(`DROP TABLE ${UI_RECIPES_TABLE}`);
     expect(savedRecipeHints(projectA)).toEqual([]);
     expect(savedRecipe(projectA, "team-figures")).toBeUndefined();
     expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain("the saved recipes could not be read");
-    ensureUiRecipesTable(getEasyDb());
+    ensureUiRecipesTable(getPlayerOneDb());
     writeRow(projectA, "team-figures", composed("team-figures"));
     expect(savedRecipeNames(projectA)).toEqual(["team-figures"]);
   });

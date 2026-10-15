@@ -6,13 +6,13 @@
 import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../../infra/gateway-process-context.js";
 import { migration as uiInstancesMigration } from "../../migrations/2026-10-07-ui-instances.js";
 import { migration as uiRecipesMigration } from "../../migrations/2026-10-14-ui-recipes.js";
-import { runEasyMigrations } from "../../migrations/index.js";
+import { runPlayerOneMigrations } from "../../migrations/index.js";
 import { type CardBuildDeps, createCardBuilder } from "../build.js";
-import { easyCatalogueSchema } from "../catalogue-schema.js";
+import { playerOneCatalogueSchema } from "../catalogue-schema.js";
 import { recipeShowArgs } from "./recipes.test-helpers.js";
 import { type RecipeBuildCheck, recipeFromCard, type SaveRecipeOutcome, saveRecipe } from "./saved.js";
 
@@ -22,7 +22,7 @@ export const TEST_BUILD: CardBuildDeps = {
   validateDataModel,
   limits: LIMITS,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-  schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+  schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
 };
 
 const builder = createCardBuilder(TEST_BUILD);
@@ -33,24 +33,24 @@ export const testBuildCheck: RecipeBuildCheck = (args) =>
 
 let claim: ReturnType<typeof claimGatewayProcessOwnership> | null = null;
 
-/** A fresh `:memory:` main db with the cards' and the saved recipes' tables, made by `runEasyMigrations`. */
+/** A fresh `:memory:` main db with the cards' and the saved recipes' tables, made by `runPlayerOneMigrations`. */
 export function openSavedRecipesDb(): void {
   // A new connection empties the saved recipes' map (`saved.ts`), so nothing of the last test's db is served.
-  setEasyDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   claim = claimGatewayProcessOwnership();
-  const summary = runEasyMigrations({ migrations: [uiInstancesMigration, uiRecipesMigration], log: { info() {}, warn() {} } });
+  const summary = runPlayerOneMigrations({ migrations: [uiInstancesMigration, uiRecipesMigration], log: { info() {}, warn() {} } });
   const outcomes = summary.results.map((result) => `${result.id} ${result.outcome}`);
   if (summary.results.some((result) => result.outcome !== "ran")) {
     throw new Error(`the migrations did not run: ${outcomes.join(", ")}`);
   }
-  getEasyDb();
+  getPlayerOneDb();
 }
 
 export function closeSavedRecipesDb(): void {
   claim?.release();
   claim = null;
-  closeEasyDb();
-  setEasyDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
 }
 
 /** The card a bundled recipe draws, as `ui_show` stores it, the parts a saved recipe keeps. */

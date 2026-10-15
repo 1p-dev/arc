@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getEasyDb } from "../../easy-db/database.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { LocatedError } from "../types.js";
 import { VAULT_DATA_KEY } from "../validate.js";
 import { fillRecipe, sampleKeysLine } from "./fill.js";
@@ -72,7 +72,7 @@ let connection: DatabaseSync | null = null;
 
 /** The main db, its table in place; a new connection empties the map, which held the old one's rows. */
 function database(): DatabaseSync {
-  const db = getEasyDb();
+  const db = getPlayerOneDb();
   if (db !== connection) {
     ensureUiRecipesTable(db);
     byProject.clear();

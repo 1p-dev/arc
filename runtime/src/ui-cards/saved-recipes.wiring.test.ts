@@ -20,7 +20,7 @@ import {
   UI_SAVE_SANDBOXED,
   type UiToolContext,
 } from "../agents/tools/ui-show.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { createProject, getSessionProjectId, setSessionProjectId } from "../projects/store.js";
 import { FILL_DETAILS_KEY } from "./recipes/fill.js";
 import { getRecipe, SANDBOX_RECIPES } from "./recipes/index.js";
@@ -42,7 +42,7 @@ let ids = 0;
 
 beforeEach(() => {
   openSavedRecipesDb();
-  store = createUiInstancesStore({ db: getEasyDb(), now: () => 0 });
+  store = createUiInstancesStore({ db: getPlayerOneDb(), now: () => 0 });
   projectA = createProject({ name: "Alpha" }).id;
   projectB = createProject({ name: "Bravo" }).id;
   setSessionProjectId(SESSION_A, projectA);
@@ -88,7 +88,7 @@ const refusedLine = (reason: string, bytes: number | null, again = false) =>
   ]
     .filter((part) => part !== null)
     .join(" ");
-const rowCount = () => (getEasyDb().prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE}`).get() as { n: number }).n;
+const rowCount = () => (getPlayerOneDb().prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE}`).get() as { n: number }).n;
 
 describe("a composed card shown with save", () => {
   it("is shown, kept as the project's recipe, fetched in the bundled format and filled as a bundled one", async () => {
@@ -156,7 +156,7 @@ describe("a name another recipe holds is never a saved recipe's", () => {
   it("refuses a retired name as retired while the project holds a saved one of it, which is reachable as saved-<name>", async () => {
     // A row saved before a release retired the name.
     const own = { ...getRecipe("figures")!, name: "deck", hint: "our own deck", when: "our own deck" };
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
       .run(projectA, "deck", JSON.stringify(own), "t", "t");
     const bare = await show(ctxOf(SESSION_A), { recipe: "deck" });
@@ -168,7 +168,7 @@ describe("a name another recipe holds is never a saved recipe's", () => {
   it("gives the bundled recipe for its name while the project holds a saved one of that name, which is reachable as saved-<name>", async () => {
     // A row a project saved before a release shipped a recipe of that name.
     const own = { ...getRecipe("figures")!, name: "picture-tiles", hint: "our own tiles", when: "our own tiles" };
-    getEasyDb()
+    getPlayerOneDb()
       .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`)
       .run(projectA, "picture-tiles", JSON.stringify(own));
 
