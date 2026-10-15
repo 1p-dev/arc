@@ -214,9 +214,13 @@ describe("a platform-backed installation's login page", () => {
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     const flow = readFlow();
     expect(flow?.returnTo).toBe("/connect-device?state=abc&device=Frank#top");
+    // The start URL names this page's own origin, so the gateway brings the
+    // browser back to this host (the dev server, say) when it is one of the
+    // registered redirect URIs, and to its default otherwise.
     expect(state.leave).toHaveBeenCalledWith(
-      `https://instance.example.test/api/auth/oidc/start?code_challenge=${await challengeFor(flow!.verifier)}`,
+      `https://instance.example.test/api/auth/oidc/start?code_challenge=${await challengeFor(flow!.verifier)}&origin=${encodeURIComponent(window.location.origin)}`,
     );
+    expect(new URL(state.leave.mock.calls[0][0] as string).searchParams.get("origin")).toBe(window.location.origin);
     // Nothing was typed, so nothing was posted.
     expect(state.login).not.toHaveBeenCalled();
   });
@@ -392,6 +396,7 @@ describe("coming back to /login with an error", () => {
     expect(url.pathname).toBe("/api/auth/oidc/start");
     expect(url.searchParams.get("prompt")).toBe("login");
     expect(url.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(url.searchParams.get("origin")).toBe(window.location.origin);
     // The refused flow still knew where the person was going.
     expect(readFlow()?.returnTo).toBe("/chat/main");
   });

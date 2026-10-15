@@ -128,16 +128,38 @@ describe("where to come back to", () => {
 });
 
 describe("the start URL", () => {
-  it("carries the challenge on the gateway's start route, with prompt only when asked", () => {
+  // jsdom's own page origin, which the start URL names so the gateway can
+  // bring the browser back to this host rather than the instance's default.
+  const PAGE_ORIGIN = window.location.origin;
+  const ORIGIN_PARAM = `origin=${encodeURIComponent(PAGE_ORIGIN)}`;
+
+  it("carries the challenge and the page's origin on the gateway's start route, with prompt only when asked", () => {
+    expect(PAGE_ORIGIN).toMatch(/^https?:\/\//);
     expect(buildPlatformSignInStartUrl("https://instance.example", RFC_CHALLENGE)).toBe(
-      `https://instance.example/api/auth/oidc/start?code_challenge=${RFC_CHALLENGE}`,
+      `https://instance.example/api/auth/oidc/start?code_challenge=${RFC_CHALLENGE}&${ORIGIN_PARAM}`,
     );
     expect(buildPlatformSignInStartUrl("https://instance.example/", RFC_CHALLENGE, { prompt: "login" })).toBe(
-      `https://instance.example/api/auth/oidc/start?code_challenge=${RFC_CHALLENGE}&prompt=login`,
+      `https://instance.example/api/auth/oidc/start?code_challenge=${RFC_CHALLENGE}&prompt=login&${ORIGIN_PARAM}`,
     );
   });
 
-  it("stores the flow and answers the start URL carrying that flow's challenge", async () => {
+  it("names the origin it is given, percent-encoded, and sends none for an empty or opaque one", () => {
+    expect(buildPlatformSignInStartUrl("https://instance.example", RFC_CHALLENGE, { origin: "https://localhost:3248" })).toBe(
+      `https://instance.example/api/auth/oidc/start?code_challenge=${RFC_CHALLENGE}&origin=https%3A%2F%2Flocalhost%3A3248`,
+    );
+    // Only ever a query value: an origin with query syntax in it cannot add a parameter of its own.
+    const hostile = new URL(
+      buildPlatformSignInStartUrl("https://instance.example", RFC_CHALLENGE, { origin: "https://a.example&prompt=login#x" }),
+    );
+    expect(hostile.searchParams.get("origin")).toBe("https://a.example&prompt=login#x");
+    expect(hostile.searchParams.get("prompt")).toBeNull();
+    for (const none of ["", "null"]) {
+      const url = new URL(buildPlatformSignInStartUrl("https://instance.example", RFC_CHALLENGE, { origin: none }));
+      expect(url.searchParams.has("origin"), JSON.stringify(none)).toBe(false);
+    }
+  });
+
+  it("stores the flow and answers the start URL carrying that flow's challenge and this page's origin", async () => {
     const startUrl = await preparePlatformSignIn({
       authBaseUrl: "https://instance.example",
       returnTo: "/connect-device?s=1",
@@ -145,8 +167,9 @@ describe("the start URL", () => {
     const flow = readFlow();
     expect(flow?.returnTo).toBe("/connect-device?s=1");
     expect(startUrl).toBe(
-      `https://instance.example/api/auth/oidc/start?code_challenge=${await challengeFor(flow!.verifier)}`,
+      `https://instance.example/api/auth/oidc/start?code_challenge=${await challengeFor(flow!.verifier)}&${ORIGIN_PARAM}`,
     );
+    expect(new URL(startUrl!).searchParams.get("origin")).toBe(PAGE_ORIGIN);
   });
 
   it("asks for the password again only when told to", async () => {
@@ -155,7 +178,11 @@ describe("the start URL", () => {
       returnTo: "/",
       prompt: "login",
     });
-    expect(startUrl).toMatch(/&prompt=login$/);
+    const url = new URL(startUrl!);
+    expect(url.searchParams.get("prompt")).toBe("login");
+    expect(url.searchParams.get("origin")).toBe(PAGE_ORIGIN);
+    const plain = new URL((await preparePlatformSignIn({ authBaseUrl: "https://instance.example", returnTo: "/" }))!);
+    expect(plain.searchParams.has("prompt")).toBe(false);
   });
 });
 

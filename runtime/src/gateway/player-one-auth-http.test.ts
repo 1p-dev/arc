@@ -1514,14 +1514,25 @@ describe("sign-in throttle", () => {
  * auth server session too.
  */
 describe("sign in with Player One", () => {
+  const REDIRECT_URI = "https://instance.example.test/api/auth/oidc/callback";
   const LOGIN_URL = "https://instance.example.test/login";
+  /** A second registered callback: the operator's Vite dev server, which proxies `/api` to the instance. */
+  const DEV_ORIGIN = "https://localhost:3248";
+  const DEV_REDIRECT_URI = `${DEV_ORIGIN}/api/auth/oidc/callback`;
+  const DEV_LOGIN_URL = `${DEV_ORIGIN}/login`;
   const VERIFIER = "browser-verifier-that-is-long-enough-for-pkce-s256-1";
   const CHALLENGE = deriveCodeChallenge(VERIFIER);
 
   type FakeOidc = PlayerOneOidcClient & {
-    exchanges: Array<{ callbackQuery: string; codeVerifier: string; expectedState: string; expectedNonce: string }>;
+    exchanges: Array<{
+      callbackQuery: string;
+      redirectUri: string;
+      codeVerifier: string;
+      expectedState: string;
+      expectedNonce: string;
+    }>;
     revoked: string[];
-    endSessions: Array<{ idToken: string; state: string }>;
+    endSessions: Array<{ idToken: string; state: string; redirectUri: string }>;
     status: PlayerOneOidcStatus;
     exchangeError: Error | null;
     claims: { sub: string; email?: string | null; name?: string | null; appRole?: string | null };
@@ -1530,8 +1541,7 @@ describe("sign in with Player One", () => {
   function createFakeOidc(): FakeOidc {
     let counter = 0;
     const fake: FakeOidc = {
-      redirectUri: "https://instance.example.test/api/auth/oidc/callback",
-      loginUrl: LOGIN_URL,
+      redirectUris: [REDIRECT_URI, DEV_REDIRECT_URI],
       exchanges: [],
       revoked: [],
       endSessions: [],
@@ -1549,6 +1559,7 @@ describe("sign in with Player One", () => {
           state: params.state,
           nonce: params.nonce,
           code_challenge: params.codeChallenge,
+          redirect_uri: params.redirectUri,
           ...(params.prompt ? { prompt: params.prompt } : {}),
         }).toString()}`,
       exchangeCode: async (params) => {
@@ -1569,7 +1580,8 @@ describe("sign in with Player One", () => {
         fake.endSessions.push(params);
         return `https://auth.example.test/connect/logout?${new URLSearchParams({
           id_token_hint: params.idToken,
-          post_logout_redirect_uri: LOGIN_URL,
+          // As the real adapter does: `/login` under the redirect URI the handler chose.
+          post_logout_redirect_uri: `${new URL(params.redirectUri).origin}/login`,
           state: params.state,
         }).toString()}`;
       },
@@ -1688,6 +1700,8 @@ describe("sign in with Player One", () => {
     expect(state).toBe("state-1");
     expect(authorize.searchParams.get("nonce")).toBe("nonce-1");
     expect(authorize.searchParams.get("code_challenge")).toBe(deriveCodeChallenge("verifier-1"));
+    // No origin named: the default callback, the first configured.
+    expect(authorize.searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
     expect(authorize.searchParams.has("prompt")).toBe(false);
 
     const another = await start(`code_challenge=${CHALLENGE}&prompt=login`);
@@ -1769,6 +1783,7 @@ describe("sign in with Player One", () => {
     expect(oidc.exchanges).toEqual([
       {
         callbackQuery: `?code=auth-code-1&state=${state}`,
+        redirectUri: REDIRECT_URI,
         codeVerifier: "verifier-1",
         expectedState: state,
         expectedNonce: "nonce-1",
@@ -1805,6 +1820,108 @@ describe("sign in with Player One", () => {
     expect(replay.status).toBe(400);
     expect(parseJson(replay)).toEqual({ error: "Invalid or expired code" });
     expect(service.getUserByDeviceId("browser-2")).toBeNull();
+  });
+
+  it("comes back to the page's own origin when that is a registered callback: a dev-server sign-in lands on the dev server", async () => {
+    const fromDev = `code_challenge=${CHALLENGE}&origin=${encodeURIComponent(DEV_ORIGIN)}`;
+    const { response, state } = await start(fromDev);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.location).searchParams.get("redirect_uri")).toBe(DEV_REDIRECT_URI);
+
+    // The callback reaches the gateway on the instance's own host (the dev
+    // server proxies /api there); the page it lands on is the dev server's.
+    const answered = await callback(`code=auth-code-1&state=${state}`, {
+      host: "instance.example.test",
+      origin: "https://instance.example.test",
+    });
+    expect(answered.status).toBe(302);
+    const location = new URL(answered.headers.location);
+    expect(location.origin + location.pathname).toBe(DEV_LOGIN_URL);
+    expect(oidc.exchanges).toEqual([expect.objectContaining({ redirectUri: DEV_REDIRECT_URI })]);
+    const completed = await complete({
+      code: completionCode(answered),
+      codeVerifier: VERIFIER,
+      deviceId: "dev-browser",
+    });
+    expect(completed.status).toBe(200);
+    expect(service.getUserByDeviceId("dev-browser")?.id).toBe("guid-1");
+
+    // A refusal and a failed exchange land there too.
+    const refused = await start(fromDev);
+    expect((await callback(`error=access_denied&state=${refused.state}`)).headers.location).toBe(
+      `${DEV_LOGIN_URL}?error=access_denied`,
+    );
+    oidc.exchangeError = new PlayerOneOidcError("invalid_grant", "code exchange failed: invalid_grant (HTTP 400)");
+    const failed = await start(fromDev);
+    expect((await callback(`code=c&state=${failed.state}`)).headers.location).toBe(
+      `${DEV_LOGIN_URL}?error=exchange_failed`,
+    );
+    oidc.exchangeError = null;
+
+    // And so does a start the auth server could not answer.
+    oidc.buildAuthorizationUrl = async () => {
+      throw new PlayerOneOidcError("not_ready", "discovery failed");
+    };
+    expect((await start(fromDev)).response.headers.location).toBe(`${DEV_LOGIN_URL}?error=sign_in_failed`);
+  });
+
+  it("takes the default callback for an origin that is not registered, malformed or absent: the parameter only picks from the list", async () => {
+    for (const origin of [
+      "https://evil.example.test",
+      `${DEV_ORIGIN}.evil.example.test`,
+      `${DEV_ORIGIN}/`,
+      `${DEV_ORIGIN}?x=1`,
+      DEV_REDIRECT_URI,
+      "http://localhost:3248",
+      "https://localhost",
+      "HTTPS://LOCALHOST:3248",
+      "localhost:3248",
+      "null",
+      "",
+      "javascript:alert(1)",
+      `${DEV_ORIGIN}\u0000`,
+      "x".repeat(10_000),
+    ]) {
+      const { response, state } = await start(`code_challenge=${CHALLENGE}&origin=${encodeURIComponent(origin)}`);
+      expect(response.status, origin).toBe(302);
+      expect(new URL(response.headers.location).searchParams.get("redirect_uri"), origin).toBe(REDIRECT_URI);
+      const answered = await callback(`code=c&state=${state}`);
+      expect(answered.headers.location.startsWith(`${LOGIN_URL}?code=`), origin).toBe(true);
+    }
+    expect(oidc.exchanges.length).toBeGreaterThan(0);
+    expect(oidc.exchanges.every((exchange) => exchange.redirectUri === REDIRECT_URI)).toBe(true);
+  });
+
+  it("reads the page's origin off the flow, never off the callback: its host, origin header and query pick nothing", async () => {
+    // Started without an origin: the default, whatever the callback claims.
+    const plain = await start();
+    const steered = await callback(`code=c&state=${plain.state}&origin=${encodeURIComponent(DEV_ORIGIN)}`, {
+      host: "localhost:3248",
+      origin: DEV_ORIGIN,
+      referer: `${DEV_ORIGIN}/login`,
+      "x-forwarded-proto": "https",
+    });
+    expect(steered.headers.location.startsWith(`${LOGIN_URL}?code=`)).toBe(true);
+    expect(oidc.exchanges.at(-1)).toMatchObject({ redirectUri: REDIRECT_URI });
+
+    // Started from the dev server: the dev server, whatever the callback claims.
+    const dev = await start(`code_challenge=${CHALLENGE}&origin=${encodeURIComponent(DEV_ORIGIN)}`);
+    const hijacked = await callback(
+      `code=c&state=${dev.state}&origin=${encodeURIComponent("https://evil.example.test")}`,
+      {
+        host: "evil.example.test",
+        origin: "https://evil.example.test",
+      },
+    );
+    expect(hijacked.headers.location.startsWith(`${DEV_LOGIN_URL}?code=`)).toBe(true);
+    expect(oidc.exchanges.at(-1)).toMatchObject({ redirectUri: DEV_REDIRECT_URI });
+
+    // No flow at all: the default's page, with nothing from the request on it.
+    const stray = await callback(`code=c&state=never-started&origin=${encodeURIComponent(DEV_ORIGIN)}`, {
+      host: "localhost:3248",
+      origin: DEV_ORIGIN,
+    });
+    expect(stray.headers.location).toBe(`${LOGIN_URL}?error=state_invalid`);
   });
 
   it("mints the node bootstrap on request, and maps app_role onto the runtime role", async () => {
@@ -1996,6 +2113,54 @@ describe("sign in with Player One", () => {
     });
     expect(parseJson(degraded)).toEqual({ message: "Logged out" });
     expect(service.validateToken(token2)).toBeNull();
+  });
+
+  it("sends a sign-out back to the page's own origin when that is a registered callback, else to the default", async () => {
+    let devices = 0;
+    async function signIn(): Promise<string> {
+      const { state } = await start();
+      const code = completionCode(await callback(`code=c&state=${state}`));
+      const deviceId = `browser-${(devices += 1)}`;
+      return (parseJson(await complete({ code, codeVerifier: VERIFIER, deviceId })) as { token: string }).token;
+    }
+    async function postLogoutRedirect(headers: Record<string, string>): Promise<string | null> {
+      const token = await signIn();
+      const logout = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/logout",
+        headers: { authorization: `Bearer ${token}`, ...headers },
+      });
+      expect(logout.status).toBe(200);
+      expect(service.validateToken(token)).toBeNull();
+      const body = parseJson(logout) as { endSessionUrl?: string };
+      return body.endSessionUrl ? new URL(body.endSessionUrl).searchParams.get("post_logout_redirect_uri") : null;
+    }
+
+    expect(await postLogoutRedirect({ origin: DEV_ORIGIN })).toBe(DEV_LOGIN_URL);
+    expect(oidc.endSessions.at(-1)).toMatchObject({ redirectUri: DEV_REDIRECT_URI });
+    expect(await postLogoutRedirect({ origin: "https://instance.example.test" })).toBe(LOGIN_URL);
+
+    // The header picks from the configured list and is never itself a
+    // destination; the Host is no stand-in for it.
+    const elsewhere: Array<Record<string, string>> = [
+      {},
+      { host: "localhost:3248" },
+      { host: "localhost:3248", "x-forwarded-proto": "https" },
+      { origin: "https://evil.example.test" },
+      { origin: `${DEV_ORIGIN}.evil.example.test` },
+      { origin: "http://localhost:3248" },
+      { origin: "null" },
+      { origin: "not an origin" },
+    ];
+    for (const headers of elsewhere) {
+      expect(await postLogoutRedirect(headers), JSON.stringify(headers)).toBe(LOGIN_URL);
+      expect(oidc.endSessions.at(-1), JSON.stringify(headers)).toMatchObject({ redirectUri: REDIRECT_URI });
+    }
+    // The header is read as the origin it serializes (no browser sends a
+    // path in it); a full URL on a configured origin still only picks that
+    // configured entry, never the URL itself.
+    expect(await postLogoutRedirect({ origin: `${DEV_ORIGIN}/some/page?x=1` })).toBe(DEV_LOGIN_URL);
+    expect(oidc.endSessions.at(-1)).toMatchObject({ redirectUri: DEV_REDIRECT_URI });
   });
 
   it("answers a password session's logout without an end-session URL", async () => {

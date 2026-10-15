@@ -595,8 +595,7 @@ describe("Player One platform sign-in sessions", () => {
     expect(environment.oidc).toMatchObject({
       issuer: "https://auth.example.test/",
       clientId: "app-1",
-      redirectUri: "https://instance.example.test/api/auth/oidc/callback",
-      loginUrl: "https://instance.example.test/login",
+      redirectUris: ["https://instance.example.test/api/auth/oidc/callback"],
     });
     const service = await createPlayerOneAuthService({ env: PLATFORM_ENV, deviceBootstrapBaseDir: baseDir });
     booted.push(service);
@@ -611,6 +610,24 @@ describe("Player One platform sign-in sessions", () => {
     booted.push(passwordOnly);
     expect(passwordOnly.platformSignIn).toBe(false);
     expect(passwordOnly.listUsers().map((user) => user.id)).toEqual(["seed-user"]);
+
+    // A redirect URI list with one unusable entry is the same half-set
+    // registration as a missing secret: not configured, so the password form
+    // is on again and the seed user signs in. A typo in
+    // PLAYER_ONE_OIDC_REDIRECT_URI reopens password login; that is the chosen
+    // behavior, the one every half-set registration has, and the alternative
+    // (sign-in refused outright) would leave the operator no way in at all.
+    const tornEnv = {
+      ...PLATFORM_ENV,
+      PLAYER_ONE_OIDC_REDIRECT_URI:
+        "https://instance.example.test/api/auth/oidc/callback, https://localhost:3248/api/auth/oidc/callback#",
+    };
+    expect(resolvePlayerOneAuthEnvironment(tornEnv).oidc).toBeNull();
+    const torn = await createPlayerOneAuthService({ env: tornEnv, deviceBootstrapBaseDir: baseDir });
+    booted.push(torn);
+    expect(torn.platformSignIn).toBe(false);
+    expect(torn.listUsers().map((user) => user.id)).toEqual(["seed-user"]);
+    expect(await torn.login("admin", "admin-password")).not.toBeNull();
   });
 
   it("keys a platform user on the subject and brings the entry up to date on every sign-in", async () => {
@@ -1067,7 +1084,14 @@ describe("Player One platform sign-in sessions", () => {
 
   it("past the cap, the client holding the most pending flows loses its oldest, never another person's", async () => {
     const service = await boot();
-    const flow = (client: string | null) => ({ nonce: "n", verifier: "v", challenge: "c", createdAtMs: clock, client });
+    const flow = (client: string | null) => ({
+      nonce: "n",
+      verifier: "v",
+      challenge: "c",
+      redirectUri: "https://instance.example.test/api/auth/oidc/callback",
+      createdAtMs: clock,
+      client,
+    });
     service.storeOidcFlow("ann", flow("198.51.100.7"));
     service.storeOidcFlow("anonymous", flow(null));
     for (let index = 0; index < PLAYER_ONE_OIDC_PENDING_MAX; index += 1) {
@@ -1087,7 +1111,14 @@ describe("Player One platform sign-in sessions", () => {
 
   it("holds pending sign-ins and completions once each, for a bounded time and number", async () => {
     const service = await boot();
-    const flow = { nonce: "n", verifier: "v", challenge: "c", createdAtMs: clock, client: null };
+    const flow = {
+      nonce: "n",
+      verifier: "v",
+      challenge: "c",
+      redirectUri: "https://instance.example.test/api/auth/oidc/callback",
+      createdAtMs: clock,
+      client: null,
+    };
     service.storeOidcFlow("state-1", flow);
     expect(service.takeOidcFlow("state-1")).toEqual(flow);
     expect(service.takeOidcFlow("state-1")).toBeNull();

@@ -153,12 +153,18 @@ export type PlayerOneOidcConfig = {
   issuer: string;
   clientId: string;
   clientSecret: string; // secret-scan-ok: type only
-  /** Where the auth server sends the browser back: `<public origin>/api/auth/oidc/callback` by default. */
-  redirectUri: string;
+  /**
+   * Where the auth server may send the browser back, every one registered
+   * there: `<public origin>/api/auth/oidc/callback` by default, or the list
+   * `PLAYER_ONE_OIDC_REDIRECT_URI` holds. Never empty, and the type says so,
+   * because the first is the default; a flow takes the one whose origin is
+   * the page's own (`selectPlayerOneOidcRedirectUri`), so a sign-in started
+   * from the Vite dev server lands back on the dev server and not on the
+   * instance's own host.
+   */
+  redirectUris: readonly [string, ...string[]];
   /** The space-separated scopes the authorize request asks for. */
   scopes: string;
-  /** The page the browser lands on after the callback and after sign-out: `<origin of the redirect URI>/login`. */
-  loginUrl: string;
 };
 
 /** What the sign-in callback learned about the person, from the validated ID token. */
@@ -175,6 +181,13 @@ export type PlayerOneOidcFlow = {
   verifier: string;
   /** The page's own S256 challenge, which binds completion to the browser that started the flow. */
   challenge: string;
+  /**
+   * The configured redirect URI this flow was started with: the one the
+   * authorize request named, the one the code exchange names again, and the
+   * origin the browser is sent to afterwards. Chosen at start from the
+   * configured list and never from the callback request.
+   */
+  redirectUri: string;
   createdAtMs: number;
   /**
    * The address the start request came from, when it can be believed: the
@@ -486,13 +499,108 @@ function resolvePublicOriginForSignIn(env: NodeJS.ProcessEnv): URL | null {
   return null;
 }
 
+/** The configured list's entries, split on commas and whitespace; empty when the value holds only separators. */
+function splitRedirectUriList(value: string): string[] {
+  return value.split(/[\s,]+/).filter((entry) => entry.length > 0);
+}
+
 /**
- * Configured means issuer, client id and client secret are all set and a
- * redirect URI can be resolved: explicitly, or as the callback path under the
- * public origin the A2A rule resolves (`resolvePublicOriginForSignIn`).
- * Anything less is not configured, and the password form stays. The issuer is
- * kept exactly as given, trailing slash included, because discovery is
- * `<issuer>.well-known/...` and the auth server compares the string.
+ * One entry as a registered callback: an http(s) URL a browser can be sent
+ * to, so never a bind address (the auth server would send the browser there,
+ * and nobody is listening at 0.0.0.0), and with no query or fragment. A
+ * fragment is forbidden there (RFC 6749, 3.1.2), and a query could never
+ * match: the code exchange names the redirect URI stripped of its query, the
+ * token endpoint compares that with the one the authorize request named, and
+ * refuses. Refused here it is one log line at start-up; refused there it is
+ * a sign-in that fails every time, from one host only.
+ */
+function parseRedirectUriEntry(entry: string): URL | null {
+  if (/[?#]/.test(entry)) {
+    return null;
+  }
+  return parseRoutableHttpUrl(entry);
+}
+
+/**
+ * The explicit redirect URI list, each entry parsed and normalized,
+ * duplicates dropped, order kept. One entry `parseRedirectUriEntry` refuses
+ * refuses the whole list (null), because a list with a hole in it is a
+ * registration the operator meant to be different: half of it working would
+ * hide the mistake behind a sign-in that fails only from one host. An empty
+ * list (the variable holds only separators) is no list, and the caller falls
+ * back to the public origin.
+ */
+function parseRedirectUriList(value: string): string[] | null {
+  const redirectUris: string[] = [];
+  for (const entry of splitRedirectUriList(value)) {
+    const redirect = parseRedirectUriEntry(entry);
+    if (!redirect) {
+      return null;
+    }
+    const normalized = redirect.toString();
+    if (!redirectUris.includes(normalized)) {
+      redirectUris.push(normalized);
+    }
+  }
+  return redirectUris;
+}
+
+/**
+ * The first entry of `PLAYER_ONE_OIDC_REDIRECT_URI` that is not a usable
+ * redirect URI, or null when every entry is, or there is no list. For the
+ * half-set warning, which could not otherwise say which entry cost the
+ * operator sign-in. The list splits on commas, so a comma inside a URI leaves
+ * fragments here the operator never wrote; the warning says to write `%2C`.
+ */
+export function findRefusedPlayerOneOidcRedirectUri(env: NodeJS.ProcessEnv = process.env): string | null {
+  const value = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_REDIRECT_URI_ENV])?.trim();
+  if (!value) {
+    return null;
+  }
+  return splitRedirectUriList(value).find((entry) => parseRedirectUriEntry(entry) === null) ?? null;
+}
+
+/** Narrows a list to the never-empty tuple the configuration carries. */
+function isNonEmptyList<T>(list: T[]): list is [T, ...T[]] {
+  return list.length > 0;
+}
+
+/**
+ * The configured redirect URI a flow takes: the one whose origin is exactly
+ * `origin` (the page's own, as `window.location.origin` spells it), else the
+ * default, which is the first. `origin` is compared and nothing more, so a
+ * value that matches no configured entry, a malformed one, or none at all
+ * costs nothing but the default: the browser is only ever sent to an address
+ * the operator configured and the auth server registered.
+ */
+export function selectPlayerOneOidcRedirectUri(
+  redirectUris: readonly [string, ...string[]],
+  origin: string | null | undefined,
+): string {
+  if (typeof origin === "string" && origin.length > 0) {
+    for (const candidate of redirectUris) {
+      if (new URL(candidate).origin === origin) {
+        return candidate;
+      }
+    }
+  }
+  return redirectUris[0];
+}
+
+/** The page the browser lands on after a callback and after sign-out: `/login` under the redirect URI's origin, never a request's. */
+export function playerOneOidcLoginUrl(redirectUri: string): string {
+  return new URL(PLAYER_ONE_OIDC_LOGIN_PATH, new URL(redirectUri).origin).toString();
+}
+
+/**
+ * Configured means issuer, client id and client secret are all set and at
+ * least one redirect URI can be resolved: the explicit list, or the callback
+ * path under the public origin the A2A rule resolves
+ * (`resolvePublicOriginForSignIn`). Anything less is not configured, and the
+ * password form stays; so is an explicit list with one unusable entry
+ * (`parseRedirectUriList`). The issuer is kept exactly as given, trailing
+ * slash included, because discovery is `<issuer>.well-known/...` and the auth
+ * server compares the string.
  */
 export function resolvePlayerOneOidcConfig(env: NodeJS.ProcessEnv = process.env): PlayerOneOidcConfig | null {
   const issuer = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_ISSUER_ENV])?.trim();
@@ -501,27 +609,28 @@ export function resolvePlayerOneOidcConfig(env: NodeJS.ProcessEnv = process.env)
   if (!issuer || !clientId || !clientSecret?.trim() || !parseHttpUrl(issuer)) {
     return null;
   }
-  const explicitRedirect = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_REDIRECT_URI_ENV])?.trim();
-  let redirect: URL | null;
-  if (explicitRedirect) {
-    // Given explicitly, still never a bind address: the auth server would
-    // send the browser to it, and nobody is listening at 0.0.0.0.
-    redirect = parseRoutableHttpUrl(explicitRedirect);
+  const explicitRedirects = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_REDIRECT_URI_ENV])?.trim();
+  const explicit = explicitRedirects ? parseRedirectUriList(explicitRedirects) : [];
+  if (!explicit) {
+    return null;
+  }
+  let redirectUris: readonly [string, ...string[]];
+  if (isNonEmptyList(explicit)) {
+    redirectUris = explicit;
   } else {
     const publicOrigin = resolvePublicOriginForSignIn(env);
-    redirect = publicOrigin ? new URL(PLAYER_ONE_OIDC_CALLBACK_PATH, publicOrigin.origin) : null;
-  }
-  if (!redirect) {
-    return null;
+    if (!publicOrigin) {
+      return null;
+    }
+    redirectUris = [new URL(PLAYER_ONE_OIDC_CALLBACK_PATH, publicOrigin.origin).toString()];
   }
   const scopes = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_SCOPES_ENV])?.trim() || DEFAULT_PLAYER_ONE_OIDC_SCOPES;
   return {
     issuer,
     clientId,
     clientSecret, // secret-scan-ok: runtime config
-    redirectUri: redirect.toString(),
+    redirectUris,
     scopes,
-    loginUrl: new URL(PLAYER_ONE_OIDC_LOGIN_PATH, redirect.origin).toString(),
   };
 }
 

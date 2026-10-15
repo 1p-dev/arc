@@ -4,6 +4,8 @@ import { logInfo, logWarn } from "../logger.js";
 import {
   PLAYER_ONE_OIDC_CLIENT_ID_ENV,
   PLAYER_ONE_OIDC_ISSUER_ENV,
+  findRefusedPlayerOneOidcRedirectUri,
+  playerOneOidcLoginUrl,
   resolvePlayerOneOidcConfig,
   type PlayerOneOidcConfig,
   type PlayerOnePlatformClaims,
@@ -71,10 +73,16 @@ export type PlayerOneOidcExchangeResult = {
 };
 
 export interface PlayerOneOidcClient {
-  /** Where the auth server sends the browser back, as registered. */
-  readonly redirectUri: string;
-  /** The page the browser lands on afterwards: `<origin of the redirect URI>/login`, never from a request. */
-  readonly loginUrl: string;
+  /**
+   * Where the auth server may send the browser back, every one registered
+   * there; the first is the default. A flow is started with one of these
+   * (`selectPlayerOneOidcRedirectUri` picks it by the page's origin), and the
+   * same one names the exchange and the page the browser lands on
+   * (`playerOneOidcLoginUrl`), so nothing a request carries ever becomes a
+   * destination. Never empty: the type says so, and `createPlayerOneOidcClient`
+   * refuses an empty list at construction.
+   */
+  readonly redirectUris: readonly [string, ...string[]];
   randomCodeVerifier(): string;
   codeChallenge(verifier: string): Promise<string>;
   randomState(): string;
@@ -85,23 +93,28 @@ export interface PlayerOneOidcClient {
     state: string;
     nonce: string;
     codeChallenge: string;
+    /** One of `redirectUris`: the flow's. */
+    redirectUri: string;
     prompt?: "login";
   }): Promise<string>;
   /**
    * The code exchange, with every check the library offers: the verifier, the
    * expected state and the expected nonce, and the ID token validated. The
    * query is the callback's own; the redirect URI sent to the token endpoint
-   * is always the configured one.
+   * is the flow's configured one, never the host the callback arrived on.
    */
   exchangeCode(params: {
     callbackQuery: string;
+    /** One of `redirectUris`: the one the flow was started with. */
+    redirectUri: string;
     codeVerifier: string;
     expectedState: string;
     expectedNonce: string;
   }): Promise<PlayerOneOidcExchangeResult>;
   /** The refresh grant, answered as the auth service's loop reads it; never throws. */
   refresh(refreshToken: string): Promise<PlatformRefreshOutcome>;
-  buildEndSessionUrl(params: { idToken: string; state: string }): Promise<string>;
+  /** The end-session URL, sending the browser on to `/login` under `redirectUri`'s origin (one of `redirectUris`). */
+  buildEndSessionUrl(params: { idToken: string; state: string; redirectUri: string }): Promise<string>;
   /** Revocation of a refresh token, best effort by the caller's choice; rejects on failure. */
   revoke(refreshToken: string): Promise<void>;
 }
@@ -151,6 +164,11 @@ export function describePlayerOneOidcError(error: unknown): string {
   } else {
     text = String(error);
   }
+  return oneLogLine(text);
+}
+
+/** `text` as one bounded log line: control characters stripped, trimmed, cut at `MAX_ERROR_DESCRIPTION_CHARS`. */
+function oneLogLine(text: string): string {
   const clean = stripControlCharacters(text).trim();
   return clean.length > MAX_ERROR_DESCRIPTION_CHARS ? `${clean.slice(0, MAX_ERROR_DESCRIPTION_CHARS)}...` : clean;
 }
@@ -221,6 +239,13 @@ export function createPlayerOneOidcClient(
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
   const issuerUrl = new URL(config.issuer);
+  // The type says the list is never empty. This holds it past a cast or a
+  // caller outside TypeScript, at construction rather than in the first
+  // sign-in, where `redirectUris[0]` would otherwise reach `new URL()` as
+  // undefined and the person would see a 500.
+  if (config.redirectUris.length === 0) {
+    throw new Error("player-one-oidc: the client needs at least one redirect URI");
+  }
 
   let configuration: oidc.Configuration | null = null;
   let discoveryInFlight: Promise<oidc.Configuration> | null = null;
@@ -286,8 +311,7 @@ export function createPlayerOneOidcClient(
   };
 
   return {
-    redirectUri: config.redirectUri,
-    loginUrl: config.loginUrl,
+    redirectUris: config.redirectUris,
     randomCodeVerifier: () => oidc.randomPKCECodeVerifier(),
     codeChallenge: (verifier) => oidc.calculatePKCECodeChallenge(verifier),
     randomState: () => oidc.randomState(),
@@ -307,7 +331,7 @@ export function createPlayerOneOidcClient(
     async buildAuthorizationUrl(params) {
       const discovered = await ensureConfiguration();
       const url = oidc.buildAuthorizationUrl(discovered, {
-        redirect_uri: config.redirectUri,
+        redirect_uri: params.redirectUri,
         scope: config.scopes,
         state: params.state,
         nonce: params.nonce,
@@ -320,11 +344,11 @@ export function createPlayerOneOidcClient(
 
     async exchangeCode(params) {
       const discovered = await ensureConfiguration();
-      // The configured redirect URI with the callback's own query: the library
-      // strips the query to form the `redirect_uri` it sends to the token
-      // endpoint, and that must be the registered one whatever host header the
-      // request arrived with.
-      const currentUrl = new URL(config.redirectUri);
+      // The flow's configured redirect URI with the callback's own query: the
+      // library strips the query to form the `redirect_uri` it sends to the
+      // token endpoint, and that must be the one the authorize request named
+      // whatever host header the request arrived with.
+      const currentUrl = new URL(params.redirectUri);
       currentUrl.search = params.callbackQuery.startsWith("?") ? params.callbackQuery : `?${params.callbackQuery}`;
       let response: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
       try {
@@ -389,7 +413,7 @@ export function createPlayerOneOidcClient(
       }
       const url = oidc.buildEndSessionUrl(discovered, {
         id_token_hint: params.idToken,
-        post_logout_redirect_uri: config.loginUrl,
+        post_logout_redirect_uri: playerOneOidcLoginUrl(params.redirectUri),
         state: params.state,
       });
       return url.toString();
@@ -408,9 +432,9 @@ export function createPlayerOneOidcClient(
 /**
  * The client for this process, or null when the environment does not
  * configure sign-in with Player One. A half-set configuration (an issuer or a
- * client id with no secret, or no public origin to build the callback from)
- * is said once, because it is the one mistake that leaves an operator with
- * the password form and no idea why.
+ * client id with no secret, no public origin to build the callback from, or a
+ * redirect URI list with one unusable entry) is said once, because it is the
+ * one mistake that leaves an operator with the password form and no idea why.
  */
 export function createPlayerOneOidcClientFromEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -421,8 +445,16 @@ export function createPlayerOneOidcClientFromEnv(
     return createPlayerOneOidcClient(config, options);
   }
   if (env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim()) {
+    // The refused entry is named: it is operator configuration, not a secret,
+    // and without it a torn list reads as the same warning as a missing
+    // secret. One bounded line of it, as with anything else logged here.
+    const refused = findRefusedPlayerOneOidcRedirectUri(env);
+    const refusedEntry =
+      refused === null
+        ? ""
+        : `; the entry ${JSON.stringify(oneLogLine(refused))} in PLAYER_ONE_OIDC_REDIRECT_URI is not one (the list splits on commas, so a comma inside a redirect URI is written %2C)`;
     logWarn(
-      "player-one-oidc: sign in with Player One is partly configured and stays off: it needs the issuer, the client id, the client secret and a public origin (PLAYER_ONE_GATEWAY_PUBLIC_URL or PLAYER_ONE_PUBLIC_URL, never the listen URL or a bind address such as 0.0.0.0) or an explicit redirect URI",
+      `player-one-oidc: sign in with Player One is partly configured and stays off: it needs the issuer, the client id, the client secret and a public origin (PLAYER_ONE_GATEWAY_PUBLIC_URL or PLAYER_ONE_PUBLIC_URL, never the listen URL or a bind address such as 0.0.0.0) or an explicit redirect URI list (PLAYER_ONE_OIDC_REDIRECT_URI, separated by commas or whitespace, every entry an http(s) URL a browser can reach, with no query or fragment)${refusedEntry}`,
     );
   }
   return null;

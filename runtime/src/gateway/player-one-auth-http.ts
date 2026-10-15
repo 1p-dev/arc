@@ -16,6 +16,8 @@ import {
 } from "./player-one-auth-login-throttle.js";
 import {
   DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE,
+  playerOneOidcLoginUrl,
+  selectPlayerOneOidcRedirectUri,
   type PlayerOneAuthDeviceCodeRequest,
   type PlayerOneAuthService,
   type PlayerOneAuthUser,
@@ -142,13 +144,8 @@ const READ_JSON_FAILED = Symbol("read-json-failed");
  * leaves it null, and only the loopback and extension shapes are then accepted.
  */
 function requestOrigin(req: IncomingMessage): string | null {
-  const origin = getSingleHeader(req, "origin");
-  if (origin) {
-    try {
-      return new URL(origin).origin;
-    } catch {
-      return null;
-    }
+  if (getSingleHeader(req, "origin")) {
+    return originHeader(req);
   }
   const host = getSingleHeader(req, "host");
   if (!host) {
@@ -157,6 +154,25 @@ function requestOrigin(req: IncomingMessage): string | null {
   const proto = getSingleHeader(req, "x-forwarded-proto")?.split(",")[0]?.trim() || "https";
   try {
     return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page's origin as the browser's `Origin` header names it, or null when
+ * the header is missing or is not an origin (`null` for an opaque one). The
+ * `Host` is deliberately not a fallback here: this picks which configured
+ * redirect URI a sign-out returns to, and only the page's own word is a
+ * reason to pick one over the default.
+ */
+function originHeader(req: IncomingMessage): string | null {
+  const origin = getSingleHeader(req, "origin");
+  if (!origin) {
+    return null;
+  }
+  try {
+    return new URL(origin).origin;
   } catch {
     return null;
   }
@@ -229,9 +245,13 @@ function sendRedirect(res: ServerResponse, location: string): void {
   res.end();
 }
 
-/** The `/login` page under the configured origin, never one taken from the request, with one query item. */
-function loginPageUrl(oidc: PlayerOneOidcClient, name: "code" | "error", value: string): string {
-  const target = new URL(oidc.loginUrl);
+/**
+ * The `/login` page under a configured redirect URI's origin (the flow's, or
+ * the default where no flow exists), never one taken from the request, with
+ * one query item.
+ */
+function loginPageUrl(redirectUri: string, name: "code" | "error", value: string): string {
+  const target = new URL(playerOneOidcLoginUrl(redirectUri));
   target.searchParams.set(name, value);
   return target.toString();
 }
@@ -1030,7 +1050,16 @@ async function handleAuthRoute(params: {
       await service.whenSessionsPersisted();
       if (platform && oidc) {
         try {
-          endSessionUrl = await oidc.buildEndSessionUrl({ idToken: platform.idToken, state: oidc.randomState() }); // secret-scan-ok: ID token hint for the end-session request
+          // The page signing out is sent back to its own `/login` when its
+          // origin is one of the configured redirect URIs (the dev server,
+          // say), else to the default's. The header only picks from the
+          // configured list; it is never itself a destination.
+          const redirectUri = selectPlayerOneOidcRedirectUri(oidc.redirectUris, originHeader(req));
+          endSessionUrl = await oidc.buildEndSessionUrl({
+            idToken: platform.idToken, // secret-scan-ok: ID token hint for the end-session request
+            state: oidc.randomState(),
+            redirectUri,
+          });
         } catch (error) {
           // The local session is gone either way; the auth server session
           // outlives it until it lapses, and the next sign-in is silent.
@@ -1142,6 +1171,12 @@ async function handleOidcRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
+    // Which registered callback this flow uses: the one on the page's own
+    // origin (the page sends `window.location.origin`), so a sign-in started
+    // from the Vite dev server comes back to the dev server, else the
+    // default. The parameter picks from the configured list and is used for
+    // nothing else: an unknown or hostile value buys the default.
+    const redirectUri = selectPlayerOneOidcRedirectUri(oidc.redirectUris, query.get("origin"));
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const verifier = oidc.randomCodeVerifier();
@@ -1151,13 +1186,14 @@ async function handleOidcRoute(params: {
         state,
         nonce,
         codeChallenge: await oidc.codeChallenge(verifier),
+        redirectUri,
         ...(prompt === "login" ? { prompt: "login" as const } : {}),
       });
     } catch (error) {
       // Discovery has not succeeded. The page already shows that from
       // gateway-status; this is the person clicking anyway.
       logWarn(`player-one-auth: sign-in could not start: ${describeError(error)}`);
-      sendRedirect(res, loginPageUrl(oidc, "error", "sign_in_failed"));
+      sendRedirect(res, loginPageUrl(redirectUri, "error", "sign_in_failed"));
       return;
     }
     // Who started it, when that can be believed: the same reading the sign-in
@@ -1171,6 +1207,7 @@ async function handleOidcRoute(params: {
       nonce,
       verifier,
       challenge,
+      redirectUri,
       createdAtMs: params.now().getTime(),
       client: flowClient,
     });
@@ -1186,9 +1223,13 @@ async function handleOidcRoute(params: {
     // callback replayed with the same state meets nothing.
     const flow = isBase64UrlOfLength(state, 1, OIDC_STATE_MAX_LENGTH) ? service.takeOidcFlow(state) : null;
     if (!flow) {
-      sendRedirect(res, loginPageUrl(oidc, "error", "state_invalid"));
+      // No flow, so no origin of its own to go back to: the default's page.
+      sendRedirect(res, loginPageUrl(oidc.redirectUris[0], "error", "state_invalid"));
       return;
     }
+    // Everything from here lands on the origin the flow was started with:
+    // the registered callback the authorize request named, read off the
+    // flow record and never off this request's host, origin or query.
     const error = query.get("error");
     if (error !== null) {
       // The description is free text from another origin: logged, never
@@ -1196,13 +1237,14 @@ async function handleOidcRoute(params: {
       logInfo(
         `player-one-auth: platform sign-in refused: error=${describeForLog(error)} description=${describeForLog(query.get("error_description"))}`,
       );
-      sendRedirect(res, loginPageUrl(oidc, "error", mapSignInError(error)));
+      sendRedirect(res, loginPageUrl(flow.redirectUri, "error", mapSignInError(error)));
       return;
     }
     let exchanged: Awaited<ReturnType<PlayerOneOidcClient["exchangeCode"]>>;
     try {
       exchanged = await oidc.exchangeCode({
         callbackQuery: rawQuery,
+        redirectUri: flow.redirectUri,
         codeVerifier: flow.verifier,
         expectedState: state ?? "",
         expectedNonce: flow.nonce,
@@ -1210,13 +1252,13 @@ async function handleOidcRoute(params: {
     } catch (exchangeError) {
       const code = exchangeError instanceof PlayerOneOidcError ? exchangeError.code : "exchange_failed";
       logWarn(`player-one-auth: platform code exchange failed (${code}): ${describeError(exchangeError)}`);
-      sendRedirect(res, loginPageUrl(oidc, "error", "exchange_failed"));
+      sendRedirect(res, loginPageUrl(flow.redirectUri, "error", "exchange_failed"));
       return;
     }
     const user = service.upsertPlatformUser(exchanged.claims);
     if (!user) {
       logWarn(`player-one-auth: platform sign-in refused, subject ${exchanged.claims.sub} cannot join the roster`);
-      sendRedirect(res, loginPageUrl(oidc, "error", "sign_in_failed"));
+      sendRedirect(res, loginPageUrl(flow.redirectUri, "error", "sign_in_failed"));
       return;
     }
     const completionCode = randomBytes(32).toString("base64url"); // secret-scan-ok: generated one-time completion code
@@ -1227,7 +1269,7 @@ async function handleOidcRoute(params: {
       createdAtMs: params.now().getTime(),
     });
     logInfo(`player-one-auth: platform sign-in completed for user ${user.username} (${user.id}), role ${user.role}`);
-    sendRedirect(res, loginPageUrl(oidc, "code", completionCode));
+    sendRedirect(res, loginPageUrl(flow.redirectUri, "code", completionCode));
     return;
   }
 

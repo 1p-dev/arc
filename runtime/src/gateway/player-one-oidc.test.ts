@@ -4,7 +4,9 @@ import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PLAYER_ONE_OIDC_SCOPES,
+  playerOneOidcLoginUrl,
   resolvePlayerOneOidcConfig,
+  selectPlayerOneOidcRedirectUri,
   type PlayerOneOidcConfig,
 } from "./player-one-auth-service.js";
 import {
@@ -27,6 +29,8 @@ vi.mock("../logger.js", async (importOriginal) => ({
 const CLIENT_ID = "app-7c1d0a3e-2b35-4a0b-9e35-4f6b3c2d1e00";
 const CLIENT_SECRET = "fake-issuer-client-secret-for-tests"; // secret-scan-ok: inert fixture
 const REDIRECT_URI = "https://instance.example.test/api/auth/oidc/callback";
+/** A second registered callback: the operator's Vite dev server, which proxies `/api` to the instance. */
+const DEV_REDIRECT_URI = "https://localhost:3248/api/auth/oidc/callback";
 
 function base64url(value: Buffer | string): string {
   return Buffer.from(value).toString("base64url");
@@ -59,7 +63,10 @@ class FakeIssuer {
   refreshError: { error: string; status?: number } | null = null;
   /** Omit the refresh token from the next refresh answer. */
   omitRefreshTokenOnce = false;
-  private readonly codes = new Map<string, { nonce: string; challenge: string; claims: Record<string, unknown> }>();
+  private readonly codes = new Map<
+    string,
+    { nonce: string; challenge: string; redirectUri: string; claims: Record<string, unknown> }
+  >();
   private readonly refreshTokens = new Map<string, Record<string, unknown>>();
 
   constructor() {
@@ -81,11 +88,18 @@ class FakeIssuer {
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
-  issueCode(params: { nonce: string; challenge: string; claims?: Record<string, unknown> }): string {
+  /** A code as the authorize step would mint it: bound to the redirect URI that request named, which the exchange must repeat (RFC 6749 4.1.3). */
+  issueCode(params: {
+    nonce: string;
+    challenge: string;
+    redirectUri?: string;
+    claims?: Record<string, unknown>;
+  }): string {
     const code = randomBytes(16).toString("base64url");
     this.codes.set(code, {
       nonce: params.nonce,
       challenge: params.challenge,
+      redirectUri: params.redirectUri ?? REDIRECT_URI,
       claims: params.claims ?? { sub: "user-guid-1", email: "ann@example.com", name: "Ann Example" },
     });
     return code;
@@ -158,7 +172,7 @@ class FakeIssuer {
     if (form.grant_type === "authorization_code") {
       const issued = this.codes.get(form.code);
       this.codes.delete(form.code);
-      if (!issued || form.redirect_uri !== REDIRECT_URI || s256(form.code_verifier ?? "") !== issued.challenge) {
+      if (!issued || form.redirect_uri !== issued.redirectUri || s256(form.code_verifier ?? "") !== issued.challenge) {
         this.answer(res, 400, { error: "invalid_grant", error_description: "The token is no longer valid." });
         return;
       }
@@ -223,29 +237,150 @@ describe("resolvePlayerOneOidcConfig", () => {
     PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://instance.example.test",
   };
 
-  it("builds the callback and the login page from the public origin", () => {
+  it("builds the callback from the public origin", () => {
     expect(resolvePlayerOneOidcConfig(complete)).toEqual({
       issuer: "https://auth.example.test/",
       clientId: CLIENT_ID,
       clientSecret: CLIENT_SECRET, // secret-scan-ok: inert fixture
-      redirectUri: REDIRECT_URI,
+      redirectUris: [REDIRECT_URI],
       scopes: DEFAULT_PLAYER_ONE_OIDC_SCOPES,
-      loginUrl: "https://instance.example.test/login",
     });
   });
 
-  it("takes an explicit redirect URI and scopes, and derives the login page from the redirect's origin", () => {
+  it("takes an explicit redirect URI and scopes", () => {
     expect(
       resolvePlayerOneOidcConfig({
         ...complete,
-        PLAYER_ONE_OIDC_REDIRECT_URI: "https://localhost:3248/api/auth/oidc/callback",
+        PLAYER_ONE_OIDC_REDIRECT_URI: DEV_REDIRECT_URI,
         PLAYER_ONE_OIDC_SCOPES: "openid email",
       }),
     ).toMatchObject({
-      redirectUri: "https://localhost:3248/api/auth/oidc/callback",
-      loginUrl: "https://localhost:3248/login",
+      redirectUris: [DEV_REDIRECT_URI],
       scopes: "openid email",
     });
+  });
+
+  it("reads a redirect URI list split on commas and whitespace, in order, the first being the default, without duplicates", () => {
+    const list = [
+      ` ${REDIRECT_URI},`,
+      `\n\t${DEV_REDIRECT_URI} , ,`,
+      // The same address spelt differently is one registration.
+      "https://INSTANCE.example.test/api/auth/oidc/callback",
+      DEV_REDIRECT_URI,
+      "http://127.0.0.1:5173/cb\r\n",
+    ].join(" ");
+    expect(resolvePlayerOneOidcConfig({ ...complete, PLAYER_ONE_OIDC_REDIRECT_URI: list })).toMatchObject({
+      redirectUris: [REDIRECT_URI, DEV_REDIRECT_URI, "http://127.0.0.1:5173/cb"],
+    });
+    // The public origin plays no part once a list is given, and need not be set.
+    const { PLAYER_ONE_GATEWAY_PUBLIC_URL: _public, ...withoutPublic } = complete;
+    expect(
+      resolvePlayerOneOidcConfig({
+        ...withoutPublic,
+        PLAYER_ONE_OIDC_REDIRECT_URI: `${DEV_REDIRECT_URI},${REDIRECT_URI}`,
+      }),
+    ).toMatchObject({ redirectUris: [DEV_REDIRECT_URI, REDIRECT_URI] });
+  });
+
+  it("refuses the whole list, and says so once naming the entry, when one entry is nowhere a browser can be sent", () => {
+    for (const bad of [
+      "javascript:alert(1)",
+      "http://0.0.0.0:18789/api/auth/oidc/callback",
+      "http://[::]:18789/api/auth/oidc/callback",
+      "ftp://instance.example.test/cb",
+      "instance.example.test/api/auth/oidc/callback",
+      "https://",
+      // A query could never match: the exchange names the URI without one.
+      // A fragment is forbidden in a redirect URI (RFC 6749, 3.1.2). Either
+      // would pass the authorize request and fail every exchange.
+      `${REDIRECT_URI}?tenant=a`,
+      `${REDIRECT_URI}?`,
+      `${REDIRECT_URI}#fragment`,
+      `${REDIRECT_URI}#`,
+    ]) {
+      const env = { ...complete, PLAYER_ONE_OIDC_REDIRECT_URI: `${REDIRECT_URI}, ${bad}, ${DEV_REDIRECT_URI}` };
+      // Not half of it: a list with a hole is a registration the operator
+      // meant to be different, and sign-in failing from one host only would
+      // hide that.
+      expect(resolvePlayerOneOidcConfig(env), bad).toBeNull();
+      logWarnSpy.mockClear();
+      expect(createPlayerOneOidcClientFromEnv(env), bad).toBeNull();
+      expect(logWarnSpy, bad).toHaveBeenCalledTimes(1);
+      const line = String(logWarnSpy.mock.calls[0][0]);
+      expect(line, bad).toContain("partly configured");
+      expect(line, bad).toContain("PLAYER_ONE_OIDC_REDIRECT_URI");
+      // Which entry, so the operator need not guess among the fine ones.
+      expect(line, bad).toContain(`the entry ${JSON.stringify(bad)} in PLAYER_ONE_OIDC_REDIRECT_URI`);
+      expect(line, bad).not.toContain(`the entry ${JSON.stringify(REDIRECT_URI)}`);
+    }
+  });
+
+  it("names the fragment a comma inside a URI leaves, says to write %2C, and keeps that line safe and bounded", () => {
+    // The list splits on commas, so a comma inside a URI tears it in two;
+    // percent-encoded it is one entry, kept as written.
+    expect(
+      resolvePlayerOneOidcConfig({
+        ...complete,
+        PLAYER_ONE_OIDC_REDIRECT_URI: "https://instance.example.test/a%2Cb/cb",
+      }),
+    ).toMatchObject({ redirectUris: ["https://instance.example.test/a%2Cb/cb"] });
+    logWarnSpy.mockClear();
+    expect(
+      createPlayerOneOidcClientFromEnv({
+        ...complete,
+        PLAYER_ONE_OIDC_REDIRECT_URI: "https://instance.example.test/a,b/cb",
+      }),
+    ).toBeNull();
+    expect(logWarnSpy).toHaveBeenCalledTimes(1);
+    const torn = String(logWarnSpy.mock.calls[0][0]);
+    expect(torn).toContain('the entry "b/cb" in PLAYER_ONE_OIDC_REDIRECT_URI');
+    expect(torn).toContain("%2C");
+    // The entry is whatever the environment holds: one line of it, no control
+    // character (a fake log line cannot be smuggled in), and no more than a
+    // bounded length of it.
+    logWarnSpy.mockClear();
+    expect(
+      createPlayerOneOidcClientFromEnv({
+        ...complete,
+        PLAYER_ONE_OIDC_REDIRECT_URI: "javascript:alert(1)\u001b[31m\u0000player-one-oidc: sign in is on",
+      }),
+    ).toBeNull();
+    const hostile = String(logWarnSpy.mock.calls[0][0]);
+    expect(hostile).toContain('the entry "javascript:alert(1) [31m player-one-oidc:');
+    expect(hostile).not.toMatch(/\p{Cc}/u);
+    expect(hostile.split("player-one-oidc: sign in")).toHaveLength(2);
+    logWarnSpy.mockClear();
+    expect(
+      createPlayerOneOidcClientFromEnv({
+        ...complete,
+        PLAYER_ONE_OIDC_REDIRECT_URI: `https://instance.example.test/${"x".repeat(10_000)}?`,
+      }),
+    ).toBeNull();
+    const long = String(logWarnSpy.mock.calls[0][0]);
+    expect(long).toContain('the entry "https://instance.example.test/xxx');
+    expect(long).toContain('..."');
+    expect(long.length).toBeLessThan(1_000);
+    // No list, or a whole list: nothing to name.
+    logWarnSpy.mockClear();
+    expect(createPlayerOneOidcClientFromEnv({ ...complete, PLAYER_ONE_OIDC_CLIENT_SECRET: "" })).toBeNull();
+    expect(String(logWarnSpy.mock.calls[0][0])).not.toContain("the entry");
+    logWarnSpy.mockClear();
+    expect(
+      createPlayerOneOidcClientFromEnv({
+        ...complete,
+        PLAYER_ONE_OIDC_CLIENT_SECRET: "",
+        PLAYER_ONE_OIDC_REDIRECT_URI: `${REDIRECT_URI}, ${DEV_REDIRECT_URI}`,
+      }),
+    ).toBeNull();
+    expect(String(logWarnSpy.mock.calls[0][0])).not.toContain("the entry");
+  });
+
+  it("treats a value holding only separators as no list, and builds the callback from the public origin", () => {
+    for (const empty of [" , ", ",,,", "\n\t , \r\n"]) {
+      expect(resolvePlayerOneOidcConfig({ ...complete, PLAYER_ONE_OIDC_REDIRECT_URI: empty }), empty).toMatchObject({
+        redirectUris: [REDIRECT_URI],
+      });
+    }
   });
 
   it("is not configured while any of issuer, client id, secret or a redirect origin is missing", () => {
@@ -282,8 +417,7 @@ describe("resolvePlayerOneOidcConfig", () => {
     expect(
       resolvePlayerOneOidcConfig({ ...withoutPublic, PLAYER_ONE_PUBLIC_URL: "https://public.example.test" }),
     ).toMatchObject({
-      redirectUri: "https://public.example.test/api/auth/oidc/callback",
-      loginUrl: "https://public.example.test/login",
+      redirectUris: ["https://public.example.test/api/auth/oidc/callback"],
     });
     for (const bind of [
       "http://0.0.0.0:18789",
@@ -300,7 +434,7 @@ describe("resolvePlayerOneOidcConfig", () => {
           PLAYER_ONE_PUBLIC_URL: "https://public.example.test",
         }),
         bind,
-      ).toMatchObject({ redirectUri: "https://public.example.test/api/auth/oidc/callback" });
+      ).toMatchObject({ redirectUris: ["https://public.example.test/api/auth/oidc/callback"] });
       // Given explicitly it is still nowhere a browser can go.
       expect(
         resolvePlayerOneOidcConfig({ ...complete, PLAYER_ONE_OIDC_REDIRECT_URI: `${bind}/api/auth/oidc/callback` }),
@@ -311,7 +445,65 @@ describe("resolvePlayerOneOidcConfig", () => {
     expect(
       resolvePlayerOneOidcConfig({ ...complete, PLAYER_ONE_GATEWAY_PUBLIC_URL: "http://127.0.0.1:19001" }),
     ).toMatchObject({
-      redirectUri: "http://127.0.0.1:19001/api/auth/oidc/callback",
+      redirectUris: ["http://127.0.0.1:19001/api/auth/oidc/callback"],
+    });
+  });
+
+  describe("which redirect URI a flow takes", () => {
+    const redirectUris: readonly [string, ...string[]] = [REDIRECT_URI, DEV_REDIRECT_URI, "http://127.0.0.1:5173/cb"];
+
+    it("is the one on the page's own origin, matched exactly, else the first", () => {
+      expect(selectPlayerOneOidcRedirectUri(redirectUris, "https://localhost:3248")).toBe(DEV_REDIRECT_URI);
+      expect(selectPlayerOneOidcRedirectUri(redirectUris, "http://127.0.0.1:5173")).toBe("http://127.0.0.1:5173/cb");
+      expect(selectPlayerOneOidcRedirectUri(redirectUris, "https://instance.example.test")).toBe(REDIRECT_URI);
+      for (const elsewhere of [
+        null,
+        undefined,
+        "",
+        "https://evil.example.test",
+        "https://localhost:3248.evil.example.test",
+        "https://localhost:3248/",
+        "https://localhost:3248/api/auth/oidc/callback",
+        "http://localhost:3248",
+        "https://localhost",
+        "https://localhost:32480",
+        "HTTPS://LOCALHOST:3248",
+        "localhost:3248",
+        "null",
+        "javascript:alert(1)",
+        "https://localhost:3248\u0000",
+        "x".repeat(100_000),
+      ]) {
+        expect(selectPlayerOneOidcRedirectUri(redirectUris, elsewhere), String(elsewhere)).toBe(REDIRECT_URI);
+      }
+      // One registration: always that one.
+      expect(selectPlayerOneOidcRedirectUri([DEV_REDIRECT_URI], "https://instance.example.test")).toBe(
+        DEV_REDIRECT_URI,
+      );
+    });
+
+    it("lands the browser on /login under that redirect URI's origin and nothing else of it", () => {
+      expect(playerOneOidcLoginUrl(REDIRECT_URI)).toBe("https://instance.example.test/login");
+      expect(playerOneOidcLoginUrl(DEV_REDIRECT_URI)).toBe("https://localhost:3248/login");
+      expect(playerOneOidcLoginUrl("http://127.0.0.1:5173/cb?x=1#y")).toBe("http://127.0.0.1:5173/login");
+      // Credentials and a path in the configured value never reach the page address.
+      expect(playerOneOidcLoginUrl("https://user:pw@instance.example.test/deep/callback")).toBe( // pii-ok: synthetic credentials-in-URL fixture
+        "https://instance.example.test/login",
+      );
+    });
+
+    it("is never an empty list: the type forbids one, and a client built past the type fails at construction", () => {
+      const resolved = resolvePlayerOneOidcConfig(complete);
+      if (!resolved) {
+        throw new Error("the complete environment configures sign-in");
+      }
+      // The default is `redirectUris[0]`, which is a string only while the
+      // list is never empty; the type carries that, and the client holds it
+      // for a caller outside TypeScript, at boot and not in the first sign-in.
+      // @ts-expect-error: an empty list is not a redirect URI list
+      const emptied: PlayerOneOidcConfig = { ...resolved, redirectUris: [] };
+      expect(() => createPlayerOneOidcClient(emptied)).toThrow(/at least one redirect URI/);
+      expect(() => createPlayerOneOidcClient(resolved)).not.toThrow();
     });
   });
 
@@ -345,9 +537,8 @@ describe("the real OIDC adapter against a fake issuer", () => {
       issuer: issuer.issuer,
       clientId: CLIENT_ID,
       clientSecret: CLIENT_SECRET, // secret-scan-ok: inert fixture
-      redirectUri: REDIRECT_URI,
+      redirectUris: [REDIRECT_URI, DEV_REDIRECT_URI],
       scopes: DEFAULT_PLAYER_ONE_OIDC_SCOPES,
-      loginUrl: "https://instance.example.test/login",
     };
   });
 
@@ -375,8 +566,15 @@ describe("the real OIDC adapter against a fake issuer", () => {
     expect(challenge).toBe(s256(verifier));
     expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
+    expect(client.redirectUris).toEqual([REDIRECT_URI, DEV_REDIRECT_URI]);
     const authorize = new URL(
-      await client.buildAuthorizationUrl({ state, nonce, codeChallenge: challenge, prompt: "login" }),
+      await client.buildAuthorizationUrl({
+        state,
+        nonce,
+        codeChallenge: challenge,
+        redirectUri: REDIRECT_URI,
+        prompt: "login",
+      }),
     );
     expect(authorize.origin + authorize.pathname).toBe(`${issuer.issuer}connect/authorize`);
     expect(Object.fromEntries(authorize.searchParams)).toEqual({
@@ -393,7 +591,9 @@ describe("the real OIDC adapter against a fake issuer", () => {
     expect(authorize.toString()).not.toContain(CLIENT_SECRET);
     expect(issuer.discoveryRequests).toBe(1);
 
-    const plain = new URL(await client.buildAuthorizationUrl({ state, nonce, codeChallenge: challenge }));
+    const plain = new URL(
+      await client.buildAuthorizationUrl({ state, nonce, codeChallenge: challenge, redirectUri: REDIRECT_URI }),
+    );
     expect(plain.searchParams.has("prompt")).toBe(false);
     // Discovery ran once and is kept.
     expect(issuer.discoveryRequests).toBe(1);
@@ -405,6 +605,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     });
     const exchanged = await client.exchangeCode({
       callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
       codeVerifier: verifier,
       expectedState: state,
       expectedNonce: nonce,
@@ -424,6 +625,50 @@ describe("the real OIDC adapter against a fake issuer", () => {
     });
   });
 
+  it("names the flow's own redirect URI in the authorize request and again in the exchange", async () => {
+    const client = createPlayerOneOidcClient(config);
+    const state = client.randomState();
+    const nonce = client.randomNonce();
+    const verifier = client.randomCodeVerifier();
+    const challenge = await client.codeChallenge(verifier);
+
+    // A flow started from the dev server: the authorize request names the
+    // dev server's callback, so the auth server sends the browser there.
+    const authorize = new URL(
+      await client.buildAuthorizationUrl({ state, nonce, codeChallenge: challenge, redirectUri: DEV_REDIRECT_URI }),
+    );
+    expect(authorize.searchParams.get("redirect_uri")).toBe(DEV_REDIRECT_URI);
+
+    // The exchange repeats it, as the token endpoint requires, whatever host
+    // the callback request reached the gateway on.
+    const code = issuer.issueCode({ nonce, challenge, redirectUri: DEV_REDIRECT_URI });
+    const exchanged = await client.exchangeCode({
+      callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: DEV_REDIRECT_URI,
+      codeVerifier: verifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    });
+    expect(exchanged.claims.sub).toBe("user-guid-1");
+    expect(issuer.tokenRequests.at(-1)).toMatchObject({
+      grant_type: "authorization_code",
+      redirect_uri: DEV_REDIRECT_URI,
+    });
+
+    // The wrong one is the issuer's refusal: a code minted for one callback
+    // cannot be exchanged under another.
+    const another = issuer.issueCode({ nonce, challenge, redirectUri: DEV_REDIRECT_URI });
+    await expect(
+      client.exchangeCode({
+        callbackQuery: `?code=${another}&state=${state}`,
+        redirectUri: REDIRECT_URI,
+        codeVerifier: verifier,
+        expectedState: state,
+        expectedNonce: nonce,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_grant" });
+  });
+
   it("refuses a callback whose state, nonce or code does not match what was issued", async () => {
     const client = createPlayerOneOidcClient(config);
     const state = client.randomState();
@@ -436,6 +681,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     await expect(
       client.exchangeCode({
         callbackQuery: `?code=${forged}&state=another-state`,
+        redirectUri: REDIRECT_URI,
         codeVerifier: verifier,
         expectedState: state,
         expectedNonce: nonce,
@@ -448,6 +694,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     await expect(
       client.exchangeCode({
         callbackQuery: `?code=${otherNonce}&state=${state}`,
+        redirectUri: REDIRECT_URI,
         codeVerifier: verifier,
         expectedState: state,
         expectedNonce: nonce,
@@ -459,6 +706,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     await expect(
       client.exchangeCode({
         callbackQuery: `?code=${otherNonce}&state=${state}`,
+        redirectUri: REDIRECT_URI,
         codeVerifier: verifier,
         expectedState: state,
         expectedNonce: nonce,
@@ -470,6 +718,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     await expect(
       client.exchangeCode({
         callbackQuery: `?error=access_denied&error_description=nope&state=${state}`,
+        redirectUri: REDIRECT_URI,
         codeVerifier: verifier,
         expectedState: state,
         expectedNonce: nonce,
@@ -487,6 +736,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     const code = issuer.issueCode({ nonce, challenge });
     const exchanged = await client.exchangeCode({
       callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
       codeVerifier: verifier,
       expectedState: state,
       expectedNonce: nonce,
@@ -531,7 +781,11 @@ describe("the real OIDC adapter against a fake issuer", () => {
   it("builds the end-session URL with the ID token hint and the login page, and revokes", async () => {
     const client = createPlayerOneOidcClient(config);
     const url = new URL(
-      await client.buildEndSessionUrl({ idToken: "header.payload.signature", state: "logout-state" }), // secret-scan-ok: inert fixture
+      await client.buildEndSessionUrl({
+        idToken: "header.payload.signature", // secret-scan-ok: inert fixture
+        state: "logout-state",
+        redirectUri: REDIRECT_URI,
+      }),
     );
     expect(url.origin + url.pathname).toBe(`${issuer.issuer}connect/logout`);
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -540,6 +794,15 @@ describe("the real OIDC adapter against a fake issuer", () => {
       post_logout_redirect_uri: "https://instance.example.test/login",
       state: "logout-state",
     });
+    // Signing out from the dev server goes back to the dev server's page.
+    const fromDev = new URL(
+      await client.buildEndSessionUrl({
+        idToken: "header.payload.signature", // secret-scan-ok: inert fixture
+        state: "logout-state",
+        redirectUri: DEV_REDIRECT_URI,
+      }),
+    );
+    expect(fromDev.searchParams.get("post_logout_redirect_uri")).toBe("https://localhost:3248/login");
     await client.revoke("rt_to_revoke");
     expect(issuer.revokedTokens).toEqual(["rt_to_revoke"]);
     expect(issuer.tokenRequests).toHaveLength(0);
@@ -561,7 +824,9 @@ describe("the real OIDC adapter against a fake issuer", () => {
     // Inside the backoff window the last answer stands and nothing is fetched.
     clock += 500;
     await expect(client.probe()).resolves.toMatchObject({ ready: false });
-    await expect(client.buildAuthorizationUrl({ state: "s", nonce: "n", codeChallenge: "c" })).rejects.toMatchObject({
+    await expect(
+      client.buildAuthorizationUrl({ state: "s", nonce: "n", codeChallenge: "c", redirectUri: REDIRECT_URI }),
+    ).rejects.toMatchObject({
       code: "not_ready",
     });
     await expect(client.refresh("rt_x")).resolves.toMatchObject({ ok: false, refused: false });

@@ -150,9 +150,27 @@ export function clearFlow(): void {
 export interface PlatformSignInStartOptions {
   /** Ask the auth server for the password again: "sign in with another account". */
   prompt?: "login";
+  /**
+   * This page's own origin. The gateway holds one or more registered redirect
+   * URIs and picks the one on this origin, so a sign-in started from the Vite
+   * dev server (which proxies a remote instance) comes back to the dev server
+   * and not to the instance's own host. Defaults to `window.location.origin`;
+   * empty sends nothing, and an opaque origin ("null") is never sent.
+   */
+  origin?: string;
 }
 
-/** The gateway's start URL for a challenge, on the auth API origin. */
+/** The page's origin as the gateway should match it, or null when there is no usable one. */
+function pageOrigin(): string | null {
+  try {
+    const origin = window.location.origin;
+    return origin && origin !== "null" ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The gateway's start URL for a challenge, on the auth API origin, naming the page's origin so the gateway can bring the browser back here. */
 export function buildPlatformSignInStartUrl(
   authBaseUrl: string,
   challenge: string,
@@ -160,6 +178,8 @@ export function buildPlatformSignInStartUrl(
 ): string {
   const params = new URLSearchParams({ code_challenge: challenge });
   if (options.prompt === "login") params.set("prompt", "login");
+  const origin = options.origin ?? pageOrigin();
+  if (origin && origin !== "null") params.set("origin", origin);
   return `${authBaseUrl.replace(/\/+$/, "")}${PLATFORM_SIGN_IN_START_PATH}?${params.toString()}`;
 }
 
@@ -190,7 +210,7 @@ export async function preparePlatformSignIn(request: PlatformSignInRequest): Pro
     const verifier = generateVerifier();
     if (!storeFlow({ verifier, returnTo: safeReturnTo(request.returnTo) })) return null;
     const challenge = await challengeFor(verifier);
-    return buildPlatformSignInStartUrl(request.authBaseUrl, challenge, request.prompt ? { prompt: request.prompt } : {});
+    return buildPlatformSignInStartUrl(request.authBaseUrl, challenge, { prompt: request.prompt, origin: request.origin });
   } catch {
     // No `crypto.subtle` (an insecure origin) or no random source: the
     // challenge cannot be made, so the flow cannot be bound to this browser.
