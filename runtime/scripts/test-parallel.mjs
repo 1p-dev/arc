@@ -7,9 +7,12 @@ import { isUnitConfigTestFile } from "../vitest.unit-paths.mjs";
 import { getProcessTreeRecords, parseCompletedTestFileLines, sampleProcessTreeRssKb } from "./test-parallel-memory.mjs";
 import {
   appendCapturedOutput,
+  applyTestSelection,
+  entrySelectionKey,
   formatCapturedOutputTail,
   formatSubLanePlanLine,
   hasFatalTestRunOutput,
+  planEntryShards,
   resolveDefaultWorkerBudget,
   resolveMaxWorkersForRun,
   resolveTestRunExitCode,
@@ -117,10 +120,21 @@ const parsePoolOverride = (value, fallback) => {
 // git-commit.test.ts still get the worker/process isolation they require.
 const shouldSplitUnitRuns = testProfile !== "serial";
 let runs = [];
-const shardOverride = Number.parseInt(process.env.PLAYER_ONE_TEST_SHARDS ?? "", 10);
+// SELECT MODE: PLAYER_ONE_TEST_SELECT_FILE names a JSON file of the test files
+// each sub-lane runs, drawn up by the battery's changed-files selection
+// (scripts/ci/affected-tests.mjs in the repository root) for ONE slice of the
+// lane. The slice is already in that list, so this mode ignores the shard
+// environment completely: honouring it as well would cut the selection a
+// second time, and a selection of two files on slice 3 would run nothing.
+const selectFile = process.env.PLAYER_ONE_TEST_SELECT_FILE?.trim() || "";
+const selectMode = selectFile !== "";
+const shardOverride = selectMode ? Number.NaN : Number.parseInt(process.env.PLAYER_ONE_TEST_SHARDS ?? "", 10);
 const configuredShardCount = Number.isFinite(shardOverride) && shardOverride > 1 ? shardOverride : null;
-const shardCount = configuredShardCount ?? (isWindowsCi ? 2 : 1);
+const shardCount = selectMode ? 1 : (configuredShardCount ?? (isWindowsCi ? 2 : 1));
 const shardIndexOverride = (() => {
+  if (selectMode) {
+    return null;
+  }
   const parsed = Number.parseInt(process.env.PLAYER_ONE_TEST_SHARD_INDEX ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 })();
@@ -516,7 +530,71 @@ const baseRuns = [
       ]
     : []),
 ];
-runs = baseRuns;
+// Every sub-lane keeps the key it was planned under, so a listing taken in
+// select mode still names each one as the selection did.
+baseRuns.forEach((entry, index) => {
+  entry.selectionKey = entrySelectionKey(entry, index);
+});
+// A selected sub-lane runs its files the way it would have named them: an
+// include-file sub-lane gets a new include file, a sub-lane of explicit files
+// gets those files in their place (absolute, because vitest matches a relative
+// filter as a substring and src/a.test.ts is inside extensions/x/src/a.test.ts).
+const materialiseSelectedEntry = (entry, index) => {
+  const files = entry.selectedFiles;
+  if (entry.env?.PLAYER_ONE_VITEST_INCLUDE_FILE) {
+    return {
+      ...entry,
+      env: {
+        ...entry.env,
+        PLAYER_ONE_VITEST_INCLUDE_FILE: writeTempJsonArtifact(
+          `vitest-selected-${String(index + 1)}-${sanitizeArtifactName(entry.name)}`,
+          files,
+        ),
+      },
+    };
+  }
+  const filters = new Set(getExplicitEntryFilters(entry.args));
+  const kept = entry.args.filter((arg, argIndex) => argIndex < 2 || !filters.has(arg));
+  return { ...entry, args: [...kept, ...files.map((file) => path.resolve(file))] };
+};
+if (selectMode) {
+  if (passthroughFileFilters.length > 0) {
+    console.error(
+      "[test-parallel] PLAYER_ONE_TEST_SELECT_FILE names the files to run; do not pass file filters as well.",
+    );
+    process.exit(2);
+  }
+  let selection;
+  try {
+    selection = JSON.parse(fs.readFileSync(selectFile, "utf8"));
+  } catch (err) {
+    console.error(`[test-parallel] cannot read the selection ${selectFile}: ${String(err)}`);
+    process.exit(2);
+  }
+  const { run: selectedRuns, skipped, unknownKeys } = applyTestSelection(baseRuns, selection);
+  if (unknownKeys.length > 0) {
+    // A selection drawn up against a different plan (another profile, another
+    // tree) would run nothing and say nothing. Refuse it by name instead.
+    console.error(
+      `[test-parallel] the selection names sub-lanes this run did not plan: ${unknownKeys.join(", ")}. It was drawn up for a different plan; recompute it.`,
+    );
+    process.exit(2);
+  }
+  // On stderr while listing, so the JSON on stdout stays parseable.
+  const say = process.env.PLAYER_ONE_TEST_LIST_LANES ? console.error : console.log;
+  for (const entry of skipped) {
+    say(`[test-parallel] skip ${entry.name}: no affected tests`);
+  }
+  const fileCount = selectedRuns.reduce((total, entry) => total + entry.selectedFiles.length, 0);
+  say(
+    `[test-parallel] select: ${String(fileCount)} file(s) in ${String(selectedRuns.length)} sub-lane(s), ${String(
+      skipped.length,
+    )} skipped (${selectFile}); the shard environment is ignored`,
+  );
+  runs = selectedRuns.map((entry, index) => materialiseSelectedEntry(entry, index));
+} else {
+  runs = baseRuns;
+}
 const formatEntrySummary = (entry) => {
   const explicitFilters = countExplicitEntryFilters(entry.args) ?? 0;
   return `${entry.name} filters=${String(explicitFilters || "all")} maxWorkers=${String(
@@ -1132,35 +1210,25 @@ const runOnce = (entry, extraArgs = []) =>
     });
   });
 
-const run = async (entry, extraArgs = []) => {
-  const explicitFilterCount = countExplicitEntryFilters(entry.args);
-  const topLevelAssignedShard = topLevelSingleShardAssignments.get(entry);
-  if (topLevelAssignedShard !== undefined) {
-    if (shardIndexOverride !== null && shardIndexOverride !== topLevelAssignedShard) {
-      return 0;
-    }
-    return runOnce(entry, extraArgs);
-  }
-  // Vitest requires the shard count to stay strictly below the number of
-  // resolved test files, so explicit-filter lanes need a `< fileCount` cap.
-  const effectiveShardCount =
-    explicitFilterCount === null ? shardCount : Math.min(shardCount, Math.max(1, explicitFilterCount - 1));
+// ONE answer to "how does this sub-lane run on this shard", shared by run()
+// and the JSON listing (planEntryShards in test-parallel-utils.mjs). In select
+// mode there is no shard: the selection already is the slice.
+const planEntry = (entry) =>
+  planEntryShards({
+    explicitFilterCount: countExplicitEntryFilters(entry.args),
+    assignedShard: topLevelSingleShardAssignments.get(entry),
+    shardCount,
+    shardIndex: shardIndexOverride,
+  });
 
-  if (effectiveShardCount <= 1) {
-    if (shardIndexOverride !== null && shardIndexOverride > effectiveShardCount) {
-      return 0;
-    }
-    return runOnce(entry, extraArgs);
+const run = async (entry, extraArgs = []) => {
+  const plan = planEntry(entry);
+  if (plan.skip) {
+    return 0;
   }
-  if (shardIndexOverride !== null) {
-    if (shardIndexOverride > effectiveShardCount) {
-      return 0;
-    }
-    return runOnce(entry, ["--shard", `${shardIndexOverride}/${effectiveShardCount}`, ...extraArgs]);
-  }
-  for (let shardIndex = 1; shardIndex <= effectiveShardCount; shardIndex += 1) {
+  for (const shardArgs of plan.runs) {
     // eslint-disable-next-line no-await-in-loop
-    const code = await runOnce(entry, ["--shard", `${shardIndex}/${effectiveShardCount}`, ...extraArgs]);
+    const code = await runOnce(entry, [...shardArgs, ...extraArgs]);
     if (code !== 0) {
       return code;
     }
@@ -1235,6 +1303,41 @@ if (process.env.PLAYER_ONE_TEST_LIST_LANES === "1") {
   for (const entry of entriesToPrint) {
     console.log(formatEntrySummary(entry));
   }
+  process.exit(0);
+}
+
+// The plan as data, for the battery's changed-files selection
+// (scripts/ci/affected-tests.mjs at the repository root): every sub-lane with
+// its config arguments, its env, the files it runs -- an include file's list
+// INLINED, because those files are temporary and deleted when this exits --
+// and how it runs on this shard, from the same planEntry() run() uses.
+if (process.env.PLAYER_ONE_TEST_LIST_LANES === "json") {
+  const entriesToPrint = targetedEntries.length > 0 ? targetedEntries : runs;
+  const described = entriesToPrint.map((entry, index) => {
+    const includeFile = entry.env?.PLAYER_ONE_VITEST_INCLUDE_FILE;
+    const includeFiles = includeFile ? JSON.parse(fs.readFileSync(includeFile, "utf8")) : null;
+    const env = Object.fromEntries(
+      Object.entries(entry.env ?? {}).filter(
+        ([key, value]) => key !== "PLAYER_ONE_VITEST_INCLUDE_FILE" && value !== undefined,
+      ),
+    );
+    const filters = getExplicitEntryFilters(entry.args);
+    const filterSet = new Set(filters);
+    const plan = planEntry(entry);
+    return {
+      id: entry.selectionKey ?? entrySelectionKey(entry, index),
+      name: entry.name,
+      configArgs: entry.args.filter((arg, argIndex) => argIndex < 2 || !filterSet.has(arg)),
+      env,
+      includeFiles,
+      filters,
+      shardArgs: plan.runs,
+      skip: plan.skip,
+    };
+  });
+  // Synchronously: process.exit() straight after an asynchronous write to a
+  // pipe cuts the JSON off part way (measured at 73 kB).
+  fs.writeSync(1, `${JSON.stringify(described)}\n`);
   process.exit(0);
 }
 

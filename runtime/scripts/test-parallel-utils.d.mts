@@ -33,3 +33,15 @@ export function resolveMaxWorkersForRun(
     isMacOS?: boolean;
   },
 ): number | null;
+export type EntryShardPlan = { skip: boolean; runs: string[][] };
+export function planEntryShards(params: {
+  explicitFilterCount: number | null;
+  assignedShard: number | null | undefined;
+  shardCount: number;
+  shardIndex: number | null;
+}): EntryShardPlan;
+export function entrySelectionKey(entry: { name: string }, index: number): string;
+export function applyTestSelection<T extends { name: string }>(
+  entries: T[],
+  selection: unknown,
+): { run: Array<T & { selectedFiles: string[] }>; skipped: T[]; unknownKeys: string[] };

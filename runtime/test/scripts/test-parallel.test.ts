@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   parseCompletedTestFileLines,
   parseMemoryTraceSummaryLines,
@@ -6,8 +10,11 @@ import {
 } from "../../scripts/test-parallel-memory.mjs";
 import {
   appendCapturedOutput,
+  applyTestSelection,
+  entrySelectionKey,
   formatSubLanePlanLine,
   hasFatalTestRunOutput,
+  planEntryShards,
   resolveDefaultWorkerBudget,
   resolveMaxWorkersForRun,
   resolveTestRunExitCode,
@@ -209,5 +216,190 @@ describe("scripts/test-parallel worker budget", () => {
     expect(resolveMaxWorkersForRun("unit-fast", { budget, isCI: true, isMacOS: true })).toBe(1);
     // PLAYER_ONE_TEST_WORKERS beats every rule, CI included.
     expect(resolveMaxWorkersForRun("gateway", { budget, resolvedOverride: 7, isCI: true })).toBe(7);
+  });
+});
+
+// How a sub-lane runs on one shard. run() and the JSON listing the battery's
+// changed-files selection reads both take it from planEntryShards, so the two
+// cannot disagree about which files a slice holds.
+describe("scripts/test-parallel shard plan per sub-lane", () => {
+  it("shards a globbing sub-lane the battery's way, and runs all of it unsharded", () => {
+    expect(
+      planEntryShards({ explicitFilterCount: null, assignedShard: undefined, shardCount: 4, shardIndex: 2 }),
+    ).toEqual({ skip: false, runs: [["--shard", "2/4"]] });
+    expect(
+      planEntryShards({ explicitFilterCount: null, assignedShard: undefined, shardCount: 1, shardIndex: null }),
+    ).toEqual({ skip: false, runs: [[]] });
+  });
+
+  it("never shards k explicit files more than k-1 ways, and leaves the higher slices nothing", () => {
+    expect(planEntryShards({ explicitFilterCount: 3, assignedShard: undefined, shardCount: 4, shardIndex: 2 })).toEqual(
+      {
+        skip: false,
+        runs: [["--shard", "2/2"]],
+      },
+    );
+    // The case select mode exists for: two files on slice 3 of 4 run NOTHING
+    // when the shard environment is honoured.
+    expect(planEntryShards({ explicitFilterCount: 3, assignedShard: undefined, shardCount: 4, shardIndex: 3 })).toEqual(
+      {
+        skip: true,
+        runs: [],
+      },
+    );
+  });
+
+  it("runs a single-file sub-lane whole on its one assigned shard and nowhere else", () => {
+    expect(planEntryShards({ explicitFilterCount: 1, assignedShard: 2, shardCount: 4, shardIndex: 2 })).toEqual({
+      skip: false,
+      runs: [[]],
+    });
+    expect(planEntryShards({ explicitFilterCount: 1, assignedShard: 2, shardCount: 4, shardIndex: 1 }).skip).toBe(true);
+  });
+
+  it("runs every shard in turn when given a count and no index", () => {
+    expect(
+      planEntryShards({ explicitFilterCount: null, assignedShard: undefined, shardCount: 2, shardIndex: null }).runs,
+    ).toEqual([
+      ["--shard", "1/2"],
+      ["--shard", "2/2"],
+    ]);
+  });
+});
+
+describe("scripts/test-parallel select mode", () => {
+  const entries = [{ name: "unit-fast" }, { name: "unit-x-isolated" }, { name: "unit-x-isolated" }];
+
+  it("keys a sub-lane by its place in the plan as well as its name, which two can share", () => {
+    expect(entries.map((entry, index) => entrySelectionKey(entry, index))).toEqual([
+      "0:unit-fast",
+      "1:unit-x-isolated",
+      "2:unit-x-isolated",
+    ]);
+  });
+
+  it("runs each sub-lane's selected files and skips a sub-lane with none", () => {
+    const { run, skipped, unknownKeys } = applyTestSelection(entries, {
+      entries: { "0:unit-fast": ["src/a.test.ts", "src/a.test.ts", "src/b.test.ts"], "2:unit-x-isolated": [] },
+    });
+    expect(run.map((e) => [e.name, e.selectedFiles])).toEqual([["unit-fast", ["src/a.test.ts", "src/b.test.ts"]]]);
+    expect(skipped).toHaveLength(2);
+    expect(unknownKeys).toEqual([]);
+  });
+
+  it("names a selection key no sub-lane has, so a selection for another plan is refused", () => {
+    expect(applyTestSelection(entries, { entries: { "7:unit-gone": ["src/a.test.ts"] } }).unknownKeys).toEqual([
+      "7:unit-gone",
+    ]);
+  });
+});
+
+// The script itself, run for its plan only (nothing is tested): the listing
+// modes exit before any vitest starts.
+describe("scripts/test-parallel plan listing", () => {
+  const runtimeDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+  const temps: string[] = [];
+  afterAll(() => {
+    for (const dir of temps) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  const list = (env: Record<string, string>) => {
+    const clean = { ...process.env };
+    for (const key of [
+      "PLAYER_ONE_TEST_LIST_LANES",
+      "PLAYER_ONE_TEST_SELECT_FILE",
+      "PLAYER_ONE_TEST_SHARDS",
+      "PLAYER_ONE_TEST_SHARD_INDEX",
+      "PLAYER_ONE_TEST_SKIP_DEFAULT",
+      "PLAYER_ONE_TEST_INCLUDE_CHANNELS",
+      "PLAYER_ONE_TEST_INCLUDE_EXTENSIONS",
+      "PLAYER_ONE_TEST_INCLUDE_GATEWAY",
+    ]) {
+      delete clean[key];
+    }
+    return execFileSync(process.execPath, ["scripts/test-parallel.mjs"], {
+      cwd: runtimeDir,
+      env: { ...clean, CI: "true", ...env },
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  };
+  type Planned = {
+    id: string;
+    name: string;
+    configArgs: string[];
+    env: Record<string, string>;
+    includeFiles: string[] | null;
+    filters: string[];
+    shardArgs: string[][];
+    skip: boolean;
+  };
+  const json = (env: Record<string, string>) =>
+    JSON.parse(list({ ...env, PLAYER_ONE_TEST_LIST_LANES: "json" })) as Planned[];
+
+  it("prints the plan as data, with each include file's list inlined", () => {
+    const plan = json({ PLAYER_ONE_TEST_SHARDS: "4", PLAYER_ONE_TEST_SHARD_INDEX: "2" });
+    expect(plan.length).toBeGreaterThan(1);
+    const fast = plan.find((e) => e.name.startsWith("unit-fast"))!;
+    expect(fast.id).toMatch(/^\d+:unit-fast/);
+    expect(fast.configArgs.slice(0, 4)).toEqual(["vitest", "run", "--config", "vitest.unit.config.ts"]);
+    // Inlined: the temporary include file is gone once the script exits.
+    expect(Array.isArray(fast.includeFiles)).toBe(true);
+    expect(fast.includeFiles!.length).toBeGreaterThan(0);
+    expect(fast.includeFiles!.every((f) => f.endsWith(".test.ts"))).toBe(true);
+    expect(fast.env).not.toHaveProperty("PLAYER_ONE_VITEST_INCLUDE_FILE");
+    expect(fast.shardArgs).toEqual([["--shard", "2/4"]]);
+    // A one-file sub-lane is on exactly one shard: run there, skipped elsewhere.
+    const single = plan.filter((e) => e.filters.length === 1);
+    expect(single.length).toBeGreaterThan(0);
+    for (const entry of single) {
+      expect(entry.shardArgs).toEqual(entry.skip ? [] : [[]]);
+    }
+  });
+
+  it("keeps the `1` listing exactly as it was", () => {
+    const lines = list({ PLAYER_ONE_TEST_LIST_LANES: "1" }).trim().split("\n");
+    expect(lines.length).toBe(json({}).length);
+    for (const line of lines) {
+      expect(line).toMatch(/^\S+ filters=\S+ maxWorkers=\S+$/);
+    }
+  });
+
+  it("in select mode runs exactly the selected files and ignores the shard environment", () => {
+    const plan = json({});
+    const fast = plan.find((e) => e.name.startsWith("unit-fast") && (e.includeFiles?.length ?? 0) >= 2)!;
+    const picked = fast.includeFiles!.slice(0, 2);
+    const dir = mkdtempSync(path.join(tmpdir(), "tp-select-"));
+    temps.push(dir);
+    const selection = path.join(dir, "selection.json");
+    writeFileSync(selection, JSON.stringify({ entries: { [fast.id]: picked } }));
+    // Slice 3 of 4: honouring the shard environment would cut two files to
+    // nothing on this slice. Select mode must run both.
+    const selected = json({
+      PLAYER_ONE_TEST_SELECT_FILE: selection,
+      PLAYER_ONE_TEST_SHARDS: "4",
+      PLAYER_ONE_TEST_SHARD_INDEX: "3",
+    });
+    expect(selected.map((e) => [e.id, e.includeFiles, e.shardArgs, e.skip])).toEqual([[fast.id, picked, [[]], false]]);
+  });
+
+  it("refuses a selection that names a sub-lane this plan does not have", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tp-select-"));
+    temps.push(dir);
+    const selection = path.join(dir, "selection.json");
+    writeFileSync(selection, JSON.stringify({ entries: { "999:nothing-here": ["src/a.test.ts"] } }));
+    expect(() => list({ PLAYER_ONE_TEST_SELECT_FILE: selection, PLAYER_ONE_TEST_LIST_LANES: "json" })).toThrow(
+      /did not plan: 999:nothing-here/,
+    );
+  });
+
+  it("is untouched by either variable when neither is set", () => {
+    const sharded = json({ PLAYER_ONE_TEST_SHARDS: "4", PLAYER_ONE_TEST_SHARD_INDEX: "2" });
+    expect(sharded.some((e) => e.skip)).toBe(true);
+    const whole = json({});
+    expect(whole.every((e) => !e.skip && JSON.stringify(e.shardArgs) === "[[]]")).toBe(true);
+    expect(whole.map((e) => e.id)).toEqual(sharded.map((e) => e.id));
   });
 });

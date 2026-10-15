@@ -43,6 +43,12 @@
 #   scripts/test-all.sh --lanes=<lane>:<i>/<n>
 #                                    # the same slice, spelt the way a battery
 #                                    dispatch names it (lanes=runtime-unit:2/4)
+#   scripts/test-all.sh --changed-since=<sha> [--lanes=...]
+#                                    # each lane runs whole, only the tests the
+#                                    files changed since <sha> can affect, or
+#                                    nothing (UNAFFECTED), with the reason; see
+#                                    CHANGED FILES below. With --list it adds a
+#                                    SCOPE column and runs nothing.
 #
 # LOCKING: shares one machine with other agents, so it serialises through
 # scripts/lock.sh under the canonical `test-runner` resource. Pass
@@ -101,6 +107,7 @@ SKIP_LANES=""
 ONLY_LANES=""
 LIST_ONLY=0
 SHARD=""
+CHANGED_SINCE=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -111,6 +118,7 @@ for arg in "$@"; do
     --no-lock) USE_LOCK=0 ;;
     --list) LIST_ONLY=1 ;;
     --shard=*) SHARD="${arg#*=}" ;;
+    --changed-since=*) CHANGED_SINCE="${arg#*=}" ;;
     -h|--help) sed -n '2,/^# LOCKING:/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -171,6 +179,44 @@ LANES=()
 # behind `npm run`, which needs a `--` before it.
 add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 
+# WHAT A LANE CAN BE AFFECTED BY, for --changed-since (see CHANGED FILES
+# below). Its own table and not a sixth add_lane field: `IFS=$'\t' read` treats
+# a tab as whitespace and collapses empty fields, and most lanes leave the fifth
+# one empty, so a sixth would be read as the fifth and become the lane's shard
+# mechanism. Two kinds, decided by scripts/lane-scope.py:
+#
+#   roots:<glob>,...  the lane builds or checks what it reads (type-checks,
+#                     linters, builds, boot probes): it runs whole when a
+#                     changed path matches, and is skipped when none does.
+#   graph:<glob>,...  a vitest lane: the globs are its REACH, everything its
+#                     tests import. Within it, vitest's own import graph
+#                     (scripts/ci/affected-tests.mjs) picks the tests to run.
+#                     `read:<glob>` is a path its tests only read, which makes
+#                     the lane a candidate only when a test names or walks the
+#                     changed file; `full:<glob>` makes the lane full whenever
+#                     it changes.
+#
+# A lane with no declaration runs whole in a changed-files run (full:undeclared),
+# and a pin (platform-tests/unit/ci-lane-scope.test.ts) requires every lane to
+# declare one, so a new lane is decided on purpose.
+declare -A LANE_SELECT=()
+set_select() { LANE_SELECT["$1"]="$2"; }
+# The runtime lanes' tests import runtime and the search indexer's contract
+# modules, and READ the UI's index.html and walk ui/src (control-ui-csp,
+# branding/manifest, user-prompt-verify) -- a UI change reaches them only
+# through the tests that name or walk it.
+RUNTIME_REACH="runtime/**,services/search-indexer/contracts/**,read:ui/index.html,read:ui/src/**"
+# ui/tsconfig.app.json and the vite/vitest aliases pull these runtime files in.
+UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/entry-point-schema.d.mts"
+# The UI's tests import the same, and flowdown's entry-point schema module.
+UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**"
+# platform-tests follows imports into runtime source, its extensions, test
+# helpers, scripts and assets, the UI, flowdown, plugin, the deploy scripts, the
+# web SDK, the search indexer and the repository's own scripts (tsconfig
+# allowJs, the aliases in vitest.config.ts, and ~1,970 relative imports counted
+# on 2026-10-15).
+TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,flowdown/**,plugin/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
+
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is
 # indistinguishable from an oversight -- which is how evals/agent went
@@ -203,7 +249,12 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 # which sorts into the answer. Costs ~12k lines in the unit log; the log is a
 # file, and not being able to name a 10-minute regression cost a whole run.
 add_lane runtime-unit       runtime "pnpm test -- --reporter=verbose" tests test-parallel
+# canon/a2ui-chat-catalogue.test.ts checks icons against the lucide-react the
+# UI installs (scripts/ci/battery-plan.sh installs ui for this lane), which no
+# import graph shows.
+set_select runtime-unit "graph:$RUNTIME_REACH,full:ui/package.json,full:ui/package-lock.json"
 add_lane runtime-gateway    runtime "pnpm test:gateway"
+set_select runtime-gateway "graph:$RUNTIME_REACH"
 # THE SAME FILES, booting the REAL gateway. `runtime-gateway` above gets the
 # minimal boot wherever a suite opted in (`installGatewayTestHooks`), which is
 # fast and skips about forty side systems -- the resource monitor and governor,
@@ -214,6 +265,7 @@ add_lane runtime-gateway    runtime "pnpm test:gateway"
 # work is what this lane pays back: it forces the opt-in off and boots the whole
 # thing, so nothing that was covered by the accident stops being covered.
 add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
+set_select runtime-gateway-full-boot "graph:$RUNTIME_REACH"
 # THE SHAPE A PERSON HAD TO DRIVE BY HAND. Both event-loop blocks that shipped
 # through a green battery -- 9182 ms at 0.3.193 and 10628 ms at 0.3.194, each
 # taking a readiness probe with it -- were found only by a shakedown lane firing
@@ -232,6 +284,7 @@ add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
 # costs one cold full boot (73-110 s on the dev box) and must not be folded into
 # a lane whose 300-odd suites already share one.
 add_lane runtime-concurrency runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/concurrency-readiness.e2e.test.ts"
+set_select runtime-concurrency "graph:$RUNTIME_REACH"
 # THE OTHER HALF OF THAT SHAPE, and the ingredients the lane above does not
 # have. Four separate per-turn whole reads shipped between 0.3.193 and 0.3.204
 # -- the transcript read and parsed twice inside the turn's own lane task, the
@@ -256,8 +309,11 @@ add_lane runtime-concurrency runtime "pnpm vitest run --config vitest.e2e.config
 # answer is `runtime/scripts/check-turn-path-whole-reads.mjs`, in
 # runtime-boundaries.
 add_lane runtime-turn-path  runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/turn-path-scan-budget.e2e.test.ts"
+set_select runtime-turn-path "graph:$RUNTIME_REACH"
 add_lane runtime-channels   runtime "pnpm test:channels" tests test-parallel
+set_select runtime-channels "graph:$RUNTIME_REACH"
 add_lane runtime-extensions runtime "pnpm test:extensions"
+set_select runtime-extensions "graph:$RUNTIME_REACH"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to
 # share a single `runtime-rest` lane, and that bundle hid the exact failure
 # this script exists to catch: the zero-collection guard is per LANE, so four
@@ -268,8 +324,11 @@ add_lane runtime-extensions runtime "pnpm test:extensions"
 # the guard had already failed silently once. Do NOT re-bundle these for
 # tidiness; the repetition is the point.
 add_lane runtime-auto-reply runtime "pnpm vitest run --config vitest.config.ts src/auto-reply"
+set_select runtime-auto-reply "graph:$RUNTIME_REACH"
 add_lane runtime-browser    runtime "pnpm vitest run --config vitest.config.ts src/browser"
+set_select runtime-browser "graph:$RUNTIME_REACH"
 add_lane runtime-commands   runtime "pnpm vitest run --config vitest.config.ts src/commands"
+set_select runtime-commands "graph:$RUNTIME_REACH"
 # src/line has no test files today. The lane is present ANYWAY, and that is a
 # deliberate reversal: an earlier version added it conditionally, which is the
 # vanishing behaviour this split exists to remove, wearing a conditional. A
@@ -283,8 +342,10 @@ add_lane runtime-commands   runtime "pnpm vitest run --config vitest.config.ts s
 # crash, and the verdict names it. A permanently red row would just teach
 # everyone to stop reading the output.
 add_lane runtime-line       runtime "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
+set_select runtime-line "graph:$RUNTIME_REACH"
 if ! ( cd "$ROOT/runtime" && agents_claimed_by_unit ); then
   add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents" tests vitest
+  set_select runtime-agents "graph:$RUNTIME_REACH"
 fi
 # THE LINTER, which nothing else here ran. `runtime`'s own `pnpm check` runs it,
 # but no lane ran `check`, so `oxlint --type-aware` was outside every gate the
@@ -298,6 +359,7 @@ fi
 # Type-aware, so it needs the type graph and is slower than a plain lint (16s on
 # the dev box over ~10k files). Still the cheapest lane in the table.
 add_lane runtime-lint       runtime "pnpm lint" no-counts
+set_select runtime-lint "roots:runtime/**"
 # THE REST OF `pnpm check`, which nothing here ran either. The linter above was
 # only the ninth of twenty-nine steps; the other twenty-seven are five generator
 # and pin checks, the formatter, the plugin-sdk export sync, and TWENTY bespoke
@@ -317,6 +379,7 @@ add_lane runtime-lint       runtime "pnpm lint" no-counts
 # no-counts: the steps are checkers, not suites; their exit codes are the whole
 # verdict, the same declaration runtime-lint and ui-build carry.
 add_lane runtime-boundaries runtime "pnpm check:boundaries" no-counts
+set_select runtime-boundaries "roots:runtime/**,docs/**"
 # BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
 # whole verdict. They exist because #584 got through everything else -- an import
 # via an alias that vitest and tsconfig resolve and vite does NOT. ui tests were
@@ -326,6 +389,7 @@ add_lane runtime-boundaries runtime "pnpm check:boundaries" no-counts
 #
 # Whatever the deploy runs and the tests do not is the gap; these close it.
 add_lane ui-build            ui                   "npm run build" no-counts
+set_select ui-build "roots:$UI_ROOTS"
 # ...and the build lane closes only the FIRST of #584's two faults. Correcting
 # the alias order fixed `vite build` and left the DEV SERVER broken, because an
 # alias key shaped like a bare package specifier is treated as a dependency by
@@ -333,16 +397,21 @@ add_lane ui-build            ui                   "npm run build" no-counts
 # state where build, tests and typechecks were all green and the thing the
 # operator runs did not start. This boots it and fetches one real route.
 add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-boot-check.mjs" no-counts
+set_select ui-dev-boot "roots:$UI_ROOTS,scripts/dev-server-boot-check.mjs"
 # The plugin lanes (plugin-build, plugin, tc-plugin) retired with THE FLIP
 # (chunk 23): no bundle, no sources, no tsconfig -- plugin/ holds only the
 # container pre-flight scripts, which tests-unit covers.
 add_lane ui                  ui                   "npm test"
+set_select ui "graph:$UI_REACH"
 add_lane tests-unit          platform-tests       "npm run test:unit" tests npm-vitest
+set_select tests-unit "graph:$TESTS_REACH"
 add_lane search-indexer      services/search-indexer "npm test"
+set_select search-indexer "graph:services/search-indexer/**"
 # The public-link web SDK: its own package and lockfile, unit tests with an
 # injected fetch. The journey against a real instance is an e2e file in
 # runtime/test/a2a, collected by runtime-e2e.
 add_lane web-sdk             packages/web-sdk     "npm test"
+set_select web-sdk "graph:packages/web-sdk/**"
 # Every *.e2e.test.ts EXCEPT the two files that own lanes above. runtime-turn-path
 # and runtime-concurrency are timing measurements, each given a lane of its own
 # so nothing else runs beside it; collected here as well they ran a second time
@@ -352,6 +421,7 @@ add_lane web-sdk             packages/web-sdk     "npm test"
 # vitest.e2e.config.ts, because the two lanes above run through that config.
 if [ "$WITH_E2E" = "1" ]; then
   add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts" tests vitest
+  set_select runtime-e2e "roots:runtime/**,packages/web-sdk/**,planning/a2a-agent-sharing/sdk-proof/**"
 fi
 
 # A lane whose fixtures install OUTSIDE its own package says so before it runs.
@@ -448,12 +518,17 @@ add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 # runner. UNSET, which is every local run, adds nothing: the command is exactly
 # `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
 add_tc tc-runtime     runtime             'pnpm tsgo ${PLAYER_ONE_TSGO_CHECKERS:+--checkers "$PLAYER_ONE_TSGO_CHECKERS"}'
+set_select tc-runtime "roots:runtime/**"
 add_tc tc-ui           ui                   "npm run typecheck"
+set_select tc-ui "roots:$UI_ROOTS"
 add_tc tc-tests        platform-tests       "npm run typecheck"
+set_select tc-tests "roots:$TESTS_REACH,runtime/package.json,runtime/pnpm-lock.yaml"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
+set_select tc-searchidx "roots:services/search-indexer/**,runtime/package.json,runtime/pnpm-lock.yaml"
 # Its own TypeScript, not the borrowed native compiler: the package installs
 # alone, and its core is checked without Node types (packages/web-sdk/tsconfig.json).
 add_tc tc-web-sdk      packages/web-sdk     "npm run typecheck"
+set_select tc-web-sdk "roots:packages/web-sdk/**"
 
 # Some packages are red before anyone arrives. Failing the whole run on a
 # pre-existing error teaches people to ignore the run, so each package carries
@@ -487,15 +562,100 @@ baseline_for() {
   echo "${v:-0}"
 }
 
+# CHANGED FILES. `--changed-since=<sha>` runs, of each selected lane, only
+# what the files changed since <sha> can affect (operator, 2026-10-15: "we
+# always seem to test everything, even when it's already passed and nothing
+# has changed"). Two stages decide, and every uncertainty resolves to FULL:
+#
+#   PATH STAGE   scripts/lane-scope.py, from the lane's declaration above and
+#                the changed paths alone: full:<reason>, candidate, or
+#                skip:<reason>. A skipped lane is UNAFFECTED and runs nothing.
+#   GRAPH STAGE  scripts/ci/affected-tests.mjs, for a candidate lane, on the
+#                lane's own vitest and import graph: every test (all-affected,
+#                run as declared), the affected N of M, or none (UNAFFECTED).
+#                If it fails, the lane runs whole. A failure is never a skip.
+#
+# The list of changed files is $TEST_ALL_CHANGED_FILES when that is set (CI
+# computes it once, in the lanes job, and the lane jobs have no history to
+# compute it from); otherwise the tracked changes since <sha> in this working
+# tree plus untracked files, minus changes of permission bits alone.
+#
+# UNAFFECTED is not a failure and not "clean": the lane has no result of its
+# own here, and its evidence is the run at <sha>. The verdict says so, and
+# --gate returns 5 (PARTIAL GATE) for it and for an affected-only lane alike.
+declare -A LANE_SCOPE=()
+if [ -n "$CHANGED_SINCE" ]; then
+  if [ -n "${TEST_ALL_CHANGED_FILES:-}" ]; then
+    if [ ! -f "$TEST_ALL_CHANGED_FILES" ]; then
+      echo "test-all: TEST_ALL_CHANGED_FILES names no file: ${TEST_ALL_CHANGED_FILES}" >&2
+      exit 2
+    fi
+  elif ! git -C "$ROOT" rev-parse --verify --quiet "${CHANGED_SINCE}^{commit}" >/dev/null; then
+    echo "test-all: --changed-since=${CHANGED_SINCE} names no commit this checkout has." >&2
+    echo "  A changed-files run needs a base it can read: fetch it, or name a sha that is here." >&2
+    exit 2
+  fi
+fi
+
+# The changed files, into $1.
+write_changed_list() {
+  if [ -n "${TEST_ALL_CHANGED_FILES:-}" ]; then
+    cp "$TEST_ALL_CHANGED_FILES" "$1"
+  else
+    python3 "$ROOT/scripts/lane-scope.py" changed --root "$ROOT" --since "$CHANGED_SINCE" > "$1"
+  fi
+}
+
+# Fills LANE_SCOPE from scripts/lane-scope.py for the selected lanes.
+#   compute_scopes <changed-list> <hits-out or "">
+compute_scopes() {
+  local changed="$1" hits="$2" input entry n d c k s out scope
+  input="$(mktemp)"
+  for entry in "${LANES[@]}" "${TYPECHECKS[@]}"; do
+    IFS=$'\t' read -r n d c k s <<<"$entry"
+    lane_selected "$n" || continue
+    printf '%s\t%s\t%s\t%s\n' "$n" "$d" "$c" "${LANE_SELECT[$n]:-}" >> "$input"
+  done
+  if ! out="$(python3 "$ROOT/scripts/lane-scope.py" scope --root "$ROOT" --changed "$changed" \
+      ${hits:+--hits-out "$hits"} < "$input")"; then
+    rm -f "$input"
+    echo "test-all: scripts/lane-scope.py failed, so no lane can be narrowed: every lane runs whole." >&2
+    for entry in "${LANES[@]}" "${TYPECHECKS[@]}"; do
+      IFS=$'\t' read -r n d c k s <<<"$entry"
+      LANE_SCOPE["$n"]="full:scope-engine-failed"
+    done
+    return 0
+  fi
+  rm -f "$input"
+  while IFS=$'\t' read -r n scope; do
+    [ -n "$n" ] && LANE_SCOPE["$n"]="$scope"
+  done <<<"$out"
+}
+
 if [ "$LIST_ONLY" = "1" ]; then
-  printf '%-20s %-22s %s\n' LANE DIR COMMAND
+  # Without --changed-since the listing is exactly what it always was: the
+  # battery's matrix reads it, and so do the pins.
+  list_row() {
+    if [ -n "$CHANGED_SINCE" ]; then
+      printf '%-20s %-22s %-34s %s\n' "$1" "$2" "$3" "$4"
+    else
+      printf '%-20s %-22s %s\n' "$1" "$2" "$4"
+    fi
+  }
+  if [ -n "$CHANGED_SINCE" ]; then
+    list_changed="$(mktemp)"
+    write_changed_list "$list_changed" || { rm -f "$list_changed"; exit 2; }
+    compute_scopes "$list_changed" ""
+    rm -f "$list_changed"
+  fi
+  list_row LANE DIR SCOPE COMMAND
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r n d c k s <<<"$entry"
-    lane_selected "$n" || { printf '%-20s %-22s %s\n' "$n" "(SKIPPED)" "$c"; continue; }
+    lane_selected "$n" || { list_row "$n" "(SKIPPED)" "-" "$c"; continue; }
     # With --shard the row is the command the run will EVAL, not the declared
     # one: a dry run that disagrees with the run is the defect named below.
     [ -n "$SHARD" ] && c="$(shard_command "$c" "$s")"
-    printf '%-20s %-22s %s\n' "$n" "$d" "$c"
+    list_row "$n" "$d" "${LANE_SCOPE[$n]:-full:undeclared}" "$c"
   done
   # lane_selected here too. Without it --list printed every typecheck as if it
   # would run while the RUN filters them at :366 -- the dry run disagreeing with
@@ -504,11 +664,71 @@ if [ "$LIST_ONLY" = "1" ]; then
   # did not filter typechecks, and it does.
   for entry in "${TYPECHECKS[@]}"; do
     IFS=$'\t' read -r n d c k <<<"$entry"
-    lane_selected "$n" || { printf '%-20s %-22s %s (baseline %s)\n' "$n" "(SKIPPED)" "$c" "$(baseline_for "$n")"; continue; }
-    printf '%-20s %-22s %s (baseline %s)\n' "$n" "$d" "$c" "$(baseline_for "$n")"
+    lane_selected "$n" || { list_row "$n" "(SKIPPED)" "-" "$c (baseline $(baseline_for "$n"))"; continue; }
+    list_row "$n" "$d" "${LANE_SCOPE[$n]:-full:undeclared}" "$c (baseline $(baseline_for "$n"))"
   done
   exit 0
 fi
+
+# The graph stage for one candidate lane. Sets SEL_SCOPE (affected, all, none,
+# full or failed), SEL_REASON, SEL_N, SEL_M, SEL_BREAKDOWN and SEL_CMD.
+#   select_lane <lane> <dir> <declared command>
+select_lane() {
+  local name="$1" dir="$2" cmd="$3" out rc line reach="" part
+  local -a parts
+  # The import reach only: a read-only or full-trigger root is the path
+  # stage's business, and a test that imports from one is outside the reach.
+  IFS=',' read -r -a parts <<<"${LANE_SELECT[$name]#graph:}"
+  for part in "${parts[@]}"; do
+    case "$part" in read:* | full:*) ;; *) reach="${reach}${reach:+,}${part}" ;; esac
+  done
+  SEL_SCOPE="failed"
+  SEL_REASON="selection-failed"
+  SEL_N=""
+  SEL_M=""
+  SEL_BREAKDOWN=""
+  SEL_CMD=""
+  out="$(node "$ROOT/scripts/ci/affected-tests.mjs" --root "$ROOT" --lane "$name" --dir "$dir" \
+    --command "$cmd" --shard "${SHARD:-1/1}" --changed "$OUT/changed.txt" \
+    --reach "$reach" --hits "$OUT/lane-scope-hits.json" \
+    --out "$OUT/$name.selection.json" --select-out "$OUT/$name.select-files.json" \
+    2>"$OUT/$name.selection.log")"
+  rc=$?
+  # A reach violation is a warning the job log must carry, not only the file.
+  grep -E '^::warning' "$OUT/$name.selection.log" 2>/dev/null
+  if [ "$rc" != "0" ]; then
+    echo "=== ${name} SELECTION FAILED (exit ${rc}), so the lane runs whole; see ${name}.selection.log ==="
+    return 0
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      scope=*) SEL_SCOPE="${line#scope=}" ;;
+      reason=*) SEL_REASON="${line#reason=}" ;;
+      affected=*) SEL_N="${line#affected=}" ;;
+      total=*) SEL_M="${line#total=}" ;;
+      breakdown=*) SEL_BREAKDOWN="${line#breakdown=}" ;;
+      command=*) SEL_CMD="${line#command=}" ;;
+    esac
+  done <<<"$out"
+  if [ "$SEL_SCOPE" = "affected" ] && [ -z "$SEL_CMD" ]; then
+    SEL_SCOPE="failed"
+    SEL_REASON="selection-failed"
+  fi
+}
+
+# A lane with nothing to run: its own log and selection file all the same, so
+# an upload and a reader both find the reason where the evidence would be.
+#   record_unaffected <lane> <scope> <reason text>
+record_unaffected() {
+  local name="$1" scope="$2" text="$3"
+  printf 'UNAFFECTED: %s\n  scope %s\n  changed since %s; this lane ran nothing, and its evidence is the run at %s.\n' \
+    "$text" "$scope" "$CHANGED_SINCE" "$CHANGED_SINCE" > "$OUT/$name.log"
+  [ -f "$OUT/$name.selection.json" ] \
+    || printf '{"lane":"%s","scope":"%s","since":"%s"}\n' "$name" "$scope" "$CHANGED_SINCE" > "$OUT/$name.selection.json"
+  echo "=== ${name} SCOPE:${scope} ==="
+  echo "=== ${name} exit=0 UNAFFECTED (${text}) ==="
+  results+=("${name}"$'\t'"0"$'\t'"UNAFFECTED (${text})"$'\t'"${scope}")
+}
 
 run_all() {
   mkdir -p "$OUT"
@@ -539,8 +759,18 @@ run_all() {
   local results=()
   local stopped_early=""
   skipped_lanes=""
+  if [ -n "$CHANGED_SINCE" ]; then
+    if ! write_changed_list "$OUT/changed.txt"; then
+      echo "test-all: could not list the files changed since ${CHANGED_SINCE}; refusing rather than guessing."
+      return 2
+    fi
+    compute_scopes "$OUT/changed.txt" "$OUT/lane-scope-hits.json"
+    echo "test-all: changed-files run since ${CHANGED_SINCE}: $(grep -cv '^#' "$OUT/changed.txt" || true) changed file(s), listed in $OUT/changed.txt"
+    grep '^#force-all:' "$OUT/changed.txt" | sed 's/^/test-all: /'
+  fi
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r name dir cmd kind shard_how <<<"$entry"
+    local lane_scope="" scope_tag="" affected_n=""
     # Graceful stop, checked BETWEEN lanes so a finished lane is never lost.
     # Tonight this had to be done by killing the loop from outside and watching
     # for the lane's exit line, which also threw away the summary table. Anyone
@@ -556,11 +786,43 @@ run_all() {
       skipped_lanes="${skipped_lanes}${skipped_lanes:+,}${name}"
       continue
     fi
+    if [ -n "$CHANGED_SINCE" ]; then
+      lane_scope="${LANE_SCOPE[$name]:-full:undeclared}"
+      case "$lane_scope" in
+        skip:*)
+          record_unaffected "$name" "$lane_scope" "${lane_scope#skip:}"
+          continue
+          ;;
+        candidate*)
+          select_lane "$name" "$ROOT/$dir" "$cmd"
+          case "$SEL_SCOPE" in
+            none)
+              record_unaffected "$name" "skip:no-affected:0/${SEL_M}" "no affected tests: 0 of ${SEL_M}"
+              continue
+              ;;
+            all) scope_tag="full:all-affected:${SEL_M}/${SEL_M}" ;;
+            affected)
+              scope_tag="affected:${SEL_N}/${SEL_M}:${SEL_BREAKDOWN}"
+              affected_n="$SEL_N"
+              ;;
+            full) scope_tag="full:${SEL_REASON}" ;;
+            *) scope_tag="full:selection-failed" ;;
+          esac
+          ;;
+        *) scope_tag="$lane_scope" ;;
+      esac
+    fi
     echo "=== ${name} START ==="
-    if [ -n "$SHARD" ]; then
+    if [ -n "$affected_n" ]; then
+      # The selection already is this slice's share, so no shard is applied
+      # on top of it (test-parallel ignores its shard env in select mode too).
+      cmd="$SEL_CMD"
+      echo "=== ${name} AFFECTED ${SEL_N} of ${SEL_M}${SHARD:+ in slice ${SHARD}}: ${name}.selection.json ==="
+    elif [ -n "$SHARD" ]; then
       cmd="$(shard_command "$cmd" "$shard_how")"
       echo "=== ${name} SHARD ${SHARD} (${shard_how}): ${cmd} ==="
     fi
+    [ -n "$scope_tag" ] && echo "=== ${name} SCOPE:${scope_tag} ==="
     local note
     note=$(lane_note "$name")
     [ -n "$note" ] && echo "=== ${name} ${note} ==="
@@ -570,6 +832,9 @@ run_all() {
     if forced_rc=$(fake_rc_for "$name"); then
       echo "=== ${name}: FAKE EXIT ${forced_rc} (was ${rc}) -- pin run ==="
       rc="$forced_rc"
+    fi
+    if [ -n "$scope_tag" ] && [ ! -f "$OUT/$name.selection.json" ]; then
+      printf '{"lane":"%s","scope":"%s","since":"%s"}\n' "$name" "$scope_tag" "$CHANGED_SINCE" > "$OUT/$name.selection.json"
     fi
     # Counts come from the raw log, summed across every summary a lane prints
     # (runtime's runner emits one per sub-lane; reading only the last reports
@@ -581,10 +846,10 @@ run_all() {
     if [ "${kind:-tests}" = "no-counts" ]; then
       if [ "$rc" = "0" ]; then
         echo "=== ${name} exit=${rc} ok (no test counts) ==="
-        results+=("${name}"$'\t'"${rc}"$'\t'"ok (no test counts)")
+        results+=("${name}"$'\t'"${rc}"$'\t'"ok (no test counts)"$'\t'"${scope_tag}")
       else
         echo "=== ${name} exit=${rc} FAILED ==="
-        results+=("${name}"$'\t'"${rc}"$'\t'"FAILED")
+        results+=("${name}"$'\t'"${rc}"$'\t'"FAILED"$'\t'"${scope_tag}")
       fi
       continue
     fi
@@ -737,8 +1002,24 @@ PY
       echo "=== ${name} SHARD ${SHARD} collected no files: an empty slice is a harness fault, not a lane with no tests ==="
       summary="NO-SUMMARY"
     fi
+    if [ -n "$affected_n" ]; then
+      # An affected run was handed N >= 1 files. Collecting none of them is a
+      # harness fault however the lane is cut, and collecting fewer than N
+      # means a selected file never ran: not clean.
+      if [ "$summary" = "ZERO-COLLECTION" ]; then
+        echo "=== ${name} collected none of the ${affected_n} selected files: a harness fault, not a lane with no tests ==="
+        summary="NO-SUMMARY"
+      elif [ "$summary" != "NO-SUMMARY" ]; then
+        local counted
+        counted="$(printf '%s' "$summary" | sed -nE 's#^files ([0-9]+)/([0-9]+)f(/([0-9]+)s)?.*#\1 \2 \4#p' \
+          | awk '{ print $1 + $2 + ($3 == "" ? 0 : $3) }')"
+        if [ -n "$counted" ] && [ "$counted" != "$affected_n" ]; then
+          summary="${summary} SELECTION-MISMATCH:${counted}/${affected_n}"
+        fi
+      fi
+    fi
     echo "=== ${name} exit=${rc} ${summary} ==="
-    results+=("${name}"$'\t'"${rc}"$'\t'"${summary}")
+    results+=("${name}"$'\t'"${rc}"$'\t'"${summary}"$'\t'"${scope_tag}")
   done
 
   for entry in "${TYPECHECKS[@]}"; do
@@ -753,7 +1034,21 @@ PY
       skipped_lanes="${skipped_lanes}${skipped_lanes:+,}${name}"
       continue
     fi
+    local tc_scope=""
+    if [ -n "$CHANGED_SINCE" ]; then
+      tc_scope="${LANE_SCOPE[$name]:-full:undeclared}"
+      case "$tc_scope" in
+        skip:*)
+          record_unaffected "$name" "$tc_scope" "${tc_scope#skip:}"
+          continue
+          ;;
+        # A type-check checks a whole program, so there is no subset of it
+        # to run: anything not skipped runs whole.
+        candidate*) tc_scope="full:typecheck-is-whole" ;;
+      esac
+    fi
     echo "=== ${name} START ==="
+    [ -n "$tc_scope" ] && echo "=== ${name} SCOPE:${tc_scope} ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$? errs base verdict
     local forced_rc
@@ -779,7 +1074,7 @@ PY
       verdict="clean"
     fi
     echo "=== ${name} exit=${rc} ${verdict} ==="
-    results+=("${name}"$'\t'"${rc}"$'\t'"${verdict}")
+    results+=("${name}"$'\t'"${rc}"$'\t'"${verdict}"$'\t'"${tc_scope}")
   done
 
   echo
@@ -789,9 +1084,28 @@ PY
   local zerocoll=""
   local truncated=""
   local mustrun=""
+  local unaffected=""
+  local affected_only=""
   for r in "${results[@]}"; do
-    IFS=$'\t' read -r n rc s <<<"$r"
-    printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
+    IFS=$'\t' read -r n rc s sc <<<"$r"
+    if [ -n "${sc:-}" ]; then
+      printf '%-20s %-5s %s  [SCOPE:%s]\n' "$n" "$rc" "$s" "$sc"
+    else
+      printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
+    fi
+    # A changed-files run's two partial states. Neither is a failure, and
+    # neither is "clean" on its own: the verdict names them and the run they
+    # stand on.
+    case "$s" in UNAFFECTED*) unaffected="${unaffected:+$unaffected }$n" ;; esac
+    case "${sc:-}" in affected:*) affected_only="${affected_only:+$affected_only }$n" ;; esac
+    # Fewer files counted than were selected: a selected file never ran.
+    case "$s" in
+      *SELECTION-MISMATCH:*)
+        mm="${s##*SELECTION-MISMATCH:}"
+        mm="${mm%% *}"
+        [ "${mm%/*}" -lt "${mm#*/}" ] 2>/dev/null && failed=1
+        ;;
+    esac
     case "$n" in
       tc-*)
         # A known-red typecheck exits non-zero by definition, so its exit code
@@ -892,6 +1206,10 @@ PY
     echo "RESULT: PARTIAL GATE -- lanes skipped by selection (${skipped_lanes}); combine with a named earlier run and state both shas"
     return 5
   fi
+  if [ "$GATE" = "1" ] && [ -n "${unaffected}${affected_only}" ]; then
+    echo "RESULT: PARTIAL GATE -- changed-files run since ${CHANGED_SINCE}: UNAFFECTED ${unaffected:-none}; AFFECTED-ONLY ${affected_only:-none}. Combine with the run at ${CHANGED_SINCE} and state both shas"
+    return 5
+  fi
   if [ "$GATE" = "1" ] && [ -n "${stopped_early:-}" ]; then
     echo "RESULT: NOT GATE EVIDENCE -- run stopped early, lanes were skipped"
     return 3
@@ -907,6 +1225,13 @@ PY
   if [ -n "$truncated" ]; then
     echo "RESULT: NOT CLEAN -- TRUNCATED lanes measured only part of themselves: ${truncated} (a sub-lane failed, so the rest were never scheduled)"
     return 1
+  fi
+  # A changed-files run that left lanes out, or ran part of them, never says
+  # "all lanes clean": what it did not run has no result of its own here.
+  if [ -n "${unaffected}${affected_only}" ]; then
+    echo "RESULT: clean for what ran -- UNAFFECTED (evidence is ${CHANGED_SINCE}): ${unaffected:-none}; AFFECTED-ONLY: ${affected_only:-none}"
+    [ -n "$zerocoll" ] && echo "  and COLLECTED NOTHING: ${zerocoll} -- a path matching no test files is a coverage gap, not a pass"
+    return 0
   fi
   if [ -n "$zerocoll" ]; then
     echo "RESULT: lanes clean, but COLLECTED NOTHING: ${zerocoll} -- a path matching no test files is a coverage gap, not a pass"
@@ -949,10 +1274,12 @@ if [ "$USE_LOCK" = "1" ]; then
   [ -n "$ONLY_LANES" ] && fwd+=("--lanes=$ONLY_LANES")
   [ -n "$SKIP_LANES" ] && fwd+=("--skip=$SKIP_LANES")
   [ -n "$SHARD" ] && fwd+=("--shard=$SHARD")
+  [ -n "$CHANGED_SINCE" ] && fwd+=("--changed-since=$CHANGED_SINCE")
   LOCK_DESC="test-all: full local suite"
   [ -n "$ONLY_LANES" ] && LOCK_DESC="test-all: lanes=$ONLY_LANES"
   [ -n "$SKIP_LANES" ] && LOCK_DESC="$LOCK_DESC skip=$SKIP_LANES"
   [ -n "$SHARD" ] && LOCK_DESC="$LOCK_DESC shard=$SHARD"
+  [ -n "$CHANGED_SINCE" ] && LOCK_DESC="$LOCK_DESC changed-since=$CHANGED_SINCE"
   [ "$GATE" = "1" ] && LOCK_DESC="$LOCK_DESC (gate)"
   exec bash "$LOCK" run test-runner "$LOCK_DESC" -- bash "${BASH_SOURCE[0]}" "${fwd[@]}"
   # Reached only if exec itself failed to replace this process. Never fall

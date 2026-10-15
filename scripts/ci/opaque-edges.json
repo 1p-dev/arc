@@ -1,0 +1,201 @@
+{
+  "about": "The paths by which a test runs code its import graph does not show. scripts/ci/affected-tests.mjs reads both lists. `loaders`: every place runtime/src loads code by a path vitest cannot follow -- jiti, createRequire, an import() of a computed specifier, an import() hidden in new Function. A test whose import graph reaches `file` is selected whenever a changed path starts with one of `loads`; an empty `loads` is a decision, with its reason in `why`, that the site loads nothing a battery lane tests from this repository. platform-tests/unit/ci-lane-scope.test.ts scans runtime/src and fails when a site appears or goes that this list does not name, so a new loader is decided on purpose rather than left invisible. `built`: build outputs a lane imports. A test whose graph reaches `dist` is selected on any change under `from` that is not prose, because the build turns that change into the dist the test reads.",
+  "built": [
+    {
+      "dist": "runtime/dist/",
+      "from": "runtime/",
+      "why": "platform-tests/vitest.config.ts resolves eight plugin-sdk subpaths through runtime/dist, which the tests-unit job builds"
+    },
+    {
+      "dist": "platform-tests/player-one-test/dist/",
+      "from": "platform-tests/player-one-test/",
+      "why": "the unit suites import the RPC framework package as built by scripts/ci/battery-artefacts.sh"
+    }
+  ],
+  "loaders": [
+    {
+      "file": "runtime/src/plugins/loader.ts",
+      "kind": "jiti",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "loads every plugin's entry, the bundled extensions included, through jiti"
+    },
+    {
+      "file": "runtime/src/plugins/loader.ts",
+      "kind": "createRequire",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "requires a plugin's built entry natively when it can"
+    },
+    {
+      "file": "runtime/src/infra/matrix-plugin-helper.ts",
+      "kind": "jiti",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "loads the matrix extension's crypto inspector"
+    },
+    {
+      "file": "runtime/src/infra/matrix-plugin-helper.ts",
+      "kind": "import",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "imports the same helper natively first"
+    },
+    {
+      "file": "runtime/src/plugins/runtime/runtime-matrix-boundary.ts",
+      "kind": "jiti",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "loads the matrix extension's runtime surface"
+    },
+    {
+      "file": "runtime/src/plugins/runtime/runtime-whatsapp-boundary.ts",
+      "kind": "jiti",
+      "loads": [
+        "runtime/extensions/"
+      ],
+      "why": "loads the whatsapp extension's runtime surface"
+    },
+    {
+      "file": "runtime/src/hooks/loader.ts",
+      "kind": "import",
+      "loads": [
+        "runtime/src/hooks/bundled/"
+      ],
+      "why": "imports each hook handler by path, the bundled hooks included"
+    },
+    {
+      "file": "runtime/src/hooks/module-loader.ts",
+      "kind": "import",
+      "loads": [
+        "runtime/src/hooks/bundled/"
+      ],
+      "why": "imports a hook or mapping module by file URL"
+    },
+    {
+      "file": "runtime/src/agents/tools/whatsapp-connect.ts",
+      "kind": "function-import",
+      "loads": [],
+      "why": "imports the whatsapp login API from the built dist or a tenant's state directory, neither of which a runtime lane builds"
+    },
+    {
+      "file": "runtime/src/agents/tools/whatsapp-connect.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "requires the same built module first"
+    },
+    {
+      "file": "runtime/src/gateway/server-browser.ts",
+      "kind": "import",
+      "loads": [],
+      "why": "imports PLAYER_ONE_BROWSER_CONTROL_MODULE when the environment sets it; otherwise a literal import the graph sees"
+    },
+    {
+      "file": "runtime/src/infra/gaxios-fetch-compat.ts",
+      "kind": "import",
+      "loads": [],
+      "why": "imports gaxios from node_modules"
+    },
+    {
+      "file": "runtime/src/infra/gaxios-fetch-compat.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "requires undici and resolves gaxios in node_modules"
+    },
+    {
+      "file": "runtime/src/agents/auth-profiles/onboard-status.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "node:sqlite"
+    },
+    {
+      "file": "runtime/src/agents/tools/acp-test.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "resolves the installed package's root"
+    },
+    {
+      "file": "runtime/src/canvas-host/server.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "chokidar from node_modules"
+    },
+    {
+      "file": "runtime/src/catalog/cleanup-legacy-model-keys.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "node:sqlite"
+    },
+    {
+      "file": "runtime/src/infra/extension-dependency.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "an extension's npm dependency, from node_modules"
+    },
+    {
+      "file": "runtime/src/infra/git-commit.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "runtime/package.json, which forces every runtime lane full by itself"
+    },
+    {
+      "file": "runtime/src/infra/net/undici-runtime.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "undici from node_modules"
+    },
+    {
+      "file": "runtime/src/logging/node-require.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "builds a require for the logger's optional npm dependencies"
+    },
+    {
+      "file": "runtime/src/memory/sqlite.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "node:sqlite"
+    },
+    {
+      "file": "runtime/src/platform/component-versions.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "resolves package.json files to read versions"
+    },
+    {
+      "file": "runtime/src/platform/gateway-warmup.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "resolves npm packages to warm; the warm-up itself is a literal import"
+    },
+    {
+      "file": "runtime/src/plugins/runtime/index.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "runtime/package.json, which forces every runtime lane full by itself"
+    },
+    {
+      "file": "runtime/src/plugins/schema-validator.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "ajv from node_modules"
+    },
+    {
+      "file": "runtime/src/ui-cards/validate.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "ajv from node_modules"
+    },
+    {
+      "file": "runtime/src/version.ts",
+      "kind": "createRequire",
+      "loads": [],
+      "why": "package.json files, which force their lanes full by themselves"
+    }
+  ]
+}

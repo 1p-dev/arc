@@ -175,3 +175,85 @@ export function resolveMaxWorkersForRun(name, { budget, resolvedOverride = null,
   }
   return budget.unit;
 }
+
+/**
+ * How one sub-lane runs under the shard environment: the vitest invocations it
+ * makes (each a list of extra args, `--shard i/n` or none), or none at all when
+ * this shard has nothing of it. Pure, so `run()` and the JSON listing that the
+ * battery's changed-files selection reads cannot disagree about it.
+ *
+ *   explicitFilterCount  the entry's positional file filters, or null for an
+ *                        entry that globs (an include file, or the config's own)
+ *   assignedShard        the top-level shard a single-file entry was given, if any
+ *
+ * Vitest needs the shard count strictly below the number of files it resolves,
+ * so an entry with k explicit files shards at most k-1 ways; one that cannot
+ * shard at all runs whole on the one shard it was assigned to.
+ */
+export function planEntryShards({ explicitFilterCount, assignedShard, shardCount, shardIndex }) {
+  if (assignedShard !== undefined && assignedShard !== null) {
+    if (shardIndex !== null && shardIndex !== assignedShard) {
+      return { skip: true, runs: [] };
+    }
+    return { skip: false, runs: [[]] };
+  }
+  const effectiveShardCount =
+    explicitFilterCount === null ? shardCount : Math.min(shardCount, Math.max(1, explicitFilterCount - 1));
+  if (effectiveShardCount <= 1) {
+    if (shardIndex !== null && shardIndex > effectiveShardCount) {
+      return { skip: true, runs: [] };
+    }
+    return { skip: false, runs: [[]] };
+  }
+  if (shardIndex !== null) {
+    if (shardIndex > effectiveShardCount) {
+      return { skip: true, runs: [] };
+    }
+    return { skip: false, runs: [["--shard", `${shardIndex}/${effectiveShardCount}`]] };
+  }
+  return {
+    skip: false,
+    runs: Array.from({ length: effectiveShardCount }, (_, k) => ["--shard", `${k + 1}/${effectiveShardCount}`]),
+  };
+}
+
+/**
+ * The key a selection file names a sub-lane by. The index makes it unique:
+ * two isolated files with one basename give two sub-lanes of one name.
+ */
+export function entrySelectionKey(entry, index) {
+  return `${String(index)}:${entry.name}`;
+}
+
+/**
+ * SELECT MODE (PLAYER_ONE_TEST_SELECT_FILE). The battery's changed-files run
+ * has already decided which files of each sub-lane to run -- for one slice,
+ * from the JSON listing -- so here each sub-lane runs exactly those files and
+ * nothing else: no shard, no single-shard assignment, and a sub-lane with none
+ * is skipped by name.
+ *
+ * `selection.entries` maps entrySelectionKey -> package-relative test files.
+ * Returns the entries to run (each with its files in `selectedFiles`), the ones
+ * skipped, and the selection keys that matched no entry -- which the caller
+ * must refuse, because a selection drawn up for a different plan would run
+ * nothing and say nothing.
+ */
+export function applyTestSelection(entries, selection) {
+  const wanted = selection && typeof selection === "object" && selection.entries ? selection.entries : {};
+  const keys = new Set(Object.keys(wanted));
+  const run = [];
+  const skipped = [];
+  entries.forEach((entry, index) => {
+    const key = entrySelectionKey(entry, index);
+    keys.delete(key);
+    const files = Array.isArray(wanted[key])
+      ? wanted[key].filter((file) => typeof file === "string" && file.length > 0)
+      : [];
+    if (files.length === 0) {
+      skipped.push(entry);
+      return;
+    }
+    run.push({ ...entry, selectedFiles: [...new Set(files)] });
+  });
+  return { run, skipped, unknownKeys: [...keys] };
+}

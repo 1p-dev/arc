@@ -1,0 +1,8 @@
+{
+  "name": "affected-tests-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  }
+}

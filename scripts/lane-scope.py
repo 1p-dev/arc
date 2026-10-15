@@ -1,0 +1,768 @@
+#!/usr/bin/env python3
+"""Which battery lanes a set of changed files can affect: the PATH STAGE.
+
+    lane-scope.py changed --root <repo> --since <sha>
+        Prints the files changed between <sha> and the working tree (tracked
+        changes plus untracked files), one per line. A change of permission
+        bits alone is left out: it cannot alter what a lane compiles or runs,
+        and pnpm chmods files at install (the same rule as test-all.sh's DRIFT
+        check). An unresolvable <sha> exits 2, by name: a changed-files run
+        with no base must never quietly become a full run, nor a skip.
+
+    lane-scope.py scope --root <repo> --changed <file> [--hits-out <json>] < lanes.tsv
+        Reads one lane per line, `<lane>\\t<dir>\\t<command>\\t<select spec>`,
+        and prints `<lane>\\t<scope>` for each, where scope is one of
+
+          full:<reason>   the lane runs whole: a change it cannot reason about
+          candidate:<why> a graph lane that may be affected; the GRAPH STAGE
+                          (scripts/ci/affected-tests.mjs) decides which tests
+          skip:<reason>   nothing that changed can reach this lane
+
+        With --hits-out it also writes, for each candidate lane, the test and
+        helper files the reference and walker rules matched, the tests a
+        changed snapshot belongs to, and the lane package's support files that
+        run code outside their import graph (a process, jiti, a worker) -- the
+        inputs the graph stage adds to vitest's own import graph.
+
+    lane-scope.py boot --root <repo> --changed <file> --reach <file>
+        The same decision for the boot rehearsal matrix, from its reach file.
+
+The changed-files list is one repo-relative path per line. A line
+`#force-all: <reason>` makes every lane full (scripts/ci/battery-changes.sh
+writes it when the workflow file differs from the one that ran the base);
+other `#` lines are comments.
+
+THE RULE BEHIND EVERY RULE BELOW: an uncertainty resolves to FULL. A lane is
+skipped only when nothing that changed can reach it; a graph lane is narrowed
+only by vitest's own import graph, and then only to more than that graph shows
+(the reference, walker, snapshot and opaque rules each ADD tests). Select specs
+are declared per lane in scripts/test-all.sh (`set_select`); a lane that
+declares none runs full:undeclared.
+
+  roots:<glob>,...  the lane BUILDS or CHECKS what it reads (type-checks, lints,
+                    builds, boot probes): full if a changed path matches a
+                    root, skipped otherwise.
+  graph:<root>,...  a vitest lane: the roots are its REACH, everything its
+                    tests import. Full on a change in reach that import
+                    tracing cannot see (manifests, configs, test support,
+                    generated files, data files); a candidate on a change of a
+                    module in reach, or one a test names or walks; skipped
+                    otherwise. `read:<glob>` marks a path the tests only read
+                    (a candidate only by the reference and walker rules), and
+                    `full:<glob>` one whose change makes the lane full.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+# Paths that are prose and nothing reads at run time. They never make a lane
+# full. A graph lane still applies the reference and walker rules to them, so
+# a test that reads a skill or a README by name is still selected.
+DOC_GLOBS = ["engram/**", "planning/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"]
+# planning/ holds one thing a test runs: the deterministic A2A peer runtime-e2e
+# boots. It is not prose.
+NOT_DOC_GLOBS = ["planning/a2a-agent-sharing/sdk-proof/**"]
+
+# A change to any of these changes HOW every lane runs, so every lane is full.
+GLOBAL_TRIGGERS = [
+    "scripts/test-all.sh",
+    "scripts/lane-scope.py",
+    "scripts/ci/**",
+    ".github/workflows/battery.yml",
+    "ops/ci-runner/**",
+    ".node-version",
+    ".nvmrc",
+]
+# The typecheck lanes' known-red counts.
+TYPECHECK_TRIGGERS = ["scripts/typecheck-baseline.txt"]
+
+MODULE_EXTENSIONS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+# Assets a test reaches by IMPORTING them, so vitest's graph carries them (a
+# stylesheet, an icon). They are not read through fs by path the way JSON,
+# YAML, Markdown or SQL is, so they do not force a lane full; a test that does
+# read one by name is still caught by the reference and walker rules.
+GRAPH_ASSET_EXTENSIONS = {
+    ".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".gif",
+    ".webp", ".avif", ".ico", ".woff", ".woff2", ".ttf", ".otf",
+}
+
+# Manifests and configs: what a package installs and how vitest, vite and
+# TypeScript load it. Import tracing excludes node_modules and never sees a
+# config, so a change to one of these in or ABOVE a lane's reach makes it full.
+CONFIG_NAME_RES = [
+    re.compile(r"^package\.json$"),
+    re.compile(r"^(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|npm-shrinkwrap\.json)$"),
+    re.compile(r"^pnpm-workspace\.yaml$"),
+    re.compile(r"^\.npmrc$"),
+    re.compile(r"^tsconfig.*\.json$"),
+    re.compile(r"^vitest.*\.config\.[cm]?[jt]s$"),
+    re.compile(r"^vite\.config\.[cm]?[jt]s$"),
+    re.compile(r"^vitest\..*\.(d\.)?[cm]?[jt]s$"),
+]
+# Test support: setup files, helpers and fixtures are loaded in ways a test's
+# own graph does not show (a setup file, a fixture read by path, a mock
+# factory), so a change to one makes the lane full.
+SUPPORT_DIR_NAMES = {"helpers", "test-helpers", "test-utils", "fixtures", "__mocks__", "__fixtures__"}
+# The runner of the lanes that go through runtime/scripts/test-parallel.mjs:
+# it decides which files each sub-lane runs.
+TEST_PARALLEL_TRIGGERS = [
+    "runtime/scripts/test-parallel*.mjs",
+    "runtime/scripts/test-runner-manifest.mjs",
+    "runtime/test/fixtures/test-parallel.behavior.json",
+    "runtime/test/fixtures/test-timings.unit.json",
+    "runtime/test/fixtures/test-memory-hotspots.unit.json",
+]
+
+# Which of a package's tracked files the reference and walker rules read: its
+# tests and their support code.
+SUPPORT_PATH_RE = re.compile(
+    r"(^|/)(test|tests|__tests__|helpers|test-helpers|test-utils|test-support|testing|__mocks__|fixtures)/"
+    r"|\.(test|spec|e2e|live)\.[cm]?[jt]sx?$"
+    r"|test-helpers|test-utils|test-support|test-harness|\.mocks?\.[cm]?[jt]sx?$"
+)
+# A package that is ALL test code: every module in it is read.
+WHOLE_TEST_PACKAGES = {"platform-tests"}
+WALKER_RE = r"readdir|opendir|\bglob(Sync)?\b|fast-glob|tinyglobby|fdir"
+# Code a test runs outside its import graph: a child process, a jiti load, a
+# worker thread. A test (or test helper) that does any of these is selected on
+# any change in its lane's reach.
+OPAQUE_RE = r"child_process|\bexeca\b|createJiti|[\"']jiti[\"']|worker_threads|new Worker\("
+
+# Basenames too common to identify a file by themselves.
+COMMON_STEMS = {
+    "index", "types", "type", "utils", "util", "config", "constants", "helpers", "helper",
+    "readme", "package", "tsconfig", "main", "mod", "test", "setup", "schema", "common",
+    "shared", "core", "base", "client", "server", "options", "errors", "error", "state",
+    "store", "api", "app", "agents", "skill", "models", "model", "defaults", "default",
+}
+
+
+def glob_re(pattern):
+    """A path glob: `**` crosses directories, `*` and `?` do not."""
+    out = []
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        if c == "*":
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]")
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+_GLOB_CACHE = {}
+
+
+def matches(path, pattern):
+    if pattern not in _GLOB_CACHE:
+        _GLOB_CACHE[pattern] = glob_re(pattern)
+    return bool(_GLOB_CACHE[pattern].match(path))
+
+
+def matches_any(path, patterns):
+    return any(matches(path, p) for p in patterns)
+
+
+def is_doc(path):
+    return matches_any(path, DOC_GLOBS) and not matches_any(path, NOT_DOC_GLOBS)
+
+
+def root_base(root):
+    """The literal directory a reach root starts with: `runtime/src/**` -> `runtime/src`."""
+    parts = []
+    for seg in root.split("/"):
+        if any(ch in seg for ch in "*?["):
+            break
+        parts.append(seg)
+    return "/".join(parts)
+
+
+def in_reach(path, reach):
+    return matches_any(path, reach)
+
+
+def config_reaches(path, reach):
+    """A manifest or config in, or in a directory ABOVE, one of the reach roots."""
+    name = path.rsplit("/", 1)[-1]
+    if not any(r.match(name) for r in CONFIG_NAME_RES):
+        return False
+    directory = path.rsplit("/", 1)[0] if "/" in path else ""
+    for root in reach:
+        if matches(path, root):
+            return True
+        base = root_base(root)
+        if directory == "" or base == directory or base.startswith(directory + "/"):
+            return True
+    return False
+
+
+def ext_of(path):
+    name = path.rsplit("/", 1)[-1]
+    if name.endswith(".d.ts") or name.endswith(".d.mts") or name.endswith(".d.cts"):
+        return ".ts"
+    dot = name.rfind(".")
+    return name[dot:].lower() if dot > 0 else ""
+
+
+def is_generated(path):
+    return bool(re.search(r"(^|/)(\.?generated)/|\.generated\.", path))
+
+
+def is_support(path):
+    segs = path.split("/")[:-1]
+    return any(s in SUPPORT_DIR_NAMES for s in segs)
+
+
+def snapshot_test(path):
+    """`a/__snapshots__/x.test.ts.snap` belongs to `a/x.test.ts`."""
+    m = re.match(r"^(.*/)?__snapshots__/(.+)\.snap$", path)
+    if not m:
+        return None
+    return (m.group(1) or "") + m.group(2)
+
+
+def read_changed(path):
+    files, force = [], ""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            line = raw.rstrip("\n").rstrip("\r")
+            if not line.strip():
+                continue
+            if line.startswith("#force-all:"):
+                force = line.split(":", 1)[1].strip() or "forced"
+                continue
+            if line.startswith("#"):
+                continue
+            files.append(line.strip())
+    return files, force
+
+
+def token(text):
+    """A scope reason travels as one whitespace-free token."""
+    return re.sub(r"\s+", "_", text.strip())
+
+
+def git(root, *args, check=True):
+    return subprocess.run(
+        ["git", "-C", root, *args], capture_output=True, text=True, check=check
+    )
+
+
+# ── changed ──────────────────────────────────────────────────────────────────
+
+
+def cmd_changed(args):
+    root = args.root
+    probe = git(root, "rev-parse", "--verify", "--quiet", args.since + "^{commit}", check=False)
+    if probe.returncode != 0:
+        print(
+            f"lane-scope: cannot resolve '{args.since}' to a commit. A changed-files run needs a base it can "
+            "read; fetch it, or name a sha this checkout has.",
+            file=sys.stderr,
+        )
+        return 2
+    since = probe.stdout.strip()
+    status = {}
+    for line in git(root, "diff", "--name-status", "--no-renames", since).stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            status[parts[-1]] = parts[0]
+    numstat = {}
+    for line in git(root, "diff", "--numstat", "--no-renames", since).stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3:
+            numstat[parts[2]] = (parts[0], parts[1])
+    out = []
+    for path, st in sorted(status.items()):
+        # Permission bits alone: `M` with no line added or removed.
+        if st == "M" and numstat.get(path) == ("0", "0"):
+            continue
+        out.append(path)
+    untracked = git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
+    out.extend(p for p in untracked if p and p not in status)
+    sys.stdout.write("".join(p + "\n" for p in sorted(set(out))))
+    return 0
+
+
+# ── scope ────────────────────────────────────────────────────────────────────
+
+
+def parse_select(spec):
+    """`roots:<glob>,...` or `graph:<root>,...`. A graph root is the lane's
+    import reach; `read:<glob>` is a path its tests only READ (a file, a walked
+    directory), which can make the lane a candidate only through the reference
+    and walker rules; `full:<glob>` makes the lane full whenever it changes."""
+    if not spec:
+        return None, {}
+    if ":" not in spec:
+        return "bad", {}
+    kind, rest = spec.split(":", 1)
+    parts = [r for r in rest.split(",") if r]
+    if kind not in ("graph", "roots") or not parts:
+        return "bad", {}
+    roots = {"reach": [], "read": [], "full": []}
+    for part in parts:
+        if part.startswith("read:"):
+            roots["read"].append(part[5:])
+        elif part.startswith("full:"):
+            roots["full"].append(part[5:])
+        else:
+            roots["reach"].append(part)
+    if kind == "roots" and (roots["read"] or roots["full"]):
+        return "bad", {}
+    return kind, roots
+
+
+ENV_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# vitest flags whose value is the next word.
+VITEST_VALUE_FLAGS = {
+    "-c", "--config", "-r", "--root", "--dir", "--reporter", "--outputFile", "--pool", "--project",
+    "--environment", "--shard", "--exclude", "-t", "--testNamePattern", "--maxWorkers", "--minWorkers",
+    "--testTimeout", "--hookTimeout", "--bail", "--retry", "--sequence", "--mode", "--changed",
+}
+
+
+def resolve_command(root, directory, command):
+    """Follows `pnpm <script>` / `npm test` / `npm run <script> -- ...` through
+    the package's scripts to what runs: ("test-parallel", env, args),
+    ("vitest", env, argv) or None for anything else."""
+    try:
+        with open(os.path.join(root, directory, "package.json"), encoding="utf-8") as fh:
+            scripts = json.load(fh).get("scripts", {})
+    except (OSError, ValueError):
+        scripts = {}
+    env = {}
+
+    def split(words):
+        i = 0
+        while i < len(words) and ENV_WORD.match(words[i]):
+            k, v = words[i].split("=", 1)
+            env[k] = v
+            i += 1
+        return words[i:]
+
+    words = split(command.split())
+    for _ in range(6):
+        if words[:2] == ["node", "scripts/test-parallel.mjs"]:
+            return ("test-parallel", env, words[2:])
+        if words[:1] == ["vitest"]:
+            return ("vitest", env, words[1:])
+        if words[:2] in (["pnpm", "vitest"], ["npx", "vitest"]):
+            return ("vitest", env, words[2:])
+        script, extra = None, []
+        if words[:1] == ["pnpm"] and len(words) > 1:
+            at = 2 if words[1] == "run" else 1
+            script, extra = (words[at] if len(words) > at else None), words[at + 1:]
+            if extra[:1] == ["--"]:
+                extra = extra[1:]
+        elif words[:2] == ["npm", "test"]:
+            script, extra = "test", words[3:] if words[2:3] == ["--"] else []
+        elif words[:2] == ["npm", "run"] and len(words) > 2:
+            script, extra = words[2], words[4:] if words[3:4] == ["--"] else []
+        body = scripts.get(script) if script else None
+        if not body or any(ch in body for ch in "|&;"):
+            return None
+        words = split(body.split()) + extra
+    return None
+
+
+def resolves_to_test_parallel(root, directory, command):
+    """Is the lane's command runtime's test-parallel runner, through its package.json?"""
+    resolved = resolve_command(root, directory, command)
+    return bool(resolved) and resolved[0] == "test-parallel"
+
+
+def lane_members(root, directory, command):
+    """The test files this lane collects, as a predicate on a repo path, read
+    from the lane's own command: test-parallel's own plan (its JSON listing
+    runs with node alone, no install), or a vitest run's positional filters and
+    --dir. None when the command does not say -- then any test may be the
+    lane's, and nothing is narrowed."""
+    resolved = resolve_command(root, directory, command)
+    if not resolved:
+        return None
+    kind, env, args = resolved
+    base = directory.rstrip("/") + "/"
+    if kind == "test-parallel":
+        run_env = {**os.environ, **env, "PLAYER_ONE_TEST_LIST_LANES": "json"}
+        for k in ("PLAYER_ONE_TEST_SHARDS", "PLAYER_ONE_TEST_SHARD_INDEX", "PLAYER_ONE_TEST_SELECT_FILE"):
+            run_env.pop(k, None)
+        try:
+            out = subprocess.run(
+                ["node", "scripts/test-parallel.mjs", *args],
+                cwd=os.path.join(root, directory), env=run_env, capture_output=True, text=True, check=True,
+            ).stdout
+            plan = json.loads(out)
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            return None
+        files = set()
+        for entry in plan:
+            listed = (entry.get("includeFiles") or []) + (entry.get("filters") or [])
+            if not listed:
+                return None
+            files.update(base + f for f in listed)
+        return lambda p: p in files
+    words = args[1:] if args[:1] == ["run"] else args
+    positionals, test_dir = [], None
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w.startswith("-"):
+            if w == "--dir" and i + 1 < len(words):
+                test_dir = words[i + 1]
+            elif w.startswith("--dir="):
+                test_dir = w.split("=", 1)[1]
+            if "=" not in w and w in VITEST_VALUE_FLAGS:
+                i += 1
+        else:
+            positionals.append(w)
+        i += 1
+    if positionals:
+        # vitest's own rule: a filter matches a file whose path contains it.
+        lowered = [x.lower() for x in positionals]
+        return lambda p: p.startswith(base) and any(x in p[len(base):].lower() for x in lowered)
+    if test_dir:
+        prefix = base + test_dir.strip("/") + "/"
+        return lambda p: p.startswith(prefix)
+    return None
+
+
+TEST_FILE_RE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+
+
+class Package:
+    """A lane package's tracked tests and support files, read once."""
+
+    def __init__(self, root, directory):
+        self.root = root
+        self.dir = directory.rstrip("/")
+        listed = git(root, "ls-files", "-z", "--", self.dir).stdout.split("\0")
+        whole = self.dir in WHOLE_TEST_PACKAGES
+        self.files = [
+            p for p in listed
+            if p and ext_of(p) in MODULE_EXTENSIONS and "/node_modules/" not in p
+            and (whole or SUPPORT_PATH_RE.search(p[len(self.dir) + 1:] if p.startswith(self.dir + "/") else p))
+        ]
+        self._walkers = None
+        self._opaque = None
+        self._grep_cache = {}
+
+    def grep(self, fixed=None, regex=None, files=None):
+        """The files among `files` (default: the package's tests and support)
+        holding any of the fixed strings, or matching the regex. One git grep
+        over the package, cached: every lane of a package asks the same
+        question about the same change."""
+        files = self.files if files is None else files
+        if not files or (fixed is not None and not fixed):
+            return []
+        key = ("F", tuple(fixed)) if fixed is not None else ("E", regex)
+        if key not in self._grep_cache:
+            if fixed is not None:
+                cmd = ["grep", "-l", "-F", "-f", "-", "--", self.dir]
+                stdin = "\n".join(fixed) + "\n"
+            else:
+                cmd = ["grep", "-l", "-E", regex, "--", self.dir]
+                stdin = None
+            # A literal pathspec: the package directory, never a glob.
+            r = subprocess.run(
+                ["git", "-C", self.root, "--literal-pathspecs", *cmd],
+                input=stdin,
+                capture_output=True,
+                text=True,
+            )
+            if r.returncode not in (0, 1):
+                raise RuntimeError(f"git grep failed: {r.stderr.strip()}")
+            self._grep_cache[key] = {p for p in r.stdout.splitlines() if p}
+        hits = self._grep_cache[key]
+        return sorted(f for f in files if f in hits)
+
+    @property
+    def walkers(self):
+        if self._walkers is None:
+            self._walkers = self.grep(regex=WALKER_RE)
+        return self._walkers
+
+    @property
+    def opaque(self):
+        if self._opaque is None:
+            self._opaque = self.grep(regex=OPAQUE_RE)
+        return self._opaque
+
+
+def without_ext(path):
+    name = path.rsplit("/", 1)[-1]
+    return path[: len(path) - len(name) + name.rfind(".")] if name.rfind(".") > 0 else path
+
+
+def distinctive(name):
+    """A basename specific enough to identify its file on its own."""
+    stem = name.split(".", 1)[0]
+    if len(stem) < 6 or stem.lower() in COMMON_STEMS:
+        return False
+    return len(stem) >= 10 or bool(re.search(r"[-_]", stem))
+
+
+def reference_patterns(path, package_dir):
+    """The strings by which a test can name a changed file: its repo path, its
+    path inside the lane's package, its directory and basename, and its
+    basename alone when that is distinctive. A module is also named the way an
+    import names it -- `foo.js` for `foo.ts`, or no extension at all before the
+    closing quote -- and only that way: a bare stem would match every word that
+    starts with it (`TODO` in every file with a to-do)."""
+    forms = {path}
+    prefix = package_dir.rstrip("/") + "/"
+    if path.startswith(prefix):
+        forms.add(path[len(prefix):])
+    segs = path.split("/")
+    if len(segs) >= 2:
+        forms.add(segs[-2] + "/" + segs[-1])
+    if distinctive(segs[-1]):
+        forms.add(segs[-1])
+    module = ext_of(path) in MODULE_EXTENSIONS
+    pats = set()
+    for form in forms:
+        pats.add(form)
+        if module:
+            stem = without_ext(form)
+            for suffix in (".js", ".mjs", ".cjs", ".jsx", '"', "'", "`"):
+                pats.add(stem + suffix)
+    return {p for p in pats if len(p) >= 5}
+
+
+def walker_patterns(path, package_dir):
+    """Every way a walker can name a directory it walks that holds `path`: the
+    directory's path (two segments or more, from the repository root or from
+    the lane's package) where the string ENDS -- `join(ROOT, "ui/src")`,
+    `"../../runtime/src/ui-cards/recipes/fixtures"` -- or a top-level directory
+    as a bare quoted segment, `join(root, "src")`.
+
+    A string that only STARTS with the directory names one file inside it
+    (`"runtime/src/catalog/models/index.jsonc"`), not the directory, so it is
+    not a walk of it: matching on the prefix made the UI's tests candidates for
+    every runtime change because one of them reads one catalogue file."""
+    dirs = set()
+    segs = path.split("/")[:-1]
+    for k in range(2, len(segs) + 1):
+        dirs.add("/".join(segs[:k]))
+    tops = set()
+    if segs:
+        tops.add(segs[0])
+    prefix = package_dir.rstrip("/") + "/"
+    if path.startswith(prefix):
+        rel_segs = path[len(prefix):].split("/")[:-1]
+        for k in range(2, len(rel_segs) + 1):
+            dirs.add("/".join(rel_segs[:k]))
+        if rel_segs:
+            tops.add(rel_segs[0])
+    pats = set()
+    for d in dirs:
+        for end in ('"', "'", "`", '/"', "/'", "/`"):
+            pats.add(d + end)
+    for top in tops:
+        for q in ('"', "'", "`"):
+            pats.add(f"{q}{top}{q}")
+            pats.add(f"{q}{top}/{q}")
+    return pats
+
+
+def decide_roots(lane, roots, changed):
+    for p in changed:
+        if matches_any(p, roots):
+            return f"full:{token('root=' + p)}"
+    return "skip:no-change-in-roots"
+
+
+def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits):
+    reach = roots["reach"]
+    candidate = ""
+    member = []
+
+    def collects(test_path):
+        """Does this lane run that test file? Unknown counts as yes."""
+        if not member:
+            member.append(lane_members(packages["__root__"], directory, command))
+        return member[0] is None or member[0](test_path)
+
+    for p in changed:
+        if is_doc(p):
+            continue
+        if matches_any(p, roots["full"]):
+            return f"full:{token('trigger=' + p)}", None
+        inside = in_reach(p, reach)
+        if config_reaches(p, reach):
+            return f"full:{token('config=' + p)}", None
+        if not inside:
+            continue
+        if is_tp and matches_any(p, TEST_PARALLEL_TRIGGERS):
+            return f"full:{token('test-runner=' + p)}", None
+        if is_support(p):
+            return f"full:{token('test-support=' + p)}", None
+        if is_generated(p):
+            return f"full:{token('generated=' + p)}", None
+        if snapshot_test(p):
+            if collects(snapshot_test(p)):
+                candidate = candidate or "candidate:snapshot"
+            continue
+        e = ext_of(p)
+        if e in MODULE_EXTENSIONS or e in GRAPH_ASSET_EXTENSIONS:
+            # Another lane's test file changes only that lane, unless one of
+            # this lane's files imports it -- which the reference rule below
+            # finds by its import name.
+            if TEST_FILE_RE.search(p) and not collects(p):
+                continue
+            candidate = candidate or "candidate:in-reach"
+            continue
+        return f"full:{token('non-module=' + p)}", None
+    if candidate and hits is None:
+        return candidate, None
+    if directory not in packages:
+        packages[directory] = Package(packages["__root__"], directory)
+    pkg = packages[directory]
+    ref_pats = set()
+    walk_pats = set()
+    snaps = []
+    for p in changed:
+        if is_doc(p):
+            # Prose is matched only by its full repository path. Its directory
+            # and file names are also the product's own vocabulary (an agent's
+            # engram/inbox, a workspace's AGENTS.md or TODO.md), so the looser
+            # forms matched tests about the product rather than tests that
+            # read this repository's notes -- and turned every docs-only
+            # commit into a battery. Checked 2026-10-15: no test walks the
+            # repository's prose directories. A root file has no directory to
+            # anchor it, so it must be quoted or follow a slash: a comment
+            # citing "(TODO.md, 2026-09-03)" is not a read.
+            if "/" in p:
+                ref_pats.add(p)
+            else:
+                ref_pats |= {f"/{p}", f'"{p}"', f"'{p}'", f"`{p}`"}
+            continue
+        ref_pats |= reference_patterns(p, directory)
+        walk_pats |= walker_patterns(p, directory)
+        t = snapshot_test(p)
+        if t and t.startswith(directory.rstrip("/") + "/"):
+            snaps.append(t)
+    reference = pkg.grep(fixed=sorted(ref_pats))
+    walker = pkg.grep(fixed=sorted(walk_pats), files=pkg.walkers) if walk_pats else []
+    if not candidate:
+        # A hit that is a test file counts only if this lane runs it; a hit
+        # that is a helper counts always, since any test may import it.
+        def counts(f):
+            return not TEST_FILE_RE.search(f) or collects(f)
+
+        if any(counts(f) for f in reference):
+            candidate = "candidate:reference"
+        elif any(counts(f) for f in walker):
+            candidate = "candidate:walker"
+        elif any(counts(f) for f in snaps):
+            candidate = "candidate:snapshot"
+    if not candidate:
+        return "skip:no-change-in-reach", None
+    detail = None
+    if hits is not None:
+        detail = {
+            "reference": reference,
+            "walker": walker,
+            "snapshotTests": sorted(set(snaps)),
+            "opaqueSupport": pkg.opaque,
+        }
+    return candidate, detail
+
+
+def cmd_scope(args):
+    changed, force = read_changed(args.changed)
+    packages = {"__root__": args.root}
+    hits = {} if args.hits_out else None
+    out = []
+    global_hit = next((p for p in changed if matches_any(p, GLOBAL_TRIGGERS)), None)
+    tc_hit = next((p for p in changed if matches_any(p, TYPECHECK_TRIGGERS)), None)
+    for raw in sys.stdin:
+        line = raw.rstrip("\n")
+        if not line.strip():
+            continue
+        fields = (line.split("\t") + ["", "", "", ""])[:4]
+        lane, directory, command, spec = fields
+        kind, roots = parse_select(spec)
+        if force:
+            scope = f"full:{token('force-all=' + force)}"
+        elif global_hit:
+            scope = f"full:{token('global-trigger=' + global_hit)}"
+        elif lane.startswith("tc-") and tc_hit:
+            scope = f"full:{token('typecheck-baseline=' + tc_hit)}"
+        elif kind is None:
+            scope = "full:undeclared"
+        elif kind == "bad":
+            scope = f"full:{token('bad-select=' + spec)}"
+        elif kind == "roots":
+            scope = decide_roots(lane, roots["reach"], changed)
+        else:
+            is_tp = resolves_to_test_parallel(args.root, directory, command)
+            scope, detail = decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits)
+            if detail is not None:
+                hits[lane] = detail
+        out.append(f"{lane}\t{scope}")
+    sys.stdout.write("".join(line + "\n" for line in out))
+    if args.hits_out:
+        with open(args.hits_out, "w", encoding="utf-8") as fh:
+            json.dump(hits, fh, indent=1, sort_keys=True)
+    return 0
+
+
+def cmd_boot(args):
+    changed, force = read_changed(args.changed)
+    roots = []
+    with open(args.reach, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.split("#", 1)[0].strip()
+            if line:
+                roots.append(line)
+    if force:
+        print(f"full:{token('force-all=' + force)}")
+    elif (hit := next((p for p in changed if matches_any(p, GLOBAL_TRIGGERS)), None)):
+        print(f"full:{token('global-trigger=' + hit)}")
+    elif not roots:
+        print("full:undeclared")
+    else:
+        print(decide_roots("boot-matrix", roots, changed))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("changed")
+    c.add_argument("--root", required=True)
+    c.add_argument("--since", required=True)
+    s = sub.add_parser("scope")
+    s.add_argument("--root", required=True)
+    s.add_argument("--changed", required=True)
+    s.add_argument("--hits-out")
+    b = sub.add_parser("boot")
+    b.add_argument("--root", required=True)
+    b.add_argument("--changed", required=True)
+    b.add_argument("--reach", required=True)
+    args = ap.parse_args()
+    if args.cmd == "changed":
+        return cmd_changed(args)
+    if args.cmd == "scope":
+        return cmd_scope(args)
+    return cmd_boot(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
