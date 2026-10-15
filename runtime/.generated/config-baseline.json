@@ -45454,8 +45454,8 @@
       "tags": [
         "models"
       ],
-      "label": "Bedrock Model Discovery",
-      "help": "Automatic AWS Bedrock model discovery settings used to synthesize provider model entries from account visibility. Keep discovery scoped and refresh intervals conservative to reduce API churn.",
+      "label": "Amazon Bedrock",
+      "help": "How Amazon Bedrock uses this host's own AWS credentials. Bedrock's models are the curated catalogue's amazon-bedrock rows; nothing is discovered live any more. A Bedrock API key connected under Providers needs none of these settings.",
       "hasChildren": true
     },
     {
@@ -45468,8 +45468,8 @@
       "tags": [
         "models"
       ],
-      "label": "Bedrock Default Context Window",
-      "help": "Fallback context-window value applied to discovered models when provider metadata lacks explicit limits. Use realistic defaults to avoid oversized prompts that exceed true provider constraints.",
+      "label": "Bedrock Default Context Window (Ignored)",
+      "help": "Accepted and ignored: every Amazon Bedrock row states its own context window in the catalogue, so this fallback sets nothing. Keep it out of new configs.",
       "hasChildren": false
     },
     {
@@ -45485,8 +45485,8 @@
         "performance",
         "security"
       ],
-      "label": "Bedrock Default Max Tokens",
-      "help": "Fallback max-token value applied to discovered models without explicit output token limits. Use conservative defaults to reduce truncation surprises and unexpected token spend.",
+      "label": "Bedrock Default Max Tokens (Ignored)",
+      "help": "Accepted and ignored: every Amazon Bedrock row states its own output limit in the catalogue, so this fallback sets nothing. Keep it out of new configs.",
       "hasChildren": false
     },
     {
@@ -45499,8 +45499,8 @@
       "tags": [
         "models"
       ],
-      "label": "Bedrock Discovery Enabled",
-      "help": "Enables periodic Bedrock model discovery and catalog refresh for Bedrock-backed providers. Keep disabled unless Bedrock is actively used and IAM permissions are correctly configured.",
+      "label": "Amazon Bedrock Enabled",
+      "help": "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off, AWS_BEARER_TOKEN_BEDROCK included; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a Bedrock API key, a key pair, AWS_PROFILE, or container or web-identity credentials).",
       "hasChildren": false
     },
     {
@@ -45513,8 +45513,8 @@
       "tags": [
         "models"
       ],
-      "label": "Bedrock Discovery Provider Filter",
-      "help": "Optional provider allowlist filter for Bedrock discovery so only selected providers are refreshed. Use this to limit discovery scope in multi-provider environments.",
+      "label": "Bedrock Provider Filter (Ignored)",
+      "help": "Accepted and ignored: Amazon Bedrock no longer discovers models, so there is nothing to filter; its models are the curated catalogue's rows. Keep it out of new configs.",
       "hasChildren": true
     },
     {
@@ -45538,8 +45538,8 @@
         "models",
         "performance"
       ],
-      "label": "Bedrock Discovery Refresh Interval (s)",
-      "help": "Refresh cadence for Bedrock discovery polling in seconds to detect newly available models over time. Use longer intervals in production to reduce API cost and control-plane noise.",
+      "label": "Bedrock Refresh Interval (Ignored)",
+      "help": "Accepted and ignored: Amazon Bedrock no longer polls for models, so this refresh interval in seconds sets nothing and adds no API cost. Keep it out of new configs.",
       "hasChildren": false
     },
     {
@@ -45552,8 +45552,8 @@
       "tags": [
         "models"
       ],
-      "label": "Bedrock Discovery Region",
-      "help": "AWS region used for Bedrock discovery calls when discovery is enabled for your deployment. Use the region where your Bedrock models are provisioned to avoid empty discovery results.",
+      "label": "Amazon Bedrock Region",
+      "help": "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to, whether AWS_BEARER_TOKEN_BEDROCK or SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
       "hasChildren": false
     },
     {

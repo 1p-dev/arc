@@ -44,6 +44,12 @@ export function buildProbeTarget(rec: ProbeInput): ProbeTarget | null {
   const type = (rec.type || "").toLowerCase();
   const api = (rec.api || "").toLowerCase();
   const isNativeOllama = type === "ollama" || api === "ollama";
+  // Bedrock's runtime endpoint has no `/models` (its model list is the signed
+  // control-plane ListFoundationModels call), so a GET there could only fail.
+  // The account probe (account-probe.ts) tests a Bedrock connection instead.
+  if (type === "amazon-bedrock" || api === "bedrock-converse-stream") {
+    return null;
+  }
 
   let base = rec.baseUrl?.trim().replace(/\/+$/, "");
   if (!base) {

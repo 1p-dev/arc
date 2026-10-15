@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { AWS_ENVIRONMENT_KEYS } from "../src/agents/aws-credentials.js";
 import { KNOWN_PROVIDERS } from "../src/agents/providers/known-providers.js";
 import { getProviderEnvVars } from "../src/secrets/provider-env-vars.js";
 
@@ -128,6 +129,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     { key: "NODE_OPTIONS", value: process.env.NODE_OPTIONS },
     ...PROVIDER_API_KEY_ENV_KEYS.map((key) => ({ key, value: process.env[key] })),
     ...genericCuratedGateEnvKeys().map((key) => ({ key, value: process.env[key] })),
+    ...AWS_ENVIRONMENT_KEYS.map((key) => ({ key, value: process.env[key] })),
   ];
 
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-test-home-"));
@@ -161,6 +163,11 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   // leaving them set makes the auth-gate suites measure the developer's shell
   // instead of the code.
   for (const key of [...PROVIDER_API_KEY_ENV_KEYS, ...genericCuratedGateEnvKeys()]) {
+    delete process.env[key];
+  }
+  // Any AWS credential, region or Bedrock switch: the implicit Bedrock
+  // provider and its auth read these off process.env (agents/aws-credentials.ts).
+  for (const key of AWS_ENVIRONMENT_KEYS) {
     delete process.env[key];
   }
   // Avoid leaking local dev tooling flags into tests (e.g. --inspect).

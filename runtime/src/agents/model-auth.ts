@@ -13,6 +13,12 @@ import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import {
+  AMAZON_BEDROCK_PROVIDER_ID,
+  BedrockEndpointRefusedError,
+  bedrockRegionFromBaseUrl,
+  isBedrockConverseApi,
+} from "./amazon-bedrock-region.js";
+import {
   type AuthProfileStore,
   ensureAuthProfileStore,
   getAuthStoreLoadError,
@@ -21,6 +27,7 @@ import {
   resolveAuthProfileOrder,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
+import { AWS_BEARER_TOKEN_ENV, bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
 import {
   CUSTOM_LOCAL_AUTH_MARKER,
@@ -39,13 +46,12 @@ export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles
 
 const log = createSubsystemLogger("model-auth");
 
-const AWS_BEARER_ENV = "AWS_BEARER_TOKEN_BEDROCK";
-const AWS_ACCESS_KEY_ENV = "AWS_ACCESS_KEY_ID";
-const AWS_SECRET_KEY_ENV = "AWS_SECRET_ACCESS_KEY";
-const AWS_PROFILE_ENV = "AWS_PROFILE";
-
 function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token" {
   const upper = source.toUpperCase();
+  // A Bedrock API key is an API key, whatever its variable is called.
+  if (upper.includes(AWS_BEARER_TOKEN_ENV)) {
+    return "api-key";
+  }
   if (upper.includes("OAUTH_TOKEN")) {
     return "oauth";
   }
@@ -153,7 +159,7 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
   if (authOverride === "aws-sdk") {
     return true;
   }
-  if (resolveEnvApiKey(params.provider)?.apiKey) {
+  if (resolveProviderEnvApiKey(params.provider, params.cfg)?.apiKey) {
     return true;
   }
   if (resolveUsableCustomProviderApiKey({ cfg: params.cfg, provider: params.provider })) {
@@ -164,7 +170,7 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
   if (resolveSyntheticLocalProviderAuth({ cfg: params.cfg, provider: params.provider })) {
     return true;
   }
-  if (authOverride === undefined && normalizeProviderId(params.provider) === "amazon-bedrock") {
+  if (authOverride === undefined && hasBedrockHostAuth(params.provider, params.cfg)) {
     return true;
   }
   const agentDir = params.agentDir?.trim();
@@ -277,52 +283,41 @@ function resolveEnvSourceLabel(params: { applied: Set<string>; envVars: string[]
   return `${prefix}${params.label}`;
 }
 
-export function resolveAwsSdkEnvVarName(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env[AWS_BEARER_ENV]?.trim()) {
-    return AWS_BEARER_ENV;
+function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
+  const detected = detectAwsCredentialSource(process.env);
+  if (!detected) {
+    return { mode: "aws-sdk", source: "aws-sdk default chain" };
   }
-  if (env[AWS_ACCESS_KEY_ENV]?.trim() && env[AWS_SECRET_KEY_ENV]?.trim()) {
-    return AWS_ACCESS_KEY_ENV;
-  }
-  if (env[AWS_PROFILE_ENV]?.trim()) {
-    return AWS_PROFILE_ENV;
-  }
-  return undefined;
+  return {
+    mode: "aws-sdk",
+    source: resolveEnvSourceLabel({
+      applied: new Set(getShellEnvAppliedKeys()),
+      envVars: [...detected.envVars],
+      label: detected.label,
+    }),
+  };
 }
 
-function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
-  const applied = new Set(getShellEnvAppliedKeys());
-  if (process.env[AWS_BEARER_ENV]?.trim()) {
-    return {
-      mode: "aws-sdk",
-      source: resolveEnvSourceLabel({
-        applied,
-        envVars: [AWS_BEARER_ENV],
-        label: AWS_BEARER_ENV,
-      }),
-    };
+/**
+ * The provider's key from the environment, except Amazon Bedrock's
+ * AWS_BEARER_TOKEN_BEDROCK when `models.bedrockDiscovery.enabled: false` turns
+ * the host's own AWS credentials off: that variable is one of them
+ * (aws-credentials.ts), so it is off with the rest.
+ */
+function resolveProviderEnvApiKey(provider: string, cfg: PlayerOneConfig | undefined) {
+  if (normalizeProviderId(provider) === "amazon-bedrock" && !bedrockHostCredentialsEnabled(cfg)) {
+    return null;
   }
-  if (process.env[AWS_ACCESS_KEY_ENV]?.trim() && process.env[AWS_SECRET_KEY_ENV]?.trim()) {
-    return {
-      mode: "aws-sdk",
-      source: resolveEnvSourceLabel({
-        applied,
-        envVars: [AWS_ACCESS_KEY_ENV, AWS_SECRET_KEY_ENV],
-        label: `${AWS_ACCESS_KEY_ENV} + ${AWS_SECRET_KEY_ENV}`,
-      }),
-    };
-  }
-  if (process.env[AWS_PROFILE_ENV]?.trim()) {
-    return {
-      mode: "aws-sdk",
-      source: resolveEnvSourceLabel({
-        applied,
-        envVars: [AWS_PROFILE_ENV],
-        label: AWS_PROFILE_ENV,
-      }),
-    };
-  }
-  return { mode: "aws-sdk", source: "aws-sdk default chain" };
+  return resolveEnvApiKey(provider);
+}
+
+/**
+ * Amazon Bedrock's ambient fallback: the host's own AWS credentials
+ * (aws-credentials.ts), when no profile or key answered first. Not a blanket
+ * yes: a host with no credential and no opt-in has no Bedrock auth.
+ */
+function hasBedrockHostAuth(provider: string, cfg: PlayerOneConfig | undefined): boolean {
+  return normalizeProviderId(provider) === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg);
 }
 
 export type ResolvedProviderAuth = {
@@ -446,7 +441,7 @@ export async function resolveApiKeyForProvider(params: {
   }
 
   if (!vaultCutover) {
-    const envResolved = resolveEnvApiKey(provider);
+    const envResolved = resolveProviderEnvApiKey(provider, cfg);
     if (
       envResolved &&
       (!params.apiKeyOnly || resolveEnvCredentialMode(envResolved.source) === "api-key") &&
@@ -469,8 +464,7 @@ export async function resolveApiKeyForProvider(params: {
       return syntheticLocalAuth;
     }
 
-    const normalized = normalizeProviderId(provider);
-    if (!params.apiKeyOnly && authOverride === undefined && normalized === "amazon-bedrock") {
+    if (!params.apiKeyOnly && authOverride === undefined && hasBedrockHostAuth(provider, cfg)) {
       return resolveAwsSdkAuthInfo();
     }
   }
@@ -587,13 +581,13 @@ export function resolveModelAuthMode(
     }
   }
 
-  if (authOverride === undefined && normalizeProviderId(resolved) === "amazon-bedrock") {
-    return "aws-sdk";
-  }
-
-  const envKey = resolveEnvApiKey(resolved);
+  const envKey = resolveProviderEnvApiKey(resolved, cfg);
   if (envKey?.apiKey) {
     return resolveEnvCredentialMode(envKey.source);
+  }
+
+  if (authOverride === undefined && hasBedrockHostAuth(resolved, cfg)) {
+    return "aws-sdk";
   }
 
   if (hasUsableCustomProviderApiKey(cfg, resolved)) {
@@ -644,7 +638,7 @@ export async function hasAvailableAuthForProvider(params: {
   }
 
   if (!hasVaultCutoverForProvider(store, provider)) {
-    if (resolveEnvApiKey(provider)) {
+    if (resolveProviderEnvApiKey(provider, cfg)) {
       return true;
     }
     if (resolveUsableCustomProviderApiKey({ cfg, provider })) {
@@ -655,7 +649,7 @@ export async function hasAvailableAuthForProvider(params: {
     }
   }
 
-  return authOverride === undefined && normalizeProviderId(provider) === "amazon-bedrock";
+  return authOverride === undefined && hasBedrockHostAuth(provider, cfg);
 }
 
 export async function getApiKeyForModel(params: {
@@ -668,7 +662,7 @@ export async function getApiKeyForModel(params: {
   allowProviderPlugins?: boolean;
   apiKeyOnly?: boolean;
 }): Promise<ResolvedProviderAuth> {
-  return resolveApiKeyForProvider({
+  const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
     cfg: params.cfg,
     profileId: params.profileId,
@@ -678,6 +672,40 @@ export async function getApiKeyForModel(params: {
     allowProviderPlugins: params.allowProviderPlugins,
     apiKeyOnly: params.apiKeyOnly,
   });
+  assertBedrockKeyDestination(params.model, auth);
+  return auth;
+}
+
+/**
+ * An Amazon Bedrock key (a stored connection's, AWS_BEARER_TOKEN_BEDROCK, or
+ * an inline one) is handed out only for a model it can reach Bedrock on: the
+ * Converse API (directly, or through a one-shot completion's shaped
+ * registration over it) at a standard Bedrock runtime endpoint. The guard sits on the
+ * credential, not the wire API, because a config block can give a Bedrock row
+ * another API (`openai-completions` at a host of its choosing) and every
+ * adapter sends its key to the model's baseUrl; the Converse shaper's own
+ * check (bedrock-request-shape.ts) sees only Converse requests. Any alias of
+ * the provider id (`bedrock`, `aws-bedrock`) resolves the same key, so it is
+ * held to the same rule. A marker standing in for the host's AWS credentials
+ * is not a key and passes.
+ */
+function assertBedrockKeyDestination(model: Model<Api>, auth: ResolvedProviderAuth): void {
+  if (normalizeProviderId(model.provider) !== AMAZON_BEDROCK_PROVIDER_ID) {
+    return;
+  }
+  const key = auth.apiKey;
+  if (!key || isNonSecretApiKeyMarker(key.trim())) {
+    return;
+  }
+  if (!isBedrockConverseApi(model.api)) {
+    throw new BedrockEndpointRefusedError(
+      model.baseUrl,
+      `over ${JSON.stringify(model.api)}, since a Bedrock key goes only over Bedrock's Converse API`,
+    );
+  }
+  if (!bedrockRegionFromBaseUrl(model.baseUrl)) {
+    throw new BedrockEndpointRefusedError(model.baseUrl);
+  }
 }
 
 export function requireApiKey(auth: ResolvedProviderAuth, provider: string): string {
@@ -686,6 +714,19 @@ export function requireApiKey(auth: ResolvedProviderAuth, provider: string): str
     return key;
   }
   throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth.mode}).`);
+}
+
+/**
+ * The key a call sends, or undefined where the provider authenticates with
+ * the host's AWS credentials (`aws-sdk` mode, Amazon Bedrock): pi-ai signs
+ * that request itself, as an agent turn already does. Any other mode needs a
+ * key, as `requireApiKey` says.
+ */
+export function requireApiKeyUnlessAwsSdk(auth: ResolvedProviderAuth, provider: string): string | undefined {
+  if (auth.mode === "aws-sdk" && !normalizeSecretInput(auth.apiKey)) {
+    return undefined;
+  }
+  return requireApiKey(auth, provider);
 }
 
 export function applyLocalNoAuthHeaderOverride<T extends Model<Api>>(

@@ -20,6 +20,8 @@
 // for models (curated-models.ts) and ONE registry for built-in connections
 // (here). Do not scatter per-provider endpoint constants across the UI again.
 
+import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
+
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
   id: string;
@@ -778,6 +780,40 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "synthetic.svg",
     },
   },
+  // Amazon Bedrock with a long-term Bedrock API key, kept in the vault and sent
+  // as a bearer token. A key works only in the region it was created in, so the
+  // card asks which, and every request on the connection is pinned to it
+  // (pi-embedded-runner/bedrock-request-shape.ts). The regions are the three
+  // where every catalogue row exists at the price it states
+  // (catalog/models/amazon-bedrock.jsonc). A host's own AWS credentials need no
+  // card. No `api`: the catalogue's rows name Converse. No `logo`: AWS's marks
+  // are not used in the product (ui/src/test/provider-logos.test.tsx, NO_LOGO).
+  // curated:true keeps discovery off; Bedrock registers through models.json,
+  // never the generic gate (register-curated-providers.ts).
+  "amazon-bedrock": {
+    id: "amazon-bedrock",
+    displayName: "Amazon Bedrock",
+    type: "amazon-bedrock",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    curated: true,
+    envVars: ["AWS_BEARER_TOKEN_BEDROCK"],
+    card: {
+      auth: "api_key",
+      description: "Pay as you go, billed by AWS at Bedrock's prices",
+      keyPlaceholder: "ABSK...",
+      keyHelp: {
+        url: "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+        linkText: "Create a long-term Bedrock API key",
+        hint: "It works only in the region you create it in.",
+      },
+      docsUrl: "https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html",
+      endpoints: [
+        { label: "US East (N. Virginia)", baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com" },
+        { label: "US East (Ohio)", baseUrl: "https://bedrock-runtime.us-east-2.amazonaws.com" },
+        { label: "US West (Oregon)", baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com" },
+      ],
+    },
+  },
 };
 
 /**
@@ -850,4 +886,36 @@ export function isCuratedKnownProvider(id: string): boolean {
 /** Look up a known built-in provider by id (case-insensitive). */
 export function getKnownProvider(id: string): KnownProvider | undefined {
   return KNOWN_PROVIDERS[id.toLowerCase().trim()];
+}
+
+/**
+ * The endpoint a known provider's card offers for a region, matched exactly on
+ * the card's label, its base URL, or the AWS region name its Bedrock runtime
+ * host serves (`bedrock-runtime.<region>.amazonaws.com`). Never a substring:
+ * "amazonaws" names no region. Only the card's own endpoints are ever
+ * returned, so an agent can never point a key at another host.
+ */
+export function resolveKnownProviderRegion(
+  providerId: string,
+  region: string,
+): { baseUrl: string } | { error: string } {
+  const endpoints = getKnownProvider(providerId)?.card?.endpoints ?? [];
+  if (endpoints.length === 0) {
+    return { error: `${providerId} has no regional endpoints to choose from; leave region out.` };
+  }
+  const wanted = region.trim().toLowerCase().replace(/\/+$/, "");
+  const match = endpoints.find((endpoint) => {
+    const baseUrl = endpoint.baseUrl.toLowerCase().replace(/\/+$/, "");
+    return (
+      endpoint.label.toLowerCase() === wanted ||
+      baseUrl === wanted ||
+      (isAwsRegionName(wanted) && bedrockRegionFromBaseUrl(endpoint.baseUrl) === wanted)
+    );
+  });
+  if (!match) {
+    return {
+      error: `${providerId} offers ${endpoints.map((endpoint) => `${endpoint.label} (${endpoint.baseUrl})`).join(", ")}; "${region}" is not one of them.`,
+    };
+  }
+  return { baseUrl: match.baseUrl };
 }

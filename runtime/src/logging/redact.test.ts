@@ -58,6 +58,17 @@ describe("redactSensitiveText", () => {
     expect(output).toBe("GET https://api.telegram.org/bot123456…cdef/getMe HTTP/1.1");
   });
 
+  it("masks an Amazon Bedrock API key in free text", () => {
+    // A made-up value in the documented shape, never a real key.
+    const key = "ABSKQmVkcm9ja0FQSUtleS1maXh0dXJlLWZha2UtdmFsdWU="; // secret-scan-ok: fake fixture
+    const output = redactSensitiveText(`the key is ${key} for us-east-1`, {
+      mode: "tools",
+      patterns: defaults,
+    });
+    expect(output).not.toContain(key);
+    expect(output).toContain("for us-east-1");
+  });
+
   it("redacts short tokens fully", () => {
     const input = "TOKEN=shortvalue";
     const output = redactSensitiveText(input, {

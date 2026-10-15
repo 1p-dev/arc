@@ -18,6 +18,9 @@ vi.mock("../../agents/pi-api-registry.js", () => {
 vi.mock("../../agents/model-auth.js", () => ({
   getApiKeyForModel,
   requireApiKey,
+  // A simple completion asks through the Bedrock-aware helper; every case here
+  // resolves a key, so it answers as requireApiKey does.
+  requireApiKeyUnlessAwsSdk: requireApiKey,
 }));
 
 vi.mock("../../agents/model-selection.js", () => ({

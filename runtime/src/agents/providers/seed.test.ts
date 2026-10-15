@@ -18,7 +18,7 @@ describe("classifyProvider", () => {
       "google",
       "cloud-ollama",
       "xai",
-      "bedrock",
+      "amazon-bedrock",
       "openrouter",
     ]) {
       expect(classifyProvider(id, {})).toEqual({ type: id, discovery: false });

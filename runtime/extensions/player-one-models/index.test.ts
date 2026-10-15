@@ -149,3 +149,31 @@ describe("player-one-models hand-written hooks keep what the routing check keeps
     expect(ask(`${handle.id}-sibling-tier`)).toEqual({ suppress: true });
   });
 });
+
+describe("player-one-models Amazon Bedrock hook", () => {
+  const ask = (modelId: string) =>
+    registeredHooks().get("player-one-curated-amazon-bedrock")?.({ provider: "amazon-bedrock", modelId }) as
+      | { suppress: true; errorMessage?: string }
+      | undefined;
+
+  it("keeps the catalogue's rows", () => {
+    expect(ask("global.anthropic.claude-opus-5-5")).toBeUndefined();
+    expect(ask("deepseek.v3.2")).toBeUndefined();
+  });
+
+  it("refuses a regional pin with the Global row for the same model, and says the choice is never moved for you", () => {
+    const refused = ask("eu.anthropic.claude-sonnet-4-5-20250929-v1:0");
+    expect(refused?.suppress).toBe(true);
+    expect(refused?.errorMessage).toContain("amazon-bedrock/global.anthropic.claude-sonnet-5-5");
+    expect(refused?.errorMessage).toContain("Global inference profile");
+    expect(refused?.errorMessage).toContain("never moved");
+    // An In-Region id names no Global twin, so the recommended row is offered.
+    expect(ask("mistral.mistral-large-2407-v1:0")?.errorMessage).toContain(
+      `amazon-bedrock/${realCatalogue.recommended("amazon-bedrock").id}`,
+    );
+  });
+
+  it("refuses an unknown Global id with the recommended row", () => {
+    expect(ask("global.example.unknown-model")?.errorMessage).toContain("is not a model Player One serves");
+  });
+});

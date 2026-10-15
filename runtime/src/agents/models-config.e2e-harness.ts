@@ -3,6 +3,7 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MockFn } from "../test-utils/vitest-mock-fn.js";
+import { AWS_ENVIRONMENT_KEYS } from "./aws-credentials.js";
 import { resolveImplicitProviders } from "./models-config.providers.js";
 
 /**
@@ -196,16 +197,8 @@ export const MODELS_CONFIG_IMPLICIT_ENV_VARS = [
   "XIAOMI_API_KEY",
   "ANTHROPIC_VERTEX_PROJECT_ID",
   "CLOUD_ML_REGION",
-  // Avoid ambient AWS creds unintentionally enabling Bedrock discovery.
-  "AWS_ACCESS_KEY_ID",
-  "AWS_CONFIG_FILE",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "AWS_DEFAULT_REGION",
-  "AWS_PROFILE",
-  "AWS_REGION",
-  "AWS_SESSION_TOKEN",
-  "AWS_SECRET_ACCESS_KEY",
-  "AWS_SHARED_CREDENTIALS_FILE",
+  // Avoid ambient AWS creds unintentionally registering Amazon Bedrock.
+  ...AWS_ENVIRONMENT_KEYS,
 ];
 
 export function snapshotImplicitProviderEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

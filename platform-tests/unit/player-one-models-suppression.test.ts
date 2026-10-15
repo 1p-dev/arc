@@ -61,6 +61,7 @@ const GATED = ["player-one-curated-xai", "player-one-curated-zai", "player-one-c
 const UNGATED = [
   "player-one-curated-anthropic",
   "player-one-curated-anthropic-vertex",
+  "player-one-curated-amazon-bedrock",
   "player-one-curated-openai",
   "player-one-curated-openai-codex",
   "player-one-curated-google",
@@ -123,6 +124,24 @@ describe("the player-one-models entry", () => {
   });
 });
 
+/**
+ * What a hook returns for an id its provider does not curate: `{ suppress: true }`,
+ * except that Amazon Bedrock also says why and names the row to choose, since a
+ * pin it refuses is never moved for the operator (player-one-models,
+ * amazonBedrockRefusal).
+ */
+function suppressedAs(provider: string, modelId: string): unknown {
+  if (provider !== "amazon-bedrock") {
+    return { suppress: true };
+  }
+  return {
+    suppress: true,
+    errorMessage: expect.stringMatching(
+      new RegExp(`^amazon-bedrock/${modelId} .*Choose amazon-bedrock/global\\.anthropic\\.`),
+    ),
+  };
+}
+
 describe("suppression, with a credential present", () => {
   it("keeps every curated id and suppresses anything else, for every provider a hook answers for", () => {
     const { hooks } = register();
@@ -132,7 +151,9 @@ describe("suppression, with a credential present", () => {
       for (const modelId of curated) {
         expect(hook({ provider, modelId }), `${id} ${provider}/${modelId}`).toBeUndefined();
       }
-      expect(hook({ provider, modelId: "not-a-curated-id" }), `${id} ${provider}`).toEqual({ suppress: true });
+      expect(hook({ provider, modelId: "not-a-curated-id" }), `${id} ${provider}`).toEqual(
+        suppressedAs(provider, "not-a-curated-id"),
+      );
     }
   });
 
@@ -179,9 +200,9 @@ describe("the credential gate", () => {
       const provider = providerOf(id);
       expect(registration.suppressBuiltInModel({ provider, modelId: curatedIdsOf(provider)[0]! }), id)
         .toBeUndefined();
-      expect(registration.suppressBuiltInModel({ provider, modelId: "not-curated" }), id).toEqual({
-        suppress: true,
-      });
+      expect(registration.suppressBuiltInModel({ provider, modelId: "not-curated" }), id).toEqual(
+        suppressedAs(provider, "not-curated"),
+      );
     }
   });
 

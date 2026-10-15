@@ -4,6 +4,25 @@
   "providerLabels": {
     "amazon-bedrock": "Amazon Bedrock"
   },
+  "providerAuthEnvVars": {
+    "amazon-bedrock": ["AWS_BEARER_TOKEN_BEDROCK"]
+  },
+  "providerAuthChoices": [
+    {
+      "provider": "amazon-bedrock",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "amazon-bedrock-api-key",
+      "choiceLabel": "Amazon Bedrock API key",
+      "groupId": "amazon-bedrock",
+      "groupLabel": "Amazon Bedrock",
+      "groupHint": "API key",
+      "optionKey": "amazonBedrockApiKey",
+      "cliFlag": "--amazon-bedrock-api-key",
+      "cliOption": "--amazon-bedrock-api-key <key>",
+      "cliDescription": "Long-term Amazon Bedrock API key"
+    }
+  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

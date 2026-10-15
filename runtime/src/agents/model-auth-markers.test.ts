@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { listKnownProviderEnvApiKeyNames } from "./model-auth-env-vars.js";
 import {
+  AWS_SDK_CREDENTIALS_MARKER,
   GCP_VERTEX_CREDENTIALS_MARKER,
   isKnownEnvApiKeyMarker,
   isNonSecretApiKeyMarker,
@@ -15,6 +16,8 @@ describe("model auth markers", () => {
     expect(isNonSecretApiKeyMarker(resolveOAuthApiKeyMarker("chutes"))).toBe(true);
     expect(isNonSecretApiKeyMarker("ollama-local")).toBe(true);
     expect(isNonSecretApiKeyMarker(GCP_VERTEX_CREDENTIALS_MARKER)).toBe(true);
+    expect(isNonSecretApiKeyMarker(AWS_SDK_CREDENTIALS_MARKER)).toBe(true);
+    expect(isNonSecretApiKeyMarker(AWS_SDK_CREDENTIALS_MARKER, { includeEnvVarName: false })).toBe(true);
   });
 
   it("recognizes known env marker names but not arbitrary all-caps keys", () => {

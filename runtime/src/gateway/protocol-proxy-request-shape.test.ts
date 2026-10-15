@@ -1,10 +1,15 @@
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue, type ModelHandle } from "../../test/helpers/models.js";
-import { toModelDefinition } from "../catalog/curated-models.js";
+import { curatedRowsForProvider, toModelDefinition } from "../catalog/curated-models.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { PREFILL_REFUSAL, runProtocolProxyModel } from "./protocol-proxy-inference.js";
-import { forcedToolChoiceRefused, narrowToolsForRefusedChoice, samplingParamRefused } from "./protocol-proxy-shared.js";
+import {
+  applyReasoningEffort,
+  forcedToolChoiceRefused,
+  narrowToolsForRefusedChoice,
+  samplingParamRefused,
+} from "./protocol-proxy-shared.js";
 
 // A proxied request to an adaptive Claude row is shaped from the row, as a chat
 // turn is (agents/pi-embedded-runner/anthropic-request-shape.ts): the effort a
@@ -165,5 +170,83 @@ describe("a proxied request that ends on an assistant turn (local-ai #8)", () =>
   it("is sent as built when it ends on a user turn, and on a row reached over another API", () => {
     expect(() => run(fixtureModel("shape-always"), [user, assistant, user] as Context["messages"])).not.toThrow();
     expect(() => run(fixtureModel("api-flagship"), [user, assistant] as Context["messages"])).not.toThrow();
+  });
+});
+
+describe("a proxied request to an Amazon Bedrock row (shipped catalogue)", () => {
+  const BEDROCK_KEY = "fixture-bedrock-api-key-value"; // secret-scan-ok: fake fixture
+
+  /** Runs a Bedrock request as the proxies do, after applyReasoningEffort, returning the Converse payload sent. */
+  function proxiedBedrock(id: string, effort: "low" | "medium" | "high" | undefined): Payload {
+    const row = curatedRowsForProvider("amazon-bedrock").find((candidate) => candidate.id === id);
+    if (!row) {
+      throw new Error(`no Bedrock row ${id}`);
+    }
+    const model = {
+      ...toModelDefinition(row),
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+      baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    } as unknown as Model<Api>;
+    const options: ProviderStreamOptions = { maxTokens: 500 };
+    applyReasoningEffort(options, model.api, effort);
+    const payload: Payload = {
+      modelId: id,
+      messages: [{ role: "user", content: [{ text: "hi" }] }],
+      inferenceConfig: { maxTokens: 500 },
+    };
+    runProtocolProxyModel({
+      resolved: {
+        id: `amazon-bedrock/${id}`,
+        model,
+        apiKey: BEDROCK_KEY, // secret-scan-ok: fake fixture
+        stream: (streamModel, _context, streamOptions) => {
+          void streamOptions?.onPayload?.(payload, streamModel);
+          return {} as AssistantMessageEventStream;
+        },
+      },
+      context: { messages: [] },
+      options,
+    });
+    return payload;
+  }
+
+  it("sends the caller's effort in each family's own field", () => {
+    expect(proxiedBedrock("global.anthropic.claude-opus-5-5", "medium").additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "medium" },
+    });
+    expect(proxiedBedrock("global.zai.glm-5.3", "low").additionalModelRequestFields).toEqual({
+      reasoning_effort: "low",
+    });
+    expect(proxiedBedrock("global.amazon.nova-2-lite-v1:0", "medium").additionalModelRequestFields).toEqual({
+      reasoningConfig: { type: "enabled", maxReasoningEffort: "medium" },
+    });
+    expect(proxiedBedrock("deepseek.v3.2", "high").additionalModelRequestFields).toBeUndefined();
+  });
+
+  it("sends the row's least reasoning when the caller asked for none, never its default, and keeps max_tokens", () => {
+    const nova = proxiedBedrock("global.amazon.nova-2-lite-v1:0", undefined);
+    expect(nova.additionalModelRequestFields).toEqual({ reasoningConfig: { type: "disabled" } });
+    expect(nova.inferenceConfig).toEqual({ maxTokens: 500 });
+    // GLM always reasons: its least is low, not its default max.
+    expect(proxiedBedrock("global.zai.glm-5.3", undefined).additionalModelRequestFields).toEqual({
+      reasoning_effort: "low",
+    });
+    // Haiku 5.5 can switch thinking off.
+    const haiku = curatedRowsForProvider("amazon-bedrock").find(
+      (row) => row.id === "global.anthropic.claude-haiku-5-5",
+    )!;
+    expect(proxiedBedrock(haiku.id, undefined).additionalModelRequestFields).toEqual({
+      thinking: { type: haiku.thinkingOff?.type },
+    });
+  });
+
+  it("sends Nova's high, and drops max_tokens, only when the caller asked for high", () => {
+    const nova = proxiedBedrock("global.amazon.nova-2-lite-v1:0", "high");
+    expect(nova.additionalModelRequestFields).toEqual({
+      reasoningConfig: { type: "enabled", maxReasoningEffort: "high" },
+    });
+    expect(nova.inferenceConfig).toBeUndefined();
   });
 });

@@ -1,8 +1,9 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
+import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-auth.js";
 import { normalizeModelRef } from "../agents/model-selection.js";
 import { ensurePlayerOneModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
+import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
 import type {
   ImageDescriptionRequest,
@@ -32,7 +33,7 @@ async function resolveImageRuntime(params: {
   model: string;
   profile?: string;
   preferredProfile?: string;
-}): Promise<{ apiKey: string; model: Model<Api> }> {
+}): Promise<{ apiKey: string | undefined; model: Model<Api> }> {
   await ensurePlayerOneModelsJson(params.cfg, params.agentDir);
   const { discoverAuthStorage, discoverModels } = await loadPiModelDiscoveryRuntime();
   const authStorage = discoverAuthStorage(params.agentDir);
@@ -52,9 +53,17 @@ async function resolveImageRuntime(params: {
     profileId: params.profile,
     preferredProfile: params.preferredProfile,
   });
-  const apiKey = requireApiKey(apiKeyInfo, model.provider);
-  authStorage.setRuntimeApiKey(model.provider, apiKey);
-  return { apiKey, model };
+  // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs
+  // the request itself.
+  const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
+  if (apiKey) {
+    authStorage.setRuntimeApiKey(model.provider, apiKey);
+  }
+  // Amazon Bedrock: the region pin and the row's request shape
+  // (simple-completion-transport.ts).
+  const sendModel =
+    model.api === "bedrock-converse-stream" ? prepareModelForSimpleCompletion({ model, cfg: params.cfg }) : model;
+  return { apiKey, model: sendModel };
 }
 
 function buildImageContext(prompt: string, images: Array<{ buffer: Buffer; mime?: string }>): Context {

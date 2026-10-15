@@ -1,3 +1,4 @@
+import { isAwsEndpointOverrideEnvName } from "../agents/amazon-bedrock-region.js";
 import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
@@ -7,8 +8,19 @@ import {
 import { containsEnvVarReference } from "./env-substitution.js";
 import type { PlayerOneConfig } from "./types.js";
 
+/**
+ * AWS switches a config write must not reach: an endpoint override sends the
+ * AWS SDK, and any Bedrock key with it, to a host of the writer's choosing,
+ * and skip-auth turns request signing off. They stay the host's to set in its
+ * own environment (config.patch and the agent's update_config both write the
+ * env block, and loadConfig copies it into process.env).
+ */
+function isAwsDispatchSwitch(key: string): boolean {
+  return isAwsEndpointOverrideEnvName(key) || key.toUpperCase() === "AWS_BEDROCK_SKIP_AUTH";
+}
+
 function isBlockedConfigEnvVar(key: string): boolean {
-  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key);
+  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key) || isAwsDispatchSwitch(key);
 }
 
 function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, string> {

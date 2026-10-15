@@ -366,6 +366,7 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
   GEMINI_API_KEY: "google",
   GOOGLE_API_KEY: "google",
   XAI_API_KEY: "xai",
+  AWS_BEARER_TOKEN_BEDROCK: "amazon-bedrock",
 };
 
 /**

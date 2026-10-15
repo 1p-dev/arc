@@ -127,7 +127,7 @@
           "exportName": "ChannelConfiguredBindingConversationRef",
           "kind": "type",
           "source": {
-            "line": 524,
+            "line": 547,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -136,7 +136,7 @@
           "exportName": "ChannelConfiguredBindingMatch",
           "kind": "type",
           "source": {
-            "line": 529,
+            "line": 552,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -145,7 +145,7 @@
           "exportName": "ChannelConfiguredBindingProvider",
           "kind": "type",
           "source": {
-            "line": 533,
+            "line": 556,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -154,7 +154,7 @@
           "exportName": "ChannelGatewayContext",
           "kind": "type",
           "source": {
-            "line": 207,
+            "line": 218,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -172,7 +172,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 537,
+            "line": 542,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -181,7 +181,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 503,
+            "line": 508,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -226,7 +226,7 @@
           "exportName": "ChannelSetupWizard",
           "kind": "type",
           "source": {
-            "line": 219,
+            "line": 227,
             "path": "src/channels/plugins/setup-wizard.ts"
           }
         },
@@ -235,7 +235,7 @@
           "exportName": "ChannelSetupWizardAllowFromEntry",
           "kind": "type",
           "source": {
-            "line": 138,
+            "line": 142,
             "path": "src/channels/plugins/setup-wizard.ts"
           }
         },
@@ -505,7 +505,7 @@
           "exportName": "SecretInput",
           "kind": "type",
           "source": {
-            "line": 17,
+            "line": 19,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -514,7 +514,7 @@
           "exportName": "SecretRef",
           "kind": "type",
           "source": {
-            "line": 11,
+            "line": 13,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -1044,7 +1044,7 @@
           "exportName": "BaseProbeResult",
           "kind": "type",
           "source": {
-            "line": 577,
+            "line": 582,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1053,7 +1053,7 @@
           "exportName": "BaseTokenResolution",
           "kind": "type",
           "source": {
-            "line": 583,
+            "line": 588,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1089,7 +1089,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 537,
+            "line": 542,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1098,7 +1098,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 503,
+            "line": 508,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1152,7 +1152,7 @@
           "exportName": "ChannelThreadingContext",
           "kind": "type",
           "source": {
-            "line": 393,
+            "line": 398,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1161,7 +1161,7 @@
           "exportName": "ChannelThreadingToolContext",
           "kind": "type",
           "source": {
-            "line": 407,
+            "line": 412,
             "path": "src/channels/plugins/types.core.ts"
           }
         }
@@ -1518,7 +1518,7 @@
           "exportName": "BaseProbeResult",
           "kind": "type",
           "source": {
-            "line": 577,
+            "line": 582,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1527,7 +1527,7 @@
           "exportName": "BaseTokenResolution",
           "kind": "type",
           "source": {
-            "line": 583,
+            "line": 588,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1554,7 +1554,7 @@
           "exportName": "ChannelAgentPromptAdapter",
           "kind": "type",
           "source": {
-            "line": 484,
+            "line": 489,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1581,7 +1581,7 @@
           "exportName": "ChannelAllowlistAdapter",
           "kind": "type",
           "source": {
-            "line": 468,
+            "line": 491,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1590,7 +1590,7 @@
           "exportName": "ChannelAuthAdapter",
           "kind": "type",
           "source": {
-            "line": 342,
+            "line": 358,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1635,7 +1635,7 @@
           "exportName": "ChannelCommandAdapter",
           "kind": "type",
           "source": {
-            "line": 419,
+            "line": 438,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1644,7 +1644,7 @@
           "exportName": "ChannelConfigAdapter",
           "kind": "type",
           "source": {
-            "line": 73,
+            "line": 81,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1653,7 +1653,7 @@
           "exportName": "ChannelConfiguredBindingConversationRef",
           "kind": "type",
           "source": {
-            "line": 524,
+            "line": 547,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1662,7 +1662,7 @@
           "exportName": "ChannelConfiguredBindingMatch",
           "kind": "type",
           "source": {
-            "line": 529,
+            "line": 552,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1671,7 +1671,7 @@
           "exportName": "ChannelConfiguredBindingProvider",
           "kind": "type",
           "source": {
-            "line": 533,
+            "line": 556,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1680,7 +1680,7 @@
           "exportName": "ChannelDirectoryAdapter",
           "kind": "type",
           "source": {
-            "line": 386,
+            "line": 402,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1689,7 +1689,7 @@
           "exportName": "ChannelDirectoryEntry",
           "kind": "type",
           "source": {
-            "line": 490,
+            "line": 495,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1698,7 +1698,7 @@
           "exportName": "ChannelDirectoryEntryKind",
           "kind": "type",
           "source": {
-            "line": 488,
+            "line": 493,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1707,7 +1707,7 @@
           "exportName": "ChannelElevatedAdapter",
           "kind": "type",
           "source": {
-            "line": 415,
+            "line": 431,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1716,7 +1716,7 @@
           "exportName": "ChannelExecApprovalAdapter",
           "kind": "type",
           "source": {
-            "line": 434,
+            "line": 457,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1743,7 +1743,7 @@
           "exportName": "ChannelGatewayAdapter",
           "kind": "type",
           "source": {
-            "line": 309,
+            "line": 325,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1752,7 +1752,7 @@
           "exportName": "ChannelGatewayContext",
           "kind": "type",
           "source": {
-            "line": 207,
+            "line": 218,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1761,7 +1761,7 @@
           "exportName": "ChannelGroupAdapter",
           "kind": "type",
           "source": {
-            "line": 94,
+            "line": 105,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1779,7 +1779,7 @@
           "exportName": "ChannelHeartbeatAdapter",
           "kind": "type",
           "source": {
-            "line": 352,
+            "line": 368,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1833,7 +1833,7 @@
           "exportName": "ChannelLifecycleAdapter",
           "kind": "type",
           "source": {
-            "line": 424,
+            "line": 443,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1842,7 +1842,7 @@
           "exportName": "ChannelLoginWithQrStartResult",
           "kind": "type",
           "source": {
-            "line": 285,
+            "line": 296,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1851,7 +1851,7 @@
           "exportName": "ChannelLoginWithQrWaitResult",
           "kind": "type",
           "source": {
-            "line": 290,
+            "line": 301,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1860,7 +1860,7 @@
           "exportName": "ChannelLogoutContext",
           "kind": "type",
           "source": {
-            "line": 295,
+            "line": 306,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1869,7 +1869,7 @@
           "exportName": "ChannelLogoutResult",
           "kind": "type",
           "source": {
-            "line": 279,
+            "line": 290,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1896,7 +1896,7 @@
           "exportName": "ChannelMessageActionAdapter",
           "kind": "type",
           "source": {
-            "line": 537,
+            "line": 542,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1905,7 +1905,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 503,
+            "line": 508,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1959,7 +1959,7 @@
           "exportName": "ChannelMessagingAdapter",
           "kind": "type",
           "source": {
-            "line": 423,
+            "line": 428,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -1977,7 +1977,7 @@
           "exportName": "ChannelOutboundAdapter",
           "kind": "type",
           "source": {
-            "line": 131,
+            "line": 142,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -1986,7 +1986,7 @@
           "exportName": "ChannelOutboundContext",
           "kind": "type",
           "source": {
-            "line": 100,
+            "line": 111,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2004,7 +2004,7 @@
           "exportName": "ChannelPairingAdapter",
           "kind": "type",
           "source": {
-            "line": 303,
+            "line": 314,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2022,7 +2022,7 @@
           "exportName": "ChannelPollContext",
           "kind": "type",
           "source": {
-            "line": 566,
+            "line": 571,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2031,7 +2031,7 @@
           "exportName": "ChannelPollResult",
           "kind": "type",
           "source": {
-            "line": 557,
+            "line": 562,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2040,7 +2040,7 @@
           "exportName": "ChannelResolveKind",
           "kind": "type",
           "source": {
-            "line": 395,
+            "line": 411,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2049,7 +2049,7 @@
           "exportName": "ChannelResolverAdapter",
           "kind": "type",
           "source": {
-            "line": 405,
+            "line": 421,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2058,7 +2058,7 @@
           "exportName": "ChannelResolveResult",
           "kind": "type",
           "source": {
-            "line": 397,
+            "line": 413,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2067,7 +2067,7 @@
           "exportName": "ChannelSecurityAdapter",
           "kind": "type",
           "source": {
-            "line": 546,
+            "line": 569,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2112,7 +2112,7 @@
           "exportName": "ChannelStatusAdapter",
           "kind": "type",
           "source": {
-            "line": 159,
+            "line": 170,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },
@@ -2130,7 +2130,7 @@
           "exportName": "ChannelStreamingAdapter",
           "kind": "type",
           "source": {
-            "line": 307,
+            "line": 312,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2139,7 +2139,7 @@
           "exportName": "ChannelStructuredComponents",
           "kind": "type",
           "source": {
-            "line": 316,
+            "line": 321,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2148,7 +2148,7 @@
           "exportName": "ChannelThreadingAdapter",
           "kind": "type",
           "source": {
-            "line": 350,
+            "line": 355,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2157,7 +2157,7 @@
           "exportName": "ChannelThreadingContext",
           "kind": "type",
           "source": {
-            "line": 393,
+            "line": 398,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2166,7 +2166,7 @@
           "exportName": "ChannelThreadingToolContext",
           "kind": "type",
           "source": {
-            "line": 407,
+            "line": 412,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2175,7 +2175,7 @@
           "exportName": "ChannelToolSend",
           "kind": "type",
           "source": {
-            "line": 530,
+            "line": 535,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -2357,7 +2357,7 @@
           "exportName": "ChannelSetupWizard",
           "kind": "type",
           "source": {
-            "line": 219,
+            "line": 227,
             "path": "src/channels/plugins/setup-wizard.ts"
           }
         },
@@ -2494,7 +2494,7 @@
           "exportName": "hasInlineCommandTokens",
           "kind": "function",
           "source": {
-            "line": 66,
+            "line": 70,
             "path": "src/auto-reply/command-detection.ts"
           }
         },
@@ -2656,7 +2656,7 @@
           "exportName": "resolveCommandAuthorization",
           "kind": "function",
           "source": {
-            "line": 428,
+            "line": 432,
             "path": "src/auto-reply/command-auth.ts"
           }
         },
@@ -2782,7 +2782,7 @@
           "exportName": "shouldComputeCommandAuthorized",
           "kind": "function",
           "source": {
-            "line": 74,
+            "line": 78,
             "path": "src/auto-reply/command-detection.ts"
           }
         },
@@ -3180,7 +3180,7 @@
           "exportName": "isSecretRef",
           "kind": "function",
           "source": {
-            "line": 35,
+            "line": 37,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -3360,7 +3360,7 @@
           "exportName": "ChannelMessageActionContext",
           "kind": "type",
           "source": {
-            "line": 503,
+            "line": 508,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -3369,7 +3369,7 @@
           "exportName": "ChannelMessagingAdapter",
           "kind": "type",
           "source": {
-            "line": 423,
+            "line": 428,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -3378,7 +3378,7 @@
           "exportName": "ChannelOutboundSessionRoute",
           "kind": "type",
           "source": {
-            "line": 337,
+            "line": 342,
             "path": "src/channels/plugins/types.core.ts"
           }
         },
@@ -4772,7 +4772,7 @@
           "exportName": "applyCloudflareAiGatewayConfig",
           "kind": "function",
           "source": {
-            "line": 68,
+            "line": 71,
             "path": "extensions/cloudflare-ai-gateway/onboard.ts"
           }
         },
@@ -4781,7 +4781,7 @@
           "exportName": "applyCloudflareAiGatewayProviderConfig",
           "kind": "function",
           "source": {
-            "line": 42,
+            "line": 45,
             "path": "extensions/cloudflare-ai-gateway/onboard.ts"
           }
         },
@@ -4853,7 +4853,7 @@
           "exportName": "applyVercelAiGatewayConfig",
           "kind": "function",
           "source": {
-            "line": 35,
+            "line": 38,
             "path": "extensions/vercel-ai-gateway/onboard.ts"
           }
         },
@@ -4862,7 +4862,7 @@
           "exportName": "applyVercelAiGatewayProviderConfig",
           "kind": "function",
           "source": {
-            "line": 31,
+            "line": 34,
             "path": "extensions/vercel-ai-gateway/onboard.ts"
           }
         },
@@ -5273,7 +5273,7 @@
           "exportName": "hasConfiguredSecretInput",
           "kind": "function",
           "source": {
-            "line": 102,
+            "line": 106,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -5282,7 +5282,7 @@
           "exportName": "normalizeResolvedSecretInputString",
           "kind": "function",
           "source": {
-            "line": 140,
+            "line": 144,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -5291,7 +5291,7 @@
           "exportName": "normalizeSecretInputString",
           "kind": "function",
           "source": {
-            "line": 109,
+            "line": 113,
             "path": "src/config/types.secrets.ts"
           }
         },
@@ -5300,7 +5300,7 @@
           "exportName": "SecretInput",
           "kind": "type",
           "source": {
-            "line": 17,
+            "line": 19,
             "path": "src/config/types.secrets.ts"
           }
         }
@@ -5365,7 +5365,7 @@
           "exportName": "ChannelGatewayContext",
           "kind": "type",
           "source": {
-            "line": 207,
+            "line": 218,
             "path": "src/channels/plugins/types.adapters.ts"
           }
         },

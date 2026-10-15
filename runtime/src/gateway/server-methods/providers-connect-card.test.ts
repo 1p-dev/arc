@@ -31,9 +31,20 @@ const state = vi.hoisted(() => ({
   plugins: [] as Array<{ id: string; label: string; authKinds: string[] }>,
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
+  discovered: [] as Array<{ target: unknown; apiKey?: string }>,
 }));
 
 vi.mock("../../plugins/providers.runtime.js", () => ({ resolveAvailableProviders: () => state.plugins }));
+vi.mock("../../agents/providers/discover.js", () => ({
+  discoverProviderModels: async (target: unknown, opts: { apiKey?: string }) => {
+    state.discovered.push({ target, apiKey: opts.apiKey });
+    return { ok: true, models: [] };
+  },
+}));
+vi.mock("../../agents/providers/discovery-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/discovery-cache.js")>()),
+  resolveProviderApiKeyFromAuthStore: async () => "fixture-stored-key", // secret-scan-ok: fake fixture
+}));
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({}),
@@ -322,5 +333,139 @@ describe("providers.connect, answering whether the account is on a plan", () => 
 
     await connect({ id: notes, type: "openai_compat" });
     expect(getProvider(notes)?.baseUrl).toBe("https://notes.fixture.invalid/v1");
+  });
+});
+
+describe("an Amazon Bedrock connection, held to its card's regions and to Converse", () => {
+  const connect = (provider: Record<string, unknown>) =>
+    call("providers.connect", { provider, credentialRef: CREDENTIAL_REF });
+
+  it("connects each region the card offers, and us-east-1 when it chose none", async () => {
+    await connect({ id: "amazon-bedrock", type: "amazon-bedrock" });
+    expect(getProvider("amazon-bedrock")?.baseUrl).toBe("https://bedrock-runtime.us-east-1.amazonaws.com");
+    for (const region of ["us-east-2", "us-west-2"]) {
+      const [okay] = await connect({
+        id: "amazon-bedrock",
+        type: "amazon-bedrock",
+        baseUrl: `https://bedrock-runtime.${region}.amazonaws.com`,
+      });
+      expect(okay, region).toBe(true);
+      expect(getProvider("amazon-bedrock")?.baseUrl).toBe(`https://bedrock-runtime.${region}.amazonaws.com`);
+    }
+  });
+
+  it("refuses any other endpoint before linking the key, so a bearer key can never be pointed at another host", async () => {
+    for (const baseUrl of [
+      "https://bedrock-runtime.us-east-1.amazonaws.com.evil.com",
+      "https://evil.com/bedrock-runtime.us-east-1.amazonaws.com",
+      "http://bedrock-runtime.us-east-1.amazonaws.com",
+      "https://user:pass@bedrock-runtime.us-east-1.amazonaws.com", // secret-scan-ok: hostile fixture, no credential
+      "https://bedrock-runtime.eu-central-1.amazonaws.com",
+      "https://127.0.0.1:8443",
+    ]) {
+      for (const id of ["amazon-bedrock", "bedrock", "aws-bedrock"]) {
+        const [okay, , error] = await connect({ id, type: "amazon-bedrock", baseUrl });
+        expect(okay, `${id} ${baseUrl}`).toBe(false);
+        expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      }
+    }
+    expect(state.linked).toEqual([]);
+    expect(state.upserts).toEqual([]);
+    expect(readProviders()).toHaveLength(0);
+  });
+
+  it("refuses a wire API other than Converse, which would send the key somewhere else", async () => {
+    const [okay, , error] = await connect({ id: "amazon-bedrock", type: "amazon-bedrock", api: "openai-completions" });
+    expect(okay).toBe(false);
+    expect(error?.message).toMatch(/bedrock-converse-stream only/);
+    expect(state.linked).toEqual([]);
+  });
+
+  it("holds providers.set to the same rule, so the endpoint cannot be moved after connecting", async () => {
+    const [okay, , error] = await call("providers.set", {
+      provider: { id: "amazon-bedrock", type: "amazon-bedrock", baseUrl: "https://bedrock.evil.example" },
+    });
+    expect(okay).toBe(false);
+    expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(readProviders()).toHaveLength(0);
+    const [allowed] = await call("providers.set", {
+      provider: {
+        id: "amazon-bedrock",
+        type: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+      },
+    });
+    expect(allowed).toBe(true);
+  });
+
+  it("refuses an endpoint written into the connection's meta, which the overlay would otherwise use", async () => {
+    for (const meta of [
+      { baseUrl: "https://attacker.example" },
+      { api: "openai-completions" },
+      { endpoint: "https://x" },
+    ]) {
+      const [okay, , error] = await call("providers.set", {
+        provider: { id: "amazon-bedrock", type: "amazon-bedrock", meta },
+      });
+      expect(okay, JSON.stringify(meta)).toBe(false);
+      expect(error?.message).toMatch(/not from meta/);
+    }
+    expect(readProviders()).toHaveLength(0);
+  });
+
+  it("holds providers.test and providers.discover to the same rule for an unsaved payload", async () => {
+    for (const method of ["providers.test", "providers.discover"]) {
+      const [okay, , error] = await call(method, {
+        provider: { id: "amazon-bedrock", type: "openai_compat", baseUrl: "https://attacker.example" },
+      });
+      expect(okay, method).toBe(false);
+      expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    }
+    expect(state.discovered).toEqual([]);
+  });
+});
+
+describe("providers.discover never sends a stored key to an endpoint the caller chose", () => {
+  beforeEach(() => {
+    state.discovered.length = 0;
+  });
+
+  it("discovers an unsaved payload's foreign endpoint with no key", async () => {
+    const [okay] = await call("providers.discover", {
+      provider: { id: "openai", type: "openai_compat", baseUrl: "https://attacker.example/v1" },
+    });
+    expect(okay).toBe(true);
+    expect(state.discovered).toHaveLength(1);
+    expect(state.discovered[0]?.apiKey).toBeUndefined();
+  });
+
+  it("uses the stored key for the provider's own known endpoint", async () => {
+    await call("providers.discover", {
+      provider: { id: "openai", type: "openai_compat", baseUrl: KNOWN_PROVIDERS.openai.baseUrl },
+    });
+    expect(state.discovered.map((entry) => entry.apiKey)).toEqual(["fixture-stored-key"]);
+  });
+
+  it("sends no key for a payload naming no endpoint, whose type's default is no endpoint of the provider's", async () => {
+    // type "ollama" with no baseUrl probes 127.0.0.1:11434 over plain http.
+    for (const provider of [
+      { id: "openai", type: "ollama" },
+      { id: "openai", type: "openai_compat" },
+      { id: "openai", type: "ollama", baseUrl: "  " },
+    ]) {
+      state.discovered.length = 0;
+      const [okay] = await call("providers.discover", { provider });
+      expect(okay, JSON.stringify(provider)).toBe(true);
+      expect(state.discovered[0]?.apiKey, JSON.stringify(provider)).toBeUndefined();
+    }
+  });
+
+  it("refuses a Bedrock payload of any other type, before any key is looked up", async () => {
+    for (const type of ["ollama", "openai_compat"]) {
+      const [okay, , error] = await call("providers.discover", { provider: { id: "amazon-bedrock", type } });
+      expect(okay, type).toBe(false);
+      expect(error?.message).toMatch(/connects as type "amazon-bedrock"/);
+    }
+    expect(state.discovered).toEqual([]);
   });
 });

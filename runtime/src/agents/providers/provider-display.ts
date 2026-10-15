@@ -43,6 +43,7 @@ const DISPLAY: Record<string, Omit<ProviderDisplay, "provider">> = {
   mistral: { name: "Mistral", vendor: "Mistral" },
   cohere: { name: "Cohere", vendor: "Cohere" },
   together: { name: "Together", vendor: "Together" },
+  "amazon-bedrock": { name: "Amazon Bedrock", vendor: "Amazon Web Services" },
   // Dev fixture (only present when PLAYER_ONE_DEV_FAKE_PROVIDER=1).
   "player-one-dev-fake": { name: "Player One Development", vendor: "Player One" },
 };

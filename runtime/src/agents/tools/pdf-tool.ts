@@ -6,6 +6,8 @@ import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-ext
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveUserPath } from "../../utils.js";
 import { complete } from "../pi-api-registry.js";
+import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
+import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import {
   coerceImageModelConfig,
   type ImageModelConfig,
@@ -182,7 +184,14 @@ async function runPdfPrompt(params: {
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
     run: async (provider, modelId) => {
-      const model = resolveModelFromRegistry({ modelRegistry, provider, modelId });
+      const resolvedModel = resolveModelFromRegistry({ modelRegistry, provider, modelId });
+      // Amazon Bedrock goes through the shaped simple-completion route, as
+      // every other one-shot call does: the request is pinned to its key's
+      // region and shaped from the catalogue row (bedrock-request-shape.ts).
+      const model =
+        resolvedModel.api === BEDROCK_CONVERSE_API
+          ? prepareModelForSimpleCompletion({ model: resolvedModel, cfg: effectiveCfg })
+          : resolvedModel;
       const apiKey = await resolveModelRuntimeApiKey({
         model,
         cfg: effectiveCfg,
@@ -202,6 +211,9 @@ async function runPdfPrompt(params: {
           filename: p.filename,
         }));
 
+        if (!apiKey) {
+          throw new Error(`No API key resolved for native PDF provider ${provider}.`);
+        }
         if (provider === "anthropic") {
           const text = await anthropicAnalyzePdf({
             apiKey,

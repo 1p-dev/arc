@@ -11,7 +11,6 @@ import type {
 } from "./types.js";
 
 const EXTRA_PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
-  "amazon-bedrock": ["AWS_BEARER_TOKEN_BEDROCK"],
   azure: ["AZURE_OPENAI_API_KEY", "AZURE_API_KEY"],
   fireworks: ["FIREWORKS_API_KEY"],
   novita: ["NOVITA_API_KEY"],
@@ -27,7 +26,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   openrouter: "OpenRouter",
   xai: "xAI",
   zai: "Z.AI",
-  "amazon-bedrock": "Amazon Bedrock",
   "github-copilot": "GitHub Copilot",
 };
 

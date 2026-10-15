@@ -41,7 +41,7 @@ const STATIC_PROVIDER_TYPES = new Set<string>([
   "google",
   "cloud-ollama",
   "xai",
-  "bedrock",
+  "amazon-bedrock",
   "openrouter",
 ]);
 

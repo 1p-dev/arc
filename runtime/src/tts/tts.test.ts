@@ -57,6 +57,7 @@ vi.mock("../agents/model-auth.js", () => ({
     mode: "api-key",
   })),
   requireApiKey: vi.fn((auth: { apiKey?: string }) => auth.apiKey ?? ""),
+  requireApiKeyUnlessAwsSdk: vi.fn((auth: { apiKey?: string }) => auth.apiKey ?? ""),
 }));
 
 vi.mock("../agents/custom-api-registry.js", () => ({
@@ -443,6 +444,7 @@ describe("tts", () => {
           mode: "api-key",
         })),
         requireApiKey: vi.fn((auth: { apiKey?: string }) => auth.apiKey ?? ""),
+        requireApiKeyUnlessAwsSdk: vi.fn((auth: { apiKey?: string }) => auth.apiKey ?? ""),
       }));
       vi.doMock("../agents/custom-api-registry.js", () => ({
         ensureCustomApiRegistered: vi.fn(),

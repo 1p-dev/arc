@@ -1,7 +1,7 @@
 import { rmSync, statSync } from "node:fs";
 import type { SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
-import { getApiKeyForModel, requireApiKey } from "../agents/model-auth.js";
+import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
   jobAccount,
@@ -525,14 +525,13 @@ export async function summarizeText(params: {
     cfg,
     ...(selection.thinking ? { thinking: selection.thinking } : {}),
   });
-  const apiKey = requireApiKey(
-    await getApiKeyForModel({
-      model: completionModel,
-      cfg,
-      ...(selection.profileId ? { profileId: selection.profileId } : {}),
-    }),
-    ref.provider,
-  );
+  const auth = await getApiKeyForModel({
+    model: completionModel,
+    cfg,
+    ...(selection.profileId ? { profileId: selection.profileId } : {}),
+  });
+  // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
+  const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential
 
   try {
     const controller = new AbortController();

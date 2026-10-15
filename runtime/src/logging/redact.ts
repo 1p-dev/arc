@@ -50,6 +50,10 @@ export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   // AWS access key ids: a four-letter resource prefix and a fixed body. The
   // 0.3.198 shakedown's AKIA control crossed both surfaces intact.
   String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{12,})\b`,
+  // Amazon Bedrock API keys: `ABSK` and a base64 body, as third-party write-ups
+  // describe long-term keys (AWS's own pages do not state the shape; a live key
+  // confirms it). A heuristic: it can only fail to catch a key, never block one.
+  String.raw`\b(ABSK[A-Za-z0-9+/]{32,}={0,2})`,
   // Player One's own prefixes. `ek_` is the telephony line key whose leak opened #682.
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,

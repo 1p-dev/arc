@@ -11,6 +11,7 @@ import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
+import { resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 
 const NativeVaultRefSchema = {
@@ -175,6 +176,11 @@ export function createProvidersTool() {
           type: "string",
           description:
             "connect (optional): account label for this captured credential (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'.",
+        },
+        region: {
+          type: "string",
+          description:
+            "connect (known provider whose keys work in one region only, e.g. 'amazon-bedrock' or 'kimi'): the region the key was created in, as the provider's card names it (e.g. 'us-west-2', 'US West (Oregon)', 'China'). Omitted, the provider's default region connects. A region the card does not offer is refused.",
         },
         name: {
           type: "string",
@@ -345,9 +351,18 @@ export function createProvidersTool() {
                   `${textFromUnknown(entry.label ?? knownId)} uses browser sign-in (OAuth) -- I can't complete that from chat. Ask the operator to connect it in Settings -> Providers.`,
                 );
               }
+              const region = typeof params.region === "string" ? params.region.trim() : "";
+              let regionBaseUrl: string | undefined;
+              if (region) {
+                const resolved = resolveKnownProviderRegion(knownId, region);
+                if ("error" in resolved) {
+                  return err("invalid_region", resolved.error);
+                }
+                regionBaseUrl = resolved.baseUrl;
+              }
               const res = await withLoopbackGateway(async (client) => {
                 const r = await client.request<{ profileId?: string }>("providers.connect", {
-                  provider: { id: knownId, type: knownId },
+                  provider: { id: knownId, type: knownId, ...(regionBaseUrl ? { baseUrl: regionBaseUrl } : {}) },
                   credentialRef: parsedCredentialRef.ref,
                   ...(label ? { profileLabel: label } : {}),
                   ...(projectId ? { projectId } : {}),

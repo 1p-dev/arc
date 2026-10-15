@@ -23,11 +23,14 @@
 import { normalizeProviderIdForAuth } from "player-one/plugin-sdk/agent-runtime";
 import {
   curatedRowsForProvider,
+  curatedSuccessor,
   isCuratedProvider,
   isCurrentRowOrDatedSnapshot,
+  recommendedModelForProvider,
 } from "player-one/plugin-sdk/curated-models";
 import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { getProviderEnvVars } from "player-one/plugin-sdk/provider-env-vars";
+import { bedrockGlobalProfileIdFor, isBedrockGlobalProfileId } from "player-one/plugin-sdk/provider-models";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
 // ── Curated allowlists (read from curated-models.ts on every call) ──────────
@@ -48,11 +51,39 @@ function isCuratedId(provider: string, modelId: string): boolean {
   return isCurrentRowOrDatedSnapshot(provider, modelId);
 }
 
+/**
+ * Why an Amazon Bedrock id the catalogue does not carry is refused, naming the
+ * row to choose: the Global row for the same model (or its successor) where
+ * there is one, else the provider's recommended row.
+ */
+function amazonBedrockRefusal(modelId: string): string {
+  const id = modelId.trim();
+  const global = bedrockGlobalProfileIdFor(id);
+  const sameModel = global
+    ? isCuratedId("amazon-bedrock", global)
+      ? global
+      : curatedSuccessor("amazon-bedrock", global)
+    : undefined;
+  const choice = sameModel ?? recommendedModelForProvider("amazon-bedrock");
+  const choose = choice ? ` Choose amazon-bedrock/${choice} instead` : " Choose an Amazon Bedrock model from the list";
+  if (!isBedrockGlobalProfileId(id)) {
+    return (
+      `amazon-bedrock/${id} is a regional Bedrock model, and Player One serves Amazon Bedrock through its Global ` +
+      `inference profile only, which can route a request to any AWS region.${choose} if that is acceptable; ` +
+      "this choice is never moved there for you."
+    );
+  }
+  return `amazon-bedrock/${id} is not a model Player One serves on Amazon Bedrock.${choose}.`;
+}
+
 // The providers that have a hook of their own below. Every other curated
 // provider takes the generic hook at the end of register().
 const PROVIDERS_WITH_OWN_HOOK: ReadonlySet<string> = new Set([
   "anthropic",
   "anthropic-vertex",
+  "amazon-bedrock",
+  "bedrock",
+  "aws-bedrock",
   "openai",
   "openai-codex",
   "xai",
@@ -140,6 +171,31 @@ export default definePluginEntry({
         if (ctx.provider !== "anthropic-vertex") return undefined;
         if (isCuratedId("anthropic-vertex", ctx.modelId)) return undefined;
         return { suppress: true };
+      },
+    });
+
+    // Amazon Bedrock: the same rule as Anthropic on Vertex's, ungated for the
+    // same reason. Bedrock authenticates with the host's own AWS credentials
+    // (an instance role, a profile, a key pair) as well as a Bedrock API key,
+    // and no auth profile or env key the generic hook reads stands for a role,
+    // so a credential gate would blank a working Bedrock setup. It is safe
+    // ungated because the provider itself registers only where Bedrock can be
+    // reached (resolveImplicitBedrockProvider). Only the catalogue's ids are
+    // kept, so a model the catalogue does not carry is neither listed nor
+    // dispatched. The one exception to "a pin the routing check leaves alone is
+    // never suppressed": a Bedrock pin the catalogue neither carries nor
+    // supersedes, which the check leaves in place because moving it would move
+    // its data (a Geo `us.`/`eu.` or In-Region pin) or change its model (a
+    // Global pin the catalogue holds out). It is refused here with the row to
+    // choose, so the operator decides.
+    (api as any).registerProvider({
+      id: "player-one-curated-amazon-bedrock",
+      label: "Amazon Bedrock (curated)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        const provider = ctx.provider.trim().toLowerCase();
+        if (provider !== "amazon-bedrock" && provider !== "bedrock" && provider !== "aws-bedrock") return undefined;
+        if (isCuratedId("amazon-bedrock", ctx.modelId)) return undefined;
+        return { suppress: true, errorMessage: amazonBedrockRefusal(ctx.modelId) };
       },
     });
 
@@ -288,6 +344,6 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[player-one-models] all 11 curated suppression hooks registered");
+    api.logger.info("[player-one-models] all 12 curated suppression hooks registered");
   },
 });

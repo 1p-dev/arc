@@ -248,6 +248,10 @@ function shouldPreserveExistingBaseUrl(params: {
 }): boolean {
   const { providerKey, existing, nextEntry, explicitBaseUrlProviders } = params;
   if (
+    // Amazon Bedrock's endpoint is its region, which the host's settings (or
+    // the connection) decide on every build: a preserved endpoint would freeze
+    // the region a Bedrock API key is pinned to (bedrock-request-shape.ts).
+    providerKey === "amazon-bedrock" ||
     explicitBaseUrlProviders.has(providerKey) ||
     typeof existing.baseUrl !== "string" ||
     existing.baseUrl.length === 0

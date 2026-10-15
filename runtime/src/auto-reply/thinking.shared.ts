@@ -151,9 +151,9 @@ export function resolveThinkingDefaultForModel(params: {
   if (curatedDefault) {
     return curatedDefault;
   }
-  // Bedrock stays on live discovery and names Anthropic's models its own way
-  // (`us.anthropic.<model>-v1:0`); its default comes from the anthropic row
-  // that id names.
+  // A Bedrock id the catalogue does not carry (an operator's own
+  // `us.anthropic.<model>-v1:0` pin) takes its default from the anthropic row
+  // that id names; the catalogue's amazon-bedrock rows answered above.
   if (normalizedProvider === "amazon-bedrock") {
     const hostedDefault = curatedHostedAnthropicEffortDefault(modelId);
     if (hostedDefault) {

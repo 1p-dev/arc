@@ -42,6 +42,7 @@ vi.mock("../agents/model-auth.js", () => ({
   getApiKeyForModel: getApiKeyForModelMock,
   resolveApiKeyForProvider: resolveApiKeyForProviderMock,
   requireApiKey: requireApiKeyMock,
+  requireApiKeyUnlessAwsSdk: requireApiKeyMock,
 }));
 
 vi.mock("../agents/pi-model-discovery-runtime.js", () => ({
@@ -68,6 +69,7 @@ describe("describeImageWithModel", () => {
       getApiKeyForModel: getApiKeyForModelMock,
       resolveApiKeyForProvider: resolveApiKeyForProviderMock,
       requireApiKey: requireApiKeyMock,
+      requireApiKeyUnlessAwsSdk: requireApiKeyMock,
     }));
     vi.doMock("../agents/pi-model-discovery-runtime.js", () => ({
       discoverAuthStorage: () => ({

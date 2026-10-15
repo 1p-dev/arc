@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
+import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
 /**
@@ -26,6 +27,20 @@ import { providersStoreRevision, readProviders } from "./store.js";
 type ProvidersMap = NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>;
 type ProviderConfig = ProvidersMap[string];
 
+/**
+ * A connection's non-secret meta, as the overlay spreads it. For Amazon
+ * Bedrock the endpoint keys (`baseUrl`, `api`, `endpoint`) are dropped: only
+ * the checked top-level fields may name where its key is sent
+ * (bedrock-connection.ts).
+ */
+function overlayMeta(id: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!meta || id !== AMAZON_BEDROCK_PROVIDER_ID) {
+    return meta;
+  }
+  const { baseUrl: _baseUrl, api: _api, endpoint: _endpoint, ...rest } = meta;
+  return rest;
+}
+
 const overlayMemo = new WeakMap<PlayerOneConfig, { revision: number; merged: PlayerOneConfig }>();
 
 export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
@@ -45,12 +60,27 @@ export function applyProvidersOverlay(cfg: PlayerOneConfig): PlayerOneConfig {
     const mergedProviders: ProvidersMap = { ...existing };
     let changed = false;
     for (const provider of providers) {
-      if (!provider.enabled || mergedProviders[provider.id]) {
-        // disabled, or the config already defines it (config wins in transition)
+      if (!provider.enabled) {
+        continue;
+      }
+      const configured = mergedProviders[provider.id];
+      if (configured) {
+        // Config wins in transition, except for an Amazon Bedrock connection's
+        // endpoint: its key works only in the region the card stored, so that
+        // region replaces the one a config block names (CLI onboarding writes
+        // us-east-1, and hand-written discovery-era blocks carry their own).
+        if (provider.id === AMAZON_BEDROCK_PROVIDER_ID && provider.baseUrl && configured.baseUrl !== provider.baseUrl) {
+          mergedProviders[provider.id] = {
+            ...configured,
+            baseUrl: provider.baseUrl,
+            ...(provider.api ? { api: provider.api } : {}),
+          } as ProviderConfig;
+          changed = true;
+        }
         continue;
       }
       mergedProviders[provider.id] = {
-        ...provider.meta,
+        ...overlayMeta(provider.id, provider.meta),
         ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
         ...(provider.api ? { api: provider.api } : {}),
         // Empty models[] is REQUIRED for reader shape-compatibility: every

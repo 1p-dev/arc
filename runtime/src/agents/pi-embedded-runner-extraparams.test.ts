@@ -1597,7 +1597,10 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls[0]?.transport).toBe("auto");
   });
 
-  it("disables prompt caching for non-Anthropic Bedrock models", () => {
+  it("leaves a non-Anthropic Bedrock model's caching to the amazon-bedrock extension, its one owner", () => {
+    // The extension's wrapper (extensions/amazon-bedrock/index.test.ts) turns
+    // pi-ai's cache points off for an id the catalogue does not carry and places
+    // a catalogue row's own; this path no longer repeats it.
     const { calls, agent } = createOptionsCaptureAgent();
 
     applyExtraParamsToAgent(agent, undefined, "amazon-bedrock", "amazon.nova-micro-v1");
@@ -1612,7 +1615,7 @@ describe("applyExtraParamsToAgent", () => {
     void agent.streamFn?.(model, context, {});
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.cacheRetention).toBe("none");
+    expect(calls[0]?.cacheRetention).toBeUndefined();
   });
 
   it("keeps Anthropic Bedrock models eligible for provider-side caching", () => {

@@ -12,9 +12,12 @@
  * 2. Self-contained: nothing here was shared with the code left behind.
  */
 
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
+import { AMAZON_BEDROCK_PROVIDER_ID, resolveAmazonBedrockRegion } from "../amazon-bedrock-region.js";
+import { resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { checkOnboardStatus, ENV_VAR_CANONICAL_PROVIDER } from "./onboard-status.js";
 
 /** Canonical provider id -> the env var names that may carry its key (inverse of
@@ -31,6 +34,37 @@ const PROVIDER_ENV_VARS: Record<string, string[]> = (() => {
   }
   return map;
 })();
+
+/**
+ * The endpoint a migrated key connects to, where the provider's keys are bound
+ * to a region. A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used today in
+ * the host's region (resolveAmazonBedrockRegion: `models.bedrockDiscovery.region`,
+ * then AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1), so it connects
+ * there when the card offers that region. Any other region is refused rather
+ * than connected at the card's default: the key works only where it was
+ * created, so moving it would turn a working key into a dead connection.
+ * Every other provider takes its default.
+ */
+export function migratedConnectionEndpoint(
+  provider: string,
+  cfg: PlayerOneConfig | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): { ok: true; baseUrl?: string } | { ok: false; error: string } {
+  if (provider !== AMAZON_BEDROCK_PROVIDER_ID) {
+    return { ok: true };
+  }
+  const region = resolveAmazonBedrockRegion(cfg, env);
+  const resolved = resolveKnownProviderRegion(provider, region);
+  if ("baseUrl" in resolved) {
+    return { ok: true, baseUrl: resolved.baseUrl };
+  }
+  return {
+    ok: false,
+    error:
+      `The Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used in ${region}, which the Amazon Bedrock card does not ` +
+      `offer, so it stays in the environment, where it keeps working. ${resolved.error}`,
+  };
+}
 
 export type MigrateLogger = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -112,10 +146,17 @@ export async function handleMigrateProviderFromEnv(opts: {
         bakedEnvRemains: false,
       };
     }
+    const endpoint = migratedConnectionEndpoint(
+      canonical,
+      canonical === AMAZON_BEDROCK_PROVIDER_ID ? loadConfig() : undefined,
+    );
+    if (!endpoint.ok) {
+      return { ok: false, error: endpoint.error };
+    }
     try {
       const res = await withLoopbackGateway((client) =>
         client.request<{ profileId?: string }>("providers.connect", {
-          provider: { id: canonical, type: canonical },
+          provider: { id: canonical, type: canonical, ...(endpoint.baseUrl ? { baseUrl: endpoint.baseUrl } : {}) },
           apiKey: key,
         }),
       );

@@ -9,6 +9,14 @@ export const QWEN_OAUTH_MARKER = "qwen-oauth";
 export const OLLAMA_LOCAL_AUTH_MARKER = "ollama-local";
 export const CUSTOM_LOCAL_AUTH_MARKER = "custom-local";
 export const GCP_VERTEX_CREDENTIALS_MARKER = "gcp-vertex-credentials";
+/**
+ * The models.json `apiKey` of the implicit Amazon Bedrock provider, which
+ * pi's ModelRegistry requires on any provider that defines models. Not an
+ * environment variable name (a bare name would read as a literal key) and
+ * never a credential: the Bedrock request wrapper drops it before pi-ai could
+ * send it as a bearer token.
+ */
+export const AWS_SDK_CREDENTIALS_MARKER = "aws-sdk-credentials";
 export const NON_ENV_SECRETREF_MARKER = "secretref-managed"; // pragma: allowlist secret
 export const SECRETREF_ENV_HEADER_MARKER_PREFIX = "secretref-env:"; // pragma: allowlist secret
 
@@ -78,6 +86,7 @@ export function isNonSecretApiKeyMarker(value: string, opts?: { includeEnvVarNam
     trimmed === OLLAMA_LOCAL_AUTH_MARKER ||
     trimmed === CUSTOM_LOCAL_AUTH_MARKER ||
     trimmed === GCP_VERTEX_CREDENTIALS_MARKER ||
+    trimmed === AWS_SDK_CREDENTIALS_MARKER ||
     trimmed === NON_ENV_SECRETREF_MARKER ||
     isAwsSdkAuthMarker(trimmed);
   if (isKnownMarker) {

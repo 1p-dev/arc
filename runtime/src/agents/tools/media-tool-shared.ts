@@ -15,7 +15,7 @@ import {
   createSandboxBridgeReadFile,
   getApiKeyForModel,
   normalizeWorkspaceDir,
-  requireApiKey,
+  requireApiKeyUnlessAwsSdk,
   type SandboxedBridgeMediaPathConfig,
 } from "./tool-runtime.helpers.js";
 
@@ -358,13 +358,17 @@ export async function resolveModelRuntimeApiKey(params: {
   authStorage: {
     setRuntimeApiKey: (provider: string, apiKey: string) => void;
   };
-}): Promise<string> {
+}): Promise<string | undefined> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
     agentDir: params.agentDir,
   });
-  const apiKey = requireApiKey(apiKeyInfo, params.model.provider);
-  params.authStorage.setRuntimeApiKey(params.model.provider, apiKey);
+  // Undefined only where the host's AWS credentials sign the call (Amazon
+  // Bedrock in aws-sdk mode), which pi-ai does itself.
+  const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, params.model.provider); // secret-scan-ok: resolved credential, not a literal
+  if (apiKey) {
+    params.authStorage.setRuntimeApiKey(params.model.provider, apiKey);
+  }
   return apiKey;
 }

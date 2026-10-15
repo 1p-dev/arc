@@ -9,7 +9,7 @@ const resolveModelAsync = vi.hoisted(() => vi.fn());
 const prepareModelForSimpleCompletion = vi.hoisted(() => vi.fn());
 
 vi.mock("./pi-api-registry.js", () => ({ completeSimple }));
-vi.mock("./model-auth.js", () => ({ getApiKeyForModel, requireApiKey }));
+vi.mock("./model-auth.js", () => ({ getApiKeyForModel, requireApiKey, requireApiKeyUnlessAwsSdk: requireApiKey }));
 vi.mock("./model-selection.js", () => ({ resolveDefaultModelForAgent, resolveModelForJob }));
 vi.mock("./pi-embedded-runner/model.js", () => ({ resolveModelAsync }));
 vi.mock("./simple-completion-transport.js", () => ({ prepareModelForSimpleCompletion }));

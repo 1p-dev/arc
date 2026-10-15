@@ -712,19 +712,19 @@ export const FIELD_HELP: Record<string, string> = {
   "models.thinkingReplayByProvider":
     'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when PLAYER_ONE_THINKING_BINDING_MISMATCH=error, for tests.',
   "models.bedrockDiscovery":
-    "Automatic AWS Bedrock model discovery settings used to synthesize provider model entries from account visibility. Keep discovery scoped and refresh intervals conservative to reduce API churn.",
+    "How Amazon Bedrock uses this host's own AWS credentials. Bedrock's models are the curated catalogue's amazon-bedrock rows; nothing is discovered live any more. A Bedrock API key connected under Providers needs none of these settings.",
   "models.bedrockDiscovery.enabled":
-    "Enables periodic Bedrock model discovery and catalog refresh for Bedrock-backed providers. Keep disabled unless Bedrock is actively used and IAM permissions are correctly configured.",
+    "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off, AWS_BEARER_TOKEN_BEDROCK included; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a Bedrock API key, a key pair, AWS_PROFILE, or container or web-identity credentials).",
   "models.bedrockDiscovery.region":
-    "AWS region used for Bedrock discovery calls when discovery is enabled for your deployment. Use the region where your Bedrock models are provisioned to avoid empty discovery results.",
+    "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to, whether AWS_BEARER_TOKEN_BEDROCK or SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
   "models.bedrockDiscovery.providerFilter":
-    "Optional provider allowlist filter for Bedrock discovery so only selected providers are refreshed. Use this to limit discovery scope in multi-provider environments.",
+    "Accepted and ignored: Amazon Bedrock no longer discovers models, so there is nothing to filter; its models are the curated catalogue's rows. Keep it out of new configs.",
   "models.bedrockDiscovery.refreshInterval":
-    "Refresh cadence for Bedrock discovery polling in seconds to detect newly available models over time. Use longer intervals in production to reduce API cost and control-plane noise.",
+    "Accepted and ignored: Amazon Bedrock no longer polls for models, so this refresh interval in seconds sets nothing and adds no API cost. Keep it out of new configs.",
   "models.bedrockDiscovery.defaultContextWindow":
-    "Fallback context-window value applied to discovered models when provider metadata lacks explicit limits. Use realistic defaults to avoid oversized prompts that exceed true provider constraints.",
+    "Accepted and ignored: every Amazon Bedrock row states its own context window in the catalogue, so this fallback sets nothing. Keep it out of new configs.",
   "models.bedrockDiscovery.defaultMaxTokens":
-    "Fallback max-token value applied to discovered models without explicit output token limits. Use conservative defaults to reduce truncation surprises and unexpected token spend.",
+    "Accepted and ignored: every Amazon Bedrock row states its own output limit in the catalogue, so this fallback sets nothing. Keep it out of new configs.",
   auth: "Authentication profile root used for multi-profile provider credentials and cooldown-based failover ordering. Keep profiles minimal and explicit so automatic failover behavior stays auditable.",
   "channels.slack.allowBots": "Allow bot-authored messages to trigger Slack replies (default: false).",
   "channels.matrix.allowBots":

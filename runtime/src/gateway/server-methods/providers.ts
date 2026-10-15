@@ -14,6 +14,7 @@ import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-prof
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
+import { amazonBedrockConnectionProblem } from "../../agents/providers/bedrock-connection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
   clearProviderDiscoveryBackoff,
@@ -297,20 +298,57 @@ function parseConnectParams(
  * one place. Returns the provider id too (the discover path needs it to look up
  * the stored credential).
  */
+const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowerCase();
+
+/**
+ * Whether the stored key for a target's provider may be sent to the target's
+ * endpoint. A stored connection's own endpoint always may. An unsaved payload's
+ * endpoint is the caller's to choose, so the stored key goes there only when it
+ * is that provider's stored endpoint or one its known entry offers (its default
+ * or a card region); anywhere else discovery runs with no key, so a caller
+ * cannot point an existing key at a host of its choosing. A payload that names
+ * no endpoint gets no key either: the probe then falls back to a default of its
+ * type's (`type: "ollama"` probes 127.0.0.1:11434 over plain http), which is no
+ * endpoint of the provider's.
+ */
+function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; target: { baseUrl?: string } }): boolean {
+  if (!resolved.inline) {
+    return true;
+  }
+  if (!resolved.target.baseUrl?.trim()) {
+    return false;
+  }
+  const known = getKnownProvider(resolved.providerId);
+  const allowed = [
+    getProvider(resolved.providerId)?.baseUrl,
+    known?.baseUrl,
+    ...Object.values(known?.baseUrlByApi ?? {}),
+    ...(known?.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
+  ]
+    .filter((url): url is string => typeof url === "string" && url.length > 0)
+    .map(trimSlash);
+  return allowed.includes(trimSlash(resolved.target.baseUrl));
+}
+
 function resolveProviderTarget(p: {
   id?: string;
   provider?: unknown;
 }):
-  | { ok: true; providerId: string; target: { type: string; api?: string; baseUrl?: string } }
+  | { ok: true; providerId: string; inline: boolean; target: { type: string; api?: string; baseUrl?: string } }
   | { ok: false; message: string } {
   if (p.provider !== undefined) {
     const parsed = parseProviderPayload(p.provider);
     if (!parsed.ok) {
       return { ok: false, message: parsed.message };
     }
+    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    if (connectionProblem) {
+      return { ok: false, message: connectionProblem };
+    }
     return {
       ok: true,
       providerId: parsed.value.id,
+      inline: true,
       target: { type: parsed.value.type, api: parsed.value.api, baseUrl: parsed.value.baseUrl },
     };
   }
@@ -322,6 +360,7 @@ function resolveProviderTarget(p: {
     return {
       ok: true,
       providerId: stored.id,
+      inline: false,
       target: { type: stored.type, api: stored.api, baseUrl: stored.baseUrl },
     };
   }
@@ -394,6 +433,11 @@ export const providersHandlers: GatewayRequestHandlers = {
     const parsed = parseProviderPayload((params as { provider: unknown }).provider);
     if (!parsed.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
+      return;
+    }
+    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    if (connectionProblem) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
     }
     try {
@@ -761,7 +805,9 @@ export const providersHandlers: GatewayRequestHandlers = {
             async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
           )
         : await discoverProviderModels(resolved.target, {
-            apiKey: await resolveProviderApiKeyFromAuthStore(resolved.providerId),
+            apiKey: storedKeyMayGoTo(resolved) // secret-scan-ok: resolved credential, not a literal
+              ? await resolveProviderApiKeyFromAuthStore(resolved.providerId)
+              : undefined,
           });
       respond(true, { result }, undefined);
     } catch (err) {
@@ -818,6 +864,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           `accountPlan is not offered for provider ${parsed.value.id}: its catalogue file does not declare it`,
         ),
       );
+      return;
+    }
+    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    if (connectionProblem) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
     }
     try {

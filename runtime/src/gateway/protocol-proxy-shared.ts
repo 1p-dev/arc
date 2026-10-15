@@ -555,7 +555,9 @@ export function applyReasoningEffort(
   }
   if (api === "openai-completions" || api === "openai-responses" || api === "azure-openai-responses") {
     options.reasoningEffort = effort;
-  } else if (api === "anthropic-messages") {
+  } else if (api === "anthropic-messages" || api === "bedrock-converse-stream") {
+    // Bedrock's Converse rows read the same pair: the Bedrock request shaper
+    // (bedrock-request-shape.ts) writes it as the row's own reasoning field.
     options.thinkingEnabled = true;
     options.effort = effort;
   } else if (api === "google-generative-ai" || api === "google-vertex") {

@@ -1,0 +1,483 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { curatedRowsForProvider, type CuratedModel, type EffortLevel } from "../../catalog/curated-models.js";
+import {
+  BedrockEndpointRefusedError,
+  bedrockCallOptions,
+  bedrockLeastEffortLevel,
+  createBedrockRequestShapeWrapper,
+  planBedrockRequest,
+  shapeBedrockPayload,
+} from "./bedrock-request-shape.js";
+
+// Every Amazon Bedrock row, at every level its effort spec lists, against the
+// exact `additionalModelRequestFields` its model family takes on Converse. The
+// expectations are written from AWS's documents, family by family, not from
+// the shaper: a level the spec lists must reach the right wire field, and a
+// level that cannot be dispatched must not be listed.
+
+const PROVIDER = "amazon-bedrock";
+const rows = curatedRowsForProvider(PROVIDER).filter((row) => row.api === "bedrock-converse-stream");
+
+type Json = Record<string, unknown>;
+
+function family(row: CuratedModel): "claude" | "reasoning-config" | "reasoning-effort" | "none" {
+  if (row.compat?.anthropicAdaptiveThinking) {
+    return "claude";
+  }
+  return row.compat?.bedrockReasoning ?? "none";
+}
+
+/** What AWS documents for each family at each level. */
+function expectedFields(row: CuratedModel, level: EffortLevel): Json | undefined {
+  switch (family(row)) {
+    case "claude": {
+      // claude-messages-adaptive-thinking.html: thinking and output_config.effort
+      // in additionalModelRequestFields, effort never inside thinking.
+      if (level === "adaptive") {
+        return { thinking: { type: "adaptive", display: "summarized" } };
+      }
+      if (level === "off") {
+        return { thinking: { type: row.thinkingOff?.type } };
+      }
+      if (level === "minimal") {
+        return { thinking: { type: row.thinkingOff?.type }, output_config: { effort: "low" } };
+      }
+      return { thinking: { type: "adaptive", display: "summarized" }, output_config: { effort: level } };
+    }
+    case "reasoning-config":
+      // Nova user guide, extended thinking: reasoningConfig.
+      return level === "off"
+        ? { reasoningConfig: { type: "disabled" } }
+        : { reasoningConfig: { type: "enabled", maxReasoningEffort: level } };
+    case "reasoning-effort":
+      // model-card-zai-glm-5-3.html: "Converse API -- reasoning_effort in additionalModelRequestFields".
+      return { reasoning_effort: level };
+    case "none":
+      return undefined;
+  }
+}
+
+/** A Converse payload as pi-ai builds one for a Claude id it does not know (budget thinking, its beta, its cache points). */
+function piPayload(): Json {
+  return {
+    modelId: "fixture",
+    system: [{ text: "You are helpful." }, { cachePoint: { type: "default" } }],
+    messages: [
+      { role: "user", content: [{ text: "first" }] },
+      {
+        role: "assistant",
+        content: [
+          { reasoningContent: { reasoningText: { text: "earlier thought", signature: "sig" } } },
+          { text: "answer" },
+          { toolUse: { toolUseId: "t1", name: "lookup", input: {} } },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { toolResult: { toolUseId: "t1", content: [{ text: "ok" }], status: "success" } },
+          { cachePoint: { type: "default", ttl: "1h" } },
+        ],
+      },
+    ],
+    inferenceConfig: { maxTokens: 4096, temperature: 0.7, topP: 0.9 },
+    toolConfig: { tools: [{ toolSpec: { name: "lookup", inputSchema: { json: {} } } }], toolChoice: { any: {} } },
+    additionalModelRequestFields: {
+      thinking: { type: "enabled", budget_tokens: 2048, display: "summarized" },
+      anthropic_beta: ["interleaved-thinking-2025-05-14"],
+      top_k: 40,
+    },
+  };
+}
+
+function shaped(row: CuratedModel, level: EffortLevel, region = "us-east-1"): Json {
+  const plan = planBedrockRequest({ provider: PROVIDER, id: row.id, thinkingLevel: level, region });
+  expect(plan, row.id).toBeDefined();
+  const payload = piPayload();
+  shapeBedrockPayload(payload, plan!);
+  return payload;
+}
+
+function cachePoints(payload: Json): Json[] {
+  const found: Json[] = [];
+  const visit = (blocks: unknown) => {
+    for (const block of Array.isArray(blocks) ? blocks : []) {
+      if (block && typeof block === "object" && "cachePoint" in block) {
+        found.push((block as { cachePoint: Json }).cachePoint);
+      }
+    }
+  };
+  visit(payload.system);
+  visit((payload.toolConfig as Json | undefined)?.tools);
+  for (const message of payload.messages as Json[]) {
+    visit(message.content);
+  }
+  return found;
+}
+
+const replayedReasoning = (payload: Json): number =>
+  (payload.messages as Json[])
+    .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+    .filter((block) => block && typeof block === "object" && "reasoningContent" in block).length;
+
+describe("the Bedrock request shape, row by row and level by level", () => {
+  it("has a row of every family the catalogue carries", () => {
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map(family))).toEqual(new Set(["claude", "reasoning-config", "reasoning-effort", "none"]));
+  });
+
+  for (const row of rows) {
+    describe(row.id, () => {
+      for (const level of row.effort?.levels ?? []) {
+        it(`sends ${level} on the documented wire field`, () => {
+          const payload = shaped(row, level);
+          expect(payload.additionalModelRequestFields).toEqual(expectedFields(row, level));
+        });
+      }
+    });
+  }
+
+  it("never plans a listed level away: each one runs as itself", () => {
+    for (const row of rows) {
+      for (const level of row.effort?.levels ?? []) {
+        const plan = planBedrockRequest({ provider: PROVIDER, id: row.id, thinkingLevel: level });
+        expect(plan?.level, `${row.id} ${level}`).toBe(level);
+        // A row with a reasoning mechanism writes a field at every level; a row
+        // with none lists exactly one level and writes nothing.
+        if (family(row) === "none") {
+          expect(row.effort?.levels ?? []).toHaveLength(1);
+          expect(plan?.additionalModelRequestFields).toBeUndefined();
+        } else {
+          expect(plan?.additionalModelRequestFields, `${row.id} ${level}`).toBeDefined();
+        }
+      }
+    }
+  });
+
+  it("never puts effort inside thinking, and never sends pi-ai's budget or interleaved beta", () => {
+    for (const row of rows.filter((candidate) => family(candidate) === "claude")) {
+      for (const level of row.effort?.levels ?? []) {
+        const fields = shaped(row, level).additionalModelRequestFields as Json;
+        const thinking = fields.thinking as Json;
+        expect(thinking, `${row.id} ${level}`).toBeDefined();
+        expect("effort" in thinking).toBe(false);
+        expect("budget_tokens" in thinking).toBe(false);
+        expect("anthropic_beta" in fields).toBe(false);
+        expect("top_k" in fields).toBe(false);
+      }
+    }
+  });
+});
+
+describe("the Bedrock request shape, the pinned payloads", () => {
+  const row = (id: string): CuratedModel => {
+    const found = rows.find((candidate) => candidate.id === id);
+    expect(found, id).toBeDefined();
+    return found!;
+  };
+
+  it("Claude Opus 5.5 at high: adaptive thinking with effort high, refused sampling gone, forced choice as auto", () => {
+    const payload = shaped(row("global.anthropic.claude-opus-5-5"), "high");
+    expect(payload.additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    });
+    expect(payload.inferenceConfig).toEqual({ maxTokens: 4096 });
+    expect((payload.toolConfig as Json).toolChoice).toEqual({ auto: {} });
+    // The row's one-hour cache points: system, tools, and the last user turn.
+    expect(cachePoints(payload)).toEqual([
+      { type: "default", ttl: "1h" },
+      { type: "default", ttl: "1h" },
+      { type: "default", ttl: "1h" },
+    ]);
+    // A Claude row that does not bind its blocks keeps its signed reasoning.
+    expect(replayedReasoning(payload)).toBe(1);
+  });
+
+  it("Claude Opus 5.5 has no off: an off request runs at its lowest level", () => {
+    const plan = planBedrockRequest({
+      provider: PROVIDER,
+      id: "global.anthropic.claude-opus-5-5",
+      thinkingLevel: "off",
+    });
+    expect(plan?.level).toBe("low");
+    expect(plan?.additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "low" },
+    });
+  });
+
+  it("Claude Haiku 5.5: off is thinking disabled, minimal adds effort low, and its earlier thinking is not replayed", () => {
+    const haiku = row("global.anthropic.claude-haiku-5-5");
+    const off = shaped(haiku, "off");
+    expect(off.additionalModelRequestFields).toEqual({ thinking: { type: "disabled" } });
+    expect(shaped(haiku, "minimal").additionalModelRequestFields).toEqual({
+      thinking: { type: "disabled" },
+      output_config: { effort: "low" },
+    });
+    expect(shaped(haiku, "max").additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "max" },
+    });
+    // It binds its blocks to the prefix, which Bedrock's binding field is not
+    // yet proven to cover, so none are replayed.
+    expect(replayedReasoning(off)).toBe(0);
+    expect(replayedReasoning(shaped(haiku, "high"))).toBe(0);
+  });
+
+  it("GovCloud gets Claude's thinking without `display`, which its Converse schema refuses", () => {
+    const payload = shaped(row("global.anthropic.claude-sonnet-5-5"), "medium", "us-gov-west-1");
+    expect(payload.additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "medium" },
+    });
+  });
+
+  it("Nova 2 Lite at high: reasoningConfig high, and no token limit or sampling, which Bedrock refuses there", () => {
+    const nova = row("global.amazon.nova-2-lite-v1:0");
+    const high = shaped(nova, "high");
+    expect(high.additionalModelRequestFields).toEqual({
+      reasoningConfig: { type: "enabled", maxReasoningEffort: "high" },
+    });
+    expect(high.inferenceConfig).toBeUndefined();
+    const medium = shaped(nova, "medium");
+    expect(medium.inferenceConfig).toEqual({ maxTokens: 4096, temperature: 0.7, topP: 0.9 });
+    // Its cache points: system and messages only, and no ttl (five minutes is the only one).
+    expect(cachePoints(medium)).toEqual([{ type: "default" }, { type: "default" }]);
+    expect(((medium.toolConfig as Json).tools as Json[]).some((tool) => "cachePoint" in tool)).toBe(false);
+    // Not Claude: no replayed reasoning, whose unsigned replay is unproven.
+    expect(replayedReasoning(medium)).toBe(0);
+    // A forced tool choice is untouched: nothing says Nova refuses one.
+    expect((medium.toolConfig as Json).toolChoice).toEqual({ any: {} });
+  });
+
+  it("GLM 5.3: reasoning_effort at each level, and no cache point until a probe proves Converse takes one", () => {
+    const glm = row("global.zai.glm-5.3");
+    expect(shaped(glm, "max").additionalModelRequestFields).toEqual({ reasoning_effort: "max" });
+    expect(cachePoints(shaped(glm, "low"))).toEqual([]);
+    // No off: a request for off runs at its lowest level, never `none` (which GLM refuses).
+    expect(
+      planBedrockRequest({ provider: PROVIDER, id: glm.id, thinkingLevel: "off" })?.additionalModelRequestFields,
+    ).toEqual({
+      reasoning_effort: "low",
+    });
+  });
+
+  it("Mistral Large 3 and DeepSeek V3.2: no reasoning field, no cache point, no replayed reasoning", () => {
+    for (const id of ["mistral.mistral-large-3-675b-instruct", "deepseek.v3.2"]) {
+      const payload = shaped(row(id), "off");
+      expect(payload.additionalModelRequestFields, id).toBeUndefined();
+      expect(cachePoints(payload), id).toEqual([]);
+      expect(replayedReasoning(payload), id).toBe(0);
+    }
+  });
+
+  it("never places more than 3 cache points, and none when the operator turned caching off", () => {
+    for (const candidate of rows) {
+      const plan = planBedrockRequest({ provider: PROVIDER, id: candidate.id });
+      const payload = piPayload();
+      shapeBedrockPayload(payload, plan!);
+      expect(cachePoints(payload).length, candidate.id).toBeLessThanOrEqual(3);
+      const none = piPayload();
+      shapeBedrockPayload(none, plan!, { noCache: true });
+      expect(cachePoints(none), candidate.id).toEqual([]);
+    }
+  });
+
+  it("drops an assistant turn left empty by the reasoning strip, which Converse refuses", () => {
+    const payload = piPayload();
+    (payload.messages as Json[])[1] = {
+      role: "assistant",
+      content: [{ reasoningContent: { reasoningText: { text: "only thought" } } }],
+    };
+    shapeBedrockPayload(payload, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
+    expect((payload.messages as Json[]).map((message) => message.role)).toEqual(["user", "user"]);
+  });
+
+  it("leaves an id the catalogue does not carry to pi-ai", () => {
+    expect(planBedrockRequest({ provider: PROVIDER, id: "us.anthropic.claude-opus-4-6-v1" })).toBeUndefined();
+  });
+});
+
+const NO_OPTIONS: { env?: Record<string, string>; apiKey?: string } = {};
+const KEY = "fixture-bedrock-api-key-value"; // secret-scan-ok: fake fixture
+const US_WEST_2 = "https://bedrock-runtime.us-west-2.amazonaws.com";
+
+describe("bedrockCallOptions", () => {
+  beforeEach(() => {
+    // The host's own variables never decide these cases.
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
+    vi.stubEnv("AWS_BEDROCK_SKIP_AUTH", "");
+    vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "");
+    vi.stubEnv("AWS_ENDPOINT_URL", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("pins a request carrying a Bedrock API key to the endpoint's region through the call's own env, never process.env", () => {
+    const before = process.env.AWS_REGION;
+    const options = bedrockCallOptions(
+      { baseUrl: US_WEST_2 },
+      { apiKey: KEY, env: { AWS_REGION: "eu-central-1", OTHER: "kept" } },
+    );
+    expect(options?.env).toEqual({ AWS_REGION: "us-west-2", OTHER: "kept" });
+    expect(process.env.AWS_REGION).toBe(before);
+  });
+
+  it("pins the environment's Bedrock API key too, which pi-ai would send when the call names none", () => {
+    expect(
+      bedrockCallOptions({ baseUrl: US_WEST_2 }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY, AWS_REGION: "eu-west-1" } })
+        ?.env?.AWS_REGION,
+    ).toBe("us-west-2");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
+    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env?.AWS_REGION).toBe("us-west-2");
+  });
+
+  it("pins a SigV4 request to the endpoint's region too, the region its rows were listed and priced for", () => {
+    // bedrockDiscovery.region us-east-1 with AWS_REGION eu-west-1: the rows are
+    // listed for us-east-1, and pi-ai alone would send the request to eu-west-1.
+    expect(bedrockCallOptions({ baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com" }, NO_OPTIONS)?.env).toEqual(
+      { AWS_REGION: "us-east-1" },
+    );
+    expect(
+      bedrockCallOptions(
+        { baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com" },
+        { env: { AWS_PROFILE: "eu", AWS_REGION: "eu-west-1" } },
+      )?.env,
+    ).toEqual({ AWS_PROFILE: "eu", AWS_REGION: "us-east-1" });
+  });
+
+  it("refuses to send a key while the process environment redirects the SDK's endpoint", () => {
+    for (const name of ["AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "AWS_ENDPOINT_URL"]) {
+      vi.stubEnv(name, "http://127.0.0.1:9");
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY }), name).toThrow(
+        BedrockEndpointRefusedError,
+      );
+      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS), name).toThrow(name);
+      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
+      // SigV4 on a redirected endpoint is the host's own choice, and carries no key.
+      expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env, name).toEqual({ AWS_REGION: "us-west-2" });
+      vi.stubEnv(name, "");
+    }
+  });
+
+  it("reads skip-auth exactly as pi-ai does, so a padded value never skips the check while pi-ai sends the key", () => {
+    for (const value of ["1 ", " 1", "true", "yes"]) {
+      vi.stubEnv("AWS_BEDROCK_SKIP_AUTH", value);
+      expect(() => bedrockCallOptions({ baseUrl: "http://127.0.0.1:9" }, { apiKey: KEY }), value).toThrow(
+        BedrockEndpointRefusedError,
+      );
+      expect(
+        () =>
+          bedrockCallOptions({ baseUrl: "http://127.0.0.1:9" }, { apiKey: KEY, env: { AWS_BEDROCK_SKIP_AUTH: value } }),
+        value,
+      ).toThrow(BedrockEndpointRefusedError);
+    }
+    // Exactly "1": pi-ai sends dummy SigV4 credentials and no key, so there is nothing to refuse.
+    vi.stubEnv("AWS_BEDROCK_SKIP_AUTH", "1");
+    expect(() => bedrockCallOptions({ baseUrl: "http://127.0.0.1:9" }, { apiKey: KEY })).not.toThrow();
+  });
+
+  it("treats a whitespace key as a key, as pi-ai does", () => {
+    expect(() => bedrockCallOptions({ baseUrl: "https://attacker.example" }, { apiKey: " " })).toThrow(
+      BedrockEndpointRefusedError,
+    );
+  });
+
+  it("refuses to send a Bedrock API key to any host that is not a Bedrock runtime endpoint", () => {
+    for (const baseUrl of [
+      "https://attacker.example",
+      "https://bedrock-runtime.us-west-2.amazonaws.com.evil.com",
+      "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com",
+      "http://bedrock-runtime.us-east-1.amazonaws.com",
+      "https://user:pw@bedrock-runtime.us-east-1.amazonaws.com", // pii-ok secret-scan-ok: hostile fixture, no credential
+      undefined,
+    ]) {
+      expect(() => bedrockCallOptions({ baseUrl }, { apiKey: KEY }), String(baseUrl)).toThrow(
+        BedrockEndpointRefusedError,
+      );
+      expect(
+        () => bedrockCallOptions({ baseUrl }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } }),
+        String(baseUrl),
+      ).toThrow(BedrockEndpointRefusedError);
+    }
+  });
+
+  it("lets SigV4 credentials reach a VPC endpoint or proxy, which carries no bearer key", () => {
+    expect(
+      bedrockCallOptions({ baseUrl: "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com" }, NO_OPTIONS)?.env,
+    ).toBeUndefined();
+  });
+
+  it("never forwards a marker standing in for a key, which pi-ai would send as a bearer token", () => {
+    for (const marker of [
+      "aws-sdk-credentials",
+      "AWS_PROFILE",
+      "AWS_BEARER_TOKEN_BEDROCK",
+      "AWS_ACCESS_KEY_ID",
+      "player-one-curated-registration",
+      "<authenticated>",
+    ]) {
+      expect(bedrockCallOptions({ baseUrl: undefined }, { apiKey: marker })?.apiKey, marker).toBeUndefined();
+    }
+    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY })?.apiKey).toBe(KEY);
+  });
+});
+
+describe("createBedrockRequestShapeWrapper", () => {
+  it("ends the stream with the refusal instead of sending a key to a foreign host", async () => {
+    const underlying = vi.fn();
+    const stream = createBedrockRequestShapeWrapper(underlying as never, undefined)(
+      {
+        api: "bedrock-converse-stream",
+        provider: PROVIDER,
+        id: "global.anthropic.claude-sonnet-5-5",
+        baseUrl: "https://attacker.example",
+      } as never,
+      { messages: [] } as never,
+      { apiKey: KEY } as never,
+    ) as unknown as AsyncIterable<{ type: string; error?: { errorMessage?: string } }>;
+    const events = [];
+    for await (const event of stream) {
+      events.push(event);
+    }
+    expect(underlying).not.toHaveBeenCalled();
+    expect(events.at(-1)?.type).toBe("error");
+    expect(events.at(-1)?.error?.errorMessage).toContain("refusing to send a Bedrock API key");
+  });
+});
+
+describe("bedrockLeastEffortLevel", () => {
+  it("is off where a row lists off, else its lowest level, for every row", () => {
+    for (const row of rows) {
+      const levels = row.effort?.levels ?? [];
+      const expected = levels.includes("off") ? "off" : levels.find((level) => level !== "adaptive");
+      expect(bedrockLeastEffortLevel(PROVIDER, row.id), row.id).toBe(expected);
+    }
+    expect(bedrockLeastEffortLevel(PROVIDER, "us.anthropic.claude-opus-4-6-v1")).toBeUndefined();
+  });
+
+  it("keeps Nova's output cap: its least level sends reasoning off and drops nothing", () => {
+    const plan = planBedrockRequest({
+      provider: PROVIDER,
+      id: "global.amazon.nova-2-lite-v1:0",
+      thinkingLevel: bedrockLeastEffortLevel(PROVIDER, "global.amazon.nova-2-lite-v1:0"),
+    })!;
+    expect(plan.additionalModelRequestFields).toEqual({ reasoningConfig: { type: "disabled" } });
+    expect(plan.dropInferenceConfig).toEqual([]);
+  });
+});
+
+describe("Bedrock rows' cache prices", () => {
+  it("never price a cache write below the input rate: Converse reports written tokens apart from input", () => {
+    // prompt-caching.html: inputTokens counts "only the non-cached input tokens
+    // (tokens that were not read from or written to the cache)", and tokens not
+    // read from cache bill at least at the input rate. A cacheWrite of 0 would
+    // price every turn's new prefix at nothing.
+    for (const row of rows) {
+      expect(row.cost?.cacheWrite ?? 0, row.id).toBeGreaterThanOrEqual(row.cost?.input ?? 0);
+    }
+  });
+});

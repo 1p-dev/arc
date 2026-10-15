@@ -142,7 +142,6 @@ describe("applyMediaUnderstanding – echo transcript", () => {
         }
         throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`);
       },
-      resolveAwsSdkEnvVarName: vi.fn(() => undefined),
       resolveEnvApiKey: vi.fn(() => null),
       resolveModelAuthMode: vi.fn(() => "api-key"),
       getApiKeyForModel: getApiKeyForModelMock,

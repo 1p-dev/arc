@@ -24,6 +24,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import { detectAwsCredentialSource } from "./aws-credentials.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 
 export type ApiStreamFunction = (
@@ -174,7 +175,7 @@ function hasExplicitApiKey(apiKey: string | undefined): boolean {
   return typeof apiKey === "string" && apiKey.trim().length > 0;
 }
 
-const AMBIENT_AUTH_MARKER = "<authenticated>";
+export const AMBIENT_AUTH_MARKER = "<authenticated>";
 
 const API_KEY_ENV_VARS: Readonly<Record<string, readonly string[]>> = {
   "ant-ling": ["ANT_LING_API_KEY"],
@@ -228,15 +229,10 @@ function hasGoogleVertexAdc(env?: Record<string, string>): boolean {
   return credentialsExist && hasProject && hasLocation;
 }
 
+/** The shared AWS credential detector, over the call's scoped env laid on the process env (readEnvValue's order). */
 function hasAmazonBedrockAuth(env?: Record<string, string>): boolean {
-  return Boolean(
-    readEnvValue("AWS_PROFILE", env) ||
-    (readEnvValue("AWS_ACCESS_KEY_ID", env) && readEnvValue("AWS_SECRET_ACCESS_KEY", env)) ||
-    readEnvValue("AWS_BEARER_TOKEN_BEDROCK", env) ||
-    readEnvValue("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", env) ||
-    readEnvValue("AWS_CONTAINER_CREDENTIALS_FULL_URI", env) ||
-    readEnvValue("AWS_WEB_IDENTITY_TOKEN_FILE", env),
-  );
+  const scoped = Object.fromEntries(Object.entries(env ?? {}).filter(([, value]) => Boolean(value)));
+  return detectAwsCredentialSource({ ...process.env, ...scoped }) !== undefined;
 }
 
 export function getEnvApiKey(provider: string, env?: Record<string, string>): string | undefined {

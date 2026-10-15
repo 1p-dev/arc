@@ -20,6 +20,19 @@ describe("buildProbeTarget", () => {
     expect(buildProbeTarget({ type: "cloud-ollama", baseUrl: "https://cloud/v1" })?.kind).toBe("openai-compatible");
   });
 
+  it("has nothing to GET for Amazon Bedrock, whose runtime endpoint has no /models", () => {
+    expect(
+      buildProbeTarget({ type: "amazon-bedrock", baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com" }),
+    ).toBeNull();
+    expect(
+      buildProbeTarget({
+        type: "custom",
+        api: "bedrock-converse-stream",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+      }),
+    ).toBeNull();
+  });
+
   it("returns null for a curated provider with no operator endpoint", () => {
     expect(buildProbeTarget({ type: "anthropic" })).toBeNull();
   });

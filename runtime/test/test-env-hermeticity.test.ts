@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { AWS_ENVIRONMENT_KEYS } from "../src/agents/aws-credentials.js";
 import { genericCuratedGateEnvKeys } from "./test-env.js";
 
 /**
@@ -46,6 +47,30 @@ describe("test environment isolation", () => {
     const keys = genericCuratedGateEnvKeys();
     expect(keys.length).toBeGreaterThan(0);
     expect(keys.filter((key) => (process.env[key] ?? "").trim().length > 0)).toEqual([]);
+  });
+
+  it("clears every AWS credential, region and Bedrock switch", () => {
+    // The implicit Amazon Bedrock provider registers on any AWS credential in
+    // the environment, so a shell exporting one would hand a suite Bedrock rows.
+    expect(AWS_ENVIRONMENT_KEYS.filter((key) => (process.env[key] ?? "").trim().length > 0)).toEqual([]);
+    expect(AWS_ENVIRONMENT_KEYS).toEqual(
+      expect.arrayContaining([
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_ROLE_ARN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AWS_BEDROCK_SKIP_AUTH",
+        "AWS_BEDROCK_FORCE_CACHE",
+        "AWS_BEDROCK_FORCE_HTTP1",
+      ]),
+    );
   });
 
   it("keeps the gate list in step with the discovery source", () => {

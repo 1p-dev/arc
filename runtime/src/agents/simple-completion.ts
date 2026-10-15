@@ -22,7 +22,7 @@ import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendi
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
-import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
+import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { BackgroundUseRefusedError } from "./model-picks.js";
 import {
   type JobAccount,
@@ -138,16 +138,15 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     ...(thinking ? { thinking } : {}),
   });
 
-  const apiKey = requireApiKey(
-    await getApiKeyForModel({
-      model: completionModel,
-      cfg,
-      agentDir,
-      // The job's chat's own credential, when its account pins one.
-      ...(job?.profileId ? { profileId: job.profileId } : {}),
-    }),
-    modelRef.provider,
-  );
+  const resolvedAuth = await getApiKeyForModel({
+    model: completionModel,
+    cfg,
+    agentDir,
+    // The job's chat's own credential, when its account pins one.
+    ...(job?.profileId ? { profileId: job.profileId } : {}),
+  });
+  // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs the request.
+  const apiKey = requireApiKeyUnlessAwsSdk(resolvedAuth, modelRef.provider); // secret-scan-ok: resolved credential
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);

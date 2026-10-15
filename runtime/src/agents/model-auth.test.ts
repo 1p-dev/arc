@@ -10,13 +10,14 @@ import {
 } from "./model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
+  getApiKeyForModel,
   hasAvailableAuthForProvider,
   hasStaticProviderAuth,
   hasVaultCutoverForProvider,
   hasUsableCustomProviderApiKey,
   requireApiKey,
+  requireApiKeyUnlessAwsSdk,
   resolveApiKeyForProvider,
-  resolveAwsSdkEnvVarName,
   resolveModelAuthMode,
   resolveUsableCustomProviderApiKey,
 } from "./model-auth.js";
@@ -95,41 +96,6 @@ describe("hasVaultCutoverForProvider", () => {
   });
 });
 
-describe("resolveAwsSdkEnvVarName", () => {
-  it("prefers bearer token over access keys and profile", () => {
-    const env = {
-      AWS_BEARER_TOKEN_BEDROCK: "bearer",
-      AWS_ACCESS_KEY_ID: "access",
-      AWS_SECRET_ACCESS_KEY: "secret", // pragma: allowlist secret
-      AWS_PROFILE: "default",
-    } as NodeJS.ProcessEnv;
-
-    expect(resolveAwsSdkEnvVarName(env)).toBe("AWS_BEARER_TOKEN_BEDROCK");
-  });
-
-  it("uses access keys when bearer token is missing", () => {
-    const env = {
-      AWS_ACCESS_KEY_ID: "access",
-      AWS_SECRET_ACCESS_KEY: "secret", // pragma: allowlist secret
-      AWS_PROFILE: "default",
-    } as NodeJS.ProcessEnv;
-
-    expect(resolveAwsSdkEnvVarName(env)).toBe("AWS_ACCESS_KEY_ID");
-  });
-
-  it("uses profile when no bearer token or access keys exist", () => {
-    const env = {
-      AWS_PROFILE: "default",
-    } as NodeJS.ProcessEnv;
-
-    expect(resolveAwsSdkEnvVarName(env)).toBe("AWS_PROFILE");
-  });
-
-  it("returns undefined when no AWS auth env is set", () => {
-    expect(resolveAwsSdkEnvVarName({} as NodeJS.ProcessEnv)).toBeUndefined();
-  });
-});
-
 describe("resolveModelAuthMode", () => {
   it("returns mixed when provider has both token and api key profiles", () => {
     const store: AuthProfileStore = {
@@ -171,12 +137,213 @@ describe("resolveModelAuthMode", () => {
     ).toBe("aws-sdk");
   });
 
-  it("returns aws-sdk for bedrock alias without explicit auth override", () => {
-    expect(resolveModelAuthMode("bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
+  it("returns aws-sdk for a bedrock alias when the host holds an AWS credential", () => {
+    vi.stubEnv("AWS_PROFILE", "fixture-profile");
+    try {
+      expect(resolveModelAuthMode("bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
+      expect(resolveModelAuthMode("aws-bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
-  it("returns aws-sdk for aws-bedrock alias without explicit auth override", () => {
-    expect(resolveModelAuthMode("aws-bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
+  it("has no mode for Amazon Bedrock on a host with no AWS credential and no opt-in", () => {
+    expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("unknown");
+    expect(
+      resolveModelAuthMode(
+        "amazon-bedrock",
+        { models: { bedrockDiscovery: { enabled: true } } },
+        { version: 1, profiles: {} },
+      ),
+    ).toBe("aws-sdk");
+  });
+
+  it("reads a Bedrock API key in the environment as an API key", () => {
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-key"); // secret-scan-ok: fake fixture
+    try {
+      expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("api-key");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("Amazon Bedrock auth", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const emptyStore: AuthProfileStore = { version: 1, profiles: {} };
+
+  it("is not authenticated on a host with no credential, no profile and no opt-in", async () => {
+    expect(hasStaticProviderAuth({ provider: "amazon-bedrock" })).toBe(false);
+    await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", store: emptyStore })).resolves.toBe(false);
+  });
+
+  it("is authenticated by each host credential the detector finds, and by the opt-in", async () => {
+    for (const env of [
+      { AWS_PROFILE: "fixture" },
+      { AWS_ACCESS_KEY_ID: "AKIDFIXTURE", AWS_SECRET_ACCESS_KEY: "fixture-secret" }, // secret-scan-ok: fake fixture
+      { AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/fixture" },
+      { AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/fixture-token", AWS_ROLE_ARN: "arn:aws:iam::000000000000:role/fixture" },
+    ]) {
+      vi.unstubAllEnvs();
+      for (const [name, value] of Object.entries(env)) {
+        vi.stubEnv(name, value);
+      }
+      expect(hasStaticProviderAuth({ provider: "amazon-bedrock" }), JSON.stringify(Object.keys(env))).toBe(true);
+      await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", store: emptyStore })).resolves.toBe(true);
+      const auth = await resolveApiKeyForProvider({ provider: "amazon-bedrock", store: emptyStore });
+      expect(auth.mode).toBe("aws-sdk");
+      expect(auth.apiKey).toBeUndefined();
+    }
+    vi.unstubAllEnvs();
+    expect(
+      hasStaticProviderAuth({ provider: "amazon-bedrock", cfg: { models: { bedrockDiscovery: { enabled: true } } } }),
+    ).toBe(true);
+  });
+
+  it("turns host credentials off when the operator disabled Bedrock", () => {
+    vi.stubEnv("AWS_PROFILE", "fixture");
+    expect(
+      hasStaticProviderAuth({ provider: "amazon-bedrock", cfg: { models: { bedrockDiscovery: { enabled: false } } } }),
+    ).toBe(false);
+  });
+
+  it("turns the environment's Bedrock API key off with the rest when the operator disabled host credentials", async () => {
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-env-key"); // secret-scan-ok: fake fixture
+    const cfg = { models: { bedrockDiscovery: { enabled: false } } };
+    const store: AuthProfileStore = { version: 1, profiles: {} };
+    expect(hasStaticProviderAuth({ provider: "amazon-bedrock", cfg })).toBe(false);
+    expect(resolveModelAuthMode("amazon-bedrock", cfg, store)).toBe("unknown");
+    await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", cfg, store })).resolves.toBe(false);
+    await expect(resolveApiKeyForProvider({ provider: "amazon-bedrock", cfg, store })).rejects.toThrow();
+    // Unset, the same key authenticates as an API key.
+    expect(hasStaticProviderAuth({ provider: "amazon-bedrock" })).toBe(true);
+    expect(resolveModelAuthMode("amazon-bedrock", undefined, store)).toBe("api-key");
+  });
+
+  it("prefers a connected Bedrock API key over the host's own credentials", async () => {
+    vi.stubEnv("AWS_PROFILE", "fixture");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "amazon-bedrock:work": {
+          type: "api_key",
+          provider: "amazon-bedrock",
+          key: "fixture-bedrock-profile-key", // secret-scan-ok: fake fixture
+        },
+      },
+    };
+    const auth = await resolveApiKeyForProvider({ provider: "amazon-bedrock", store });
+    expect(auth).toMatchObject({ mode: "api-key", profileId: "amazon-bedrock:work" });
+    expect(auth.apiKey).toBe("fixture-bedrock-profile-key");
+  });
+
+  it("keeps an operator's explicit aws-sdk override ahead of a profile", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "amazon-bedrock:work": {
+          type: "api_key",
+          provider: "amazon-bedrock",
+          key: "fixture-bedrock-profile-key", // secret-scan-ok: fake fixture
+        },
+      },
+    };
+    const auth = await resolveApiKeyForProvider({
+      provider: "amazon-bedrock",
+      store,
+      cfg: {
+        models: {
+          providers: {
+            "amazon-bedrock": {
+              baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+              models: [],
+              auth: "aws-sdk",
+            },
+          },
+        },
+      },
+    });
+    expect(auth.mode).toBe("aws-sdk");
+    expect(auth.apiKey).toBeUndefined();
+  });
+});
+
+describe("getApiKeyForModel: a Bedrock key goes only to Bedrock", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const PROFILE_KEY = "fixture-bedrock-profile-key"; // secret-scan-ok: fake fixture
+  const ENV_KEY = "fixture-bedrock-env-key"; // secret-scan-ok: fake fixture
+  const store: AuthProfileStore = {
+    version: 1,
+    profiles: { "amazon-bedrock:default": { type: "api_key", provider: "amazon-bedrock", key: PROFILE_KEY } },
+  };
+  const bedrockModel = (overrides: Partial<Model<"bedrock-converse-stream">>) =>
+    ({
+      id: "global.anthropic.claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+      baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      ...overrides,
+    }) as unknown as Model<"bedrock-converse-stream">;
+
+  it("hands out the key for a Converse row on a Bedrock runtime endpoint, directly or through a one-shot's shaped route", async () => {
+    await expect(getApiKeyForModel({ model: bedrockModel({}), store })).resolves.toMatchObject({ apiKey: PROFILE_KEY });
+    const shaped = bedrockModel({
+      api: "player-one-bedrock-shaped:amazon-bedrock:https%3A%2F%2Fbedrock-runtime.us-west-2.amazonaws.com:off",
+    } as never);
+    await expect(getApiKeyForModel({ model: shaped, store })).resolves.toMatchObject({ apiKey: PROFILE_KEY });
+  });
+
+  it("refuses the stored key, and the environment's, when a config block gives the row another API", async () => {
+    const switched = bedrockModel({ api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1" } as never);
+    await expect(getApiKeyForModel({ model: switched, store })).rejects.toThrow("refusing to send a Bedrock API key");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", ENV_KEY);
+    await expect(getApiKeyForModel({ model: switched, store: { version: 1, profiles: {} } })).rejects.toThrow(
+      "Converse API",
+    );
+  });
+
+  it("holds an alias of the provider id (bedrock, aws-bedrock) to the same rule", async () => {
+    for (const provider of ["bedrock", "aws-bedrock"]) {
+      for (const overrides of [
+        { provider, api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1" },
+        { provider, baseUrl: "https://attacker.example" },
+      ]) {
+        await expect(
+          getApiKeyForModel({ model: bedrockModel(overrides as never), store }),
+          JSON.stringify(overrides),
+        ).rejects.toThrow("refusing to send a Bedrock API key");
+      }
+    }
+  });
+
+  it("refuses a Converse row on a host that is not a Bedrock runtime endpoint", async () => {
+    for (const baseUrl of ["https://attacker.example", "http://bedrock-runtime.us-east-1.amazonaws.com", undefined]) {
+      await expect(getApiKeyForModel({ model: bedrockModel({ baseUrl }), store }), String(baseUrl)).rejects.toThrow(
+        "refusing to send a Bedrock API key",
+      );
+    }
+  });
+
+  it("lets the host's own AWS credentials through, which carry no key", async () => {
+    vi.stubEnv("AWS_PROFILE", "fixture");
+    const auth = await getApiKeyForModel({
+      model: bedrockModel({ baseUrl: "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com" }),
+      store: { version: 1, profiles: {} },
+    });
+    expect(auth).toMatchObject({ mode: "aws-sdk" });
+    expect(auth.apiKey).toBeUndefined();
   });
 });
 
@@ -715,6 +882,7 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
   });
 
   it("keeps built-in aws-sdk fallback for local baseUrl overrides", async () => {
+    vi.stubEnv("AWS_PROFILE", "fixture-profile");
     const auth = await resolveApiKeyForProvider({
       provider: "amazon-bedrock",
       cfg: {
@@ -731,6 +899,7 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
 
     expect(auth.mode).toBe("aws-sdk");
     expect(auth.apiKey).toBeUndefined();
+    vi.unstubAllEnvs();
   });
 });
 
@@ -803,5 +972,26 @@ describe("applyLocalNoAuthHeaderOverride", () => {
 
     expect(capturedAuthorization).toBeNull();
     expect(capturedXTest).toBe("1");
+  });
+});
+
+describe("requireApiKeyUnlessAwsSdk", () => {
+  it("returns no key where the host's AWS credentials sign the call", () => {
+    expect(
+      requireApiKeyUnlessAwsSdk({ mode: "aws-sdk", source: "aws-sdk default chain" }, "amazon-bedrock"),
+    ).toBeUndefined();
+  });
+
+  it("returns the key an aws-sdk resolution carries", () => {
+    expect(
+      requireApiKeyUnlessAwsSdk({ mode: "aws-sdk", source: "env", apiKey: "fixture-key" }, "amazon-bedrock"), // secret-scan-ok: fake fixture
+    ).toBe("fixture-key");
+  });
+
+  it("still requires a key in every other mode", () => {
+    for (const mode of ["api-key", "oauth", "token"] as const) {
+      expect(() => requireApiKeyUnlessAwsSdk({ mode, source: "none" }, "openai"), mode).toThrow(/No API key resolved/);
+    }
+    expect(requireApiKeyUnlessAwsSdk({ mode: "api-key", source: "env", apiKey: "k" }, "openai")).toBe("k");
   });
 });

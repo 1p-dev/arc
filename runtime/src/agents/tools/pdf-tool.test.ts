@@ -147,6 +147,7 @@ async function stubPdfToolInfra(
     provider?: string;
     input?: string[];
     modelFound?: boolean;
+    model?: Record<string, unknown>;
   },
 ) {
   const webMedia = await import("../../media/web-media.js");
@@ -164,6 +165,7 @@ async function stubPdfToolInfra(
             provider: params?.provider ?? "anthropic",
             maxTokens: 8192,
             input: params?.input ?? ["text", "document"],
+            ...params?.model,
           }) as never;
   vi.spyOn(modelDiscovery, "discoverModels").mockReturnValue({ find } as never);
 
@@ -596,6 +598,40 @@ describe("createPdfTool", () => {
         content: [{ type: "text", text: "fallback summary" }],
         details: { native: false, model: OPENAI_PDF_MODEL },
       });
+    });
+  });
+
+  it("sends Amazon Bedrock through the shaped one-shot route, with no key on the host's own AWS credentials", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      const bedrockRow = "global.anthropic.claude-opus-5-5";
+      await stubPdfToolInfra(agentDir, {
+        provider: "amazon-bedrock",
+        input: ["text", "image"],
+        model: {
+          id: bedrockRow,
+          api: "bedrock-converse-stream",
+          baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+        },
+      });
+      // The host's AWS credentials sign the call: no key, and the real key rule
+      // (requireApiKeyUnlessAwsSdk) must let that through rather than throw.
+      const modelAuth = await import("../model-auth.js");
+      vi.spyOn(modelAuth, "getApiKeyForModel").mockResolvedValue({ source: "aws-sdk", mode: "aws-sdk" });
+      const extractModule = await import("../../media/pdf-extract.js");
+      vi.spyOn(extractModule, "extractPdfContent").mockResolvedValue({ text: "Extracted content", images: [] });
+      completeMock.mockResolvedValue({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "bedrock summary" }],
+      } as never);
+
+      const tool = requirePdfTool(createPdfTool({ config: withPdfModel(`amazon-bedrock/${bedrockRow}`), agentDir }));
+      const result = await tool.execute("t1", { prompt: "summarize", pdf: "/tmp/doc.pdf" });
+
+      expect(result).toMatchObject({ content: [{ type: "text", text: "bedrock summary" }] });
+      const [model, , options] = completeMock.mock.calls[0] ?? [];
+      expect(String((model as { api?: string }).api)).toMatch(/^player-one-bedrock-shaped:amazon-bedrock:/);
+      expect((options as { apiKey?: string }).apiKey).toBeUndefined();
     });
   });
 

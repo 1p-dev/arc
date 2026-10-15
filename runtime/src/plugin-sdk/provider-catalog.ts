@@ -7,6 +7,7 @@ export {
   buildSingleProviderApiKeyCatalog,
   findCatalogTemplate,
 } from "../plugins/provider-catalog.js";
+export { buildAmazonBedrockProvider } from "../../extensions/amazon-bedrock/provider-catalog.js";
 export { buildAnthropicVertexProvider } from "../../extensions/anthropic-vertex/provider-catalog.js";
 export { buildBytePlusCodingProvider, buildBytePlusProvider } from "../../extensions/byteplus/provider-catalog.js";
 export { buildHuggingfaceProvider } from "../../extensions/huggingface/provider-catalog.js";

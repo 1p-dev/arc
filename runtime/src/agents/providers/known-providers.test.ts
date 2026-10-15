@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { KNOWN_PROVIDERS, type KnownProvider, knownProviderCardProblems } from "./known-providers.js";
+import {
+  KNOWN_PROVIDERS,
+  type KnownProvider,
+  knownProviderCardProblems,
+  resolveKnownProviderRegion,
+} from "./known-providers.js";
 
 const entry = (endpoints: Array<{ label: string; baseUrl: string; keysUrl?: string }>): KnownProvider => ({
   id: "player-one-fixture-regions",
@@ -96,5 +101,44 @@ describe("Kimi Code's two services", () => {
       { label: "Overseas", baseUrl: "https://api.kimi.ai/coding/", keysUrl: "https://www.kimi.ai/code/console" },
       { label: "China", baseUrl: "https://api.kimi.com/coding/", keysUrl: "https://www.kimi.com/code/console" },
     ]);
+  });
+});
+
+describe("Amazon Bedrock's regions", () => {
+  it("offers us-east-1 (the default), us-east-2 and us-west-2, Converse decided by the catalogue, no logo", () => {
+    const bedrock = KNOWN_PROVIDERS["amazon-bedrock"];
+    expect(bedrock?.curated).toBe(true);
+    expect(bedrock?.api).toBeUndefined();
+    expect(bedrock?.card?.logo).toBeUndefined();
+    expect(bedrock?.envVars).toEqual(["AWS_BEARER_TOKEN_BEDROCK"]);
+    expect(bedrock?.card?.endpoints?.map((endpoint) => endpoint.baseUrl)).toEqual([
+      "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "https://bedrock-runtime.us-east-2.amazonaws.com",
+      "https://bedrock-runtime.us-west-2.amazonaws.com",
+    ]);
+  });
+
+  it("resolves a region an agent names only to one of the card's own endpoints", () => {
+    expect(resolveKnownProviderRegion("amazon-bedrock", "us-west-2")).toEqual({
+      baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+    });
+    expect(resolveKnownProviderRegion("amazon-bedrock", "US East (Ohio)")).toEqual({
+      baseUrl: "https://bedrock-runtime.us-east-2.amazonaws.com",
+    });
+    expect(resolveKnownProviderRegion("kimi", "china")).toEqual({ baseUrl: "https://api.kimi.com/coding/" });
+    for (const hostile of [
+      "eu-central-1",
+      "https://bedrock-runtime.us-east-1.amazonaws.com.evil.com",
+      "evil.com",
+      "",
+      // A substring of every Bedrock host names no region.
+      "amazonaws",
+      "AMAZONAWS",
+      "bedrock-runtime",
+      "us-west",
+    ]) {
+      expect("error" in resolveKnownProviderRegion("amazon-bedrock", hostile), hostile).toBe(true);
+    }
+    expect("error" in resolveKnownProviderRegion("anthropic", "us-east-1")).toBe(true);
   });
 });

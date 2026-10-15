@@ -12,7 +12,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
-import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
+import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { streamSimple } from "./pi-api-registry.js";
 import { EmbeddedBlockChunker, type BlockReplyChunking } from "./pi-embedded-block-chunker.js";
@@ -21,6 +21,7 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
+import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 type SessionManagerLike = {
   getLeafEntry?: () => {
@@ -252,7 +253,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     profileId: authProfileId,
     agentDir: params.agentDir,
   });
-  const apiKey = requireApiKey(apiKeyInfo, model.provider);
+  const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
 
   const chunker =
     params.opts?.onBlockReply && params.blockReplyChunking
@@ -280,8 +281,18 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     await blockEmitChain;
   };
 
+  // Amazon Bedrock: the region pin and the row's request shape
+  // (simple-completion-transport.ts), as a chat turn has them.
+  const sendModel =
+    model.api === "bedrock-converse-stream"
+      ? prepareModelForSimpleCompletion({
+          model,
+          cfg: params.cfg,
+          ...(params.resolvedThinkLevel ? { thinking: params.resolvedThinkLevel } : {}),
+        })
+      : model;
   const stream = streamSimple(
-    model,
+    sendModel,
     {
       systemPrompt: buildBtwSystemPrompt(),
       messages: [

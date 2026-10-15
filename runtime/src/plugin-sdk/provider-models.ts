@@ -40,6 +40,15 @@ export {
 } from "../plugins/provider-model-defaults.js";
 export { resolveCloudflareAiGatewayBaseUrl } from "../agents/cloudflare-ai-gateway.js";
 export { resolveAnthropicVertexRegion } from "../agents/anthropic-vertex-provider.js";
+export {
+  bedrockGlobalProfileIdFor,
+  bedrockRegionFromBaseUrl,
+  bedrockRuntimeBaseUrl,
+  isAwsCommercialRegion,
+  isBedrockGlobalProfileId,
+  resolveAmazonBedrockRegion,
+} from "../agents/amazon-bedrock-region.js";
+export { AWS_SDK_CREDENTIALS_MARKER } from "../agents/model-auth-markers.js";
 export { discoverKilocodeModels } from "../agents/kilocode-models.js";
 export { resolveOllamaApiBase } from "../agents/ollama-models.js";
 export { DEEPSEEK_BASE_URL } from "../agents/deepseek-models.js";

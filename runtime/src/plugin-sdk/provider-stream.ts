@@ -6,6 +6,7 @@ export {
   createBedrockNoCacheWrapper,
   isAnthropicBedrockModel,
 } from "../agents/pi-embedded-runner/anthropic-stream-wrappers.js";
+export { createBedrockRequestShapeWrapper } from "../agents/pi-embedded-runner/bedrock-request-shape.js";
 export { createCatalogueReasoningEffortWrapper } from "../agents/pi-embedded-runner/catalogue-reasoning-effort.js";
 export {
   createGoogleThinkingPayloadWrapper,

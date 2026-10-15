@@ -12,12 +12,10 @@ import { streamSimple } from "../pi-api-registry.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,
-  createBedrockNoCacheWrapper,
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
   createAnthropicSystemRoleMessagesWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
-  isAnthropicBedrockModel,
   resolveAnthropicBetas,
   resolveCacheRetention,
 } from "./anthropic-stream-wrappers.js";
@@ -307,11 +305,6 @@ export function applyExtraParamsToAgent(
       thinkingLevel,
     });
     agent.streamFn = createMoonshotThinkingWrapper(agent.streamFn, thinkingType);
-  }
-
-  if (provider === "amazon-bedrock" && !isAnthropicBedrockModel(modelId)) {
-    log.debug(`disabling prompt caching for non-Anthropic Bedrock model ${provider}/${modelId}`);
-    agent.streamFn = createBedrockNoCacheWrapper(agent.streamFn);
   }
 
   // Guard Google payloads against invalid negative thinking budgets emitted by

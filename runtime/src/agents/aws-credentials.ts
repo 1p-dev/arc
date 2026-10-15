@@ -1,0 +1,110 @@
+/**
+ * The one answer to "does this host hold an AWS credential Amazon Bedrock can
+ * use?", read from the environment alone.
+ *
+ * Every place that asks (the implicit Bedrock provider's gate, the auth
+ * checks, the pi API registry's ambient marker and `models list`) reads it
+ * here, so they cannot disagree about which hosts get Bedrock rows.
+ *
+ * It reads environment variables only. It never opens `~/.aws/credentials` or
+ * `~/.aws/config` and never calls the instance metadata service: a developer
+ * box with a default profile in `~/.aws`, or any EC2 host with a role, would
+ * otherwise list Bedrock whether or not its account can call Bedrock. Those
+ * hosts opt in with `models.bedrockDiscovery.enabled: true`
+ * (`bedrockHostCredentialsEnabled`), and pi-ai's SDK chain then finds the
+ * credential at dispatch.
+ */
+import type { PlayerOneConfig } from "../config/config.js";
+
+export const AWS_BEARER_TOKEN_ENV = "AWS_BEARER_TOKEN_BEDROCK";
+export const AWS_ACCESS_KEY_ID_ENV = "AWS_ACCESS_KEY_ID";
+export const AWS_SECRET_ACCESS_KEY_ENV = "AWS_SECRET_ACCESS_KEY";
+export const AWS_PROFILE_ENV = "AWS_PROFILE";
+
+/**
+ * Every environment variable that changes which AWS credential, region or
+ * transport Bedrock uses: the detector's credentials, the regions pi-ai
+ * reads, and pi-ai's Bedrock switches. Test harnesses clear exactly these, so
+ * a developer's shell never decides whether a suite sees Bedrock.
+ */
+export const AWS_ENVIRONMENT_KEYS = [
+  AWS_BEARER_TOKEN_ENV,
+  AWS_ACCESS_KEY_ID_ENV,
+  AWS_SECRET_ACCESS_KEY_ENV,
+  "AWS_SESSION_TOKEN",
+  AWS_PROFILE_ENV,
+  "AWS_REGION",
+  "AWS_DEFAULT_REGION",
+  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_ROLE_ARN",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_BEDROCK_SKIP_AUTH",
+  "AWS_BEDROCK_FORCE_CACHE",
+  "AWS_BEDROCK_FORCE_HTTP1",
+] as const;
+
+/** Where a detected AWS credential comes from, in the order they are looked for. */
+export type AwsCredentialKind = "bearer-token" | "access-key" | "profile" | "container" | "web-identity";
+
+export interface AwsCredentialSource {
+  kind: AwsCredentialKind;
+  /** The environment variables that carry it (names only, never values). */
+  envVars: readonly string[];
+  /** A label for status output, such as `AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY`. */
+  label: string;
+}
+
+const present = (env: NodeJS.ProcessEnv, name: string): boolean => Boolean(env[name]?.trim());
+
+function source(kind: AwsCredentialKind, envVars: readonly string[]): AwsCredentialSource {
+  return { kind, envVars, label: envVars.join(" + ") };
+}
+
+/**
+ * The AWS credential the environment carries, looked for in order: a Bedrock
+ * API key, a key pair (a session token rides along when present), a named
+ * profile, ECS container credentials, then web identity (EKS IRSA). Undefined
+ * when the environment holds none of them.
+ */
+export function detectAwsCredentialSource(env: NodeJS.ProcessEnv = process.env): AwsCredentialSource | undefined {
+  if (present(env, AWS_BEARER_TOKEN_ENV)) {
+    return source("bearer-token", [AWS_BEARER_TOKEN_ENV]);
+  }
+  if (present(env, AWS_ACCESS_KEY_ID_ENV) && present(env, AWS_SECRET_ACCESS_KEY_ENV)) {
+    return source("access-key", [AWS_ACCESS_KEY_ID_ENV, AWS_SECRET_ACCESS_KEY_ENV]);
+  }
+  if (present(env, AWS_PROFILE_ENV)) {
+    return source("profile", [AWS_PROFILE_ENV]);
+  }
+  if (present(env, "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")) {
+    return source("container", ["AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"]);
+  }
+  if (present(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI")) {
+    return source("container", ["AWS_CONTAINER_CREDENTIALS_FULL_URI"]);
+  }
+  if (present(env, "AWS_WEB_IDENTITY_TOKEN_FILE") && present(env, "AWS_ROLE_ARN")) {
+    return source("web-identity", ["AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN"]);
+  }
+  return undefined;
+}
+
+/**
+ * Whether the host's own AWS credentials authenticate Amazon Bedrock: the
+ * operator turned it on (`models.bedrockDiscovery.enabled: true`, for an
+ * instance role or a profile read from `~/.aws`), or the environment carries a
+ * credential. `enabled: false` turns host credentials off, whatever the
+ * environment holds.
+ */
+export function bedrockHostCredentialsEnabled(
+  cfg: PlayerOneConfig | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const enabled = cfg?.models?.bedrockDiscovery?.enabled;
+  if (enabled === false) {
+    return false;
+  }
+  return enabled === true || detectAwsCredentialSource(env) !== undefined;
+}

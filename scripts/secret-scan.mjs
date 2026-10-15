@@ -178,6 +178,8 @@ function emailAllowed(email) {
 // Each rule: { id, label, re (global), group?, validate?(value) }
 const RULES = [
   { id: "aws-access-key", label: "AWS access key id", re: /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/g },
+  // Heuristic: long-term Bedrock API keys start ABSK per third-party write-ups.
+  { id: "aws-bedrock-api-key", label: "Amazon Bedrock API key", re: /\bABSK[A-Za-z0-9+/]{32,}={0,2}/g },
   { id: "gcp-api-key", label: "Google API key", re: /\bAIza[0-9A-Za-z_\-]{35}\b/g },
   { id: "github-token", label: "GitHub token", re: /\b(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{36,}\b/g },
   { id: "github-pat", label: "GitHub fine-grained PAT", re: /\bgithub_pat_[0-9A-Za-z_]{22,}\b/g },

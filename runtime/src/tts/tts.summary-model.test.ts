@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   resolveModelForJob: vi.fn(),
 }));
 
-vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: mocks.completeSimple }));
+vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: mocks.completeSimple, streamSimple: vi.fn() }));
 vi.mock("../agents/model-selection.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/model-selection.js")>()),
   resolveModelForJob: mocks.resolveModelForJob,
@@ -23,13 +23,26 @@ vi.mock("../agents/pi-embedded-runner/model.js", () => ({
     model:
       provider === "cloud-ollama"
         ? { provider, id, name: id, api: "ollama", baseUrl: "https://ollama.com", reasoning: true, input: ["text"] }
-        : { provider, id, name: id, api: "openai-completions", reasoning: true, input: ["text"] },
+        : provider === "amazon-bedrock"
+          ? {
+              provider,
+              id,
+              name: id,
+              api: "bedrock-converse-stream",
+              baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+              reasoning: true,
+              input: ["text"],
+            }
+          : { provider, id, name: id, api: "openai-completions", reasoning: true, input: ["text"] },
   })),
 }));
 vi.mock("../agents/custom-api-registry.js", () => ({ ensureCustomApiRegistered: vi.fn() }));
-vi.mock("../agents/model-auth.js", () => ({
+// Only the credential lookup is faked: the key rule (requireApiKeyUnlessAwsSdk)
+// is the real one, so a summary on the host's AWS credentials is proven to send
+// no key rather than throw.
+vi.mock("../agents/model-auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/model-auth.js")>()),
   getApiKeyForModel: vi.fn(async () => ({ apiKey: "test-key", source: "test", mode: "api-key" })),
-  requireApiKey: vi.fn(() => "test-key"),
 }));
 
 useFixtureCatalogue();
@@ -111,6 +124,22 @@ describe("the spoken-reply summariser's model", () => {
     expect(model).toMatchObject({ provider: FLAGSHIP.provider, id: FLAGSHIP.id });
     expect(options).not.toHaveProperty("reasoning");
     expect(mocks.resolveModelForJob).not.toHaveBeenCalled();
+  });
+
+  it("runs on Amazon Bedrock with the host's own AWS credentials, sending no key, through the Bedrock shaper", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({ source: "aws-sdk default chain", mode: "aws-sdk" });
+    await summarise({ summaryModel: "amazon-bedrock/global.anthropic.claude-haiku-5-5" });
+    const [model, , options] = mocks.completeSimple.mock.calls[0] ?? [];
+    expect(model).toMatchObject({ provider: "amazon-bedrock", id: "global.anthropic.claude-haiku-5-5" });
+    expect(String((model as { api?: string }).api)).toMatch(/^player-one-bedrock-shaped:/);
+    expect((options as { apiKey?: string }).apiKey).toBeUndefined();
+  });
+
+  it("still refuses a provider that needs a key when none resolves", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({ source: "none", mode: "api-key" });
+    await expect(summarise({ summaryModel: FLAGSHIP.ref })).rejects.toThrow("No API key resolved");
   });
 
   it("is nothing when nothing is connected, and the summary is refused", async () => {

@@ -3,7 +3,8 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-r
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
-import { hasUsableCustomProviderApiKey, resolveAwsSdkEnvVarName, resolveEnvApiKey } from "../../agents/model-auth.js";
+import { bedrockHostCredentialsEnabled } from "../../agents/aws-credentials.js";
+import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { discoverAuthStorage, discoverModels } from "../../agents/pi-model-discovery.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -22,7 +23,7 @@ const hasAuthForProvider = (provider: string, cfg?: PlayerOneConfig, authStore?:
   if (listProfilesForProvider(authStore, provider).length > 0) {
     return true;
   }
-  if (provider === "amazon-bedrock" && resolveAwsSdkEnvVarName()) {
+  if (provider === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg)) {
     return true;
   }
   if (resolveEnvApiKey(provider)) {

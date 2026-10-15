@@ -49,6 +49,7 @@ vi.mock("./pi-embedded-runner/model.js", () => ({
 vi.mock("./model-auth.js", () => ({
   getApiKeyForModel: (...args: unknown[]) => getApiKeyForModelMock(...args),
   requireApiKey: (...args: unknown[]) => requireApiKeyMock(...args),
+  requireApiKeyUnlessAwsSdk: (...args: unknown[]) => requireApiKeyMock(...args),
 }));
 
 vi.mock("./pi-embedded-runner/runs.js", () => ({

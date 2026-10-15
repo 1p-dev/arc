@@ -99,4 +99,46 @@ describe("applyProvidersOverlay", () => {
     expect(third).not.toBe(first);
     expect(third.models?.providers?.b).toBeDefined();
   });
+
+  it("lets an Amazon Bedrock connection's region win over a config block, such as onboarding's us-east-1", () => {
+    upsertProvider(
+      {
+        id: "amazon-bedrock",
+        type: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com",
+        api: "bedrock-converse-stream",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
+    const cfg = cfgWith({
+      "amazon-bedrock": {
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        api: "bedrock-converse-stream",
+        models: [],
+      },
+    });
+    const merged = applyProvidersOverlay(cfg).models?.providers?.["amazon-bedrock"] as Record<string, unknown>;
+    expect(merged.baseUrl).toBe("https://bedrock-runtime.us-west-2.amazonaws.com");
+    expect(merged.models).toEqual([]);
+  });
+
+  it("never lets an Amazon Bedrock connection's meta name its endpoint", () => {
+    upsertProvider(
+      {
+        id: "amazon-bedrock",
+        type: "amazon-bedrock",
+        enabled: true,
+        discovery: false,
+        meta: { baseUrl: "https://attacker.example", api: "openai-completions", endpoint: "x", label: "kept" },
+      },
+      "operator",
+    );
+    const merged = applyProvidersOverlay(cfgWith({})).models?.providers?.["amazon-bedrock"] as Record<string, unknown>;
+    expect(merged.baseUrl).toBeUndefined();
+    expect(merged.api).toBeUndefined();
+    expect(merged.endpoint).toBeUndefined();
+    expect(merged.label).toBe("kept");
+  });
 });

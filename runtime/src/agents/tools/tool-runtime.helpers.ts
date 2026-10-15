@@ -1,4 +1,4 @@
-export { getApiKeyForModel, requireApiKey } from "../model-auth.js";
+export { getApiKeyForModel, requireApiKey, requireApiKeyUnlessAwsSdk } from "../model-auth.js";
 export { runWithImageModelFallback } from "../model-fallback.js";
 export { ensurePlayerOneModelsJson } from "../models-config.js";
 export { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";

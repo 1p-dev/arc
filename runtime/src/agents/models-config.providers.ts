@@ -1,11 +1,16 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef, resolveSecretInputRef } from "../config/types.secrets.js";
-import { buildAnthropicVertexProvider } from "../plugin-sdk/provider-catalog.js";
+import { buildAmazonBedrockProvider, buildAnthropicVertexProvider } from "../plugin-sdk/provider-catalog.js";
 import { isRecord } from "../utils.js";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
+import {
+  AMAZON_BEDROCK_PROVIDER_ID,
+  bedrockRegionFromBaseUrl,
+  resolveAmazonBedrockRegion,
+} from "./amazon-bedrock-region.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
-import { discoverBedrockModels } from "./bedrock-discovery.js";
+import { bedrockHostCredentialsEnabled } from "./aws-credentials.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 export {
@@ -24,12 +29,13 @@ import {
   runProviderCatalog,
 } from "../plugins/provider-discovery.js";
 import {
+  AWS_SDK_CREDENTIALS_MARKER,
   isNonSecretApiKeyMarker,
   resolveNonEnvSecretRefApiKeyMarker,
   resolveNonEnvSecretRefHeaderValueMarker,
   resolveEnvSecretRefHeaderValueMarker,
 } from "./model-auth-markers.js";
-import { resolveAwsSdkEnvVarName, resolveEnvApiKey } from "./model-auth.js";
+import { resolveEnvApiKey } from "./model-auth.js";
 export { resolveOllamaApiBase } from "./models-config.providers.discovery.js";
 export { normalizeGoogleModelId, normalizeXaiModelId };
 
@@ -115,10 +121,6 @@ function resolveEnvApiKeyVarName(provider: string, env: NodeJS.ProcessEnv = proc
   }
   const match = /^(?:env: |shell env: )([A-Z0-9_]+)$/.exec(resolved.source);
   return match ? match[1] : undefined;
-}
-
-function resolveAwsSdkApiKeyVarName(env: NodeJS.ProcessEnv = process.env): string {
-  return resolveAwsSdkEnvVarName(env) ?? "AWS_PROFILE";
 }
 
 function normalizeHeaderValues(params: {
@@ -501,11 +503,14 @@ export function normalizeProviders(params: {
     const normalizedApiKey = normalizeOptionalSecretInput(normalizedProvider.apiKey);
     const hasConfiguredApiKey = Boolean(normalizedApiKey || normalizedProvider.apiKey);
     if (hasModels && !hasConfiguredApiKey) {
-      const authMode = normalizedProvider.auth ?? (normalizedKey === "amazon-bedrock" ? "aws-sdk" : undefined);
+      const authMode =
+        normalizedProvider.auth ?? (normalizedKey === AMAZON_BEDROCK_PROVIDER_ID ? "aws-sdk" : undefined);
       if (authMode === "aws-sdk") {
-        const apiKey = resolveAwsSdkApiKeyVarName(env);
+        // A marker, never an environment variable's name: pi reads a bare
+        // string as a literal key, and a Bedrock request would carry it as a
+        // bearer token. The Bedrock request wrapper drops the marker.
         mutated = true;
-        normalizedProvider = { ...normalizedProvider, apiKey };
+        normalizedProvider = { ...normalizedProvider, apiKey: AWS_SDK_CREDENTIALS_MARKER }; // secret-scan-ok: marker
       } else {
         const fromEnv =
           normalizedKey === "anthropic-vertex"
@@ -781,10 +786,11 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
   mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "paired"));
   mergeImplicitProviderSet(providers, await resolvePluginImplicitProviders(context, byOrder, "late"));
 
-  const implicitBedrock = await resolveImplicitBedrockProvider({
-    agentDir: params.agentDir,
+  const implicitBedrock = resolveImplicitBedrockProvider({
     config: params.config,
     env,
+    explicitProviders: params.explicitProviders,
+    authStore,
   });
   if (implicitBedrock) {
     const existing = providers["amazon-bedrock"];
@@ -824,35 +830,41 @@ export function resolveImplicitAnthropicVertexProvider(params: { env?: NodeJS.Pr
 
   return buildAnthropicVertexProvider({ env });
 }
-export async function resolveImplicitBedrockProvider(params: {
-  agentDir: string;
+/**
+ * Amazon Bedrock as an implicit models.json provider, the anthropic-vertex
+ * pattern: the catalogue's amazon-bedrock rows in one region, registered when
+ * Bedrock can be reached at all. That is a stored connection (a Bedrock API
+ * key connected under Providers), an amazon-bedrock auth profile, or the
+ * host's own AWS credentials (aws-credentials.ts: an AWS credential in the
+ * environment, or the `models.bedrockDiscovery.enabled: true` opt-in for an
+ * instance role or a profile in ~/.aws). `enabled: false` turns the host's
+ * credentials off and leaves a stored connection or profile working.
+ *
+ * The region is the connection's endpoint where one is configured, else the
+ * host's (resolveAmazonBedrockRegion); a stored connection's endpoint replaces
+ * this entry's through the providers overlay, which wins when models.json is
+ * merged. Only the rows served in that region at their stated price are
+ * listed (amazonBedrockModelsForRegion). No `auth` is stamped, so a vault key
+ * is resolved ahead of the host's credentials (model-auth.ts).
+ */
+export function resolveImplicitBedrockProvider(params: {
   config?: PlayerOneConfig;
   env?: NodeJS.ProcessEnv;
-}): Promise<ProviderConfig | null> {
+  explicitProviders?: Record<string, ProviderConfig> | null;
+  authStore?: ReturnType<typeof ensureAuthProfileStore>;
+}): ProviderConfig | null {
   const env = params.env ?? process.env;
-  const discoveryConfig = params.config?.models?.bedrockDiscovery;
-  const enabled = discoveryConfig?.enabled;
-  const hasAwsCreds = resolveAwsSdkEnvVarName(env) !== undefined;
-  if (enabled === false) {
+  const connection = params.explicitProviders?.[AMAZON_BEDROCK_PROVIDER_ID];
+  const hasProfile = params.authStore
+    ? listProfilesForProvider(params.authStore, AMAZON_BEDROCK_PROVIDER_ID).length > 0
+    : false;
+  if (!connection && !hasProfile && !bedrockHostCredentialsEnabled(params.config, env)) {
     return null;
   }
-  if (enabled !== true && !hasAwsCreds) {
-    return null;
-  }
-
-  const region = discoveryConfig?.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? "us-east-1";
-  const models = await discoverBedrockModels({
-    region,
-    config: discoveryConfig,
-  });
-  if (models.length === 0) {
-    return null;
-  }
-
-  return {
-    baseUrl: `https://bedrock-runtime.${region}.amazonaws.com`,
-    api: "bedrock-converse-stream",
-    auth: "aws-sdk",
-    models,
-  } satisfies ProviderConfig;
+  const region = bedrockRegionFromBaseUrl(connection?.baseUrl) ?? resolveAmazonBedrockRegion(params.config, env);
+  const provider = buildAmazonBedrockProvider({ region });
+  // A catalogue with no Bedrock rows (one published before Bedrock was
+  // curated), or a region where none is served, registers nothing rather than
+  // an empty provider.
+  return Array.isArray(provider.models) && provider.models.length > 0 ? provider : null;
 }

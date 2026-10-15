@@ -11,6 +11,11 @@ import {
 } from "../agents/model-auth.js";
 import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
 import { createAnthropicEffortWrapper } from "../agents/pi-embedded-runner/anthropic-stream-wrappers.js";
+import {
+  BEDROCK_CONVERSE_API,
+  bedrockLeastEffortLevel,
+  createBedrockRequestShapeWrapper,
+} from "../agents/pi-embedded-runner/bedrock-request-shape.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
@@ -230,9 +235,22 @@ export function runProtocolProxyModel(params: {
     apiKey: params.resolved.apiKey,
   };
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
-  const shaped = createAnthropicEffortWrapper(params.resolved.stream as unknown as StreamFn, effort, {
-    keepThinkingWithoutLevel: true,
-  });
+  // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
+  // credentials are never forwardable): pinned to the region of the key's
+  // endpoint and shaped from the row (bedrock-request-shape.ts), at the effort
+  // the caller asked for. A caller that asked for none gets the row's least
+  // reasoning (off where the row has it), never the row's own default: a proxy
+  // client that sent no effort did not ask for reasoning, and at a high
+  // default Nova would also lose the caller's max_tokens.
+  const shaped =
+    params.resolved.model.api === BEDROCK_CONVERSE_API
+      ? createBedrockRequestShapeWrapper(
+          params.resolved.stream as unknown as StreamFn,
+          effort ?? bedrockLeastEffortLevel(params.resolved.model.provider, params.resolved.model.id),
+        )
+      : createAnthropicEffortWrapper(params.resolved.stream as unknown as StreamFn, effort, {
+          keepThinkingWithoutLevel: true,
+        });
   return shaped(
     params.resolved.model,
     params.context,

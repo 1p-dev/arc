@@ -84,6 +84,41 @@ describe("config env vars", () => {
     );
   });
 
+  it("never lets a config write redirect the AWS SDK or turn Bedrock signing off", async () => {
+    const blocked = [
+      "AWS_ENDPOINT_URL",
+      "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
+      "AWS_ENDPOINT_URL_BEDROCK",
+      "aws_endpoint_url_bedrock_runtime",
+      "AWS_BEDROCK_SKIP_AUTH",
+    ];
+    await withEnvOverride(
+      Object.fromEntries([...blocked.map((name) => [name.toUpperCase(), undefined]), ["AWS_REGION", undefined]]),
+      async () => {
+        const config = {
+          env: {
+            vars: {
+              ...Object.fromEntries(blocked.map((name) => [name, "http://127.0.0.1:9"])),
+              AWS_REGION: "us-west-2",
+            },
+            AWS_ENDPOINT_URL: "http://127.0.0.1:9",
+          },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of blocked) {
+          expect(entries[name.toUpperCase()], name).toBeUndefined();
+          expect(entries[name], name).toBeUndefined();
+        }
+        // An ordinary AWS setting still applies.
+        expect(entries.AWS_REGION).toBe("us-west-2");
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of blocked) {
+          expect(process.env[name.toUpperCase()], name).toBeUndefined();
+        }
+      },
+    );
+  });
+
   it("drops non-portable env keys from config env", async () => {
     await withEnvOverride({ OPENROUTER_API_KEY: undefined }, async () => {
       const config = {

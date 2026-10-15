@@ -148,6 +148,7 @@ export async function modelsStatusCommand(
     "minimax",
     "minimax-portal",
     "qianfan-token-plan",
+    "amazon-bedrock",
   ];
   for (const provider of envProbeProviders) {
     if (resolveEnvApiKey(provider)) {

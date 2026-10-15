@@ -3,6 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { BEDROCK_SHAPED_API_PREFIX } from "./amazon-bedrock-region.js";
 import {
   ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR,
   anthropicOAuthClientVersion,
@@ -13,6 +14,7 @@ import { ensureCustomApiRegistered } from "./custom-api-registry.js";
 import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ollama-stream.js";
 import { streamSimple } from "./pi-api-registry.js";
 import { createAnthropicEffortWrapper } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
+import { BEDROCK_CONVERSE_API, createBedrockRequestShapeWrapper } from "./pi-embedded-runner/bedrock-request-shape.js";
 
 function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
   const suffix = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
@@ -44,6 +46,16 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
 function resolveAnthropicShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
   const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
   return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
+}
+
+/**
+ * The api a simple completion on Amazon Bedrock runs through: one per provider,
+ * base URL (its region) and level, so the region pin and the row's request
+ * shape are fixed per registration.
+ */
+function resolveBedrockShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
+  const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
+  return `${BEDROCK_SHAPED_API_PREFIX}${encodeURIComponent(provider)}:${url}:${level}`;
 }
 
 export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
@@ -92,6 +104,20 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
         providerBaseUrl,
         ...(thinking ? { thinkingLevel: thinking } : {}),
       }),
+    );
+    return { ...model, api };
+  }
+
+  if (model.api === BEDROCK_CONVERSE_API) {
+    // Amazon Bedrock: the request is pinned to the region of the model's
+    // endpoint and, for a catalogue row, shaped from the row exactly as a chat
+    // turn's is (pi-embedded-runner/bedrock-request-shape.ts). No level is
+    // `off`, which the row turns into its off setting or its lowest level.
+    const level = thinking ?? "off";
+    const api = resolveBedrockShapedApi(model.provider, model.baseUrl, level);
+    const shaped = createBedrockRequestShapeWrapper(streamSimple, level);
+    ensureCustomApiRegistered(api, (routed, context, options) =>
+      shaped({ ...routed, api: BEDROCK_CONVERSE_API } as typeof routed, context, options),
     );
     return { ...model, api };
   }

@@ -6,6 +6,7 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
@@ -13,7 +14,9 @@ import { withSignInClaimHeaders } from "./anthropic-oauth.js";
 import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { BEDROCK_CONVERSE_API } from "./pi-embedded-runner/bedrock-request-shape.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
 /**
@@ -186,6 +189,17 @@ export async function runPlayerOneCompactorCall(params: {
     ],
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
+  const reasoning = resolveCompactorReasoningLevel(params.model);
+  // Amazon Bedrock: the request goes through the Converse shaper, as every
+  // other Bedrock call does (simple-completion-transport.ts). It drops the
+  // models.json marker a SigV4 host's registry hands back as its "key", pins
+  // the request to its endpoint's region, refuses a key bound for any other
+  // host, and sends the row's own reasoning fields at the compactor's level
+  // rather than pi-ai's thinking budget, which Opus 5.5 and Haiku 5.5 refuse.
+  const sendModel =
+    params.model.api === BEDROCK_CONVERSE_API
+      ? prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel })
+      : params.model;
   // Ask for the target, bounded only by what the model can physically emit.
   //
   // This used to shrink the answer by subtracting our ESTIMATE of the source
@@ -228,14 +242,14 @@ export async function runPlayerOneCompactorCall(params: {
   try {
     response = await retryAsync(
       async () => {
-        const attempt = await invoke(params.model, context, {
+        const attempt = await invoke(sendModel, context, {
           apiKey: params.apiKey,
           // The client version for this model, when the catalogue raises it.
           headers: withSignInClaimHeaders(params.model, params.apiKey, params.headers),
           signal: params.signal,
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
-          reasoning: resolveCompactorReasoningLevel(params.model) as SimpleStreamOptions["reasoning"],
+          reasoning: reasoning as SimpleStreamOptions["reasoning"],
         });
         // completeSimple RESOLVES provider failures as a response with
         // stopReason "error" rather than throwing. Mapping that to a throw
