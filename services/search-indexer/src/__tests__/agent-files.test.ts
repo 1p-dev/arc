@@ -527,6 +527,32 @@ describe("agents registered by file", () => {
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta", "agent:gamma"]);
     expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one", "skill:managed-two"]);
   });
+
+  it("an agents scope run the index database fails records how far it got, not zeros", async () => {
+    // Agents are applied in id order: alpha is written and the bad file counted
+    // before zulu's write fails the database. The run row says so, as the
+    // hourly run's does.
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    writeAgent(fixture, "zulu");
+    writeRawAgentFile(fixture, "broken", "{ half-written");
+    fixture.db.exec(`
+      CREATE TRIGGER fail_zulu BEFORE INSERT ON search_documents
+      WHEN NEW.scope_key = 'agent:zulu'
+      BEGIN SELECT json('not json'); END
+    `);
+
+    const posted = await postScope(fixture.server, "agents");
+
+    expect(posted.status).toBe(500);
+    const run = fixture.db.prepare(
+      `SELECT status, processed_count, upserted_count, error_count
+         FROM search_sync_runs ORDER BY rowid DESC LIMIT 1`,
+    ).get();
+    expect(run).toMatchObject({ status: "failed", upserted_count: 1, error_count: 2 });
+    expect(Number(run?.processed_count)).toBeGreaterThanOrEqual(1);
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
+  });
 });
 
 function readSkillIds(fixture: Fixture): string[] {
