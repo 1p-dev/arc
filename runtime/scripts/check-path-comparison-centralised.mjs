@@ -85,13 +85,14 @@ const ALLOWED_TRAVERSAL_GUARDS = new Set([
   "src/infra/exec-obfuscation-detect.ts",
 
   // -- Identifiers that merely look path-shaped: provider/model routing keys,
-  //    log subsystem names, MIME types.
+  //    log subsystem names, MIME types, JSON pointers into a card's data model.
   "src/agents/harness-model.ts",
   "src/agents/model-key.ts",
   "src/agents/tools/image-tool.ts",
   "src/agents/tools/model-routing-status.ts",
   "src/logging/console.ts",
   "src/memory/internal.ts",
+  "src/ui-cards/build.ts",
 
   // -- Container-namespace paths. Inside the sandbox there is one spelling and
   //    the host's config home does not exist.

@@ -1012,6 +1012,8 @@ export function normalizeLegacyConfigHomePath(value: string, configHome: string)
       [`${home}/${dirname}`, configHome],
       [`~/${dirname}`, tildeHome],
     ]) {
+      // path-comparison-allow: how a stored string was WRITTEN, not where it points. A `~/` value is not
+      // a resolvable path, and this leaf imports nothing (the UI reads it), so `canon/paths.ts` is out of reach.
       if (rest === from || rest.startsWith(`${from}/`)) {
         return `${scheme}${to}${rest.slice(from.length)}`;
       }

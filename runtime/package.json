@@ -192,10 +192,6 @@
       "types": "./dist/plugin-sdk/discord-core.d.ts",
       "default": "./dist/plugin-sdk/discord-core.js"
     },
-    "./plugin-sdk/player-one-filesystem-migrations": {
-      "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
-      "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"
-    },
     "./plugin-sdk/engram": {
       "types": "./dist/plugin-sdk/engram.d.ts",
       "default": "./dist/plugin-sdk/engram.js"
@@ -363,6 +359,10 @@
     "./plugin-sdk/param-readers": {
       "types": "./dist/plugin-sdk/param-readers.d.ts",
       "default": "./dist/plugin-sdk/param-readers.js"
+    },
+    "./plugin-sdk/player-one-filesystem-migrations": {
+      "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
+      "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"
     },
     "./plugin-sdk/plugin-entry": {
       "types": "./dist/plugin-sdk/plugin-entry.d.ts",
