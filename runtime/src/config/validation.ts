@@ -2,6 +2,7 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listSandboxConfigProblems } from "../agents/sandbox/config-problems.js";
 import { RESERVED_CHANNEL_CONFIG_KEYS } from "../canon/channel-ids.js";
+import { resolveConfigHome } from "../canon/config-path.js";
 import { normalizeLegacyConfig } from "../canon/legacy-names.js";
 import { CHANNEL_IDS, normalizeChatChannelId } from "../channels/registry.js";
 import { withBundledPluginAllowlistCompat } from "../plugins/bundled-compat.js";
@@ -228,7 +229,9 @@ export function validateConfigObjectRaw(
 ): { ok: true; config: PlayerOneConfig } | { ok: false; issues: ConfigValidationIssue[] } {
   // Values an older build wrote read as this build's (operator ruling 45), so
   // the schema sees new spellings and a write persists them.
-  const normalizedRaw = normalizeLegacyConfig(normalizeLegacyWebSearchConfig(raw));
+  const normalizedRaw = normalizeLegacyConfig(normalizeLegacyWebSearchConfig(raw), {
+    configHome: resolveConfigHome(),
+  });
   const legacyIssues = findLegacyConfigIssues(normalizedRaw);
   if (legacyIssues.length > 0) {
     return {

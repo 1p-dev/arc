@@ -983,6 +983,55 @@ export const LEGACY_UI_VOICE_MEDIA_DATABASE_NAME = "easy:voice-media";
 export const LEGACY_CONFIG_FILENAMES: readonly string[] = ["easy.json", "openclaw.json"];
 export const LEGACY_CLI_COMMAND_NAMES: readonly string[] = ["easy", "openclaw"];
 
+// ---------------------------------------------------------------------------
+// D1. Paths under an old config home.
+
+/** The config-home directory names an older build used, newest first (D1). */
+export const LEGACY_CONFIG_HOME_DIRNAMES: readonly string[] = [".easy", ".openclaw", ".clawdbot", ".moldbot"];
+
+/**
+ * A whole-value path an older build stored under its config home, as this
+ * build's (D1): with `configHome` at `/home/u/.1p`, `/home/u/.openclaw/x` and
+ * `~/.easy/x` become `/home/u/.1p/x` and `~/.1p/x`. The old homes are
+ * siblings of `configHome`; on a host the window left them as links to it, so
+ * both spellings name the same files, and only the new one is written back.
+ * A string that only contains an old path, or a path under any other
+ * `.openclaw`, comes back as it is.
+ */
+export function normalizeLegacyConfigHomePath(value: string, configHome: string): string {
+  const scheme = value.startsWith("file://") ? "file://" : "";
+  const rest = value.slice(scheme.length);
+  const cut = configHome.lastIndexOf("/");
+  if (cut <= 0) {
+    return value;
+  }
+  const home = configHome.slice(0, cut);
+  const tildeHome = `~/${configHome.slice(cut + 1)}`;
+  for (const dirname of LEGACY_CONFIG_HOME_DIRNAMES) {
+    for (const [from, to] of [
+      [`${home}/${dirname}`, configHome],
+      [`~/${dirname}`, tildeHome],
+    ]) {
+      if (rest === from || rest.startsWith(`${from}/`)) {
+        return `${scheme}${to}${rest.slice(from.length)}`;
+      }
+    }
+  }
+  return value;
+}
+
+/**
+ * An agent entry (`agents.list[]`, or the `agent` of an `agents/<id>/agent.json`)
+ * with its `workspace` and `agentDir` read under this build's config home.
+ */
+export function normalizeLegacyAgentEntryPaths<T>(entry: T, configHome: string): T {
+  if (!isRecord(entry)) {
+    return entry;
+  }
+  const path = (value: string) => normalizeLegacyConfigHomePath(value, configHome);
+  return mapStringField(mapStringField(entry, "workspace", path), "agentDir", path) as T;
+}
+
 /** Apply `map` to `record[key]` when the key is there. */
 function mapAt(record: PlainRecord, key: string, map: (value: unknown) => unknown): PlainRecord {
   return hasOwn(record, key) ? withField(record, key, map(record[key])) : record;
@@ -1018,11 +1067,14 @@ function eachKey(normalize: (key: string) => string): (value: unknown) => unknow
  *     (C8);
  *   - the `models.providers` and `agents.defaults.models` keys, and the
  *     `auth` block as an auth-profile store (C9);
- *   - the env names in `env.vars` and on `env` itself (C1, by D5).
+ *   - the env names in `env.vars` and on `env` itself (C1, by D5);
+ *   - with `configHome`, `agents.defaults.workspace` and each
+ *     `agents.list[]` entry's `workspace` and `agentDir` under an old config
+ *     home (D1). Agent files are read through the same entry map.
  * Tool groups (C7) and an agent's own skill list are read where they are
  * expanded, so agent files and per-agent overrides are covered too.
  */
-export function normalizeLegacyConfig<T>(config: T): T {
+export function normalizeLegacyConfig<T>(config: T, options: { configHome?: string } = {}): T {
   if (!isRecord(config)) {
     return config;
   }
@@ -1061,7 +1113,29 @@ export function normalizeLegacyConfig<T>(config: T): T {
   out = mapAt(out, "agents", within("defaults", within("models", eachKey(normalizeLegacyModelRef))));
   out = mapAt(out, "auth", normalizeLegacyAuthProfileStore);
   out = mapAt(out, "env", normalizeLegacyConfigEnv);
+  const configHome = options.configHome;
+  if (configHome) {
+    const agentPaths = (entry: unknown) => normalizeLegacyAgentEntryPaths(entry, configHome);
+    out = mapAt(out, "agents", (agents) =>
+      within("list", (list) => (Array.isArray(list) ? mapEach(list, agentPaths) : list))(
+        within("defaults", agentPaths)(agents),
+      ),
+    );
+  }
   return out as T;
+}
+
+/** A list mapped element by element, the same array when nothing changed. */
+function mapEach(values: readonly unknown[], map: (value: unknown) => unknown): unknown[] {
+  let out: unknown[] | undefined;
+  values.forEach((value, index) => {
+    const next = map(value);
+    if (next !== value) {
+      out ??= [...values];
+      out[index] = next;
+    }
+  });
+  return out ?? (values as unknown[]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1354,9 +1428,10 @@ function legacyEnvNameWinners(records: readonly PlainRecord[]): Map<string, stri
     const rank = (name: string) =>
       (names.get(name) ? 0 : LEGACY_ENV_NAME_PREFIXES.length) +
       LEGACY_ENV_NAME_PREFIXES.findIndex((prefix) => name.startsWith(prefix));
-    // The UI compiles this file against ES2022, which has no toSorted; sorting
-    // the fresh copy in place is the same thing.
-    const [winner] = [...names.keys()].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+    // Only the first is wanted, so take the least rather than sort: the UI
+    // compiles this file against ES2022, which has no toSorted.
+    const before = (a: string, b: string) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
+    const winner = [...names.keys()].reduce((best, name) => (before(name, best) < 0 ? name : best));
     winners.set(next, winner);
   }
   return winners;

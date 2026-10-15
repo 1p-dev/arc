@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // held to the same cases (the boot hydration calls it directly now).
 import { listAgentIds } from "../agents/agent-scope.js";
 const registeredAgentIdsFromConfig = (config: Record<string, unknown>): string[] => listAgentIds(config as never);
-import { readAgentEntryFile } from "./agent-files.js";
+import { resolveConfigHome } from "../canon/config-path.js";
+import { composeAgentsListFromFiles, readAgentEntryFile } from "./agent-files.js";
 
 // readAgentEntryFile is the tools-phase hook's source for a jailed agent's
 // persisted allowlist. The hook ctx carries NO config (runtime's
@@ -116,5 +117,26 @@ describe("registeredAgentIdsFromConfig", () => {
         agents: { list: [{ id: "Scout" }, { id: "sc out" }] },
       }),
     ).toEqual([]);
+  });
+});
+
+describe("an agent file an older build wrote", () => {
+  it("reads its workspace and agentDir under this build's config home", () => {
+    const configHome = resolveConfigHome();
+    const old = path.join(path.dirname(configHome), ".openclaw");
+    writeAgentFile("main", {
+      id: "main",
+      workspace: path.join(old, "workspaces", "main"),
+      agentDir: path.join(old, "agents", "main"),
+    });
+
+    const entry = readAgentEntryFile("main");
+    expect(entry?.workspace).toBe(path.join(configHome, "workspaces", "main"));
+    expect(entry?.agentDir).toBe(path.join(configHome, "agents", "main"));
+
+    const composed = composeAgentsListFromFiles({}, { env: { ...process.env, PLAYER_ONE_AGENT_FILES: "only" } });
+    expect(composed.agents?.list?.[0]?.workspace).toBe(path.join(configHome, "workspaces", "main"));
+    // Nothing is rewritten on disk; the next save of the agent writes the new path.
+    expect(fs.readFileSync(path.join(dir, "agents", "main", "agent.json"), "utf-8")).toContain(".openclaw");
   });
 });

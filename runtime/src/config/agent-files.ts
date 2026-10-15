@@ -24,6 +24,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
+import { resolveConfigHome } from "../canon/config-path.js";
+import { normalizeLegacyAgentEntryPaths } from "../canon/legacy-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { PlayerOneConfig } from "./config.js";
@@ -391,7 +393,7 @@ export function listAgentEntryFiles(
       result.issues.push(`${filePath}: missing "agent" field`);
       continue;
     }
-    const validated = AgentEntrySchema.safeParse(wrapper.agent);
+    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(wrapper.agent, resolveConfigHome()));
     if (!validated.success) {
       const detail = validated.error.issues
         .map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`)
@@ -430,7 +432,7 @@ export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = pro
   try {
     const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
     const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
-    const validated = AgentEntrySchema.safeParse(agent);
+    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(agent, resolveConfigHome()));
     if (!validated.success) {
       return undefined;
     }

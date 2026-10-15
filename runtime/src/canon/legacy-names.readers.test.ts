@@ -7,7 +7,12 @@ import {
   dynamicToolSecretSlotOf,
 } from "../agents/tools/dynamic/secret-slot-alias.js";
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
-import { LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX, LEGACY_PACKAGE_MANIFEST_KEYS } from "./legacy-names.js";
+import {
+  LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX,
+  LEGACY_PACKAGE_MANIFEST_KEYS,
+  normalizeLegacyConfig,
+  normalizeLegacyConfigHomePath,
+} from "./legacy-names.js";
 
 /**
  * The one-line fallbacks at the readers that take an old spelling where a
@@ -57,5 +62,56 @@ describe("a dynamic-tool secret slot alias", () => {
     expect(dynamicToolSecretSlotOf(`${LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX}github_token`)).toBe("github_token");
     expect(dynamicToolSecretSlotOf("github token")).toBeUndefined();
     expect(dynamicToolSecretSlotOf("other:dynamic-tool-secret:x")).toBeUndefined();
+  });
+});
+
+describe("a path an older build stored under its config home reads under ours (D1)", () => {
+  const home = "/home/u/.1p";
+
+  it("maps the old homes, absolute and with a tilde, and keeps the rest of the path", () => {
+    expect(normalizeLegacyConfigHomePath("/home/u/.openclaw/workspaces/main", home)).toBe(
+      "/home/u/.1p/workspaces/main",
+    );
+    expect(normalizeLegacyConfigHomePath("/home/u/.easy/agents/main", home)).toBe("/home/u/.1p/agents/main");
+    expect(normalizeLegacyConfigHomePath("/home/u/.clawdbot", home)).toBe("/home/u/.1p");
+    expect(normalizeLegacyConfigHomePath("~/.moldbot/workspace", home)).toBe("~/.1p/workspace");
+    expect(normalizeLegacyConfigHomePath("file:///home/u/.openclaw/x", home)).toBe("file:///home/u/.1p/x");
+  });
+
+  it("leaves a path that is not under an old home as it is", () => {
+    for (const value of [
+      "/home/u/.1p/workspaces/main",
+      "/home/other/.openclaw/workspaces/main",
+      "/srv/projects/.openclaw/notes",
+      "/home/u/.openclawx/workspaces",
+      "see /home/u/.openclaw/workspaces/main",
+      "/data/state/agents/main",
+    ]) {
+      expect(normalizeLegacyConfigHomePath(value, home)).toBe(value);
+    }
+  });
+
+  it("maps agents.defaults.workspace and each agent's workspace and agentDir when given the config home", () => {
+    const config = {
+      agents: {
+        defaults: { workspace: "/home/u/.easy/workspace" },
+        list: [
+          { id: "main", workspace: "/home/u/.openclaw/workspaces/main", agentDir: "/home/u/.openclaw/agents/main" },
+          { id: "other", workspace: "/srv/other" },
+        ],
+      },
+    };
+    const before = JSON.stringify(config);
+    const out = normalizeLegacyConfig(config, { configHome: home });
+    expect(out.agents.defaults.workspace).toBe("/home/u/.1p/workspace");
+    expect(out.agents.list[0]).toEqual({
+      id: "main",
+      workspace: "/home/u/.1p/workspaces/main",
+      agentDir: "/home/u/.1p/agents/main",
+    });
+    expect(out.agents.list[1]).toBe(config.agents.list[1]);
+    // Read old, write new: the input is not touched, and without a home nothing moves.
+    expect(JSON.stringify(config)).toBe(before);
+    expect(normalizeLegacyConfig(config).agents.list[0].workspace).toBe("/home/u/.openclaw/workspaces/main");
   });
 });
