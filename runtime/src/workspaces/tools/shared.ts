@@ -7,7 +7,13 @@
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import {
+  FORCE_DISABLED_FILES,
+  PROMPT_CONFIG_FILENAME,
+  STANDARD_BOOTSTRAP_FILES,
+} from "../../agents/prompt-config/config.js";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
+import { WORKSPACE_SKILL_ROOTS } from "../../agents/skills/workspace-skill-roots.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
@@ -17,6 +23,7 @@ import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
+  type AccessibleWorkspace,
   isPathWithinWorkspace,
   requireWorkspaceBasePathAccess,
   requireWorkspaceFileAccess,
@@ -142,6 +149,37 @@ export function ownWorkspaceNote(chosen: ResolvedToolWorkspaceId): string | null
     : null;
 }
 
+/**
+ * The file-level ACL for a tool call, asked about both names a path has.
+ *
+ * As spelt, because that is the contract agents have always had: the ACL reads
+ * a leading slash as the host's, so `/tmp/report.md` and `/etc/hosts` answer
+ * `invalid_workspace_path` rather than landing at, or reading, a file of that
+ * name inside the workspace.
+ *
+ * As written, because the writer reads the same leading slash as the
+ * workspace's own root: `/<root>/engram/x.md` is a file nested under the root
+ * to the writer, and an authority decision about one file followed by a write
+ * to another is the defect every guard here was moved off. Both must pass, so
+ * the call is refused whenever either reading would refuse it. The two differ
+ * only for a leading slash (and a backslash on Windows), so every other path
+ * is asked once.
+ */
+async function requireToolFileAccess(
+  workspaceId: string,
+  basePath: string | undefined,
+  relativePath: string,
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<AccessibleWorkspace> {
+  const asSpelt = await requireWorkspaceFileAccess(workspaceId, basePath, relativePath, context, requirement);
+  const asWritten = normaliseRelativePath(relativePath);
+  if (asWritten === (relativePath || ".")) {
+    return asSpelt;
+  }
+  return requireWorkspaceFileAccess(workspaceId, basePath, asWritten, context, requirement);
+}
+
 export async function resolveAccessibleRef(
   workspaceId: string,
   basePath: string | undefined,
@@ -157,19 +195,9 @@ export async function resolveAccessibleRef(
   workspace: Workspace;
   ref: WorkspaceRef;
 }> {
-  // The ACL reads the name the writer will: `requireWorkspaceFileAccess` runs a
-  // bare `path.resolve`, which takes `/<root>/engram/x.md` as itself (Memory
-  // rights) while `resolveWorkspacePath` nests it under the root (Workspace
-  // rights), and refuses `/notes.md` that the writer reads as the root's own.
   const access =
     relativePath !== undefined
-      ? await requireWorkspaceFileAccess(
-          workspaceId,
-          basePath,
-          normaliseRelativePath(relativePath),
-          context,
-          requirement,
-        )
+      ? await requireToolFileAccess(workspaceId, basePath, relativePath, context, requirement)
       : await requireWorkspaceBasePathAccess(workspaceId, basePath, context, requirement);
   const uri = access.basePath ? path.join(access.workspace.localPath, access.basePath) : access.workspace.localPath;
   if (access.basePath) {
@@ -358,6 +386,15 @@ const VERB_WORDING: Record<WorkspaceMutationVerb, string> = {
  * The jail's arm: when `caller` is a jailed agent, the owner-maintained files
  * (`jailOwnerMaintainedRefusal`) are refused too, on every verb and with no
  * memory exemption. It lives here so it reads the same name as the rest.
+ *
+ * THROWS `invalid_workspace_path` for a path that leaves `resolved.ref`, from
+ * the resolver it shares with the writer, and whatever else that resolver or
+ * the protection lookup throws. It does not catch them, because no answer it
+ * could return would be the honest one: `null` lets the operation run and a
+ * refusal names the wrong reason. Every caller must treat a throw as a
+ * refusal. The workspace tools call it inside the `try` that turns any error
+ * into a failed result, and `a2a/files/transfer-storage.ts` refuses the
+ * publish.
  */
 export function structuralPathRefusal(args: {
   resolved: {
@@ -429,11 +466,15 @@ function normaliseEntry(entry: string): string {
 }
 
 /**
- * Whether the caller is a jailed agent. Fails CLOSED: the gate this replaces
- * caught an error from the check and let the write through, which left the
+ * Whether the caller is a jailed agent, by its own id or, failing that, the
+ * agent its session key names. Fails CLOSED: the gate this replaces caught an
+ * error from the check and let the write through, which left the
  * owner-maintained files guarded only when nothing went wrong.
+ *
+ * Exported for `workspace_write_file`, whose `source_path` a jailed caller is
+ * refused outright.
  */
-function callerIsJailed(caller: WorkspaceCallerContext): boolean {
+export function callerIsJailed(caller: WorkspaceCallerContext): boolean {
   const agentId = callerAgentId(caller);
   if (!agentId) {
     return false;
@@ -445,10 +486,46 @@ function callerIsJailed(caller: WorkspaceCallerContext): boolean {
   }
 }
 
+type JailOwnerMaintained = {
+  /** Files at the workspace root, lower-cased. */
+  files: ReadonlySet<string>;
+  /** Trees from the workspace root, lower-cased: the root of each and everything under it. */
+  trees: readonly string[];
+};
+
+let jailOwnerMaintained: JailOwnerMaintained | undefined;
+
 /**
- * What a JAILED agent may not change in a workspace, whatever the verb:
- * `AGENTS.md` and `ROLE.md` at the root and the `KNOWLEDGE/` tree, which its
- * owner maintains (with `sandbox_agent_edit`), and the canon's agent-write-only
+ * What a jailed agent's owner maintains in a workspace, from the modules that
+ * own the names, so a file the prompt starts loading is covered the day it
+ * does rather than the day somebody remembers this list.
+ *
+ * Files: every bootstrap file the prompt can load (`STANDARD_BOOTSTRAP_FILES`
+ * less the force-disabled ones, which never load): AGENTS.md, ROLE.md,
+ * BOOTSTRAP.md, ONBOARDING.md, SENTRY.md, MEMORY.md and memory.md today. And
+ * prompt-config.json, which chooses among them and names the force-loaded
+ * skills. Trees: KNOWLEDGE/ and the workspace's own skill roots, skills/ and
+ * .agents/skills/, which load into the agent's skill list.
+ *
+ * Built on first use rather than at import, so a test that doubles the prompt
+ * config module without these names still loads this one.
+ */
+function jailOwnerMaintainedNames(): JailOwnerMaintained {
+  jailOwnerMaintained ??= {
+    files: new Set(
+      [...STANDARD_BOOTSTRAP_FILES.filter((name) => !FORCE_DISABLED_FILES.includes(name)), PROMPT_CONFIG_FILENAME].map(
+        (name) => name.toLowerCase(),
+      ),
+    ),
+    trees: ["KNOWLEDGE", ...WORKSPACE_SKILL_ROOTS].map((tree) => tree.toLowerCase()),
+  };
+  return jailOwnerMaintained;
+}
+
+/**
+ * What a JAILED agent may not change in a workspace, whatever the verb: the
+ * files and trees that shape its prompt and its skills, which its owner
+ * maintains (with `sandbox_agent_edit`), and the canon's agent-write-only
  * files, which only `suggestion_record` writes.
  *
  * Decided on the workspace-root-relative name the operation touches. The gate
@@ -458,6 +535,10 @@ function callerIsJailed(caller: WorkspaceCallerContext): boolean {
  * file it existed to protect. It also ran on write and edit only, so a jailed
  * agent could delete or move the same files. Case-insensitive, because a
  * case-insensitive mount opens `role.md` as `ROLE.md`.
+ *
+ * A path that CONTAINS a tree is refused as well as one inside it: a recursive
+ * delete of `.agents` removes `.agents/skills`, and a folder moved onto an
+ * absent `.agents` creates it.
  */
 function jailOwnerMaintainedRefusal(
   workspaceRelative: string,
@@ -470,10 +551,14 @@ function jailOwnerMaintainedRefusal(
       message: `"${workspaceRelative}" is the notebook suggestion_record keeps for your owner and cannot be ${VERB_WORDING[verb]} here. Add to it with suggestion_record.`,
     };
   }
-  if (name === "agents.md" || name === "role.md" || name === "knowledge" || name.startsWith("knowledge/")) {
+  const { files, trees } = jailOwnerMaintainedNames();
+  const ownerMaintained =
+    files.has(name) ||
+    trees.some((tree) => name === tree || name.startsWith(`${tree}/`) || tree.startsWith(`${name}/`));
+  if (ownerMaintained) {
     return {
       code: "protected_path",
-      message: `"${workspaceRelative}" is owner-maintained and cannot be ${VERB_WORDING[verb]}. Use suggestion_record to note what you would like changed; your owner maintains AGENTS.md, ROLE.md and KNOWLEDGE/.`,
+      message: `"${workspaceRelative}" shapes your instructions, knowledge or skills, so your owner maintains it and it cannot be ${VERB_WORDING[verb]}. Use suggestion_record to note what you would like changed.`,
     };
   }
   return null;

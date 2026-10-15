@@ -2148,7 +2148,12 @@ export async function copyWorkspacePath(
   destRef: WorkspaceRef,
   destRelativePath: string,
 ): Promise<{ path: string }> {
-  const { abs: srcAbs } = resolveWorkspacePath(srcRef, srcRelativePath);
+  const { abs: srcAbs, relative: srcRelative } = resolveWorkspacePath(srcRef, srcRelativePath);
+  // Copying the source root would carry the whole Workspace, or a basePath's
+  // whole subtree, into the destination, and into itself when the two are one.
+  if (!srcRelative) {
+    throw new Error("workspace_directory_root_forbidden");
+  }
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {

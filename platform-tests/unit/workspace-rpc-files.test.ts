@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 
@@ -520,5 +520,70 @@ describe("a destructive call is guarded on the entry it touches, not on the stri
     expect(toOutside).toBe(false);
     expect(existsSync(join(directory, "a.md"))).toBe(false);
     expectIntact(source);
+  });
+
+  it.each(["", ".", "x/..", "docs/.."])("copy refuses the Workspace root as its source, spelt %j", async (spelling) => {
+    // Delete and move refuse the root; a copy of it carried the whole
+    // Workspace, AGENTS.md and engram/ included, into the destination.
+    const source = await seeded();
+    const dest = await makeWorkspace("Copy target");
+    const destBefore = readdirSync(dest.localPath).toSorted();
+
+    const [success, payload, error] = await call("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: spelling, destWorkspaceId: dest.id, destPath: "",
+    });
+
+    expect(success).toBe(false);
+    expect(payload).toBeUndefined();
+    expect(error).toEqual({
+      code: "protected_path",
+      message: "The Workspace root itself cannot be copied. Name a path inside it.",
+    });
+    expect(readdirSync(dest.localPath).toSorted()).toEqual(destBefore);
+    expect(existsSync(join(dest.localPath, basename(source.localPath)))).toBe(false);
+    expectIntact(source);
+  });
+
+  it("refuses a copy of the root into its own Workspace, which would recurse into itself", async () => {
+    const source = await seeded();
+
+    const [success, , error] = await call("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: "x/..", destWorkspaceId: source.id, destPath: "docs",
+    });
+
+    expect(success).toBe(false);
+    expect(error).toMatchObject({ code: "protected_path" });
+    expect(existsSync(join(source.localPath, "docs", basename(source.localPath)))).toBe(false);
+    expectIntact(source);
+  });
+
+  it("fails closed when it cannot work out the entry, rather than letting the operation decide", async () => {
+    // A path that is not a string cannot be resolved. The guard used to answer
+    // "not protected" for any throw and hand the call on; only a path that
+    // leaves the root is the operation's to refuse.
+    const ws = await seeded();
+    const other = await makeWorkspace("Elsewhere");
+    const attempts: Array<[string, Record<string, unknown>, string]> = [
+      ["workspace.files.delete", { workspaceId: ws.id, path: 42 }, "deleted"],
+      ["workspace.files.rename", { workspaceId: ws.id, path: { not: "a path" }, newName: "x.md" }, "renamed"],
+      ["workspace.files.move", { workspaceId: ws.id, path: ["docs"], destPath: "" }, "moved"],
+      ["workspace.files.crossMove", {
+        sourceWorkspaceId: ws.id, sourcePath: 7, destWorkspaceId: other.id, destPath: "",
+      }, "moved"],
+      ["workspace.files.copy", {
+        sourceWorkspaceId: ws.id, sourcePath: true, destWorkspaceId: other.id, destPath: "",
+      }, "copied"],
+    ];
+
+    for (const [method, params, verb] of attempts) {
+      const [success, payload, error] = await call(method, params);
+      expect(success, method).toBe(false);
+      expect(payload, method).toBeUndefined();
+      expect(error, method).toEqual({
+        code: "protected_path",
+        message: `Could not check whether that path is protected, so it was not ${verb}. Try again, and if this repeats, report it.`,
+      });
+    }
+    expectIntact(ws);
   });
 });

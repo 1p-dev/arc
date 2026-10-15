@@ -8,6 +8,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveUserPath } from "../../utils.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
+import { WORKSPACE_SKILL_ROOTS } from "./workspace-skill-roots.js";
 
 type SkillsChangeEvent = {
   workspaceDir?: string;
@@ -68,8 +69,9 @@ function emit(event: SkillsChangeEvent) {
 function resolveWatchPaths(workspaceDir: string, config?: PlayerOneConfig): string[] {
   const paths: string[] = [];
   if (workspaceDir.trim()) {
-    paths.push(path.join(workspaceDir, "skills"));
-    paths.push(path.join(workspaceDir, ".agents", "skills"));
+    for (const root of WORKSPACE_SKILL_ROOTS) {
+      paths.push(path.join(workspaceDir, root));
+    }
   }
   paths.push(resolvePlayerOneManagedSkillsDir());
   paths.push(path.join(os.homedir(), ".agents", "skills"));
@@ -141,7 +143,7 @@ export function registerSkillsChangeListener(listener: (event: SkillsChangeEvent
  */
 export function isWorkspaceLocalSkillPath(workspaceDir: string, changedPath: string): boolean {
   const resolved = path.resolve(changedPath);
-  for (const root of [path.join(workspaceDir, "skills"), path.join(workspaceDir, ".agents", "skills")]) {
+  for (const root of WORKSPACE_SKILL_ROOTS.map((skillRoot) => path.join(workspaceDir, skillRoot))) {
     // Through the canon API: the roots are built from the agent workspace
     // while the changed path arrives from a watcher whose targets also include
     // `<configHome>/skills`, `~/.agents/skills` and configured extra dirs. Raw,

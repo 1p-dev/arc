@@ -24,6 +24,7 @@ import type {
   SkillEntry,
   SkillSnapshot,
 } from "./types.js";
+import { WORKSPACE_AGENTS_SKILLS_DIR, WORKSPACE_SKILLS_DIR } from "./workspace-skill-roots.js";
 
 const fsp = fs.promises;
 const skillsLogger = createSubsystemLogger("skills");
@@ -588,7 +589,7 @@ function loadSkillEntries(
   };
 
   const managedSkillsDir = opts?.managedSkillsDir ?? resolvePlayerOneManagedSkillsDir();
-  const workspaceSkillsDir = path.resolve(workspaceDir, "skills");
+  const workspaceSkillsDir = path.resolve(workspaceDir, WORKSPACE_SKILLS_DIR);
   const bundledSkillsDir = opts?.bundledSkillsDir ?? resolveBundledSkillsDir();
   const extraDirsRaw = opts?.config?.skills?.load?.extraDirs ?? [];
   const extraDirs = extraDirsRaw.map((d) => (typeof d === "string" ? d.trim() : "")).filter(Boolean);
@@ -633,7 +634,7 @@ function loadSkillEntries(
     source: "agents-skills-personal",
     shareable: true,
   });
-  const projectAgentsSkillsDir = path.resolve(workspaceDir, ".agents", "skills");
+  const projectAgentsSkillsDir = path.resolve(workspaceDir, WORKSPACE_AGENTS_SKILLS_DIR);
   const projectAgentsSkills = loadSkills({
     dir: projectAgentsSkillsDir,
     source: "agents-skills-project",

@@ -313,6 +313,40 @@ describe("copy and cross-move land inside the destination workspace", () => {
     expect(fs.existsSync(path.join(source, "moved.txt"))).toBe(false);
     expect(fs.readFileSync(path.join(destination, "moved.txt"), "utf-8")).toBe("moved\n");
   });
+
+  it("never copies the source root, of a Workspace or of a basePath, however it is spelt", async () => {
+    // The floor under the file browser's own refusal: a copy of the root
+    // carries the whole Workspace (or a job folder's whole subtree, when the
+    // ref is narrowed to a basePath) into the destination, and into itself
+    // when the two are one Workspace.
+    const source = makeTree("copy-root-source");
+    const destination = makeTree("copy-root-destination");
+    fs.writeFileSync(path.join(source, "AGENTS.md"), "structure\n");
+    fs.mkdirSync(path.join(source, "jobs", "run"), { recursive: true });
+    fs.writeFileSync(path.join(source, "jobs", "run", "out.txt"), "job output\n");
+    const narrowed = refFor(path.join(source, "jobs", "run"));
+
+    for (const spelling of ["", ".", "./", "x/..", "jobs/.."]) {
+      await expect(
+        copyWorkspacePath(refFor(source), spelling, refFor(destination), ""),
+        `workspace root spelt ${JSON.stringify(spelling)}`,
+      ).rejects.toThrow("workspace_directory_root_forbidden");
+    }
+    for (const spelling of ["", ".", "x/.."]) {
+      await expect(
+        copyWorkspacePath(narrowed, spelling, refFor(destination), ""),
+        `basePath root spelt ${JSON.stringify(spelling)}`,
+      ).rejects.toThrow("workspace_directory_root_forbidden");
+    }
+    await expect(
+      copyWorkspacePath(refFor(source), "", refFor(source), "copy"),
+    ).rejects.toThrow("workspace_directory_root_forbidden");
+
+    expect(fs.readdirSync(destination)).toEqual([]);
+    expect(fs.existsSync(path.join(source, "copy"))).toBe(false);
+    // The control: an entry inside the basePath still copies.
+    expect((await copyWorkspacePath(narrowed, "out.txt", refFor(destination), "")).path).toBe("out.txt");
+  });
 });
 
 describe("workspace protection has two modes", () => {

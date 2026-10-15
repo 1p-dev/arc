@@ -16,6 +16,7 @@ import {
   createWorkspaceDeleteFileTool,
   createWorkspaceEditFileTool,
   createWorkspaceMoveFileTool,
+  createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
 } from "../../runtime/src/workspaces/tools.js";
 
@@ -375,35 +376,66 @@ describe("the guard follows the workspace, not the caller's basePath", () => {
 
 describe("the ACL, the guard and the writer read one name", () => {
   // The writer reads a leading slash as the workspace's own root and nests a
-  // host-absolute path under it. The ACL used to run a bare `path.resolve` on the
-  // caller's spelling, so it refused `/notes/abs.md`, which the writer would have
-  // put at notes/abs.md, and took `/<root>/AGENTS.md` as the root's own file
-  // while the write landed somewhere else. An authority decision about one file
-  // and a write to another is the shape this pins against.
-  it("reads a leading slash as the workspace's own root, as the writer does", async () => {
+  // host-absolute path under it. The ACL reads the same slash as the host's, and
+  // a path it places outside the workspace has always been answered
+  // `invalid_workspace_path`: that is the contract agents were given, and a
+  // security fix is not the place to change it. So the ACL is asked about both
+  // names, the one spelt and the one the writer writes, and either can refuse.
+  // What must never happen again is an authority decision about one file and a
+  // write to another: `/<root>/AGENTS.md` was judged as the root's own file
+  // while the write landed somewhere else.
+  it("refuses a host path outside the workspace as it always has, and writes nothing", async () => {
     const { workspace, context } = await projectWorkspace("leading-slash");
     seedStructuralFiles(workspace.localPath);
     const before = readFileSync(join(workspace.localPath, "AGENTS.md"), "utf-8");
 
-    const written = payload<{ path: string }>(
+    const report = payload<Refusal>(
       await createWorkspaceWriteFileTool(context).execute("1", {
         workspaceId: workspace.id,
+        path: "/tmp/report.md",
+        content: "contained?\n",
+      }),
+    );
+    const notes = payload<Refusal>(
+      await createWorkspaceWriteFileTool(context).execute("2", {
+        workspaceId: workspace.id,
         path: "/notes/abs.md",
-        content: "inside\n",
+        content: "inside?\n",
       }),
     );
     const agents = payload<Refusal>(
-      await createWorkspaceWriteFileTool(context).execute("2", {
+      await createWorkspaceWriteFileTool(context).execute("3", {
         workspaceId: workspace.id,
         path: "/AGENTS.md",
         content: PROBE_BYTES,
       }),
     );
 
-    expect(written.path).toBe("notes/abs.md");
-    expect(readFileSync(join(workspace.localPath, "notes", "abs.md"), "utf-8")).toBe("inside\n");
-    expect(agents.error).toBe("protected_path");
+    expect(report).toMatchObject({
+      status: "error",
+      error: "workspace_write_file_failed",
+      message: "invalid_workspace_path",
+    });
+    expect(notes).toMatchObject({ status: "error", message: "invalid_workspace_path" });
+    expect(agents).toMatchObject({ status: "error", message: "invalid_workspace_path" });
+    expect(existsSync(join(workspace.localPath, "tmp"))).toBe(false);
+    expect(existsSync(join(workspace.localPath, "notes", "abs.md"))).toBe(false);
     expect(readFileSync(join(workspace.localPath, "AGENTS.md"), "utf-8")).toBe(before);
+  });
+
+  it("answers a read of a host path as an invalid path, not as a missing workspace file", async () => {
+    const { workspace, context } = await projectWorkspace("read-host-path");
+    seedStructuralFiles(workspace.localPath);
+
+    const hosts = payload<Refusal>(
+      await createWorkspaceReadFileTool(context).execute("1", { workspaceId: workspace.id, path: "/etc/hosts" }),
+    );
+
+    expect(hosts).toMatchObject({
+      status: "error",
+      error: "workspace_read_file_failed",
+      message: "invalid_workspace_path",
+    });
   });
 
   it.skipIf(process.platform === "win32")(

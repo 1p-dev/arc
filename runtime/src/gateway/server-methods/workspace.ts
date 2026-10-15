@@ -122,26 +122,84 @@ function refuseEngramWorkspaceMutation(workspace: { agentId?: string | null }, r
  * of entry count: the path itself is protected, sits in a protected tree, or
  * contains a protected entry. A path that leaves the root is left to the
  * operation, which refuses it in its own words.
+ *
+ * Fails CLOSED. `invalid_workspace_path` is the one throw it knows to be that
+ * case; anything else it cannot decide is refused, because a guard that
+ * answers "not protected" when it could not look is how `x/../AGENTS.md` was
+ * removed in the first place.
  */
 function destructiveProtectionRefusal(
   workspace: Workspace,
   rawPath: string,
   verb: "deleted" | "renamed" | "moved",
 ): { code: "protected_path"; message: string } | null {
-  let target: string;
-  try {
-    target = workspaceRelativeTarget(workspace.localPath, { provider: "local", uri: workspace.localPath }, rawPath);
-  } catch {
+  return guardedFileBrowserCheck(verb, () => {
+    const target = fileBrowserTarget(workspace, rawPath);
+    if (target === null) {
+      return null;
+    }
+    if (!target) {
+      return workspaceRootRefusal(verb);
+    }
+    const protection = getWorkspaceProtection(workspace);
+    if (isProtectedPath(protection, target) || protectedPathsWithin(protection, target).length > 0) {
+      return { code: "protected_path", message: `"${target}" is protected and cannot be ${verb}.` };
+    }
     return null;
+  });
+}
+
+/**
+ * The refusal for a copy whose SOURCE is the Workspace root, or null.
+ *
+ * A copy removes nothing, so the protection lists do not apply to its source.
+ * The root does: copying it carries every file in the Workspace, AGENTS.md and
+ * engram/ included, into the destination, and a copy into the same Workspace
+ * recurses into itself. `""`, `.` and `x/..` all name it. Fails closed, as the
+ * destructive guard does.
+ */
+function copySourceRefusal(workspace: Workspace, rawPath: string): { code: "protected_path"; message: string } | null {
+  return guardedFileBrowserCheck("copied", () =>
+    fileBrowserTarget(workspace, rawPath) === "" ? workspaceRootRefusal("copied") : null,
+  );
+}
+
+/**
+ * The workspace-root-relative name a file-browser path touches: `""` for the
+ * root itself, null for a path that leaves the root (the operation refuses it
+ * in its own words). Throws anything else.
+ */
+function fileBrowserTarget(workspace: Workspace, rawPath: string): string | null {
+  try {
+    return workspaceRelativeTarget(workspace.localPath, { provider: "local", uri: workspace.localPath }, rawPath);
+  } catch (error) {
+    if (error instanceof Error && error.message === "invalid_workspace_path") {
+      return null;
+    }
+    throw error;
   }
-  if (!target) {
-    return { code: "protected_path", message: `The Workspace root itself cannot be ${verb}. Name a path inside it.` };
+}
+
+function workspaceRootRefusal(verb: string): { code: "protected_path"; message: string } {
+  return { code: "protected_path", message: `The Workspace root itself cannot be ${verb}. Name a path inside it.` };
+}
+
+/** Runs a file-browser guard and refuses whatever it throws. */
+function guardedFileBrowserCheck(
+  verb: string,
+  check: () => { code: "protected_path"; message: string } | null,
+): { code: "protected_path"; message: string } | null {
+  try {
+    return check();
+  } catch (error) {
+    console.warn(
+      `[workspace-guard] file browser refused: the protection check failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return {
+      code: "protected_path",
+      message: `Could not check whether that path is protected, so it was not ${verb}. Try again, and if this repeats, report it.`,
+    };
   }
-  const protection = getWorkspaceProtection(workspace);
-  if (isProtectedPath(protection, target) || protectedPathsWithin(protection, target).length > 0) {
-    return { code: "protected_path", message: `"${target}" is protected and cannot be ${verb}.` };
-  }
-  return null;
 }
 
 export const workspaceHandlers: GatewayRequestHandlers = {
@@ -737,6 +795,11 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       return;
     }
     if (refuseEngramWorkspaceMutation(destWs, respond)) {
+      return;
+    }
+    const sourceRefusal = copySourceRefusal(srcWs, sourcePath);
+    if (sourceRefusal) {
+      respond(false, undefined, sourceRefusal);
       return;
     }
     try {

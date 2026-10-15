@@ -333,12 +333,21 @@ export async function publishA2aTransferFile(p: {
   if (!landing) {
     return refuse("destination_unavailable");
   }
-  const structural = structuralPathRefusal({
-    resolved: landing.resolved,
-    relPath: landing.path,
-    verb: "write",
-    toolName: "a2a_transfer_receive",
-  });
+  // The guard throws for a path it cannot place (one that leaves the workspace)
+  // and for anything its lookups throw. A throw is a refusal here, never a
+  // pass and never a retry: uncaught it would reach the component as a
+  // retryable fault, and a guard that cannot answer will not answer next time.
+  let structural: ReturnType<typeof structuralPathRefusal>;
+  try {
+    structural = structuralPathRefusal({
+      resolved: landing.resolved,
+      relPath: landing.path,
+      verb: "write",
+      toolName: "a2a_transfer_receive",
+    });
+  } catch {
+    return refuse("destination_unavailable");
+  }
   if (structural || isAgentWriteOnlyWorkspaceFile(landing.path)) {
     return refuse("destination_unavailable");
   }

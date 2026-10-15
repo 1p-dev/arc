@@ -60,6 +60,7 @@ import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import {
+  callerIsJailed,
   flowdownCompilePlanLockMessage,
   lockKeyFor,
   resolveAccessibleRef,
@@ -296,6 +297,16 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       // (config, credentials, pairing, sessions, vault) are never copied in. The
       // copy reads the real path that was checked.
       let sourceFile: string | undefined;
+      // A jailed agent's world is its sandbox, and source_path reads the
+      // runtime's own disk, outside it. The policy below decides which of the
+      // gateway's files are off limits; for a jailed caller all of them are,
+      // so it is refused before anything is resolved.
+      if (sourcePath && callerIsJailed(context)) {
+        return refuse(
+          "unavailable_for_agent",
+          "source_path is not available to a sandboxed agent: it reads a file from the instance's disk, outside your sandbox. Pass the text as content instead.",
+        );
+      }
       if (sourcePath) {
         try {
           sourceFile = (await createAgentProtectedPathPolicy().assertPath({ path: sourcePath, operation: "copy" }))

@@ -44,6 +44,7 @@ import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspac
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import { workspaceFileUrl, workspaceMarkdownLink } from "../workspaces/media-reference-grammar.js";
+import { revalidateWorkspaceCommit } from "../workspaces/tools/shared.js";
 import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
@@ -141,7 +142,8 @@ const AudioSayInput = {
     },
     filename: {
       type: "string",
-      description: "Optional filename (without extension). Default: derived from text + timestamp.",
+      description:
+        "Optional name for the clip, without extension or folder: it is saved as audio/<filename>.mp3. Default: derived from text + timestamp.",
     },
   },
 } as const;
@@ -162,6 +164,28 @@ function slugify(text: string, maxLen = 40): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, maxLen) || "audio"
   );
+}
+
+/**
+ * The clip's name from the call's `filename`, empty for the default, or the
+ * reason it cannot be one. Checked before anything is billed.
+ *
+ * A NAME, not a path: the parameter is "filename (without extension)" and the
+ * clip always lands in `audio/`, which is what keeps clips browsable. It used
+ * to be joined unchecked, so `../engram/inbox/x` wrote `engram/inbox/x.mp3`
+ * for any agent, past every guard the workspace file tools ask. A separator of
+ * either kind and a name that is only dots are refused, which leaves
+ * `audio/<name>.mp3` as the only file a call can name.
+ */
+function readClipName(params: Record<string, unknown>): { name: string } | { error: string } {
+  const raw = typeof params.filename === "string" ? params.filename.trim() : "";
+  const name = raw.replace(/\.mp3$/i, "");
+  if (/[/\\]/.test(name) || /^\.+$/.test(name)) {
+    return {
+      error: `filename names the clip, not a path: '${raw}' is not a name. The clip is saved as audio/<filename>.mp3; pass a name with no '/' or '\\', such as 'greeting'.`,
+    };
+  }
+  return { name };
 }
 
 /** The call's own voice settings, or the reason they cannot be sent. Checked before anything is billed. */
@@ -358,6 +382,10 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       if ("error" in requestedSettings) {
         return fail("invalid_voice_settings", requestedSettings.error);
       }
+      const clipName = readClipName(params);
+      if ("error" in clipName) {
+        return fail("invalid_filename", clipName.error);
+      }
 
       const agentId = context.agentId?.trim() || "main";
 
@@ -534,18 +562,18 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       }
 
       // File path: audio/<yyyymmdd>-<hhmmss>-<slug>.mp3 to keep clips browsable.
-      const explicitFilename =
-        typeof params.filename === "string" && params.filename.trim()
-          ? params.filename.trim().replace(/\.mp3$/i, "")
-          : "";
       const now = new Date();
       const stamp = now.toISOString().slice(0, 19).replace(/[-:T]/g, "");
-      const baseName = explicitFilename || `${stamp}-${slugify(text)}`;
+      const baseName = clipName.name || `${stamp}-${slugify(text)}`;
       const relPath = `audio/${baseName}.mp3`;
 
       let written: { path: string; size: number; modifiedAt: string };
       try {
-        written = await writeWorkspaceFileFromBuffer(ref, relPath, mp3, true);
+        // The guarded commit the workspace file tools use: physical
+        // containment and no linked component, asserted again just before the
+        // bytes land, so an `audio` that is a symlink out of the Workspace is
+        // refused rather than written through.
+        written = await writeWorkspaceFileFromBuffer(ref, relPath, mp3, true, revalidateWorkspaceCommit);
       } catch (error) {
         return fail("write_failed", (error as Error).message);
       }
