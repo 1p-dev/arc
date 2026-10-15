@@ -901,6 +901,15 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(existsSync(join(ROOT, "packages/web-sdk/package-lock.json"))).toBe(true);
   });
 
+  it("installs the UI for runtime-unit, whose card catalogue test reads lucide-react from it", () => {
+    // canon/a2ui-chat-catalogue.test.ts checks every icon name against
+    // ui/node_modules/lucide-react. Without the UI install the lane reported
+    // every allowed and reserved icon missing (run 38660741372).
+    expect(plan("runtime-unit").ui).toBe("1");
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toMatch(/if: steps\.plan\.outputs\.ui == '1'\s*\n\s+run: npm --prefix ui ci/);
+  });
+
   it("gives tc-runtime, and only tc-runtime, its memory dials on a runner", () => {
     // tc-runtime (`pnpm tsgo`, a Go binary) was killed on hosted runners with
     // exit 143 after 4-9 minutes and nothing in its log. NODE_OPTIONS never

@@ -116,8 +116,8 @@ describe("cli program (nodes media)", () => {
       .map((l) => l.replace(/^MEDIA:/, ""))
       .filter(Boolean);
     expect(mediaPaths).toHaveLength(2);
-    expect(mediaPaths[0]).toContain("player-one-camera-snap-");
-    expect(mediaPaths[1]).toContain("player-one-camera-snap-");
+    expect(mediaPaths[0]).toContain("1p-camera-snap-");
+    expect(mediaPaths[1]).toContain("1p-camera-snap-");
 
     try {
       // Content bytes are covered by single-output camera/file tests; here we
@@ -158,7 +158,7 @@ describe("cli program (nodes media)", () => {
     );
 
     await expectLoggedSingleMediaFile({
-      expectedPathPattern: /player-one-camera-clip-front-.*\.mp4$/,
+      expectedPathPattern: /1p-camera-clip-front-.*\.mp4$/,
     });
   });
 
@@ -273,7 +273,7 @@ describe("cli program (nodes media)", () => {
     await runNodesCommand(["nodes", "canvas", "snapshot", "--node", "ios-node", "--format", "png"]);
 
     await expectLoggedSingleMediaFile({
-      expectedPathPattern: /player-one-canvas-snapshot-.*\.png$/,
+      expectedPathPattern: /1p-canvas-snapshot-.*\.png$/,
     });
   });
 
@@ -320,7 +320,7 @@ describe("cli program (nodes media)", () => {
           height: 480,
         },
         argv: ["nodes", "camera", "snap", "--node", "ios-node", "--facing", "front"],
-        expectedPathPattern: /player-one-camera-snap-front-.*\.jpg$/,
+        expectedPathPattern: /1p-camera-snap-front-.*\.jpg$/,
       },
       {
         label: "runs nodes camera clip with url payload",
@@ -332,7 +332,7 @@ describe("cli program (nodes media)", () => {
           hasAudio: true,
         },
         argv: ["nodes", "camera", "clip", "--node", "ios-node", "--duration", "5000"],
-        expectedPathPattern: /player-one-camera-clip-front-.*\.mp4$/,
+        expectedPathPattern: /1p-camera-clip-front-.*\.mp4$/,
       },
     ])("$label", async ({ command, payload, argv, expectedPathPattern }) => {
       await runAndExpectUrlPayloadMediaFile({

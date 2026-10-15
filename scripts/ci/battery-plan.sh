@@ -124,6 +124,15 @@ case "$LANE" in
   runtime-e2e) web_sdk=1 ;;
 esac
 
+# THE UI PACKAGE, the same kind of axis. canon/a2ui-chat-catalogue.test.ts
+# checks every icon the chat card catalogue names against the lucide-react the
+# UI installs, under ui/node_modules, which the runtime install does not reach.
+# Without it the lane reported every allowed and reserved icon missing (run
+# 38660741372). checks.yml's gateway job installs the UI for the same file.
+case "$LANE" in
+  runtime-unit) ui=1 ;;
+esac
+
 # THE NATIVE TYPECHECK'S MEMORY, a third axis and a fact about hosted runners
 # only. tc-runtime (`pnpm tsgo`) was killed part way through on ubuntu-latest,
 # exit 143 after 4-9 minutes with nothing in its log, and it finishes in under a
