@@ -1514,7 +1514,9 @@ const ADMIN_STATUS_CACHE_MS = 5_000;
 const MAX_ADMIN_FAILURES = 100;
 const FAILURE_RETRY_POLICY =
   "a failed session is not read again until nextRetryAt passes, even if it changes (1h after the first failure, "
-  + "doubling to a day); a forced full or sessions reindex clears every mark and reads them all again; "
+  + "doubling to a day); a forced full or sessions reindex that starts a new sweep clears every mark and reads "
+  + "them all again, but one that resumes an unfinished sweep (one a gateway outage ended, say) keeps the marks, "
+  + "as does the hourly run that finishes such a sweep, so force it again once that sweep has finished; "
   + "kind catalog is the session catalogue, retried every run until a walk completes";
 let adminStatusCache: { at: number; value: Record<string, unknown> } | null = null;
 
