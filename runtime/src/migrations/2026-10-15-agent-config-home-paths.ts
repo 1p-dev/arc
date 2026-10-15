@@ -230,7 +230,7 @@ function writeAgentFilesBackup(files: PendingAgentFile[], env: NodeJS.ProcessEnv
     }
     createdAt = typeof existing.createdAt === "string" ? existing.createdAt : createdAt;
     for (const [id, versions] of Object.entries(existing.agents)) {
-      agents.set(id, Array.isArray(versions) ? (versions as BackupVersion[]) : []);
+      agents.set(id, Array.isArray(versions) ? versions : []);
     }
   }
   let added = 0;
