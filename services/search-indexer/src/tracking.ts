@@ -49,6 +49,14 @@ export function beginRun(params: {
 }
 
 /**
+ * Drop a run that turned out to do nothing worth recording, while it is still
+ * running. A finished run is never removed.
+ */
+export function discardRun(db: Database, runId: string): void {
+  db.prepare("DELETE FROM search_sync_runs WHERE id = ? AND status = 'running'").run(runId);
+}
+
+/**
  * Publish what a still-running sweep has done so far. Without this a run row keeps its
  * opening zeros until it completes, so `search_index_status` shows a healthy multi-minute
  * reindex and a wedged one identically -- zero work, no errors, status running (issue #402).
@@ -69,6 +77,7 @@ export function recordRunProgress(params: {
             upserted_count = ?,
             deleted_count = ?,
             error_count = ?,
+            held_back_count = ?,
             progress_at = ?
       WHERE id = ? AND status = 'running'`,
   ).run(
@@ -76,6 +85,7 @@ export function recordRunProgress(params: {
     params.stats.upserted,
     params.stats.deleted,
     params.stats.errors,
+    params.stats.heldBack ?? 0,
     new Date().toISOString(),
     params.runId,
   );
@@ -97,6 +107,7 @@ export function completeRun(params: {
             upserted_count = ?,
             deleted_count = ?,
             error_count = ?,
+            held_back_count = ?,
             error_text = ?
       WHERE id = ?`,
   ).run(
@@ -106,6 +117,7 @@ export function completeRun(params: {
     params.stats.upserted,
     params.stats.deleted,
     params.stats.errors,
+    params.stats.heldBack ?? 0,
     params.errorText ?? null,
     params.runId,
   ).changes;
@@ -117,8 +129,8 @@ export function completeRun(params: {
     params.db.prepare(
       `INSERT INTO search_sync_runs
         (id, run_type, source, status, started_at, finished_at, progress_at,
-         processed_count, upserted_count, deleted_count, error_count, error_text)
-       VALUES (?, 'unknown', 'unknown', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         processed_count, upserted_count, deleted_count, error_count, held_back_count, error_text)
+       VALUES (?, 'unknown', 'unknown', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       params.runId,
       params.status,
@@ -129,6 +141,7 @@ export function completeRun(params: {
       params.stats.upserted,
       params.stats.deleted,
       params.stats.errors,
+      params.stats.heldBack ?? 0,
       params.errorText ?? null,
     );
   }
@@ -227,8 +240,6 @@ export type IndexFailure = {
   errorCode: string;
   /** The item's revision when it last failed (a session's catalogue `rev`). */
   itemRev: string | null;
-  /** Digest of everything that, if it changes, makes a retry worthwhile. */
-  itemFingerprint: string | null;
   attempts: number;
   firstFailedAt: string;
   lastFailedAt: string;
@@ -236,14 +247,13 @@ export type IndexFailure = {
 };
 
 const INDEX_FAILURE_COLUMNS =
-  "scope_key, error_code, item_rev, item_fingerprint, attempts, first_failed_at, last_failed_at, next_retry_at";
+  "scope_key, error_code, item_rev, attempts, first_failed_at, last_failed_at, next_retry_at";
 
 function indexFailureFromRow(row: Record<string, unknown>): IndexFailure {
   return {
     scopeKey: String(row.scope_key),
     errorCode: String(row.error_code),
     itemRev: row.item_rev == null ? null : String(row.item_rev),
-    itemFingerprint: row.item_fingerprint == null ? null : String(row.item_fingerprint),
     attempts: Number(row.attempts),
     firstFailedAt: String(row.first_failed_at),
     lastFailedAt: String(row.last_failed_at),
@@ -261,11 +271,10 @@ export function readIndexFailure(db: Database, scopeKey: string): IndexFailure |
 export function writeIndexFailure(db: Database, failure: IndexFailure): void {
   db.prepare(
     `INSERT INTO search_index_failures (${INDEX_FAILURE_COLUMNS})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(scope_key) DO UPDATE SET
        error_code = excluded.error_code,
        item_rev = excluded.item_rev,
-       item_fingerprint = excluded.item_fingerprint,
        attempts = excluded.attempts,
        first_failed_at = excluded.first_failed_at,
        last_failed_at = excluded.last_failed_at,
@@ -274,7 +283,6 @@ export function writeIndexFailure(db: Database, failure: IndexFailure): void {
     failure.scopeKey,
     failure.errorCode,
     failure.itemRev,
-    failure.itemFingerprint,
     failure.attempts,
     failure.firstFailedAt,
     failure.lastFailedAt,
@@ -309,6 +317,12 @@ export function countIndexFailures(db: Database): number {
   return Number(row?.n ?? 0);
 }
 
+/**
+ * Session scopes the indexer holds anything for (a cursor, documents or a
+ * failure mark) that the sweep `seenRunId` has not visited. A mark counts: a
+ * session that failed in the live trigger before it was ever indexed has no
+ * cursor and no documents, and without it the mark would outlive the session.
+ */
 export function listSessionScopesNotSeen(params: {
   db: Database;
   seenRunId: string;
@@ -328,10 +342,21 @@ export function listSessionScopesNotSeen(params: {
          LEFT JOIN search_sync_cursors c ON c.source = d.scope_key
          WHERE d.scope_key LIKE 'session:%'
            AND COALESCE(c.seen_run_id, '') != ?
+         UNION
+         SELECT f.scope_key
+         FROM search_index_failures f
+         LEFT JOIN search_sync_cursors c ON c.source = f.scope_key
+         WHERE f.scope_key LIKE 'session:%'
+           AND COALESCE(c.seen_run_id, '') != ?
        )
        LIMIT ?`,
     )
-    .all(params.seenRunId, params.seenRunId, params.limit ?? MAX_DELETE_BATCH_SIZE)
+    .all(
+      params.seenRunId,
+      params.seenRunId,
+      params.seenRunId,
+      params.limit ?? MAX_DELETE_BATCH_SIZE,
+    )
     .map((row) => String(row.scope_key));
 }
 

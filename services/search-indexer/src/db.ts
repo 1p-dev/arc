@@ -84,6 +84,10 @@ export function ensureSchema(db: Database): void {
   // one, because both sit at their last written value; this timestamp is what makes the
   // difference observable.
   ensureTableColumn(db, "search_sync_runs", "progress_at", "TEXT");
+  // Sessions a run deliberately did not read because an earlier failure's backoff
+  // had not run out. Not errors, but a run that held sessions back is not clean,
+  // and its row has to say so. An older build leaves the column NULL.
+  ensureTableColumn(db, "search_sync_runs", "held_back_count", "INTEGER");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS search_sync_cursors (
@@ -98,13 +102,13 @@ export function ensureSchema(db: Database): void {
   // Items a sweep could not index, one row per scope, so the next run holds them
   // back instead of failing on them again. A new table rather than new columns:
   // an older build never reads it, so rolling back is safe, and it leaves the
-  // session cursor format (and with it every stored cursor) untouched.
+  // session cursor format (and with it every stored cursor) untouched. One row,
+  // `catalog:sessions`, records a session catalogue the indexer cannot walk.
   db.exec(`
     CREATE TABLE IF NOT EXISTS search_index_failures (
       scope_key TEXT PRIMARY KEY,
       error_code TEXT NOT NULL,
       item_rev TEXT,
-      item_fingerprint TEXT,
       attempts INTEGER NOT NULL DEFAULT 1,
       first_failed_at TEXT NOT NULL,
       last_failed_at TEXT NOT NULL,

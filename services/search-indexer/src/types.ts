@@ -66,4 +66,6 @@ export type SearchRunStats = {
   upserted: number;
   deleted: number;
   errors: number;
+  /** Sessions held back by an earlier failure's backoff. Not errors. */
+  heldBack?: number;
 };

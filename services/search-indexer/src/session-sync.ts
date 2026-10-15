@@ -8,7 +8,6 @@ import {
   type SessionHistoryPage,
   type SessionReportsResponse,
 } from "./gateway-client.js";
-import { sha256 } from "./hash.js";
 import {
   buildCompactionReportDocuments,
   buildSessionDocument,
@@ -27,10 +26,12 @@ import {
   listSessionScopesNotSeen,
   loadScopeTypeDocumentStates,
   readIndexFailure,
+  readMetaCursorValue,
   readSyncCursor,
   touchSyncCursorSeen,
   upsertDocumentRows,
   writeIndexFailure,
+  writeMetaCursorValue,
   writeSyncCursor,
 } from "./tracking.js";
 
@@ -39,10 +40,17 @@ const INDEX_VERSION = 4;
 const FULL_CATALOG_CURSOR_SOURCE = "reindex:v4:sessions";
 export const SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE = "reindex-scope:v4:sessions";
 const SESSION_SCOPE_PREFIX = "session:";
+/** The failure mark for a session catalogue the indexer cannot walk. */
+const CATALOG_FAILURE_KEY = "catalog:sessions";
+/**
+ * The session the gateway last stopped answering on, so a second outage in a
+ * row on the same session can be pinned on it (see recordSessionFailure).
+ */
+const OUTAGE_SUSPECT_CURSOR = "session-outage-suspect";
 
 /**
- * What became of one session in a sync. `held_back`: it failed before, has not
- * changed since, and its retry backoff has not run out, so it was not read.
+ * What became of one session in a sync. `held_back`: it failed before and its
+ * retry backoff has not run out, so it was not read.
  */
 export type SessionSyncOutcome = "indexed" | "held_back" | "failed" | "gone";
 
@@ -54,6 +62,8 @@ export type SessionSyncCounters = {
   errors: number;
   /** The first few skipped problems, named for the run's error summary. */
   errorSamples: string[];
+  /** Sessions not read because an earlier failure's backoff has not run out. Not errors. */
+  heldBack: number;
   /**
    * Set once if any session's catalog row arrived without a `reportsRev`. The
    * sweep still completes -- it just cannot skip report fetches, so it costs
@@ -90,6 +100,19 @@ export function syncErrorSummary(counters: SessionSyncCounters): string | undefi
   const overflow = counters.errors - counters.errorSamples.length;
   const suffix = overflow > 0 ? `; +${overflow} more` : "";
   return `skipped ${counters.errors} non-fatal error(s): ${counters.errorSamples.join("; ")}${suffix}`;
+}
+
+/**
+ * One line for the log saying what a completed run did not index: its error
+ * summary and the sessions it held back. Undefined for a clean run.
+ */
+export function syncRunSummary(counters: SessionSyncCounters): string | undefined {
+  const parts = [syncErrorSummary(counters)];
+  if (counters.heldBack > 0) {
+    parts.push(`held back ${counters.heldBack} previously failed session(s)`);
+  }
+  const text = parts.filter(Boolean).join("; ");
+  return text || undefined;
 }
 
 type SessionCursorValue = {
@@ -175,6 +198,7 @@ export async function streamGatewaySessions(params: {
         catalogCursor = undefined;
         continue;
       }
+      recordCatalogFailure(params.db, error);
       throw error;
     }
     for (const invalid of page.invalidRows ?? []) {
@@ -186,6 +210,7 @@ export async function streamGatewaySessions(params: {
         `catalog_row_invalid:${invalid.sessionKey ?? "unknown"}:${invalid.reason}`,
       );
       if (invalid.sessionKey) {
+        noteSessionFailure(params.db, scopeKey(invalid.sessionKey), "catalog_row_invalid");
         touchSyncCursorSeen(params.db, scopeKey(invalid.sessionKey), sweepId);
       }
     }
@@ -207,7 +232,9 @@ export async function streamGatewaySessions(params: {
     catalogCursor = page.nextCursor;
     catalogComplete = !catalogCursor;
     if (pageCursor && catalogCursor === pageCursor) {
-      throw new Error("gateway_catalog_cursor_did_not_advance");
+      const error = new Error("gateway_catalog_cursor_did_not_advance");
+      recordCatalogFailure(params.db, error);
+      throw error;
     }
     if (params.mode === "full") {
       writeFullCatalogCursor(params.db, fullCursorSource, {
@@ -220,6 +247,7 @@ export async function streamGatewaySessions(params: {
     }
     await yieldEventLoop();
   }
+  clearIndexFailure(params.db, CATALOG_FAILURE_KEY);
 
   await sweepMissingSessionScopes({
     db: params.db,
@@ -264,6 +292,7 @@ export async function syncGatewaySessionByKey(params: {
     // Only an answer about this one row is the session's failure; a gateway
     // that does not answer at all fails the run.
     if (classifyFailure(error) !== "item") throw error;
+    noteSessionFailure(params.db, scopeKey(params.sessionKey), failureCode(error));
     recordSyncError(params.counters, `${failureCode(error)}:${params.sessionKey}`);
     return "failed";
   }
@@ -287,18 +316,26 @@ export async function syncGatewaySessionByKey(params: {
 
 /**
  * Sync one catalogue session so that its failure is its own (the operator's
- * rule, 2026-10-15): the session is marked failed to index and the caller moves
- * on. On mai one session failed every hourly run from 08:18 to 15:18 UTC, and
- * every session after it in catalogue order went unindexed all day.
+ * rule, 2026-10-15: "make sure search index never aborts on a fail, it should
+ * just mark the session as failed to index, and move on ... and not repeat that
+ * failed session over and over"). On mai one session failed every hourly run
+ * from 08:18 to 15:18 UTC, and every session after it in catalogue order went
+ * unindexed all day.
  *
- * A marked session is not read again while it is unchanged and its backoff
- * (1h, doubling to a day) has not run out; it is retried as soon as its
- * catalogue row changes, and a success clears the mark. Its documents and
- * cursor stay as the failure left them: the cursor never moves past the last
- * page that was fully indexed, and is never marked complete.
+ * A marked session is not read again until its backoff (1h, doubling to a day)
+ * has run out, whether or not it changed since: the mai session was active, so
+ * a retry on every change would have read it on every run and every turn. A
+ * success clears the mark. Its documents and cursor stay as the failure left
+ * them: the cursor never moves past the last page that was fully indexed, and
+ * is never marked complete.
+ *
+ * Two kinds of read ignore the mark: a forced read (a full reindex or a
+ * sessions sweep), which is how an operator says "read everything again", and
+ * an excluded session, whose documents must go now rather than after the
+ * backoff.
  *
  * A failure that belongs to the whole run (see failure-policy.ts) is rethrown
- * and marks nothing.
+ * and marks nothing, with one exception described in recordSessionFailure.
  */
 async function syncSessionIsolated(params: {
   db: Database;
@@ -310,13 +347,13 @@ async function syncSessionIsolated(params: {
 }): Promise<SessionSyncOutcome> {
   const sessionScope = scopeKey(params.catalog.sessionKey);
   const failure = readIndexFailure(params.db, sessionScope);
-  const fingerprint = catalogFingerprint(params.catalog);
   if (
     failure &&
+    !params.forceFull &&
     !params.catalog.excluded &&
-    failure.itemFingerprint === fingerprint &&
     Date.now() < Date.parse(failure.nextRetryAt)
   ) {
+    params.counters.heldBack += 1;
     // Stamped seen like any visited session, or the missing-scope sweep would
     // read it again in this same run.
     if (params.catalogSweepId) {
@@ -328,65 +365,153 @@ async function syncSessionIsolated(params: {
   try {
     await syncCatalogSession(params);
   } catch (error) {
-    await rethrowUnlessSessionFailure(params.reader, params.catalog.sessionKey, error);
-    // A catalogued session whose history route answers 404 (host.example.com's
-    // `agent:team-miles`) keeps the name the run summaries have always used.
-    const code = error instanceof GatewayReaderHttpError && error.status === 404
-      ? "session_history_gone"
-      : failureCode(error);
-    const now = Date.now();
-    const previous = readIndexFailure(params.db, sessionScope);
-    const attempts = (previous?.attempts ?? 0) + 1;
-    writeIndexFailure(params.db, {
-      scopeKey: sessionScope,
-      errorCode: code,
-      itemRev: params.catalog.rev,
-      itemFingerprint: fingerprint,
-      attempts,
-      firstFailedAt: previous?.firstFailedAt ?? new Date(now).toISOString(),
-      lastFailedAt: new Date(now).toISOString(),
-      nextRetryAt: new Date(now + failureBackoffMs(attempts)).toISOString(),
-    });
-    recordSyncError(params.counters, `${code}:${params.catalog.sessionKey}`);
-    if (params.catalogSweepId) {
-      touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
-    }
-    return "failed";
+    return recordSessionFailure(params, error);
   }
   // Read again rather than trusting `failure`: a live point sync of the same
   // session can mark it while this sync is waiting on the gateway.
   if (readIndexFailure(params.db, sessionScope)) clearIndexFailure(params.db, sessionScope);
+  if (readMetaCursorValue(params.db, OUTAGE_SUSPECT_CURSOR) === sessionScope) {
+    deleteSyncCursor(params.db, OUTAGE_SUSPECT_CURSOR);
+  }
   return "indexed";
 }
 
 /**
- * Rethrow `error` unless it is this session's own failure. A timeout or a
- * dropped connection says nothing about the session by itself, so ask the
- * gateway for the session's catalogue row: an answer means the gateway is up
- * and the failure was the session's; no answer means the gateway is down, and
- * marking every session after this one failed would be wrong.
+ * Decide whose failure `error` is, mark the session when it is the session's,
+ * and rethrow when it is the run's.
+ *
+ * A timeout or a dropped connection says nothing about the session by itself,
+ * so the gateway is asked for the session's catalogue row: an answer means the
+ * gateway is up and the failure was the session's; no answer means the gateway
+ * is down, and marking every session after this one failed would be wrong.
+ *
+ * Usually that outage is a gateway restart and the session is innocent, so
+ * nothing is marked. But a session whose read crashes the gateway, or blocks it
+ * past the probe, looks exactly the same, and would end every run. So the
+ * session an outage happened on is remembered, and a second outage in a row on
+ * the same session marks it like any other failure. The run still ends, since
+ * the gateway is down right now, but the next run holds that session back.
  */
-async function rethrowUnlessSessionFailure(
+async function recordSessionFailure(
+  params: {
+    db: Database;
+    reader: GatewayHistoryReader;
+    catalog: SessionCatalogEntry;
+    catalogSweepId?: string;
+    counters: SessionSyncCounters;
+  },
+  error: unknown,
+): Promise<SessionSyncOutcome> {
+  const sessionScope = scopeKey(params.catalog.sessionKey);
+  const owner = await failureOwner(params.reader, params.catalog.sessionKey, error);
+  if (owner === "run") throw error;
+  if (owner === "outage") {
+    if (readMetaCursorValue(params.db, OUTAGE_SUSPECT_CURSOR) !== sessionScope) {
+      writeMetaCursorValue(params.db, OUTAGE_SUSPECT_CURSOR, sessionScope);
+      throw error;
+    }
+    writeSessionFailure(params.db, params.catalog, failureCode(error));
+    // A resumed forced sweep must count it as visited, or it would force the
+    // read that takes the gateway down once more.
+    if (params.catalogSweepId) {
+      touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
+    }
+    throw error;
+  }
+  // A catalogued session whose history route answers 404 (host.example.com's
+  // `agent:team-miles`) keeps the name the run summaries have always used.
+  const code = error instanceof GatewayReaderHttpError && error.status === 404
+    ? "session_history_gone"
+    : failureCode(error);
+  writeSessionFailure(params.db, params.catalog, code);
+  recordSyncError(params.counters, `${code}:${params.catalog.sessionKey}`);
+  if (params.catalogSweepId) {
+    touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
+  }
+  return "failed";
+}
+
+/**
+ * `session`: the failure is this session's. `outage`: the gateway stopped
+ * answering while it read this session. `run`: the gateway refuses the
+ * indexer, or the indexer's own database failed.
+ */
+async function failureOwner(
   reader: GatewayHistoryReader,
   sessionKey: string,
   error: unknown,
-): Promise<void> {
+): Promise<"session" | "outage" | "run"> {
   const scope = classifyFailure(error);
-  if (scope === "item") return;
-  if (scope === "probe") {
-    try {
-      await reader.getCatalogSession(sessionKey);
-      return;
-    } catch (probeError) {
-      if (classifyFailure(probeError) === "item") return;
-    }
+  if (scope === "item") return "session";
+  if (scope === "run") return "run";
+  try {
+    await reader.getCatalogSession(sessionKey);
+    return "session";
+  } catch (probeError) {
+    const probeScope = classifyFailure(probeError);
+    if (probeScope === "item") return "session";
+    return probeScope === "probe" ? "outage" : "run";
   }
-  throw error;
 }
 
-/** What a failed session is compared on: when any of these move, read it again. */
-function catalogFingerprint(catalog: SessionCatalogEntry): string {
-  return sha256(JSON.stringify([catalog.rev, catalog.lineage, catalog.title]));
+/** Mark a session failed: one more attempt, and a backoff that doubles with each. */
+function writeSessionFailure(db: Database, catalog: SessionCatalogEntry, code: string): void {
+  const sessionScope = scopeKey(catalog.sessionKey);
+  const now = Date.now();
+  const previous = readIndexFailure(db, sessionScope);
+  const attempts = (previous?.attempts ?? 0) + 1;
+  writeIndexFailure(db, {
+    scopeKey: sessionScope,
+    errorCode: code,
+    itemRev: catalog.rev,
+    attempts,
+    firstFailedAt: previous?.firstFailedAt ?? new Date(now).toISOString(),
+    lastFailedAt: new Date(now).toISOString(),
+    nextRetryAt: new Date(now + failureBackoffMs(attempts)).toISOString(),
+  });
+}
+
+/**
+ * Mark a session whose catalogue row could not be read: a malformed row, or an
+ * exact lookup the gateway answered with an error. Its history was never
+ * asked for, so there is nothing to hold back: the row is read again on the
+ * next walk either way. The mark is there so the status page names the
+ * session rather than a run summary that keeps only the first few errors, and
+ * it leaves the backoff of an earlier history failure as it was.
+ */
+function noteSessionFailure(db: Database, sessionScope: string, code: string): void {
+  const now = new Date().toISOString();
+  const previous = readIndexFailure(db, sessionScope);
+  writeIndexFailure(db, {
+    scopeKey: sessionScope,
+    errorCode: code,
+    itemRev: previous?.itemRev ?? null,
+    attempts: (previous?.attempts ?? 0) + 1,
+    firstFailedAt: previous?.firstFailedAt ?? now,
+    lastFailedAt: now,
+    nextRetryAt: previous && previous.nextRetryAt > now ? previous.nextRetryAt : now,
+  });
+}
+
+/**
+ * Record that the session catalogue could not be walked, so the status page
+ * names it while it lasts: a catalogue page that fails ends the run, since
+ * the next page's cursor comes from the one that failed. `attempts` counts the
+ * runs in a row it has failed; every run tries again, and a walk that reaches
+ * the end of the catalogue clears it.
+ */
+function recordCatalogFailure(db: Database, error: unknown): void {
+  const now = new Date().toISOString();
+  const previous = readIndexFailure(db, CATALOG_FAILURE_KEY);
+  writeIndexFailure(db, {
+    scopeKey: CATALOG_FAILURE_KEY,
+    errorCode: failureCode(error),
+    itemRev: null,
+    attempts: (previous?.attempts ?? 0) + 1,
+    firstFailedAt: previous?.firstFailedAt ?? now,
+    lastFailedAt: now,
+    nextRetryAt: now,
+  });
 }
 
 async function syncCatalogSession(params: {
@@ -473,6 +598,18 @@ async function syncCatalogSession(params: {
   ) {
     after = stored.lastSeq;
     lineage = stored.lineage ?? params.catalog.lineage;
+  }
+  if (params.forceFull && stored && (stored.complete || stored.lastSeq > 0)) {
+    // A forced read starts the session over, so say so in its cursor before
+    // the first page. If this read fails, the retry is an ordinary one, and it
+    // must read from seq 0 too rather than find the old complete cursor and
+    // skip: that is how the backfill after the locator skew would have left a
+    // session empty for good while clearing its mark.
+    writeSessionCursor({
+      db: params.db,
+      scopeKey: sessionScope,
+      value: { ...stored, lastSeq: 0, complete: false },
+    });
   }
 
   let latestSeq = after;
@@ -720,6 +857,7 @@ async function sweepMissingSessionScopes(params: {
         // The exact lookup is already the cheapest question the gateway takes,
         // so only an answer about this row is the session's failure.
         if (classifyFailure(error) !== "item") throw error;
+        noteSessionFailure(params.db, staleScope, failureCode(error));
         recordSyncError(params.counters, `${failureCode(error)}:${sessionKey}`);
         touchSyncCursorSeen(params.db, staleScope, params.sweepId);
         await pace(params.paceMs);

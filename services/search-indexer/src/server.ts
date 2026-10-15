@@ -33,6 +33,7 @@ import {
   SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
   streamGatewaySessions,
   syncErrorSummary,
+  syncRunSummary,
   syncGatewaySessionByKey,
   type SessionSyncCounters,
 } from "./session-sync.js";
@@ -48,6 +49,7 @@ import {
   deleteScopeRows,
   deleteStaleDocumentRows,
   deleteSyncCursor,
+  discardRun,
   hashDocument,
   listDistinctScopeKeys,
   listIndexFailures,
@@ -358,7 +360,19 @@ export function deduplicateChunkHits(hits: Record<string, unknown>[]): Record<st
 // HTTP server
 // ---------------------------------------------------------------------------
 
-type ReindexResultPublic = { ok: boolean; indexed: number; deleted: number; skipped?: boolean };
+type ReindexResultPublic = {
+  ok: boolean;
+  indexed: number;
+  deleted: number;
+  /** Nothing changed and nothing failed. */
+  skipped?: boolean;
+  /** Non-fatal failures the run moved past (failed sessions, sources, scopes). */
+  errors?: number;
+  /** Sessions not read because an earlier failure's backoff has not run out. */
+  heldBack?: number;
+  /** The run's one-line summary of what it skipped, when it skipped anything. */
+  summary?: string;
+};
 
 export function createServer(params: {
   config: SearchIndexerConfig;
@@ -395,13 +409,7 @@ export function createServer(params: {
 
   type ReindexMode = "full" | "delta";
 
-  type ReindexResult = {
-    ok: boolean;
-    runId: string;
-    indexed: number;
-    deleted: number;
-    skipped?: boolean;
-  };
+  type ReindexResult = ReindexResultPublic & { runId: string };
 
   type ActiveReindex = {
     runId: string;
@@ -417,6 +425,7 @@ export function createServer(params: {
     deleted: 0,
     errors: 0,
     errorSamples: [],
+    heldBack: 0,
   });
 
   const runStats = (counters: Counters): SearchRunStats => ({
@@ -424,6 +433,7 @@ export function createServer(params: {
     upserted: counters.upserted,
     deleted: counters.deleted,
     errors: counters.errors,
+    heldBack: counters.heldBack,
   });
 
   /**
@@ -725,12 +735,17 @@ export function createServer(params: {
       // on hosts where reclaiming disk matters more than peak memory.
       if (force && RECLAIM_ON_FULL) reclaimDiskAfterFullReindex(params.db);
       invalidateAdminStatusCache();
+      const summary = syncRunSummary(counters);
       return {
         ok: true,
         runId,
         indexed: counters.upserted,
         deleted: counters.deleted,
-        skipped: counters.upserted === 0 && counters.deleted === 0,
+        // A run whose every read failed changed nothing either; it is not a quiet run.
+        skipped: counters.upserted === 0 && counters.deleted === 0 && counters.errors === 0 && counters.heldBack === 0,
+        errors: counters.errors,
+        heldBack: counters.heldBack,
+        ...(summary ? { summary } : {}),
       };
     } catch (error) {
       completeRun({
@@ -796,8 +811,8 @@ export function createServer(params: {
 
   async function runReindex(mode: ReindexMode): Promise<ReindexResultPublic> {
     const { promise } = ensureReindexRunning(mode);
-    const result = await promise;
-    return { ok: result.ok, indexed: result.indexed, deleted: result.deleted, skipped: result.skipped };
+    const { runId: _runId, ...result } = await promise;
+    return result;
   }
 
   const runFullReindex = (): Promise<ReindexResultPublic> => runReindex("full");
@@ -1073,20 +1088,27 @@ export function createServer(params: {
             let outcome: Awaited<ReturnType<typeof syncGatewaySessionByKey>>;
             try {
               // A session that fails to index is marked and this run is still
-              // done; one that failed before and has not changed is held back.
+              // done; one whose earlier failure is still inside its backoff is held back.
               outcome = await syncGatewaySessionByKey({
                 db: params.db,
                 reader: gatewayReader,
                 sessionKey,
                 counters,
               });
-              completeRun({
-                db: params.db,
-                runId,
-                status: "done",
-                stats: runStats(counters),
-                errorText: syncErrorSummary(counters),
-              });
+              if (outcome === "held_back") {
+                // The runtime asks after every turn of an active chat. A held
+                // back session did nothing, and a run row for each ask would
+                // push the hourly runs out of the run history.
+                discardRun(params.db, runId);
+              } else {
+                completeRun({
+                  db: params.db,
+                  runId,
+                  status: "done",
+                  stats: runStats(counters),
+                  errorText: syncErrorSummary(counters),
+                });
+              }
             } catch (error) {
               completeRun({
                 db: params.db,
@@ -1478,8 +1500,9 @@ function groupByScope(docs: SearchDocument[]): Map<string, SearchDocument[]> {
 const ADMIN_STATUS_CACHE_MS = 5_000;
 const MAX_ADMIN_FAILURES = 100;
 const FAILURE_RETRY_POLICY =
-  "a failed session is not read again until its catalogue rev, lineage or title changes, or nextRetryAt passes "
-  + "(1h after the first failure, doubling to a day); a forced full or sessions reindex clears every mark";
+  "a failed session is not read again until nextRetryAt passes, even if it changes (1h after the first failure, "
+  + "doubling to a day); a forced full or sessions reindex clears every mark and reads them all again; "
+  + "kind catalog is the session catalogue, retried every run until a walk completes";
 let adminStatusCache: { at: number; value: Record<string, unknown> } | null = null;
 
 function invalidateAdminStatusCache(): void {
@@ -1579,6 +1602,8 @@ function mapRunRow(row: Record<string, unknown>) {
     upsertedCount: numberValue(row.upserted_count),
     deletedCount: numberValue(row.deleted_count),
     errorCount: numberValue(row.error_count),
+    // Sessions the run did not read because an earlier failure's backoff had not run out.
+    heldBackCount: numberValue(row.held_back_count),
     errorText: stringValue(row.error_text),
   };
 }
@@ -1594,8 +1619,6 @@ function mapIndexFailure(failure: IndexFailure) {
     firstFailedAt: failure.firstFailedAt,
     lastFailedAt: failure.lastFailedAt,
     nextRetryAt: failure.nextRetryAt,
-    // ...or sooner, as soon as the item changes.
-    retriesWhenChanged: true,
   };
 }
 

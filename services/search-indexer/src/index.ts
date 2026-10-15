@@ -157,6 +157,10 @@ function runReconcile(
       } else {
         console.log(`[${label}] done: indexed=${result.indexed} deleted=${result.deleted}`);
       }
+      // A run that moved past failures still finishes, so say what it did not
+      // index: otherwise a gateway failing every read looks like a quiet hour.
+      // Held-back sessions are listed under /admin/status failures.
+      if (result.summary) console.warn(`[${label}] ${result.summary}`);
       // Release the heap high-water a reindex leaves behind. V8 holds onto memory grown
       // during the run (force-upsert / churn) and is slow to return it; a hint here, after
       // the infrequent reconcile, reclaims it without a hard heap cap. No-op unless started
