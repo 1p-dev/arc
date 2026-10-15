@@ -88,6 +88,7 @@ import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/di
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
+import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
@@ -596,6 +597,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // migration's `run` is not. The registered migration clears the providers
   // store's copy and marks both halves done. Fail-open.
   await clearXaiSetupDefaultApiFromConfig({
+    configPath: resolveConfigPath(),
+    bootRoot: configSnapshot.parsed,
+    logger: log,
+  });
+  // The rewrite half of the agent config-home paths migration: agent files
+  // and the config's agents block that still store a path under an old
+  // config home (~/.openclaw, ~/.easy) get this build's spelling, once, with
+  // the old entries copied to config-backups/ first. Same slot and the same
+  // reason as the xAI step above. Fail-open.
+  await rewriteLegacyAgentConfigHomePaths({
     configPath: resolveConfigPath(),
     bootRoot: configSnapshot.parsed,
     logger: log,

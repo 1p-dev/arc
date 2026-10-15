@@ -13,6 +13,7 @@ import { migration as uiCardDeliveries } from "./2026-10-08-ui-card-deliveries.j
 import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
 import { migration as uiCardsRecipeShapes } from "./2026-10-10-ui-cards-recipe-shapes.js";
 import { migration as uiRecipes } from "./2026-10-14-ui-recipes.js";
+import { migration as agentConfigHomePaths } from "./2026-10-15-agent-config-home-paths.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -41,4 +42,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   uiCardsRecipes,
   uiCardsRecipeShapes,
   uiRecipes,
+  agentConfigHomePaths,
 ];
