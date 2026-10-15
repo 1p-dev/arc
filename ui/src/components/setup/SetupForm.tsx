@@ -518,6 +518,15 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const platformBusy = starting || completing || isConnecting;
   const anotherAccount = flowError === "access_denied";
 
+  // Nothing but the waiting icon while there is nothing for the person to
+  // do: before the instance has said how it signs people in, while a platform
+  // sign-in is leaving for the auth server, and while a code that came back
+  // is being exchanged. The heading, the text and the button are a login
+  // page, and a platform-backed installation shows one only when a press is
+  // needed: an error came back, a sign-out just ended, a Back restored it.
+  const waiting = !signInKnown || (platformSignIn && !framed && (completing || (starting && !flowError)));
+  const waitingLabel = !signInKnown ? "Checking how this installation signs you in" : "Signing you in";
+
   return (
     // `data-sign-in="required"` marks the document as needing a sign-in, for
     // the Sidekick shells to probe instead of looking for password inputs
@@ -571,29 +580,26 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
         <div className="w-full max-w-sm">
+          {waiting ? (
+          /* Nothing is drawn that the next moment might take away. */
+          <div className="flex justify-center py-10" role="status" aria-label={waitingLabel}>
+            <Loader2 className="animate-spin text-muted-foreground" aria-hidden="true" />
+          </div>
+          ) : (<>
           <div className="space-y-2 mb-8">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
               {direct ? "Connect to runtime" : "Sign in"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {/* A blank line of the same height while the method is unknown, so the heading does not move. */}
               {direct
                 ? "Enter your runtime URL and token."
-                : !signInKnown
-                  ? " "
-                  : platformSignIn
-                    ? PLATFORM_SIGN_IN_INTRO
-                    : "Enter your installation URL and credentials to get started."}
+                : platformSignIn
+                  ? PLATFORM_SIGN_IN_INTRO
+                  : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
-          {!signInKnown ? (
-          /* Waiting for the instance to say how it signs people in: nothing
-             is drawn that the answer might take away. */
-          <div className="flex justify-center py-10" role="status" aria-label="Checking how this installation signs you in">
-            <Loader2 className="animate-spin text-muted-foreground" aria-hidden="true" />
-          </div>
-          ) : platformSignIn ? (
+          {platformSignIn ? (
           /* Sign in with Player One: the branding, the notices and one
              button. No credentials are typed here; the auth server takes
              them, and the gateway exchanges what comes back for the same
@@ -848,6 +854,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             )}
           </form>
           )}
+          </>)}
         </div>
         </div>
       </div>

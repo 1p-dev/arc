@@ -150,7 +150,8 @@ describe("before the instance has said how it signs people in", () => {
     });
     // Platform-backed: the page leaves for the auth server on its own.
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
+    expect(screen.getByRole("status", { name: "Signing you in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
     expect(screen.queryByLabelText("Username")).toBeNull();
   });
 
@@ -187,9 +188,12 @@ describe("a platform-backed installation's login page", () => {
   it("leaves for the auth server at once on a plain visit: no login page, no credentials", async () => {
     renderAt("/");
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
-    // While the departure is under way the button is the status, spinning and disabled.
-    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
-    expect(screen.getByText("Use your Player One account to open this installation.")).toBeInTheDocument();
+    // While the departure is under way there is only the waiting icon: no
+    // heading, no text, no button to blink into place before the page goes.
+    expect(screen.getByRole("status", { name: "Signing you in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
+    expect(screen.queryByText("Use your Player One account to open this installation.")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     expect(screen.queryByLabelText("Username")).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
     // What the Sidekick shells probe for, in place of password inputs.
@@ -257,14 +261,15 @@ describe("a platform-backed installation's login page", () => {
   it("lets the button go again when the page comes back from the back/forward cache, and does not leave on its own again", async () => {
     renderAt("/");
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
-    // Left for the auth server: the button spins for the departure.
-    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
+    // Left for the auth server: only the waiting icon until the page goes.
+    expect(screen.getByRole("status", { name: "Signing you in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
 
     // A `pageshow` that is not a restore (a fresh load's) is not the signal.
     act(() => {
       window.dispatchEvent(pageShow(false));
     });
-    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
 
     // Back on the auth server: the page is restored as it was left, and the
     // button must be pressable again.
@@ -319,8 +324,9 @@ describe("coming back to /login with a code", () => {
     state.oidcComplete.mockResolvedValue(loginAnswer());
     renderAt("/login?code=code-for-the-happy-path-0001");
 
-    // While the exchange runs the button is the status, and nothing is typed.
-    expect(screen.getByRole("button", { name: /Signing you in/ })).toBeDisabled();
+    // While the exchange runs there is only the waiting icon, and nothing is typed.
+    expect(screen.getByRole("status", { name: "Signing you in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
 
     await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
     expect(state.oidcComplete).toHaveBeenCalledWith({
@@ -356,7 +362,7 @@ describe("coming back to /login with a code", () => {
     // The gate remounts the form on a status flip.
     first.unmount();
     renderAt("/login?code=code-mounted-twice-00000002");
-    expect(screen.getByRole("button", { name: /Signing you in/ })).toBeDisabled();
+    expect(screen.getByRole("status", { name: "Signing you in" })).toBeInTheDocument();
 
     await act(async () => {
       settle(loginAnswer());
