@@ -273,7 +273,7 @@ describe("agent export -> import round trip", () => {
     const undo: Array<() => void | Promise<void>> = [];
 
     const wrote = await agentApplier.apply(
-      { type: "agent", id: "bob", name: "Bob", path: "agents/bob/config.json", sha256: "", bytes: 0, deps: [] },
+      { type: "agent", id: "bob", name: "Bob", path: "agents/bob/config.json", sha256: "", bytes: 0, deps: [], partNumber: 1 },
       { stagingDir: staging, resolution: "overwrite", includeSecrets: false, fsUndo: undo },
     );
     expect(wrote).toBe(true);

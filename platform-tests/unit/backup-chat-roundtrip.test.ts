@@ -34,7 +34,7 @@ import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.j
 import { SizingPartWriter } from "../../runtime/src/backup/sizing-writer.js";
 import { ZipPartWriter } from "../../runtime/src/backup/zip-stream.js";
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
-import { chatApplier, targetChatKey } from "../../runtime/src/backup/apply-chats.js";
+import { chatApplier, targetChatKey, type ChatBundle as AppliedChatBundle } from "../../runtime/src/backup/apply-chats.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
 import { flowArchiveSegment } from "../../runtime/src/backup/pack-flows.js";
 import { deleteChats, getChat, getChatCatalogDb } from "../../runtime/src/chat-catalog/store.js";
@@ -773,7 +773,7 @@ describe("chat export and import", () => {
       sourceTranscriptPath: FIXTURE,
       projectId: DEFAULT_PROJECT_ID,
       title: `Helper ${key}`,
-      runtime: { subagentRole: "helper" },
+      runtime: { subagentRole: "orchestrator" },
       lineage: { spawnedBy: lead, childSessionKeys: children },
     });
   }
@@ -893,7 +893,9 @@ describe("chat export and import", () => {
     const staging = nodePath.join(directory, "v1-staging");
     nodeFs.mkdirSync(nodePath.join(staging, "chats", segment), { recursive: true });
     nodeFs.copyFileSync(FIXTURE, nodePath.join(staging, "chats", segment, "transcript.jsonl"));
-    const bundle: ChatBundle = {
+    // Typed as the applier reads a bundle, not as the packer writes one today:
+    // a version 1 bundle has no spawnedBy or rootSessionKey.
+    const bundle: AppliedChatBundle = {
       bundleVersion: 1,
       sessionKey: helperKey,
       sessionId: "77777777-6666-5555-4444-555555555555",
@@ -904,14 +906,14 @@ describe("chat export and import", () => {
       header: {},
       catalogue: { messageCount: 5 },
       runtime: { spawnDepth: 1 },
-      links: { parentSessionKey: SESSION_KEY, childSessionKeys: [], handoffFromSessionKey: null } as ChatBundle["links"],
+      links: { parentSessionKey: SESSION_KEY, childSessionKeys: [], handoffFromSessionKey: null },
       attachments: [],
       transcript: { path: `chats/${segment}/transcript.jsonl`, entryLines: 5, bytes: 1, redacted: false },
     };
     nodeFs.writeFileSync(nodePath.join(staging, "chats", segment, "chat.json"), JSON.stringify(bundle));
 
     const wrote = await chatApplier.apply(
-      { type: "chat", id: helperKey, name: "x", path: `chats/${segment}/chat.json`, sha256: "", bytes: 0, deps: [] },
+      { type: "chat", id: helperKey, name: "x", path: `chats/${segment}/chat.json`, sha256: "", bytes: 0, deps: [], partNumber: 1 },
       { stagingDir: staging, resolution: "skip", includeSecrets: true },
     );
     expect(wrote).toBe(true);

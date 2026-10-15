@@ -120,8 +120,11 @@ describe("workspace watcher registration", () => {
     for (let minute = 0; minute < 60; minute++) await emitWorkspaceUpdated("ws-a");
 
     // Pre-fix this was 61: the initial registration plus one push per event.
+    // `entries` and `refused` are the root's watch budget, which
+    // workspace-watcher.bounds.test.ts covers; the chokidar double never walks
+    // a tree, so here both stay 0.
     expect(watcher.stats().workspaceCount).toBe(1);
-    expect(watcher.stats().roots).toEqual([{ root: "/base/workspaces", workspaces: 1 }]);
+    expect(watcher.stats().roots).toEqual([{ root: "/base/workspaces", workspaces: 1, entries: 0, refused: 0 }]);
     watcher.stop();
   });
 
@@ -147,12 +150,12 @@ describe("workspace watcher registration", () => {
 
     const stats = watcher.stats();
     expect(stats.workspaceCount).toBe(1);
-    expect(stats.roots).toContainEqual({ root: "/elsewhere/alpha", workspaces: 1 });
+    expect(stats.roots).toContainEqual({ root: "/elsewhere/alpha", workspaces: 1, entries: 0, refused: 0 });
 
     // The base root keeps its watcher even with no entries left: workspaces
     // created under it later must still be seen without a restart. Only a
     // custom per-workspace root is torn down when it empties.
-    expect(stats.roots).toContainEqual({ root: "/base/workspaces", workspaces: 0 });
+    expect(stats.roots).toContainEqual({ root: "/base/workspaces", workspaces: 0, entries: 0, refused: 0 });
     watcher.stop();
   });
 
