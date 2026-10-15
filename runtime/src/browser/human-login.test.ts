@@ -995,7 +995,7 @@ describe("human browser login", () => {
       expect(body.downloads).toEqual([
         expect.objectContaining({
           name: "quarterly report.csv",
-          size: 19,
+          size: 24,
           url: `${info.path}downloads/quarterly%20report.csv`,
         }),
       ]);
@@ -1012,7 +1012,7 @@ describe("human browser login", () => {
 
       const head = await fetch(`${origin}${body.downloads[0]?.url}`, { method: "HEAD" });
       expect(head.status).toBe(200);
-      expect(head.headers.get("content-length")).toBe("19");
+      expect(head.headers.get("content-length")).toBe("24");
 
       const traversal = await fetch(`${origin}${info.path}downloads/..%5Csecret`);
       expect(traversal.status).toBe(404);

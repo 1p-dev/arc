@@ -28,9 +28,7 @@ describe("persistBrowserProxyFiles", () => {
 
     const savedPath = mapping.get(sourcePath);
     expect(typeof savedPath).toBe("string");
-    expect(path.normalize(savedPath ?? "")).toContain(
-      `${path.sep}.player-one${path.sep}media${path.sep}browser${path.sep}`,
-    );
+    expect(path.normalize(savedPath ?? "")).toContain(`${path.sep}.1p${path.sep}media${path.sep}browser${path.sep}`);
     await expect(fs.readFile(savedPath ?? "", "utf8")).resolves.toBe("hello from browser proxy");
   });
 
