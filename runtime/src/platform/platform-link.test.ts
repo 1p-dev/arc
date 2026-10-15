@@ -31,7 +31,11 @@ function fakeControlPlane(initial: Answer) {
   let gate: Promise<void> | null = null;
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const method = init?.method ?? "GET";
-    const path = String(input).replace("https://admin.example", "");
+    // A Request would stringify as "[object Object]"; the client only ever passes a URL string.
+    const path = (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).replace(
+      "https://admin.example",
+      "",
+    );
     calls.push({ method, path, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (gate) {
       await gate;

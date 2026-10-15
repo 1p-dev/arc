@@ -47,8 +47,13 @@ function operatorClient(deviceId?: string): GatewayClient {
   } as unknown as GatewayClient;
 }
 
-function authServiceWith(user: PlayerOneAuthUser | null): PlayerOneAuthService {
-  return { getUserByDeviceId: vi.fn(() => user) } as unknown as PlayerOneAuthService;
+/** A fake auth service and its one spy, held apart so an assertion never reads the method off the object. */
+function authServiceWith(user: PlayerOneAuthUser | null): {
+  service: PlayerOneAuthService;
+  getUserByDeviceId: ReturnType<typeof vi.fn>;
+} {
+  const getUserByDeviceId = vi.fn(() => user);
+  return { service: { getUserByDeviceId } as unknown as PlayerOneAuthService, getUserByDeviceId };
 }
 
 function call(
@@ -162,7 +167,7 @@ describe("platform.upgrade.start", () => {
 
 describe("resolvePlatformUpgradeActor", () => {
   it("resolves the user through the connection's device id", () => {
-    const service = authServiceWith({
+    const { service, getUserByDeviceId } = authServiceWith({
       id: "user-1",
       username: "person@example.test", // pii-ok: synthetic fixture
       role: "admin",
@@ -174,11 +179,11 @@ describe("resolvePlatformUpgradeActor", () => {
       id: "user-1",
       username: "person@example.test", // pii-ok: synthetic fixture
     });
-    expect(service.getUserByDeviceId).toHaveBeenCalledWith("device-1");
+    expect(getUserByDeviceId).toHaveBeenCalledWith("device-1");
   });
 
   it("is undefined for a connection without a device, a blank device id, no service, or no session", () => {
-    mocks.peekProcessPlayerOneAuthService.mockReturnValue(authServiceWith(null));
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(authServiceWith(null).service);
     expect(resolvePlatformUpgradeActor(null)).toBeUndefined();
     expect(resolvePlatformUpgradeActor(operatorClient())).toBeUndefined();
     expect(resolvePlatformUpgradeActor(operatorClient("   "))).toBeUndefined();
