@@ -1940,6 +1940,46 @@ describe("failure marks: forced reads, outages and housekeeping", () => {
     }
   });
 
+  it("a forced full reindex the gateway goes down on twice resumes past that session, owing it a read from seq 0", async () => {
+    // The second outage marks the session, and that mark is what lets the resumed
+    // forced sweep get past it: the sweep has not visited it, so without the mark
+    // holding it back even under a forced read, every resume would read it again,
+    // take the gateway down and fail, for good.
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:b", "session:c"]) fixture.reader.addSession(key, fiveMessages(key));
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.crashesGatewayFor.add("session:b");
+      fixture.reader.append("session:c", historyItem(6, "session:c-6", "user", "six"));
+
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("ECONNREFUSED");
+      expect(failureRows(fixture.db)).toEqual([]);
+      fixture.reader.restart();
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("ECONNREFUSED");
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:b", error_code: "ECONNREFUSED", attempts: 1 }),
+      ]);
+      fixture.reader.restart();
+
+      const readsBefore = historyCallsFor(fixture.reader, "session:b").length;
+      const resumed = await fixture.server.runFullReindex();
+
+      expect(resumed.ok).toBe(true);
+      expect(fixture.reader.gatewayDown).toBe(false);
+      expect(historyCallsFor(fixture.reader, "session:b")).toHaveLength(readsBefore);
+      expect(messageCount(fixture.db, "session:c")).toBe(6);
+      expect(failureRows(fixture.db)).toEqual([expect.objectContaining({ scope_key: "session:session:b", attempts: 1 })]);
+      expect(latestHeldBack(fixture.db)).toBe(1);
+      // The forced read it was owed is not lost: its documents stay, and its next read starts from seq 0.
+      expect(messageCount(fixture.db, "session:b")).toBe(5);
+      expect(sessionCursor(fixture.db, "session:b")).toEqual(
+        expect.objectContaining({ lastSeq: 0, complete: false }),
+      );
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("says on the status page and in the run summary how many sessions a run held back", async () => {
     const fixture = createStallFixture();
     try {
