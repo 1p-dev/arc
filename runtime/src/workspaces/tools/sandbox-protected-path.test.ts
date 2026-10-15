@@ -432,6 +432,8 @@ describe("everything that shapes a jailed agent's prompt or skills is its owner'
     ["onboarding.MD", "onboarding.MD"],
     ["MEMORY.md", "MEMORY.md"],
     ["memory.md", "memory.md"],
+    ["HEARTBEAT.md", "HEARTBEAT.md"],
+    ["x/../heartbeat.md", "heartbeat.md"],
     ["prompt-config.json", "prompt-config.json"],
     ["x/../prompt-config.json", "prompt-config.json"],
     ["Prompt-Config.JSON", "Prompt-Config.JSON"],
@@ -522,6 +524,8 @@ describe("everything that shapes a jailed agent's prompt or skills is its owner'
     ["notes/plain.md", ".agents/skills/new/SKILL.md"],
     ["notes/plain.md", "x/../ONBOARDING.md"],
     ["notes/plain.md", "SENTRY.md"],
+    ["notes/plain.md", "HEARTBEAT.md"],
+    ["notes/plain.md", "x/../heartbeat.MD"],
     ["notes/plain.md", ".agents"],
   ])("workspace_move_file refuses %s -> %s", async (source, destination) => {
     const result = await call(createWorkspaceMoveFileTool(JAILED), { path: source, destinationPath: destination });

@@ -14,6 +14,7 @@ import {
 } from "../../agents/prompt-config/config.js";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { WORKSPACE_SKILL_ROOTS } from "../../agents/skills/workspace-skill-roots.js";
+import { LEGACY_SENTRY_FILENAME } from "../../agents/workspace.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
@@ -489,8 +490,8 @@ export function callerIsJailed(caller: WorkspaceCallerContext): boolean {
 type JailOwnerMaintained = {
   /** Files at the workspace root, lower-cased. */
   files: ReadonlySet<string>;
-  /** Trees from the workspace root, lower-cased: the root of each and everything under it. */
-  trees: readonly string[];
+  /** Trees from the workspace root, lower-cased and split into segments: the root of each and everything under it. */
+  trees: readonly (readonly string[])[];
 };
 
 let jailOwnerMaintained: JailOwnerMaintained | undefined;
@@ -502,8 +503,9 @@ let jailOwnerMaintained: JailOwnerMaintained | undefined;
  *
  * Files: every bootstrap file the prompt can load (`STANDARD_BOOTSTRAP_FILES`
  * less the force-disabled ones, which never load): AGENTS.md, ROLE.md,
- * BOOTSTRAP.md, ONBOARDING.md, SENTRY.md, MEMORY.md and memory.md today. And
- * prompt-config.json, which chooses among them and names the force-loaded
+ * BOOTSTRAP.md, ONBOARDING.md, SENTRY.md, MEMORY.md and memory.md today. The
+ * legacy HEARTBEAT.md, which the sentry runner still reads when SENTRY.md is
+ * absent. And prompt-config.json, which chooses among them and names the force-loaded
  * skills. Trees: KNOWLEDGE/ and the workspace's own skill roots, skills/ and
  * .agents/skills/, which load into the agent's skill list.
  *
@@ -513,11 +515,13 @@ let jailOwnerMaintained: JailOwnerMaintained | undefined;
 function jailOwnerMaintainedNames(): JailOwnerMaintained {
   jailOwnerMaintained ??= {
     files: new Set(
-      [...STANDARD_BOOTSTRAP_FILES.filter((name) => !FORCE_DISABLED_FILES.includes(name)), PROMPT_CONFIG_FILENAME].map(
-        (name) => name.toLowerCase(),
-      ),
+      [
+        ...STANDARD_BOOTSTRAP_FILES.filter((name) => !FORCE_DISABLED_FILES.includes(name)),
+        LEGACY_SENTRY_FILENAME,
+        PROMPT_CONFIG_FILENAME,
+      ].map((name) => name.toLowerCase()),
     ),
-    trees: ["KNOWLEDGE", ...WORKSPACE_SKILL_ROOTS].map((tree) => tree.toLowerCase()),
+    trees: ["KNOWLEDGE", ...WORKSPACE_SKILL_ROOTS].map((tree) => tree.toLowerCase().split("/")),
   };
   return jailOwnerMaintained;
 }
@@ -540,11 +544,17 @@ function jailOwnerMaintainedNames(): JailOwnerMaintained {
  * delete of `.agents` removes `.agents/skills`, and a folder moved onto an
  * absent `.agents` creates it.
  */
+/** True when every segment of `prefix` matches the start of `segments`. Both are one resolver's root-relative names. */
+function isSegmentPrefix(prefix: readonly string[], segments: readonly string[]): boolean {
+  return prefix.length <= segments.length && prefix.every((segment, index) => segments[index] === segment);
+}
+
 function jailOwnerMaintainedRefusal(
   workspaceRelative: string,
   verb: WorkspaceMutationVerb,
 ): { code: string; message: string } | null {
   const name = workspaceRelative.toLowerCase();
+  const segments = name.split("/");
   if (isAgentWriteOnlyWorkspaceFile(workspaceRelative)) {
     return {
       code: "protected_path",
@@ -553,8 +563,7 @@ function jailOwnerMaintainedRefusal(
   }
   const { files, trees } = jailOwnerMaintainedNames();
   const ownerMaintained =
-    files.has(name) ||
-    trees.some((tree) => name === tree || name.startsWith(`${tree}/`) || tree.startsWith(`${name}/`));
+    files.has(name) || trees.some((tree) => isSegmentPrefix(tree, segments) || isSegmentPrefix(segments, tree));
   if (ownerMaintained) {
     return {
       code: "protected_path",
