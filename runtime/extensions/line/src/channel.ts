@@ -1,10 +1,16 @@
 import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/channel-policy";
-import { createAttachedChannelResultAdapter, createEmptyChannelResult } from "player-one/plugin-sdk/channel-send-result";
+import {
+  createAttachedChannelResultAdapter,
+  createEmptyChannelResult,
+} from "player-one/plugin-sdk/channel-send-result";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import { createEmptyChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
 import { resolveOutboundMediaUrls } from "player-one/plugin-sdk/reply-payload";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import {
   buildTokenChannelStatusSummary,
   clearAccountEntryFields,

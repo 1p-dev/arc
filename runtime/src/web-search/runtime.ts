@@ -107,7 +107,10 @@ function hasConnectedAccount(provider: PluginWebSearchProviderEntry, config: Pla
  * only the selected provider's reference into its snapshot; an account's key
  * is likewise read when a search runs.
  */
-export function hasWebSearchProviderCredential(provider: PluginWebSearchProviderEntry, config?: PlayerOneConfig): boolean {
+export function hasWebSearchProviderCredential(
+  provider: PluginWebSearchProviderEntry,
+  config?: PlayerOneConfig,
+): boolean {
   if (!providerRequiresCredential(provider)) {
     return true;
   }
@@ -128,7 +131,9 @@ export function listWebSearchProviders(params?: { config?: PlayerOneConfig }): P
   });
 }
 
-export function listConfiguredWebSearchProviders(params?: { config?: PlayerOneConfig }): PluginWebSearchProviderEntry[] {
+export function listConfiguredWebSearchProviders(params?: {
+  config?: PlayerOneConfig;
+}): PluginWebSearchProviderEntry[] {
   return resolvePluginWebSearchProviders({
     config: params?.config,
     bundledAllowlistCompat: true,

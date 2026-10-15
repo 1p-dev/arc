@@ -174,7 +174,10 @@ describe("the gateway's protected stores inside a workspace", () => {
   // An operator-added workspace (a home folder, say) can contain the gateway's
   // state. The agent file policy keeps its stores private there, for hosting
   // as for every other agent file tool.
-  const previousEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
+  const previousEnv = {
+    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+  };
   let gatewayState = "";
 
   beforeEach(async () => {

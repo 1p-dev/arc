@@ -3,12 +3,18 @@ import {
   createAccountScopedAllowlistNameResolver,
   createFlatAllowlistOverrideResolver,
 } from "player-one/plugin-sdk/allowlist-config-edit";
-import { adaptScopedAccountAccessor, createScopedDmSecurityResolver } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createScopedDmSecurityResolver,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/plugin-sdk/channel-policy";
 import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import {
+  createChannelDirectoryAdapter,
+  createRuntimeDirectoryLiveAdapter,
+} from "player-one/plugin-sdk/directory-runtime";
 import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
 import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "player-one/plugin-sdk/outbound-runtime";
 import {
@@ -17,7 +23,10 @@ import {
   resolveThreadSessionKeys,
   type RoutePeer,
 } from "player-one/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import {
   listEnabledSlackAccounts,
   resolveSlackAccount,

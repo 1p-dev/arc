@@ -1,3 +1,4 @@
+import { getTaggedLogger } from "../logging/tagged-log.js";
 /**
  * Project membership for the entities the orchestration store owns.
  *
@@ -21,7 +22,6 @@
  *    checks supply that, and the reconciler below sweeps both directions.
  */
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
-import { getTaggedLogger } from "../logging/tagged-log.js";
 import { registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import {
   deleteLinksForEntity,

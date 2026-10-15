@@ -122,9 +122,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "deck"
-          ]
+          "children": ["deck"]
         },
         {
           "id": "deck",
@@ -146,14 +144,7 @@
         {
           "id": "item-body",
           "component": "Column",
-          "children": [
-            "item-image",
-            "item-title",
-            "item-site",
-            "item-description",
-            "item-images",
-            "item-links"
-          ]
+          "children": ["item-image", "item-title", "item-site", "item-description", "item-images", "item-links"]
         },
         {
           "id": "item-image",
@@ -177,10 +168,7 @@
         {
           "id": "item-site",
           "component": "Row",
-          "children": [
-            "item-favicon",
-            "item-meta"
-          ],
+          "children": ["item-favicon", "item-meta"],
           "align": "center"
         },
         {
@@ -268,9 +256,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "deck"
-          ]
+          "children": ["deck"]
         },
         {
           "id": "deck",
@@ -292,14 +278,7 @@
         {
           "id": "item-body",
           "component": "Column",
-          "children": [
-            "item-image",
-            "item-title",
-            "item-site",
-            "item-description",
-            "item-images",
-            "item-links"
-          ]
+          "children": ["item-image", "item-title", "item-site", "item-description", "item-images", "item-links"]
         },
         {
           "id": "item-image",
@@ -323,10 +302,7 @@
         {
           "id": "item-site",
           "component": "Row",
-          "children": [
-            "item-favicon",
-            "item-meta"
-          ],
+          "children": ["item-favicon", "item-meta"],
           "align": "center"
         },
         {

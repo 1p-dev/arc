@@ -1,5 +1,8 @@
 import { formatMessageLogSummary } from "player-one/plugin-sdk/channel-inbound";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  ensureConfiguredBindingRouteReady,
+  resolveConfiguredBindingRoute,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { getSessionBindingService } from "player-one/plugin-sdk/conversation-runtime";
 import { deriveLastRoutePolicy } from "player-one/plugin-sdk/routing";
 import { resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";

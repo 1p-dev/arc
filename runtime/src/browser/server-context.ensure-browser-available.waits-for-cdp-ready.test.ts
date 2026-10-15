@@ -55,7 +55,10 @@ function makeBrowserState(): BrowserServerState {
   };
 }
 
-function mockLaunchedChrome(launchPlayerOneChrome: { mockResolvedValue: (value: RunningChrome) => unknown }, pid: number) {
+function mockLaunchedChrome(
+  launchPlayerOneChrome: { mockResolvedValue: (value: RunningChrome) => unknown },
+  pid: number,
+) {
   const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
   launchPlayerOneChrome.mockResolvedValue({
     pid,
@@ -103,7 +106,8 @@ afterEach(() => {
 
 describe("browser server-context ensureBrowserAvailable", () => {
   it("waits for CDP readiness after launching to avoid follow-up PortInUseError races (#21149)", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValueOnce(false).mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
 
@@ -154,7 +158,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("stops launched chrome when CDP readiness never arrives", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(false);
     mockLaunchedChrome(launchPlayerOneChrome, 321);
 
@@ -168,7 +173,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reaps a retained Chromium process group before relaunching after its root exits", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const firstProc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
     const first: RunningChrome = {
@@ -208,7 +214,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reaps a retained automation browser before refusing a headless visual fallback", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -227,7 +234,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("stops a coexisting automation browser when the visual backend is stopped", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -239,7 +247,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("relaunches a browser whose settings changed and records why (#853)", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -264,7 +273,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("retains browser ownership and reconciliation state when cleanup fails", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
@@ -283,7 +293,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("retains browser ownership when root-exit cleanup fails", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
     const running: RunningChrome = {
@@ -307,7 +318,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("reuses a pre-existing loopback browser after an initial short probe miss", async () => {
-    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, stopPlayerOneChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
     isChromeReachable.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -331,7 +343,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("refuses a reachable loopback browser that uses another profile directory", async () => {
-    const { launchPlayerOneChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchPlayerOneChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } =
+      setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
     isChromeReachable.mockResolvedValue(true);

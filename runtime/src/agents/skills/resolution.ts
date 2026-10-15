@@ -37,7 +37,11 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
+import {
+  playerOneConfigHomePath,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
+} from "../../canon/paths.js";
 import {
   listProjectSkills,
   readProjectSkillFile,

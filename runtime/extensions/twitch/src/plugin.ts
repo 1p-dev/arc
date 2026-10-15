@@ -6,10 +6,19 @@
  */
 
 import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
-import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import {
+  createLoggedPairingApprovalNotifier,
+  createPairingPrefixStripper,
+} from "player-one/plugin-sdk/channel-pairing";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
-import { buildPassiveProbedChannelStatusSummary, runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  buildPassiveProbedChannelStatusSummary,
+  runStoppablePassiveMonitor,
+} from "player-one/plugin-sdk/extension-shared";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import type { PlayerOneConfig } from "../api.js";
 import { buildChannelConfigSchema } from "../api.js";
 import { twitchMessageActions } from "./actions.js";

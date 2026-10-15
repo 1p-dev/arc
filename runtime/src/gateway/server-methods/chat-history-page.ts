@@ -103,7 +103,8 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     return { error: "session_not_found", message: `No session for ${sessionKey}` };
   }
 
-  const rawPlayerOneSessionVersion = (entry as { playerOneSessionVersion?: unknown } | undefined)?.playerOneSessionVersion;
+  const rawPlayerOneSessionVersion = (entry as { playerOneSessionVersion?: unknown } | undefined)
+    ?.playerOneSessionVersion;
   const playerOneSessionVersion =
     typeof rawPlayerOneSessionVersion === "number" &&
     Number.isSafeInteger(rawPlayerOneSessionVersion) &&
@@ -178,7 +179,9 @@ function emptyHistoryPage(sessionKey: string, resolution: HistorySourceFailure &
     throughSeq: 0,
     rev: missingHistoryRev(resolution.sessionId),
     resetRequired: false,
-    ...(resolution.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: resolution.playerOneSessionVersion } : {}),
+    ...(resolution.playerOneSessionVersion !== undefined
+      ? { playerOneSessionVersion: resolution.playerOneSessionVersion }
+      : {}),
   } satisfies ChatHistoryPagePayload;
 }
 
@@ -218,7 +221,9 @@ export function readChatHistoryPage({
               limit,
               sessionKey,
               after: Number.MAX_SAFE_INTEGER,
-              ...(source.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: source.playerOneSessionVersion } : {}),
+              ...(source.playerOneSessionVersion !== undefined
+                ? { playerOneSessionVersion: source.playerOneSessionVersion }
+                : {}),
             }
           : {
               limit,
@@ -231,7 +236,9 @@ export function readChatHistoryPage({
               ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
               ...(aroundTs !== undefined ? { aroundTs } : {}),
               ...(turnRange !== undefined ? { turnRange } : {}),
-              ...(source.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: source.playerOneSessionVersion } : {}),
+              ...(source.playerOneSessionVersion !== undefined
+                ? { playerOneSessionVersion: source.playerOneSessionVersion }
+                : {}),
             },
       );
     } catch (error) {

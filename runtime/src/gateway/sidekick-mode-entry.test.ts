@@ -57,9 +57,13 @@ import {
   type SidekickPromptNode,
 } from "../infra/sidekick-node-prompt.js";
 import { planSidekickLineEntries, SIDEKICK_ENTRY_TYPE } from "../infra/sidekick-session-lines.js";
-import { announceSidekickConnectionChange, announceSidekickModeChange, sidekickModeRollupKey } from "./sidekick-mode-entry.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
+import {
+  announceSidekickConnectionChange,
+  announceSidekickModeChange,
+  sidekickModeRollupKey,
+} from "./sidekick-mode-entry.js";
 import { appendSystemEntry } from "./system-entry.js";
 
 const appendSystemEntryMock = vi.mocked(appendSystemEntry);
@@ -599,9 +603,7 @@ describe("sidekick.mode.changed from a browser", () => {
     expect(buildSidekickNodeContext()).toBe(`[Sidekick in ${BROWSER}: Change things: page]`);
     expect(warnings.join("\n")).toContain("ticks now page (was page, act)");
     const entry = String(appendSystemEntryMock.mock.calls[0]?.[0]?.text ?? "");
-    expect(entry).toContain(
-      `Sidekick in ${BROWSER} is still in Change things: page; Act on the page is now unticked`,
-    );
+    expect(entry).toContain(`Sidekick in ${BROWSER} is still in Change things: page; Act on the page is now unticked`);
   });
 
   it("writes nothing when a browser re-sends the ticks it already has", async () => {

@@ -57,7 +57,6 @@ import type { McpScope } from "../../src/canon/api-key-scopes.js";
 import { toolsForScopes } from "../../src/mcp-server/caller.js";
 import { readHarnessSkillVersion } from "../../src/mcp-server/harness-skill.js";
 import { MCP_TOOLS } from "../../src/mcp-server/tools/index.js";
-import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 import {
   clearHarnessState,
   HARNESS_RESPONSES_MODEL,
@@ -68,6 +67,7 @@ import {
   waitForAssistantText,
   waitForResponsiveInstance,
 } from "../a2a/harness-provider.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);

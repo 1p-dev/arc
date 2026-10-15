@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithDefaultModelsPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { VOLCENGINE_PLAN_BASE_URL, VOLCENGINE_PLAN_PROVIDER_ID } from "./provider-catalog.js";
 
 // Onboarding writes the Coding Plan's connection only (base URL and adapter),

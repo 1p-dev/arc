@@ -16,9 +16,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "steps"
-          ]
+          "children": ["steps"]
         },
         {
           "id": "step-name",
@@ -38,18 +36,13 @@
         {
           "id": "step-main",
           "component": "Column",
-          "children": [
-            "step-name"
-          ],
+          "children": ["step-name"],
           "weight": 1
         },
         {
           "id": "step-row",
           "component": "Row",
-          "children": [
-            "step-number",
-            "step-main"
-          ],
+          "children": ["step-number", "step-main"],
           "align": "start"
         },
         {

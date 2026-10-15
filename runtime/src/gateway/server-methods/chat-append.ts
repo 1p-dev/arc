@@ -182,7 +182,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       const extractedUserMessage = role === "user" ? extractAttachmentManifestFromText(message) : undefined;
       const inlineUserText = role === "user" ? extractInlineUserTextForLimit(message) : undefined;
       const inlineUserTurnRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
-      const { agentId, sessionId, filePath, created, playerOneSessionVersion } = await ensureAppendableSession(sessionKey);
+      const { agentId, sessionId, filePath, created, playerOneSessionVersion } =
+        await ensureAppendableSession(sessionKey);
       if (inlineUserTurnRejection) {
         const warning = await appendSystemEntryInSessionLane({
           sessionKey,

@@ -5,7 +5,11 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mergeNoteContents } from "../agents/skills/notes.js";
-import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
+import {
+  playerOneConfigHomePath,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
+} from "../canon/paths.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -60,7 +64,12 @@ export function effectiveSkillApplyRoot(): string {
 
 /** The bundled system-skill trees, used only to check a skill exists here. */
 export function effectiveSystemNoteApplyRoots(): string[] {
-  return applyRootsState().systemNoteApplyRoots ?? [resolvePlayerOneManagedSkillsDir(), playerOneConfigHomePath("skill-data")];
+  return (
+    applyRootsState().systemNoteApplyRoots ?? [
+      resolvePlayerOneManagedSkillsDir(),
+      playerOneConfigHomePath("skill-data"),
+    ]
+  );
 }
 
 /** Where an imported shared skill lands. The canon's answer unless overridden. */

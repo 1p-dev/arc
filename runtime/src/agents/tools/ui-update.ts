@@ -82,7 +82,13 @@ export function buildUiUpdateTool(
         );
       }
       if (plan.unchanged) {
-        return toolText({ uiId: card.uiId, state: card.state, round: card.round, revision: card.revision, message: UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE });
+        return toolText({
+          uiId: card.uiId,
+          state: card.state,
+          round: card.round,
+          revision: card.revision,
+          message: UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE,
+        });
       }
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
         expectRevision: card.revision,
@@ -92,7 +98,10 @@ export function buildUiUpdateTool(
         ...(plan.reset ? { pressKey: null, pendingSince: null, answeredEntryId: null } : {}),
       });
       if (!updated) {
-        return toolText({ error: "ui_conflict", message: "The card changed while this update ran. Read it and try again." });
+        return toolText({
+          error: "ui_conflict",
+          message: "The card changed while this update ran. Read it and try again.",
+        });
       }
       return toolText({ uiId: updated.uiId, state: updated.state, round: updated.round, revision: updated.revision });
     },

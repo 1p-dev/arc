@@ -66,7 +66,6 @@ import {
 } from "../../src/a2a/pairing-code.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import { HARNESS_RESPONSES_MODEL, waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,
@@ -86,6 +85,7 @@ import {
   PROVISIONED_AGENT_ID,
 } from "./pairing-steps.js";
 import { personRpc } from "./person-client.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
 /** Two full boots, a pairing, and later two more boots. Generous, and still bounded. */
 const SUITE_TIMEOUT_MS = 25 * 60 * 1000;

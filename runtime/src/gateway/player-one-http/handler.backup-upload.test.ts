@@ -15,12 +15,12 @@ import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createImportRecord, discardImportStaging, touchUploadSpace } from "../../backup/import-staging.js";
 import { getImport, updateImportStatus } from "../../backup/registry.js";
+import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import {
   closeOrchestrationDb,
   orchestrationDataDir,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { jobsHttpHandler } from "./handler.js";
 
 const RUNTIME_TOKEN = "runtime-shared-token-for-backup-tests"; // secret-scan-ok: test fixture

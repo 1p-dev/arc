@@ -149,7 +149,11 @@ describe("opening a chat brings its pin up to date", () => {
     const key = "agent:main:aa:current-pin";
     state.stored[key] = pinned("anthropic", "claude-opus-5-5");
     expect((await resolveChatActivitySnapshot(key, context())).modelOverride).toBe("claude-opus-5-5");
-    state.stored["agent:main:aa:unpinned"] = { sessionId: "s", updatedAt: 1, playerOneSessionVersion: 1 } as SessionEntry;
+    state.stored["agent:main:aa:unpinned"] = {
+      sessionId: "s",
+      updatedAt: 1,
+      playerOneSessionVersion: 1,
+    } as SessionEntry;
     expect((await resolveChatActivitySnapshot("agent:main:aa:unpinned", context())).modelOverride).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.updates).toBe(0);

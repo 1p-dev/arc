@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PLAYER_ONE_CLI_ENV_VALUE } from "./player-one-exec-env.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -12,6 +11,7 @@ import {
   sanitizeHostExecEnvWithDiagnostics,
   sanitizeSystemRunEnvOverrides,
 } from "./host-env-security.js";
+import { PLAYER_ONE_CLI_ENV_VALUE } from "./player-one-exec-env.js";
 
 function getSystemGitPath() {
   if (process.platform === "win32") {

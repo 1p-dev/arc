@@ -73,7 +73,8 @@ export function playerOneBundledContentDirCandidates(
  */
 export function resolvePlayerOneBundledContentDir(dirname: string, env: Env = process.env): string {
   const packageRoot =
-    resolvePlayerOnePackageRootSync({ moduleUrl: import.meta.url }) ?? resolvePlayerOnePackageRootSync({ cwd: process.cwd() });
+    resolvePlayerOnePackageRootSync({ moduleUrl: import.meta.url }) ??
+    resolvePlayerOnePackageRootSync({ cwd: process.cwd() });
   const candidates = playerOneBundledContentDirCandidates(packageRoot, dirname, env);
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {

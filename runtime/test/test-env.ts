@@ -42,7 +42,12 @@ export function genericCuratedGateEnvKeys(): string[] {
 }
 
 /** Names the isolation has to remove. */
-const SCRUBBED_OVERRIDE_NAMES = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_BRIDGE_PORT"];
+const SCRUBBED_OVERRIDE_NAMES = [
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_GATEWAY_PORT",
+  "PLAYER_ONE_BRIDGE_PORT",
+];
 
 function restoreEnv(entries: RestoreEntry[]): void {
   for (const { key, value } of entries) {

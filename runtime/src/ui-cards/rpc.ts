@@ -29,7 +29,10 @@ export type UiCardsReadRuntime = {
   /** The session's cards as the transcript says, or null when it has no transcript any more. */
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** The vault field's capture tickets for an open card, for its owner only (lane vault-field); never stored, never in the transcript. */
-  vaultTicketsFor?: (card: CardRecord, reader: { client: GatewayClient | null | undefined; sessionKey?: string }) => CardVaultTicketGrant[] | undefined;
+  vaultTicketsFor?: (
+    card: CardRecord,
+    reader: { client: GatewayClient | null | undefined; sessionKey?: string },
+  ) => CardVaultTicketGrant[] | undefined;
 };
 
 export function createUiCardsHandlers(params: {

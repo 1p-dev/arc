@@ -11,7 +11,6 @@
  */
 
 import { agentHasLocalResourcePrincipal, isAgentJailed } from "../agents/policy/local-resource-principal.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
 import {
   ContextProjectRelation,
@@ -31,6 +30,7 @@ import {
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { resolveProjectResourceAccess, type EffectiveProjectResourceConnection } from "../projects/resource-access.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../projects/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";

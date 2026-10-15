@@ -55,7 +55,6 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { normalizeA2aPairingSecret } from "../../src/a2a/pairing-code.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import { TEST_MODE_ENV, defaultAgentId, until } from "./file-transfer-steps.js";
 import { HARNESS_RESPONSES_MODEL, type HarnessProvider, putHarnessScenario } from "./harness-provider.js";
 import {
@@ -71,6 +70,7 @@ import {
   PROVISIONED_AGENT_ID,
   type PairedAgents,
 } from "./pairing-steps.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 

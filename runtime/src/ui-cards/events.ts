@@ -39,8 +39,16 @@ export function onUiCardsChanged(listener: UiCardsListener): () => void {
 }
 
 /** The change a stored card describes. */
-export function uiCardsChangeOf(card: Pick<CardRecord, "uiId" | "sessionKey" | "state" | "round" | "revision">): UiCardsChange {
-  return { uiId: card.uiId, sessionKey: card.sessionKey, state: card.state, round: card.round, revision: card.revision };
+export function uiCardsChangeOf(
+  card: Pick<CardRecord, "uiId" | "sessionKey" | "state" | "round" | "revision">,
+): UiCardsChange {
+  return {
+    uiId: card.uiId,
+    sessionKey: card.sessionKey,
+    state: card.state,
+    round: card.round,
+    revision: card.revision,
+  };
 }
 
 export function emitUiCardsChanged(change: UiCardsChange): void {

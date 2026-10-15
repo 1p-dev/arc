@@ -38,7 +38,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_HARNESS_DEFAULT_PORT } from "../../src/agents/test-harness/catalog.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -50,6 +49,7 @@ import {
   waitForResponsiveInstance,
 } from "./harness-provider.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);
 const TEST_TIMEOUT_MS = scaleTestTimeout(900_000);

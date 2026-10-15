@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithDefaultModelsPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import {
   QIANFAN_BASE_URL,
   QIANFAN_PROVIDER_ID,

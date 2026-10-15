@@ -21,7 +21,6 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
 import {
   putHarnessScenario,
   readHarnessRequests,
@@ -37,6 +36,7 @@ import {
   type PairedConversation,
 } from "./paired-conversation.js";
 import { pairInstances, PROVISIONED_AGENT_ID, stopPeople, type PairedAgents } from "./pairing-steps.js";
+import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 40 * 60 * 1000;
 const CASE_TIMEOUT_MS = 20 * 60 * 1000;

@@ -96,11 +96,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "choices"
-          ]
+          "children": ["title", "description", "choices"]
         },
         {
           "id": "title",
@@ -152,19 +148,13 @@
         {
           "id": "flight-out",
           "component": "Column",
-          "children": [
-            "flight-departure",
-            "flight-from"
-          ],
+          "children": ["flight-departure", "flight-from"],
           "weight": 3
         },
         {
           "id": "flight-middle",
           "component": "Column",
-          "children": [
-            "flight-duration",
-            "flight-stops"
-          ],
+          "children": ["flight-duration", "flight-stops"],
           "align": "center",
           "weight": 2
         },
@@ -187,10 +177,7 @@
         {
           "id": "flight-in",
           "component": "Column",
-          "children": [
-            "flight-arrival",
-            "flight-to"
-          ],
+          "children": ["flight-arrival", "flight-to"],
           "weight": 3
         },
         {
@@ -212,22 +199,14 @@
         {
           "id": "flight-side",
           "component": "Column",
-          "children": [
-            "flight-price",
-            "flight-price-note"
-          ],
+          "children": ["flight-price", "flight-price-note"],
           "align": "end",
           "weight": 2
         },
         {
           "id": "flight-row",
           "component": "Row",
-          "children": [
-            "flight-out",
-            "flight-middle",
-            "flight-in",
-            "flight-side"
-          ],
+          "children": ["flight-out", "flight-middle", "flight-in", "flight-side"],
           "align": "start"
         },
         {
@@ -256,11 +235,7 @@
         {
           "id": "flight-body",
           "component": "Column",
-          "children": [
-            "flight-row",
-            "flight-fine",
-            "flight-rules"
-          ]
+          "children": ["flight-row", "flight-fine", "flight-rules"]
         },
         {
           "id": "choices",
@@ -379,9 +354,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "London → Munich · Fri 17 Oct"
   }

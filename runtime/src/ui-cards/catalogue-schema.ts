@@ -18,7 +18,10 @@ type JsonObject = Record<string, unknown>;
 
 /** The alias `server_to_client.json` resolves `catalog.json` against: its own `$id`'s directory. */
 export function catalogueIdFor(serverToClient: JsonObject | undefined): string {
-  const base = typeof serverToClient?.$id === "string" ? serverToClient.$id : "https://a2ui.org/specification/v0_9/server_to_client.json";
+  const base =
+    typeof serverToClient?.$id === "string"
+      ? serverToClient.$id
+      : "https://a2ui.org/specification/v0_9/server_to_client.json";
   return new URL("catalog.json", base).toString();
 }
 

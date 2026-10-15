@@ -89,19 +89,22 @@ type CoreRegistrationsState = {
   registeredLegacy: Array<{ event: string; handler: InternalHookHandler }>;
 };
 
-const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("player-one.plugins.core-registrations"), () => ({
-  config: undefined,
-  installers: [],
-  commands: [],
-  httpRoutes: [],
-  toolFactories: [],
-  toolFactoryKeys: new Set(),
-  services: [],
-  typed: null,
-  legacy: null,
-  builtFrom: 0,
-  registeredLegacy: [],
-}));
+const state = resolveGlobalSingleton<CoreRegistrationsState>(
+  Symbol.for("player-one.plugins.core-registrations"),
+  () => ({
+    config: undefined,
+    installers: [],
+    commands: [],
+    httpRoutes: [],
+    toolFactories: [],
+    toolFactoryKeys: new Set(),
+    services: [],
+    typed: null,
+    legacy: null,
+    builtFrom: 0,
+    registeredLegacy: [],
+  }),
+);
 
 function build(): void {
   if (state.typed && state.legacy && state.builtFrom === state.installers.length) {

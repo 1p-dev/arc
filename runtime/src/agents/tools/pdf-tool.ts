@@ -73,7 +73,10 @@ const PDF_MAX_PIXELS = 4_000_000;
  * Resolve the effective PDF model config.
  * Falls back to the image model config, then to provider-specific defaults.
  */
-export function resolvePdfModelConfigForTool(params: { cfg?: PlayerOneConfig; agentDir: string }): ImageModelConfig | null {
+export function resolvePdfModelConfigForTool(params: {
+  cfg?: PlayerOneConfig;
+  agentDir: string;
+}): ImageModelConfig | null {
   // Check for explicit PDF model config first
   const explicitPdf = coercePdfModelConfig(params.cfg);
   if (explicitPdf.primary?.trim() || (explicitPdf.fallbacks?.length ?? 0) > 0) {

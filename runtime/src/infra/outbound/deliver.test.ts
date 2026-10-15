@@ -522,9 +522,7 @@ describe("deliverOutboundPayloads", () => {
         mediaUrl: "file:///tmp/f.png",
       }),
     );
-    expect(sendOpts?.mediaLocalRoots?.some((root) => root.endsWith(path.join(".1p", "workspace-work")))).toBe(
-      true,
-    );
+    expect(sendOpts?.mediaLocalRoots?.some((root) => root.endsWith(path.join(".1p", "workspace-work")))).toBe(true);
   });
 
   it("includes Player One tmp root in telegram mediaLocalRoots", async () => {

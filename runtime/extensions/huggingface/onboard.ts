@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithModelCatalogPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { HUGGINGFACE_BASE_URL, HUGGINGFACE_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `huggingface/<id>` of Hugging Face's recommended catalogue row, read when onboarding runs; undefined seeds no model. */

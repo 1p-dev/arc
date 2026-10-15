@@ -3,7 +3,6 @@ import path from "node:path";
 import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
   preflightEngramRunAdmission,
   releaseReservedEngramSessionInputAdmission,
@@ -25,6 +24,7 @@ import {
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { CommandLane } from "../../process/lanes.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";

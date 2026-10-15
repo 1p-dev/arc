@@ -43,8 +43,11 @@ describe("api_keys migration", () => {
   it("creates the api_keys table idempotently and keeps the current schema version", () => {
     const db = getPlayerOneDb();
     const readSchemaVersion = () =>
-      (db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
-        ?.value;
+      (
+        db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as
+          | { value?: string }
+          | undefined
+      )?.value;
     const afterFirstMigration = readSchemaVersion();
     migratePlayerOneDb(db); // Second run must be a no-op.
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get()).toEqual({

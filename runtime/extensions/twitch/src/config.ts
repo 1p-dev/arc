@@ -110,7 +110,10 @@ export function listAccountIds(cfg: PlayerOneConfig): string[] {
   });
 }
 
-export function resolveTwitchAccountContext(cfg: PlayerOneConfig, accountId?: string | null): ResolvedTwitchAccountContext {
+export function resolveTwitchAccountContext(
+  cfg: PlayerOneConfig,
+  accountId?: string | null,
+): ResolvedTwitchAccountContext {
   const resolvedAccountId = accountId?.trim() || DEFAULT_ACCOUNT_ID;
   const account = getAccountConfig(cfg, resolvedAccountId);
   const tokenResolution = resolveTwitchToken(cfg, { accountId: resolvedAccountId });

@@ -72,10 +72,10 @@ const buildTimeConfigHome = path.join(tmpdir(), `player-one-gallery-index-${proc
 const stubPlayerOnePathsPlugin = {
   name: "stub-player-one-paths-at-build-time",
   setup(build) {
-    build.onResolve(
-      { filter: /(?:^player-one\/plugin-sdk\/player-one-paths$|[\\/]canon[\\/]paths\.js$)/ },
-      (args) => ({ path: args.path, namespace: "player-one-paths-build-stub" }),
-    );
+    build.onResolve({ filter: /(?:^player-one\/plugin-sdk\/player-one-paths$|[\\/]canon[\\/]paths\.js$)/ }, (args) => ({
+      path: args.path,
+      namespace: "player-one-paths-build-stub",
+    }));
     build.onLoad({ filter: /.*/, namespace: "player-one-paths-build-stub" }, () => ({
       contents: `
         const path = require("node:path");

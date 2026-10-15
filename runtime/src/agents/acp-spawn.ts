@@ -119,7 +119,10 @@ export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
  * session exists; the first turn makes the same choice when it sends the
  * model. Best effort: a failed read is no notice, never a failed spawn.
  */
-async function spawnModelNotice(cfg: PlayerOneConfig, initialized: AcpSpawnInitializedSession): Promise<string | undefined> {
+async function spawnModelNotice(
+  cfg: PlayerOneConfig,
+  initialized: AcpSpawnInitializedSession,
+): Promise<string | undefined> {
   try {
     return (await chooseSessionHarnessModel({ cfg, ...initialized }))?.notice;
   } catch (error) {

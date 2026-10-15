@@ -44,10 +44,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "place-list"
-          ]
+          "children": ["title", "place-list"]
         },
         {
           "id": "title",
@@ -76,10 +73,7 @@
         {
           "id": "place-details",
           "component": "Column",
-          "children": [
-            "place-hours",
-            "place-phone"
-          ]
+          "children": ["place-hours", "place-phone"]
         },
         {
           "id": "place-more",
@@ -110,10 +104,7 @@
         {
           "id": "place-head",
           "component": "Row",
-          "children": [
-            "place-title",
-            "place-badge"
-          ],
+          "children": ["place-title", "place-badge"],
           "align": "center"
         },
         {
@@ -157,12 +148,7 @@
         {
           "id": "place-main",
           "component": "Column",
-          "children": [
-            "place-head",
-            "place-meta",
-            "place-images",
-            "place-more"
-          ],
+          "children": ["place-head", "place-meta", "place-images", "place-more"],
           "weight": 1
         },
         {
@@ -187,19 +173,13 @@
         {
           "id": "place-side",
           "component": "Column",
-          "children": [
-            "place-links"
-          ],
+          "children": ["place-links"],
           "align": "end"
         },
         {
           "id": "place-row",
           "component": "Row",
-          "children": [
-            "place-image",
-            "place-main",
-            "place-side"
-          ],
+          "children": ["place-image", "place-main", "place-side"],
           "align": "start"
         },
         {

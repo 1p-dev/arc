@@ -122,7 +122,12 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
     }
 
     if (pathName === "favicon.svg" || pathName === "icon.svg") {
-      send(res, 200, fallbackIconSvg(meta.siteName, pathName === "favicon.svg" ? "favicon" : "app"), cacheHeaders(meta.version, "image/svg+xml"));
+      send(
+        res,
+        200,
+        fallbackIconSvg(meta.siteName, pathName === "favicon.svg" ? "favicon" : "app"),
+        cacheHeaders(meta.version, "image/svg+xml"),
+      );
       return true;
     }
 

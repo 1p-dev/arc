@@ -18,11 +18,17 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import { migration as recipesMigration } from "../migrations/2026-10-09-ui-cards-recipes.js";
 import { migration as recipeShapesMigration } from "../migrations/2026-10-10-ui-cards-recipe-shapes.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import type { CardBuildDeps } from "./build.js";
 import { buildUiResponseMarker } from "./compose.js";
 import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
@@ -122,7 +128,9 @@ describe("ui_instances store", () => {
     // its row and never the recipe, so the card comes back whole with the recipe gone.
     const fan = RETIRED_FAN.record as unknown as CardRecord;
     store.create(fan);
-    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"fanned-cards","filled":true}' });
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({
+      recipe_json: '{"name":"fanned-cards","filled":true}',
+    });
     expect(store.get(fan.uiId)).toEqual(fan);
     expect(store.listBySession(fan.sessionKey)).toEqual([fan]);
     // Stored before the recipes took their shape names and never migrated: deck is no old name of anything now, so it
@@ -179,13 +187,18 @@ describe("ui_instances store", () => {
       store.create(record({ revision: 3 }));
       expect(store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { expectRevision: 2 })).toBeNull();
       expect(store.get("ui_abcdefghijklmnopqrst")?.state).toBe("open");
-      expect(store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { expectRevision: 3 })?.state).toBe("pending");
+      expect(store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { expectRevision: 3 })?.state).toBe(
+        "pending",
+      );
     });
 
     it("frees a refused or dropped press back to open", () => {
       store.create(record());
       store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { pressKey: "press-1", pendingSince: "t" });
-      const reopened = store.transition("ui_abcdefghijklmnopqrst", "pending", "open", { pressKey: null, pendingSince: null });
+      const reopened = store.transition("ui_abcdefghijklmnopqrst", "pending", "open", {
+        pressKey: null,
+        pendingSince: null,
+      });
       expect(reopened?.state).toBe("open");
       expect(store.lockInfo("ui_abcdefghijklmnopqrst")).toMatchObject({ pressKey: null, pendingSince: null });
     });
@@ -198,9 +211,9 @@ describe("ui_instances store", () => {
 
     it("refuses a patch key it does not know, so a typo cannot silently write nothing", () => {
       store.create(record());
-      expect(() =>
-        store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { bogus: 1 } as never),
-      ).toThrow(/cannot patch bogus/);
+      expect(() => store.transition("ui_abcdefghijklmnopqrst", "open", "pending", { bogus: 1 } as never)).toThrow(
+        /cannot patch bogus/,
+      );
     });
   });
 
@@ -214,7 +227,9 @@ describe("ui_instances store", () => {
         { uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1", pendingSince: "t" },
       ]);
       expect(store.pendingByTranscript("/tmp/b.jsonl")).toEqual([]);
-      expect(store.listPending()).toEqual([{ uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1", pendingSince: "t" }]);
+      expect(store.listPending()).toEqual([
+        { uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1", pendingSince: "t" },
+      ]);
 
       expect(store.hasPressKey("press-1")).toBe(true);
       expect(store.hasPressKey("typed-1")).toBe(false);
@@ -299,7 +314,8 @@ describe("both shapes of the table: with the old template_json column and withou
   const CHECK_SQL =
     "SELECT type, name, (length(sql) - length(replace(sql, 'template_json', ''))) / 13 AS mentions FROM sqlite_master WHERE sql LIKE '%template_json%' ORDER BY type, name";
   const DROP_SQL = "ALTER TABLE ui_instances DROP COLUMN template_json";
-  const VERIFY_COLUMN_SQL = "SELECT COUNT(*) AS still_there FROM pragma_table_info('ui_instances') WHERE name = 'template_json'";
+  const VERIFY_COLUMN_SQL =
+    "SELECT COUNT(*) AS still_there FROM pragma_table_info('ui_instances') WHERE name = 'template_json'";
   const VERIFY_TABLE_SQL = "PRAGMA integrity_check(ui_instances)";
   const COUNT_SQL = "SELECT COUNT(*) AS cards FROM ui_instances";
 
@@ -368,7 +384,12 @@ describe("both shapes of the table: with the old template_json column and withou
         id: "r1",
         parentId: "a1",
         timestamp: at(2),
-        message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] },
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }],
+        },
       },
       {
         type: "message",
@@ -392,14 +413,28 @@ describe("both shapes of the table: with the old template_json column and withou
     expect(cards.get(UI_ID)).toEqual(inserted);
     expect(cards.listBySession(SESSION)).toEqual([inserted]);
 
-    const pending = cards.transition(UI_ID, "open", "pending", { expectRevision: 1, pressKey: "press-1", pendingSince: new Date(T0).toISOString() });
+    const pending = cards.transition(UI_ID, "open", "pending", {
+      expectRevision: 1,
+      pressKey: "press-1",
+      pendingSince: new Date(T0).toISOString(),
+    });
     const answered = cards.transition(UI_ID, "pending", "answered", { data: { plan: "free" }, answeredEntryId: "u1" });
     expect(pending?.state).toBe("pending");
-    expect(answered).toMatchObject({ state: "answered", data: { plan: "free" }, answeredEntryId: "u1", recipe: { name: "pick-one" } });
+    expect(answered).toMatchObject({
+      state: "answered",
+      data: { plan: "free" },
+      answeredEntryId: "u1",
+      recipe: { name: "pick-one" },
+    });
 
     const rebuilt = rebuildSessionCards({ entries: transcript(), sessionKey: SESSION, agentId: "main", deps });
     expect(rebuilt).toHaveLength(1);
-    expect(rebuilt[0]).toMatchObject({ uiId: UI_ID, state: "answered", answeredEntryId: "u1", data: { body: "Send it?" } });
+    expect(rebuilt[0]).toMatchObject({
+      uiId: UI_ID,
+      state: "answered",
+      answeredEntryId: "u1",
+      data: { body: "Send it?" },
+    });
     cards.replaceSession(SESSION, rebuilt);
     expect(cards.listBySession(SESSION)).toEqual(rebuilt);
     expect(cards.lockInfo(UI_ID)?.transcriptPath).toBe("/tmp/s.jsonl");
@@ -439,15 +474,47 @@ describe("both shapes of the table: with the old template_json column and withou
     expect(cards.get(UI_ID)).not.toHaveProperty("template");
 
     // A row holding the old reference and no recipe (what the template image wrote) reads as a card with none.
-    legacy.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"name":"confirm","version":1,"args":{}}');
+    legacy
+      .prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?")
+      .run('{"name":"confirm","version":1,"args":{}}');
     expect(cards.get(UI_ID)).not.toHaveProperty("recipe");
 
     // Its call sent no components, so a rebuild of its chat draws nothing for it and the row goes with the rest.
     const oldCall: TranscriptEntry[] = [
-      { type: "message", id: "a1", parentId: null, timestamp: "t0", message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?" } }] } },
-      { type: "message", id: "r1", parentId: "a1", timestamp: "t0", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } },
+      {
+        type: "message",
+        id: "a1",
+        parentId: null,
+        timestamp: "t0",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc1",
+              name: "ui_show",
+              arguments: { template: "confirm", title: "Send the report?" },
+            },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "r1",
+        parentId: "a1",
+        timestamp: "t0",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }],
+        },
+      },
     ];
-    cards.replaceSession(SESSION, rebuildSessionCards({ entries: oldCall, sessionKey: SESSION, agentId: "main", deps }));
+    cards.replaceSession(
+      SESSION,
+      rebuildSessionCards({ entries: oldCall, sessionKey: SESSION, agentId: "main", deps }),
+    );
     expect(cards.get(UI_ID)).toBeNull();
     expect(cards.listBySession(SESSION)).toEqual([]);
   });

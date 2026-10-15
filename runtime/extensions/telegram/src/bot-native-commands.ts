@@ -1,3 +1,4 @@
+import type { Bot, Context } from "grammy";
 import { createChannelReplyPipeline } from "player-one/plugin-sdk/channel-reply-pipeline";
 import {
   resolveCommandAuthorization,
@@ -28,7 +29,10 @@ import type {
   TelegramGroupConfig,
   TelegramTopicConfig,
 } from "player-one/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, recordInboundSessionMetaSafe } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  ensureConfiguredBindingRouteReady,
+  recordInboundSessionMetaSafe,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
 import { executePluginCommand, getPluginCommandSpecs, matchPluginCommand } from "player-one/plugin-sdk/plugin-runtime";
 import { resolveChunkMode } from "player-one/plugin-sdk/reply-runtime";
@@ -38,7 +42,6 @@ import { resolveThreadSessionKeys } from "player-one/plugin-sdk/routing";
 import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { getChildLogger } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
-import type { Bot, Context } from "grammy";
 import { resolveTelegramAccount } from "./accounts.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { isSenderAllowed, normalizeDmAllowFromWithStore } from "./bot-access.js";

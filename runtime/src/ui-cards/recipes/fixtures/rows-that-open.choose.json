@@ -27,9 +27,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "choices"
-          ]
+          "children": ["choices"]
         },
         {
           "id": "choice-title",
@@ -52,10 +50,7 @@
         {
           "id": "choice-head",
           "component": "Row",
-          "children": [
-            "choice-title",
-            "choice-badge"
-          ],
+          "children": ["choice-title", "choice-badge"],
           "align": "center"
         },
         {
@@ -69,18 +64,13 @@
         {
           "id": "choice-main",
           "component": "Column",
-          "children": [
-            "choice-head",
-            "choice-meta"
-          ],
+          "children": ["choice-head", "choice-meta"],
           "weight": 1
         },
         {
           "id": "choice-row",
           "component": "Row",
-          "children": [
-            "choice-main"
-          ],
+          "children": ["choice-main"],
           "align": "start"
         },
         {
@@ -139,9 +129,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true
   }
 }

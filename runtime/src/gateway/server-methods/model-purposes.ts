@@ -5,8 +5,8 @@ import { getProvider } from "../../agents/providers/store.js";
 import { accountKindServed } from "../../agents/tools/model-billing.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
-import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {

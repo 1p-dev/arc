@@ -79,7 +79,11 @@ export function matchesDiagnosticFlag(flag: string, enabledFlags: string[]): boo
   return false;
 }
 
-export function isDiagnosticFlagEnabled(flag: string, cfg?: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isDiagnosticFlagEnabled(
+  flag: string,
+  cfg?: PlayerOneConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   const flags = resolveDiagnosticFlags(cfg, env);
   return matchesDiagnosticFlag(flag, flags);
 }

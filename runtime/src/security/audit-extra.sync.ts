@@ -650,7 +650,9 @@ export function collectHooksHardeningFindings(
     env,
   });
   const playerOneGatewayToken =
-    typeof env.PLAYER_ONE_GATEWAY_TOKEN === "string" && env.PLAYER_ONE_GATEWAY_TOKEN.trim() ? env.PLAYER_ONE_GATEWAY_TOKEN.trim() : null;
+    typeof env.PLAYER_ONE_GATEWAY_TOKEN === "string" && env.PLAYER_ONE_GATEWAY_TOKEN.trim()
+      ? env.PLAYER_ONE_GATEWAY_TOKEN.trim()
+      : null;
   const gatewayToken =
     gatewayAuth.mode === "token" && typeof gatewayAuth.token === "string" && gatewayAuth.token.trim()
       ? gatewayAuth.token.trim()

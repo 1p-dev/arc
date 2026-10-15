@@ -98,7 +98,11 @@ export type ChannelSetupDmPolicy = {
   resolveConfigKeys?: (cfg: PlayerOneConfig, accountId?: string) => { policyKey: string; allowFromKey: string };
   getCurrent: (cfg: PlayerOneConfig, accountId?: string) => DmPolicy;
   setPolicy: (cfg: PlayerOneConfig, policy: DmPolicy, accountId?: string) => PlayerOneConfig;
-  promptAllowFrom?: (params: { cfg: PlayerOneConfig; prompter: WizardPrompter; accountId?: string }) => Promise<PlayerOneConfig>;
+  promptAllowFrom?: (params: {
+    cfg: PlayerOneConfig;
+    prompter: WizardPrompter;
+    accountId?: string;
+  }) => Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardAdapter = {

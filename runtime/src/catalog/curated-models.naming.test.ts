@@ -210,7 +210,12 @@ describe("curatedBareModelCandidates", () => {
       removed: [],
       disabled: [],
     });
-    const index = { schemaVersion: 1, revision: 1, news: null, providers: ["player-one-shared-a", "player-one-shared-b"] };
+    const index = {
+      schemaVersion: 1,
+      revision: 1,
+      news: null,
+      providers: ["player-one-shared-a", "player-one-shared-b"],
+    };
     const published = buildPublishedCatalogue(
       index,
       new Map<string, unknown>(

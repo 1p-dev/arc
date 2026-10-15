@@ -1,4 +1,9 @@
-import type { ChannelAccountSnapshot, ChannelGatewayContext, PlayerOneConfig, RuntimeEnv } from "player-one/plugin-sdk/testing";
+import type {
+  ChannelAccountSnapshot,
+  ChannelGatewayContext,
+  PlayerOneConfig,
+  RuntimeEnv,
+} from "player-one/plugin-sdk/testing";
 import { vi } from "vitest";
 import { createRuntimeEnv } from "./runtime-env.js";
 

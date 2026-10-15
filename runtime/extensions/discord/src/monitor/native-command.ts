@@ -34,7 +34,10 @@ import {
 import type { PlayerOneConfig, loadConfig } from "player-one/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import { resolveOpenProviderRuntimeGroupPolicy } from "player-one/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  ensureConfiguredBindingRouteReady,
+  resolveConfiguredBindingRoute,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { buildPairingReply } from "player-one/plugin-sdk/conversation-runtime";
 import { getAgentScopedMediaLocalRoots } from "player-one/plugin-sdk/media-runtime";
 import { executePluginCommand, matchPluginCommand } from "player-one/plugin-sdk/plugin-runtime";

@@ -11,13 +11,26 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
+import {
+  createUiTools,
+  UI_FILL_INVALID_HINT,
+  UI_FILL_LIST_HINT,
+  UI_INVALID_HINT,
+  type UiTool,
+} from "../agents/tools/ui-show.js";
 import { buildUiUpdateTool } from "../agents/tools/ui-update.js";
-import { createUiTools, UI_FILL_INVALID_HINT, UI_FILL_LIST_HINT, UI_INVALID_HINT, type UiTool } from "../agents/tools/ui-show.js";
-import { CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  COMPONENTS,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { UI_UPDATE_LIST_MESSAGE } from "./build.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { projectCard } from "./channels/projection.js";
@@ -34,7 +47,14 @@ const items = (count: number) => Array.from({ length: count }, (_, i) => ({ valu
 /** The packing card as Opus sent it in round 32 (`fc640ace`): a multi-pick of rows and a save button. */
 const PACKING = [
   { id: "root", component: "Column", children: ["list", "save"] },
-  { id: "list", component: "ChoiceCards", columns: 1, variant: "multipleSelection", options: { path: "/items" }, value: { path: "/done" } },
+  {
+    id: "list",
+    component: "ChoiceCards",
+    columns: 1,
+    variant: "multipleSelection",
+    options: { path: "/items" },
+    value: { path: "/done" },
+  },
   { id: "save", component: "Button", label: "Save packed items", action: { event: { name: "save" } } },
 ];
 
@@ -71,7 +91,12 @@ async function show(args: Record<string, unknown>): Promise<Record<string, unkno
 
 describe("ui_show", () => {
   it("refuses the 17-item packing card at /data/items, with the count, the cap and the ways to show it, and stores nothing", async () => {
-    const out = await show({ title: "Packing list", components: PACKING, data: { items: items(17), done: ["i0", "i1", "i2"] }, finalActions: ["save"] });
+    const out = await show({
+      title: "Packing list",
+      components: PACKING,
+      data: { items: items(17), done: ["i0", "i1", "i2"] },
+      finalActions: ["save"],
+    });
     expect(out).toEqual({
       error: "ui_invalid",
       errors: [
@@ -87,7 +112,12 @@ describe("ui_show", () => {
   });
 
   it("shows the same card at the cap (the control)", async () => {
-    const out = await show({ title: "Packing list", components: PACKING, data: { items: items(CHOICE_CAP), done: [] }, finalActions: ["save"] });
+    const out = await show({
+      title: "Packing list",
+      components: PACKING,
+      data: { items: items(CHOICE_CAP), done: [] },
+      finalActions: ["save"],
+    });
     expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "waiting" });
     expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")?.data.items).toHaveLength(CHOICE_CAP);
   });
@@ -95,22 +125,38 @@ describe("ui_show", () => {
   it("shows the long list the first way the hint names: a ChoicePicker of tick rows takes all 17", async () => {
     const components = [
       { id: "root", component: "Column", children: ["list", "save"] },
-      { id: "list", component: "ChoicePicker", label: "Packed", variant: "multipleSelection", displayStyle: "checkbox", options: { path: "/items" }, value: { path: "/done" } },
+      {
+        id: "list",
+        component: "ChoicePicker",
+        label: "Packed",
+        variant: "multipleSelection",
+        displayStyle: "checkbox",
+        options: { path: "/items" },
+        value: { path: "/done" },
+      },
       { id: "save", component: "Button", label: "Save packed items", action: { event: { name: "save" } } },
     ];
     const data = { items: items(17).map(({ value, title }) => ({ value, label: title })), done: ["i0", "i1", "i2"] };
-    expect(await show({ title: "Packing list", components, data, finalActions: ["save"] })).toMatchObject({ status: "waiting" });
+    expect(await show({ title: "Packing list", components, data, finalActions: ["save"] })).toMatchObject({
+      status: "waiting",
+    });
   });
 
   it("refuses a recipe filled past its pick's cap in the canon's words, with the fill's way out, and stores nothing", async () => {
-    const out = await show({ recipe: "checklist", title: "Packing list", data: { steps: items(CHOICE_CAP + 1), done: [] } });
+    const out = await show({
+      recipe: "checklist",
+      title: "Packing list",
+      data: { steps: items(CHOICE_CAP + 1), done: [] },
+    });
     expect(out).toEqual({
       error: "ui_invalid",
       errors: [
         {
           path: "/data/steps",
           message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got ${CHOICE_CAP + 1})`,
-          hint: expect.stringMatching(new RegExp(`ChoicePicker.*; ${FILL_LIST_WAY_OUT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)),
+          hint: expect.stringMatching(
+            new RegExp(`ChoicePicker.*; ${FILL_LIST_WAY_OUT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+          ),
         },
       ],
       hint: UI_FILL_LIST_HINT,
@@ -121,13 +167,20 @@ describe("ui_show", () => {
   // Live check 2026-10-12: the error's hint said to use another recipe or send the components adapted, the result's
   // hint said to call again with recipe and data shaped like the sample; the two disagreed and the agent followed one.
   it("gives a result hint that agrees with the errors' way out, never the fill's call again with recipe and data", async () => {
-    const out = (await show({ recipe: "checklist", title: "Packing list", data: { steps: items(CHOICE_CAP + 1), done: [] } })) as { hint: string };
+    const out = (await show({
+      recipe: "checklist",
+      title: "Packing list",
+      data: { steps: items(CHOICE_CAP + 1), done: [] },
+    })) as { hint: string };
     expect(out.hint).toBe(UI_FILL_LIST_HINT);
     expect(out.hint).toContain(FILL_LIST_WAY_OUT);
     expect(out.hint).not.toMatch(/recipe and data|shaped like/);
     expect(UI_FILL_INVALID_HINT).toMatch(/recipe and data shaped like/);
     // A fill refused for its shape keeps the shape's hint.
-    expect(await show({ recipe: "checklist", title: "Packing list", data: { stepz: [] } })).toMatchObject({ error: "ui_invalid", hint: UI_FILL_INVALID_HINT });
+    expect(await show({ recipe: "checklist", title: "Packing list", data: { stepz: [] } })).toMatchObject({
+      error: "ui_invalid",
+      hint: UI_FILL_INVALID_HINT,
+    });
   });
 });
 
@@ -172,7 +225,12 @@ describe("ui_update", () => {
     expect(out).toEqual({
       error: "ui_invalid",
       message: UI_UPDATE_LIST_MESSAGE,
-      errors: [expect.objectContaining({ path: "/patches/0/value", message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got ${CHOICE_CAP + 1})` })],
+      errors: [
+        expect.objectContaining({
+          path: "/patches/0/value",
+          message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got ${CHOICE_CAP + 1})`,
+        }),
+      ],
     });
     expect(store.get(UI_ID)?.revision).toBe(1);
     expect(store.get(UI_ID)?.data.items).toHaveLength(10);
@@ -181,13 +239,19 @@ describe("ui_update", () => {
   it("refuses an item appended past the cap, at the list in the data", async () => {
     stored({ items: items(CHOICE_CAP), done: [] });
     const out = await update([{ op: "set", path: `/items/${CHOICE_CAP}`, value: { value: "late", title: "Late" } }]);
-    expect(out).toMatchObject({ error: "ui_invalid", message: UI_UPDATE_LIST_MESSAGE, errors: [{ path: "/data/items" }] });
+    expect(out).toMatchObject({
+      error: "ui_invalid",
+      message: UI_UPDATE_LIST_MESSAGE,
+      errors: [{ path: "/data/items" }],
+    });
     expect(store.get(UI_ID)?.data.items).toHaveLength(CHOICE_CAP);
   });
 
   it("takes an item patched in within the cap (the control)", async () => {
     stored({ items: items(10), done: [] });
-    expect(await update([{ op: "set", path: "/items/10", value: { value: "i10", title: "Item 10" } }])).toMatchObject({ revision: 2 });
+    expect(await update([{ op: "set", path: "/items/10", value: { value: "i10", title: "Item 10" } }])).toMatchObject({
+      revision: 2,
+    });
     expect(store.get(UI_ID)?.data.items).toHaveLength(11);
   });
 
@@ -204,7 +268,11 @@ describe("a card's channel text", () => {
     const card = {
       uiId: "ui_dddddddddddddddddddd",
       title: "Specs",
-      spec: { components: [{ id: "root", component: "FactList", facts: { path: "/facts" } }] as CardRecord["spec"]["components"] },
+      spec: {
+        components: [
+          { id: "root", component: "FactList", facts: { path: "/facts" } },
+        ] as CardRecord["spec"]["components"],
+      },
       data: { facts },
       finalActions: [],
       wait: false,

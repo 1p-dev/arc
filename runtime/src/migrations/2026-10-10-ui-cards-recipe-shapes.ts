@@ -62,7 +62,9 @@ export const migration: PlayerOneMigration = {
       log.info("ui-cards recipe shapes: no stored cards to rename");
       return;
     }
-    const rename = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET recipe_json = json_set(recipe_json, '$.name', ?) WHERE ${NAMED}`);
+    const rename = db.prepare(
+      `UPDATE ${UI_INSTANCES_TABLE} SET recipe_json = json_set(recipe_json, '$.name', ?) WHERE ${NAMED}`,
+    );
     let renamed = 0;
     for (const [old, now] of Object.entries(RECIPE_RENAMES)) {
       renamed += Number(rename.run(now, old).changes);

@@ -174,7 +174,9 @@ describe("the approval question", () => {
   });
 
   it("reads an older request by the program it resolved to, and the agent by its name", () => {
-    const cfg = { agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] } } as PlayerOneConfig;
+    const cfg = {
+      agents: { list: [{ id: "nova", name: "nova-agent", identity: { name: "Nova" } }] },
+    } as PlayerOneConfig;
     expect(resolveExecApprovalAgentName(cfg, "nova")).toBe("Nova");
     expect(resolveExecApprovalAgentName(cfg, "helper")).toBe("helper");
     expect(resolveExecApprovalAgentName(cfg, null)).toBeUndefined();

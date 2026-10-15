@@ -27,7 +27,10 @@ export function formatTelegramTokenMissingMessage(accountId: string): string {
   );
 }
 
-export function resolveTelegramToken(cfg?: PlayerOneConfig, opts: ResolveTelegramTokenOpts = {}): TelegramTokenResolution {
+export function resolveTelegramToken(
+  cfg?: PlayerOneConfig,
+  opts: ResolveTelegramTokenOpts = {},
+): TelegramTokenResolution {
   const accountId = normalizeAccountId(opts.accountId);
   const telegramCfg = cfg?.channels?.telegram;
 

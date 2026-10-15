@@ -3,7 +3,11 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { registerNodeShellRun, type NodeShellRunListener } from "../infra/node-shell-runs.js";
 import { recordNodeUse } from "../infra/node-usage.js";
-import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeRefusalMessage } from "../infra/sidekick-mode.js";
+import {
+  readSidekickModeFromCaps,
+  sidekickCapsAdmitShell,
+  sidekickModeRefusalMessage,
+} from "../infra/sidekick-mode.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { createStreamScrubber, scrubExactValues } from "../vault/exact-scrub.js";

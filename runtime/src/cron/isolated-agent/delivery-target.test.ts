@@ -113,7 +113,10 @@ function setStoredWhatsAppAllowFrom(allowFrom: string[]) {
   vi.mocked(readChannelAllowFromStoreSync).mockReturnValue(allowFrom);
 }
 
-async function resolveForAgent(params: { cfg: PlayerOneConfig; target?: { channel?: "last" | "telegram"; to?: string } }) {
+async function resolveForAgent(params: {
+  cfg: PlayerOneConfig;
+  target?: { channel?: "last" | "telegram"; to?: string };
+}) {
   const channel = params.target ? params.target.channel : DEFAULT_TARGET.channel;
   const to = params.target && "to" in params.target ? params.target.to : DEFAULT_TARGET.to;
   return resolveDeliveryTarget(params.cfg, AGENT_ID, {

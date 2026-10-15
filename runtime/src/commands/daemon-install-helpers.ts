@@ -97,7 +97,8 @@ export async function buildGatewayInstallPlan(params: {
   const serviceEnvironment = buildServiceEnvironment({
     env: params.env,
     port: params.port,
-    launchdLabel: process.platform === "darwin" ? resolveGatewayLaunchAgentLabel(params.env.PLAYER_ONE_PROFILE) : undefined,
+    launchdLabel:
+      process.platform === "darwin" ? resolveGatewayLaunchAgentLabel(params.env.PLAYER_ONE_PROFILE) : undefined,
     // Keep npm/pnpm available to the service when the selected daemon node comes from
     // a version-manager bin directory that isn't covered by static PATH guesses.
     extraPathDirs: resolveDaemonNodeBinDir(nodePath),

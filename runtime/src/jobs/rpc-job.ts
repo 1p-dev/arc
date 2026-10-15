@@ -1,6 +1,5 @@
 import { randomUUID } from "crypto";
 import { createTaskAddTool } from "../agents/tools/jobs/task-add.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitJobDeleted, emitJobUpdated, emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
@@ -8,6 +7,7 @@ import { createTaggedLogger } from "../logging/tagged-log.js";
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
 import { findWorkspaceRefInputProblems } from "../orchestration/types.js";
 import { getPlayerOneBuildInfo as getBuildInfo } from "../platform/build-info.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { projectIdsForJobNotifications } from "../projects/notification-projects.js";
 import { projectMembershipSet } from "../projects/store.js";

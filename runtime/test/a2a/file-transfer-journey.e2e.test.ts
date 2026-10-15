@@ -63,7 +63,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { a2aTransferOfferPartJson } from "../../src/a2a/wire/transfer-offer.js";
 import type { TransferOffer } from "../../src/instance-transfer/index.js";
 import { appendAttachmentManifestToText } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   TEST_MODE_ENV,
   type Workspace,
@@ -99,6 +98,7 @@ import {
 } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import { personRpc } from "./person-client.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 45 * 60 * 1000;
 const CASE_TIMEOUT_MS = 20 * 60 * 1000;

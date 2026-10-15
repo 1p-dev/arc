@@ -21,7 +21,8 @@ function collectPluginSourceEntries(packageJson) {
     ? packageJson["player-one"].extensions.filter((entry) => typeof entry === "string" && entry.trim().length > 0)
     : [];
   const setupEntry =
-    typeof packageJson?.["player-one"]?.setupEntry === "string" && packageJson["player-one"].setupEntry.trim().length > 0
+    typeof packageJson?.["player-one"]?.setupEntry === "string" &&
+    packageJson["player-one"].setupEntry.trim().length > 0
       ? packageJson["player-one"].setupEntry
       : undefined;
   if (setupEntry) {

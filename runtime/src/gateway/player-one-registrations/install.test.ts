@@ -62,12 +62,7 @@ const pinned = JSON.parse(readFileSync(join(here, "registration-order.json"), "u
 
 let root: string;
 const savedEnv = new Map<string, string | undefined>();
-const ENV_KEYS = [
-  "HOME",
-  "USERPROFILE",
-  "PLAYER_ONE_CONFIG_PATH",
-  "PLAYER_ONE_STATE_DIR",
-] as const;
+const ENV_KEYS = ["HOME", "USERPROFILE", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR"] as const;
 let result: { methodNames: string[] };
 let toolsBefore: number;
 let routesBefore: number;

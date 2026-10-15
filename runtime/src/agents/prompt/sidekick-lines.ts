@@ -168,7 +168,10 @@ export function execReachesSidekickComputer(config: PlayerOneConfig | undefined,
  * The reach of a set of tool names the agent may use this turn, discoverable
  * ones included (a tool it can load is a tool it can reach).
  */
-export function resolveSidekickReach(params: { toolNames: ReadonlySet<string>; execReachesNode: boolean }): SidekickReach {
+export function resolveSidekickReach(params: {
+  toolNames: ReadonlySet<string>;
+  execReachesNode: boolean;
+}): SidekickReach {
   const { toolNames } = params;
   return {
     computers: (toolNames.has("exec") && params.execReachesNode) || toolNames.has("oc_nodes"),

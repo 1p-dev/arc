@@ -12,12 +12,12 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WorkerRunStatus } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { WorkerRunStatus } from "../../orchestration/types.js";
 import {
   getWorkerRunBySession,
   isWorkerTerminal,

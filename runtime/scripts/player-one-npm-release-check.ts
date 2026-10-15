@@ -306,7 +306,9 @@ function main(): number {
   const parsedVersion = parseReleaseVersion(pkg.version ?? "");
   const channel = parsedVersion?.channel ?? "unknown";
   const dayDistance = parsedVersion === null ? "unknown" : String(utcCalendarDayDistance(parsedVersion.date, now));
-  console.log(`player-one-npm-release-check: validated ${channel} release ${pkg.version} (${dayDistance} day UTC delta).`);
+  console.log(
+    `player-one-npm-release-check: validated ${channel} release ${pkg.version} (${dayDistance} day UTC delta).`,
+  );
   return 0;
 }
 

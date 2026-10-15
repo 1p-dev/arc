@@ -3,11 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { OPERATOR_AGENT_NOTES_MAX_BYTES, readOperatorCardNotes, updateContact } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../test-helpers/state-dir-env.js";
 import {
   createOperatorNotesFromMainUserMdMigration,
@@ -15,7 +15,12 @@ import {
   SHIPPED_USER_MD_TEMPLATE_DIGESTS,
   userMdTemplateDigest,
 } from "./2026-09-24-operator-notes-from-main-user-md.js";
-import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import {
+  PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationMarkerKey,
+  preparePlayerOneMigrations,
+  runPlayerOneMigrations,
+} from "./index.js";
 import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**

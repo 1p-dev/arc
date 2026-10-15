@@ -455,7 +455,11 @@ export function isNoSuchFlowProvider(message: string): boolean {
  * Deduplicates on messageId so the inbound_claim and message_received
  * hooks firing for the same message only emit once.
  */
-async function tryBridgeInboundToFlowDispatcher(api: PlayerOnePluginApi, event: any, channel: string): Promise<boolean> {
+async function tryBridgeInboundToFlowDispatcher(
+  api: PlayerOnePluginApi,
+  event: any,
+  channel: string,
+): Promise<boolean> {
   try {
     const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
     gcRecentBridgedMessageIds();

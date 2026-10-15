@@ -12,7 +12,12 @@ import { describe, expect, it } from "vitest";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { attachPlayerOneTranscriptMeta } from "../gateway/session-utils.fs.js";
 import { readMidTurnUiResponse } from "../sessions/transcript-records.js";
-import { applyUiResponseStampToUserMessage, normalizeUiResponseStamp, readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
+import {
+  applyUiResponseStampToUserMessage,
+  normalizeUiResponseStamp,
+  readUiResponseStamp,
+  type UiResponseStamp,
+} from "./stamp.js";
 
 const stamp: UiResponseStamp = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 2, action: "confirm" };
 
@@ -38,12 +43,23 @@ describe("the uiResponse stamp", () => {
     expect(readUiResponseStamp({ role: "user", uiResponse: stamp })).toEqual(stamp);
     expect(readUiResponseStamp({ role: "user", __playerOne: { uiResponse: stamp } })).toEqual(stamp);
     expect(readUiResponseStamp({ role: "user" })).toBeUndefined();
-    expect(readMidTurnUiResponse({ type: "custom_message", customType: "player-one.mid_turn_message", details: { uiResponse: stamp } })).toEqual(stamp);
-    expect(readMidTurnUiResponse({ type: "custom_message", customType: "other", details: { uiResponse: stamp } })).toBeUndefined();
+    expect(
+      readMidTurnUiResponse({
+        type: "custom_message",
+        customType: "player-one.mid_turn_message",
+        details: { uiResponse: stamp },
+      }),
+    ).toEqual(stamp);
+    expect(
+      readMidTurnUiResponse({ type: "custom_message", customType: "other", details: { uiResponse: stamp } }),
+    ).toBeUndefined();
   });
 
   it("is lifted into __playerOne by the wire projection, off the top level", () => {
-    const wire = attachPlayerOneTranscriptMeta({ role: "user", content: "x", clientMessageId: "press-1", uiResponse: stamp }, { id: "e1", seq: 3 }) as Record<string, unknown>;
+    const wire = attachPlayerOneTranscriptMeta(
+      { role: "user", content: "x", clientMessageId: "press-1", uiResponse: stamp },
+      { id: "e1", seq: 3 },
+    ) as Record<string, unknown>;
     expect(wire.uiResponse).toBeUndefined();
     expect(wire.clientMessageId).toBeUndefined();
     expect(wire.__playerOne).toEqual({ clientMessageId: "press-1", uiResponse: stamp, id: "e1", seq: 3 });
@@ -53,10 +69,22 @@ describe("the uiResponse stamp", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-ui-cards-stamp-"));
     try {
       const transcript = path.join(dir, "session.jsonl");
-      fs.writeFileSync(transcript, `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: "s1", timestamp: new Date(0).toISOString(), cwd: dir })}\n`);
-      const guarded = guardSessionManager(SessionManager.open(transcript), { clientMessageId: "press-1", uiResponse: stamp });
+      fs.writeFileSync(
+        transcript,
+        `${JSON.stringify({ type: "session", version: CURRENT_SESSION_VERSION, id: "s1", timestamp: new Date(0).toISOString(), cwd: dir })}\n`,
+      );
+      const guarded = guardSessionManager(SessionManager.open(transcript), {
+        clientMessageId: "press-1",
+        uiResponse: stamp,
+      });
       guarded.appendMessage({ role: "user", content: [{ type: "text", text: "T: confirm" }], timestamp: 1 } as never);
-      guarded.appendMessage({ role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 2, stopReason: "stop", usage: { input: 0, output: 0, totalTokens: 0 } } as never);
+      guarded.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "done" }],
+        timestamp: 2,
+        stopReason: "stop",
+        usage: { input: 0, output: 0, totalTokens: 0 },
+      } as never);
       const rows = fs
         .readFileSync(transcript, "utf8")
         .split("\n")

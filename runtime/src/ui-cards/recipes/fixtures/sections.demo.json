@@ -13,10 +13,7 @@
               "name": "Charred leeks, romesco",
               "price": 7.5,
               "description": "Hazelnut, smoked paprika, grilled sourdough.",
-              "diet": [
-                "V",
-                "VG"
-              ],
+              "diet": ["V", "VG"],
               "image": "https://images.example.com/demo/charred-leeks-romesco.png"
             },
             {
@@ -52,9 +49,7 @@
               "name": "Wild mushroom orzo",
               "price": 17,
               "description": "Parmesan, thyme, crispy shallots.",
-              "diet": [
-                "V"
-              ],
+              "diet": ["V"],
               "image": "https://images.example.com/demo/wild-mushroom-orzo.png"
             }
           ]
@@ -66,9 +61,7 @@
               "name": "Burnt honey tart",
               "price": 8,
               "description": "Crème fraîche, bee pollen.",
-              "diet": [
-                "V"
-              ],
+              "diet": ["V"],
               "image": "https://images.example.com/demo/burnt-honey-tart.png"
             }
           ]
@@ -83,11 +76,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "sections"
-          ]
+          "children": ["title", "description", "sections"]
         },
         {
           "id": "title",
@@ -133,10 +122,7 @@
         {
           "id": "dish-head",
           "component": "Row",
-          "children": [
-            "dish-name",
-            "dish-diet"
-          ],
+          "children": ["dish-name", "dish-diet"],
           "align": "center"
         },
         {
@@ -160,10 +146,7 @@
         {
           "id": "dish-main",
           "component": "Column",
-          "children": [
-            "dish-head",
-            "dish-description"
-          ],
+          "children": ["dish-head", "dish-description"],
           "weight": 1
         },
         {
@@ -177,11 +160,7 @@
         {
           "id": "dish-row",
           "component": "Row",
-          "children": [
-            "dish-image",
-            "dish-main",
-            "dish-price"
-          ],
+          "children": ["dish-image", "dish-main", "dish-price"],
           "align": "start"
         },
         {
@@ -208,10 +187,7 @@
         {
           "id": "section",
           "component": "Column",
-          "children": [
-            "section-name",
-            "section-dishes"
-          ]
+          "children": ["section-name", "section-dishes"]
         },
         {
           "id": "sections",

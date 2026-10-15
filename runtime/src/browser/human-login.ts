@@ -1283,7 +1283,11 @@ async function writeTigerVncPasswordFile(password: string, outputPath: string): 
 async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ready = await runCommand(process.env.PLAYER_ONE_XSET_PATH?.trim() || "xset", ["-display", display, "q"], 500).then(
+    const ready = await runCommand(
+      process.env.PLAYER_ONE_XSET_PATH?.trim() || "xset",
+      ["-display", display, "q"],
+      500,
+    ).then(
       () => true,
       () => false,
     );
@@ -1635,7 +1639,11 @@ async function configureDockerBrowserDownloadFallback(
     "fi",
     'ln -s "$target" "$fallback"',
   ].join("\n");
-  await run(docker, ["exec", containerId, "sh", "-c", script, "player-one-download-fallback", containerDownloadDir], 10_000);
+  await run(
+    docker,
+    ["exec", containerId, "sh", "-c", script, "player-one-download-fallback", containerDownloadDir],
+    10_000,
+  );
 }
 
 async function requestVisualBrowserCloseByCdp(params: {

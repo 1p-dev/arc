@@ -7,9 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyScope } from "../canon/api-key-scopes.js";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { createApiKey, listApiKeys, mintApiKeyId, revokeApiKey } from "../gateway/api-keys-store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MCP_BUDGET } from "./budget.js";
 import { toolsForScopes } from "./caller.js";
 import { readHarnessSkill } from "./harness-skill.js";
@@ -350,7 +350,11 @@ describe("the origin a harness reached", () => {
   });
 
   it("believes forwarded headers only from a trusted proxy", () => {
-    const forwarded = { host: "10.0.0.7:18789", "x-forwarded-host": "player-one.example.test", "x-forwarded-proto": "https" };
+    const forwarded = {
+      host: "10.0.0.7:18789",
+      "x-forwarded-host": "player-one.example.test",
+      "x-forwarded-proto": "https",
+    };
     expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), ["10.0.0.0/24"])).toBe("https://player-one.example.test");
     expect(mcpRequestOrigin(request(forwarded, "198.51.100.4"), ["10.0.0.0/24"])).toBe("http://10.0.0.7:18789");
     expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), [])).toBe("http://10.0.0.7:18789");

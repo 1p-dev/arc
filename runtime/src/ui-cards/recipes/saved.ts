@@ -3,7 +3,14 @@ import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { LocatedError } from "../types.js";
 import { VAULT_DATA_KEY } from "../validate.js";
 import { fillRecipe, sampleKeysLine } from "./fill.js";
-import { RECIPE_HINT_MAX_CHARS, RECIPE_LINE_MAX_CHARS, type Recipe, type RecipeComponent, recipeNames, recipeProblems } from "./index.js";
+import {
+  RECIPE_HINT_MAX_CHARS,
+  RECIPE_LINE_MAX_CHARS,
+  type Recipe,
+  type RecipeComponent,
+  recipeNames,
+  recipeProblems,
+} from "./index.js";
 import { renamedRecipe, retiredRecipe } from "./renames.js";
 
 /**
@@ -56,11 +63,24 @@ export function ensureUiRecipesTable(db: DatabaseSync): void {
 
 /** Does the table exist with every column, and its rows go with their project? Answered from the schema. */
 export function uiRecipesTableMatches(db: DatabaseSync): boolean {
-  const columns = new Set((db.prepare(`PRAGMA table_info(${UI_RECIPES_TABLE})`).all() as Array<{ name: string }>).map((row) => row.name));
-  const keys = db.prepare(`PRAGMA foreign_key_list(${UI_RECIPES_TABLE})`).all() as Array<{ table: string; from: string; to: string; on_delete: string }>;
+  const columns = new Set(
+    (db.prepare(`PRAGMA table_info(${UI_RECIPES_TABLE})`).all() as Array<{ name: string }>).map((row) => row.name),
+  );
+  const keys = db.prepare(`PRAGMA foreign_key_list(${UI_RECIPES_TABLE})`).all() as Array<{
+    table: string;
+    from: string;
+    to: string;
+    on_delete: string;
+  }>;
   return (
     UI_RECIPES_COLUMNS.every((column) => columns.has(column)) &&
-    keys.some((key) => key.table === "projects" && key.from === "project_id" && key.to === "id" && key.on_delete.toUpperCase() === "CASCADE")
+    keys.some(
+      (key) =>
+        key.table === "projects" &&
+        key.from === "project_id" &&
+        key.to === "id" &&
+        key.on_delete.toUpperCase() === "CASCADE",
+    )
   );
 }
 
@@ -105,7 +125,9 @@ function savedSet(projectId: string): ReadonlyMap<string, Recipe> {
       return held;
     }
     const set = new Map<string, Recipe>();
-    const rows = db.prepare(`SELECT name, recipe_json FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{
+    const rows = db
+      .prepare(`SELECT name, recipe_json FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`)
+      .all(projectId) as Array<{
       name: string;
       recipe_json: string;
     }>;
@@ -119,7 +141,9 @@ function savedSet(projectId: string): ReadonlyMap<string, Recipe> {
         problems = ["not readable JSON"];
       }
       if (problems.length > 0) {
-        console.warn(`[ui-cards] saved recipe "${row.name}" of project ${projectId} is skipped: ${problems.join("; ")}`);
+        console.warn(
+          `[ui-cards] saved recipe "${row.name}" of project ${projectId} is skipped: ${problems.join("; ")}`,
+        );
       } else {
         set.set(row.name, parsed as Recipe);
       }
@@ -127,7 +151,9 @@ function savedSet(projectId: string): ReadonlyMap<string, Recipe> {
     byProject.set(projectId, set);
     return set;
   } catch (error) {
-    console.warn(`[ui-cards] the saved recipes could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(
+      `[ui-cards] the saved recipes could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return new Map();
   }
 }
@@ -157,7 +183,13 @@ export function savedRecipeNames(projectId: string): string[] {
 // ── Making and saving one ──────────────────────────────────────────────────
 
 /** The card `ui_show` shows, as its build stored it: the part a recipe keeps. */
-export type ShownCard = { title: string; summary?: string; spec: { components: unknown[] }; data: Record<string, unknown>; finalActions: readonly string[] };
+export type ShownCard = {
+  title: string;
+  summary?: string;
+  spec: { components: unknown[] };
+  data: Record<string, unknown>;
+  finalActions: readonly string[];
+};
 
 const given = (value: unknown, fallback: string) => (typeof value === "string" && value.trim() ? value : fallback);
 
@@ -170,17 +202,27 @@ const given = (value: unknown, fallback: string) => (typeof value === "string" &
 export function recipeFromCard(card: ShownCard, save: { name?: unknown; hint?: unknown }): Recipe {
   const data = { ...card.data };
   delete data[VAULT_DATA_KEY];
-  const name = given(save.name, card.title).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const name = given(save.name, card.title)
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
   const line = given(save.hint, card.title).replace(/\s+/g, " ").trim();
   const space = line.slice(0, RECIPE_HINT_MAX_CHARS + 1).lastIndexOf(" ");
-  const hint = line.length <= RECIPE_HINT_MAX_CHARS ? line : line.slice(0, space > 0 ? space : RECIPE_HINT_MAX_CHARS).trim();
+  const hint =
+    line.length <= RECIPE_HINT_MAX_CHARS ? line : line.slice(0, space > 0 ? space : RECIPE_HINT_MAX_CHARS).trim();
   const keys = sampleKeysLine(data);
   const room = RECIPE_LINE_MAX_CHARS - "Fill: data shaped like the sample ().".length;
   return {
-    name: name.replace(/^[^a-z]+/, "").slice(0, 40).replace(/-+$/, ""),
+    name: name
+      .replace(/^[^a-z]+/, "")
+      .slice(0, 40)
+      .replace(/-+$/, ""),
     hint,
     when: hint,
-    vary: keys ? `Fill: data shaped like the sample (${keys.length > room ? `${keys.slice(0, room - 1)}…` : keys}).` : "Fill: data shaped like the sample.",
+    vary: keys
+      ? `Fill: data shaped like the sample (${keys.length > room ? `${keys.slice(0, room - 1)}…` : keys}).`
+      : "Fill: data shaped like the sample.",
     title: card.title,
     ...(card.summary ? { summary: card.summary } : {}),
     components: card.spec.components as RecipeComponent[],
@@ -197,15 +239,21 @@ export type RecipeBuildCheck = (args: Record<string, unknown>) => { ok: true } |
  * passes. The card was just built and stored, so its fill with its own data, built, is the build check.
  */
 function savedRecipeProblem(recipe: Recipe, json: string, build: RecipeBuildCheck): string | null {
-  const taken = recipe.name.startsWith(SHADOWED_PREFIX) ? `"${recipe.name}" starts with "${SHADOWED_PREFIX}", kept for shadowed recipes` : nameTaken(recipe.name);
+  const taken = recipe.name.startsWith(SHADOWED_PREFIX)
+    ? `"${recipe.name}" starts with "${SHADOWED_PREFIX}", kept for shadowed recipes`
+    : nameTaken(recipe.name);
   const problems = taken ? [`${taken}; choose another`] : recipeProblems(recipe, recipe.name);
   const bytes = Buffer.byteLength(json, "utf8");
   if (problems.length > 0 || bytes > SAVED_RECIPE_MAX_BYTES) {
-    return problems.length > 0 ? problems.join("; ") : `the recipe is ${bytes} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}`;
+    return problems.length > 0
+      ? problems.join("; ")
+      : `the recipe is ${bytes} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}`;
   }
   const filled = fillRecipe(recipe, { recipe: recipe.name, data: recipe.data });
   const built = filled.ok ? build(filled.show) : filled;
-  return built.ok ? null : `it cannot be filled with its own data: ${built.errors[0] ? `${built.errors[0].path} ${built.errors[0].message}` : "it does not build"}`;
+  return built.ok
+    ? null
+    : `it cannot be filled with its own data: ${built.errors[0] ? `${built.errors[0].path} ${built.errors[0].message}` : "it does not build"}`;
 }
 
 export type SaveRecipeOutcome = { ok: true; replaced: boolean } | { ok: false; reason: string };
@@ -214,7 +262,12 @@ export type SaveRecipeOutcome = { ok: true; replaced: boolean } | { ok: false; r
  * Save `recipe` in the project, replacing one of its name, after the checks; the cap is counted in the write's own
  * transaction. The project's set in memory is dropped once it commits, so the next read loads it again.
  */
-export function saveRecipe(params: { projectId: string; recipe: Recipe; build: RecipeBuildCheck; now: () => number }): SaveRecipeOutcome {
+export function saveRecipe(params: {
+  projectId: string;
+  recipe: Recipe;
+  build: RecipeBuildCheck;
+  now: () => number;
+}): SaveRecipeOutcome {
   const { projectId, recipe } = params;
   const json = JSON.stringify(recipe);
   const problem = savedRecipeProblem(recipe, json, params.build);
@@ -226,10 +279,17 @@ export function saveRecipe(params: { projectId: string; recipe: Recipe; build: R
   db.exec("BEGIN IMMEDIATE");
   let outcome: SaveRecipeOutcome;
   try {
-    const exists = db.prepare(`SELECT 1 FROM ${UI_RECIPES_TABLE} WHERE project_id = ? AND name = ?`).get(projectId, recipe.name) !== undefined;
-    const count = (db.prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE} WHERE project_id = ?`).get(projectId) as { n: number }).n;
+    const exists =
+      db.prepare(`SELECT 1 FROM ${UI_RECIPES_TABLE} WHERE project_id = ? AND name = ?`).get(projectId, recipe.name) !==
+      undefined;
+    const count = (
+      db.prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE} WHERE project_id = ?`).get(projectId) as { n: number }
+    ).n;
     if (!exists && count >= SAVED_RECIPES_MAX) {
-      outcome = { ok: false, reason: `this project has ${count} saved recipes, the most it keeps; save over one of them instead` };
+      outcome = {
+        ok: false,
+        reason: `this project has ${count} saved recipes, the most it keeps; save over one of them instead`,
+      };
     } else {
       db.prepare(
         `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)

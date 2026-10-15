@@ -8,7 +8,11 @@ import {
 } from "player-one/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
 import { loginOpenAICodexOAuth } from "player-one/plugin-sdk/provider-auth-login";
-import { normalizeProviderId, openaiCodexDefaultModelRef, type ProviderPlugin } from "player-one/plugin-sdk/provider-models";
+import {
+  normalizeProviderId,
+  openaiCodexDefaultModelRef,
+  type ProviderPlugin,
+} from "player-one/plugin-sdk/provider-models";
 import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
 import { fetchCodexUsage } from "player-one/plugin-sdk/provider-usage";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";

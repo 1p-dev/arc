@@ -385,7 +385,9 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
       } as never,
     );
 
-    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ text: EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE }));
+    expect(onToolResult).toHaveBeenCalledWith(
+      expect.objectContaining({ text: EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE }),
+    );
     expect(onToolResult).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.not.stringContaining("/approve"),

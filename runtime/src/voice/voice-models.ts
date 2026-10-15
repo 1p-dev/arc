@@ -119,7 +119,10 @@ export function liveCallSpeechModel(
  * provider whose pick changed and names no model that streams. An unchanged
  * pick is left alone, so a catalogue change never blocks an unrelated write.
  */
-export function liveTranscriptionRefusals(previous: PlayerOneConfig | undefined, next: PlayerOneConfig | undefined): string[] {
+export function liveTranscriptionRefusals(
+  previous: PlayerOneConfig | undefined,
+  next: PlayerOneConfig | undefined,
+): string[] {
   const before = previous?.agents?.defaults?.voiceModels?.realtimeTranscription ?? {};
   const after = next?.agents?.defaults?.voiceModels?.realtimeTranscription ?? {};
   return Object.entries(after).flatMap(([provider, id]) => {

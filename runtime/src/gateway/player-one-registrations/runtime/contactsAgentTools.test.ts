@@ -4,11 +4,6 @@
  * recorded as. Real store, in-memory SQLite.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeOrchestrationDb as closeDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../../player-one-db/orchestration-store.js";
-import { getOrchestrationDb } from "../../../player-one-db/orchestration-store.js";
 import { CONTACT_HANDLE_PATTERN } from "../../../flowdown/runtime/contact-handle.js";
 import {
   addChannel,
@@ -22,6 +17,11 @@ import {
   setContactAvatarRef,
   setOperatorContactAvatarRef,
 } from "../../../flowdown/runtime/contacts.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../player-one-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../../player-one-db/orchestration-store.js";
 import { createContactsManageTool } from "./contactsAgentTools.js";
 
 type Result = { status: string; [k: string]: unknown };

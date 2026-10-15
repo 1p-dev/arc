@@ -116,7 +116,12 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       // Already there (the gallery's own tab activates the forge session when it
       // mounts): leave it, and leave the tab the person is looking at in front.
       const open = service.get(sessionKey).state.tabs;
-      if (open.some((t) => t.kind === tab.kind && (tab.kind === "forge" || (t.source as { path?: string }).path === tab.source.path))) {
+      if (
+        open.some(
+          (t) =>
+            t.kind === tab.kind && (tab.kind === "forge" || (t.source as { path?: string }).path === tab.source.path),
+        )
+      ) {
         return;
       }
       const result = await service.open({ sessionKey, ...tab, opener: { actor: "operator" } });

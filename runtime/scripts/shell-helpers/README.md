@@ -87,7 +87,7 @@ clawdock-approve <request-id>
 | Command                   | Description                                    |
 | ------------------------- | ---------------------------------------------- |
 | `clawdock-shell`          | Interactive shell inside the runtime container |
-| `clawdock-cli <command>`  | Run Player One CLI commands                          |
+| `clawdock-cli <command>`  | Run Player One CLI commands                    |
 | `clawdock-exec <command>` | Execute arbitrary commands in the container    |
 
 ### Web UI & Devices
@@ -117,8 +117,8 @@ clawdock-approve <request-id>
 | -------------------- | ----------------------------------------- |
 | `clawdock-health`    | Run runtime health check                  |
 | `clawdock-token`     | Display the runtime authentication token  |
-| `clawdock-cd`        | Jump to the Player One project directory        |
-| `clawdock-config`    | Open the Player One config directory            |
+| `clawdock-cd`        | Jump to the Player One project directory  |
+| `clawdock-config`    | Open the Player One config directory      |
 | `clawdock-workspace` | Open the workspace directory              |
 | `clawdock-help`      | Show all available commands with examples |
 

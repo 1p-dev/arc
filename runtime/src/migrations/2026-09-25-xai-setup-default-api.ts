@@ -50,8 +50,8 @@
 import { getProvider, providersStoreAvailable, upsertProvider } from "../agents/providers/store.js";
 import { readConfigFileSnapshot, writeRawConfigStructuralTransaction } from "../config/io.js";
 import { isConfigWriteConflictError } from "../config/write-transaction.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { playerOneMigrationMarkerKey } from "./marker-key.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 

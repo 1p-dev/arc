@@ -46,11 +46,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "choices"
-          ]
+          "children": ["title", "description", "choices"]
         },
         {
           "id": "title",
@@ -86,10 +82,7 @@
         {
           "id": "place-details",
           "component": "Column",
-          "children": [
-            "place-hours",
-            "place-phone"
-          ]
+          "children": ["place-hours", "place-phone"]
         },
         {
           "id": "place-more",
@@ -120,10 +113,7 @@
         {
           "id": "choice-head",
           "component": "Row",
-          "children": [
-            "choice-title",
-            "choice-badge"
-          ],
+          "children": ["choice-title", "choice-badge"],
           "align": "center"
         },
         {
@@ -148,11 +138,7 @@
         {
           "id": "choice-main",
           "component": "Column",
-          "children": [
-            "choice-head",
-            "choice-meta",
-            "place-more"
-          ],
+          "children": ["choice-head", "choice-meta", "place-more"],
           "weight": 1
         },
         {
@@ -177,19 +163,13 @@
         {
           "id": "choice-side",
           "component": "Column",
-          "children": [
-            "choice-links"
-          ],
+          "children": ["choice-links"],
           "align": "end"
         },
         {
           "id": "choice-row",
           "component": "Row",
-          "children": [
-            "choice-image",
-            "choice-main",
-            "choice-side"
-          ],
+          "children": ["choice-image", "choice-main", "choice-side"],
           "align": "start"
         },
         {
@@ -268,9 +248,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Dinner near Borough"
   }

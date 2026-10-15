@@ -12,13 +12,13 @@
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
-import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { readJobDeviceMarkForSession } from "./job-device-mark.js";
 import {
   clearJobs,

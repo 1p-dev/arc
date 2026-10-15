@@ -96,9 +96,9 @@ describe("a replace keeps the kind", () => {
         }),
       ),
     ).toBe("kind_change_denied");
-    expect(
-      await denial(service.updateItemMetadata(worker(), item.id, { ...item.metadata, kind: "password" })),
-    ).toBe("kind_change_denied");
+    expect(await denial(service.updateItemMetadata(worker(), item.id, { ...item.metadata, kind: "password" }))).toBe(
+      "kind_change_denied",
+    );
 
     const unchanged = await service.getManagedItem(operator, item.id);
     expect(unchanged.metadata.kind).toBe("api-key");
@@ -192,7 +192,10 @@ describe("a user_prompt capture is write-only for the model, whatever its kind",
     expect((await service.getManagedItem(operator, item.id)).currentVersion).toBe(1);
 
     // Controls: an edit that keeps the marker goes through, by either route.
-    const retitled = await service.updateItemMetadata(operator, item.id, { ...item.metadata, title: "Sticky (renamed)" });
+    const retitled = await service.updateItemMetadata(operator, item.id, {
+      ...item.metadata,
+      title: "Sticky (renamed)",
+    });
     expect(retitled.metadata.provenance?.sourceType).toBe("user-prompt");
     const rotated = await service.replaceItem(operator, item.id, {
       metadata: { ...retitled.metadata, description: "rotated" },

@@ -8,8 +8,8 @@
  * always current at read time.
  */
 
-import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import type { Job, JobSummary } from "../../orchestration/types.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { projectMembershipSet } from "../../projects/store.js";
 import { attachJobCounts, toJobSummary } from "./jobs.js";
 import { rowToJob } from "./rows.js";

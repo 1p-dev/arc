@@ -306,7 +306,9 @@ describe("resolveChannelPluginGates", () => {
     });
 
     // Allowlisted out, but channels.telegram.enabled lets the bundled plugin through.
-    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig)).toEqual({
+    expect(
+      gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig),
+    ).toEqual({
       irc: { code: "not_in_allowlist", enablePatch: { channels: { irc: { enabled: true } } } },
     });
     // No allowlist: bundled channels are disabled by default until configured, which is no gate.
@@ -334,8 +336,8 @@ describe("resolveChannelPluginGates", () => {
       diagnostics: [],
     });
 
-    expect(gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig)).toEqual(
-      {},
-    );
+    expect(
+      gates({ plugins: { allow: ["slack"] }, channels: { telegram: { enabled: true } } } as PlayerOneConfig),
+    ).toEqual({});
   });
 });

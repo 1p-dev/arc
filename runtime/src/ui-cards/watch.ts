@@ -115,7 +115,8 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
           continue;
         }
         const own = parseUiResponseMarkers(entryAnswerText(entry)).find(
-          (marker) => marker.uiId === card.uiId && marker.body.round === card.round && marker.body.revision === card.revision,
+          (marker) =>
+            marker.uiId === card.uiId && marker.body.round === card.round && marker.body.revision === card.revision,
         );
         const values = own?.body.values;
         params.store.transition(press.uiId, "pending", "answered", {

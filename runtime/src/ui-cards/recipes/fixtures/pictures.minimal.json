@@ -17,10 +17,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "picture",
-            "caption"
-          ]
+          "children": ["picture", "caption"]
         },
         {
           "id": "picture",

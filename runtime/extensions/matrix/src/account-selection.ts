@@ -30,7 +30,10 @@ export function findMatrixAccountEntry(cfg: PlayerOneConfig, accountId: string):
   return isRecord(entry) ? entry : null;
 }
 
-export function resolveConfiguredMatrixAccountIds(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+export function resolveConfiguredMatrixAccountIds(
+  cfg: PlayerOneConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const channel = resolveMatrixChannelConfig(cfg);
   return listCombinedAccountIds({
     configuredAccountIds: listConfiguredAccountIds({
@@ -42,7 +45,10 @@ export function resolveConfiguredMatrixAccountIds(cfg: PlayerOneConfig, env: Nod
   });
 }
 
-export function resolveMatrixDefaultOrOnlyAccountId(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string {
+export function resolveMatrixDefaultOrOnlyAccountId(
+  cfg: PlayerOneConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return DEFAULT_ACCOUNT_ID;
@@ -59,7 +65,10 @@ export function resolveMatrixDefaultOrOnlyAccountId(cfg: PlayerOneConfig, env: N
   });
 }
 
-export function requiresExplicitMatrixDefaultAccount(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+export function requiresExplicitMatrixDefaultAccount(
+  cfg: PlayerOneConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return false;

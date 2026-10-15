@@ -8,7 +8,16 @@ import {
 
 // mai's own provider order on 2026-09-26: the ChatGPT subscription first, and the
 // OpenAI API key not listed at all.
-const MAI_ORDER = ["openai-codex", "anthropic", "xai", "cloud-ollama", "google", "zai", "player-one-dev-fake", "moonshot"];
+const MAI_ORDER = [
+  "openai-codex",
+  "anthropic",
+  "xai",
+  "cloud-ollama",
+  "google",
+  "zai",
+  "player-one-dev-fake",
+  "moonshot",
+];
 const api = { provider: "openai", subscription: false };
 const chatgpt = { provider: "openai-codex", subscription: true };
 

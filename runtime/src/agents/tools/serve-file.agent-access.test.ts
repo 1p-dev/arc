@@ -50,7 +50,10 @@ import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { createServeFileTool, extendServedFile, getServedFile, serveFilePath } from "./serve-file.js";
 
 let base: string;
-const previous = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
+const previous = {
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+};
 
 async function serve(pathArg: string): Promise<Record<string, unknown>> {
   const result = await createServeFileTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {

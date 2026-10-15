@@ -1,5 +1,9 @@
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { resolveReactionLevel, type ReactionLevel, type ResolvedReactionLevel } from "player-one/plugin-sdk/text-runtime";
+import {
+  resolveReactionLevel,
+  type ReactionLevel,
+  type ResolvedReactionLevel,
+} from "player-one/plugin-sdk/text-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 
 export type SignalReactionLevel = ReactionLevel;

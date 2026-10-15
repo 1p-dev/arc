@@ -288,9 +288,9 @@ describe("the access a listing reports", () => {
   });
 
   it("names the read-only grants under Observe only", () => {
-    expect(accessOf(["sidekick.mode:observe", "sidekick.tool:screen", "sidekick.tool:files", "sidekick.files:r:Documents"])).toBe(
-      "Observe only: screen, files (Documents r)",
-    );
+    expect(
+      accessOf(["sidekick.mode:observe", "sidekick.tool:screen", "sidekick.tool:files", "sidekick.files:r:Documents"]),
+    ).toBe("Observe only: screen, files (Documents r)");
   });
 
   it("leaves the shell name to the standing line", () => {
@@ -331,7 +331,12 @@ describe("the access a listing reports", () => {
     // The pin that matters: one describer, two surfaces. A computer reporting
     // no shell has nothing else in its line, so the two texts are equal rather
     // than merely alike, and a change to either one has to move both.
-    const caps = ["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:files", "sidekick.files:rw:Documents"];
+    const caps = [
+      "sidekick.mode:control",
+      "sidekick.tool:screen",
+      "sidekick.tool:files",
+      "sidekick.files:rw:Documents",
+    ];
 
     expect(buildSidekickNodeFragment({ nodeId: "sidekick-1", displayName: "Frank's PC", caps })).toBe(
       `[Sidekick on Frank's PC: ${accessOf(caps)}]`,
@@ -508,7 +513,9 @@ describe("the devices action end to end", () => {
 
     const result = await runNodesDeviceAction("devices", { gatewayOpts: GATEWAY_OPTS, params: {} });
 
-    expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "sidekick-1", mode: "Change things" })]);
+    expect(payloadOf(result).devices).toEqual([
+      expect.objectContaining({ device: "sidekick-1", mode: "Change things" }),
+    ]);
   });
 });
 
@@ -538,9 +545,9 @@ describe("a person's browser in the devices listing", () => {
 
   it("reports Off and Observe only the same way a computer does", () => {
     expect(browserListing(["sidekick.surface:browser", "sidekick.mode:off"]).devices[0]?.mode).toBe("Off");
-    expect(browserListing(["sidekick.surface:browser", "sidekick.mode:observe", "sidekick.tool:page"]).devices[0]?.mode).toBe(
-      "Observe only: page",
-    );
+    expect(
+      browserListing(["sidekick.surface:browser", "sidekick.mode:observe", "sidekick.tool:page"]).devices[0]?.mode,
+    ).toBe("Observe only: page");
   });
 
   it("never reports a tick a browser does not have", () => {

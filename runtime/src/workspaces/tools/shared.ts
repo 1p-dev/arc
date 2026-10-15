@@ -8,10 +8,10 @@ import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
-import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { Workspace, WorkspaceRef } from "../../orchestration/types.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {

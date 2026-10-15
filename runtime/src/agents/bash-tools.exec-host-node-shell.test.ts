@@ -242,8 +242,7 @@ describe("the result the model reads", () => {
         ok: false,
         error: {
           code: "SIDEKICK_MODE_REFUSED",
-          message:
-            "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+          message: "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
         },
       }),
     );
@@ -281,7 +280,9 @@ describe("the access mode the computer declares", () => {
     // to Full access alone would be a switch they do not need to touch.
     await expect(
       executeNodeShellCommand(
-        baseParams({ node: { ...SIDEKICK, caps: ["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:act"] } }),
+        baseParams({
+          node: { ...SIDEKICK, caps: ["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:act"] },
+        }),
       ),
     ).rejects.toThrow(
       "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",

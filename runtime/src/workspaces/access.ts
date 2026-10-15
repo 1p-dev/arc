@@ -7,11 +7,11 @@ import {
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import { getAgentTags } from "../agents/tags/store.js";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import type { Workspace } from "../orchestration/types.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { resolveProjectResourceAccess, type EffectiveProjectResourceAccess } from "../projects/resource-access.js";
 import {
   getGlobalLink,

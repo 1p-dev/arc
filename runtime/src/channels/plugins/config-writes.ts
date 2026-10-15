@@ -173,7 +173,10 @@ function listConfigWriteTargetScopes(target?: ConfigWriteTarget): ConfigWriteSco
   return [target.scope];
 }
 
-function resolveChannelConfig(cfg: PlayerOneConfig, channelId?: ChannelId | null): ChannelConfigWithAccounts | undefined {
+function resolveChannelConfig(
+  cfg: PlayerOneConfig,
+  channelId?: ChannelId | null,
+): ChannelConfigWithAccounts | undefined {
   if (!channelId) {
     return undefined;
   }

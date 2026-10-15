@@ -29,7 +29,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { playerOneConfigHomePath, resolvePlayerOneConfigPath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
+import {
+  playerOneConfigHomePath,
+  resolvePlayerOneConfigPath,
+  resolvePlayerOneCustomSkillsDir,
+} from "../../canon/paths.js";
 
 // Counts the SKILL.md checks in flight at once for the paths a case names,
 // passing every call through: the prune's checks used to run one after
@@ -645,7 +649,9 @@ describe("the file sync copies only the skills that changed", () => {
     // The controls.
     expect(existsSync(join(custom, "SKILL.md"))).toBe(true);
     expect(existsSync(join(operator, "SKILL.md"))).toBe(true);
-    expect(readFileSync(join(playerOneConfigHomePath("skills"), "universal-6", "SKILL.md"), "utf8")).toContain("mine now");
+    expect(readFileSync(join(playerOneConfigHomePath("skills"), "universal-6", "SKILL.md"), "utf8")).toContain(
+      "mine now",
+    );
     expect(existsSync(join(playerOneConfigHomePath("skills"), "universal-4", "SKILL.md"))).toBe(true);
     const manifest = readManifest();
     expect(manifest.skills["skills/universal-5"]).toBeUndefined();
@@ -665,7 +671,11 @@ describe("the file sync copies only the skills that changed", () => {
     await reindex();
     // The boot that died part way: universal-1 copied, child-2's reference not
     // yet, and the manifest still the previous boot's, since it is written last.
-    writeFileSync(join(playerOneConfigHomePath("skills"), "universal-1", "SKILL.md"), body("universal-1", "better"), "utf8");
+    writeFileSync(
+      join(playerOneConfigHomePath("skills"), "universal-1", "SKILL.md"),
+      body("universal-1", "better"),
+      "utf8",
+    );
     expect(readManifest()).toEqual(recordedBefore);
 
     await ensureOrchestrationSkills(log, [bundle]);

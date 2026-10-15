@@ -93,9 +93,10 @@ describe("tool-deny file guard: the live config filename comes from the canon", 
     ]) {
       expect(call("write", { path: candidate })?.block, candidate).toBe(true);
     }
-    expect(call("write", { file_path: `/data/state/${PLAYER_ONE_CONFIG_FILENAME}` })?.block, "the file_path spelling").toBe(
-      true,
-    );
+    expect(
+      call("write", { file_path: `/data/state/${PLAYER_ONE_CONFIG_FILENAME}` })?.block,
+      "the file_path spelling",
+    ).toBe(true);
   });
 });
 

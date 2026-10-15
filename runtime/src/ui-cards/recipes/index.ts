@@ -81,13 +81,27 @@ export type Recipe = {
   finalActions?: string[];
 };
 
-const KEYS = new Set(["name", "skill", "hint", "when", "vary", "title", "summary", "components", "data", "finalActions"]);
+const KEYS = new Set([
+  "name",
+  "skill",
+  "hint",
+  "when",
+  "vary",
+  "title",
+  "summary",
+  "components",
+  "data",
+  "finalActions",
+]);
 
 export class RecipeLoadError extends Error {
   readonly file: string;
 
   constructor(file: string, problems: string[], cause?: unknown) {
-    super(`ui-cards recipe ${path.basename(file)} is not a valid recipe: ${problems.join("; ")}`, cause ? { cause } : undefined);
+    super(
+      `ui-cards recipe ${path.basename(file)} is not a valid recipe: ${problems.join("; ")}`,
+      cause ? { cause } : undefined,
+    );
     this.name = "RecipeLoadError";
     this.file = file;
   }
@@ -102,7 +116,10 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 const oneLine = (value: unknown): value is string =>
-  typeof value === "string" && value.trim().length > 0 && !/[\r\n]/.test(value) && value.length <= RECIPE_LINE_MAX_CHARS;
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  !/[\r\n]/.test(value) &&
+  value.length <= RECIPE_LINE_MAX_CHARS;
 
 /** What is wrong with a parsed recipe file, as short sentences; empty when nothing is. */
 export function recipeProblems(value: unknown, expectedName: string): string[] {
@@ -153,7 +170,9 @@ export function recipeProblems(value: unknown, expectedName: string): string[] {
   }
   if (
     value.finalActions !== undefined &&
-    (!Array.isArray(value.finalActions) || value.finalActions.length === 0 || !value.finalActions.every((a) => typeof a === "string" && a))
+    (!Array.isArray(value.finalActions) ||
+      value.finalActions.length === 0 ||
+      !value.finalActions.every((a) => typeof a === "string" && a))
   ) {
     problems.push("/finalActions: must be a list of action names when present");
   }

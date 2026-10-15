@@ -3,10 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseStrictInteger, parseStrictPositiveInteger } from "../infra/parse-finite-number.js";
 import { splitArgsPreservingQuotes } from "./arg-split.js";
-import {
-  resolveGatewayServiceDescription,
-  resolveGatewaySystemdServiceName,
-} from "./constants.js";
+import { resolveGatewayServiceDescription, resolveGatewaySystemdServiceName } from "./constants.js";
 import { execFileUtf8 } from "./exec-file.js";
 import { formatLine, toPosixPath, writeFormattedLines } from "./output.js";
 import { resolveHomeDir } from "./paths.js";

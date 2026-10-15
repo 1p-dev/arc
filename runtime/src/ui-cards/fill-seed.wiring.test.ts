@@ -13,15 +13,21 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createUiTools } from "../agents/tools/ui-show.js";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { createUiResponseAcceptor, type UiResponseAcceptor } from "./accept.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
-import { getRecipe } from "./recipes/index.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
+import { getRecipe } from "./recipes/index.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 
 const SESSION = "agent:main:main";
@@ -59,22 +65,48 @@ async function show(args: Record<string, unknown>): Promise<{ out: Record<string
 }
 
 function press(action: string, values: unknown) {
-  return accept({ uiResponse: { uiId: UI_ID, round: 1, revision: 1, action, values, idempotencyKey: "press-1" }, sessionKey: SESSION, operatorConnection: true, transcriptPath: null });
+  return accept({
+    uiResponse: { uiId: UI_ID, round: 1, revision: 1, action, values, idempotencyKey: "press-1" },
+    sessionKey: SESSION,
+    operatorConnection: true,
+    transcriptPath: null,
+  });
 }
 
 /** The card rebuilt from the transcript of that one call and its result. */
 function rebuilt(args: Record<string, unknown>, details: unknown) {
   const entries: TranscriptEntry[] = [
-    { type: "message", id: "a1", parentId: null, timestamp: "2026-10-12T00:00:01.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "ui_show", arguments: args }] } },
+    {
+      type: "message",
+      id: "a1",
+      parentId: null,
+      timestamp: "2026-10-12T00:00:01.000Z",
+      message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "ui_show", arguments: args }] },
+    },
     {
       type: "message",
       id: "r1",
       parentId: "a1",
       timestamp: "2026-10-12T00:00:02.000Z",
-      message: { role: "toolResult", toolCallId: "t1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }], details },
+      message: {
+        role: "toolResult",
+        toolCallId: "t1",
+        toolName: "ui_show",
+        content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }],
+        details,
+      },
     },
   ];
-  return rebuildSessionCards({ entries, sessionKey: SESSION, deps: { validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` } })[0];
+  return rebuildSessionCards({
+    entries,
+    sessionKey: SESSION,
+    deps: {
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    },
+  })[0];
 }
 
 describe("a fill that seeds the person's answer starts unpicked, and the person's answer is taken", () => {
@@ -127,7 +159,10 @@ describe("a fill that seeds the person's answer starts unpicked, and the person'
 
   it("still refuses a key nothing in the card binds", async () => {
     expect(await show({ recipe: "time-slots", data: { ...sample("time-slots"), chosen: slot } })).toMatchObject({
-      out: { error: "ui_invalid", errors: [{ path: "/data/chosen", message: "not a key of the time-slots recipe's data here (weeks)" }] },
+      out: {
+        error: "ui_invalid",
+        errors: [{ path: "/data/chosen", message: "not a key of the time-slots recipe's data here (weeks)" }],
+      },
     });
     expect(store.get(UI_ID)).toBeNull();
   });

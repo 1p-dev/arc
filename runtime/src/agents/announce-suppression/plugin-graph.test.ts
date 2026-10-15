@@ -111,7 +111,10 @@ describe("the announce-suppression state across the plugin loader's second graph
   });
 
   it("holds one object per slot, not one per evaluation", () => {
-    for (const key of ["player-one.announce-suppression.worker-in-flight", "player-one.announce-suppression.auto-bump"]) {
+    for (const key of [
+      "player-one.announce-suppression.worker-in-flight",
+      "player-one.announce-suppression.auto-bump",
+    ]) {
       expect((globalThis as Record<PropertyKey, unknown>)[Symbol.for(key)]).toBeDefined();
     }
   });

@@ -182,7 +182,11 @@ describe("resolvePluginProviders", () => {
     loadPluginManifestRegistryMock.mockReturnValue({
       plugins: [
         { id: "google", providers: ["google"], origin: "bundled" },
-        { id: "player-one-models", providers: ["player-one-curated-anthropic", "player-one-curated-openai"], origin: "bundled" },
+        {
+          id: "player-one-models",
+          providers: ["player-one-curated-anthropic", "player-one-curated-openai"],
+          origin: "bundled",
+        },
         { id: "memory-core", providers: [], origin: "bundled" },
         { id: "workspace-provider", providers: ["workspace-provider"], origin: "workspace" },
         { id: "workspace-tools", providers: [], origin: "workspace" },

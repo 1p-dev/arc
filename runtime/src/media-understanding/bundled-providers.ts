@@ -30,8 +30,8 @@ import { moonshotMediaUnderstandingProvider } from "../../extensions/moonshot/me
 import { openaiMediaUnderstandingProvider } from "../../extensions/openai/media-understanding-provider.js";
 import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { zaiMediaUnderstandingProvider } from "../../extensions/zai/media-understanding-provider.js";
-import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
+import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingProvider[] = [

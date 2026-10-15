@@ -14,8 +14,8 @@ import {
 import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
-import { projectCard } from "../channels/projection.js";
 import { playerOneCatalogueSchema } from "../catalogue-schema.js";
+import { projectCard } from "../channels/projection.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import { checkFillData, DETAILS_LABEL_KEY, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
@@ -92,7 +92,9 @@ const RECIPE_SET = [
 ];
 
 /** The recipes a skill owns (DECISIONS 88): listed in its text, never in the nano's Recipes line. */
-const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = { quiz: ["flip-cards", "pick-and-reveal", "score-review"] };
+const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = {
+  quiz: ["flip-cards", "pick-and-reveal", "score-review"],
+};
 const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
 /** What the nano lists: every recipe no skill owns. */
 const NANO_SET = RECIPE_SET.filter((name) => !OWNED.has(name));
@@ -128,7 +130,10 @@ describe("the recipe set", () => {
       });
 
       it("passes the canon validator with its data and stays under the node cap", () => {
-        const checked = validateCardStructure({ components: recipe.components, ...(recipe.data ? { data: recipe.data } : {}) });
+        const checked = validateCardStructure({
+          components: recipe.components,
+          ...(recipe.data ? { data: recipe.data } : {}),
+        });
         expect(checked.ok ? [] : checked.errors).toEqual([]);
         if (checked.ok) {
           expect(countRenderedNodes(checked.card, recipe.data ?? {})).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
@@ -174,7 +179,13 @@ describe("the recipe set", () => {
 
       it("reads on a channel such as Telegram: its head once, then its words; a card that waits answers there, a form links to Player One", () => {
         const built = builder.build(
-          { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components, ...(recipe.data ? { data: recipe.data } : {}), ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}) },
+          {
+            title: recipe.title,
+            ...(recipe.summary ? { summary: recipe.summary } : {}),
+            components: recipe.components,
+            ...(recipe.data ? { data: recipe.data } : {}),
+            ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
+          },
           { sessionKey: "agent:main:main" },
           { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
         );
@@ -207,16 +218,27 @@ describe("what each recipe is for", () => {
       // A hint names what the card shows, never the recipes.
       expect(recipe.hint, recipe.name).not.toMatch(/recipe/i);
     }
-    expect(recipeHints()).toEqual(listRecipes().filter((recipe) => !recipe.skill).map((recipe) => ({ name: recipe.name, hint: recipe.hint })));
+    expect(recipeHints()).toEqual(
+      listRecipes()
+        .filter((recipe) => !recipe.skill)
+        .map((recipe) => ({ name: recipe.name, hint: recipe.hint })),
+    );
   });
 
   it("belongs to a skill when a skill teaches it: such a recipe is listed in that skill's text, never in the nano's line, and filled like any other (DECISIONS 88)", () => {
-    expect(Object.fromEntries(Object.keys(SKILL_RECIPES).map((skill) => [skill, recipesOfSkill(skill).map((recipe) => recipe.name)]))).toEqual(SKILL_RECIPES);
+    expect(
+      Object.fromEntries(
+        Object.keys(SKILL_RECIPES).map((skill) => [skill, recipesOfSkill(skill).map((recipe) => recipe.name)]),
+      ),
+    ).toEqual(SKILL_RECIPES);
     expect(recipeHints().map((recipe) => recipe.name)).toEqual(NANO_SET);
     expect(recipesOfSkill("no-such-skill")).toEqual([]);
     for (const recipe of listRecipes().filter((each) => each.skill)) {
       // The skill it names is a bundled skill, so the recipe is reached by loading it.
-      expect(fs.existsSync(path.join(resolveBundledRecipesDir(), "..", "..", "skills", recipe.skill as string, "SKILL.md")), recipe.name).toBe(true);
+      expect(
+        fs.existsSync(path.join(resolveBundledRecipesDir(), "..", "..", "skills", recipe.skill as string, "SKILL.md")),
+        recipe.name,
+      ).toBe(true);
       // A sandboxed agent cannot load a skill, so it is never offered one of its recipes.
       expect(SANDBOX_RECIPES, recipe.name).not.toContain(recipe.name);
       // ui_show fetches and fills it as any other.
@@ -225,7 +247,14 @@ describe("what each recipe is for", () => {
   });
 
   it("refuses a skill that is not a lower-case slug", () => {
-    const good = { name: "hello", hint: "a greeting", when: "A greeting.", vary: "The words.", title: "Hello", components: [{ id: "root", component: "Text", text: "Hi" }] };
+    const good = {
+      name: "hello",
+      hint: "a greeting",
+      when: "A greeting.",
+      vary: "The words.",
+      title: "Hello",
+      components: [{ id: "root", component: "Text", text: "Hi" }],
+    };
     expect(recipeProblems({ ...good, skill: "quiz" }, "hello")).toEqual([]);
     for (const skill of ["Quiz", "", "../quiz", "quiz/notes", 7, "x".repeat(65)]) {
       expect(recipeProblems({ ...good, skill }, "hello"), String(skill)).toEqual(["/skill: must be a lower-case slug"]);
@@ -305,9 +334,13 @@ describe("what each recipe is for", () => {
     // Lane cards-steering: asked "what have we got in Gozo?", Sol fetched stays (to book), accommodation (tabs) and
     // results (the last choice) three rounds running and composed its own; ten hotels went to tiles or to rows
     // without pictures, stays saying "for many, results" and results sending hotels back.
-    expect(getRecipe("picture-tiles")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, tabbed-detail; for more than six, linked-rows\.$/);
+    expect(getRecipe("picture-tiles")?.when).toMatch(
+      /^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, tabbed-detail; for more than six, linked-rows\.$/,
+    );
     expect(getRecipe("tabbed-detail")?.when).toMatch(/^A few stays .*For many, linked-rows\.$/);
-    expect(getRecipe("linked-rows")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
+    expect(getRecipe("linked-rows")?.when).toMatch(
+      /^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/,
+    );
   });
 
   it("points to product-tiles from the recipes an agent reached for instead, and product-tiles back to spec-table for specs side by side", () => {
@@ -316,20 +349,28 @@ describe("what each recipe is for", () => {
     expect(getRecipe("spec-table")?.when).toMatch(/ For products to read with pictures and facts, product-tiles\.$/);
     // Lane cards-steering, rounds 11 to 13: Sol fetched compare for three text-only job offers and left it, "the compare
     // recipe did not fit without company images"; the when line says a picture is per item when there is one.
-    expect(getRecipe("spec-table")?.when).toMatch(/^Two to four things side by side \(cars, plans, phones, job offers\): names, with a picture each when you have one, over rows of figures/);
+    expect(getRecipe("spec-table")?.when).toMatch(
+      /^Two to four things side by side \(cars, plans, phones, job offers\): names, with a picture each when you have one, over rows of figures/,
+    );
     expect(getRecipe("pick-one")?.when).toMatch(/ For products to read with pictures and facts, product-tiles\.$/);
-    expect(getRecipe("linked-rows")?.when).toMatch(/ Up to six hotels, places, products: picture-tiles, tabbed-detail, rows-that-open, product-tiles\.$/);
+    expect(getRecipe("linked-rows")?.when).toMatch(
+      / Up to six hotels, places, products: picture-tiles, tabbed-detail, rows-that-open, product-tiles\.$/,
+    );
     expect(getRecipe("one-thing")?.when).toMatch(/ For several products to read, product-tiles\.$/);
     // Lane cards-steering, rounds 11, 14 and 15: asked to see fares, not book one, Sol fetched flights and rebuilt it
     // without the Mark because its pick said "Book"; places and stays already said how to drop the pick.
-    expect(getRecipe("route-rows")?.when).toMatch(/^Journeys to choose and book or, with finalActions \[\], to look over \(flights, trains, ferries\): /);
+    expect(getRecipe("route-rows")?.when).toMatch(
+      /^Journeys to choose and book or, with finalActions \[\], to look over \(flights, trains, ferries\): /,
+    );
     const products = getRecipe("product-tiles");
     expect(products?.when).toMatch(/^Products, gadgets, appliances or anything bought from a shop, to read: /);
     // Lane cards-steering, rounds 11, 13 and 14: asked to "compare the three best mid-range laptops", Sol fetched compare
     // and filled products, quoting this line's old ending, "Specs side by side, compare.", as products' own job.
     expect(products?.when).toMatch(/ Asked to compare two to four, fill spec-table instead\.$/);
     // What to drop when a value is unknown, and never a stand-in for it.
-    expect(products?.vary).toMatch(/Leave out what you do not know \(a rating, a pill, a fact, a note\), never a placeholder\.$/);
+    expect(products?.vary).toMatch(
+      /Leave out what you do not know \(a rating, a pill, a fact, a note\), never a placeholder\.$/,
+    );
   });
 });
 
@@ -344,7 +385,8 @@ describe("a link to each item's own site (ruling 62)", () => {
     { name: "picture-tiles", list: "stays", label: { path: "link" } as unknown },
     { name: "rows-that-open", list: "rows", label: { path: "link" } as unknown },
   ];
-  const byId = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
+  const byId = (name: string) =>
+    new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
   /** A component and everything under it, by id. */
   const subtree = (components: Map<string, RecipeComponent>, id: string): RecipeComponent[] => {
     const component = components.get(id);
@@ -418,7 +460,10 @@ describe("a link to each item's own site (ruling 62)", () => {
 
   it("is not drawn where nothing has a site of its own: a question, options, steps, ideas to review", () => {
     for (const name of ["one-tap", "pick-one", "checklist", "plan-to-approve"]) {
-      expect(getRecipe(name)?.components.some((component) => component.component === "Link"), name).toBe(false);
+      expect(
+        getRecipe(name)?.components.some((component) => component.component === "Link"),
+        name,
+      ).toBe(false);
     }
   });
 });
@@ -451,7 +496,20 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     /(^|\.)(example\.(com|org|net)|placehold\.(co|it)|placeholder\.com|dummyimage\.com|picsum\.photos|placekitten\.com|placebear\.com|loremflickr\.com|lorempixel\.com|fakeimg\.pl|placeimg\.com|source\.unsplash\.com)$|\.(example|test|invalid|localhost|local)$|^localhost$/;
 
   /** The recipes that show pictures, so a recipe that stops carrying them, or a walk that stops finding them, is seen. */
-  const PICTURED = ["flip-cards", "linked-rows", "method-card", "one-thing", "pick-and-reveal", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
+  const PICTURED = [
+    "flip-cards",
+    "linked-rows",
+    "method-card",
+    "one-thing",
+    "pick-and-reveal",
+    "picture-tiles",
+    "pictures",
+    "product-tiles",
+    "rows-that-open",
+    "sections",
+    "spec-table",
+    "tabbed-detail",
+  ];
 
   const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "";
 
@@ -465,7 +523,12 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     const found: Array<{ at: string; value: unknown }> = [];
     const keys = new Set<string>();
     recipe?.components.forEach((component, index) => {
-      const media = component.component === "Image" || component.component === "AudioPlayer" ? component.url : component.component === "Mark" ? component.image : undefined;
+      const media =
+        component.component === "Image" || component.component === "AudioPlayer"
+          ? component.url
+          : component.component === "Mark"
+            ? component.image
+            : undefined;
       if (typeof media === "string") {
         found.push({ at: `/components/${index}`, value: media });
       } else if (media && typeof media === "object" && typeof (media as { path?: unknown }).path === "string") {
@@ -560,10 +623,29 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
   });
 
   it("knows a placeholder when it sees one", () => {
-    for (const host of ["images.example.com", "example.com", "www.example.org", "cdn.example.net", "pics.example", "a.test", "x.invalid", "localhost", "placehold.co", "via.placeholder.com", "picsum.photos", "source.unsplash.com"]) {
+    for (const host of [
+      "images.example.com",
+      "example.com",
+      "www.example.org",
+      "cdn.example.net",
+      "pics.example",
+      "a.test",
+      "x.invalid",
+      "localhost",
+      "placehold.co",
+      "via.placeholder.com",
+      "picsum.photos",
+      "source.unsplash.com",
+    ]) {
       expect(host, host).toMatch(PLACEHOLDER_HOST);
     }
-    for (const host of [...PICTURE_HOSTS, "www.emberandrye.co.uk", "www.google.com", "www.examples.com", "example.com.au"]) {
+    for (const host of [
+      ...PICTURE_HOSTS,
+      "www.emberandrye.co.uk",
+      "www.google.com",
+      "www.examples.com",
+      "example.com.au",
+    ]) {
       expect(host, host).not.toMatch(PLACEHOLDER_HOST);
     }
   });
@@ -583,7 +665,12 @@ describe("the product-tiles recipe", () => {
   const products = recipe.data?.products as Array<Record<string, unknown>>;
   const build = () => {
     const built = builder.build(
-      { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components, data: recipe.data },
+      {
+        title: recipe.title,
+        ...(recipe.summary ? { summary: recipe.summary } : {}),
+        components: recipe.components,
+        data: recipe.data,
+      },
       { sessionKey: "agent:main:main" },
       { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
     );
@@ -610,7 +697,13 @@ describe("the product-tiles recipe", () => {
     const [image, name, priceLine] = parts;
     // DECISIONS 70: a large feature asked to cover its box, which the UI draws square at the tile's width and fills
     // (styles/components.css), never contained in the stay tile's short band.
-    expect(image).toMatchObject({ component: "Image", variant: "largeFeature", fit: "cover", url: { path: "image" }, description: { path: "alt" } });
+    expect(image).toMatchObject({
+      component: "Image",
+      variant: "largeFeature",
+      fit: "cover",
+      url: { path: "image" },
+      description: { path: "alt" },
+    });
     expect(name).toMatchObject({ component: "Text", variant: "h2", text: { path: "name" } });
     // The demo's price line: the amount, then its note, on one Row.
     expect(priceLine.component).toBe("Row");
@@ -621,7 +714,12 @@ describe("the product-tiles recipe", () => {
     const facts = parts.filter((part) => part.component === "FactList");
     expect(facts).toEqual([expect.objectContaining({ columns: 2, facts: { path: "facts" } })]);
     expect(parts.at(-2)).toMatchObject({ component: "Text", variant: "body", text: { path: "line" } });
-    expect(parts.at(-1)).toMatchObject({ component: "Link", icon: "external-link", href: { path: "href" }, label: { path: "link" } });
+    expect(parts.at(-1)).toMatchObject({
+      component: "Link",
+      icon: "external-link",
+      href: { path: "href" },
+      label: { path: "link" },
+    });
     for (const product of products) {
       expect(product.image).toMatch(/^https:\/\//);
       expect(String(product.alt).length).toBeGreaterThan(0);
@@ -679,7 +777,10 @@ describe("the product-tiles recipe", () => {
 
 describe("every recipe used as it is, filled with data shaped like its sample (DECISIONS 68)", () => {
   /** Words a fill keeps: the recipe's own headings, the same for any card of its kind. */
-  const CHROME: Readonly<Record<string, readonly string[]>> = { "method-card": ["Ingredients", "Method"], "one-thing": ["Pros", "Cons", "Where to buy", "Sources"] };
+  const CHROME: Readonly<Record<string, readonly string[]>> = {
+    "method-card": ["Ingredients", "Method"],
+    "one-thing": ["Pros", "Cons", "Where to buy", "Sources"],
+  };
   /** A form's fields are its structure (which inputs, which secrets go to the vault and under which names): a fill prefills its answers. */
   const STRUCTURE = new Set(["fields"]);
   /** The lists a recipe draws one place per item for (a column, a row of a table), and how many. */
@@ -693,15 +794,22 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
     "time-slots": { weeks: 3 },
   };
   /** The lists laid under another list's labels, by recipe: a line's second series under its points (lanes/chart.md). */
-  const ALIGNED: Readonly<Record<string, Readonly<Record<string, string>>>> = { "line-chart": { points: "compare", compare: "points" } };
-  const isBinding = (value: unknown) => Boolean(value) && typeof value === "object" && typeof (value as { path?: unknown }).path === "string";
+  const ALIGNED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    "line-chart": { points: "compare", compare: "points" },
+  };
+  const isBinding = (value: unknown) =>
+    Boolean(value) && typeof value === "object" && typeof (value as { path?: unknown }).path === "string";
   const builds = (name: string, data: unknown) => {
     const recipe = getRecipe(name) as NonNullable<ReturnType<typeof getRecipe>>;
     const filled = fillRecipe(recipe, { recipe: name, data });
     if (!filled.ok) {
       return filled.errors;
     }
-    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
+    const built = builder.build(
+      filled.show,
+      { sessionKey: "agent:main:main" },
+      { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+    );
     return built.ok ? [] : built.errors;
   };
 
@@ -709,7 +817,10 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
     describe(recipe.name, () => {
       it("carries sample data, its vary line naming the sample's keys first, and fills with it", () => {
         expect(recipe.data).toBeDefined();
-        expect(recipe.vary.startsWith(`Fill: data shaped like the sample (${sampleKeysLine(recipe.data)})`), recipe.vary).toBe(true);
+        expect(
+          recipe.vary.startsWith(`Fill: data shaped like the sample (${sampleKeysLine(recipe.data)})`),
+          recipe.vary,
+        ).toBe(true);
         expect(checkFillData(recipe, recipe.data)).toEqual([]);
         expect(builds(recipe.name, recipe.data)).toEqual([]);
       });
@@ -759,7 +870,10 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
       }
 
       const lists = Object.entries(recipe.data ?? {}).filter(
-        ([, value]) => Array.isArray(value) && value.length > 0 && value.every((item) => item && typeof item === "object" && !Array.isArray(item)),
+        ([, value]) =>
+          Array.isArray(value) &&
+          value.length > 0 &&
+          value.every((item) => item && typeof item === "object" && !Array.isArray(item)),
       ) as Array<[string, Array<Record<string, unknown>>]>;
       for (const [key, items] of lists) {
         const fixed = FIXED[recipe.name]?.[key];
@@ -772,7 +886,10 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
             for (const count of [0, tabbed + 1]) {
               const many = Array.from({ length: count }, (_, index) => items[index % items.length]);
               expect(builds(recipe.name, { ...recipe.data, [key]: many })).toEqual([
-                expect.objectContaining({ path: `/data/${key}`, message: `this recipe draws one to ${tabbed} here, a tab each (got ${count})` }),
+                expect.objectContaining({
+                  path: `/data/${key}`,
+                  message: `this recipe draws one to ${tabbed} here, a tab each (got ${count})`,
+                }),
               ]);
             }
           });
@@ -780,20 +897,28 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
           it(`draws exactly ${fixed} ${key}, one place each, and refuses another count`, () => {
             expect(items).toHaveLength(fixed);
             expect(builds(recipe.name, { ...recipe.data, [key]: items.slice(1) })).toEqual([
-              expect.objectContaining({ path: `/data/${key}`, message: `this recipe draws exactly ${fixed} here (got ${fixed - 1})` }),
+              expect.objectContaining({
+                path: `/data/${key}`,
+                message: `this recipe draws exactly ${fixed} here (got ${fixed - 1})`,
+              }),
             ]);
           });
         } else {
           it(`takes any number of ${key}: one, and one more than the sample`, () => {
             // A question's one option is the one its reveal names, which a reveal must find among them (DECISIONS 88).
             const answer = (recipe.data?.reveal as { answer?: unknown } | undefined)?.answer;
-            const firstOf = (list: Array<Record<string, unknown>>) => list.find((item) => item.value === answer) ?? list[0];
+            const firstOf = (list: Array<Record<string, unknown>>) =>
+              list.find((item) => item.value === answer) ?? list[0];
             // The one more is told apart where an item is known by its value or, a bar, by its label (DECISIONS 92).
             const moreOf = (list: Array<Record<string, unknown>>) => {
               const first = firstOf(list);
               return [
                 ...list,
-                { ...first, ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}), ...(typeof first?.label === "string" ? { label: `${first.label} more` } : {}) },
+                {
+                  ...first,
+                  ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}),
+                  ...(typeof first?.label === "string" ? { label: `${first.label} more` } : {}),
+                },
               ];
             };
             // A list laid under another's labels (a line's second series under its points) shrinks and grows with it.
@@ -803,7 +928,12 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
               [key]: count(items),
               ...(partner ? { [partner]: count(recipe.data?.[partner] as Array<Record<string, unknown>>) } : {}),
             });
-            expect(builds(recipe.name, both((list) => [firstOf(list)]))).toEqual([]);
+            expect(
+              builds(
+                recipe.name,
+                both((list) => [firstOf(list)]),
+              ),
+            ).toEqual([]);
             expect(builds(recipe.name, both(moreOf))).toEqual([]);
           });
         }
@@ -813,11 +943,23 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
 
   it("names every fixed and tabbed list above, so a recipe that starts drawing a list by place is seen here", () => {
     for (const recipe of listRecipes()) {
-      const lists = Object.entries(recipe.data ?? {}).filter(([, value]) => Array.isArray(value) && value.length > 1) as Array<[string, unknown[]]>;
+      const lists = Object.entries(recipe.data ?? {}).filter(
+        ([, value]) => Array.isArray(value) && value.length > 1,
+      ) as Array<[string, unknown[]]>;
       const refused = (count: (items: unknown[]) => unknown[], message: RegExp) =>
-        lists.filter(([key, value]) => checkFillData(recipe, { ...recipe.data, [key]: count(value) }).some((error) => message.test(error.message))).map(([key]) => key);
-      expect(refused((items) => items.slice(1), /draws exactly/), recipe.name).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
-      expect(refused((items) => [...items, ...items], /a tab each/), recipe.name).toEqual(Object.keys(TABBED[recipe.name] ?? {}));
+        lists
+          .filter(([key, value]) =>
+            checkFillData(recipe, { ...recipe.data, [key]: count(value) }).some((error) => message.test(error.message)),
+          )
+          .map(([key]) => key);
+      expect(
+        refused((items) => items.slice(1), /draws exactly/),
+        recipe.name,
+      ).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
+      expect(
+        refused((items) => [...items, ...items], /a tab each/),
+        recipe.name,
+      ).toEqual(Object.keys(TABBED[recipe.name] ?? {}));
     }
   });
 });
@@ -828,25 +970,35 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
   const recipe = () => getRecipe("spec-table") as NonNullable<ReturnType<typeof getRecipe>>;
   const byId = () => new Map(recipe().components.map((component) => [component.id, component]));
   type Row = { label: string; cells: Array<{ value?: string; best?: string }> };
-  const sample = () => recipe().data as { products: Array<{ value: string; title: string }>; rows: Row[]; verdict: string };
+  const sample = () =>
+    recipe().data as { products: Array<{ value: string; title: string }>; rows: Row[]; verdict: string };
   const show = (data: unknown) => {
     const filled = fillRecipe(recipe(), { recipe: "spec-table", data });
     if (!filled.ok) {
       return { errors: filled.errors };
     }
-    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
+    const built = builder.build(
+      filled.show,
+      { sessionKey: "agent:main:main" },
+      { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+    );
     return built.ok ? { record: built.record } : { errors: built.errors };
   };
   /** The table's lines on a channel: the rows, a spec each, in order. */
   const tableLines = (data: { rows: Row[] }) => {
     const { record } = show(data);
-    return projectCard(record!).text.split("\n").filter((line) => data.rows.some((row) => line.startsWith(`${row.label}: `)));
+    return projectCard(record!)
+      .text.split("\n")
+      .filter((line) => data.rows.some((row) => line.startsWith(`${row.label}: `)));
   };
 
   it("draws a Row per item of /rows inside the table, between the head and the pick", () => {
     const components = byId();
     expect(components.get("table")?.children).toEqual(["table-head", "specs", "pick"]);
-    expect(components.get("specs")).toMatchObject({ component: "List", children: { componentId: "spec", path: "/rows" } });
+    expect(components.get("specs")).toMatchObject({
+      component: "List",
+      children: { componentId: "spec", path: "/rows" },
+    });
     const row = components.get("spec");
     expect(row?.component).toBe("Row");
     const cells = ((row?.children ?? []) as string[]).map((id) => components.get(id));
@@ -857,18 +1009,41 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
     cells.slice(1).forEach((cell, index) => {
       const at = Math.floor(index / 2);
       expect(cell).toMatchObject(
-        index % 2 === 0 ? { component: "Text", text: { path: `cells/${at}/value` }, weight: 1 } : { component: "Text", text: { path: `cells/${at}/best` }, variant: "h5", tone: "success", weight: 1 },
+        index % 2 === 0
+          ? { component: "Text", text: { path: `cells/${at}/value` }, weight: 1 }
+          : { component: "Text", text: { path: `cells/${at}/best` }, variant: "h5", tone: "success", weight: 1 },
       );
     });
     // The pick's buttons sit in the same columns: the label's and one per product.
-    expect(components.get("pick")).toMatchObject({ layout: "columns", columns: products + 1, options: { path: "/products" } });
+    expect(components.get("pick")).toMatchObject({
+      layout: "columns",
+      columns: products + 1,
+      options: { path: "/products" },
+    });
     // No row is written as components any more: the one Row of cells is the template's.
-    expect(recipe().components.filter((component) => component.component === "Row" && JSON.stringify(component.children).includes("label"))).toHaveLength(1);
+    expect(
+      recipe().components.filter(
+        (component) => component.component === "Row" && JSON.stringify(component.children).includes("label"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("carries three products and eight specs, the best of each row marked", () => {
-    expect(sample().products.map((product) => product.title)).toEqual(["Fenwick Air 13", "Corvo Book 14", "Larch Laptop 13"]);
-    expect(sample().rows.map((row) => row.label)).toEqual(["Price", "Processor", "Memory", "Storage", "Screen", "Weight", "Battery", "Ports"]);
+    expect(sample().products.map((product) => product.title)).toEqual([
+      "Fenwick Air 13",
+      "Corvo Book 14",
+      "Larch Laptop 13",
+    ]);
+    expect(sample().rows.map((row) => row.label)).toEqual([
+      "Price",
+      "Processor",
+      "Memory",
+      "Storage",
+      "Screen",
+      "Weight",
+      "Battery",
+      "Ports",
+    ]);
     for (const row of sample().rows) {
       expect(row.cells, row.label).toHaveLength(3);
       expect(row.cells.filter((cell) => cell.best).length, row.label).toBeGreaterThanOrEqual(1);
@@ -889,7 +1064,11 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
   });
 
   it("takes more specs than the sample, any label, a best anywhere", () => {
-    const more = [...sample().rows, { label: "Webcam", cells: [{ value: "1080p" }, { best: "4K" }, { value: "720p" }] }, { label: "Warranty", cells: [{ best: "3 years" }, { value: "1 year" }, { best: "3 years" }] }];
+    const more = [
+      ...sample().rows,
+      { label: "Webcam", cells: [{ value: "1080p" }, { best: "4K" }, { value: "720p" }] },
+      { label: "Warranty", cells: [{ best: "3 years" }, { value: "1 year" }, { best: "3 years" }] },
+    ];
     const data = { ...sample(), rows: more };
     expect(show(data).errors).toBeUndefined();
     expect(tableLines(data).slice(-2)).toEqual(["Webcam: 1080p · 4K · 720p", "Warranty: 3 years · 1 year · 3 years"]);
@@ -900,14 +1079,22 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
     expect(show({ ...sample(), rows }).errors).toEqual([
       expect.objectContaining({ path: "/data/rows/1/cells", message: "this recipe draws exactly 3 here (got 2)" }),
     ]);
-    const wide = sample().rows.map((row, index) => (index === 6 ? { ...row, cells: [...row.cells, { value: "20 h" }] } : row));
-    expect(show({ ...sample(), rows: wide }).errors).toEqual([expect.objectContaining({ path: "/data/rows/6/cells", message: "this recipe draws exactly 3 here (got 4)" })]);
+    const wide = sample().rows.map((row, index) =>
+      index === 6 ? { ...row, cells: [...row.cells, { value: "20 h" }] } : row,
+    );
+    expect(show({ ...sample(), rows: wide }).errors).toEqual([
+      expect.objectContaining({ path: "/data/rows/6/cells", message: "this recipe draws exactly 3 here (got 4)" }),
+    ]);
     // And the products, which the head draws by place, as before.
-    expect(show({ ...sample(), products: sample().products.slice(0, 2) }).errors).toEqual([expect.objectContaining({ path: "/data/products", message: "this recipe draws exactly 3 here (got 2)" })]);
+    expect(show({ ...sample(), products: sample().products.slice(0, 2) }).errors).toEqual([
+      expect.objectContaining({ path: "/data/products", message: "this recipe draws exactly 3 here (got 2)" }),
+    ]);
   });
 
   it("refuses a row's slip at its pointer with the sample's shape: a cell key it does not read, a label as a list", () => {
-    const slip = sample().rows.map((row, index) => (index === 2 ? { ...row, cells: [{ valeu: "16 GB" }, ...row.cells.slice(1)] } : row));
+    const slip = sample().rows.map((row, index) =>
+      index === 2 ? { ...row, cells: [{ valeu: "16 GB" }, ...row.cells.slice(1)] } : row,
+    );
     expect(show({ ...sample(), rows: slip }).errors).toEqual([
       expect.objectContaining({
         path: "/data/rows/2/cells/0/valeu",
@@ -915,7 +1102,9 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
       }),
     ]);
     const listed = sample().rows.map((row, index) => (index === 0 ? { ...row, label: ["Price"] } : row));
-    expect(show({ ...sample(), rows: listed }).errors).toEqual([expect.objectContaining({ path: "/data/rows/0/label", message: "must be a text or a number, as in the sample" })]);
+    expect(show({ ...sample(), rows: listed }).errors).toEqual([
+      expect.objectContaining({ path: "/data/rows/0/label", message: "must be a text or a number, as in the sample" }),
+    ]);
   });
 });
 
@@ -935,7 +1124,11 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     if (!filled.ok) {
       return { errors: filled.errors };
     }
-    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-14T00:00:00.000Z" });
+    const built = builder.build(
+      filled.show,
+      { sessionKey: "agent:main:main" },
+      { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-14T00:00:00.000Z" },
+    );
     return built.ok ? { record: built.record } : { errors: built.errors };
   };
   const lines = (name: string, args: Record<string, unknown>) => {
@@ -955,7 +1148,16 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
       const table = components.get("table");
       expect(table).toMatchObject({ component: "Table", rows: { path: "/rows" }, caption: { path: "/caption" } });
       const columns = table?.columns as Array<{ label: string; key: string; width?: string }>;
-      expect(columns.map((column) => column.key)).toEqual(["pos", "team", "played", "won", "drawn", "lost", "gd", "points"]);
+      expect(columns.map((column) => column.key)).toEqual([
+        "pos",
+        "team",
+        "played",
+        "won",
+        "drawn",
+        "lost",
+        "gd",
+        "points",
+      ]);
       // The row's name takes the room left, so a long club name wraps there and nowhere else.
       expect(columns.find((column) => column.key === "team")?.width).toBe("fill");
       expect(recipeOf("table-rows").finalActions).toBeUndefined();
@@ -968,7 +1170,8 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     it("carries a league that adds up: a full table in order, the zones as pills on their places, a caption", () => {
       const league = rows();
       expect(league).toHaveLength(10);
-      const place = (row: Record<string, unknown>) => (typeof row.pos === "object" ? (row.pos as { value: number }).value : row.pos);
+      const place = (row: Record<string, unknown>) =>
+        typeof row.pos === "object" ? (row.pos as { value: number }).value : row.pos;
       expect(league.map(place)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       let goals = 0;
       for (const row of league) {
@@ -978,7 +1181,9 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
         goals += Number(row.gd);
       }
       // Every win is someone's loss and every goal someone's concession.
-      expect(league.reduce((sum, row) => sum + (row.won as number), 0)).toBe(league.reduce((sum, row) => sum + (row.lost as number), 0));
+      expect(league.reduce((sum, row) => sum + (row.won as number), 0)).toBe(
+        league.reduce((sum, row) => sum + (row.lost as number), 0),
+      );
       expect(goals).toBe(0);
       const points = league.map((row) => row.points as number);
       expect(points).toEqual(points.toSorted((a, b) => b - a));
@@ -993,13 +1198,28 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     it("fills with any league, its own rows and pills, a display under finalActions: [] with nothing to wait for", () => {
       const four = rows()
         .slice(0, 4)
-        .map((row, index) => ({ ...row, pos: index === 0 ? { value: 1, tone: "info" } : index + 1, team: `Club ${index + 1}` }));
+        .map((row, index) => ({
+          ...row,
+          pos: index === 0 ? { value: 1, tone: "info" } : index + 1,
+          team: `Club ${index + 1}`,
+        }));
       for (const finalActions of [undefined, []]) {
-        const { record, errors } = show("table-rows", { title: "Five-a-side, autumn", data: { rows: four }, ...(finalActions ? { finalActions } : {}) });
+        const { record, errors } = show("table-rows", {
+          title: "Five-a-side, autumn",
+          data: { rows: four },
+          ...(finalActions ? { finalActions } : {}),
+        });
         expect(errors).toBeUndefined();
-        expect([record?.title, record?.summary, record?.finalActions, record?.wait]).toEqual(["Five-a-side, autumn", undefined, [], false]);
+        expect([record?.title, record?.summary, record?.finalActions, record?.wait]).toEqual([
+          "Five-a-side, autumn",
+          undefined,
+          [],
+          false,
+        ]);
         expect(record?.data).toEqual({ rows: four });
-        expect(record?.spec.components.find((component) => component.component === "Table")).toMatchObject({ rows: { path: "/rows" } });
+        expect(record?.spec.components.find((component) => component.component === "Table")).toMatchObject({
+          rows: { path: "/rows" },
+        });
       }
     });
 
@@ -1015,13 +1235,31 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
       const at = (data: unknown) => (show("table-rows", { data }).errors ?? []).map((error) => error.path);
       expect(at({ rows: [{ ...league[0], club: "Harbour Rovers" }] })).toEqual(["/data/rows/0/club"]);
       expect(at({ rows: league.map(({ gd: _gd, ...row }) => row) })).toEqual(["/data/rows"]);
-      expect(show("table-rows", { data: { rows: league.map(({ gd: _gd, ...row }) => row) } }).errors?.[0]?.message).toBe("no row has the key gd, so its column would be empty");
-      const sentence = { rows: [{ ...league[0], team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it" }] };
+      expect(
+        show("table-rows", { data: { rows: league.map(({ gd: _gd, ...row }) => row) } }).errors?.[0]?.message,
+      ).toBe("no row has the key gd, so its column would be empty");
+      const sentence = {
+        rows: [
+          {
+            ...league[0],
+            team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it",
+          },
+        ],
+      };
       expect(sentence.rows[0].team.length).toBeGreaterThan(LIMITS.maxLabelChars);
-      expect(show("table-rows", { data: sentence }).errors?.[0]).toMatchObject({ path: "/data/rows/0/team", hint: expect.stringContaining("a sentence goes in a list of rows, never a table") });
+      expect(show("table-rows", { data: sentence }).errors?.[0]).toMatchObject({
+        path: "/data/rows/0/team",
+        hint: expect.stringContaining("a sentence goes in a list of rows, never a table"),
+      });
       expect(at({ rows: [{ ...league[0], team: ["Harbour", "Rovers"] }] })).toEqual(["/data/rows/0/team"]);
-      const hundredAndOne = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => ({ ...league[3], pos: index + 1 }));
-      expect(show("table-rows", { data: { rows: hundredAndOne } }).errors?.[0]).toMatchObject({ path: "/data/rows", hint: expect.stringContaining("a Table under each heading") });
+      const hundredAndOne = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => ({
+        ...league[3],
+        pos: index + 1,
+      }));
+      expect(show("table-rows", { data: { rows: hundredAndOne } }).errors?.[0]).toMatchObject({
+        path: "/data/rows",
+        hint: expect.stringContaining("a Table under each heading"),
+      });
     });
   });
 
@@ -1042,7 +1280,11 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
       });
       expect(recipeOf("bar-chart").finalActions).toBeUndefined();
       // A plain number a bar, the unit beside them, the highlight one of the labels, each label its own.
-      const sample = recipeOf("bar-chart").data as { points: Array<{ label: string; value: unknown }>; unit: string; highlight: string };
+      const sample = recipeOf("bar-chart").data as {
+        points: Array<{ label: string; value: unknown }>;
+        unit: string;
+        highlight: string;
+      };
       expect(sample.points.every((point) => typeof point.value === "number")).toBe(true);
       expect(sample.unit).toBe("£");
       expect(sample.points.map((point) => point.label)).toContain(sample.highlight);
@@ -1050,25 +1292,59 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     });
 
     it("fills with a poll in votes and no highlight, a display under finalActions: [], read on a channel as a value a line", () => {
-      const poll = { points: [{ label: "Thai place", value: 7 }, { label: "Pizza", value: 5 }, { label: "Sushi", value: 2 }], unit: "votes" };
+      const poll = {
+        points: [
+          { label: "Thai place", value: 7 },
+          { label: "Pizza", value: 5 },
+          { label: "Sushi", value: 2 },
+        ],
+        unit: "votes",
+      };
       const { record, errors } = show("bar-chart", { title: "Friday's lunch", data: poll, finalActions: [] });
       expect(errors).toBeUndefined();
       expect([record?.finalActions, record?.wait, record?.data]).toEqual([[], false, poll]);
-      expect(lines("bar-chart", { title: "Friday's lunch", data: poll })).toEqual(["**Friday's lunch**", "", "**Thai place: 7 votes**", "Pizza: 5 votes", "Sushi: 2 votes"]);
+      expect(lines("bar-chart", { title: "Friday's lunch", data: poll })).toEqual([
+        "**Friday's lunch**",
+        "",
+        "**Thai place: 7 votes**",
+        "Pizza: 5 votes",
+        "Sushi: 2 votes",
+      ]);
     });
 
     it("refuses at its pointer what a bar chart cannot draw: a value with its unit, a label twice, more bars than it takes", () => {
       const first = (data: unknown) => show("bar-chart", { data }).errors?.[0];
-      expect(first({ points: [{ label: "Rent", value: 1100 }, { label: "Groceries", value: "£412.50" }] })).toMatchObject({ path: "/data/points/1/value", message: "a point's value is a number" });
-      expect(first({ points: [{ label: "Rent", value: 1100 }, { label: "Rent", value: 5 }] })).toMatchObject({ path: "/data/points/1/label" });
+      expect(
+        first({
+          points: [
+            { label: "Rent", value: 1100 },
+            { label: "Groceries", value: "£412.50" },
+          ],
+        }),
+      ).toMatchObject({ path: "/data/points/1/value", message: "a point's value is a number" });
+      expect(
+        first({
+          points: [
+            { label: "Rent", value: 1100 },
+            { label: "Rent", value: 5 },
+          ],
+        }),
+      ).toMatchObject({ path: "/data/points/1/label" });
       const thirteen = Array.from({ length: 13 }, (_, index) => ({ label: `Category ${index + 1}`, value: index }));
-      expect(first({ points: thirteen })).toMatchObject({ path: "/data/points", hint: expect.stringContaining("sum the rest into one, or show every row in a Table") });
+      expect(first({ points: thirteen })).toMatchObject({
+        path: "/data/points",
+        hint: expect.stringContaining("sum the rest into one, or show every row in a Table"),
+      });
       expect(first({ ...recipeOf("bar-chart").data, bars: points() })).toMatchObject({ path: "/data/bars" });
     });
   });
 
   describe("line-chart", () => {
-    const sample = () => structuredClone(recipeOf("line-chart").data) as { points: Array<{ label: string; value: number }>; compare: Array<{ label: string; value: number }> };
+    const sample = () =>
+      structuredClone(recipeOf("line-chart").data) as {
+        points: Array<{ label: string; value: number }>;
+        compare: Array<{ label: string; value: number }>;
+      };
 
     it("is one line Chart under the root, a second series bound under the same labels and named in its legend, and a display", () => {
       const components = byId("line-chart");
@@ -1088,7 +1364,9 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
       const { points, compare } = sample();
       expect(compare.map((point) => point.label)).toEqual(points.map((point) => point.label));
       // The vary line says the legend's names, since a fill keeps them.
-      expect(recipeOf("line-chart").vary).toMatch(/compare is the line its legend calls Last year, so for another pair send the components with series renamed\.$/);
+      expect(recipeOf("line-chart").vary).toMatch(
+        /compare is the line its legend calls Last year, so for another pair send the components with series renamed\.$/,
+      );
       expect(recipeOf("line-chart").vary).toMatch(/for one line leave compare out/);
     });
 
@@ -1101,13 +1379,21 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     it("fills one line with compare left out: no second line and no legend, and a display under finalActions: []", () => {
       const { points } = sample();
       const weeks = points.slice(0, 6).map((point, index) => ({ label: `W${index + 1}`, value: point.value }));
-      const { record, errors } = show("line-chart", { title: "Price per week", data: { points: weeks, unit: "£" }, finalActions: [] });
+      const { record, errors } = show("line-chart", {
+        title: "Price per week",
+        data: { points: weeks, unit: "£" },
+        finalActions: [],
+      });
       expect(errors).toBeUndefined();
       expect([record?.finalActions, record?.wait]).toEqual([[], false]);
       expect(record?.data).not.toHaveProperty("compare");
       const text = lines("line-chart", { title: "Price per week", data: { points: weeks, unit: "£" } });
       // The highest in bold, as a channel reads any chart.
-      expect(text).toEqual(["**Price per week**", "", ...weeks.map((week, index) => (index === 0 ? `**W1: £${week.value}**` : `${week.label}: £${week.value}`))]);
+      expect(text).toEqual([
+        "**Price per week**",
+        "",
+        ...weeks.map((week, index) => (index === 0 ? `**W1: £${week.value}**` : `${week.label}: £${week.value}`)),
+      ]);
       expect(text.join("\n")).not.toMatch(/This year|Last year/);
     });
 
@@ -1121,10 +1407,24 @@ describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () =>
     it("refuses at its pointer a second line that is not under the first's labels, in order, and more points than a line takes", () => {
       const { points } = sample();
       const first = (data: unknown) => show("line-chart", { data }).errors?.[0];
-      expect(first({ points, compare: [{ label: "Okt", value: 1 }] })).toMatchObject({ path: "/data/compare/0/label", message: "points has no point labelled Okt" });
-      expect(first({ points, compare: [{ label: "Mar", value: 1 }, { label: "Feb", value: 2 }] })).toMatchObject({ path: "/data/compare/1/label", message: "Feb is out of points' order, or taken twice" });
+      expect(first({ points, compare: [{ label: "Okt", value: 1 }] })).toMatchObject({
+        path: "/data/compare/0/label",
+        message: "points has no point labelled Okt",
+      });
+      expect(
+        first({
+          points,
+          compare: [
+            { label: "Mar", value: 1 },
+            { label: "Feb", value: 2 },
+          ],
+        }),
+      ).toMatchObject({ path: "/data/compare/1/label", message: "Feb is out of points' order, or taken twice" });
       const sixtyOne = Array.from({ length: 61 }, (_, index) => ({ label: `D${index + 1}`, value: index }));
-      expect(first({ points: sixtyOne })).toMatchObject({ path: "/data/points", hint: expect.stringContaining("take a coarser step") });
+      expect(first({ points: sixtyOne })).toMatchObject({
+        path: "/data/points",
+        hint: expect.stringContaining("take a coarser step"),
+      });
     });
   });
 });
@@ -1139,7 +1439,16 @@ describe("finding a recipe", () => {
   });
 
   it("knows nothing by a path, a file name or a name that is not in the set", () => {
-    for (const name of ["../recipes/one-tap", "one-tap.json", "/etc/passwd", "..", "", "ONE-TAP", "__proto__", "constructor"]) {
+    for (const name of [
+      "../recipes/one-tap",
+      "one-tap.json",
+      "/etc/passwd",
+      "..",
+      "",
+      "ONE-TAP",
+      "__proto__",
+      "constructor",
+    ]) {
       expect(getRecipe(name), name).toBeUndefined();
     }
     expect(getRecipe(undefined as unknown as string)).toBeUndefined();
@@ -1207,7 +1516,8 @@ describe("loading a recipe directory", () => {
 });
 
 describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-clickable)", () => {
-  const components = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
+  const components = (name: string) =>
+    new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
   const isHttps = (value: unknown) => typeof value === "string" && /^https:\/\/[^/]+\.[a-z]+\//.test(value);
 
   it("product-tiles: each product's card opens the product's page, its link to the shop kept", () => {
@@ -1225,8 +1535,14 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
     const parts = components("tabbed-detail");
     const stays = getRecipe("tabbed-detail")?.data?.stays as Array<{ href?: unknown }>;
     stays.forEach((stay, index) => {
-      expect(parts.get(`stay${index + 1}-card`)).toMatchObject({ component: "Card", href: { path: `/stays/${index}/href` } });
-      expect(parts.get(`stay${index + 1}-link`)).toMatchObject({ component: "Link", href: { path: `/stays/${index}/href` } });
+      expect(parts.get(`stay${index + 1}-card`)).toMatchObject({
+        component: "Card",
+        href: { path: `/stays/${index}/href` },
+      });
+      expect(parts.get(`stay${index + 1}-link`)).toMatchObject({
+        component: "Link",
+        href: { path: `/stays/${index}/href` },
+      });
       expect(isHttps(stay.href)).toBe(true);
     });
   });
@@ -1242,14 +1558,18 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
         seen.add(id);
         const ids = [
           ...(Array.isArray(component.children) ? (component.children as string[]) : []),
-          ...(component.children && !Array.isArray(component.children) ? [(component.children as { componentId: string }).componentId] : []),
+          ...(component.children && !Array.isArray(component.children)
+            ? [(component.children as { componentId: string }).componentId]
+            : []),
           ...(component.detail ? [(component.detail as { componentId: string }).componentId] : []),
           ...(typeof component.child === "string" ? [component.child] : []),
         ];
         return [component, ...ids.flatMap((child) => within(child, seen))];
       };
       for (const pick of recipe.components.filter((component) => component.component === "ChoiceCards")) {
-        const linked = within(pick.id).filter((component) => component.component === "Card" && component.href !== undefined);
+        const linked = within(pick.id).filter(
+          (component) => component.component === "Card" && component.href !== undefined,
+        );
         expect(linked.map((component) => `${recipe.name}/${component.id}`)).toEqual([]);
       }
     }
@@ -1264,13 +1584,20 @@ describe("what opens under a row (DECISIONS 79, lane cards-row-details)", () => 
   /** The recipes that open something under a row: a Disclosure in the row, or a pick's detail under the picked row. */
   const opening = () =>
     listRecipes().flatMap((recipe) => [
-      ...recipe.components.filter((component) => component.component === "Disclosure").map((component) => ({ recipe: recipe.name, kind: "Disclosure", component })),
-      ...recipe.components.filter((component) => component.detail !== undefined).map((component) => ({ recipe: recipe.name, kind: "detail", component })),
+      ...recipe.components
+        .filter((component) => component.component === "Disclosure")
+        .map((component) => ({ recipe: recipe.name, kind: "Disclosure", component })),
+      ...recipe.components
+        .filter((component) => component.detail !== undefined)
+        .map((component) => ({ recipe: recipe.name, kind: "detail", component })),
     ]);
 
   it("is route-rows' disclosure and rows-that-open's detail, and nothing else in the set", () => {
     // picture-tiles, spec-table, sections and method-card draw everything they have on the row itself.
-    expect(opening().map(({ recipe, kind }) => `${recipe}: ${kind}`)).toEqual(["route-rows: Disclosure", "rows-that-open: detail"]);
+    expect(opening().map(({ recipe, kind }) => `${recipe}: ${kind}`)).toEqual([
+      "route-rows: Disclosure",
+      "rows-that-open: detail",
+    ]);
   });
 
   it("a disclosure's words are bound to detailsLabel, so a fill gives it the data's words, else Details, else nothing", () => {

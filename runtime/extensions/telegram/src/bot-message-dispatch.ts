@@ -1,3 +1,4 @@
+import type { Bot } from "grammy";
 import { resolveAgentDir } from "player-one/plugin-sdk/agent-runtime";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "player-one/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
@@ -19,7 +20,6 @@ import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import { resolveAutoTopicLabelConfig, generateTopicLabel } from "player-one/plugin-sdk/reply-runtime";
 import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
-import type { Bot } from "grammy";
 import { defaultTelegramBotDeps, type TelegramBotDeps } from "./bot-deps.js";
 import type { TelegramMessageContext } from "./bot-message-context.js";
 import type { TelegramBotOptions } from "./bot.js";

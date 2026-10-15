@@ -163,9 +163,9 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // Dead owner-candidate files beside the config's write lock, from a pod or a
   // process killed mid-acquire: removed when provably dead, named when not.
   // Background, and never fatal (#879).
-  void bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath())).catch(
-    () => {},
-  );
+  void bootTime("config-lock:sweep-candidates", () =>
+    sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath()),
+  ).catch(() => {});
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
   // Then check the published catalogue in the background, now and every 30
   // minutes; a newer verified one replaces it without a restart.

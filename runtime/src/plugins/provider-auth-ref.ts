@@ -53,7 +53,11 @@ function resolveDefaultFilePointerId(provider: string): string {
   return `/providers/${encodeJsonPointerToken(provider)}/apiKey`;
 }
 
-export function resolveRefFallbackInput(params: { config: PlayerOneConfig; provider: string; preferredEnvVar?: string }): {
+export function resolveRefFallbackInput(params: {
+  config: PlayerOneConfig;
+  provider: string;
+  preferredEnvVar?: string;
+}): {
   ref: SecretRef;
   resolvedValue: string;
 } {

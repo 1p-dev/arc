@@ -44,13 +44,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
+import { personRpc, stopPersonClient } from "./person-client.js";
 import {
   startPlayerOneInstancePair,
   waitForProvisionedAgent,
   type PlayerOneInstance,
   type PlayerOneInstancePair,
 } from "./player-one-instance.js";
-import { personRpc, stopPersonClient } from "./person-client.js";
 
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
 

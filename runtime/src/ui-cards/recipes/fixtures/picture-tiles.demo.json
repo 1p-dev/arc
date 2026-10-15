@@ -45,11 +45,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "choices"
-          ]
+          "children": ["title", "description", "choices"]
         },
         {
           "id": "title",
@@ -113,9 +109,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Three nights in Munich"
   }

@@ -190,7 +190,11 @@ function collectEnvPlaintext(params: { envPath: string; collector: AuditCollecto
   }
 }
 
-function collectConfigSecrets(params: { config: PlayerOneConfig; configPath: string; collector: AuditCollector }): void {
+function collectConfigSecrets(params: {
+  config: PlayerOneConfig;
+  configPath: string;
+  collector: AuditCollector;
+}): void {
   const defaults = params.config.secrets?.defaults;
   for (const target of discoverConfigSecretTargets(params.config)) {
     if (!target.entry.includeInAudit) {

@@ -33,10 +33,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "result-list"
-          ]
+          "children": ["title", "result-list"]
         },
         {
           "id": "title",
@@ -83,11 +80,7 @@
         {
           "id": "result-main",
           "component": "Column",
-          "children": [
-            "result-title",
-            "result-meta",
-            "result-description"
-          ],
+          "children": ["result-title", "result-meta", "result-description"],
           "weight": 1
         },
         {
@@ -112,19 +105,13 @@
         {
           "id": "result-side",
           "component": "Column",
-          "children": [
-            "result-links"
-          ],
+          "children": ["result-links"],
           "align": "end"
         },
         {
           "id": "result-row",
           "component": "Row",
-          "children": [
-            "result-image",
-            "result-main",
-            "result-side"
-          ],
+          "children": ["result-image", "result-main", "result-side"],
           "align": "start"
         },
         {

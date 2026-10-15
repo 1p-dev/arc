@@ -64,7 +64,9 @@ describe("input provenance", () => {
 describe("whose text may be a command (#773)", () => {
   it("is nobody's on the far side of an instance or a harness key", () => {
     expect(inputProvenanceAllowsCommands(REMOTE)).toBe(false);
-    expect(inputProvenanceAllowsCommands({ ...REMOTE, sourceChannel: "mcp", sourceTool: "player-one-mcp" })).toBe(false);
+    expect(inputProvenanceAllowsCommands({ ...REMOTE, sourceChannel: "mcp", sourceTool: "player-one-mcp" })).toBe(
+      false,
+    );
   });
 
   it("stays the operator's, including the owner writing privately in a hosted chat", () => {

@@ -285,7 +285,8 @@ async function resolveTailnetHost(): Promise<string | null> {
 function resolveAuthLabel(cfg: PlayerOnePluginApi["config"]): ResolveAuthLabelResult {
   const mode = cfg.gateway?.auth?.mode;
   const token = pickFirstDefined([process.env.PLAYER_ONE_GATEWAY_TOKEN, cfg.gateway?.auth?.token]) ?? undefined;
-  const password = pickFirstDefined([process.env.PLAYER_ONE_GATEWAY_PASSWORD, cfg.gateway?.auth?.password]) ?? undefined;
+  const password =
+    pickFirstDefined([process.env.PLAYER_ONE_GATEWAY_PASSWORD, cfg.gateway?.auth?.password]) ?? undefined;
 
   if (mode === "token" || mode === "password") {
     return resolveRequiredAuthLabel(mode, { token, password });

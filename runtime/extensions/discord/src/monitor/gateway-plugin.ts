@@ -1,9 +1,9 @@
 import { GatewayIntents, GatewayPlugin } from "@buape/carbon/gateway";
 import type { APIGatewayBotInfo } from "discord-api-types/v10";
+import { HttpsProxyAgent } from "https-proxy-agent";
 import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
 import { danger } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
-import { HttpsProxyAgent } from "https-proxy-agent";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import WebSocket from "ws";
 

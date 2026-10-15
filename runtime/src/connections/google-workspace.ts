@@ -95,7 +95,8 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               type: "multi-choice",
               id: "services",
               label: "Google Workspace services",
-              description: "Select only the services this Player One instance needs. You can expand the connection later.",
+              description:
+                "Select only the services this Player One instance needs. You can expand the connection later.",
               required: true,
               min: 1,
               max: 7,

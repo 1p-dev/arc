@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { compareSemver } from "../update-gate/semver.js";
 import { playerOneMigrationMarkerKey } from "./marker-key.js";
 import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
@@ -70,7 +70,11 @@ function rollbackQuietly(db: DatabaseSync): void {
   }
 }
 
-function safeVerify(migration: PlayerOneMigration, context: PlayerOneMigrationContext, when: "before" | "after"): boolean | null {
+function safeVerify(
+  migration: PlayerOneMigration,
+  context: PlayerOneMigrationContext,
+  when: "before" | "after",
+): boolean | null {
   try {
     return migration.verify(context) === true;
   } catch (error) {

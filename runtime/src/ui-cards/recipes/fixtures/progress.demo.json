@@ -8,12 +8,7 @@
         "label": "Done",
         "tone": "success"
       },
-      "steps": [
-        "Read the old site",
-        "Copy 1,240 product photos",
-        "Rebuild the menu pages",
-        "Check every link"
-      ],
+      "steps": ["Read the old site", "Copy 1,240 product photos", "Rebuild the menu pages", "Check every link"],
       "current": 4,
       "stats": [
         {
@@ -49,11 +44,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "head",
-            "progress",
-            "stats"
-          ]
+          "children": ["head", "progress", "stats"]
         },
         {
           "id": "state",
@@ -86,19 +77,13 @@
         {
           "id": "head-text",
           "component": "Column",
-          "children": [
-            "title",
-            "description"
-          ],
+          "children": ["title", "description"],
           "weight": 1
         },
         {
           "id": "head",
           "component": "Row",
-          "children": [
-            "head-text",
-            "state"
-          ],
+          "children": ["head-text", "state"],
           "justify": "spaceBetween",
           "align": "start"
         },
@@ -133,10 +118,7 @@
         {
           "id": "stat-slot",
           "component": "Row",
-          "children": [
-            "stat-note",
-            "stat-badge"
-          ]
+          "children": ["stat-note", "stat-badge"]
         },
         {
           "id": "stat-label",
@@ -157,11 +139,7 @@
         {
           "id": "stat-body",
           "component": "Column",
-          "children": [
-            "stat-label",
-            "stat-value",
-            "stat-slot"
-          ]
+          "children": ["stat-label", "stat-value", "stat-slot"]
         },
         {
           "id": "stat",

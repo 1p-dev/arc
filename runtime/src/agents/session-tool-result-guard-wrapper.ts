@@ -17,8 +17,8 @@ import {
   stripTeamChatModelEnvelopeFromAssistantMessage,
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
-import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 import { applyUiResponseStampToUserMessage, type UiResponseStamp } from "../ui-cards/stamp.js";
+import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
 const log = createSubsystemLogger("engram-completion-settlement");
 

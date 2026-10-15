@@ -77,7 +77,11 @@ describe("message action capability checks", () => {
   it("aggregates capabilities across plugins", () => {
     activateMessageActionTestRegistry();
 
-    expect(listChannelMessageCapabilities({} as PlayerOneConfig).toSorted()).toEqual(["buttons", "cards", "interactive"]);
+    expect(listChannelMessageCapabilities({} as PlayerOneConfig).toSorted()).toEqual([
+      "buttons",
+      "cards",
+      "interactive",
+    ]);
     expect(channelSupportsMessageCapability({} as PlayerOneConfig, "interactive")).toBe(true);
     expect(channelSupportsMessageCapability({} as PlayerOneConfig, "buttons")).toBe(true);
     expect(channelSupportsMessageCapability({} as PlayerOneConfig, "cards")).toBe(true);
@@ -104,15 +108,15 @@ describe("message action capability checks", () => {
     expect(
       channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "interactive"),
     ).toBe(false);
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "discord" }, "buttons")).toBe(
-      true,
-    );
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "buttons")).toBe(
-      false,
-    );
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "cards")).toBe(
-      true,
-    );
+    expect(
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "discord" }, "buttons"),
+    ).toBe(true);
+    expect(
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "buttons"),
+    ).toBe(false);
+    expect(
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig, channel: "telegram" }, "cards"),
+    ).toBe(true);
     expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as PlayerOneConfig }, "cards")).toBe(false);
   });
 

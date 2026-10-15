@@ -9,7 +9,8 @@ import { getAgentProfile } from "../registry/profiles.js";
 
 export const VAULT_USE_HELP = {
   skill: "vault-router",
-  instruction: "Load vault-router for candidate selection, player-one-vault command use, permission and migration guidance.",
+  instruction:
+    "Load vault-router for candidate selection, player-one-vault command use, permission and migration guidance.",
 } as const;
 
 export function vaultReviewPath(requestId: string): string {

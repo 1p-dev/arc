@@ -24,29 +24,37 @@ describe("the catalogue ajv sees at ui_show", () => {
 
   it("lets a Player One component with Player One props through to the canon", () => {
     const result = validator().validate({
-      spec: { components: [
-        { id: "root", component: "Column", children: ["pick", "tone"] },
-        {
-          id: "pick",
-          component: "ChoiceCards",
-          options: [
-            { value: "a", title: "Harbour House" },
-            { value: "b", title: "Hill Lodge" },
-          ],
-          value: { path: "/selection" },
-          action: { event: { name: "choose" } },
-        },
-        { id: "tone", component: "Badge", label: "Running", tone: { path: "/tone" } },
-      ] },
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["pick", "tone"] },
+          {
+            id: "pick",
+            component: "ChoiceCards",
+            options: [
+              { value: "a", title: "Harbour House" },
+              { value: "b", title: "Hill Lodge" },
+            ],
+            value: { path: "/selection" },
+            action: { event: { name: "choose" } },
+          },
+          { id: "tone", component: "Badge", label: "Running", tone: { path: "/tone" } },
+        ],
+      },
       data: { selection: [], tone: "info" },
     });
     expect(result.ok, JSON.stringify(result)).toBe(true);
   });
 
   it("still refuses what the canon refuses, and a component the canon does not know", () => {
-    const unknown = validator().validate({ spec: { components: [{ id: "root", component: "Marquee", text: "x" }] }, data: {} });
+    const unknown = validator().validate({
+      spec: { components: [{ id: "root", component: "Marquee", text: "x" }] },
+      data: {},
+    });
     expect(unknown.ok).toBe(false);
-    const badTone = validator().validate({ spec: { components: [{ id: "root", component: "Badge", label: "x", tone: "loud" }] }, data: {} });
+    const badTone = validator().validate({
+      spec: { components: [{ id: "root", component: "Badge", label: "x", tone: "loud" }] },
+      data: {},
+    });
     expect(badTone.ok).toBe(false);
   });
 });

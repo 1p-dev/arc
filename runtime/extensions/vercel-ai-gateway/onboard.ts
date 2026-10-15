@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithModelCatalogPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { VERCEL_AI_GATEWAY_BASE_URL, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./provider-catalog.js";
 
 /**

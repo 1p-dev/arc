@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
-import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "../gateway/player-one-http/byte-range.js";
+import {
+  resolveByteRange,
+  satisfiedContentRange,
+  unsatisfiedContentRange,
+} from "../gateway/player-one-http/byte-range.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { LIMITS, ROUTE_PREFIX, TransferError, type TransferRefusalToken } from "./contract.js";
 import { logRefusal, observe } from "./observation.js";

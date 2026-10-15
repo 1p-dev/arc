@@ -4,7 +4,12 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
-const envSnapshot = captureEnv(["PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
+const envSnapshot = captureEnv([
+  "PLAYER_ONE_AUTH_SINGLE_STORE",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_AGENT_DIR",
+  "PI_CODING_AGENT_DIR",
+]);
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { __testing, resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =

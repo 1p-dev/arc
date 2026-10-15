@@ -2,13 +2,6 @@ import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import {
-  PLAYER_ONE_TEST_SERVICE_ADAPTER_ID,
-  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
-  parsePlayerOneTestServiceOAuthBundle,
-  resolvePlayerOneTestServiceReceiverUrl,
-  serializePlayerOneTestServiceOAuthBundle,
-} from "./player-one-test-service-oauth.js";
-import {
   connectionOperatorContext,
   newOAuthState,
   normalizeConnectionOrigin,
@@ -17,6 +10,13 @@ import {
   uniqueStrings,
 } from "./google-workspace-config.js";
 import { fetchBoundedWithTimeout, oauthCompletionHtml } from "./oauth-utils.js";
+import {
+  PLAYER_ONE_TEST_SERVICE_ADAPTER_ID,
+  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
+  parsePlayerOneTestServiceOAuthBundle,
+  resolvePlayerOneTestServiceReceiverUrl,
+  serializePlayerOneTestServiceOAuthBundle,
+} from "./player-one-test-service-oauth.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
@@ -143,7 +143,9 @@ function callbackUrl(deps: PlayerOneTestServiceConnectionAdapterDependencies): s
   }
   const env = deps.env ?? process.env;
   const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
+    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
+    env.PLAYER_ONE_PUBLIC_URL?.trim() ||
+    env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
     throw new Error("This Player One instance has no public gateway URL for OAuth callbacks");
   }

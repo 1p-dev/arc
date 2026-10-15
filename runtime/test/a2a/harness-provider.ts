@@ -40,8 +40,8 @@
 import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../../src/agents/test-harness/catalog.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import { getFreePort } from "./instance-process.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
 /**
  * The model to set on an agent that must answer from a scenario.

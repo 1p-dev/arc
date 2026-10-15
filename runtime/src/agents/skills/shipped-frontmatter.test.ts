@@ -56,7 +56,9 @@ const INERT_METADATA_KEYS = new Map<string, { reason: string; files: number }>([
  * its own, which a hand-written list would not.
  */
 const READ_METADATA_KEYS = new Set(
-  Object.keys(resolvePlayerOneMetadata(parseFrontmatter('---\nname: probe\nmetadata: {"player-one": {}}\n---\n')) ?? {}),
+  Object.keys(
+    resolvePlayerOneMetadata(parseFrontmatter('---\nname: probe\nmetadata: {"player-one": {}}\n---\n')) ?? {},
+  ),
 );
 
 function walk(dir: string, out: string[] = []): string[] {

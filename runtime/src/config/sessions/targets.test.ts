@@ -63,11 +63,13 @@ function expectTargetsToContainStores(
 const discoveryResolvers = [
   {
     label: "async",
-    resolve: async (cfg: PlayerOneConfig, env: NodeJS.ProcessEnv) => await resolveAllAgentSessionStoreTargets(cfg, { env }),
+    resolve: async (cfg: PlayerOneConfig, env: NodeJS.ProcessEnv) =>
+      await resolveAllAgentSessionStoreTargets(cfg, { env }),
   },
   {
     label: "sync",
-    resolve: async (cfg: PlayerOneConfig, env: NodeJS.ProcessEnv) => resolveAllAgentSessionStoreTargetsSync(cfg, { env }),
+    resolve: async (cfg: PlayerOneConfig, env: NodeJS.ProcessEnv) =>
+      resolveAllAgentSessionStoreTargetsSync(cfg, { env }),
   },
 ] as const;
 

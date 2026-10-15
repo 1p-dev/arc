@@ -408,7 +408,10 @@ export async function refreshGatewayModelPricingCache(params: {
   }
 }
 
-export function startGatewayModelPricingRefresh(params: { config: PlayerOneConfig; fetchImpl?: typeof fetch }): () => void {
+export function startGatewayModelPricingRefresh(params: {
+  config: PlayerOneConfig;
+  fetchImpl?: typeof fetch;
+}): () => void {
   void refreshGatewayModelPricingCache(params).catch((error: unknown) => {
     log.warn(`pricing bootstrap failed: ${String(error)}`);
   });

@@ -21,10 +21,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "weeks",
-            "actions"
-          ]
+          "children": ["weeks", "actions"]
         },
         {
           "id": "week-0-ideas",
@@ -40,9 +37,7 @@
         {
           "id": "week-0",
           "component": "Column",
-          "children": [
-            "week-0-ideas"
-          ]
+          "children": ["week-0-ideas"]
         },
         {
           "id": "weeks",
@@ -80,10 +75,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "revise",
-            "approve"
-          ],
+          "children": ["revise", "approve"],
           "justify": "end"
         }
       ]
@@ -101,15 +93,10 @@
         }
       ],
       "keep": {
-        "Week 1": [
-          "Lunchbox flapjacks"
-        ]
+        "Week 1": ["Lunchbox flapjacks"]
       }
     },
-    "finalActions": [
-      "approve",
-      "revise"
-    ],
+    "finalActions": ["approve", "revise"],
     "wait": true
   }
 }

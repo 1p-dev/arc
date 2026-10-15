@@ -83,7 +83,9 @@ const spec: CardSpecShape = {
   ],
 };
 
-const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
+const OPERATOR = {
+  connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
+};
 
 let env: ReturnType<typeof createA2aTestEnvironment>;
 let runtime: Runtime;
@@ -125,7 +127,9 @@ function refusal(respond: ReturnType<typeof vi.fn>) {
 }
 
 function dispatched(): { message?: string; parseInlineDirectives?: boolean; clientMessageId?: string } {
-  const opts = commandSpy.mock.calls[0]?.[0] as { message?: string; parseInlineDirectives?: boolean; clientMessageId?: string } | undefined;
+  const opts = commandSpy.mock.calls[0]?.[0] as
+    | { message?: string; parseInlineDirectives?: boolean; clientMessageId?: string }
+    | undefined;
   if (!opts) {
     throw new Error("no run was dispatched");
   }
@@ -133,7 +137,15 @@ function dispatched(): { message?: string; parseInlineDirectives?: boolean; clie
 }
 
 function uiResponse(overrides: Record<string, unknown> = {}) {
-  return { uiId: UI_ID, round: 1, revision: 1, action: "confirm", values: { note: "yes please" }, idempotencyKey: "press-1", ...overrides };
+  return {
+    uiId: UI_ID,
+    round: 1,
+    revision: 1,
+    action: "confirm",
+    values: { note: "yes please" },
+    idempotencyKey: "press-1",
+    ...overrides,
+  };
 }
 
 function card() {
@@ -191,13 +203,23 @@ describe("a card press through the agent door", () => {
   it("dispatches the server-composed text with directive parsing off, and holds the lock", async () => {
     const respond = await press({ uiResponse: uiResponse() });
 
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "press-1" }), undefined, expect.anything());
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ runId: "press-1" }),
+      undefined,
+      expect.anything(),
+    );
     const run = dispatched();
-    expect(run.message).toBe(`Pick: confirm\nnote: yes please\n\n${buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: { note: "yes please" } })}`);
+    expect(run.message).toBe(
+      `Pick: confirm\nnote: yes please\n\n${buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: { note: "yes please" } })}`,
+    );
     expect(run.parseInlineDirectives).toBe(false);
     expect(run.clientMessageId).toBe("press-1");
     expect(runtime.store.get(UI_ID)?.state).toBe("pending");
-    expect(runtime.store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", transcriptPath: session.transcriptPath });
+    expect(runtime.store.lockInfo(UI_ID)).toMatchObject({
+      pressKey: "press-1",
+      transcriptPath: session.transcriptPath,
+    });
   });
 
   it("answers the card when the run's user row lands, by its append certificate", async () => {
@@ -266,7 +288,9 @@ describe("a card press through the agent door", () => {
     await press({ uiResponse: uiResponse({ values: { note: "/model openai/gpt-5 and /think high" } }) });
     const run = dispatched();
     expect(run.message).toContain("note: /model openai/gpt-5 and /think high");
-    expect(parseUiResponseMarkers(run.message ?? "")[0]?.body.values).toEqual({ note: "/model openai/gpt-5 and /think high" });
+    expect(parseUiResponseMarkers(run.message ?? "")[0]?.body.values).toEqual({
+      note: "/model openai/gpt-5 and /think high",
+    });
     expect(run.parseInlineDirectives).toBe(false);
   });
 
@@ -281,7 +305,11 @@ describe("a card press through the agent door", () => {
 
   describe("refusals, as the UI receives them", () => {
     it("not_operator: a node connection, and no connection at all", async () => {
-      for (const client of [null, { connect: { role: "node", client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } }, { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "backend" } } }]) {
+      for (const client of [
+        null,
+        { connect: { role: "node", client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } },
+        { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "backend" } } },
+      ]) {
         commandSpy.mockClear();
         const respond = await press({ uiResponse: uiResponse() }, client);
         expect(refusal(respond)?.details?.reason).toBe("not_operator");

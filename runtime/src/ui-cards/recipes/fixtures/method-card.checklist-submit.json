@@ -4,11 +4,7 @@
     "data": {
       "title": "Pancakes",
       "recipeYield": "8 pancakes",
-      "ingredients": [
-        "100 g flour",
-        "2 eggs",
-        "300 ml milk"
-      ],
+      "ingredients": ["100 g flour", "2 eggs", "300 ml milk"],
       "steps": [
         {
           "name": "Whisk",
@@ -34,15 +30,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "facts",
-            "ingredients-label",
-            "ingredients",
-            "method-label",
-            "steps",
-            "submit"
-          ]
+          "children": ["title", "facts", "ingredients-label", "ingredients", "method-label", "steps", "submit"]
         },
         {
           "id": "title",
@@ -71,10 +59,7 @@
         {
           "id": "fact-body",
           "component": "Column",
-          "children": [
-            "fact-label",
-            "fact-value"
-          ]
+          "children": ["fact-label", "fact-value"]
         },
         {
           "id": "fact",
@@ -184,9 +169,7 @@
       ],
       "done": []
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true,
     "title": "Pancakes"
   }

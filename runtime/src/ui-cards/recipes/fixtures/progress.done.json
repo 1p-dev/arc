@@ -6,11 +6,7 @@
         "label": "Done",
         "tone": "success"
       },
-      "steps": [
-        "Read",
-        "Copy",
-        "Check"
-      ],
+      "steps": ["Read", "Copy", "Check"],
       "current": 3
     }
   },
@@ -21,10 +17,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "state",
-            "progress"
-          ]
+          "children": ["state", "progress"]
         },
         {
           "id": "state",

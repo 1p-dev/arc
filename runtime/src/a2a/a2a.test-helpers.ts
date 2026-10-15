@@ -17,8 +17,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { invalidateImportedAgentCache } from "../agents/policy/imported-agents.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { deriveDeviceIdFromPublicKey, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 
 export type A2aTestEnvironment = {
   directory: string;

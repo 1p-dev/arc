@@ -46,8 +46,8 @@ import { createGatewaySessionInputDeliveryService } from "../../agents/session-i
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { DEFAULT_AGENT_MAX_CONCURRENT } from "../../config/agent-limits.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { applyGatewayLaneConcurrency } from "../../gateway/server-lanes.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { enqueueCommandInLane, resetAllLanes, setCommandLaneConcurrency } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
@@ -60,7 +60,11 @@ import { clearA2aConversationObservers } from "../conversation/native-state.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+} from "../wire/envelope.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_DEFAULT_LANE_WIDTH, A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 import { mintA2aOpenVisitorId } from "./visitor-ids.js";
@@ -148,7 +152,10 @@ async function says(chat: HostedChat, who: "visitor" | "peer"): Promise<void> {
           who === "visitor"
             ? { ok: false, reason: "absent" }
             : readPlayerOneWireEnvelope({
-                [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
+                [A2A_PLAYER_ONE_METADATA_KEY]: {
+                  v: A2A_PLAYER_ONE_WIRE_VERSION,
+                  author: { kind: "agent", displayName: "Rae" },
+                },
               }),
       },
       publishedAgentName: "Shop assistant",

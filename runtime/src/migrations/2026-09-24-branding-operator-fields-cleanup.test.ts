@@ -4,11 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { brandingFile } from "../branding/paths.js";
 import { LEGACY_USER_AVATAR_FILE } from "../branding/spec.js";
-import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { readLegacyOperatorSiteSettings, writeSiteSettings } from "../platform/site-settings.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import {
   migration as cardMigration,
   OPERATOR_CARD_FROM_BRANDING_ID,
@@ -18,7 +18,12 @@ import {
   BRANDING_OPERATOR_FIELDS_KEPT_DAYS,
   createBrandingOperatorFieldsCleanupMigration,
 } from "./2026-09-24-branding-operator-fields-cleanup.js";
-import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import {
+  PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationMarkerKey,
+  preparePlayerOneMigrations,
+  runPlayerOneMigrations,
+} from "./index.js";
 import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 /**
@@ -96,7 +101,9 @@ async function boot(migrations: readonly PlayerOneMigration[]) {
 }
 
 function marked(id: string): boolean {
-  return Boolean(getPlayerOneDb().prepare("SELECT 1 FROM player_one_meta WHERE key = ?").get(playerOneMigrationMarkerKey(id)));
+  return Boolean(
+    getPlayerOneDb().prepare("SELECT 1 FROM player_one_meta WHERE key = ?").get(playerOneMigrationMarkerKey(id)),
+  );
 }
 
 beforeEach(() => {

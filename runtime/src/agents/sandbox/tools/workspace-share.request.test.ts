@@ -27,7 +27,10 @@ const { createSandboxWorkspaceShareTool, createSandboxWorkspaceUnshareTool } = a
 const registry = await import("../../../permission-requests/registry.js");
 
 let directory = "";
-const saved = { PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
+const saved = {
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+};
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-share-request-"));

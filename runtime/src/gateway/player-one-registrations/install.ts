@@ -129,6 +129,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
 import { registerPlayerOneVaultReferenceSources } from "../../vault/reference-sources.js";
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
@@ -182,7 +183,6 @@ import { installSilentExitReminderHook } from "./silent-exit-reminder.js";
 import { registerSpawnNoopGuard } from "./spawn-noop-guard.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./tool-deny.js";
 import { installUnattendedPromiseGuard } from "./unattended-promise-guard.js";
-import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { registerWebhookIngressRoute } from "./webhooks/webhookIngress.js";
 import { registerWebhookVerbs } from "./webhooks/webhookVerbs.js";
 

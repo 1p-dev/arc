@@ -213,7 +213,12 @@ describe("the ranker's model", () => {
 
   it("with no turn behind the call, picks on the agent's own route's account", () => {
     connect(API, PLAN);
-    expect(choose({} as PlayerOneConfig)).toMatchObject({ kind: "chat", provider: API, model: "l7-mini", step: "fast" });
+    expect(choose({} as PlayerOneConfig)).toMatchObject({
+      kind: "chat",
+      provider: API,
+      model: "l7-mini",
+      step: "fast",
+    });
   });
 
   it("with no turn behind the call, never runs on an account whose terms rule out background use", () => {
@@ -239,7 +244,9 @@ describe("the ranker's model", () => {
 
   it("falls to the turn's own model when its provider has no fast pick", () => {
     connect(API, PLAN);
-    expect(choose({} as PlayerOneConfig, { modelProvider: "player-one-fixture-uncatalogued", modelId: "their-model" })).toEqual({
+    expect(
+      choose({} as PlayerOneConfig, { modelProvider: "player-one-fixture-uncatalogued", modelId: "their-model" }),
+    ).toEqual({
       kind: "chat",
       provider: "player-one-fixture-uncatalogued",
       model: "their-model",

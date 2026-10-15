@@ -34,10 +34,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "pictures"
-          ]
+          "children": ["title", "pictures"]
         },
         {
           "id": "title",
@@ -69,10 +66,7 @@
         {
           "id": "picture-cell",
           "component": "Column",
-          "children": [
-            "picture",
-            "caption"
-          ]
+          "children": ["picture", "caption"]
         },
         {
           "id": "pictures",

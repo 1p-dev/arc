@@ -54,7 +54,11 @@ export function buildSystemPromptParams(params: {
   };
 }
 
-function resolveRepoRoot(params: { config?: PlayerOneConfig; workspaceDir?: string; cwd?: string }): string | undefined {
+function resolveRepoRoot(params: {
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  cwd?: string;
+}): string | undefined {
   const configured = params.config?.agents?.defaults?.repoRoot?.trim();
   if (configured) {
     try {

@@ -7,10 +7,16 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../../canon/a2ui-chat-catalogue.mjs";
-import { migratePlayerOneDb } from "../../player-one-db/schema.js";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../../canon/a2ui-chat-catalogue.mjs";
 import { migration as instancesMigration } from "../../migrations/2026-10-07-ui-instances.js";
 import { migration } from "../../migrations/2026-10-08-ui-card-deliveries.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { createUiResponseAcceptor } from "../accept.js";
 import { createCardBuilder } from "../build.js";
 import { getRecipe } from "../recipes/index.js";
@@ -158,7 +164,14 @@ describe("a question settled on a channel (DECISIONS 88)", () => {
       // The door the operator's chat takes: the acceptor locks the card and composes the answer.
       pressAsTurn: async (turn) => {
         const result = accept({
-          uiResponse: { uiId: turn.uiId, round: turn.round, revision: turn.revision, action: turn.action, values: turn.values, idempotencyKey: turn.pressKey },
+          uiResponse: {
+            uiId: turn.uiId,
+            round: turn.round,
+            revision: turn.revision,
+            action: turn.action,
+            values: turn.values,
+            idempotencyKey: turn.pressKey,
+          },
           sessionKey: turn.sessionKey,
           operatorConnection: true,
           transcriptPath: null,
@@ -170,11 +183,22 @@ describe("a question settled on a channel (DECISIONS 88)", () => {
     };
     const channels = createCardChannels({ store, deliveries, host: () => fake });
     const route = { channel: "telegram", to: "telegram:5550001", allowedSenders: ["operator"] };
-    const builder = createCardBuilder({ validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` });
+    const builder = createCardBuilder({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    });
     const show = async (name: string, uiId: string) => {
       const recipe = getRecipe(name)!;
       const built = builder.build(
-        { title: recipe.title, summary: recipe.summary, components: recipe.components, data: recipe.data, finalActions: recipe.finalActions },
+        {
+          title: recipe.title,
+          summary: recipe.summary,
+          components: recipe.components,
+          data: recipe.data,
+          finalActions: recipe.finalActions,
+        },
         { sessionKey: "agent:main:main" },
         { uiId, at: "2026-10-11T00:00:00.000Z" },
       );
@@ -221,7 +245,10 @@ describe("a question settled on a channel (DECISIONS 88)", () => {
     try {
       const record = await show("pick-and-reveal", QUESTION_ID);
       store.transition(QUESTION_ID, "open", "pending", { pressKey: "web-1" });
-      store.transition(QUESTION_ID, "pending", "answered", { answeredEntryId: "entry-1", data: { ...record.data, pick: "valletta" } });
+      store.transition(QUESTION_ID, "pending", "answered", {
+        answeredEntryId: "entry-1",
+        data: { ...record.data, pick: "valletta" },
+      });
       await channels.sync(QUESTION_ID);
       expect(edits.at(-1)).toBe(`${projectCard(record).text}\n\n✓ Valletta\n${NOTE}`);
     } finally {

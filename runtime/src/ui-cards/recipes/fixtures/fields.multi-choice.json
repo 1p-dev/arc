@@ -39,9 +39,7 @@
               "name": "submit"
             }
           },
-          "children": [
-            "field-0"
-          ],
+          "children": ["field-0"],
           "submitLabel": "Submit",
           "allowSkip": true
         },
@@ -102,9 +100,7 @@
         "features": []
       }
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true
   }
 }

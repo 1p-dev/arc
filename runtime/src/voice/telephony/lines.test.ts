@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   __testing as consumerTesting,
   fireConsumer,
@@ -10,6 +9,7 @@ import {
 } from "../../flowdown/ingress/subscription-consumers.js";
 import { listSubscriptions } from "../../flowdown/ingress/subscriptions.js";
 import { listApiKeys, resolveApiKeyByToken } from "../../gateway/api-keys-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../../vault/runtime.js";
 import { closePhoneLinesStore, getPhoneLine, listPhoneLines, setPhoneLinesDbPathForTests } from "./line-store.js";

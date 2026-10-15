@@ -61,7 +61,10 @@ async function promptMSTeamsCredentials(prompter: WizardPrompter): Promise<{
   return { appId, appPassword, tenantId };
 }
 
-async function promptMSTeamsAllowFrom(params: { cfg: PlayerOneConfig; prompter: WizardPrompter }): Promise<PlayerOneConfig> {
+async function promptMSTeamsAllowFrom(params: {
+  cfg: PlayerOneConfig;
+  prompter: WizardPrompter;
+}): Promise<PlayerOneConfig> {
   const existing = params.cfg.channels?.msteams?.allowFrom ?? [];
   await params.prompter.note(
     [

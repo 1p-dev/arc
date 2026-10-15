@@ -10,7 +10,11 @@ import { resolveTtsConfig, type ResolvedTtsConfig } from "player-one/plugin-sdk/
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig, TtsConfig } from "player-one/plugin-sdk/config-runtime";
-import { createManagedTempDir, formatErrorMessage, requireExtensionDependency } from "player-one/plugin-sdk/infra-runtime";
+import {
+  createManagedTempDir,
+  formatErrorMessage,
+  requireExtensionDependency,
+} from "player-one/plugin-sdk/infra-runtime";
 import { transcribeAudioFile } from "player-one/plugin-sdk/media-understanding-runtime";
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";

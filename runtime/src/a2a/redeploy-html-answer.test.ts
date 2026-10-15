@@ -58,7 +58,8 @@ import { createA2aSdkTransport, forgetA2aPeerCard } from "./transport/client.js"
 import type { A2aTransport } from "./transport/types.js";
 
 /** What a single-page app's index looks like coming back under a 200. */
-const SPA_INDEX = '<!doctype html><html><head><title>Player One</title></head><body><div id="root"></div></body></html>';
+const SPA_INDEX =
+  '<!doctype html><html><head><title>Player One</title></head><body><div id="root"></div></body></html>';
 
 let server: http.Server;
 let origin: string;

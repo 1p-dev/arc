@@ -426,7 +426,9 @@ export class VaultBrokerControlClient {
       // Never silent again. When the broker refused this frame on the 0.3.189
       // candidate the only trace anywhere was the broker's own journal on the
       // box; the gateway logged nothing and the exec simply failed.
-      this.#logger?.error?.(`[vault] player-one-vault broker refused the registerSession frame (${refusalReason(error)})`);
+      this.#logger?.error?.(
+        `[vault] player-one-vault broker refused the registerSession frame (${refusalReason(error)})`,
+      );
       throw error;
     }
   }

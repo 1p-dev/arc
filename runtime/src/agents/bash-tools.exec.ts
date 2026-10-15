@@ -35,8 +35,8 @@ import {
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
 import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
-import { SIDEKICK_DEFAULT_NODE_HOST_POLICY } from "../infra/sidekick-contract.js";
 import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
+import { SIDEKICK_DEFAULT_NODE_HOST_POLICY } from "../infra/sidekick-contract.js";
 import { logInfo, logWarn } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
@@ -496,7 +496,9 @@ export function createExecTool(
           Boolean,
         ).length > 1
       ) {
-        throw new Error("Use only one of connectionRef, player-one-vault refs, vaultBinding or vaultImport for a command.");
+        throw new Error(
+          "Use only one of connectionRef, player-one-vault refs, vaultBinding or vaultImport for a command.",
+        );
       }
       if (connectionRef && !googleWorkspaceSchema && !googleWorkspaceApi) {
         throw new Error("connectionRef is accepted only for a direct Google Workspace schema or API command.");

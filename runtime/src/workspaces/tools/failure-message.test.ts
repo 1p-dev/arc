@@ -29,10 +29,7 @@ describe("workspaceFailureMessage", () => {
     ["ENOSPC", "the workspace is out of space"],
     ["ENOTDIR", "a parent of that path is a file, not a directory"],
   ])("names the reason for %s", (code, reason) => {
-    const message = workspaceFailureMessage(
-      errno(code, `${code}: something, open '/home/node/.1p/x'`),
-      "a/b.txt",
-    );
+    const message = workspaceFailureMessage(errno(code, `${code}: something, open '/home/node/.1p/x'`), "a/b.txt");
 
     expect(message).toContain(reason);
     expect(message).not.toContain("/home/node");

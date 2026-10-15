@@ -1,4 +1,7 @@
-import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import {
+  type ChannelOutboundAdapter,
+  createAttachedChannelResultAdapter,
+} from "player-one/plugin-sdk/channel-send-result";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveOutboundSendDep, type OutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
 import { sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";

@@ -1633,7 +1633,11 @@ describe("gateway agent handler", () => {
     mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
 
     await invokeAgent(
-      { message: "web turn in the main chat", sessionKey: "agent:main:main", idempotencyKey: "test-player-one-ui-origin" },
+      {
+        message: "web turn in the main chat",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "test-player-one-ui-origin",
+      },
       {
         reqId: "player-one-ui-origin-1",
         // What `ui/src/gateway/client.ts` declares: a chat UI by id, mode `ui`.

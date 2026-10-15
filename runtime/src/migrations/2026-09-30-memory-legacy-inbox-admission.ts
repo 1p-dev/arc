@@ -73,7 +73,9 @@ export function createMemoryLegacyInboxAdmissionMigration(
 ): PlayerOneMigration {
   const registry = deps.registry ?? readRegistry;
 
-  const modernSpaces = (log?: PlayerOneMigrationLogger): { rows: MemorySystemRow[]; modern: MemorySystemRow[] } | null => {
+  const modernSpaces = (
+    log?: PlayerOneMigrationLogger,
+  ): { rows: MemorySystemRow[]; modern: MemorySystemRow[] } | null => {
     const rows = registry();
     if (rows === null) {
       log?.warn("memory legacy inbox: the Memory Space registry could not be read, nothing admitted");

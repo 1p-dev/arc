@@ -2,8 +2,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePlayerOnePackageRootSync } from "./player-one-root.js";
 import { resolveGitHeadPath } from "./git-root.js";
+import { resolvePlayerOnePackageRootSync } from "./player-one-root.js";
 
 const formatCommit = (value?: string | null) => {
   if (!value) {

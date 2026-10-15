@@ -91,7 +91,13 @@ function capture(systemPrompt: string) {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "capture-two-graph-"));
-  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE", "PLAYER_ONE_DISABLE_CONFIG_CACHE"]) {
+  for (const key of [
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "HOME",
+    "USERPROFILE",
+    "PLAYER_ONE_DISABLE_CONFIG_CACHE",
+  ]) {
     savedEnv.set(key, process.env[key]);
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;

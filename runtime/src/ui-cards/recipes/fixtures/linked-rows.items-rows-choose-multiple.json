@@ -40,9 +40,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "choices"
-          ]
+          "children": ["choices"]
         },
         {
           "id": "choice-title",
@@ -62,18 +60,13 @@
         {
           "id": "choice-main",
           "component": "Column",
-          "children": [
-            "choice-title",
-            "choice-description"
-          ],
+          "children": ["choice-title", "choice-description"],
           "weight": 1
         },
         {
           "id": "choice-row",
           "component": "Row",
-          "children": [
-            "choice-main"
-          ],
+          "children": ["choice-main"],
           "align": "start"
         },
         {
@@ -156,9 +149,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true
   }
 }

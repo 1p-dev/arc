@@ -41,10 +41,10 @@ import {
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
-import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import {
@@ -61,7 +61,11 @@ import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../sto
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+} from "../wire/envelope.js";
 import { a2aContextKey } from "./correlation.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import {
@@ -464,9 +468,9 @@ describe("receiving a peer's message", () => {
     );
     expect(later.state).toEqual({ status: "refused", reason: "chat_deleted" });
     expect(delivered).toHaveLength(1);
-    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
-      { state: "deleted" },
-    );
+    expect(
+      getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "deleted" });
   });
 
   it("refuses without ending the conversation when the agent is momentarily unusable", async () => {
@@ -486,9 +490,9 @@ describe("receiving a peer's message", () => {
     // The conversation is intact: a registration that comes back makes it
     // usable again, so ending it here would destroy a live conversation over a
     // config reload.
-    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
-      { state: "active" },
-    );
+    expect(
+      getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
 
     // And it keeps refusing rather than latching: the next message tries again.
     await receiveA2aPeerMessage(
@@ -511,17 +515,17 @@ describe("receiving a peer's message", () => {
 
   it("marks the grant's conversations revoked in the same operator action", async () => {
     const { grant, context } = await setUpPublished();
-    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
-      { state: "active" },
-    );
+    expect(
+      getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
 
     await revokeA2aGrant(grant.grantId);
 
     // Not on the next exchange, and not on a sweep somebody remembers to run:
     // the row an operator reads says revoked as soon as the grant does.
-    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
-      { state: "revoked" },
-    );
+    expect(
+      getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "revoked" });
 
     // And the refusal now comes off the conversation itself, before the grant
     // is even looked at.
@@ -846,7 +850,10 @@ describe("receiving a peer's message", () => {
       const { grant } = await setUpTeammateReply();
       await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
       const fromAPerson = readPlayerOneWireEnvelope({
-        [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+        [A2A_PLAYER_ONE_METADATA_KEY]: {
+          v: A2A_PLAYER_ONE_WIRE_VERSION,
+          author: { kind: "human", displayName: "Dana" },
+        },
       });
       await receiveA2aPeerMessage(
         { grantId: grant.grantId, event: peerMessage({ envelope: fromAPerson }), publishedAgentName: "Researcher" },
@@ -1066,7 +1073,10 @@ describe("receiving a peer's message", () => {
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {
     const { grant } = await setUpPublished();
     const fromTheFuture = readPlayerOneWireEnvelope({
-      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } },
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION + 1,
+        author: { kind: "human", displayName: "Dana" },
+      },
     });
     const outcome = await receiveA2aPeerMessage(
       { grantId: grant.grantId, event: peerMessage({ envelope: fromTheFuture }), publishedAgentName: "Rae" },

@@ -185,7 +185,9 @@ export class AcpSessionManager {
    * rather than re-attempted forever. Giving up is startup-only bookkeeping --
    * the identity stays `pending`, so a real turn still resolves the session.
    */
-  async reconcilePendingSessionIdentities(params: { cfg: PlayerOneConfig }): Promise<AcpStartupIdentityReconcileResult> {
+  async reconcilePendingSessionIdentities(params: {
+    cfg: PlayerOneConfig;
+  }): Promise<AcpStartupIdentityReconcileResult> {
     const now = Date.now();
     const result: AcpStartupIdentityReconcileResult = {
       checked: 0,
@@ -703,7 +705,10 @@ export class AcpSessionManager {
     });
   }
 
-  async resetSessionRuntimeOptions(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<AcpSessionRuntimeOptions> {
+  async resetSessionRuntimeOptions(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+  }): Promise<AcpSessionRuntimeOptions> {
     const sessionKey = canonicalizeAcpSessionKey(params);
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");

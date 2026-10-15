@@ -10,9 +10,7 @@
           "name": "Brompton Electric C Line",
           "description": "Folds in 20 seconds; 30 to 45 miles a charge.",
           "image": "https://images.example.com/bikes/brompton.jpg",
-          "images": [
-            "https://images.example.com/bikes/brompton-folded.jpg"
-          ],
+          "images": ["https://images.example.com/bikes/brompton-folded.jpg"],
           "alt": "A folded green Brompton",
           "price": 1995,
           "priceCurrency": "GBP",
@@ -55,11 +53,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "choices"
-          ]
+          "children": ["title", "description", "choices"]
         },
         {
           "id": "title",
@@ -97,10 +91,7 @@
         {
           "id": "choice-head",
           "component": "Row",
-          "children": [
-            "choice-title",
-            "choice-badge"
-          ],
+          "children": ["choice-title", "choice-badge"],
           "align": "center"
         },
         {
@@ -151,12 +142,7 @@
         {
           "id": "choice-main",
           "component": "Column",
-          "children": [
-            "choice-head",
-            "choice-meta",
-            "choice-description",
-            "choice-images"
-          ],
+          "children": ["choice-head", "choice-meta", "choice-description", "choice-images"],
           "weight": 1
         },
         {
@@ -189,20 +175,13 @@
         {
           "id": "choice-side",
           "component": "Column",
-          "children": [
-            "choice-price",
-            "choice-links"
-          ],
+          "children": ["choice-price", "choice-links"],
           "align": "end"
         },
         {
           "id": "choice-row",
           "component": "Row",
-          "children": [
-            "choice-image",
-            "choice-main",
-            "choice-side"
-          ],
+          "children": ["choice-image", "choice-main", "choice-side"],
           "align": "start"
         },
         {
@@ -315,9 +294,7 @@
         }
       ]
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Three e-bikes under £2,000"
   }

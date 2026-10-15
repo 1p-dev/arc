@@ -6,7 +6,11 @@
 
 import { describe, expect, it } from "vitest";
 import { toTeamChatRemoteAuthor } from "../a2a/conversation/authorship.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../a2a/wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+} from "../a2a/wire/envelope.js";
 import { resolveSessionOwnerAuthority } from "../agents/session-owner-authority.js";
 import { normalizeInputProvenance } from "./input-provenance.js";
 import {
@@ -61,7 +65,10 @@ describe("a notice author", () => {
 describe("who can produce a notice author", () => {
   it("is not a paired peer's envelope: a claimed `notice` degrades to the published agent", () => {
     const envelope = readPlayerOneWireEnvelope({
-      [A2A_PLAYER_ONE_METADATA_KEY]: { v: A2A_PLAYER_ONE_WIRE_VERSION, author: { kind: "notice", displayName: "Acme" } },
+      [A2A_PLAYER_ONE_METADATA_KEY]: {
+        v: A2A_PLAYER_ONE_WIRE_VERSION,
+        author: { kind: "notice", displayName: "Acme" },
+      },
     });
     const author = toTeamChatRemoteAuthor({ envelope, peerId: "peer-1", publishedAgentName: "Researcher" });
     expect(author.kind).toBe("agent");

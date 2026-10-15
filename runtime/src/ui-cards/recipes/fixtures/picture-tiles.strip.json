@@ -55,11 +55,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "hotel-list"
-          ]
+          "children": ["title", "description", "hotel-list"]
         },
         {
           "id": "title",
@@ -97,10 +93,7 @@
         {
           "id": "hotel-head",
           "component": "Row",
-          "children": [
-            "hotel-title",
-            "hotel-badge"
-          ],
+          "children": ["hotel-title", "hotel-badge"],
           "align": "center"
         },
         {
@@ -144,11 +137,7 @@
         {
           "id": "hotel-main",
           "component": "Column",
-          "children": [
-            "hotel-head",
-            "hotel-meta",
-            "hotel-images"
-          ],
+          "children": ["hotel-head", "hotel-meta", "hotel-images"],
           "weight": 1
         },
         {
@@ -170,20 +159,13 @@
         {
           "id": "hotel-side",
           "component": "Column",
-          "children": [
-            "hotel-price",
-            "hotel-price-note"
-          ],
+          "children": ["hotel-price", "hotel-price-note"],
           "align": "end"
         },
         {
           "id": "hotel-row",
           "component": "Row",
-          "children": [
-            "hotel-image",
-            "hotel-main",
-            "hotel-side"
-          ],
+          "children": ["hotel-image", "hotel-main", "hotel-side"],
           "align": "start"
         },
         {

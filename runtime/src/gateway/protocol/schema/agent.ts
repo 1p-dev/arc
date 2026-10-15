@@ -1,6 +1,12 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
-import { InputProvenanceSchema, NonEmptyString, SessionLabelString, TeamChatRunContextSchema, UiResponseSchema } from "./primitives.js";
+import {
+  InputProvenanceSchema,
+  NonEmptyString,
+  SessionLabelString,
+  TeamChatRunContextSchema,
+  UiResponseSchema,
+} from "./primitives.js";
 
 export const AgentInternalEventSchema = Type.Object(
   {

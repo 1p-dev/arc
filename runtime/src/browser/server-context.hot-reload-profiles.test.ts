@@ -270,7 +270,9 @@ describe("server-context hot-reload profiles", () => {
       reloadWith(state, { headless: false, extraArgs: ["--lang=de"] });
 
       expect(state.profiles.get("player-one")?.running).toEqual({ pid: 123 });
-      expect(state.profiles.get("player-one")?.reconcile?.reason).toBe("profile invariants changed: headless, extraArgs");
+      expect(state.profiles.get("player-one")?.reconcile?.reason).toBe(
+        "profile invariants changed: headless, extraArgs",
+      );
       expect(state.profiles.get("spare")?.reconcile).toBeNull();
     });
   });

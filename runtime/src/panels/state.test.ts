@@ -146,7 +146,13 @@ describe("what the agent reads", () => {
   it("lists every tab in order, marks the visible one and quotes every value as data", () => {
     let state = open(EMPTY_PANELS_STATE, 'Say "hi"', "a.md").state;
     state = applied(
-      openPanelTab(state, { kind: "folder", title: "Notes", source: { workspaceId: "ws1" }, actor: "agent", now: 1000 }),
+      openPanelTab(state, {
+        kind: "folder",
+        title: "Notes",
+        source: { workspaceId: "ws1" },
+        actor: "agent",
+        now: 1000,
+      }),
     ).state;
     state = applied(savePanelView(state, "t2", { selected: "b.md" })).state;
     expect(describePanelTabs(state)).toEqual([
@@ -174,10 +180,22 @@ describe("what the agent reads", () => {
 
   it("says where the person is inside a tab: the folder a Files tab lists, and the page a site moved on to", () => {
     let state = applied(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "agent", now: 1000 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "ws1" },
+        actor: "agent",
+        now: 1000,
+      }),
     ).state;
     state = applied(
-      openPanelTab(state, { kind: "url", title: "Site", source: { url: "/__files__/site/" }, actor: "agent", now: 1000 }),
+      openPanelTab(state, {
+        kind: "url",
+        title: "Site",
+        source: { url: "/__files__/site/" },
+        actor: "agent",
+        now: 1000,
+      }),
     ).state;
     state = applied(savePanelView(state, "t1", { folder: "docs/2026" })).state;
     state = applied(savePanelView(state, "t2", { url: "/__files__/site/about.html", scroll: 0.4 })).state;
@@ -191,7 +209,13 @@ describe("what the agent reads", () => {
 describe("a saved view", () => {
   it("is a patch: a key sent replaces that key, null removes it, and the rest is kept", () => {
     let state = applied(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "agent", now: 1000 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "ws1" },
+        actor: "agent",
+        now: 1000,
+      }),
     ).state;
     state = applied(savePanelView(state, "t1", { folder: "docs" })).state;
     state = applied(savePanelView(state, "t1", { selected: "docs/a.md" })).state;
@@ -204,14 +228,33 @@ describe("a saved view", () => {
 describe("a fresh open (the band's +)", () => {
   it("opens another tab for the same thing instead of reusing the open one", () => {
     const first = applied(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 1 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "ws1" },
+        actor: "operator",
+        now: 1,
+      }),
     ).state;
     const again = applied(
-      openPanelTab(first, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 2 }),
+      openPanelTab(first, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "ws1" },
+        actor: "operator",
+        now: 2,
+      }),
     ).state;
     expect(again.tabs).toHaveLength(1);
     const fresh = applied(
-      openPanelTab(first, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 2, fresh: true }),
+      openPanelTab(first, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "ws1" },
+        actor: "operator",
+        now: 2,
+        fresh: true,
+      }),
     ).state;
     expect(fresh.tabs.map((t) => t.id)).toEqual(["t1", "t2"]);
     expect(fresh.activeTabId).toBe("t2");
@@ -221,14 +264,32 @@ describe("a fresh open (the band's +)", () => {
 describe("opening an open tab again", () => {
   it("keeps the tab's name when the person reopens it from a link, and takes the agent's new one", () => {
     const named = applied(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "Local logo PDF", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "agent", now: 1 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "file",
+        title: "Local logo PDF",
+        source: { workspaceId: "ws1", path: "Local_Logo.pdf" },
+        actor: "agent",
+        now: 1,
+      }),
     ).state;
     const byLink = applied(
-      openPanelTab(named, { kind: "file", title: "Local_Logo.pdf", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "operator", now: 2 }),
+      openPanelTab(named, {
+        kind: "file",
+        title: "Local_Logo.pdf",
+        source: { workspaceId: "ws1", path: "Local_Logo.pdf" },
+        actor: "operator",
+        now: 2,
+      }),
     ).state;
     expect(byLink.tabs[0]?.title).toBe("Local logo PDF");
     const byAgent = applied(
-      openPanelTab(named, { kind: "file", title: "Logo", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "agent", now: 2 }),
+      openPanelTab(named, {
+        kind: "file",
+        title: "Logo",
+        source: { workspaceId: "ws1", path: "Local_Logo.pdf" },
+        actor: "agent",
+        now: 2,
+      }),
     ).state;
     expect(byAgent.tabs[0]?.title).toBe("Logo");
   });

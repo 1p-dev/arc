@@ -67,7 +67,10 @@ export function listSpeechProviders(cfg?: PlayerOneConfig): SpeechProviderPlugin
   return [...buildProviderMaps(cfg).canonical.values()];
 }
 
-export function getSpeechProvider(providerId: string | undefined, cfg?: PlayerOneConfig): SpeechProviderPlugin | undefined {
+export function getSpeechProvider(
+  providerId: string | undefined,
+  cfg?: PlayerOneConfig,
+): SpeechProviderPlugin | undefined {
   const normalized = normalizeSpeechProviderId(providerId);
   if (!normalized) {
     return undefined;

@@ -31,10 +31,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "finding-list"
-          ]
+          "children": ["title", "finding-list"]
         },
         {
           "id": "title",
@@ -65,10 +62,7 @@
         {
           "id": "finding-head",
           "component": "Row",
-          "children": [
-            "finding-title",
-            "finding-badge"
-          ],
+          "children": ["finding-title", "finding-badge"],
           "align": "center"
         },
         {
@@ -89,11 +83,7 @@
         {
           "id": "finding-main",
           "component": "Column",
-          "children": [
-            "finding-head",
-            "finding-meta",
-            "finding-description"
-          ],
+          "children": ["finding-head", "finding-meta", "finding-description"],
           "weight": 1
         },
         {
@@ -118,18 +108,13 @@
         {
           "id": "finding-side",
           "component": "Column",
-          "children": [
-            "finding-links"
-          ],
+          "children": ["finding-links"],
           "align": "end"
         },
         {
           "id": "finding-row",
           "component": "Row",
-          "children": [
-            "finding-main",
-            "finding-side"
-          ],
+          "children": ["finding-main", "finding-side"],
           "align": "start"
         },
         {

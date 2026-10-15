@@ -2,7 +2,13 @@ import { checkBoundLists, checkQuestionPicks, checkRenderedNodes } from "../cano
 import { checkCardMedia } from "./media.js";
 import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, LocatedError, ValidateCardStructure } from "./types.js";
-import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
+import {
+  type A2uiSchemas,
+  type CardValidator,
+  createCardValidator,
+  type ValidateDataModel,
+  VAULT_DATA_KEY,
+} from "./validate.js";
 
 /**
  * The pure half of `ui_show` and `ui_update`: the same arguments produce the
@@ -70,11 +76,17 @@ export function createCardBuilder(deps: CardBuildDeps): {
     if (!title) {
       errors.push({ path: "/title", message: "title is required" });
     } else if (title.length > deps.limits.maxLabelChars) {
-      errors.push({ path: "/title", message: `title is ${title.length} characters; the limit is ${deps.limits.maxLabelChars}` });
+      errors.push({
+        path: "/title",
+        message: `title is ${title.length} characters; the limit is ${deps.limits.maxLabelChars}`,
+      });
     }
     const summary = typeof args.summary === "string" && args.summary.trim() ? args.summary.trim() : undefined;
     if (summary && summary.length > deps.limits.maxTextChars) {
-      errors.push({ path: "/summary", message: `summary is ${summary.length} characters; the limit is ${deps.limits.maxTextChars}` });
+      errors.push({
+        path: "/summary",
+        message: `summary is ${summary.length} characters; the limit is ${deps.limits.maxTextChars}`,
+      });
     }
     if (args.components === undefined) {
       errors.push({
@@ -184,7 +196,10 @@ export function readDataPatches(raw: unknown): { ok: true; patches: DataPatch[] 
 
 /** Apply one patch to a copy of the model. Intermediate objects are created for set and merge. */
 export function applyDataPatch(model: Record<string, unknown>, patch: DataPatch): Record<string, unknown> {
-  const segments = patch.path.split("/").slice(1).map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const segments = patch.path
+    .split("/")
+    .slice(1)
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
   const next = structuredClone(model);
   let cursor: Record<string, unknown> | unknown[] = next;
   for (let i = 0; i < segments.length - 1; i += 1) {
@@ -221,7 +236,10 @@ export function applyDataPatch(model: Record<string, unknown>, patch: DataPatch)
     return next;
   }
   const current = slot[key];
-  slot[key] = { ...(isPlainObject(current) ? current : {}), ...structuredClone(patch.value as Record<string, unknown>) };
+  slot[key] = {
+    ...(isPlainObject(current) ? current : {}),
+    ...structuredClone(patch.value as Record<string, unknown>),
+  };
   return next;
 }
 
@@ -262,7 +280,10 @@ export function reopenedNumbers(card: Pick<CardRecord, "round" | "revision">): {
  * (live check 2026-10-12, fault 1). The answered tag's round x carries nothing and keeps the answer chosen. Null when
  * the values are anything else; the acceptor refuses such a reopen and the rebuild opens the card as it was.
  */
-export function startOverData(card: Pick<CardRecord, "spec" | "data">, values: Record<string, unknown>): Record<string, unknown> | null {
+export function startOverData(
+  card: Pick<CardRecord, "spec" | "data">,
+  values: Record<string, unknown>,
+): Record<string, unknown> | null {
   const entries = Object.entries(values);
   if (entries.length === 0) {
     return null;
@@ -290,7 +311,8 @@ export type UpdatePlan =
   | { ok: false; message: string; errors?: LocatedError[] };
 
 /** What `ui_update` says when a close finds nothing to close: the card asks for nothing, so it stays on screen as it was. */
-export const UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE = "This card asks for nothing, so there is nothing to close: it stays as it is.";
+export const UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE =
+  "This card asks for nothing, so there is nothing to close: it stays as it is.";
 
 /**
  * Whether a card waits for an answer: it has final actions, or it was shown to wait. Only such a card can be
@@ -331,7 +353,9 @@ export const UI_UPDATE_LIST_MESSAGE =
  */
 function touchedByPatches(pointer: string, patches: readonly DataPatch[]): boolean {
   return patches.some(
-    (patch) => patch.op !== "delete" && (pointer === patch.path || pointer.startsWith(`${patch.path}/`) || patch.path.startsWith(`${pointer}/`)),
+    (patch) =>
+      patch.op !== "delete" &&
+      (pointer === patch.path || pointer.startsWith(`${patch.path}/`) || patch.path.startsWith(`${pointer}/`)),
   );
 }
 
@@ -365,11 +389,7 @@ function locateInPatches(path: string, patches: readonly DataPatch[]): string {
  * Patches address the data model the card's components bind, the data the
  * agent gave `ui_show`.
  */
-export function planCardUpdate(
-  card: CardRecord,
-  args: Record<string, unknown>,
-  deps: UpdatePlanDeps,
-): UpdatePlan {
+export function planCardUpdate(card: CardRecord, args: Record<string, unknown>, deps: UpdatePlanDeps): UpdatePlan {
   const limits = deps.limits;
   if (args.close === true && args.reset === true) {
     return { ok: false, message: "close and reset are exclusive" };
@@ -401,7 +421,11 @@ export function planCardUpdate(
     const had = new Set(before && !before.ok ? before.errors.map((error) => `${error.path} ${error.message}`) : []);
     const grown = lists.ok
       ? []
-      : lists.errors.filter((error) => touchedByPatches(error.path.slice("/data".length), parsed.patches) || !had.has(`${error.path} ${error.message}`));
+      : lists.errors.filter(
+          (error) =>
+            touchedByPatches(error.path.slice("/data".length), parsed.patches) ||
+            !had.has(`${error.path} ${error.message}`),
+        );
     if (grown.length > 0) {
       return {
         ok: false,
@@ -421,7 +445,9 @@ export function planCardUpdate(
     // A question's pick, set for a typed answer, is an option's value (DECISIONS 88), as the press door holds a tap.
     const picks = checkQuestionPicks(card.spec, data);
     const pickedBefore = picks.ok ? undefined : checkQuestionPicks(card.spec, card.data);
-    const pickedHad = new Set(pickedBefore && !pickedBefore.ok ? pickedBefore.errors.map((error) => `${error.path} ${error.message}`) : []);
+    const pickedHad = new Set(
+      pickedBefore && !pickedBefore.ok ? pickedBefore.errors.map((error) => `${error.path} ${error.message}`) : [],
+    );
     const wrongPicks = picks.ok ? [] : picks.errors.filter((error) => !pickedHad.has(`${error.path} ${error.message}`));
     if (wrongPicks.length > 0) {
       return {

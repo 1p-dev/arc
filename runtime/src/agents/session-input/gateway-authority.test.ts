@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
 import { SessionInputTargetNotFoundError } from "./types.js";

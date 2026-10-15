@@ -254,7 +254,12 @@ describe("describeSidekickAccessFromCaps", () => {
   // the prompt cannot describe one computer two ways.
   it("reads the mode and its ticks off the capabilities", () => {
     expect(
-      describeSidekickAccessFromCaps(["sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:act", "sidekick.files:r:Docs"]),
+      describeSidekickAccessFromCaps([
+        "sidekick.mode:control",
+        "sidekick.tool:screen",
+        "sidekick.tool:act",
+        "sidekick.files:r:Docs",
+      ]),
     ).toBe("Change things: screen, act");
   });
 
@@ -337,7 +342,9 @@ describe("describeSidekickFileGrants", () => {
 
 describe("readSidekickToolsFromCaps", () => {
   it("keeps only the tools the contract knows", () => {
-    expect(readSidekickToolsFromCaps(["sidekick.tool:files", "sidekick.tool:camera", "sidekick.mode:control"])).toEqual(["files"]);
+    expect(readSidekickToolsFromCaps(["sidekick.tool:files", "sidekick.tool:camera", "sidekick.mode:control"])).toEqual(
+      ["files"],
+    );
     expect(readSidekickToolsFromCaps(undefined)).toEqual([]);
   });
 });
@@ -400,7 +407,10 @@ describe("the standing line's lifecycle over a real registry", () => {
   it("drops the line when the node's session is unregistered, and brings it back with the new caps", () => {
     const registry = new NodeRegistry();
     setSidekickPromptNodeSource(registry);
-    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com", caps: ["sidekick.mode:full-access"] }), {});
+    registry.register(
+      nodeClient({ connId: "conn-1", deviceId: "host.example.com", caps: ["sidekick.mode:full-access"] }),
+      {},
+    );
     expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Full access]");
 
     expect(registry.unregister("conn-1")).toBe("host.example.com");
@@ -410,7 +420,11 @@ describe("the standing line's lifecycle over a real registry", () => {
     // reconnect that dropped to Observe only and still read "Full access" is the
     // same lie as the disconnect that left the line standing.
     registry.register(
-      nodeClient({ connId: "conn-2", deviceId: "host.example.com", caps: ["sidekick.mode:observe", "sidekick.shell:pwsh"] }),
+      nodeClient({
+        connId: "conn-2",
+        deviceId: "host.example.com",
+        caps: ["sidekick.mode:observe", "sidekick.shell:pwsh"],
+      }),
       {},
     );
     expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Observe only, pwsh]");
@@ -428,7 +442,10 @@ describe("the standing line's lifecycle over a real registry", () => {
       nodeClient({ connId: "conn-old", deviceId: "host.example.com", caps: ["sidekick.mode:full-access"] }),
       {},
     );
-    registry.register(nodeClient({ connId: "conn-new", deviceId: "host.example.com", caps: ["sidekick.mode:control"] }), {});
+    registry.register(
+      nodeClient({ connId: "conn-new", deviceId: "host.example.com", caps: ["sidekick.mode:control"] }),
+      {},
+    );
 
     expect(registry.unregister("conn-old")).toBeNull();
 
@@ -579,8 +596,8 @@ describe("the standing line for a person's browser", () => {
   it("reads the same access text into the devices listing", () => {
     // One describer serves the standing line and `nodes devices` both, so a
     // browser cannot tell the prompt one thing and the listing another.
-    expect(describeSidekickAccessFromCaps([BROWSER, "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"])).toBe(
-      "Change things: page, act",
-    );
+    expect(
+      describeSidekickAccessFromCaps([BROWSER, "sidekick.mode:control", "sidekick.tool:page", "sidekick.tool:act"]),
+    ).toBe("Change things: page, act");
   });
 });

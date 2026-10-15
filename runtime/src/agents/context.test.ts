@@ -295,7 +295,9 @@ describe("resolveContextTokensForModel", () => {
 
   it("does not widen an id the catalogue does not know when context1m is set", () => {
     const result = resolveContextTokensForModel({
-      cfg: { agents: { defaults: { models: { "anthropic/player-one-unlisted-model": { params: { context1m: true } } } } } },
+      cfg: {
+        agents: { defaults: { models: { "anthropic/player-one-unlisted-model": { params: { context1m: true } } } } },
+      },
       provider: "anthropic",
       model: "player-one-unlisted-model",
       fallbackContextTokens: 200_000,

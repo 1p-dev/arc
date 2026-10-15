@@ -5,7 +5,8 @@ import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { LIMITS } from "./contract.js";
 import { digest } from "./validation.js";
-const locks = () => resolveGlobalSingleton<Set<string>>(Symbol.for("player-one.instance-transfer.partials"), () => new Set());
+const locks = () =>
+  resolveGlobalSingleton<Set<string>>(Symbol.for("player-one.instance-transfer.partials"), () => new Set());
 export class Partials {
   readonly prefix: string;
   constructor(

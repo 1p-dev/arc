@@ -57,9 +57,17 @@ type BivariantCallback<T extends (...args: never[]) => unknown> = {
 
 export type ChannelSetupAdapter = {
   resolveAccountId?: (params: { cfg: PlayerOneConfig; accountId?: string; input?: ChannelSetupInput }) => string;
-  resolveBindingAccountId?: (params: { cfg: PlayerOneConfig; agentId: string; accountId?: string }) => string | undefined;
+  resolveBindingAccountId?: (params: {
+    cfg: PlayerOneConfig;
+    agentId: string;
+    accountId?: string;
+  }) => string | undefined;
   applyAccountName?: (params: { cfg: PlayerOneConfig; accountId: string; name?: string }) => PlayerOneConfig;
-  applyAccountConfig: (params: { cfg: PlayerOneConfig; accountId: string; input: ChannelSetupInput }) => PlayerOneConfig;
+  applyAccountConfig: (params: {
+    cfg: PlayerOneConfig;
+    accountId: string;
+    input: ChannelSetupInput;
+  }) => PlayerOneConfig;
   afterAccountConfigWritten?: (params: {
     previousCfg: PlayerOneConfig;
     cfg: PlayerOneConfig;
@@ -82,7 +90,10 @@ export type ChannelConfigAdapter<ResolvedAccount> = {
   isConfigured?: (account: ResolvedAccount, cfg: PlayerOneConfig) => boolean | Promise<boolean>;
   unconfiguredReason?: (account: ResolvedAccount, cfg: PlayerOneConfig) => string;
   describeAccount?: (account: ResolvedAccount, cfg: PlayerOneConfig) => ChannelAccountSnapshot;
-  resolveAllowFrom?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => Array<string | number> | undefined;
+  resolveAllowFrom?: (params: {
+    cfg: PlayerOneConfig;
+    accountId?: string | null;
+  }) => Array<string | number> | undefined;
   formatAllowFrom?: (params: {
     cfg: PlayerOneConfig;
     accountId?: string | null;
@@ -303,7 +314,12 @@ export type ChannelLogoutContext<ResolvedAccount = unknown> = {
 export type ChannelPairingAdapter = {
   idLabel: string;
   normalizeAllowEntry?: (entry: string) => string;
-  notifyApproval?: (params: { cfg: PlayerOneConfig; id: string; accountId?: string; runtime?: RuntimeEnv }) => Promise<void>;
+  notifyApproval?: (params: {
+    cfg: PlayerOneConfig;
+    id: string;
+    accountId?: string;
+    runtime?: RuntimeEnv;
+  }) => Promise<void>;
 };
 
 export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
@@ -413,7 +429,10 @@ export type ChannelResolverAdapter = {
 };
 
 export type ChannelElevatedAdapter = {
-  allowFromFallback?: (params: { cfg: PlayerOneConfig; accountId?: string | null }) => Array<string | number> | undefined;
+  allowFromFallback?: (params: {
+    cfg: PlayerOneConfig;
+    accountId?: string | null;
+  }) => Array<string | number> | undefined;
 };
 
 export type ChannelCommandAdapter = {
@@ -428,7 +447,11 @@ export type ChannelLifecycleAdapter = {
     accountId: string;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
-  onAccountRemoved?: (params: { prevCfg: PlayerOneConfig; accountId: string; runtime: RuntimeEnv }) => Promise<void> | void;
+  onAccountRemoved?: (params: {
+    prevCfg: PlayerOneConfig;
+    accountId: string;
+    runtime: RuntimeEnv;
+  }) => Promise<void> | void;
 };
 
 export type ChannelExecApprovalAdapter = {

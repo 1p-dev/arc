@@ -892,14 +892,7 @@ describe("buildStatusMessage", () => {
       totalTokens: number;
     };
   }) {
-    const logPath = path.join(
-      params.dir,
-      ".1p",
-      "agents",
-      params.agentId,
-      "sessions",
-      `${params.sessionId}.jsonl`,
-    );
+    const logPath = path.join(params.dir, ".1p", "agents", params.agentId, "sessions", `${params.sessionId}.jsonl`);
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
     fs.writeFileSync(
       logPath,

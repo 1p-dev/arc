@@ -22,7 +22,11 @@
  */
 
 import { writeFile } from "node:fs/promises";
-import { startPlayerOneInstancePair, waitForProvisionedAgent, type PlayerOneInstancePair } from "./player-one-instance.js";
+import {
+  startPlayerOneInstancePair,
+  waitForProvisionedAgent,
+  type PlayerOneInstancePair,
+} from "./player-one-instance.js";
 
 /** Two full boots and their provisioning. Generous, and still bounded. */
 const START_TIMEOUT_MS = 10 * 60 * 1000;

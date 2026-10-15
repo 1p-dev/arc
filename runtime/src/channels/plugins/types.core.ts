@@ -301,7 +301,12 @@ export type ChannelIngressAdmissionResult = {
 export type ChannelMentionAdapter = {
   stripRegexes?: (params: { ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => RegExp[];
   stripPatterns?: (params: { ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => string[];
-  stripMentions?: (params: { text: string; ctx: MsgContext; cfg: PlayerOneConfig | undefined; agentId?: string }) => string;
+  stripMentions?: (params: {
+    text: string;
+    ctx: MsgContext;
+    cfg: PlayerOneConfig | undefined;
+    agentId?: string;
+  }) => string;
 };
 
 export type ChannelStreamingAdapter = {

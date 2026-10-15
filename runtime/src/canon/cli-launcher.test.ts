@@ -64,9 +64,9 @@ describe("the entry-point guard", () => {
 
 describe("recognising a running gateway by its argv", () => {
   it("recognises the container command through the launcher", () => {
-    expect(isGatewayArgv(["node", `/app/${PLAYER_ONE_CLI_LAUNCHER}`, "gateway", "--bind", "lan", "--port", "18789"])).toBe(
-      true,
-    );
+    expect(
+      isGatewayArgv(["node", `/app/${PLAYER_ONE_CLI_LAUNCHER}`, "gateway", "--bind", "lan", "--port", "18789"]),
+    ).toBe(true);
   });
 
   it("recognises the installed command", () => {

@@ -138,7 +138,11 @@ function tryResolveExistingPath(value: string): string | null {
   }
 }
 
-function _resolveIdentityAvatarUrl(cfg: PlayerOneConfig, agentId: string, avatar: string | undefined): string | undefined {
+function _resolveIdentityAvatarUrl(
+  cfg: PlayerOneConfig,
+  agentId: string,
+  avatar: string | undefined,
+): string | undefined {
   if (!avatar) {
     return undefined;
   }

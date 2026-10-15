@@ -5,9 +5,9 @@
  * already has -- and with it the read receipts collected against that id.
  */
 
-import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { emitMailboxUpdated } from "../../infra/domain-events/publishers.js";
 import type { MailboxMessage } from "../../orchestration/types.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { rowToMessage, sql } from "./rows.js";
 
 // ---------------------------------------------------------------------------

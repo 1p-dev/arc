@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 import { indexedDB as fakeIndexedDB } from "fake-indexeddb";
+import { resolveStateDir } from "player-one/plugin-sdk/state-paths";
 import { LogService } from "./logger.js";
 
 type IdbStoreSnapshot = {

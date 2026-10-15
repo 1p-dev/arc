@@ -16,7 +16,6 @@ vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   agentNotesRevision,
   getContact,
@@ -26,6 +25,7 @@ import {
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { appendToNotes, createOperatorNotesTool, listNoteSections, replaceNoteSection } from "./operator-notes.js";
 

@@ -9,13 +9,19 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import { createConnectionsTool } from "../agents/tools/connections-tool.js";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
-import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
+import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
 import type { ConnectionManifest } from "./types.js";
 
 const MANIFESTS: ConnectionManifest[] = [
@@ -41,32 +47,45 @@ describe("connection setup forms as cards", () => {
     expect(STEPS.some(({ step }) => step.form.fields.some((field) => field.type === "secret"))).toBe(true);
   });
 
-  it.each(STEPS)("$name is a card ui_show shows as it is, waiting for its submit, each secret bound to the vault", ({ step }) => {
-    const card = formCard(step.form);
-    const built = builder.build(card, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
-    expect(built.ok ? [] : built.errors).toEqual([]);
-    if (!built.ok) {
-      return;
-    }
-    expect(built.record).toMatchObject({ wait: true, finalActions: ["submit"], title: step.form.title });
-    const vaultPaths = card.components
-      .filter((component) => component.component === "VaultField")
-      .map((component) => (component.value as { path?: string } | undefined)?.path);
-    const secretIds = step.form.fields.filter((field) => field.type === "secret").map((field) => `/__vault/${field.id}`);
-    expect(vaultPaths).toEqual(secretIds);
-    expect(Object.keys(card.data.answers)).not.toContain("__vault");
-  });
+  it.each(STEPS)(
+    "$name is a card ui_show shows as it is, waiting for its submit, each secret bound to the vault",
+    ({ step }) => {
+      const card = formCard(step.form);
+      const built = builder.build(
+        card,
+        { sessionKey: "agent:main:main" },
+        { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+      );
+      expect(built.ok ? [] : built.errors).toEqual([]);
+      if (!built.ok) {
+        return;
+      }
+      expect(built.record).toMatchObject({ wait: true, finalActions: ["submit"], title: step.form.title });
+      const vaultPaths = card.components
+        .filter((component) => component.component === "VaultField")
+        .map((component) => (component.value as { path?: string } | undefined)?.path);
+      const secretIds = step.form.fields
+        .filter((field) => field.type === "secret")
+        .map((field) => `/__vault/${field.id}`);
+      expect(vaultPaths).toEqual(secretIds);
+      expect(Object.keys(card.data.answers)).not.toContain("__vault");
+    },
+  );
 
   it("is handed out by the catalogue beside each step, so the agent never rebuilds a form", async () => {
     const tool = createConnectionsTool(
       { agentId: "main", sessionKey: "agent:main:chat-1", senderIsOwner: true },
       { getRuntime: () => ({ catalogue: async () => MANIFESTS }) as never, getProjectId: () => "project-1" },
     );
-    const result = (await tool.execute("call", { action: "catalogue" } as never, {} as never)) as { details?: { adapters?: ConnectionManifest[] } };
+    const result = (await tool.execute("call", { action: "catalogue" } as never, {} as never)) as {
+      details?: { adapters?: ConnectionManifest[] };
+    };
     const adapters = result.details?.adapters ?? [];
     expect(adapters.map((adapter) => adapter.id)).toEqual(MANIFESTS.map((manifest) => manifest.id));
     for (const adapter of adapters) {
-      for (const step of adapter.setup.steps as Array<ConnectionManifest["setup"]["steps"][number] & { card?: unknown }>) {
+      for (const step of adapter.setup.steps as Array<
+        ConnectionManifest["setup"]["steps"][number] & { card?: unknown }
+      >) {
         expect(step.card, `${adapter.id} ${step.stage}`).toEqual(formCard(step.form));
       }
     }

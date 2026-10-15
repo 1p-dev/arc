@@ -71,9 +71,9 @@ import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor }
 import { getResourceMonitorSnapshot, startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { evaluateBootSafeMode, writeCleanShutdownSentinelSync } from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
-import { setSidekickPromptNodeSource } from "../infra/sidekick-node-prompt.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
+import { setSidekickPromptNodeSource } from "../infra/sidekick-node-prompt.js";
 import {
   primeRemoteSkillsCache,
   refreshRemoteBinsForConnectedNodes,
@@ -151,14 +151,14 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
-import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
-import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
+import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
+import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
@@ -225,12 +225,12 @@ import {
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
+import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
+import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
-import { wirePanelsChangedEvents } from "./server/panels-events.js";
-import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
@@ -674,7 +674,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // re-reads each time. The one-time legacy credential mirror that used to run
   // beside it was deleted on 2026-08-29. The environment name below is kept as
   // it is because it is an existing test contract.
-  const runVaultBootCredentialSync = process.env.VITEST !== "1" || process.env.PLAYER_ONE_TEST_VAULT_BOOT_MIGRATION === "1";
+  const runVaultBootCredentialSync =
+    process.env.VITEST !== "1" || process.env.PLAYER_ONE_TEST_VAULT_BOOT_MIGRATION === "1";
   if (runVaultBootCredentialSync) {
     try {
       const managedGroq = await syncManagedGroqCredential({ env: process.env });

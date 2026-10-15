@@ -121,7 +121,10 @@ describe("human browser login", () => {
       }),
     );
     try {
-      __testing.prepareVisualBrowserDownloadPreferences(userDataDir, "/home/sandbox/.chrome/PlayerOne Downloads/session");
+      __testing.prepareVisualBrowserDownloadPreferences(
+        userDataDir,
+        "/home/sandbox/.chrome/PlayerOne Downloads/session",
+      );
 
       const preferences = JSON.parse(fs.readFileSync(preferencesPath, "utf8"));
       expect(preferences).toMatchObject({
@@ -1136,7 +1139,9 @@ describe("human browser login", () => {
         redirect: "manual",
       });
       expect(response.headers.get("location")).toContain("view_only=1");
-      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/player-one-clipboard.js`);
+      const bridge = await fetch(
+        `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/player-one-clipboard.js`,
+      );
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain("let allowInput = false");
       expect(bridgeSource).toContain("cursor: not-allowed !important");

@@ -19,7 +19,9 @@ const COMMON = {
   $id: "https://example.test/spec/v0_9/common_types.json",
   $defs: {
     ComponentCommon: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-    DynamicString: { anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" } }, required: ["path"] }] },
+    DynamicString: {
+      anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" } }, required: ["path"] }],
+    },
   },
 };
 
@@ -48,7 +50,11 @@ const CATALOG = {
       allOf: [
         { $ref: "https://example.test/spec/v0_9/common_types.json#/$defs/ComponentCommon" },
         {
-          properties: { id: { type: "string" }, component: { const: "Column" }, children: { type: "array", items: { type: "string" } } },
+          properties: {
+            id: { type: "string" },
+            component: { const: "Column" },
+            children: { type: "array", items: { type: "string" } },
+          },
           required: ["component"],
           additionalProperties: false,
         },
@@ -87,7 +93,10 @@ const SERVER_TO_CLIENT = {
 
 const SCHEMAS = { serverToClient: SERVER_TO_CLIENT, commonTypes: COMMON, catalog: CATALOG };
 
-const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
+const passThrough: ValidateCardStructure = (input) => ({
+  ok: true,
+  card: { ...(input as CardSpec), version: "v0.9.1" },
+});
 
 function spec(components: CardSpec["components"]): CardSpec {
   return { components, root: "root" };
@@ -127,7 +136,10 @@ describe("createCardValidator", () => {
       errors: [{ path: "/data/__vault", message: "the data model may not seed __vault" }],
     });
     const big = validator.validate({ spec: spec([]), data: { blob: "x".repeat(400) } });
-    expect(big).toMatchObject({ ok: false, errors: [{ path: "/data", message: expect.stringContaining("the limit is 200") }] });
+    expect(big).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data", message: expect.stringContaining("the limit is 200") }],
+    });
     expect(structure).not.toHaveBeenCalled();
 
     // The control on the same validator: a small object passes to the structure step.
@@ -137,10 +149,15 @@ describe("createCardValidator", () => {
 
   it("defers the data model rules to the catalogue's validateDataModel when it is injected", () => {
     const validateDataModel = vi.fn((data: unknown) =>
-      (data as { bad?: boolean }).bad ? { ok: false as const, errors: [{ path: "/bad", message: "the catalogue said no" }] } : { ok: true as const },
+      (data as { bad?: boolean }).bad
+        ? { ok: false as const, errors: [{ path: "/bad", message: "the catalogue said no" }] }
+        : { ok: true as const },
     );
     const validator = createCardValidator({ validateCardStructure: passThrough, limits: LIMITS, validateDataModel });
-    expect(validator.validate({ spec: spec([]), data: { bad: true } })).toEqual({ ok: false, errors: [{ path: "/data/bad", message: "the catalogue said no" }] });
+    expect(validator.validate({ spec: spec([]), data: { bad: true } })).toEqual({
+      ok: false,
+      errors: [{ path: "/data/bad", message: "the catalogue said no" }],
+    });
     // The fallback's own rules are not applied beside it: a seeded __vault passes if the catalogue passes it.
     expect(validator.validate({ spec: spec([]), data: { __vault: {} } })).toMatchObject({ ok: true });
     expect(validateDataModel).toHaveBeenCalledTimes(2);
@@ -152,7 +169,11 @@ describe("createCardValidator", () => {
   });
 
   it("returns the structure validator's located errors unchanged, capped at eight", () => {
-    const errors: LocatedError[] = Array.from({ length: 12 }, (_, i) => ({ path: `/components/${i}`, message: `bad ${i}`, hint: "fix" }));
+    const errors: LocatedError[] = Array.from({ length: 12 }, (_, i) => ({
+      path: `/components/${i}`,
+      message: `bad ${i}`,
+      hint: "fix",
+    }));
     const validator = createCardValidator({ validateCardStructure: () => ({ ok: false, errors }), limits: LIMITS });
     const result = validator.validate({ spec: spec([]), data: {} });
     expect(result.ok).toBe(false);
@@ -192,7 +213,11 @@ describe("createCardValidator", () => {
     // The control: the same card with the envelope schema absent passes the
     // per-component check alone; with it, an empty list fails the envelope's
     // minItems, which no component check could see.
-    const noEnvelope = createCardValidator({ validateCardStructure: passThrough, limits: LIMITS, schemas: { commonTypes: COMMON, catalog: CATALOG } });
+    const noEnvelope = createCardValidator({
+      validateCardStructure: passThrough,
+      limits: LIMITS,
+      schemas: { commonTypes: COMMON, catalog: CATALOG },
+    });
     expect(noEnvelope.validate({ spec: spec([]), data: {} })).toMatchObject({ ok: true });
     const withEnvelope = createCardValidator({ validateCardStructure: passThrough, limits: LIMITS, schemas: SCHEMAS });
     expect(withEnvelope.validate({ spec: spec([]), data: {} })).toMatchObject({
@@ -203,6 +228,8 @@ describe("createCardValidator", () => {
 
   it("runs without a schema, on the structure validator alone, until the vendored schema is wired", () => {
     const validator = createCardValidator({ validateCardStructure: passThrough, limits: LIMITS });
-    expect(validator.validate({ spec: spec([{ id: "root", component: "Marquee" }]), data: {} })).toMatchObject({ ok: true });
+    expect(validator.validate({ spec: spec([{ id: "root", component: "Marquee" }]), data: {} })).toMatchObject({
+      ok: true,
+    });
   });
 });

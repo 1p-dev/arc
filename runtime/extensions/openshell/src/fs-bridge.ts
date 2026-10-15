@@ -1,6 +1,11 @@
 import fsPromises from "node:fs/promises";
 import path from "node:path";
-import type { SandboxContext, SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "player-one/plugin-sdk/sandbox";
+import type {
+  SandboxContext,
+  SandboxFsBridge,
+  SandboxFsStat,
+  SandboxResolvedPath,
+} from "player-one/plugin-sdk/sandbox";
 import type { OpenShellSandboxBackend } from "./backend.js";
 import { movePathWithCopyFallback } from "./mirror.js";
 

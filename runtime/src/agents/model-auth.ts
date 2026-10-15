@@ -175,7 +175,10 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
   return listProfilesForProvider(store, params.provider).length > 0;
 }
 
-function resolveProviderAuthOverride(cfg: PlayerOneConfig | undefined, provider: string): ModelProviderAuthMode | undefined {
+function resolveProviderAuthOverride(
+  cfg: PlayerOneConfig | undefined,
+  provider: string,
+): ModelProviderAuthMode | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   const auth = entry?.auth;
   if (auth === "api-key" || auth === "aws-sdk" || auth === "oauth" || auth === "token") {

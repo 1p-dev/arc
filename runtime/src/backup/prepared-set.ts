@@ -48,15 +48,15 @@ import {
   serveCompositeFile,
   serveFilePath,
 } from "../agents/tools/serve-file.js";
+import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
+import { sampleDiskMounts, type StatfsFn } from "../infra/resource-disk.js";
+import { reserveStorage, type StorageReservation } from "../infra/storage-admission.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   getOrchestrationDb as getDb,
   orchestrationDataDir as dataDir,
   sqlParams,
 } from "../player-one-db/orchestration-store.js";
-import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
-import { sampleDiskMounts, type StatfsFn } from "../infra/resource-disk.js";
-import { reserveStorage, type StorageReservation } from "../infra/storage-admission.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listAudit } from "./audit.js";
 import { backupInfoText } from "./backup-info.js";
@@ -366,7 +366,9 @@ interface RollingDownloads {
 }
 
 function rollingDownloads(exportId: string): RollingDownloads {
-  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("player-one.backup.prepared-set.rolling-downloads"));
+  const all = resolveGlobalMap<string, RollingDownloads>(
+    Symbol.for("player-one.backup.prepared-set.rolling-downloads"),
+  );
   let state = all.get(exportId);
   if (!state) {
     state = { requested: new Set(), manifestRequested: false, waiting: new Map() };
@@ -376,7 +378,9 @@ function rollingDownloads(exportId: string): RollingDownloads {
 }
 
 function forgetRollingDownloads(exportId: string): void {
-  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("player-one.backup.prepared-set.rolling-downloads"));
+  const all = resolveGlobalMap<string, RollingDownloads>(
+    Symbol.for("player-one.backup.prepared-set.rolling-downloads"),
+  );
   for (const waiting of all.get(exportId)?.waiting.values() ?? []) {
     if (waiting.timer) {
       clearTimeout(waiting.timer);

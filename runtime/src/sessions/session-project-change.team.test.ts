@@ -31,7 +31,8 @@ vi.mock("../infra/domain-events/publishers.js", async (importOriginal) => ({
 
 const { getChatCatalogDb } = await import("../chat-catalog/store.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../player-one-db/orchestration-store.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../player-one-db/orchestration-store.js");
 const { createProject, getSessionProjectId, setSessionProjectIds } = await import("../projects/store.js");
 const { changeSessionProject, changeSessionProjects } = await import("./session-project-change.js");
 const { createProjectSessionsTool } = await import("../agents/tools/project-sessions.js");

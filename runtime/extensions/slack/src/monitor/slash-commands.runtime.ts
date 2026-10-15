@@ -8,7 +8,8 @@ import {
 
 type BuildCommandTextFromArgs = typeof import("player-one/plugin-sdk/command-auth").buildCommandTextFromArgs;
 type FindCommandByNativeName = typeof import("player-one/plugin-sdk/command-auth").findCommandByNativeName;
-type ListNativeCommandSpecsForConfig = typeof import("player-one/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
+type ListNativeCommandSpecsForConfig =
+  typeof import("player-one/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
 type ParseCommandArgs = typeof import("player-one/plugin-sdk/command-auth").parseCommandArgs;
 type ResolveCommandArgMenu = typeof import("player-one/plugin-sdk/command-auth").resolveCommandArgMenu;
 

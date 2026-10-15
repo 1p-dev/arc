@@ -14,7 +14,10 @@
  * plugin's answer in a source checkout.
  */
 
-import { playerOneBundledContentDirCandidates, resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
+import {
+  playerOneBundledContentDirCandidates,
+  resolvePlayerOneBundledContentDir,
+} from "../canon/bundled-content-dir.js";
 import { VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 
 type Env = NodeJS.ProcessEnv;

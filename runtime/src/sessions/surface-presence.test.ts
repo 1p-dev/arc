@@ -398,7 +398,9 @@ describe("the Sidekick descriptors", () => {
   it("folds the reported meta into the standing-line fragment", () => {
     const k = bareKey();
     attachSurface(k, { surface: "sidekick-desktop", instanceId: "win-1", meta: "host.example.com" });
-    expect(buildSurfaceContext(k, false)).toBe("[Active surfaces: sidekick-desktop (native chat window on host.example.com)]");
+    expect(buildSurfaceContext(k, false)).toBe(
+      "[Active surfaces: sidekick-desktop (native chat window on host.example.com)]",
+    );
   });
 
   it("falls back to the plain descriptor label when no meta was reported", () => {

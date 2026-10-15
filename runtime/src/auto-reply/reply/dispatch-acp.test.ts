@@ -56,7 +56,8 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
 
 vi.mock("../../acp/policy.js", () => ({
   resolveAcpDispatchPolicyError: (cfg: PlayerOneConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
-  resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) => policyMocks.resolveAcpAgentPolicyError(cfg, agent),
+  resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) =>
+    policyMocks.resolveAcpAgentPolicyError(cfg, agent),
 }));
 
 vi.mock("./route-reply.js", () => ({

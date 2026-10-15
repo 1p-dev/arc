@@ -24,11 +24,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "name",
-            "offers-label",
-            "offer-list"
-          ]
+          "children": ["name", "offers-label", "offer-list"]
         },
         {
           "id": "name",
@@ -57,9 +53,7 @@
         {
           "id": "offer-main",
           "component": "Column",
-          "children": [
-            "offer-title"
-          ],
+          "children": ["offer-title"],
           "weight": 1
         },
         {
@@ -92,19 +86,13 @@
         {
           "id": "offer-side",
           "component": "Column",
-          "children": [
-            "offer-price",
-            "offer-links"
-          ],
+          "children": ["offer-price", "offer-links"],
           "align": "end"
         },
         {
           "id": "offer-row",
           "component": "Row",
-          "children": [
-            "offer-main",
-            "offer-side"
-          ],
+          "children": ["offer-main", "offer-side"],
           "align": "start"
         },
         {

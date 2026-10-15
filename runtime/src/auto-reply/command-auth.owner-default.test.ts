@@ -295,7 +295,10 @@ describe("a sender the ingress could not verify", () => {
 
 describe("commands.allowFrom and a sender the ingress could not verify", () => {
   it("does not authorise commands by a matching identity it could not verify", () => {
-    const cfg = { channels: { discord: {} }, commands: { allowFrom: { discord: ["456"] } } } as unknown as PlayerOneConfig;
+    const cfg = {
+      channels: { discord: {} },
+      commands: { allowFrom: { discord: ["456"] } },
+    } as unknown as PlayerOneConfig;
     const ctx = (extra: Partial<MsgContext> = {}) =>
       ({ Provider: "discord", Surface: "discord", From: "discord:456", SenderId: "456", ...extra }) as MsgContext;
     expect(resolveCommandAuthorization({ ctx: ctx(), cfg, commandAuthorized: true }).isAuthorizedSender).toBe(true);

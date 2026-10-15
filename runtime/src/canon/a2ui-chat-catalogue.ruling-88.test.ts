@@ -111,11 +111,20 @@ describe("ChoiceCards.reveal: written in the card", () => {
   });
 
   it("fixes the two slips silently (ruling 16): a one-item list on one pick, a lone answer on a multi-pick", () => {
-    expect(stored(question({ reveal: { answer: ["valletta"], note: "n" } })).reveal).toEqual({ answer: "valletta", note: "n" });
+    expect(stored(question({ reveal: { answer: ["valletta"], note: "n" } })).reveal).toEqual({
+      answer: "valletta",
+      note: "n",
+    });
     expect(stored(question({ variant: undefined, reveal: { answer: ["kotor"] } })).reveal).toEqual({ answer: "kotor" });
-    const multi = stored(question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: "kotor" } }));
+    const multi = stored(
+      question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: "kotor" } }),
+    );
     expect(multi.reveal).toEqual({ answer: ["kotor"] });
-    expect(stored(question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "valletta"] } })).reveal).toEqual({
+    expect(
+      stored(
+        question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "valletta"] } }),
+      ).reveal,
+    ).toEqual({
       answer: ["kotor", "valletta"],
     });
     // Stored once, it validates the same again.
@@ -123,22 +132,42 @@ describe("ChoiceCards.reveal: written in the card", () => {
   });
 
   it("refuses an answer that is no option's value, at the answer, with the values as the hint", () => {
-    expect(reveal({ answer: "rhodes" })).toMatchObject({ path: "/components/0/reveal/answer", message: '"rhodes" is not one of the options', hint: VALUES });
-    expect(refusal(question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "rhodes"] } }))).toMatchObject({
+    expect(reveal({ answer: "rhodes" })).toMatchObject({
+      path: "/components/0/reveal/answer",
+      message: '"rhodes" is not one of the options',
+      hint: VALUES,
+    });
+    expect(
+      refusal(
+        question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "rhodes"] } }),
+      ),
+    ).toMatchObject({
       path: "/components/0/reveal/answer/1",
       hint: VALUES,
     });
   });
 
   it("refuses an answer it cannot read: empty, past the caps, twice, an object", () => {
-    expect(reveal({ answer: [] })).toMatchObject({ path: "/components/0/reveal/answer", message: "between 1 and 12 answers (got 0)" });
-    expect(reveal({ answer: "" })).toMatchObject({ path: "/components/0/reveal/answer", message: "an answer is the right option's value, never empty" });
+    expect(reveal({ answer: [] })).toMatchObject({
+      path: "/components/0/reveal/answer",
+      message: "between 1 and 12 answers (got 0)",
+    });
+    expect(reveal({ answer: "" })).toMatchObject({
+      path: "/components/0/reveal/answer",
+      message: "an answer is the right option's value, never empty",
+    });
     expect(reveal({ answer: "x".repeat(LIMITS.maxLabelChars + 1) })).toMatchObject({
       path: "/components/0/reveal/answer",
       message: `at most ${LIMITS.maxLabelChars} characters (got ${LIMITS.maxLabelChars + 1})`,
     });
-    expect(reveal({ answer: Array.from({ length: 13 }, (_, i) => `a${i}`) })).toMatchObject({ message: "between 1 and 12 answers (got 13)" });
-    expect(refusal(question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "kotor"] } }))).toMatchObject({
+    expect(reveal({ answer: Array.from({ length: 13 }, (_, i) => `a${i}`) })).toMatchObject({
+      message: "between 1 and 12 answers (got 13)",
+    });
+    expect(
+      refusal(
+        question({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "kotor"] } }),
+      ),
+    ).toMatchObject({
       path: "/components/0/reveal/answer/1",
       message: '"kotor" is given twice',
     });
@@ -147,7 +176,10 @@ describe("ChoiceCards.reveal: written in the card", () => {
       message: "an answer is the right option's value, or a list of them with multipleSelection",
     });
     expect(reveal({ answer: 3 })).toMatchObject({ path: "/components/0/reveal/answer" });
-    expect(reveal({ note: "no answer" })).toMatchObject({ path: "/components/0/reveal/answer", message: "a reveal needs answer: the right option's value" });
+    expect(reveal({ note: "no answer" })).toMatchObject({
+      path: "/components/0/reveal/answer",
+      message: "a reveal needs answer: the right option's value",
+    });
   });
 
   it("refuses a note over 400 characters or with control characters", () => {
@@ -155,25 +187,53 @@ describe("ChoiceCards.reveal: written in the card", () => {
       path: "/components/0/reveal/note",
       message: `at most ${LIMITS.maxFieldLabelChars} characters (got ${LIMITS.maxFieldLabelChars + 1})`,
     });
-    expect(stored(question({ reveal: { answer: "kotor", note: "x".repeat(LIMITS.maxFieldLabelChars) } })).reveal).toMatchObject({ answer: "kotor" });
-    expect(reveal({ answer: "kotor", note: "bell\u0007" })).toMatchObject({ path: "/components/0/reveal/note", message: "control characters are not allowed" });
-    expect(reveal({ answer: "kotor", note: 7 })).toMatchObject({ path: "/components/0/reveal/note", message: "expected a string" });
+    expect(
+      stored(question({ reveal: { answer: "kotor", note: "x".repeat(LIMITS.maxFieldLabelChars) } })).reveal,
+    ).toMatchObject({ answer: "kotor" });
+    expect(reveal({ answer: "kotor", note: "bell\u0007" })).toMatchObject({
+      path: "/components/0/reveal/note",
+      message: "control characters are not allowed",
+    });
+    expect(reveal({ answer: "kotor", note: 7 })).toMatchObject({
+      path: "/components/0/reveal/note",
+      message: "expected a string",
+    });
   });
 
   it("refuses a key a reveal does not have, with the nearest, and the prototype's keys", () => {
-    expect(reveal({ answer: "kotor", nots: "n" })).toMatchObject({ path: "/components/0/reveal/nots", message: "a reveal has no nots", hint: "did you mean note?" });
-    expect(reveal({ answer: "kotor", why: "n" })).toMatchObject({ path: "/components/0/reveal/why", hint: "a reveal is { answer, note? }" });
+    expect(reveal({ answer: "kotor", nots: "n" })).toMatchObject({
+      path: "/components/0/reveal/nots",
+      message: "a reveal has no nots",
+      hint: "did you mean note?",
+    });
+    expect(reveal({ answer: "kotor", why: "n" })).toMatchObject({
+      path: "/components/0/reveal/why",
+      hint: "a reveal is { answer, note? }",
+    });
     for (const key of ["__proto__", "constructor", "prototype"]) {
       const value = JSON.parse(`{ "answer": "kotor", "${key}": { "polluted": true } }`);
-      expect(reveal(value), key).toMatchObject({ path: `/components/0/reveal/${key}`, message: `${key} is not a reveal field` });
+      expect(reveal(value), key).toMatchObject({
+        path: `/components/0/reveal/${key}`,
+        message: `${key} is not a reveal field`,
+      });
     }
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   it("refuses a binding or a call inside a reveal: the whole reveal binds", () => {
-    expect(reveal({ answer: { path: "/answer" } })).toMatchObject({ path: "/components/0/reveal/answer", message: "bind the whole reveal", hint: '"reveal": { "path": "/reveal" }' });
-    expect(reveal({ answer: "kotor", note: { call: "formatString", args: { value: "x" } } })).toMatchObject({ path: "/components/0/reveal/note", message: "bind the whole reveal" });
-    expect(reveal("valletta")).toMatchObject({ path: "/components/0/reveal", message: "a reveal is { answer, note? }: the right option's value and one line on why" });
+    expect(reveal({ answer: { path: "/answer" } })).toMatchObject({
+      path: "/components/0/reveal/answer",
+      message: "bind the whole reveal",
+      hint: '"reveal": { "path": "/reveal" }',
+    });
+    expect(reveal({ answer: "kotor", note: { call: "formatString", args: { value: "x" } } })).toMatchObject({
+      path: "/components/0/reveal/note",
+      message: "bind the whole reveal",
+    });
+    expect(reveal("valletta")).toMatchObject({
+      path: "/components/0/reveal",
+      message: "a reveal is { answer, note? }: the right option's value and one line on why",
+    });
   });
 
   it("refuses a reveal on a choice that answers nothing, under a table's columns, with a detail, or with its pick written", () => {
@@ -181,7 +241,9 @@ describe("ChoiceCards.reveal: written in the card", () => {
       path: "/components/0/reveal",
       message: "a reveal follows an answer: give the choice an action",
     });
-    expect(refusal(question({ layout: "columns", columns: 4, autoSubmit: undefined }))).toMatchObject({ path: "/components/0/layout" });
+    expect(refusal(question({ layout: "columns", columns: 4, autoSubmit: undefined }))).toMatchObject({
+      path: "/components/0/layout",
+    });
     expect(
       refusal({
         components: [
@@ -207,17 +269,28 @@ describe("ChoiceCards.reveal: written in the card", () => {
   });
 
   it("refuses a question whose pick the data already holds, and takes one unpicked or empty", () => {
-    expect(refusal(question({}, { pick: "kotor" }))).toMatchObject({ path: "/data/pick", message: "a question starts unpicked: leave /pick out of the data" });
+    expect(refusal(question({}, { pick: "kotor" }))).toMatchObject({
+      path: "/data/pick",
+      message: "a question starts unpicked: leave /pick out of the data",
+    });
     expect(refusal(question({}, { pick: ["kotor"] }))).toMatchObject({ path: "/data/pick" });
     for (const pick of [undefined, "", []]) {
-      expect(stored(question({}, pick === undefined ? { other: 1 } : { pick })).reveal, JSON.stringify(pick)).toBeDefined();
+      expect(
+        stored(question({}, pick === undefined ? { other: 1 } : { pick })).reveal,
+        JSON.stringify(pick),
+      ).toBeDefined();
     }
     // The same rule for the door, which validates the structure and the data apart.
     const card = stored(question());
-    expect(checkUnpickedQuestions({ components: [card] }, { pick: "kotor" })).toMatchObject({ ok: false, errors: [{ path: "/data/pick" }] });
+    expect(checkUnpickedQuestions({ components: [card] }, { pick: "kotor" })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick" }],
+    });
     expect(checkUnpickedQuestions({ components: [card] }, {})).toEqual({ ok: true });
     // A choice with no reveal starts as the agent seeds it.
-    expect(checkUnpickedQuestions({ components: [{ ...card, reveal: undefined }] }, { pick: "kotor" })).toEqual({ ok: true });
+    expect(checkUnpickedQuestions({ components: [{ ...card, reveal: undefined }] }, { pick: "kotor" })).toEqual({
+      ok: true,
+    });
     // ui_update may still set the pick: the lists check knows nothing of it.
     expect(checkBoundLists({ components: [card] }, { pick: "kotor" })).toEqual({ ok: true });
   });
@@ -230,7 +303,9 @@ describe("ChoiceCards.reveal: bound to the data", () => {
 
   it("stores a bound reveal over bound options, and the lists check takes its data", () => {
     const components = bound();
-    expect(stored({ components, data: { options: OPTIONS, reveal: { answer: "valletta", note: "n" } } }).reveal).toEqual({ path: "/reveal" });
+    expect(
+      stored({ components, data: { options: OPTIONS, reveal: { answer: "valletta", note: "n" } } }).reveal,
+    ).toEqual({ path: "/reveal" });
     expect(checkBoundLists({ components }, { options: OPTIONS, reveal: { answer: "kotor" } })).toEqual({ ok: true });
     // Not there yet: nothing to check.
     expect(checkBoundLists({ components }, { options: OPTIONS })).toEqual({ ok: true });
@@ -242,19 +317,34 @@ describe("ChoiceCards.reveal: bound to the data", () => {
       errors: [{ path: "/data/reveal/answer", message: '"rhodes" is not one of the options', hint: VALUES }],
     });
     // At ui_show the data is held the same way.
-    expect(refusal({ components: bound(), data: { options: OPTIONS, reveal: { answer: "rhodes" } } })).toMatchObject({ path: "/data/reveal/answer" });
+    expect(refusal({ components: bound(), data: { options: OPTIONS, reveal: { answer: "rhodes" } } })).toMatchObject({
+      path: "/data/reveal/answer",
+    });
   });
 
   it("refuses a reveal in the data it cannot read, at its pointer", () => {
     const at = (value: unknown) => checkBoundLists({ components: bound() }, { options: OPTIONS, reveal: value });
-    expect(at({ answer: "kotor", why: "x" })).toMatchObject({ ok: false, errors: [{ path: "/data/reveal/why", message: "a reveal has no why" }] });
+    expect(at({ answer: "kotor", why: "x" })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/reveal/why", message: "a reveal has no why" }],
+    });
     expect(at("kotor")).toMatchObject({ ok: false, errors: [{ path: "/data/reveal" }] });
     expect(at({ answer: [] })).toMatchObject({ ok: false, errors: [{ path: "/data/reveal/answer" }] });
     expect(at({ answer: ["kotor", "valletta"] })).toMatchObject({
       ok: false,
-      errors: [{ path: "/data/reveal/answer", message: "one pick has one right answer; several right need variant multipleSelection" }],
+      errors: [
+        {
+          path: "/data/reveal/answer",
+          message: "one pick has one right answer; several right need variant multipleSelection",
+        },
+      ],
     });
-    expect(checkBoundLists({ components: bound({ variant: "multipleSelection", autoSubmit: undefined }) }, { options: OPTIONS, reveal: { answer: ["kotor", "valletta"] } })).toEqual({
+    expect(
+      checkBoundLists(
+        { components: bound({ variant: "multipleSelection", autoSubmit: undefined }) },
+        { options: OPTIONS, reveal: { answer: ["kotor", "valletta"] } },
+      ),
+    ).toEqual({
       ok: true,
     });
   });
@@ -264,17 +354,33 @@ describe("ChoiceCards.reveal: bound to the data", () => {
     expect(checkBoundLists({ components: literalReveal }, { options: OPTIONS })).toEqual({ ok: true });
     expect(checkBoundLists({ components: literalReveal }, { options: OPTIONS.slice(0, 2) })).toEqual({
       ok: false,
-      errors: [{ path: "/data/options", message: 'no option has the value "valletta", the reveal\'s answer', hint: "one of: dubrovnik, kotor" }],
+      errors: [
+        {
+          path: "/data/options",
+          message: 'no option has the value "valletta", the reveal\'s answer',
+          hint: "one of: dubrovnik, kotor",
+        },
+      ],
     });
     const boundReveal = bound({ options: OPTIONS });
     expect(checkBoundLists({ components: boundReveal }, { reveal: { answer: "kotor" } })).toEqual({ ok: true });
-    expect(checkBoundLists({ components: boundReveal }, { reveal: { answer: "split" } })).toMatchObject({ ok: false, errors: [{ path: "/data/reveal/answer", hint: VALUES }] });
+    expect(checkBoundLists({ components: boundReveal }, { reveal: { answer: "split" } })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/reveal/answer", hint: VALUES }],
+    });
   });
 
   it("reads a question under a template item in its own scope", () => {
     const components: Component[] = [
       { id: "root", component: "Column", children: { componentId: "q", path: "/questions" } },
-      { id: "q", component: "ChoiceCards", options: { path: "options" }, reveal: { path: "reveal" }, value: { path: "pick" }, action: ANSWER },
+      {
+        id: "q",
+        component: "ChoiceCards",
+        options: { path: "options" },
+        reveal: { path: "reveal" },
+        value: { path: "pick" },
+        action: ANSWER,
+      },
     ];
     const questions = [
       { options: OPTIONS, reveal: { answer: "kotor" } },
@@ -290,9 +396,23 @@ describe("ChoiceCards.reveal: bound to the data", () => {
 describe("reading a reveal", () => {
   it("reads right, wrong and nothing picked, from a string (the web) or a list (a channel)", () => {
     const literal = { answer: "valletta", note: "The Grand Harbour." };
-    expect(readChoiceReveal(literal, "valletta")).toEqual({ answer: ["valletta"], note: "The Grand Harbour.", picked: ["valletta"], verdict: "right" });
-    expect(readChoiceReveal(literal, ["kotor"])).toEqual({ answer: ["valletta"], note: "The Grand Harbour.", picked: ["kotor"], verdict: "wrong" });
-    expect(readChoiceReveal({ answer: "valletta" }, undefined)).toEqual({ answer: ["valletta"], picked: [], verdict: "none" });
+    expect(readChoiceReveal(literal, "valletta")).toEqual({
+      answer: ["valletta"],
+      note: "The Grand Harbour.",
+      picked: ["valletta"],
+      verdict: "right",
+    });
+    expect(readChoiceReveal(literal, ["kotor"])).toEqual({
+      answer: ["valletta"],
+      note: "The Grand Harbour.",
+      picked: ["kotor"],
+      verdict: "wrong",
+    });
+    expect(readChoiceReveal({ answer: "valletta" }, undefined)).toEqual({
+      answer: ["valletta"],
+      picked: [],
+      verdict: "none",
+    });
     expect(readChoiceReveal({ answer: "valletta" }, "")).toMatchObject({ verdict: "none" });
     expect(readChoiceReveal({ answer: "valletta" }, [])).toMatchObject({ verdict: "none" });
   });
@@ -305,7 +425,18 @@ describe("reading a reveal", () => {
   });
 
   it("is null for a reveal it cannot read", () => {
-    for (const value of [undefined, null, "valletta", [], {}, { answer: "" }, { answer: [] }, { answer: [1] }, { answer: 3 }, { path: "/reveal" }]) {
+    for (const value of [
+      undefined,
+      null,
+      "valletta",
+      [],
+      {},
+      { answer: "" },
+      { answer: [] },
+      { answer: [1] },
+      { answer: 3 },
+      { path: "/reveal" },
+    ]) {
       expect(readChoiceReveal(value, "valletta"), JSON.stringify(value)).toBeNull();
     }
   });
@@ -321,7 +452,9 @@ describe("reading a reveal", () => {
     expect(choiceRevealed(boundCard, { pick: "kotor" })).toBe(false);
     const noAction = { components: [{ ...card.components[0], action: undefined }] };
     expect(choiceRevealed(noAction, { pick: "kotor" })).toBe(false);
-    expect(choiceRevealed({ components: [{ ...card.components[0], reveal: undefined }] }, { pick: "kotor" })).toBe(false);
+    expect(choiceRevealed({ components: [{ ...card.components[0], reveal: undefined }] }, { pick: "kotor" })).toBe(
+      false,
+    );
     for (const odd of [null, undefined, {}, { components: "x" }]) {
       expect(choiceRevealed(odd, { pick: "kotor" })).toBe(false);
     }
@@ -353,15 +486,27 @@ describe("CardStack.back: a deck that turns over", () => {
       hint: '"path": "/cards"',
     });
     for (const choose of [true, { path: "/choose" }]) {
-      expect(refusal(deck({ choose })), JSON.stringify(choose)).toMatchObject({ path: "/components/0/choose", message: "a deck that turns over marks each card; it picks none" });
+      expect(refusal(deck({ choose })), JSON.stringify(choose)).toMatchObject({
+        path: "/components/0/choose",
+        message: "a deck that turns over marks each card; it picks none",
+      });
     }
     expect(stored(deck({ choose: false })).choose).toBe(false);
   });
 
   it("refuses a back with no component, or one that is not in the card, or a back that contains the deck", () => {
     expect(refusal(deck({ back: { path: "/cards" } }))).toMatchObject({ path: "/components/0/back/componentId" });
-    expect(refusal(deck({ back: { componentId: "nope", path: "/cards" } }))).toMatchObject({ path: "/components/0/back/componentId", message: 'no component has the id "nope"' });
-    expect(refusal(deck({ back: { componentId: "loop", path: "/cards" } }, [{ id: "loop", component: "Column", children: ["root"] }]))).toMatchObject({
+    expect(refusal(deck({ back: { componentId: "nope", path: "/cards" } }))).toMatchObject({
+      path: "/components/0/back/componentId",
+      message: 'no component has the id "nope"',
+    });
+    expect(
+      refusal(
+        deck({ back: { componentId: "loop", path: "/cards" } }, [
+          { id: "loop", component: "Column", children: ["root"] },
+        ]),
+      ),
+    ).toMatchObject({
       message: expect.stringMatching(/contains itself/),
     });
   });
@@ -369,7 +514,13 @@ describe("CardStack.back: a deck that turns over", () => {
   it("counts a face and a back per card: 20 cards of the flip-cards shape are 141 nodes, 58 pass the cap", () => {
     // flip-cards: the deck, then per card a face of four parts and a back of three.
     const components = [
-      { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" }, value: { path: "/marks" } },
+      {
+        id: "root",
+        component: "CardStack",
+        children: { componentId: "front", path: "/cards" },
+        back: { componentId: "back", path: "/cards" },
+        value: { path: "/marks" },
+      },
       { id: "front", component: "Column", children: ["picture", "word", "hint"] },
       { id: "picture", component: "Image", url: { path: "image" } },
       { id: "word", component: "Text", text: { path: "front" } },
@@ -394,7 +545,12 @@ describe("CardStack.back: a deck that turns over", () => {
     expect(checkBoundLists({ components: backOnly }, { cards: cards(LIMITS.maxListItems) })).toEqual({ ok: true });
     expect(checkBoundLists({ components: backOnly }, { cards: cards(LIMITS.maxListItems + 1) })).toMatchObject({
       ok: false,
-      errors: [{ path: "/data/cards", message: `at most ${LIMITS.maxListItems} here, the most a CardStack repeats a component for (got ${LIMITS.maxListItems + 1})` }],
+      errors: [
+        {
+          path: "/data/cards",
+          message: `at most ${LIMITS.maxListItems} here, the most a CardStack repeats a component for (got ${LIMITS.maxListItems + 1})`,
+        },
+      ],
     });
   });
 
@@ -404,17 +560,36 @@ describe("CardStack.back: a deck that turns over", () => {
     expect(check([{ value: "manzana" }, { id: "pan" }, { value: "queso", id: "q" }])).toEqual({ ok: true });
     expect(check([{ value: "manzana" }, { front: "el pan" }])).toEqual({
       ok: false,
-      errors: [{ path: "/data/cards/1/value", message: "each card needs a value, the key its mark is written under", hint: expect.stringMatching(/unique to the card/) }],
+      errors: [
+        {
+          path: "/data/cards/1/value",
+          message: "each card needs a value, the key its mark is written under",
+          hint: expect.stringMatching(/unique to the card/),
+        },
+      ],
     });
     for (const value of ["", "x".repeat(LIMITS.maxLabelChars + 1), "__proto__", "constructor", 7]) {
-      expect(check([{ value }]), JSON.stringify(value)).toMatchObject({ ok: false, errors: [{ path: "/data/cards/0/value" }] });
+      expect(check([{ value }]), JSON.stringify(value)).toMatchObject({
+        ok: false,
+        errors: [{ path: "/data/cards/0/value" }],
+      });
     }
     expect(check([{ value: "pan" }, { value: "pan" }])).toMatchObject({
       ok: false,
-      errors: [{ path: "/data/cards/1/value", message: '"pan" is card 0\'s value too: each card needs its own, the key its mark is written under' }],
+      errors: [
+        {
+          path: "/data/cards/1/value",
+          message: '"pan" is card 0\'s value too: each card needs its own, the key its mark is written under',
+        },
+      ],
     });
     // A deck that is not marked (no bound value) needs none.
-    expect(checkBoundLists({ components: deck({ value: undefined, action: undefined }).components }, { cards: [{ front: "a" }, { front: "b" }] })).toEqual({ ok: true });
+    expect(
+      checkBoundLists(
+        { components: deck({ value: undefined, action: undefined }).components },
+        { cards: [{ front: "a" }, { front: "b" }] },
+      ),
+    ).toEqual({ ok: true });
     // At ui_show the data is held the same way.
     expect(refusal({ ...deck(), data: { cards: [{ front: "a" }] } })).toMatchObject({ path: "/data/cards/0/value" });
   });
@@ -448,11 +623,23 @@ describe("CardStack.back: a deck that turns over", () => {
           { ...stack, id: "stack" },
           front,
           back,
-          { id: "tap", component: "ChoiceCards", options: OPTIONS, value: { path: "/pick" }, autoSubmit: true, action: ANSWER },
+          {
+            id: "tap",
+            component: "ChoiceCards",
+            options: OPTIONS,
+            value: { path: "/pick" },
+            autoSubmit: true,
+            action: ANSWER,
+          },
         ],
       };
     };
-    expect(refusal(card({}))).toMatchObject({ path: "/components/4/autoSubmit", message: expect.stringMatching(/a card with another input keeps the footer: a tap would answer before "stack" is set/) });
+    expect(refusal(card({}))).toMatchObject({
+      path: "/components/4/autoSubmit",
+      message: expect.stringMatching(
+        /a card with another input keeps the footer: a tap would answer before "stack" is set/,
+      ),
+    });
     // A read-only flip deck is not an input.
     expect(validateCardStructure(card({ value: undefined, action: undefined })).ok).toBe(true);
   });
@@ -460,9 +647,16 @@ describe("CardStack.back: a deck that turns over", () => {
 
 describe("CardStack.value: a pick, or the person's marks", () => {
   it("stores a chosen card's value as it was: decks stored before validate the same", () => {
-    const chooser = { components: [{ id: "root", component: "CardStack", children: ["a"], choose: true, value: "a" }, { id: "a", component: "Text", text: "A" }] };
+    const chooser = {
+      components: [
+        { id: "root", component: "CardStack", children: ["a"], choose: true, value: "a" },
+        { id: "a", component: "Text", text: "A" },
+      ],
+    };
     expect(stored(chooser)).toEqual(chooser.components[0]);
-    expect(stored({ components: [{ ...chooser.components[0], value: { path: "/chosen" } }, chooser.components[1]] }).value).toEqual({ path: "/chosen" });
+    expect(
+      stored({ components: [{ ...chooser.components[0], value: { path: "/chosen" } }, chooser.components[1]] }).value,
+    ).toEqual({ path: "/chosen" });
   });
 
   it("refuses marks written in the card: they are the person's", () => {
@@ -471,13 +665,25 @@ describe("CardStack.value: a pick, or the person's marks", () => {
       message: "the marks are the person's: bind value",
       hint: '"value": { "path": "/marks" }',
     });
-    expect(refusal(deck({ value: "x".repeat(LIMITS.maxLabelChars + 1) }))).toMatchObject({ path: "/components/0/value" });
+    expect(refusal(deck({ value: "x".repeat(LIMITS.maxLabelChars + 1) }))).toMatchObject({
+      path: "/components/0/value",
+    });
     expect(refusal(deck({ value: 4 }))).toMatchObject({ path: "/components/0/value", message: "expected a string" });
   });
 
   it("reads marks: a record of knew or not-yet by card, nothing else", () => {
     expect(readDeckMarks({ manzana: "knew", pan: "not-yet" })).toEqual({ manzana: "knew", pan: "not-yet" });
-    for (const value of [undefined, null, "knew", ["knew"], {}, { manzana: "maybe" }, { manzana: 1 }, JSON.parse('{ "__proto__": "knew" }'), { constructor: "knew" }]) {
+    for (const value of [
+      undefined,
+      null,
+      "knew",
+      ["knew"],
+      {},
+      { manzana: "maybe" },
+      { manzana: 1 },
+      JSON.parse('{ "__proto__": "knew" }'),
+      { constructor: "knew" },
+    ]) {
       expect(readDeckMarks(value), JSON.stringify(value)).toBeNull();
     }
   });
@@ -489,17 +695,31 @@ describe("a question's pick is one of its options (the typed answer's door)", ()
 
   it("takes no pick, an option's value, or a channel's list of one", () => {
     for (const pick of [undefined, null, "", [], "valletta", ["kotor"]]) {
-      expect(checkQuestionPicks(card(), pick === undefined ? {} : { pick }), JSON.stringify(pick)).toEqual({ ok: true });
+      expect(checkQuestionPicks(card(), pick === undefined ? {} : { pick }), JSON.stringify(pick)).toEqual({
+        ok: true,
+      });
     }
   });
 
   it("refuses the person's own words, at the pick, with the values: they would be drawn as wrong", () => {
     expect(checkQuestionPicks(card(), { pick: "Valletta" })).toEqual({
       ok: false,
-      errors: [{ path: "/data/pick", message: '"Valletta" is not one of the options: a pick is an option\'s value', hint: HINT }],
+      errors: [
+        {
+          path: "/data/pick",
+          message: '"Valletta" is not one of the options: a pick is an option\'s value',
+          hint: HINT,
+        },
+      ],
     });
-    expect(checkQuestionPicks(card(), { pick: 3 })).toMatchObject({ ok: false, errors: [{ path: "/data/pick", message: "a pick is an option's value" }] });
-    expect(checkQuestionPicks(card(), { pick: ["Kotor"] })).toMatchObject({ ok: false, errors: [{ path: "/data/pick/0", hint: HINT }] });
+    expect(checkQuestionPicks(card(), { pick: 3 })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick", message: "a pick is an option's value" }],
+    });
+    expect(checkQuestionPicks(card(), { pick: ["Kotor"] })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick/0", hint: HINT }],
+    });
   });
 
   it("takes one pick on a question that takes one, and several from the options on one that takes several", () => {
@@ -507,15 +727,25 @@ describe("a question's pick is one of its options (the typed answer's door)", ()
       ok: false,
       errors: [{ path: "/data/pick", message: "this question takes one pick: one option's value" }],
     });
-    const several = card({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "valletta"] } });
+    const several = card({
+      variant: "multipleSelection",
+      autoSubmit: undefined,
+      reveal: { answer: ["kotor", "valletta"] },
+    });
     expect(checkQuestionPicks(several, { pick: ["kotor", "valletta"] })).toEqual({ ok: true });
-    expect(checkQuestionPicks(several, { pick: ["kotor", "Valletta"] })).toMatchObject({ ok: false, errors: [{ path: "/data/pick/1" }] });
+    expect(checkQuestionPicks(several, { pick: ["kotor", "Valletta"] })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick/1" }],
+    });
   });
 
   it("reads options bound to the data, and leaves a choice with no reveal alone", () => {
     const bound = card({ options: { path: "/options" } });
     expect(checkQuestionPicks(bound, { options: OPTIONS, pick: "kotor" })).toEqual({ ok: true });
-    expect(checkQuestionPicks(bound, { options: OPTIONS, pick: "zadar" })).toMatchObject({ ok: false, errors: [{ path: "/data/pick", hint: HINT }] });
+    expect(checkQuestionPicks(bound, { options: OPTIONS, pick: "zadar" })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick", hint: HINT }],
+    });
     expect(checkQuestionPicks(card({ reveal: undefined }), { pick: "anything" })).toEqual({ ok: true });
   });
 });
@@ -523,7 +753,13 @@ describe("a question's pick is one of its options (the typed answer's door)", ()
 describe("the drawn-node cap, held at the door", () => {
   // flip-cards with a picture on the back: per card a face of four parts and a back of three, as the reviewer's deck.
   const components = [
-    { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" }, value: { path: "/marks" } },
+    {
+      id: "root",
+      component: "CardStack",
+      children: { componentId: "front", path: "/cards" },
+      back: { componentId: "back", path: "/cards" },
+      value: { path: "/marks" },
+    },
     { id: "front", component: "Column", children: ["picture", "word", "hint"] },
     { id: "picture", component: "Image", url: { path: "image" } },
     { id: "word", component: "Text", text: { path: "front" } },
@@ -532,7 +768,9 @@ describe("the drawn-node cap, held at the door", () => {
     { id: "meaning", component: "Text", text: { path: "back" } },
     { id: "back-picture", component: "Image", url: { path: "backImage" } },
   ];
-  const cards = (n: number) => ({ cards: Array.from({ length: n }, (_, i) => ({ value: `c${i}`, front: `f${i}`, back: `b${i}` })) });
+  const cards = (n: number) => ({
+    cards: Array.from({ length: n }, (_, i) => ({ value: `c${i}`, front: `f${i}`, back: `b${i}` })),
+  });
 
   it("takes 57 cards of the flip-cards shape and refuses 58 and 100 at the list, naming how many fit", () => {
     expect(checkRenderedNodes({ components }, cards(57))).toEqual({ ok: true });
@@ -552,7 +790,10 @@ describe("the drawn-node cap, held at the door", () => {
 
   it("refuses the same card through the structure check when it is given its data", () => {
     expect(validateCardStructure({ components, data: cards(57) }).ok).toBe(true);
-    expect(refusal({ components, data: cards(100) })).toMatchObject({ path: "/data/cards", message: expect.stringMatching(/at most 57 of these 100 fit/) });
+    expect(refusal({ components, data: cards(100) })).toMatchObject({
+      path: "/data/cards",
+      message: expect.stringMatching(/at most 57 of these 100 fit/),
+    });
   });
 
   it("finds what fits of a list under another: 20 groups of 30 rows draw at most 12 groups", () => {
@@ -561,10 +802,15 @@ describe("the drawn-node cap, held at the door", () => {
       { id: "group", component: "Column", children: { componentId: "row", path: "rows" } },
       { id: "row", component: "Text", text: { path: "t" } },
     ];
-    const groups = (n: number) => ({ groups: Array.from({ length: n }, () => ({ rows: Array.from({ length: 30 }, () => ({ t: "x" })) })) });
+    const groups = (n: number) => ({
+      groups: Array.from({ length: n }, () => ({ rows: Array.from({ length: 30 }, () => ({ t: "x" })) })),
+    });
     // 1 + 31 a group: 12 groups are 373 nodes, 13 are 404.
     expect(countRenderedNodes({ components: nested }, groups(12))).toBe(373);
     expect(checkRenderedNodes({ components: nested }, groups(12))).toEqual({ ok: true });
-    expect(checkRenderedNodes({ components: nested }, groups(20))).toMatchObject({ ok: false, errors: [{ path: "/data/groups", message: expect.stringMatching(/at most 12 of these 20 fit/) }] });
+    expect(checkRenderedNodes({ components: nested }, groups(20))).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/groups", message: expect.stringMatching(/at most 12 of these 20 fit/) }],
+    });
   });
 });

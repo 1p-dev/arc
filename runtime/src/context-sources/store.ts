@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const LEGACY_IMPORT_MARKER = "fold_sources_legacy_import_v1";

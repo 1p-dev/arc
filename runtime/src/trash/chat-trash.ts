@@ -3,7 +3,6 @@ import { loadConfig } from "../config/io.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { resolveMainSessionKey } from "../config/sessions/main-session.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   captureChatTrashProof,
   dropCapturedChatTrashHistoryIndexes,
@@ -13,6 +12,7 @@ import {
   type ChatTrashParentRelation,
   type ChatTrashProofSnapshotV1,
 } from "../gateway/chat-trash-proof.js";
+import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 import { getTrashItem, putTrashItem } from "./store.js";

@@ -40,12 +40,12 @@ describe("agent protected path operations", () => {
   it("protects the broker control and data runtime directory", async () => {
     const policy = createPolicy();
 
-    await expect(policy.assertPath({ path: "/run/player-one-vault/control.sock", operation: "read" })).rejects.toBeInstanceOf(
-      AgentProtectedPathError,
-    );
-    await expect(policy.assertPath({ path: "/run/player-one-vault/data.sock", operation: "serve" })).rejects.toBeInstanceOf(
-      AgentProtectedPathError,
-    );
+    await expect(
+      policy.assertPath({ path: "/run/player-one-vault/control.sock", operation: "read" }),
+    ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    await expect(
+      policy.assertPath({ path: "/run/player-one-vault/data.sock", operation: "serve" }),
+    ).rejects.toBeInstanceOf(AgentProtectedPathError);
   });
 
   it("validates both copy endpoints", async () => {

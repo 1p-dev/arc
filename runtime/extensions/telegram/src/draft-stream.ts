@@ -1,6 +1,6 @@
+import type { Bot } from "grammy";
 import { createFinalizableDraftLifecycle } from "player-one/plugin-sdk/channel-lifecycle";
 import { resolveGlobalSingleton } from "player-one/plugin-sdk/text-runtime";
-import type { Bot } from "grammy";
 import { buildTelegramThreadParams, type TelegramThreadSpec } from "./bot/helpers.js";
 import { isSafeToRetrySendError, isTelegramClientRejection } from "./network-errors.js";
 

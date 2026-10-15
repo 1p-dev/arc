@@ -22,7 +22,9 @@ type CreateCommandBotResult = {
 };
 
 const skillCommandMocks = vi.hoisted(() => ({
-  listSkillCommandsForAgents: vi.fn<(params: { cfg: PlayerOneConfig; agentIds?: string[] }) => SkillCommandSpec[]>(() => []),
+  listSkillCommandsForAgents: vi.fn<(params: { cfg: PlayerOneConfig; agentIds?: string[] }) => SkillCommandSpec[]>(
+    () => [],
+  ),
 }));
 
 const deliveryMocks = vi.hoisted(() => ({

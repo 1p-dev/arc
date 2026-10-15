@@ -1,6 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { closePlayerOneDb, getPlayerOneDb, runPlayerOneDbWrite, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
+import {
+  closePlayerOneDb,
+  getPlayerOneDb,
+  runPlayerOneDbWrite,
+  setPlayerOneDbPathForTests,
+} from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { chatKindSqlCase } from "../sessions/session-kind.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";

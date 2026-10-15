@@ -107,7 +107,9 @@ describe("buildSandboxCreateArgs", () => {
         "1.5",
       ]),
     );
-    expect(args).toEqual(expect.arrayContaining(["--env", "LANG=C.UTF-8", "--env", `PLAYER_ONE_CLI=${PLAYER_ONE_CLI_ENV_VALUE}`]));
+    expect(args).toEqual(
+      expect.arrayContaining(["--env", "LANG=C.UTF-8", "--env", `PLAYER_ONE_CLI=${PLAYER_ONE_CLI_ENV_VALUE}`]),
+    );
 
     const ulimitValues: string[] = [];
     for (let i = 0; i < args.length; i += 1) {
@@ -138,7 +140,9 @@ describe("buildSandboxCreateArgs", () => {
       },
     });
 
-    expect(args).toEqual(expect.arrayContaining(["--env", "NODE_ENV=test", "--env", `PLAYER_ONE_CLI=${PLAYER_ONE_CLI_ENV_VALUE}`]));
+    expect(args).toEqual(
+      expect.arrayContaining(["--env", "NODE_ENV=test", "--env", `PLAYER_ONE_CLI=${PLAYER_ONE_CLI_ENV_VALUE}`]),
+    );
   });
 
   it("emits -v flags for safe custom binds", () => {

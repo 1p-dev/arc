@@ -2588,7 +2588,8 @@ describe("gateway chat history usage ledger", () => {
     );
 
     const appended = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
-    const appendedLedger = (appended.messages[0] as { __playerOne?: { usageLedger?: unknown } }).__playerOne?.usageLedger;
+    const appendedLedger = (appended.messages[0] as { __playerOne?: { usageLedger?: unknown } }).__playerOne
+      ?.usageLedger;
     expect(appendedLedger).toEqual({
       version: 1,
       epoch: 0,

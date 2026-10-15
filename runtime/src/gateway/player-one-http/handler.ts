@@ -10,11 +10,11 @@ import { VAULT_IMPORT_CAPABILITY_HEADER, VAULT_IMPORT_RUNTIME_HEADER } from "../
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/generated-media-destination.js";
+import { getCardVaultTickets, isCardVaultTicket } from "../../ui-cards/vault-tickets.js";
 import { resolveDefaultAgentId } from "../../vault/access.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import { VAULT_CAPTURE_MAX_BYTES, vaultAgentImportStore, vaultCaptureStore } from "../../vault/capture.js";
 import type { VaultCaptureBinding, VaultCaptureIntent } from "../../vault/capture.js";
-import { getCardVaultTickets, isCardVaultTicket } from "../../ui-cards/vault-tickets.js";
 import { vaultCorsHeaders, vaultRequestOrigin } from "../../vault/cors.js";
 import { isDirectLoopbackVaultImport } from "../../vault/import-http.js";
 import { getVaultService } from "../../vault/runtime.js";
@@ -52,7 +52,19 @@ const getConfigPath = (): string => resolvePlayerOneConfigPath();
 const statePath = playerOneStatePath;
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { createReadStream, readFileSync } from "fs";
-import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, truncate, writeFile } from "fs/promises";
+import {
+  appendFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 
@@ -183,11 +195,7 @@ function getGatewayToken(): string | undefined {
   // local dev falls back to gateway.auth.token in 1p.json
   // so the supervisor's `pnpm gateway:dev` (which doesn't export the token
   // env var) can still serve /__jobs__/* uploads without manual env setup.
-  return (
-    process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() ||
-    readGatewayTokenFromConfig() ||
-    undefined
-  );
+  return process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || readGatewayTokenFromConfig() || undefined;
 }
 
 /**
@@ -2062,7 +2070,9 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         if (material.length === 0) {
           throw new Error("Vault capture material is empty");
         }
-        const staged = getCardVaultTickets().stage(nonce, material, { persist: url.searchParams.get("persist") === "1" });
+        const staged = getCardVaultTickets().stage(nonce, material, {
+          persist: url.searchParams.get("persist") === "1",
+        });
         if (!staged.ok) {
           json(res, CARD_STAGE_STATUS[staged.reason], { error: staged.reason, message: staged.message });
           return;

@@ -26,7 +26,10 @@ import { catalogWorkspaceSkillFileByDir, ensureSkillCatalog, resetSkillCatalogFo
 
 let home: string;
 let workspaceDir: string;
-const previous = { PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
+const previous = {
+  PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+};
 
 function writeSkill(root: string, name: string): string {
   const dir = path.join(root, name);

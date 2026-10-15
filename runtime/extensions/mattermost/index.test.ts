@@ -3,7 +3,10 @@ import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js
 import plugin from "./index.js";
 import type { PlayerOnePluginApi } from "./runtime-api.js";
 
-function createApi(registrationMode: PlayerOnePluginApi["registrationMode"], registerHttpRoute = vi.fn()): PlayerOnePluginApi {
+function createApi(
+  registrationMode: PlayerOnePluginApi["registrationMode"],
+  registerHttpRoute = vi.fn(),
+): PlayerOnePluginApi {
   return createTestPluginApi({
     id: "mattermost",
     name: "Mattermost",

@@ -25,8 +25,8 @@
 
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";

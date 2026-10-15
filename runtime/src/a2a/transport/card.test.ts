@@ -44,7 +44,9 @@ describe("the agent card", () => {
     expect(card.capabilities?.pushNotifications).toBe(true);
     expect(buildA2aOpenCard({ endpointUrl: ENDPOINT }).capabilities?.pushNotifications).toBe(false);
     expect(card.capabilities?.extendedAgentCard ?? false).toBe(false);
-    expect(card.capabilities?.extensions?.map((extension) => extension.uri)).toEqual([A2A_PLAYER_ONE_CARD_EXTENSION_URI]);
+    expect(card.capabilities?.extensions?.map((extension) => extension.uri)).toEqual([
+      A2A_PLAYER_ONE_CARD_EXTENSION_URI,
+    ]);
     expect(card.securitySchemes).toEqual({});
   });
 

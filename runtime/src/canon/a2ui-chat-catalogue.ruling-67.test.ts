@@ -23,7 +23,9 @@ import {
 
 type Component = Record<string, unknown> & { id: string; component: string };
 
-const one = (component: string, props: Record<string, unknown>) => ({ components: [{ id: "root", component, ...props }] });
+const one = (component: string, props: Record<string, unknown>) => ({
+  components: [{ id: "root", component, ...props }],
+});
 
 function stored(input: unknown): Component {
   const result = validateCardStructure(input);
@@ -58,7 +60,12 @@ describe("Mark: a carrier's, a brand's or a person's mark", () => {
   it("is a display component with no children, taken by no choice, input or collection list", () => {
     expect(COMPONENTS.Mark.children).toBe("none");
     expect(Object.keys(COMPONENTS.Mark.props).toSorted()).toEqual(["accessibility", "code", "image", "tone", "weight"]);
-    expect(COMPONENTS.Mark.props.code).toMatchObject({ kind: "string", required: true, bindable: true, max: MARK_MAX_CHARS });
+    expect(COMPONENTS.Mark.props.code).toMatchObject({
+      kind: "string",
+      required: true,
+      bindable: true,
+      max: MARK_MAX_CHARS,
+    });
     expect(COMPONENTS.Mark.props.tone).toMatchObject({ kind: "enum", enum: TONES, bindable: true });
     expect(COMPONENTS.Mark.props.image).toMatchObject({ kind: "string", bindable: true, max: 2048 });
     expect(MARK_MAX_CHARS).toBe(3);
@@ -83,34 +90,69 @@ describe("Mark: a carrier's, a brand's or a person's mark", () => {
   });
 
   it("binds per item: the code, the tone and the logo, as a flight row binds its carrier", () => {
-    const component = stored(mark({ code: { path: "carrier" }, tone: { path: "carrierTone" }, image: { path: "/logos/0" } }));
-    expect(component).toMatchObject({ code: { path: "carrier" }, tone: { path: "carrierTone" }, image: { path: "/logos/0" } });
+    const component = stored(
+      mark({ code: { path: "carrier" }, tone: { path: "carrierTone" }, image: { path: "/logos/0" } }),
+    );
+    expect(component).toMatchObject({
+      code: { path: "carrier" },
+      tone: { path: "carrierTone" },
+      image: { path: "/logos/0" },
+    });
   });
 
   it("refuses a name where the code goes, with the hint to put it in a Text beside the mark", () => {
     const error = refusal(mark({ code: "Lufthansa" }));
     expect(error).toMatchObject({ path: "/components/0/code", message: "at most 3 characters (got 9)" });
-    expect(error.hint).toMatch(/one to 3 characters: a carrier's code \("BA"\) or initials \("JS"\); a name goes in a Text beside it/);
+    expect(error.hint).toMatch(
+      /one to 3 characters: a carrier's code \("BA"\) or initials \("JS"\); a name goes in a Text beside it/,
+    );
   });
 
   it("refuses an empty code, or one of spaces only, and a missing one, each with the hint", () => {
     for (const code of ["", "   "]) {
-      expect(refusal(mark({ code }))).toMatchObject({ path: "/components/0/code", message: "a Mark carries one to 3 characters", hint: expect.stringMatching(/carrier's code/) });
+      expect(refusal(mark({ code }))).toMatchObject({
+        path: "/components/0/code",
+        message: "a Mark carries one to 3 characters",
+        hint: expect.stringMatching(/carrier's code/),
+      });
     }
-    expect(refusal(one("Mark", { tone: "info" }))).toMatchObject({ path: "/components/0/code", message: "Mark needs code", hint: expect.stringMatching(/carrier's code/) });
+    expect(refusal(one("Mark", { tone: "info" }))).toMatchObject({
+      path: "/components/0/code",
+      message: "Mark needs code",
+      hint: expect.stringMatching(/carrier's code/),
+    });
   });
 
   it("refuses a logo that is not https, or is an SVG, with the hint", () => {
-    for (const image of ["http://logos.example.com/b.png", "https://logos.example.com/b.svg", "javascript:alert(1)", "data:image/png;base64,AAAA"]) {
-      expect(refusal(mark({ image }))).toMatchObject({ path: "/components/0/image", message: "a logo loads from https: only, and never an SVG", hint: expect.stringMatching(/https address of a logo/) });
+    for (const image of [
+      "http://logos.example.com/b.png",
+      "https://logos.example.com/b.svg",
+      "javascript:alert(1)",
+      "data:image/png;base64,AAAA",
+    ]) {
+      expect(refusal(mark({ image }))).toMatchObject({
+        path: "/components/0/image",
+        message: "a logo loads from https: only, and never an SVG",
+        hint: expect.stringMatching(/https address of a logo/),
+      });
     }
   });
 
   it("refuses a tone outside the canon's with the nearest one, and a code that is not a string", () => {
     expect(refusal(mark({ tone: "blue" }))).toMatchObject({ path: "/components/0/tone" });
-    expect(refusal(mark({ tone: "sucess" }))).toMatchObject({ path: "/components/0/tone", hint: "did you mean success?" });
-    expect(refusal(mark({ code: 12 }))).toMatchObject({ path: "/components/0/code", message: "expected a string", hint: expect.stringMatching(/carrier's code/) });
-    expect(refusal(mark({ code: "LH", label: "Lufthansa" }))).toMatchObject({ path: "/components/0/label", message: "Mark has no property label" });
+    expect(refusal(mark({ tone: "sucess" }))).toMatchObject({
+      path: "/components/0/tone",
+      hint: "did you mean success?",
+    });
+    expect(refusal(mark({ code: 12 }))).toMatchObject({
+      path: "/components/0/code",
+      message: "expected a string",
+      hint: expect.stringMatching(/carrier's code/),
+    });
+    expect(refusal(mark({ code: "LH", label: "Lufthansa" }))).toMatchObject({
+      path: "/components/0/label",
+      message: "Mark has no property label",
+    });
   });
 
   it("reads a bound code as the card draws it and a channel reads it: one line, three characters a reader counts", () => {
@@ -151,7 +193,15 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
       JSON.stringify({
         components: [
           { id: "root", component: "Column", children: ["plans", ...more.map((component) => component.id)] },
-          { id: "plans", component: "ChoiceCards", options: PLANS, value: { path: "/selection" }, action: choose, autoSubmit: true, ...props },
+          {
+            id: "plans",
+            component: "ChoiceCards",
+            options: PLANS,
+            value: { path: "/selection" },
+            action: choose,
+            autoSubmit: true,
+            ...props,
+          },
           ...more,
         ],
       }),
@@ -160,8 +210,14 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
 
   it("is a literal boolean on ChoiceCards", () => {
     expect(COMPONENTS.ChoiceCards.props.autoSubmit).toEqual({ kind: "boolean" });
-    expect(refusal(question({ autoSubmit: "yes" }))).toMatchObject({ path: "/components/1/autoSubmit", message: "expected true or false" });
-    expect(refusal(question({ autoSubmit: { path: "/tap" } }))).toMatchObject({ path: "/components/1/autoSubmit", message: "autoSubmit takes a literal boolean, not a binding" });
+    expect(refusal(question({ autoSubmit: "yes" }))).toMatchObject({
+      path: "/components/1/autoSubmit",
+      message: "expected true or false",
+    });
+    expect(refusal(question({ autoSubmit: { path: "/tap" } }))).toMatchObject({
+      path: "/components/1/autoSubmit",
+      message: "autoSubmit takes a literal boolean, not a binding",
+    });
   });
 
   it("stores the demo's question: one pick, its action, no other input; buttons and display components beside it are fine", () => {
@@ -175,7 +231,13 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
     ];
     expect(plansOf(question({}, beside))).toMatchObject({ autoSubmit: true });
     // Left false or out, a footer answers as before.
-    expect(plansOf(question({ autoSubmit: false }, [{ id: "name", component: "TextField", label: "Name", value: { path: "/name" } }]))).toMatchObject({ autoSubmit: false });
+    expect(
+      plansOf(
+        question({ autoSubmit: false }, [
+          { id: "name", component: "TextField", label: "Name", value: { path: "/name" } },
+        ]),
+      ),
+    ).toMatchObject({ autoSubmit: false });
   });
 
   it("stores a one-tap choice whose action a fill dropped: with nothing to answer it is a plain input (DECISIONS 68)", () => {
@@ -194,7 +256,15 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
   it("refuses a one-tap choice on a card with another input, naming it: a field, a segmented control, a second choice, a deck that picks", () => {
     for (const other of [
       { id: "name", component: "TextField", label: "Name", value: { path: "/name" } },
-      { id: "billing", component: "Segmented", value: { path: "/billing" }, options: [{ label: "Monthly", value: "m" }, { label: "Yearly", value: "y" }] },
+      {
+        id: "billing",
+        component: "Segmented",
+        value: { path: "/billing" },
+        options: [
+          { label: "Monthly", value: "m" },
+          { label: "Yearly", value: "y" },
+        ],
+      },
       { id: "extras", component: "ChoiceCards", options: PLANS, value: { path: "/extras" } },
       { id: "cars", component: "CardStack", children: [], choose: true },
       { id: "agree", component: "CheckBox", label: "I agree", value: false },
@@ -211,7 +281,14 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
     const input = {
       components: [
         { id: "root", component: "FormFlow", children: ["plans"], action: { event: { name: "submit" } } },
-        { id: "plans", component: "ChoiceCards", options: PLANS, value: { path: "/selection" }, action: choose, autoSubmit: true },
+        {
+          id: "plans",
+          component: "ChoiceCards",
+          options: PLANS,
+          value: { path: "/selection" },
+          action: choose,
+          autoSubmit: true,
+        },
       ],
     };
     expect(refusal(input)).toEqual({
@@ -235,7 +312,17 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
         components: [
           { id: "root", component: "List", children: ["head", "pick", ...more.map((component) => component.id)] },
           { id: "head", component: "Row", children: [] },
-          { id: "pick", component: "ChoiceCards", options: CARS, value: { path: "/selection" }, layout: "columns", columns: 4, action: choose, chooseLabel: "Choose", ...props },
+          {
+            id: "pick",
+            component: "ChoiceCards",
+            options: CARS,
+            value: { path: "/selection" },
+            layout: "columns",
+            columns: 4,
+            action: choose,
+            chooseLabel: "Choose",
+            ...props,
+          },
           ...more,
         ],
       }),
@@ -244,7 +331,10 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
 
   it("is an enum of one value, its nearest offered for a slip", () => {
     expect(COMPONENTS.ChoiceCards.props.layout).toEqual({ kind: "enum", enum: ["columns"] });
-    expect(refusal(table({ layout: "column" }))).toMatchObject({ path: "/components/2/layout", hint: "did you mean columns?" });
+    expect(refusal(table({ layout: "column" }))).toMatchObject({
+      path: "/components/2/layout",
+      hint: "did you mean columns?",
+    });
     expect(refusal(table({ layout: { path: "/layout" } }))).toMatchObject({ path: "/components/2/layout" });
   });
 
@@ -265,7 +355,13 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
   });
 
   it("refuses a row template: the table above draws each option", () => {
-    expect(refusal(table({ children: { componentId: "row", path: "/cars" } }, [{ id: "row", component: "Text", text: { path: "title" } }]))).toEqual({
+    expect(
+      refusal(
+        table({ children: { componentId: "row", path: "/cars" } }, [
+          { id: "row", component: "Text", text: { path: "title" } },
+        ]),
+      ),
+    ).toEqual({
       path: "/components/2/children",
       message: 'layout "columns" draws a button under each column, not rows',
       hint: "leave children out; the table above draws each option",
@@ -282,7 +378,9 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
       message: "a button under each column answers one pick; a multi-pick keeps its footer",
       hint: "leave layout out for several picks; chooseLabel names the footer's button",
     });
-    expect(refusal(table({}, [{ id: "note", component: "TextField", label: "Anything else?", value: { path: "/note" } }]))).toEqual({
+    expect(
+      refusal(table({}, [{ id: "note", component: "TextField", label: "Anything else?", value: { path: "/note" } }])),
+    ).toEqual({
       path: "/components/2/layout",
       message: 'a card with another input keeps the footer: a press would answer before "note" is set',
       hint: "leave layout out, or ask for the other input in a card of its own",
@@ -309,7 +407,13 @@ describe("Link: a call (tel:), the places' Call", () => {
   });
 
   it("stores a call to a phone number, written the ways numbers are", () => {
-    for (const href of ["tel:+442079460000", "tel:+44 20 7946 0000", "tel:020-7946-0000", "tel:(020) 7946.0000", "TEL:+1 555 0100"]) {
+    for (const href of [
+      "tel:+442079460000",
+      "tel:+44 20 7946 0000",
+      "tel:020-7946-0000",
+      "tel:(020) 7946.0000",
+      "TEL:+1 555 0100",
+    ]) {
       expect(stored(link(href)).href, href).toBe(href);
       expect(isAllowedLinkHref(href), href).toBe(true);
     }
@@ -334,7 +438,9 @@ describe("Link: a call (tel:), the places' Call", () => {
     ]) {
       expect(isAllowedLinkHref(href), href).toBe(false);
       // A control character is refused before the scheme is read, at the same pointer.
-      const message = href.includes("\u0000") ? "control characters are not allowed" : "a link opens https:, mailto:, tel: or a page in Player One (a path starting with /)";
+      const message = href.includes("\u0000")
+        ? "control characters are not allowed"
+        : "a link opens https:, mailto:, tel: or a page in Player One (a path starting with /)";
       expect(refusal(link(href)), href).toMatchObject({ path: "/components/0/href", message });
     }
   });
@@ -376,15 +482,23 @@ describe("ChoiceCards.detail: a row's details, opened when it is picked", () => 
 
   it("is a template prop like children, held to the same shape", () => {
     expect(COMPONENTS.ChoiceCards.props.detail).toEqual({ kind: "children" });
-    expect(refusal(places({ detail: { componentId: "place-detail" } }))).toMatchObject({ path: "/components/0/detail/path" });
-    expect(refusal(places({ detail: { componentId: "place-detail", path: "/rows", extra: 1 } }))).toMatchObject({ path: "/components/0/detail/extra" });
+    expect(refusal(places({ detail: { componentId: "place-detail" } }))).toMatchObject({
+      path: "/components/0/detail/path",
+    });
+    expect(refusal(places({ detail: { componentId: "place-detail", path: "/rows", extra: 1 } }))).toMatchObject({
+      path: "/components/0/detail/extra",
+    });
   });
 
   it("stores the demo's places: rows of one pick, each with its hours and its call, and a detail with no row template", () => {
     expect(stored(places({}))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" }, columns: 1 });
-    expect(stored(places({ children: undefined }))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+    expect(stored(places({ children: undefined }))).toMatchObject({
+      detail: { componentId: "place-detail", path: "/rows" },
+    });
     // Without an action the rows are an input and their details still open on a pick.
-    expect(stored(places({ action: undefined }))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+    expect(stored(places({ action: undefined }))).toMatchObject({
+      detail: { componentId: "place-detail", path: "/rows" },
+    });
   });
 
   it("counts each item's detail as drawn, as a row template is counted", () => {
@@ -412,8 +526,15 @@ describe("ChoiceCards.detail: a row's details, opened when it is picked", () => 
   });
 
   it("refuses a detail where there is no one row to open it under: cards, a multi-pick, a one-tap answer, buttons under columns", () => {
-    expect(refusal(places({ columns: 2 }))).toEqual({ path: "/components/0/detail", message: "a detail unfolds under a row: draw the options as rows", hint: '"columns": 1' });
-    expect(refusal(places({ columns: undefined }))).toMatchObject({ path: "/components/0/detail", message: "a detail unfolds under a row: draw the options as rows" });
+    expect(refusal(places({ columns: 2 }))).toEqual({
+      path: "/components/0/detail",
+      message: "a detail unfolds under a row: draw the options as rows",
+      hint: '"columns": 1',
+    });
+    expect(refusal(places({ columns: undefined }))).toMatchObject({
+      path: "/components/0/detail",
+      message: "a detail unfolds under a row: draw the options as rows",
+    });
     expect(refusal(places({ variant: "multipleSelection" }))).toEqual({
       path: "/components/0/detail",
       message: "a detail opens under the one row picked, and a multi-pick has none",

@@ -310,7 +310,9 @@ async function initSessionStateInner(params: {
     // turn's own write; a versioned one keeps its version
     // (sessions/legacy-session-version.ts).
     playerOneSessionVersion:
-      isNewSession || !hasPlayerOneSessionVersion(baseEntry) ? CURRENT_PLAYER_ONE_SESSION_VERSION : baseEntry?.playerOneSessionVersion,
+      isNewSession || !hasPlayerOneSessionVersion(baseEntry)
+        ? CURRENT_PLAYER_ONE_SESSION_VERSION
+        : baseEntry?.playerOneSessionVersion,
     updatedAt: Date.now(),
     systemSent,
     abortedLastRun,

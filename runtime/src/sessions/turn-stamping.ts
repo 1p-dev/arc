@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import {
   isExternalUserConversationalCustomMessage,
   isExternalUserConversationalMessage,

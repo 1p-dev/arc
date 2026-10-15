@@ -1,5 +1,5 @@
-import { isAutoLinkedFileRef } from "player-one/plugin-sdk/text-runtime";
 import MarkdownIt from "markdown-it";
+import { isAutoLinkedFileRef } from "player-one/plugin-sdk/text-runtime";
 
 const md = new MarkdownIt({
   html: false,

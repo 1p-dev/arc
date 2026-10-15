@@ -12,7 +12,10 @@ import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
 import { shouldHandleTextCommands } from "player-one/plugin-sdk/command-auth";
 import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
-import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  ensureConfiguredBindingRouteReady,
+  resolveConfiguredBindingRoute,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { getSessionBindingService, type SessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
 import { buildPairingReply } from "player-one/plugin-sdk/conversation-runtime";
 import { isPluginOwnedSessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";

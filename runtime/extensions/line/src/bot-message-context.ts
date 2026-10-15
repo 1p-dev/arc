@@ -7,7 +7,10 @@ import {
   toLocationContext,
 } from "player-one/plugin-sdk/channel-inbound";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { recordInboundSession, resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  recordInboundSession,
+  resolvePinnedMainDmOwnerFromAllowlist,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
 import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
 import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";

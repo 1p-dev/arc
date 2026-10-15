@@ -14,8 +14,8 @@ import path from "node:path";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { ChatAttachmentManifestRef } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import { personRpc } from "./person-client.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
 /** The host's reply watch deadline. Well above the thirty second start grace; see `late-reply-poke`. */
 export const HOST_WATCH_DEADLINE_MS = 120_000;

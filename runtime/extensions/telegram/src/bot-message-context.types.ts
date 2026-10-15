@@ -1,3 +1,4 @@
+import type { Bot } from "grammy";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import type {
   DmPolicy,
@@ -6,7 +7,6 @@ import type {
   TelegramTopicConfig,
 } from "player-one/plugin-sdk/config-runtime";
 import type { HistoryEntry } from "player-one/plugin-sdk/reply-history";
-import type { Bot } from "grammy";
 import type { StickerMetadata, TelegramContext } from "./bot/types.js";
 
 export type TelegramMediaRef = {

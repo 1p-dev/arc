@@ -1,5 +1,8 @@
 import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createScopedChannelConfigAdapter,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/channel-policy";
 import { createChannelPluginBase } from "player-one/plugin-sdk/core";
 import {

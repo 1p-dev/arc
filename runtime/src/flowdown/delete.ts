@@ -21,8 +21,8 @@ import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { deleteLinksForEntity, flowProjectEntityId } from "../projects/store.js";
 import { deleteWorkspaceTree, getWorkspaceProtection, protectedPathsWithin } from "../workspaces/files.js";
-import { retireFlowBuilds } from "./builds/registry.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { retireFlowBuilds } from "./builds/registry.js";
 import { parseFlow } from "./lib/parser.js";
 import { invalidateWorkspaceIndex } from "./lib/resolver.js";
 import { listFlows } from "./list.js";
@@ -139,7 +139,8 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
   const relative = relativeWithin(workspace.localPath, flowDir);
   const segments = relative === null ? [] : relative.split(nodePath.sep);
   const malformed = segments.some(
-    (segment) => segment === "" || segment === "." || segment === ".." || (nodePath.sep === "/" && segment.includes("\\")),
+    (segment) =>
+      segment === "" || segment === "." || segment === ".." || (nodePath.sep === "/" && segment.includes("\\")),
   );
   if (relative === null || segments[0] !== "flows" || segments.length < 2 || malformed) {
     throw new FlowDeleteError(
@@ -165,7 +166,9 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
     }
     const others = files.filter((file) => !isSamePath(file, flow.path));
     if (others.length > 0) {
-      const names = others.map((file) => (relativeWithin(workspace.localPath, file) ?? file).split(nodePath.sep).join("/"));
+      const names = others.map((file) =>
+        (relativeWithin(workspace.localPath, file) ?? file).split(nodePath.sep).join("/"),
+      );
       throw new FlowDeleteError(
         "flow_folder_holds_other_flows",
         `"${folder}" also holds ${names.join(", ")}, so deleting it would delete ${others.length === 1 ? "that flow" : "those flows"} too.`,
@@ -198,7 +201,10 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
     try {
       content = nodeFs.readFileSync(flow.path, "utf-8");
     } catch {
-      throw new FlowDeleteError("flow_changed", `"${flowName}" changed while it was being deleted. Nothing was deleted.`);
+      throw new FlowDeleteError(
+        "flow_changed",
+        `"${flowName}" changed while it was being deleted. Nothing was deleted.`,
+      );
     }
     // Still the same flow: it parses to the same name, or -- for a flow the
     // listing could not parse, which it named after its folder -- it still
@@ -212,7 +218,10 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
     }
     const same = flow.parseError ? name === undefined || name === flowName : name === flowName;
     if (!same) {
-      throw new FlowDeleteError("flow_changed", `"${flowName}" changed while it was being deleted. Nothing was deleted.`);
+      throw new FlowDeleteError(
+        "flow_changed",
+        `"${flowName}" changed while it was being deleted. Nothing was deleted.`,
+      );
     }
     assertOnlyThisFlow();
     assertNotRunning();

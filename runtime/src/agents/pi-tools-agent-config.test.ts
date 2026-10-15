@@ -119,7 +119,9 @@ describe("Agent-specific tool filtering", () => {
     };
   }
 
-  function createExecHostDefaultsConfig(agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>): PlayerOneConfig {
+  function createExecHostDefaultsConfig(
+    agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>,
+  ): PlayerOneConfig {
     return {
       tools: {
         exec: {

@@ -18,7 +18,10 @@ import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-run
 import { upsertChannelPairingRequest } from "player-one/plugin-sdk/conversation-runtime";
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
-import { readStoreAllowFromForDmPolicy, resolvePinnedMainDmOwnerFromAllowlist } from "player-one/plugin-sdk/security-runtime";
+import {
+  readStoreAllowFromForDmPolicy,
+  resolvePinnedMainDmOwnerFromAllowlist,
+} from "player-one/plugin-sdk/security-runtime";
 import { logError } from "player-one/plugin-sdk/text-runtime";
 import {
   createDiscordFormModal,

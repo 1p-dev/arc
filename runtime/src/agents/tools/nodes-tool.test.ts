@@ -146,7 +146,10 @@ describe("createNodesTool screen_record duration guardrails", () => {
 
   it("writes a recording to a path the agent names, but never over a gateway store", async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nodes-screen-record-")));
-    const previous = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
+    const previous = {
+      PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+      PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+    };
     const config = path.join(dir, "state", "1p.json");
     process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
     process.env.PLAYER_ONE_CONFIG_PATH = config;

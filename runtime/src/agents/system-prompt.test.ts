@@ -223,7 +223,9 @@ describe("buildAgentSystemPrompt", () => {
     );
     expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
     expect(prompt).toContain("Player One attaches exact return routes and injects explicit sends into target chats");
-    expect(prompt).toContain("Operator or channel reply → use a normal final; Player One routes it to the source channel");
+    expect(prompt).toContain(
+      "Operator or channel reply → use a normal final; Player One routes it to the source channel",
+    );
     expect(prompt).not.toContain("necessary question, action request, correction");
     expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
     expect(prompt).not.toContain("Job-tagged tasks and events use their task lifecycle contract");

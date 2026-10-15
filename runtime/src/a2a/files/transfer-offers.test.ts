@@ -53,7 +53,11 @@ import { encodeA2aTransferSourceRef } from "./transfer-storage.js";
 
 const HOST_AGENT = "transfer-offers-host";
 const PEERS = [createA2aTestKeys(), createA2aTestKeys()];
-const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = [
+  "PLAYER_ONE_GATEWAY_PUBLIC_URL",
+  A2A_TWO_INSTANCE_TEST_ENV,
+  "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+] as const;
 
 let env: A2aTestEnvironment;
 let peerServer: Server;

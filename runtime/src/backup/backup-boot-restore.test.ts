@@ -163,9 +163,9 @@ function options(extra: Partial<ApplyPendingRestoreOptions> = {}): ApplyPendingR
 }
 
 function markers(): string[] {
-  return (databases["1p.db"].prepare("SELECT key FROM player_one_meta ORDER BY key").all() as Array<{ key: string }>).map(
-    (row) => row.key,
-  );
+  return (
+    databases["1p.db"].prepare("SELECT key FROM player_one_meta ORDER BY key").all() as Array<{ key: string }>
+  ).map((row) => row.key);
 }
 
 function assertFinished(): void {
@@ -380,7 +380,12 @@ describe("applyPendingRestore", () => {
           },
           { kind: "moveFile", root: "state", from: `${base}/files/state/vault.db`, to: "vault.db" },
           { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/1p.db`, to: "1p.db" },
-          { kind: "insertRows", database: "1p.db", table: "player_one_meta", from: `${base}/rows/1p.db/player_one_meta.jsonl` },
+          {
+            kind: "insertRows",
+            database: "1p.db",
+            table: "player_one_meta",
+            from: `${base}/rows/1p.db/player_one_meta.jsonl`,
+          },
           { kind: "mergeConfig", from: `${base}/config.json`, keys: ["gateway"] },
           { kind: "mergeConfig", from: `${base}/config.json`, keys: ["__proto__"] },
         ],

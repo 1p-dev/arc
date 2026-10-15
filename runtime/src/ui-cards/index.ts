@@ -2,15 +2,15 @@ import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
+import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 import { setCardOwnerLookup } from "../panels/card-owner.js";
 import { getPanelsService } from "../panels/service.js";
 import { PANEL_TITLE_MAX } from "../panels/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
-import { loadSessionEntry } from "../gateway/session-utils.js";
-import type { GatewayClient } from "../gateway/server-methods/types.js";
-import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import {
   type AcceptUiResponseInput,
@@ -32,7 +32,12 @@ import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-pro
 import type { CardVaultTicketGrant } from "./vault-tickets.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
 
-export type { AcceptUiResponseResult, UiResponseAcceptance, UiResponseRefusal, UiResponseRefusalReason } from "./accept.js";
+export type {
+  AcceptUiResponseResult,
+  UiResponseAcceptance,
+  UiResponseRefusal,
+  UiResponseRefusalReason,
+} from "./accept.js";
 export { neutraliseUiResponseMarkersForModel } from "./model-context.js";
 export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
 
@@ -76,7 +81,10 @@ export type UiCardsRuntime = {
   /** Cards on channels (slice 6): the projection, the press path and the settle (`channels/channels.ts`). */
   channels: CardChannels;
   /** The capture tickets `ui.cards.get` adds to an open card for its owner only. */
-  vaultTicketsFor: (card: CardRecord, reader: { client: GatewayClient | null | undefined; sessionKey?: string }) => CardVaultTicketGrant[] | undefined;
+  vaultTicketsFor: (
+    card: CardRecord,
+    reader: { client: GatewayClient | null | undefined; sessionKey?: string },
+  ) => CardVaultTicketGrant[] | undefined;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** Unsubscribe the watcher and forget the install. Tests only. */
@@ -344,23 +352,44 @@ export function uiCardsTools(): UiCardsRuntime["tools"] | null {
  * card tab this chat has open, that tab showing the new card and brought forward (the next question of a quiz). An
  * id that is not one of this chat's card tabs opens a new tab rather than touching anything else.
  */
-async function showInTab(args: { sessionKey: string; uiId: string; title: string; tabId?: string }): Promise<
-  { ok: true; tabId: string } | { ok: false; message: string }
-> {
+async function showInTab(args: {
+  sessionKey: string;
+  uiId: string;
+  title: string;
+  tabId?: string;
+}): Promise<{ ok: true; tabId: string } | { ok: false; message: string }> {
   const panels = getPanelsService();
   const opener = { actor: "agent" as const, workspace: { sessionKey: args.sessionKey } };
   const chars = Array.from(args.title.replace(/\s+/g, " ").trim());
-  const title = chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("") || "Card";
+  const title =
+    chars.length > PANEL_TITLE_MAX
+      ? `${chars
+          .slice(0, PANEL_TITLE_MAX - 1)
+          .join("")
+          .trimEnd()}…`
+      : chars.join("") || "Card";
   if (args.tabId) {
     const tab = panels.get(args.sessionKey).state.tabs.find((t) => t.id === args.tabId && t.kind === "card");
     if (tab) {
-      const updated = await panels.update({ sessionKey: args.sessionKey, tabId: tab.id, title, source: { uiId: args.uiId }, opener });
+      const updated = await panels.update({
+        sessionKey: args.sessionKey,
+        tabId: tab.id,
+        title,
+        source: { uiId: args.uiId },
+        opener,
+      });
       if (updated.ok) {
         panels.focus({ sessionKey: args.sessionKey, tabId: tab.id, opener });
         return { ok: true, tabId: tab.id };
       }
     }
   }
-  const opened = await panels.open({ sessionKey: args.sessionKey, kind: "card", title, source: { uiId: args.uiId }, opener });
+  const opened = await panels.open({
+    sessionKey: args.sessionKey,
+    kind: "card",
+    title,
+    source: { uiId: args.uiId },
+    opener,
+  });
   return opened.ok ? { ok: true, tabId: opened.change.tab.id } : { ok: false, message: opened.message };
 }

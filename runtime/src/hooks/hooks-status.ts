@@ -79,7 +79,11 @@ function normalizeInstallOptions(entry: HookEntry): HookInstallOption[] {
   });
 }
 
-function buildHookStatus(entry: HookEntry, config?: PlayerOneConfig, eligibility?: HookEligibilityContext): HookStatusEntry {
+function buildHookStatus(
+  entry: HookEntry,
+  config?: PlayerOneConfig,
+  eligibility?: HookEligibilityContext,
+): HookStatusEntry {
   const hookKey = resolveHookKey(entry);
   const hookConfig = resolveHookConfig(config, hookKey);
   const managedByPlugin = entry.hook.source === "player-one-plugin";

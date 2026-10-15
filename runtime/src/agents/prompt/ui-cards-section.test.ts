@@ -11,7 +11,15 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProject } from "../../projects/store.js";
-import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, recipesOfSkill, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import {
+  listRecipes,
+  RECIPE_SHAPE_GROUPS,
+  recipeHints,
+  recipeNames,
+  recipesOfSkill,
+  resetRecipes,
+  SANDBOX_RECIPES,
+} from "../../ui-cards/recipes/index.js";
 import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
 import { closeSavedRecipesDb, openSavedRecipesDb, saveFrom } from "../../ui-cards/recipes/saved.test-helpers.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
@@ -55,7 +63,13 @@ const namesIn = (line: string) => [...line.matchAll(/([a-z][a-z-]*) \(([^)]*)\)/
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
 const build = (overrides: Partial<Parameters<typeof buildUiCardsSection>[0]> = {}) =>
-  buildUiCardsSection({ agentId: "assistant", sessionKey: "agent:assistant:aa:cards", sandboxed: false, tools: HOLDS, ...overrides });
+  buildUiCardsSection({
+    agentId: "assistant",
+    sessionKey: "agent:assistant:aa:cards",
+    sandboxed: false,
+    tools: HOLDS,
+    ...overrides,
+  });
 
 afterEach(() => {
   resetRecipes();
@@ -94,14 +108,20 @@ describe("the nano layer", () => {
     // Round 13 (the operator): a preference with an exception for long plain data, not a prohibition.
     // Rounds 14 to 16 (the operator): the agents did not know the intent, so the line opens with it: show things the
     // way the best websites show that kind of thing; the card is for seeing, comparing and acting; words for the verdict.
-    expect(NANO.split("\n")[1]).toMatch(/^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /);
+    expect(NANO.split("\n")[1]).toMatch(
+      /^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /,
+    );
     // Round 27 (the operator's rulings 77 and 78): links alone are a list, however the person asks; the later-question
     // sentence is for questions that need the set. Ruling 85: a single or simple result is said, with no card.
-    expect(NANO.split("\n")[1]).toContain("a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.");
+    expect(NANO.split("\n")[1]).toContain(
+      "a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
+    );
     // Round 10: a price inside a sentence on a hand-built card (Gozo, round 9).
     expect(NANO.split("\n")[1]).toContain("a price on its own line with its label, never inside a sentence;");
     // Round 12: research cards came without the pictures the fetched pages offered.
-    expect(NANO.split("\n")[1]).toContain("people are visual, so use pictures often, from the data or the previews your web tools returned");
+    expect(NANO.split("\n")[1]).toContain(
+      "people are visual, so use pictures often, from the data or the previews your web tools returned",
+    );
   });
 
   it("uses a fetched recipe as it is first, adapts it to change the layout, with no skill, and keeps the skill for composing with no recipe", () => {
@@ -113,7 +133,9 @@ describe("the nano layer", () => {
     );
     expect(line).toMatch(/If none fits, fetch a closer one or load the `ui-cards` skill before composing\./);
     // Round 10: Sol loaded the skill to compose a card beside a recipe that fitted (offers, Valletta in round 9).
-    expect(line).toContain("When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws.");
+    expect(line).toContain(
+      "When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws.",
+    );
     expect(line).not.toMatch(/When none is close, load/);
     // The sandboxed agent fills its recipes the same way.
     expect(NANO_SANDBOXED.split("\n")[2]).toMatch(/call `ui_show` with `recipe` and `data` shaped like its sample/);
@@ -131,7 +153,10 @@ describe("the nano layer", () => {
     }
     expect(UI_CARDS_NANO_SANDBOXED).not.toContain("quiz");
     // The name is the skill's own.
-    const skill = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../assets/skills/quiz/SKILL.md"), "utf8");
+    const skill = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../assets/skills/quiz/SKILL.md"),
+      "utf8",
+    );
     expect(skill).toMatch(new RegExp(`^---\\nname: ${QUIZ_SKILL}\\n`));
   });
 
@@ -157,14 +182,34 @@ describe("the recipe list", () => {
   });
 
   it("keeps the groups' order and each group's own order whatever order the recipes come in, and leaves out an empty group", () => {
-    expect(renderRecipeList([{ name: "fields", hint: "answers" }, { name: "linked-rows", hint: "a page" }])).toBe("Recipes: linked-rows (a page); fields (answers).");
-    expect(renderRecipeList([{ name: "one-thing", hint: "b" }, { name: "pictures", hint: "a" }])).toBe("Recipes: pictures (a), one-thing (b).");
+    expect(
+      renderRecipeList([
+        { name: "fields", hint: "answers" },
+        { name: "linked-rows", hint: "a page" },
+      ]),
+    ).toBe("Recipes: linked-rows (a page); fields (answers).");
+    expect(
+      renderRecipeList([
+        { name: "one-thing", hint: "b" },
+        { name: "pictures", hint: "a" },
+      ]),
+    ).toBe("Recipes: pictures (a), one-thing (b).");
     expect(renderRecipeList([{ name: "picture-tiles", hint: "to pick" }])).toBe("Recipes: picture-tiles (to pick).");
   });
 
   it("lists a recipe the groups do not name after them all, never among the recipes that ask, so a new recipe still reaches the line", () => {
-    expect(renderRecipeList([{ name: "zebra", hint: "new" }, { name: "route-rows", hint: "fares" }])).toBe("Recipes: route-rows (fares); zebra (new).");
-    expect(renderRecipeList([{ name: "zebra", hint: "new" }, { name: "fields", hint: "answers" }])).toBe("Recipes: fields (answers); zebra (new).");
+    expect(
+      renderRecipeList([
+        { name: "zebra", hint: "new" },
+        { name: "route-rows", hint: "fares" },
+      ]),
+    ).toBe("Recipes: route-rows (fares); zebra (new).");
+    expect(
+      renderRecipeList([
+        { name: "zebra", hint: "new" },
+        { name: "fields", hint: "answers" },
+      ]),
+    ).toBe("Recipes: fields (answers); zebra (new).");
   });
 
   it("is every recipe the set has that no skill owns, once: a recipe added to the set reaches the line", () => {
@@ -182,7 +227,9 @@ describe("the recipe list", () => {
   it("puts the things with a picture, facts and a page first and the recipes that ask last, in the groups RECIPE_SHAPE_GROUPS gives", () => {
     // Grouped by pick, read and ask, the names did not say what data a recipe draws: the agents fetched recipes and
     // composed beside them (lane cards-steering, rounds 14 to 21).
-    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1)
+      .split("; ")
+      .map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups).toEqual(RECIPE_SHAPE_GROUPS.map((group) => [...group]));
     expect(groups[0]).toEqual(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]);
     expect(groups.at(-1)).toEqual(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]);
@@ -209,7 +256,9 @@ describe("the recipe list", () => {
     expect(RECIPES_LINE).toContain("spec-table (two to four compared, a row per spec)");
     expect(RECIPES_LINE).toContain("product-tiles (products to look over, a picture each)");
     expect(RECIPES_LINE).toContain("tabbed-detail (a tab each, in depth: hotels, venues)");
-    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1)
+      .split("; ")
+      .map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups.at(-1)).not.toContain("time-slots");
     expect(RECIPES_LINE).not.toMatch(/to pick one:|to read:|to ask:/);
     for (const old of ["stays", "accommodation", "flights", "results", "schedule", "plan-review", "question"]) {
@@ -220,7 +269,9 @@ describe("the recipe list", () => {
   it("gives the Table and the Chart a recipe beside their kin, each hint naming kinds and never prose (lane cards-table-recipes)", () => {
     // Rulings 86 and 92 added the components and no recipe drew them, so a model matching the list for a league table
     // or a trend found spec-table, sections or figures and never met them (lanes/table.md and chart.md, open items).
-    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1)
+      .split("; ")
+      .map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups).toContainEqual(["spec-table", "table-rows"]);
     expect(groups).toContainEqual(["figures", "bar-chart", "line-chart"]);
     expect(RECIPES_LINE).toContain("table-rows (a row per record: standings, a statement, scores)");
@@ -332,7 +383,9 @@ describe("a project's saved recipes", () => {
   afterEach(() => closeSavedRecipesDb());
 
   it("follows the bundled recipes on the Recipes line, marked as this project's own", async () => {
-    expect(await build({ projectId: saving })).toBe(`${NANO}\n${RECIPES_LINE} Saved in this project: team-figures (team numbers by week).`);
+    expect(await build({ projectId: saving })).toBe(
+      `${NANO}\n${RECIPES_LINE} Saved in this project: team-figures (team numbers by week).`,
+    );
     expect(renderUiCardsSection({ sandboxed: false, projectId: saving })).toBe(await build({ projectId: saving }));
   });
 
@@ -344,7 +397,9 @@ describe("a project's saved recipes", () => {
     expect(saved).toBe("team-figures (team numbers by week).");
     expect(bundled).not.toContain("team-figures");
     expect(saveFrom(saving, "week-plan", "meals by day")).toEqual({ ok: true, replaced: false });
-    expect((await build({ projectId: saving })).split(SAVED_LEAD)[1]).toBe("team-figures (team numbers by week), week-plan (meals by day).");
+    expect((await build({ projectId: saving })).split(SAVED_LEAD)[1]).toBe(
+      "team-figures (team numbers by week), week-plan (meals by day).",
+    );
   });
 
   it("leaves a project that saved none byte for byte as before, and a chat with no project the same", async () => {
@@ -374,8 +429,12 @@ describe("the webchat skill defers to the Cards section", () => {
 
   it("names the section by the heading the prompt gives it, and lets it win", () => {
     expect(heading).toBe("## Cards");
-    expect(skill).toContain(`when your prompt has a **${heading.replace(/^## /, "")}** section, that section decides what is shown as a card, and its rule wins over this one`);
-    expect(skill).toContain("This rule only shapes text you were already going to write. It never decides that a set of items belongs in your text");
+    expect(skill).toContain(
+      `when your prompt has a **${heading.replace(/^## /, "")}** section, that section decides what is shown as a card, and its rule wins over this one`,
+    );
+    expect(skill).toContain(
+      "This rule only shapes text you were already going to write. It never decides that a set of items belongs in your text",
+    );
   });
 
   it("no longer reads as an instruction to list data in words", () => {

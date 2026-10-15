@@ -26,7 +26,11 @@ import { findPreviousSessionFile, getRecentSessionContentWithResetFallback } fro
 
 const log = createSubsystemLogger("hooks/session-memory");
 
-function resolveDisplaySessionKey(params: { cfg?: PlayerOneConfig; workspaceDir?: string; sessionKey: string }): string {
+function resolveDisplaySessionKey(params: {
+  cfg?: PlayerOneConfig;
+  workspaceDir?: string;
+  sessionKey: string;
+}): string {
   if (!params.cfg || !params.workspaceDir) {
     return params.sessionKey;
   }

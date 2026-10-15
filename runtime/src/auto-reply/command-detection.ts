@@ -41,7 +41,11 @@ export function hasControlCommand(text?: string, cfg?: PlayerOneConfig, options?
   return false;
 }
 
-export function isControlCommandMessage(text?: string, cfg?: PlayerOneConfig, options?: CommandNormalizeOptions): boolean {
+export function isControlCommandMessage(
+  text?: string,
+  cfg?: PlayerOneConfig,
+  options?: CommandNormalizeOptions,
+): boolean {
   if (!text) {
     return false;
   }

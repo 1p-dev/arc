@@ -110,7 +110,9 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
  */
 function loadComposedConfig(): PlayerOneConfig | undefined {
   try {
-    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as PlayerOneConfig);
+    return composeAgentsIntoConfig(
+      JSON.parse(fs.readFileSync(resolvePlayerOneConfigPath(), "utf-8")) as PlayerOneConfig,
+    );
   } catch {
     return undefined;
   }

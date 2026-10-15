@@ -345,7 +345,9 @@ describe("sidekickFilesFailureText", () => {
   });
 
   it("keeps the two refusals apart: a mode too low, and a box not ticked", () => {
-    expect(sidekickFilesFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+    expect(
+      sidekickFilesFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" }),
+    ).toBe(
       "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     // The mode is already right and the box is not ticked, so the answer is
@@ -389,7 +391,10 @@ describe("sidekickFilesPayloadFailure and sidekickFilesMessageFailure", () => {
 
   it("takes the root and the roots out of details, not out of the prose", () => {
     expect(
-      sidekickFilesPayloadFailure({ ok: false, error: { code: "SIDEKICK_FS_READ_ONLY", details: { root: "Projects" } } }),
+      sidekickFilesPayloadFailure({
+        ok: false,
+        error: { code: "SIDEKICK_FS_READ_ONLY", details: { root: "Projects" } },
+      }),
     ).toBe("Projects is read-only; ask the user to change the grant");
     // details.roots is the computer's own answer, and it beats the caps the
     // gateway holds, which can be a reconnect behind it.
@@ -408,7 +413,10 @@ describe("sidekickFilesPayloadFailure and sidekickFilesMessageFailure", () => {
 
   it("names the tool an unticked box refused, from the same details", () => {
     expect(
-      sidekickFilesPayloadFailure({ ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
+      sidekickFilesPayloadFailure({
+        ok: false,
+        error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } },
+      }),
     ).toContain("ask the user to tick Files on the connection page");
   });
 

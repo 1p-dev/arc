@@ -34,9 +34,7 @@
               "name": "submit"
             }
           },
-          "children": [
-            "field-0"
-          ],
+          "children": ["field-0"],
           "submitLabel": "Submit",
           "allowSkip": true
         },
@@ -87,9 +85,7 @@
         "region": ""
       }
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true
   }
 }

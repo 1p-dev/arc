@@ -17,8 +17,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { TransferEvent } from "../../instance-transfer/index.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aImportedChat, ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";

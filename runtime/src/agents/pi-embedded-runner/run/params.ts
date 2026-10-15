@@ -7,6 +7,7 @@ import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
+import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
@@ -15,7 +16,6 @@ import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-sub
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
 import type { EmbeddedRunOrigin } from "../runs.js";
-import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {

@@ -21,7 +21,9 @@ describe("call_say registration", () => {
     // The gateway's tools/invoke builds the list without the sandboxed flag.
     // If registration were gated on it, a jailed agent would be shown the tool
     // on its turn and get a 404 when it called.
-    const sandboxed = createPlayerOneTools({ agentSessionKey: "agent:support:test", sandboxed: true }).map((t) => t.name);
+    const sandboxed = createPlayerOneTools({ agentSessionKey: "agent:support:test", sandboxed: true }).map(
+      (t) => t.name,
+    );
     const plain = createPlayerOneTools({ agentSessionKey: "agent:support:test" }).map((t) => t.name);
 
     expect(sandboxed).toContain("call_say");

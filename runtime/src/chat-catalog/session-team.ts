@@ -1,11 +1,11 @@
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   buildSessionGroupMember,
   loadSessionEntriesForKeys,
   type SessionGroupMember,
 } from "../gateway/session-utils.js";
+import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 

@@ -6,7 +6,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
@@ -22,6 +21,7 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "../flowdown/store/trigger-registry.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   restoreLegacyArtifactCommandExecutable,
   restorePortableArtifactExecutableFiles,

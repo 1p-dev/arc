@@ -50,7 +50,10 @@ async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun>
       expect(Array.isArray(res) ? res[0]?.text : res?.text).toBe("ok");
       return seen;
     },
-    { env: { PLAYER_ONE_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") }, prefix: "player-one-sysevents-" },
+    {
+      env: { PLAYER_ONE_BUNDLED_SKILLS_DIR: (home) => path.join(home, "bundled-skills") },
+      prefix: "player-one-sysevents-",
+    },
   );
 }
 

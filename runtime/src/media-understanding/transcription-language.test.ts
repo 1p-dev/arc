@@ -14,8 +14,8 @@ import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/medi
 import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { PLAYER_ONE_VOICE_UPSTREAM_BASE_URL } from "../canon/player-one-voice.js";
 import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from "./audio.test-helpers.js";
-import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
+import { playerOneVoiceMediaUnderstandingProvider } from "./player-one-voice-provider.js";
 import type { AudioTranscriptionRequest } from "./types.js";
 
 installPinnedHostnameTestHooks();

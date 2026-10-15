@@ -8,7 +8,12 @@ import { EmailOAuthTokenError, createConnectionAccessTokenProvider } from "../sr
 import { EmailAccountConfigSchema } from "../src/config-schema.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
 
-const connectionRef = { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "itm_m365" } as const;
+const connectionRef = {
+  source: "connection",
+  provider: "player-one",
+  adapter: "microsoft-365",
+  id: "itm_m365",
+} as const;
 const oauth2 = { mode: "oauth2", provider: "microsoft-365", connectionRef } as const;
 
 function account(overrides: Record<string, unknown> = {}) {
@@ -61,7 +66,11 @@ describe("account auth mode (config)", () => {
     for (const auth of [
       { mode: "oauth2", provider: "google-workspace", connectionRef },
       { mode: "oauth2", provider: "microsoft-365", connectionRef: { ...connectionRef, adapter: "google-workspace" } },
-      { mode: "oauth2", provider: "microsoft-365", connectionRef: { source: "vault", provider: "player-one", id: "x" } },
+      {
+        mode: "oauth2",
+        provider: "microsoft-365",
+        connectionRef: { source: "vault", provider: "player-one", id: "x" },
+      },
       { mode: "oauth2", provider: "microsoft-365" },
       { mode: "token" },
     ]) {

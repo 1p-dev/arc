@@ -210,7 +210,10 @@ export function createGatewayReloadHandlers(params: {
     }
 
     if (plan.restartChannels.size > 0) {
-      if (isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_CHANNELS) || isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_PROVIDERS)) {
+      if (
+        isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_CHANNELS) ||
+        isTruthyEnvValue(process.env.PLAYER_ONE_SKIP_PROVIDERS)
+      ) {
         params.logChannels.info("skipping channel reload (PLAYER_ONE_SKIP_CHANNELS=1 or PLAYER_ONE_SKIP_PROVIDERS=1)");
       } else {
         const restartChannel = async (name: ChannelKind) => {

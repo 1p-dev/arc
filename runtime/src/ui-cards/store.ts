@@ -176,7 +176,12 @@ export type UiInstancesStore = {
    * racing for `open -> pending` cannot both win. Returns the row after the
    * move, or null when the row was not in `from` (or not at `expectRevision`).
    */
-  transition(uiId: string, from: CardState | readonly CardState[], to: CardState, patch?: CardTransitionPatch): CardRecord | null;
+  transition(
+    uiId: string,
+    from: CardState | readonly CardState[],
+    to: CardState,
+    patch?: CardTransitionPatch,
+  ): CardRecord | null;
   /** The pending presses on one transcript, for the append watcher. */
   pendingByTranscript(transcriptPath: string): Array<{ uiId: string; pressKey: string; pendingSince: string }>;
   /**
@@ -359,7 +364,11 @@ export function createUiInstancesStore(params: {
       record.summary ?? null,
       JSON.stringify(record.spec),
       JSON.stringify(record.data),
-      record.recipe ? JSON.stringify(record.recipe.filled ? { name: record.recipe.name, filled: true } : { name: record.recipe.name }) : null,
+      record.recipe
+        ? JSON.stringify(
+            record.recipe.filled ? { name: record.recipe.name, filled: true } : { name: record.recipe.name },
+          )
+        : null,
       JSON.stringify(record.finalActions),
       record.wait ? 1 : 0,
       record.round,
@@ -437,7 +446,9 @@ export function createUiInstancesStore(params: {
         where += " AND revision = ?";
         values.push(patch.expectRevision);
       }
-      const result = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET ${sets.join(", ")} WHERE ${where}`).run(...(values as never[]));
+      const result = db
+        .prepare(`UPDATE ${UI_INSTANCES_TABLE} SET ${sets.join(", ")} WHERE ${where}`)
+        .run(...(values as never[]));
       if (Number(result.changes) !== 1) {
         return null;
       }
@@ -452,9 +463,9 @@ export function createUiInstancesStore(params: {
       return moved;
     },
     pendingByTranscript(transcriptPath) {
-      return (selectPendingByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string; pending_since: string }>).map(
-        (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
-      );
+      return (
+        selectPendingByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string; pending_since: string }>
+      ).map((row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }));
     },
     inFlightByTranscript(transcriptPath) {
       return (selectInFlightByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string }>).map((row) => ({
@@ -466,9 +477,9 @@ export function createUiInstancesStore(params: {
       return Number(settleInFlightRow.run(uiId, pressKey).changes) === 1;
     },
     listPending() {
-      return (selectPending.all() as Array<{ ui_id: string; press_key: string | null; pending_since: string | null }>).map(
-        (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
-      );
+      return (
+        selectPending.all() as Array<{ ui_id: string; press_key: string | null; pending_since: string | null }>
+      ).map((row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }));
     },
     hasPressKey(pressKey) {
       return Boolean(selectPressKey.get(pressKey));
@@ -490,7 +501,9 @@ export function createUiInstancesStore(params: {
         // stale on the next rewrite.
         const previousPath = (
           db
-            .prepare(`SELECT transcript_path FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? AND transcript_path IS NOT NULL LIMIT 1`)
+            .prepare(
+              `SELECT transcript_path FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? AND transcript_path IS NOT NULL LIMIT 1`,
+            )
             .get(sessionKey) as { transcript_path: string } | undefined
         )?.transcript_path;
         // The presses in flight on this session's rows, read before they go.

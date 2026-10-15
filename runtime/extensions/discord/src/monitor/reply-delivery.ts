@@ -2,7 +2,12 @@ import type { RequestClient } from "@buape/carbon";
 import { resolveAgentAvatar } from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import type { MarkdownTableMode, ReplyToMode } from "player-one/plugin-sdk/config-runtime";
-import { resolveRetryConfig, retryAsync, type RetryConfig, type RetryRunner } from "player-one/plugin-sdk/infra-runtime";
+import {
+  resolveRetryConfig,
+  retryAsync,
+  type RetryConfig,
+  type RetryRunner,
+} from "player-one/plugin-sdk/infra-runtime";
 import {
   resolveSendableOutboundReplyParts,
   resolveTextChunksWithFallback,

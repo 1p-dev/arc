@@ -2,7 +2,10 @@ import { Type } from "@sinclair/typebox";
 import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
 import { createMessageToolCardSchema } from "player-one/plugin-sdk/channel-actions";
-import { adaptScopedAccountAccessor, createHybridChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createHybridChannelConfigAdapter,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import type { ChannelMessageActionAdapter, ChannelMessageToolDiscovery } from "player-one/plugin-sdk/channel-contract";
 import { createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
 import {
@@ -10,7 +13,10 @@ import {
   projectConfigAccountIdWarningCollector,
 } from "player-one/plugin-sdk/channel-policy";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import {
+  createChannelDirectoryAdapter,
+  createRuntimeDirectoryLiveAdapter,
+} from "player-one/plugin-sdk/directory-runtime";
 import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
 import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
 import { createComputedAccountStatusAdapter } from "player-one/plugin-sdk/status-helpers";

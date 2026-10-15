@@ -47,7 +47,10 @@ const FILE_KEY = "test-file-cloud-ollama"; // secret-scan-ok: fixture
 const CONFIG_KEY = "test-config-cloud-ollama"; // secret-scan-ok: fixture
 
 const created: string[] = [];
-const savedEnv = { state: process.env.PLAYER_ONE_STATE_DIR, profile: process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE };
+const savedEnv = {
+  state: process.env.PLAYER_ONE_STATE_DIR,
+  profile: process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE,
+};
 
 function makeDirs(): { agentDir: string; stateDir: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "r2-curated-gate-"));

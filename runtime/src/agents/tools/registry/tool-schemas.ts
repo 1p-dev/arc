@@ -1106,7 +1106,7 @@ export const PanelsInput = {
     title: {
       type: "string",
       description:
-        "open (required) and update. The tab's name on screen: at most 24 characters, naming the thing shown, not the action (\"Q3 report\", not \"Opening the report\").",
+        'open (required) and update. The tab\'s name on screen: at most 24 characters, naming the thing shown, not the action ("Q3 report", not "Opening the report").',
     },
     tabId: {
       type: "string",
@@ -1124,7 +1124,8 @@ export const PanelsInput = {
     line: {
       type: "integer",
       minimum: 1,
-      description: "file only, optional: a 1-based line to highlight and scroll to in a text file, to point the person at it.",
+      description:
+        "file only, optional: a 1-based line to highlight and scroll to in a text file, to point the person at it.",
     },
     lineEnd: {
       type: "integer",
@@ -1200,9 +1201,7 @@ export const PanelCommandInput = {
     },
     workspaceId: {
       type: "string",
-      description:
-        "Workspace ID for 'flowdown.push_subflow'. " +
-        "Must be an actual workspace ID from workspace_list.",
+      description: "Workspace ID for 'flowdown.push_subflow'. Must be an actual workspace ID from workspace_list.",
     },
     path: {
       type: "string",
@@ -1213,9 +1212,7 @@ export const PanelCommandInput = {
     },
     flowName: {
       type: "string",
-      description:
-        "Optional friendly flow name for 'flowdown.push_subflow'. " +
-        "Defaults to the flow directory name.",
+      description: "Optional friendly flow name for 'flowdown.push_subflow'. Defaults to the flow directory name.",
     },
     templateId: {
       type: "string",

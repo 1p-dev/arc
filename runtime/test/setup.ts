@@ -174,7 +174,10 @@ const pickSendFn = (id: ChannelId, deps?: OutboundSendDeps) => {
   return deps?.[id] as ((...args: unknown[]) => Promise<unknown>) | undefined;
 };
 
-function resolveSlackStubReplyToMode(params: { cfg: PlayerOneConfig; chatType?: string | null }): "off" | "first" | "all" {
+function resolveSlackStubReplyToMode(params: {
+  cfg: PlayerOneConfig;
+  chatType?: string | null;
+}): "off" | "first" | "all" {
   const entry = (
     params.cfg.channels as
       | Record<

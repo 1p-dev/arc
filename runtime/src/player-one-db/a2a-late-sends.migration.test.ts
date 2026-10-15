@@ -27,7 +27,9 @@ function seedPreviousVersion(db: DatabaseSync): void {
   for (const column of NEW_COLUMNS) {
     db.exec(`ALTER TABLE a2a_contexts DROP COLUMN ${column}`);
   }
-  db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(String(PLAYER_ONE_DB_SCHEMA_VERSION - 1));
+  db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
+    String(PLAYER_ONE_DB_SCHEMA_VERSION - 1),
+  );
   db.prepare(
     `INSERT INTO a2a_contexts
        (context_key, grant_id, role, peer_context_id, local_session_key, local_agent_id,

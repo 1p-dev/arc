@@ -4,9 +4,9 @@ import { a2aContextKey, a2aTaskKey } from "../../src/a2a/conversation/correlatio
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../src/a2a/conversation/return-route.js";
 import { findA2aContext, openA2aContext } from "../../src/a2a/store/contexts.js";
 import { findA2aTask, recordA2aTaskState } from "../../src/a2a/store/tasks.js";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../src/player-one-db/database.js";
 import { PLAYER_ONE_DB_SCHEMA_VERSION } from "../../src/player-one-db/schema.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { type PlayerOneInstance, startPlayerOneInstancePair } from "./player-one-instance.js";
 
 /**

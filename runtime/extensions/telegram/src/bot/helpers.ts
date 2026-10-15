@@ -1,7 +1,11 @@
 import type { Chat, Message, MessageOrigin, User } from "@grammyjs/types";
 import { formatLocationText, type NormalizedLocation } from "player-one/plugin-sdk/channel-inbound";
 import { resolveTelegramPreviewStreamMode } from "player-one/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import type {
+  TelegramDirectConfig,
+  TelegramGroupConfig,
+  TelegramTopicConfig,
+} from "player-one/plugin-sdk/config-runtime";
 import { readChannelAllowFromStore } from "player-one/plugin-sdk/conversation-runtime";
 import { normalizeAccountId } from "player-one/plugin-sdk/routing";
 import { firstDefined, normalizeAllowFrom, type NormalizedAllowFrom } from "../bot-access.js";

@@ -11,7 +11,11 @@ export function resolvePrimaryModel(model?: AgentModelListConfig | string): stri
   return undefined;
 }
 
-export function applyAgentDefaultPrimaryModel(params: { cfg: PlayerOneConfig; model: string; legacyModels?: Set<string> }): {
+export function applyAgentDefaultPrimaryModel(params: {
+  cfg: PlayerOneConfig;
+  model: string;
+  legacyModels?: Set<string>;
+}): {
   next: PlayerOneConfig;
   changed: boolean;
 } {

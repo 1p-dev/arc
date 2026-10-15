@@ -8,11 +8,11 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { Job, Run } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { Job, Run } from "../../orchestration/types.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { appendJobRunId, insertRun } from "../store/runs.js";
 import { reactivateJobIfNeeded } from "./reactivate.js";

@@ -253,7 +253,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
   ) => {
     const names = opts?.names ?? (opts?.name ? [opts.name] : []);
     const optional = opts?.optional === true;
-    const factory: PlayerOnePluginToolFactory = typeof tool === "function" ? tool : (_ctx: PlayerOnePluginToolContext) => tool;
+    const factory: PlayerOnePluginToolFactory =
+      typeof tool === "function" ? tool : (_ctx: PlayerOnePluginToolContext) => tool;
 
     if (typeof tool !== "function") {
       names.push(tool.name);
@@ -635,7 +636,11 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerCli = (record: PluginRecord, registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => {
+  const registerCli = (
+    record: PluginRecord,
+    registrar: PlayerOnePluginCliRegistrar,
+    opts?: { commands?: string[] },
+  ) => {
     const commands = (opts?.commands ?? []).map((cmd) => cmd.trim()).filter(Boolean);
     if (commands.length === 0) {
       pushDiagnostic({

@@ -13,13 +13,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaggedLogger } from "../../logging/tagged-log.js";
+import type { Job, Run, Task } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { TaggedLogger } from "../../logging/tagged-log.js";
-import type { Job, Run, Task } from "../../orchestration/types.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages } from "../store/mailbox.js";
 import { saveRuns } from "../store/runs.js";

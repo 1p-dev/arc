@@ -24,11 +24,15 @@ const columnsOf = (db: DatabaseSync): string[] =>
   (db.prepare(`PRAGMA table_info(${UI_RECIPES_TABLE})`).all() as Array<{ name: string }>).map((row) => row.name);
 
 const addProject = (db: DatabaseSync, id: string) =>
-  db.prepare("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, 't', 't')").run(id, `Project ${id}`);
+  db
+    .prepare("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, 't', 't')")
+    .run(id, `Project ${id}`);
 
 const addRecipe = (db: DatabaseSync, projectId: string, name: string) =>
   db
-    .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, '{}', 't', 't')`)
+    .prepare(
+      `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, '{}', 't', 't')`,
+    )
     .run(projectId, name);
 
 describe("2026-10-14-ui-recipes", () => {
@@ -57,7 +61,11 @@ describe("2026-10-14-ui-recipes", () => {
     migration.run({ db, log });
     addProject(db, "p1");
     expect(() =>
-      db.prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES ('p1', 'a', 'not json', 't', 't')`).run(),
+      db
+        .prepare(
+          `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES ('p1', 'a', 'not json', 't', 't')`,
+        )
+        .run(),
     ).toThrow();
     expect(() => addRecipe(db, "no-such-project", "a")).toThrow();
   });

@@ -3,7 +3,11 @@ import { loadConfig, type PlayerOneConfig } from "player-one/plugin-sdk/config-r
 import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
 import { fetchWithSsrFGuard, withTrustedEnvProxyGuardedFetchMode } from "player-one/plugin-sdk/infra-runtime";
 import { resolveTextChunksWithFallback } from "player-one/plugin-sdk/reply-payload";
-import { chunkMarkdownTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "player-one/plugin-sdk/reply-runtime";
+import {
+  chunkMarkdownTextWithMode,
+  resolveChunkMode,
+  resolveTextChunkLimit,
+} from "player-one/plugin-sdk/reply-runtime";
 import { isSilentReplyText } from "player-one/plugin-sdk/reply-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { loadWebMedia } from "player-one/plugin-sdk/web-media";

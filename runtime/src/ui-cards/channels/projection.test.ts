@@ -10,9 +10,8 @@
 
 import { describe, expect, it } from "vitest";
 import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
-import { getRecipe } from "../recipes/index.js";
-import MIGRATED_CARDS from "./projection.migrated-cards.json" with { type: "json" };
 import RETIRED_FAN from "../fixtures/retired-fanned-cards.json" with { type: "json" };
+import { getRecipe } from "../recipes/index.js";
 import type { CardSpec } from "../types.js";
 import {
   CARD_BUTTON_LABEL_MAX_CHARS,
@@ -25,6 +24,7 @@ import {
   revealLine,
   settledCardText,
 } from "./projection.js";
+import MIGRATED_CARDS from "./projection.migrated-cards.json" with { type: "json" };
 import { CARD_CHOICE_VALUE_MAX_BYTES, cardChoiceValue, parseCardChoiceValue } from "./values.js";
 
 const UI_ID = "ui_abcdefghijklmnopqrst";
@@ -38,9 +38,12 @@ function frozenCard(
   data: Record<string, unknown>,
   extra: Partial<CardProjectionInput> = {},
 ): CardProjectionInput {
-  const result = (MIGRATED_CARDS.cards as Record<string, { title: string; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean }>)[
-    JSON.stringify([name, data])
-  ];
+  const result = (
+    MIGRATED_CARDS.cards as Record<
+      string,
+      { title: string; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean }
+    >
+  )[JSON.stringify([name, data])];
   if (!result) {
     throw new Error(`no stored migrated card for ${name}`);
   }
@@ -282,9 +285,27 @@ function composed(title: string, components: unknown[], data: Record<string, unk
 describe("a Route (DECISIONS 61)", () => {
   const FLIGHTS = {
     flights: [
-      { from: { label: "07:15", sublabel: "LHR" }, to: { label: "10:05", sublabel: "MUC" }, duration: "1h 50m", stops: "Direct", price: "£142" },
-      { from: { label: "09:40", sublabel: "LGW" }, to: { label: "14:55", sublabel: "MUC" }, duration: "4h 15m", stops: "1 stop", price: "£98" },
-      { from: { label: "18:20", sublabel: "LHR" }, to: { label: "21:10", sublabel: "MUC" }, duration: "1h 50m", stops: 2, price: "£176" },
+      {
+        from: { label: "07:15", sublabel: "LHR" },
+        to: { label: "10:05", sublabel: "MUC" },
+        duration: "1h 50m",
+        stops: "Direct",
+        price: "£142",
+      },
+      {
+        from: { label: "09:40", sublabel: "LGW" },
+        to: { label: "14:55", sublabel: "MUC" },
+        duration: "4h 15m",
+        stops: "1 stop",
+        price: "£98",
+      },
+      {
+        from: { label: "18:20", sublabel: "LHR" },
+        to: { label: "21:10", sublabel: "MUC" },
+        duration: "1h 50m",
+        stops: 2,
+        price: "£176",
+      },
     ],
   };
   const flights = () =>
@@ -293,7 +314,15 @@ describe("a Route (DECISIONS 61)", () => {
       [
         { id: "root", component: "List", children: { componentId: "flight", path: "/flights" } },
         { id: "flight", component: "Row", children: ["route", "price"] },
-        { id: "route", component: "Route", from: { path: "from" }, to: { path: "to" }, duration: { path: "duration" }, stops: { path: "stops" }, icon: "plane" },
+        {
+          id: "route",
+          component: "Route",
+          from: { path: "from" },
+          to: { path: "to" },
+          duration: { path: "duration" },
+          stops: { path: "stops" },
+          icon: "plane",
+        },
         { id: "price", component: "Text", text: { path: "price" } },
       ],
       FLIGHTS,
@@ -314,14 +343,21 @@ describe("a Route (DECISIONS 61)", () => {
   });
 
   it("reads literal ends, leaves out what the route does not say, and says no stops for a count of none", () => {
-    const route = (props: Record<string, unknown>) => projectCard(composed("Leg", [{ id: "root", component: "Route", ...props }])).text;
-    expect(route({ from: "Dover", to: { label: "Calais", sublabel: "Port" }, duration: "1h 30m", stops: 0, icon: "globe" })).toBe("**Leg**\n\nDover → Calais Port · 1h 30m");
+    const route = (props: Record<string, unknown>) =>
+      projectCard(composed("Leg", [{ id: "root", component: "Route", ...props }])).text;
+    expect(
+      route({ from: "Dover", to: { label: "Calais", sublabel: "Port" }, duration: "1h 30m", stops: 0, icon: "globe" }),
+    ).toBe("**Leg**\n\nDover → Calais Port · 1h 30m");
     expect(route({ from: "Depot", to: "Your door" })).toBe("**Leg**\n\nDepot → Your door");
     expect(route({ from: "A", to: "B", stops: 7 })).toBe("**Leg**\n\nA → B · ●●●");
   });
 
   it("draws nothing for a route whose bound ends are missing, and never throws on odd data", () => {
-    const card = composed("Leg", [{ id: "root", component: "Route", from: { path: "/a" }, to: { path: "/b" }, stops: { path: "/s" } }], { a: 7, b: { label: ["x"] }, s: "1 stop" });
+    const card = composed(
+      "Leg",
+      [{ id: "root", component: "Route", from: { path: "/a" }, to: { path: "/b" }, stops: { path: "/s" } }],
+      { a: 7, b: { label: ["x"] }, s: "1 stop" },
+    );
     expect(projectCard(card).text).toBe("**Leg**\n\n7 → … · 1 stop");
     const empty = composed("Leg", [{ id: "root", component: "Route", from: { path: "/a" }, to: { path: "/b" } }], {});
     expect(projectCard(empty).text).toBe("**Leg**");
@@ -336,7 +372,9 @@ describe("a call (a tel: link, DECISIONS 67)", () => {
       { id: "named", component: "Link", href: "tel:+44 20 7946 0000", label: "Call +44 20 7946 0000" },
       { id: "site", component: "Link", href: "https://www.emberandrye.co.uk/", label: "Site" },
     ]);
-    expect(projectCard(card).text).toBe("**Ember & Rye**\n\nCall +44 20 7946 0000 · Call +44 20 7946 0000 · [Site](https://www.emberandrye.co.uk/)");
+    expect(projectCard(card).text).toBe(
+      "**Ember & Rye**\n\nCall +44 20 7946 0000 · Call +44 20 7946 0000 · [Site](https://www.emberandrye.co.uk/)",
+    );
   });
 });
 
@@ -362,8 +400,12 @@ describe("a Mark (DECISIONS 67)", () => {
   });
 
   it("reads a literal mark alone, and nothing for a code of spaces", () => {
-    expect(projectCard(composed("Brand", [{ id: "root", component: "Mark", code: "JdV" }])).text).toBe("**Brand**\n\nJdV");
-    expect(projectCard(composed("Brand", [{ id: "root", component: "Mark", code: { path: "/c" } }], { c: "   " })).text).toBe("**Brand**");
+    expect(projectCard(composed("Brand", [{ id: "root", component: "Mark", code: "JdV" }])).text).toBe(
+      "**Brand**\n\nJdV",
+    );
+    expect(
+      projectCard(composed("Brand", [{ id: "root", component: "Mark", code: { path: "/c" } }], { c: "   " })).text,
+    ).toBe("**Brand**");
   });
 });
 
@@ -375,7 +417,13 @@ describe("a Rating (DECISIONS 61)", () => {
         { id: "root", component: "List", children: { componentId: "stay", path: "/stays" } },
         { id: "stay", component: "Row", children: ["name", "rating"] },
         { id: "name", component: "Text", text: { path: "name" } },
-        { id: "rating", component: "Rating", value: { path: "rating" }, count: { path: "reviews" }, label: { path: "verdict" } },
+        {
+          id: "rating",
+          component: "Rating",
+          value: { path: "rating" },
+          count: { path: "reviews" },
+          label: { path: "verdict" },
+        },
       ],
       {
         stays: [
@@ -393,7 +441,9 @@ describe("a Rating (DECISIONS 61)", () => {
   it("says a scale other than five stars, holds a value to its scale, and draws nothing without a number", () => {
     const rating = (props: Record<string, unknown>, data: Record<string, unknown> = {}) =>
       projectCard(composed("Score", [{ id: "root", component: "Rating", ...props }], data)).text;
-    expect(rating({ value: 8.6, scale: 10, count: 2310, label: "Fabulous" })).toBe("**Score**\n\n8.6/10 ★ Fabulous (2,310)");
+    expect(rating({ value: 8.6, scale: 10, count: 2310, label: "Fabulous" })).toBe(
+      "**Score**\n\n8.6/10 ★ Fabulous (2,310)",
+    );
     expect(rating({ value: { path: "/r" } }, { r: 9 })).toBe("**Score**\n\n5.0 ★");
     expect(rating({ value: { path: "/r" } }, { r: "Excellent" })).toBe("**Score**");
   });
@@ -426,14 +476,27 @@ function fromRecipe(name: string): CardProjectionInput {
     throw new Error(JSON.stringify(stored.errors));
   }
   const finalActions = recipe.finalActions ?? [];
-  return { uiId: UI_ID, title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), spec: stored.card as CardSpec, data, finalActions, wait: finalActions.length > 0, revision: 1 };
+  return {
+    uiId: UI_ID,
+    title: recipe.title,
+    ...(recipe.summary ? { summary: recipe.summary } : {}),
+    spec: stored.card as CardSpec,
+    data,
+    finalActions,
+    wait: finalActions.length > 0,
+    revision: 1,
+  };
 }
 
 describe("a card started from a recipe (DECISIONS 60)", () => {
   it("reads every tab's content, a fact list as label and value, and a pill over a heading on the heading's line", () => {
     const text = projectCard(fromRecipe("tabbed-detail")).text;
     expect(text.startsWith("**Gozo, with room to breathe**\n\nTHE GOZO EDIT · FAMILY OF THREE\n")).toBe(true);
-    for (const stay of ["**Dar ta’ Betta · Għarb** · BEST FIT FOR THREE", "**The Duke Boutique Hotel · Victoria** · EASIEST WITHOUT A CAR", "**Sinjura · Xagħra**"]) {
+    for (const stay of [
+      "**Dar ta’ Betta · Għarb** · BEST FIT FOR THREE",
+      "**The Duke Boutique Hotel · Victoria** · EASIEST WITHOUT A CAR",
+      "**Sinjura · Xagħra**",
+    ]) {
       expect(text).toContain(stay);
     }
     expect(text).toContain("\nBeds: 1 double + 1 twin, en-suite\nPool: Private\n");
@@ -445,7 +508,14 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
 
   it("names a tab whose content does not say its title", () => {
     const tabs = composed("Plan", [
-      { id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a" }, { title: "Week two", child: "b" }] },
+      {
+        id: "root",
+        component: "Tabs",
+        tabs: [
+          { title: "Week one", child: "a" },
+          { title: "Week two", child: "b" },
+        ],
+      },
       { id: "a", component: "Text", text: "Bakes" },
       { id: "b", component: "Text", text: "Week two: posts" },
     ]);
@@ -470,7 +540,11 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
       "1. LH · 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263 · [View fare](https://www.lufthansa.com/gb/en/flights-from-london-to-munich)",
     );
     expect(flights.text).not.toContain("Not permitted");
-    expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual(["07:15 LHR → MUC · £142", "09:40 LGW → MUC · £98", "18:20 LHR → MUC · £176"]);
+    expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual([
+      "07:15 LHR → MUC · £142",
+      "09:40 LGW → MUC · £98",
+      "18:20 LHR → MUC · £176",
+    ]);
   });
 
   it("reads a card drawn once per item from the data as the same card listed by id: an item with a fact list keeps its lines, any other is a bullet", () => {
@@ -482,15 +556,42 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
       { id: `${id}-facts`, component: "FactList", facts: { path: `${path}facts` } },
     ];
     const products = [
-      { name: "Studio", facts: [{ label: "Memory", value: "96GB" }, { label: "Storage", value: "1TB" }] },
+      {
+        name: "Studio",
+        facts: [
+          { label: "Memory", value: "96GB" },
+          { label: "Storage", value: "1TB" },
+        ],
+      },
       { name: "Legion", facts: [{ label: "Memory", value: "64GB" }] },
     ];
-    const listed = composed("Desktops", [{ id: "root", component: "Grid", children: ["a", "b"] }, ...tile("a", "/products/0/"), ...tile("b", "/products/1/")], { products });
-    const drawn = composed("Desktops", [{ id: "root", component: "Grid", children: { componentId: "p", path: "/products" } }, ...tile("p", "")], { products });
-    expect(projectCard(drawn).text).toBe("**Desktops**\n\n**Studio**\nMemory: 96GB\nStorage: 1TB\n**Legion**\nMemory: 64GB");
+    const listed = composed(
+      "Desktops",
+      [
+        { id: "root", component: "Grid", children: ["a", "b"] },
+        ...tile("a", "/products/0/"),
+        ...tile("b", "/products/1/"),
+      ],
+      { products },
+    );
+    const drawn = composed(
+      "Desktops",
+      [{ id: "root", component: "Grid", children: { componentId: "p", path: "/products" } }, ...tile("p", "")],
+      { products },
+    );
+    expect(projectCard(drawn).text).toBe(
+      "**Desktops**\n\n**Studio**\nMemory: 96GB\nStorage: 1TB\n**Legion**\nMemory: 64GB",
+    );
     expect(projectCard(drawn).text).toBe(projectCard(listed).text);
     // Control: an item with no fact list is still one bullet.
-    const rows = composed("Sites", [{ id: "root", component: "List", children: { componentId: "r", path: "/rows" } }, { id: "r", component: "Text", text: { path: "name" } }], { rows: products });
+    const rows = composed(
+      "Sites",
+      [
+        { id: "root", component: "List", children: { componentId: "r", path: "/rows" } },
+        { id: "r", component: "Text", text: { path: "name" } },
+      ],
+      { rows: products },
+    );
     expect(projectCard(rows).text).toBe("**Sites**\n\n• Studio\n• Legion");
   });
 
@@ -498,7 +599,16 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     const card = composed(
       "Rooms",
       [
-        { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "Harbour" }, { value: "b", title: "Garden" }], columns: 1, detail: { componentId: "more", path: "/rows" } },
+        {
+          id: "root",
+          component: "ChoiceCards",
+          options: [
+            { value: "a", title: "Harbour" },
+            { value: "b", title: "Garden" },
+          ],
+          columns: 1,
+          detail: { componentId: "more", path: "/rows" },
+        },
         { id: "more", component: "Text", text: { path: "note" } },
       ],
       { rows: [{ note: "Sea view, breakfast included" }, {}] },
@@ -525,25 +635,45 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
 
   it("keeps the compare's buttons under its columns as one button per product, the table read row by row (DECISIONS 67)", () => {
     const card = fromRecipe("spec-table");
-    expect(card.spec.components.find((component) => component.id === "pick")).toMatchObject({ layout: "columns", columns: 4 });
+    expect(card.spec.components.find((component) => component.id === "pick")).toMatchObject({
+      layout: "columns",
+      columns: 4,
+    });
     const projection = projectCard(card);
     if (projection.kind !== "buttons") {
       throw new Error(`not buttons: ${projection.kind}`);
     }
-    expect(projection.buttons.map((button) => button.label)).toEqual(["Fenwick Air 13", "Corvo Book 14", "Larch Laptop 13"]);
+    expect(projection.buttons.map((button) => button.label)).toEqual([
+      "Fenwick Air 13",
+      "Corvo Book 14",
+      "Larch Laptop 13",
+    ]);
     // Its rows come from the data (lane cards-compare-rows): a line per spec, its label first, every one of the eight.
     expect(projection.text).toContain(
       "\nPrice: £1,099 · £1,449 · £1,299\nProcessor: 8 cores · 12 cores · 10 cores\nMemory: 16 GB · 32 GB · 16 GB\nStorage: 512 GB · 1 TB · 512 GB\n" +
         "Screen: 13.6″ LCD · 14″ OLED · 13.8″ LCD\nWeight: 1.24 kg · 1.09 kg · 1.34 kg\nBattery: 18 h · 15 h · 16 h\nPorts: 2 USB-C · 2 USB-C, 2 USB-A, HDMI · 2 USB-C, USB-A\n**Verdict:** the Corvo Book 14",
     );
-    expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["larch"] }, label: "Larch Laptop 13" });
+    expect(cardPressAt(card, 2)).toEqual({
+      action: "choose",
+      values: { selection: ["larch"] },
+      label: "Larch Laptop 13",
+    });
   });
 
   it("reads the compare's rows as many as the data has: three specs three lines, none none (lane cards-compare-rows)", () => {
     const card = fromRecipe("spec-table");
-    const rows = (card.data.rows as Array<{ label: string }>).filter((row) => ["Price", "Weight", "Battery"].includes(row.label));
-    const lines = (data: Record<string, unknown>) => projectCard({ ...card, data }).text.split("\n").filter((line) => /^[A-Z][a-z]+: /.test(line));
-    expect(lines({ ...card.data, rows })).toEqual(["Price: £1,099 · £1,449 · £1,299", "Weight: 1.24 kg · 1.09 kg · 1.34 kg", "Battery: 18 h · 15 h · 16 h"]);
+    const rows = (card.data.rows as Array<{ label: string }>).filter((row) =>
+      ["Price", "Weight", "Battery"].includes(row.label),
+    );
+    const lines = (data: Record<string, unknown>) =>
+      projectCard({ ...card, data })
+        .text.split("\n")
+        .filter((line) => /^[A-Z][a-z]+: /.test(line));
+    expect(lines({ ...card.data, rows })).toEqual([
+      "Price: £1,099 · £1,449 · £1,299",
+      "Weight: 1.24 kg · 1.09 kg · 1.34 kg",
+      "Battery: 18 h · 15 h · 16 h",
+    ]);
     expect(lines({ ...card.data, rows: [] })).toEqual([]);
   });
 
@@ -551,7 +681,15 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     const card = composed(
       "Rooms",
       [
-        { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "Harbour" }, { value: "b", title: "Garden" }], children: { componentId: "row", path: "/rows" } },
+        {
+          id: "root",
+          component: "ChoiceCards",
+          options: [
+            { value: "a", title: "Harbour" },
+            { value: "b", title: "Garden" },
+          ],
+          children: { componentId: "row", path: "/rows" },
+        },
         { id: "row", component: "Text", text: { path: "line" } },
       ],
       { rows: [{ line: "Sea view · £90" }, {}] },
@@ -561,7 +699,12 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
 });
 
 describe("a table's row: a Row of Texts led by a caption, its label (lane cards-compare-rows)", () => {
-  const cell = (id: string, text: unknown, extra: Record<string, unknown> = {}) => ({ id, component: "Text", text, ...extra });
+  const cell = (id: string, text: unknown, extra: Record<string, unknown> = {}) => ({
+    id,
+    component: "Text",
+    text,
+    ...extra,
+  });
   const ROW = [
     { id: "row", component: "Row", children: ["label", "a", "a-best", "b", "b-best"] },
     cell("label", { path: "label" }, { variant: "caption" }),
@@ -576,7 +719,11 @@ describe("a table's row: a Row of Texts led by a caption, its label (lane cards-
   ];
 
   it("reads as its label and its cells, a best cell as any other, from the data with no bullet", () => {
-    const card = composed("Headphones", [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW], { rows: SPECS });
+    const card = composed(
+      "Headphones",
+      [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW],
+      { rows: SPECS },
+    );
     expect(projectCard(card).text).toBe("**Headphones**\n\nBattery: 30 h · 28 h\nWeight: 250 g · 240 g");
   });
 
@@ -596,9 +743,17 @@ describe("a table's row: a Row of Texts led by a caption, its label (lane cards-
   });
 
   it("skips a cell that draws nothing, and keeps a row with no label, or no cells, a plain line", () => {
-    const card = composed("Headphones", [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW], {
-      rows: [{ label: "Battery", cells: [{ best: "30 h" }, {}] }, { cells: [{ value: "250 g" }, { best: "240 g" }] }, { label: "Colour", cells: [{}, {}] }],
-    });
+    const card = composed(
+      "Headphones",
+      [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW],
+      {
+        rows: [
+          { label: "Battery", cells: [{ best: "30 h" }, {}] },
+          { cells: [{ value: "250 g" }, { best: "240 g" }] },
+          { label: "Colour", cells: [{}, {}] },
+        ],
+      },
+    );
     expect(projectCard(card).text).toBe("**Headphones**\n\nBattery: 30 h\n250 g · 240 g\nColour");
   });
 
@@ -626,23 +781,38 @@ describe("a table's row: a Row of Texts led by a caption, its label (lane cards-
   });
 });
 
-
 describe("a Stepper down the card (DECISIONS 67)", () => {
-  const PHASES = [{ label: "Read the old site" }, { label: "Copy 1,240 product photos" }, { label: "Rebuild the menu pages" }, { label: "Check every link", state: "error" }];
+  const PHASES = [
+    { label: "Read the old site" },
+    { label: "Copy 1,240 product photos" },
+    { label: "Rebuild the menu pages" },
+    { label: "Check every link", state: "error" },
+  ];
   const status = (props: Record<string, unknown>, data: Record<string, unknown> = {}) =>
-    composed("Site move", [{ id: "root", component: "Stepper", steps: { path: "/steps" }, current: { path: "/current" }, ...props }], { steps: PHASES, ...data });
+    composed(
+      "Site move",
+      [{ id: "root", component: "Stepper", steps: { path: "/steps" }, current: { path: "/current" }, ...props }],
+      { steps: PHASES, ...data },
+    );
 
   it("reads as its checklist under its bar: the share in cells and whole percent, then a mark and a step a line", () => {
-    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 2, progress: 0.62 })).text).toBe(
+    expect(
+      projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 2, progress: 0.62 }))
+        .text,
+    ).toBe(
       "**Site move**\n\n▰▰▰▰▰▰▱▱▱▱ 62%\n✓ Read the old site\n✓ Copy 1,240 product photos\n▸ Rebuild the menu pages\n⚠ Check every link",
     );
   });
 
   it("reads a step to come as an open mark, holds the bar to 0 to 1, and draws no bar without a number", () => {
-    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 0, progress: 7 })).text).toBe(
+    expect(
+      projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 0, progress: 7 })).text,
+    ).toBe(
       "**Site move**\n\n▰▰▰▰▰▰▰▰▰▰ 100%\n▸ Read the old site\n○ Copy 1,240 product photos\n○ Rebuild the menu pages\n⚠ Check every link",
     );
-    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { progress: "half" })).text).toBe(
+    expect(
+      projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { progress: "half" })).text,
+    ).toBe(
       "**Site move**\n\n○ Read the old site\n○ Copy 1,240 product photos\n○ Rebuild the menu pages\n⚠ Check every link",
     );
   });
@@ -655,7 +825,9 @@ describe("a Stepper down the card (DECISIONS 67)", () => {
     // The recipe's sample is a snapshot part way through (lane cards-recipe-fixes): its time beside the pill.
     const text = projectCard(fromRecipe("progress")).text;
     expect(text).toContain("\nCopying the shop's product photos · Copying photos · As of 14:32\n");
-    expect(text).toContain("\n▰▰▰▰▱▱▱▱▱▱ 35%\n✓ Read the old site\n▸ Copy 1,240 product photos\n○ Rebuild the menu pages\n○ Check every link\n");
+    expect(text).toContain(
+      "\n▰▰▰▰▱▱▱▱▱▱ 35%\n✓ Read the old site\n▸ Copy 1,240 product photos\n○ Rebuild the menu pages\n○ Check every link\n",
+    );
   });
 });
 
@@ -687,13 +859,20 @@ describe("a badge per tab (DECISIONS 67)", () => {
   });
 
   it("reads a bound pill with nothing in the data as no pill, and the tab as before", () => {
-    const card = composed("Plan", [{ id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a", badge: { path: "/missing" } }] }, { id: "a", component: "Text", text: "Week one: bakes" }]);
+    const card = composed("Plan", [
+      { id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a", badge: { path: "/missing" } }] },
+      { id: "a", component: "Text", text: "Week one: bakes" },
+    ]);
     expect(projectCard(card).text).toBe("**Plan**\n\nWeek one: bakes");
   });
 
   it("reads the time-slots recipe's weeks with their pills", () => {
     const text = projectCard(fromRecipe("time-slots")).text;
-    for (const line of ["**This week · Oct 13 to 19** · 2 left", "**Next week · Oct 20 to 26** · Open", "**Half term · Oct 27 to 31** · Crash course"]) {
+    for (const line of [
+      "**This week · Oct 13 to 19** · 2 left",
+      "**Next week · Oct 20 to 26** · Open",
+      "**Half term · Oct 27 to 31** · Crash course",
+    ]) {
       expect(text).toContain(`\n${line}\n`);
     }
   });
@@ -704,7 +883,13 @@ describe("a title per form step (DECISIONS 67)", () => {
     composed(
       "Connect Stripe",
       [
-        { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["account-step", "keys-step"], ...(steps ? { steps } : {}) },
+        {
+          id: "root",
+          component: "FormFlow",
+          action: { event: { name: "submit" } },
+          children: ["account-step", "keys-step"],
+          ...(steps ? { steps } : {}),
+        },
         { id: "account-step", component: "Column", children: ["account"] },
         { id: "account", component: "TextField", label: "Account name", value: { path: "/answers/account" } },
         { id: "keys-step", component: "Column", children: ["api-key"] },
@@ -716,7 +901,9 @@ describe("a title per form step (DECISIONS 67)", () => {
   it("reads step by step, each step's title leading its block, a step whose fields show nothing still named", () => {
     const projection = projectCard(form([{ title: "Account" }, { title: "Keys" }]));
     expect(projection.kind).toBe("link");
-    expect(projection.text.startsWith("**Connect Stripe**\n\n**Account**\nAccount name:\nCrumb & Kettle\n\n**Keys**")).toBe(true);
+    expect(
+      projection.text.startsWith("**Connect Stripe**\n\n**Account**\nAccount name:\nCrumb & Kettle\n\n**Keys**"),
+    ).toBe(true);
   });
 
   it("reads a form with no titles as before", () => {
@@ -724,7 +911,9 @@ describe("a title per form step (DECISIONS 67)", () => {
   });
 
   it("reads the fields recipe with its steps named", () => {
-    expect(projectCard(fromRecipe("fields")).text).toContain("**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**");
+    expect(projectCard(fromRecipe("fields")).text).toContain(
+      "**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**",
+    );
   });
 });
 
@@ -741,16 +930,23 @@ describe("a card about one thing with a page (DECISIONS 74, lane cards-clickable
     return { ...card, spec: { ...card.spec, components } };
   }
 
-  it.each(["product-tiles", "tabbed-detail"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
-    const card = fromRecipe(name);
-    expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(true);
-    const projected = projectCard(card);
-    expect(projected).toEqual(projectCard(withoutPages(card)));
-    const items = (getRecipe(name)?.data?.[name === "tabbed-detail" ? "stays" : "products"] ?? []) as Array<{ href: string }>;
-    for (const item of items) {
-      expect(projected.text).toContain(`](${item.href})`);
-    }
-  });
+  it.each(["product-tiles", "tabbed-detail"])(
+    "projects %s exactly as before: each item's own link already says where its page is",
+    (name) => {
+      const card = fromRecipe(name);
+      expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(
+        true,
+      );
+      const projected = projectCard(card);
+      expect(projected).toEqual(projectCard(withoutPages(card)));
+      const items = (getRecipe(name)?.data?.[name === "tabbed-detail" ? "stays" : "products"] ?? []) as Array<{
+        href: string;
+      }>;
+      for (const item of items) {
+        expect(projected.text).toContain(`](${item.href})`);
+      }
+    },
+  );
 
   it("projects a card stored from the retired fanned-cards recipe from its own spec, each item's link saying where its page is (DECISIONS 84)", () => {
     // The recipe is gone; the stored card is its components and data, and the projection never reads a recipe.
@@ -781,9 +977,21 @@ describe("a Table (DECISIONS 86)", () => {
   ];
 
   it("reads a table that fits a phone's 40 characters as aligned columns in a code block, figures to the end", () => {
-    const card = composed("Premier League", [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/standings" }, caption: "After 30 games" }], {
-      standings: LEAGUE,
-    });
+    const card = composed(
+      "Premier League",
+      [
+        {
+          id: "root",
+          component: "Table",
+          columns: LEAGUE_COLUMNS,
+          rows: { path: "/standings" },
+          caption: "After 30 games",
+        },
+      ],
+      {
+        standings: LEAGUE,
+      },
+    );
     expect(projectCard(card).text).toBe(
       [
         "**Premier League**",
@@ -851,14 +1059,23 @@ describe("a Table (DECISIONS 86)", () => {
 
   it("names a row by its figures before the first text column, as the card heads a stacked row", () => {
     const columns = [...LEAGUE_COLUMNS, { label: "Next", key: "next" }, { label: "Form", key: "form" }];
-    const rows = LEAGUE.map((row, i) => ({ ...row, next: ["Chelsea (h)", "Everton (a)", "Fulham (h)"][i], form: "WWDLW" }));
+    const rows = LEAGUE.map((row, i) => ({
+      ...row,
+      next: ["Chelsea (h)", "Everton (a)", "Fulham (h)"][i],
+      form: "WWDLW",
+    }));
     const lines = projectCard(composed("League", [{ id: "root", component: "Table", columns, rows }])).text.split("\n");
-    expect(lines.slice(2, 4)).toEqual(["**1 ARS Arsenal**", "P: 30 · GD: +45 · Pts: 72 · Next: Chelsea (h) · Form: WWDLW"]);
+    expect(lines.slice(2, 4)).toEqual([
+      "**1 ARS Arsenal**",
+      "P: 30 · GD: +45 · Pts: 72 · Next: Chelsea (h) · Form: WWDLW",
+    ]);
   });
 
   it("reads twenty rows and says the rest are on the card, as a list does", () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({ n: i + 1 }));
-    const text = projectCard(composed("Count", [{ id: "root", component: "Table", columns: [{ label: "N", key: "n" }], rows }])).text;
+    const text = projectCard(
+      composed("Count", [{ id: "root", component: "Table", columns: [{ label: "N", key: "n" }], rows }]),
+    ).text;
     const lines = text.split("\n");
     expect(lines.slice(2, 5)).toEqual(["```", " N", "──"]);
     expect(lines.filter((line) => /^\s*\d+$/.test(line))).toHaveLength(20);
@@ -872,12 +1089,33 @@ describe("a Table (DECISIONS 86)", () => {
         { id: "root", component: "List", children: { componentId: "division", path: "/divisions" } },
         { id: "division", component: "Row", children: ["name", "standings"] },
         { id: "name", component: "Text", text: { path: "name" }, variant: "h3" },
-        { id: "standings", component: "Table", columns: [{ label: "Team", key: "team" }, { label: "Pts", key: "pts" }], rows: { path: "rows" } },
+        {
+          id: "standings",
+          component: "Table",
+          columns: [
+            { label: "Team", key: "team" },
+            { label: "Pts", key: "pts" },
+          ],
+          rows: { path: "rows" },
+        },
       ],
-      { divisions: [{ name: "North", rows: [{ team: "Ayr", pts: 30 }] }, { name: "South", rows: [] }] },
+      {
+        divisions: [
+          { name: "North", rows: [{ team: "Ayr", pts: 30 }] },
+          { name: "South", rows: [] },
+        ],
+      },
     );
-    expect(projectCard(division).text).toBe(["**Two divisions**", "", "**North**", "```", "Team  Pts", "─────────", "Ayr    30", "```", "**South**"].join("\n"));
-    const empty = composed("Nothing yet", [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/rows" } }], { rows: [] });
+    expect(projectCard(division).text).toBe(
+      ["**Two divisions**", "", "**North**", "```", "Team  Pts", "─────────", "Ayr    30", "```", "**South**"].join(
+        "\n",
+      ),
+    );
+    const empty = composed(
+      "Nothing yet",
+      [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/rows" } }],
+      { rows: [] },
+    );
     expect(projectCard(empty).text).toBe("**Nothing yet**");
   });
 });
@@ -891,7 +1129,10 @@ describe("the quiz skill's cards on a channel (DECISIONS 88)", () => {
 
   it("asks a question as native buttons, the answer nowhere in the message before the pick", () => {
     const projection = projectCard(question());
-    expect(projection).toMatchObject({ kind: "buttons", text: "**Question 1 of 5**\nMaltese landmarks\n\n**Which city's harbour is this?**" });
+    expect(projection).toMatchObject({
+      kind: "buttons",
+      text: "**Question 1 of 5**\nMaltese landmarks\n\n**Which city's harbour is this?**",
+    });
     if (projection.kind !== "buttons") {
       return;
     }
@@ -909,20 +1150,42 @@ describe("the quiz skill's cards on a channel (DECISIONS 88)", () => {
     expect(revealLine(question({ pick: ["valletta"] }))).toBe(`✓ Valletta\n${NOTE}`);
     expect(revealLine(question({ pick: "kotor" }))).toBe(`✗ Kotor · ✓ Valletta\n${NOTE}`);
     expect(revealLine(question({ pick: [], reveal: { answer: "valletta" } }))).toBe("✓ Valletta");
-    const multi = question({ reveal: { answer: ["kotor", "valletta"], note: "Both walled ports." }, pick: ["valletta", "rhodes"] });
+    const multi = question({
+      reveal: { answer: ["kotor", "valletta"], note: "Both walled ports." },
+      pick: ["valletta", "rhodes"],
+    });
     expect(revealLine(multi)).toBe("✗ Valletta, Rhodes · ✓ Kotor, Valletta\nBoth walled ports.");
-    expect(revealLine({ ...multi, data: { ...multi.data, pick: ["valletta", "kotor"] } })).toBe("✓ Kotor, Valletta\nBoth walled ports.");
+    expect(revealLine({ ...multi, data: { ...multi.data, pick: ["valletta", "kotor"] } })).toBe(
+      "✓ Kotor, Valletta\nBoth walled ports.",
+    );
     // A title is one bounded line, and a pick that is no option reads as itself.
-    const long = question({ options: [{ value: "a", title: `Line one\n${"x".repeat(90)}` }, { value: "valletta", title: "Valletta" }], pick: "zz" });
+    const long = question({
+      options: [
+        { value: "a", title: `Line one\n${"x".repeat(90)}` },
+        { value: "valletta", title: "Valletta" },
+      ],
+      pick: "zz",
+    });
     expect(revealLine(long)?.split("\n")[0]).toMatch(/^✗ zz · ✓ Valletta$/);
-    expect(revealLine(question({ options: [{ value: "valletta", title: `Long\n${"x".repeat(90)}` }] }))?.split("\n")[0]?.length).toBeLessThanOrEqual(CARD_BUTTON_LABEL_MAX_CHARS + 2);
+    expect(
+      revealLine(question({ options: [{ value: "valletta", title: `Long\n${"x".repeat(90)}` }] }))?.split("\n")[0]
+        ?.length,
+    ).toBeLessThanOrEqual(CARD_BUTTON_LABEL_MAX_CHARS + 2);
   });
 
   it("has no line for a card without a reveal, a reveal that does not read, or a choice that answers nothing", () => {
     expect(revealLine(fromRecipe("one-tap"))).toBeUndefined();
     expect(revealLine(question({ reveal: { answer: "" } }))).toBeUndefined();
     const card = question({ pick: "kotor" });
-    const silent = { ...card, spec: { ...card.spec, components: card.spec.components.map((component) => (component.component === "ChoiceCards" ? { ...component, action: undefined } : component)) } };
+    const silent = {
+      ...card,
+      spec: {
+        ...card.spec,
+        components: card.spec.components.map((component) =>
+          component.component === "ChoiceCards" ? { ...component, action: undefined } : component,
+        ),
+      },
+    };
     expect(revealLine(silent)).toBeUndefined();
   });
 
@@ -944,7 +1207,12 @@ describe("the quiz skill's cards on a channel (DECISIONS 88)", () => {
       return;
     }
     expect(projection.buttons.map((button) => button.label)).toEqual(["Retry the one I missed", "Five more"]);
-    for (const line of ["Answer: Valletta", "You said: Kotor", "The Grand Harbour, between Valletta and the Three Cities.", "4 of 5"]) {
+    for (const line of [
+      "Answer: Valletta",
+      "You said: Kotor",
+      "The Grand Harbour, between Valletta and the Three Cities.",
+      "4 of 5",
+    ]) {
       expect(projection.text).toContain(line);
     }
   });
@@ -959,21 +1227,66 @@ describe("a Chart (DECISIONS 92)", () => {
   ];
 
   it("reads bars as a short list, a value each with its unit, the highest in bold, then the caption", () => {
-    const card = composed("September's spending", [
-      { id: "root", component: "Chart", kind: "bar", points: { path: "/spending" }, unit: "£", highlight: "Groceries", caption: "From the current account" },
-    ], { spending: SPENDING });
+    const card = composed(
+      "September's spending",
+      [
+        {
+          id: "root",
+          component: "Chart",
+          kind: "bar",
+          points: { path: "/spending" },
+          unit: "£",
+          highlight: "Groceries",
+          caption: "From the current account",
+        },
+      ],
+      { spending: SPENDING },
+    );
     expect(projectCard(card)).toMatchObject({ kind: "display" });
     expect(projectCard(card).text).toBe(
-      ["**September's spending**", "", "**Rent: £1,100**", "Groceries: £412.50", "Eating out: £186", "Transport: £94", "From the current account"].join("\n"),
+      [
+        "**September's spending**",
+        "",
+        "**Rent: £1,100**",
+        "Groceries: £412.50",
+        "Eating out: £186",
+        "Transport: £94",
+        "From the current account",
+      ].join("\n"),
     );
   });
 
   it("writes a percentage straight after its figures and any other unit after a space; a tie marks the first", () => {
     const poll = composed("Where for lunch", [
-      { id: "root", component: "Chart", kind: "bar", unit: "votes", points: [{ label: "Thai", value: 4 }, { label: "Pizza", value: 6 }, { label: "Sushi", value: 6 }] },
+      {
+        id: "root",
+        component: "Chart",
+        kind: "bar",
+        unit: "votes",
+        points: [
+          { label: "Thai", value: 4 },
+          { label: "Pizza", value: 6 },
+          { label: "Sushi", value: 6 },
+        ],
+      },
     ]);
-    expect(projectCard(poll).text.split("\n").slice(2)).toEqual(["Thai: 4 votes", "**Pizza: 6 votes**", "Sushi: 6 votes"]);
-    const scores = composed("Scores", [{ id: "root", component: "Chart", kind: "line", unit: "%", points: [{ label: "S1", value: 55 }, { label: "S2", value: 71.25 }] }]);
+    expect(projectCard(poll).text.split("\n").slice(2)).toEqual([
+      "Thai: 4 votes",
+      "**Pizza: 6 votes**",
+      "Sushi: 6 votes",
+    ]);
+    const scores = composed("Scores", [
+      {
+        id: "root",
+        component: "Chart",
+        kind: "line",
+        unit: "%",
+        points: [
+          { label: "S1", value: 55 },
+          { label: "S2", value: 71.25 },
+        ],
+      },
+    ]);
     expect(projectCard(scores).text.split("\n").slice(2)).toEqual(["S1: 55%", "**S2: 71.25%**"]);
   });
 
@@ -981,7 +1294,18 @@ describe("a Chart (DECISIONS 92)", () => {
     const months = ["Jan", "Feb", "Mar", "Apr"];
     const card = composed(
       "Spending this year",
-      [{ id: "root", component: "Chart", kind: "line", unit: "£", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"], caption: "By month" }],
+      [
+        {
+          id: "root",
+          component: "Chart",
+          kind: "line",
+          unit: "£",
+          points: { path: "/thisYear" },
+          compare: { path: "/lastYear" },
+          series: ["This year", "Last year"],
+          caption: "By month",
+        },
+      ],
       {
         thisYear: months.map((label, i) => ({ label, value: [1180, 1240.5, 1105, 990][i] })),
         // No figure for February last year: a gap, and nothing said for it.
@@ -1008,7 +1332,15 @@ describe("a Chart (DECISIONS 92)", () => {
   it("carries the second line's values through a long line's twenty points", () => {
     const sessions = Array.from({ length: 40 }, (_, i) => ({ label: `S${i + 1}`, value: 50 + (i % 10) }));
     const card = composed("Scores", [
-      { id: "root", component: "Chart", kind: "line", unit: "%", points: sessions, compare: sessions.map((point) => ({ ...point, value: point.value - 5 })), series: ["Ana", "Ben"] },
+      {
+        id: "root",
+        component: "Chart",
+        kind: "line",
+        unit: "%",
+        points: sessions,
+        compare: sessions.map((point) => ({ ...point, value: point.value - 5 })),
+        series: ["Ana", "Ben"],
+      },
     ]);
     const lines = projectCard(card).text.split("\n").slice(2);
     // Nineteen spread along it plus the highest, which here is one of them.
@@ -1019,10 +1351,11 @@ describe("a Chart (DECISIONS 92)", () => {
     expect(lines.every((line) => /^\**S\d+: Ana \d+%, Ben \d+%\**$/.test(line))).toBe(true);
   });
 
-
   it("reads a long line as twenty points spread along it, the first, the last and the highest among them", () => {
     const days = Array.from({ length: 60 }, (_, i) => ({ label: `Day ${i + 1}`, value: i === 37 ? 999 : i }));
-    const lines = projectCard(composed("Visits", [{ id: "root", component: "Chart", kind: "line", points: days }])).text.split("\n").slice(2);
+    const lines = projectCard(composed("Visits", [{ id: "root", component: "Chart", kind: "line", points: days }]))
+      .text.split("\n")
+      .slice(2);
     expect(lines).toHaveLength(20);
     expect(lines[0]).toBe("Day 1: 0");
     expect(lines.at(-1)).toBe("Day 60: 59");
@@ -1040,8 +1373,21 @@ describe("a Chart (DECISIONS 92)", () => {
         { id: "name", component: "Text", text: { path: "name" }, variant: "h3" },
         { id: "scores", component: "Chart", kind: "bar", points: { path: "scores" } },
       ],
-      { subjects: [{ name: "Maths", scores: [{ label: "Algebra", value: 8 }, { label: "Geometry", value: 6 }] }, { name: "History", scores: [] }] },
+      {
+        subjects: [
+          {
+            name: "Maths",
+            scores: [
+              { label: "Algebra", value: 8 },
+              { label: "Geometry", value: 6 },
+            ],
+          },
+          { name: "History", scores: [] },
+        ],
+      },
     );
-    expect(projectCard(subjects).text).toBe(["**By subject**", "", "**Maths**", "**Algebra: 8**", "Geometry: 6", "**History**"].join("\n"));
+    expect(projectCard(subjects).text).toBe(
+      ["**By subject**", "", "**Maths**", "**Algebra: 8**", "Geometry: 6", "**History**"].join("\n"),
+    );
   });
 });

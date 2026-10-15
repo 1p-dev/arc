@@ -128,7 +128,11 @@ function normalizeAllowFromEntry(params: {
   return normalized.filter((entry) => entry.trim().length > 0);
 }
 
-function resolveProviderAllowFrom(params: { plugin?: ChannelPlugin; cfg: PlayerOneConfig; accountId?: string | null }): {
+function resolveProviderAllowFrom(params: {
+  plugin?: ChannelPlugin;
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): {
   allowFrom: Array<string | number>;
   hadResolutionError: boolean;
 } {

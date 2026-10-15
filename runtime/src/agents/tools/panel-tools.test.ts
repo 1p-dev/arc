@@ -109,7 +109,9 @@ describe("panel_command dispatch", () => {
   });
 
   it("stacks a sub-flow only from a FLOW.md path, and answers with the canonical workspace id", async () => {
-    expect(await panel({ command: "flowdown.push_subflow", workspaceId: "ws-1", path: "flows/a/notes.md" })).toMatchObject({
+    expect(
+      await panel({ command: "flowdown.push_subflow", workspaceId: "ws-1", path: "flows/a/notes.md" }),
+    ).toMatchObject({
       error: "bad_path",
     });
 
@@ -182,7 +184,9 @@ describe("panel_command dispatch", () => {
    */
   it("keeps a bare bubbled code as its own message", async () => {
     access.refuse = "workspace_not_found_or_inaccessible";
-    expect(await panel({ command: "flowdown.push_subflow", workspaceId: "ws-9", path: "flows/a/FLOW.md" })).toMatchObject({
+    expect(
+      await panel({ command: "flowdown.push_subflow", workspaceId: "ws-9", path: "flows/a/FLOW.md" }),
+    ).toMatchObject({
       error: "workspace_access_failed",
       code: "workspace_not_found_or_inaccessible",
       message: "workspace_not_found_or_inaccessible",

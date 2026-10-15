@@ -54,6 +54,7 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
+import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
@@ -136,7 +137,6 @@ import type {
   RespondFn,
 } from "./types.js";
 import { assertValidParams } from "./validation.js";
-import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 
 const sessionGroupLog = createSubsystemLogger("session-group");
 

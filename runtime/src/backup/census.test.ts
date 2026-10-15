@@ -7,14 +7,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { INSTANCE_BOUND_CONFIG_PATHS, isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
 import { resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 import { PlayerOneSchema } from "../config/zod-schema.js";
+import { RETIRED_REGISTRY_TABLES } from "../migrations/2026-10-09-ui-cards-recipes.js";
+import { PLAYER_ONE_MIGRATIONS } from "../migrations/registry.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { RETIRED_REGISTRY_TABLES } from "../migrations/2026-10-09-ui-cards-recipes.js";
-import { PLAYER_ONE_MIGRATIONS } from "../migrations/registry.js";
 import { resolveConfigDir } from "../utils.js";
 import {
   CENSUS,
@@ -286,7 +286,8 @@ describe("the census names one owner for every store", () => {
   it("owns every top-level config key the schema or a fixture knows", () => {
     const shape = (PlayerOneSchema as unknown as { shape?: Record<string, unknown> }).shape;
     const schemaKeys = Object.keys(
-      shape ?? (PlayerOneSchema as unknown as { _def: { schema: { shape: Record<string, unknown> } } })._def.schema.shape,
+      shape ??
+        (PlayerOneSchema as unknown as { _def: { schema: { shape: Record<string, unknown> } } })._def.schema.shape,
     );
     expect(schemaKeys.length).toBeGreaterThan(20);
     const fixtureKeys = ["tenant171", "baremetal"].flatMap((shapeName) => {
@@ -365,23 +366,20 @@ describe("the census owns every table of the row-dump databases", () => {
       .map((row) => row.name);
   }
 
-  it.each(["1p.db", "orchestration.db"] as const)(
-    "%s: every table has one entry, every entry a table",
-    (database) => {
-      const tables = tablesOf(database);
-      expect(tables.length).toBeGreaterThan(10);
-      expect(tables.filter((table) => !censusTableEntry(database, table))).toEqual([]);
-      // An entry that carries a table must name a real one. A `leave` entry may
-      // come before its table does (a lane's registry ahead of its schema); it
-      // carries nothing either way.
-      const named = CENSUS.flatMap((entry) =>
-        entry.store.kind === "table" && entry.store.database === database && entry.owner !== "leave"
-          ? [entry.store.table]
-          : [],
-      );
-      expect(named.filter((table) => !tables.includes(table))).toEqual([]);
-    },
-  );
+  it.each(["1p.db", "orchestration.db"] as const)("%s: every table has one entry, every entry a table", (database) => {
+    const tables = tablesOf(database);
+    expect(tables.length).toBeGreaterThan(10);
+    expect(tables.filter((table) => !censusTableEntry(database, table))).toEqual([]);
+    // An entry that carries a table must name a real one. A `leave` entry may
+    // come before its table does (a lane's registry ahead of its schema); it
+    // carries nothing either way.
+    const named = CENSUS.flatMap((entry) =>
+      entry.store.kind === "table" && entry.store.database === database && entry.owner !== "leave"
+        ? [entry.store.table]
+        : [],
+    );
+    expect(named.filter((table) => !tables.includes(table))).toEqual([]);
+  });
 
   it("sees the cards' table the boot migrations make, and none of the registry's tables the recipes migration drops (ui-cards DECISIONS 60)", () => {
     const tables = tablesOf("1p.db");

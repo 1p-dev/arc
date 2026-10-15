@@ -559,7 +559,13 @@ describe("one builder per kind", () => {
     ).toBe("note");
     expect(
       dropped(
-        hit({ provider: "fold:player-one-docs", path: "x.md", filePath: "x.md", snippet: "", rank: { description: "" } }),
+        hit({
+          provider: "fold:player-one-docs",
+          path: "x.md",
+          filePath: "x.md",
+          snippet: "",
+          rank: { description: "" },
+        }),
       ).kind,
     ).toBe("file");
   });

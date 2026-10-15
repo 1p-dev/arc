@@ -85,7 +85,10 @@ describe("parseNpmFetchFailure", () => {
       parseNpmFetchFailure(
         "npm ERR! code E404 npm ERR! 404 Not Found - GET https://registry.npmjs.org/@player-one-fixture%2fl17 - Not found npm ERR! 404",
       ),
-    ).toEqual({ code: "E404", reason: "Not Found - GET https://registry.npmjs.org/@player-one-fixture%2fl17 - Not found" });
+    ).toEqual({
+      code: "E404",
+      reason: "Not Found - GET https://registry.npmjs.org/@player-one-fixture%2fl17 - Not found",
+    });
   });
 
   it("falls back to the code, and is undefined without one", () => {

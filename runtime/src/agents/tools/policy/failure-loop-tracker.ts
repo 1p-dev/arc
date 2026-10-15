@@ -77,9 +77,12 @@ interface FailureLoopStore {
 // is the same guarantee with a name that cannot collide;
 // failure-loop-tracker.plugin-graph-singleton.test.ts proves the two graphs
 // share it.
-const store: FailureLoopStore = resolveGlobalSingleton(Symbol.for("player-one.tool-policy.failure-loop-tracker"), () => ({
-  map: new Map<string, FailureLoopEntry>(),
-}));
+const store: FailureLoopStore = resolveGlobalSingleton(
+  Symbol.for("player-one.tool-policy.failure-loop-tracker"),
+  () => ({
+    map: new Map<string, FailureLoopEntry>(),
+  }),
+);
 
 /**
  * After this many consecutive `not found` failures of the same tool, the tool

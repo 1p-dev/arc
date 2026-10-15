@@ -1,5 +1,8 @@
 import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createScopedChannelConfigAdapter,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "player-one/plugin-sdk/core";
 import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/routing";
 import { hasConfiguredSecretInput } from "player-one/plugin-sdk/secret-input";

@@ -1,5 +1,8 @@
 import { resolveAckReaction } from "player-one/plugin-sdk/agent-runtime";
-import { shouldAckReaction as shouldAckReactionGate, type AckReactionScope } from "player-one/plugin-sdk/channel-feedback";
+import {
+  shouldAckReaction as shouldAckReactionGate,
+  type AckReactionScope,
+} from "player-one/plugin-sdk/channel-feedback";
 import {
   buildMentionRegexes,
   formatInboundEnvelope,
@@ -14,7 +17,10 @@ import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
 import { shouldHandleTextCommands } from "player-one/plugin-sdk/command-auth";
 import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
 import { recordInboundSession, resolveConversationLabel } from "player-one/plugin-sdk/conversation-runtime";
-import { buildPendingHistoryContextFromMap, recordPendingHistoryEntryIfEnabled } from "player-one/plugin-sdk/reply-history";
+import {
+  buildPendingHistoryContextFromMap,
+  recordPendingHistoryEntryIfEnabled,
+} from "player-one/plugin-sdk/reply-history";
 import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";
 import type { FinalizedMsgContext } from "player-one/plugin-sdk/reply-runtime";
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";

@@ -21,7 +21,11 @@
 // hook here — curated display data has ONE home: curated-models.ts.
 
 import { normalizeProviderIdForAuth } from "player-one/plugin-sdk/agent-runtime";
-import { curatedRowsForProvider, isCuratedProvider, isCurrentRowOrDatedSnapshot } from "player-one/plugin-sdk/curated-models";
+import {
+  curatedRowsForProvider,
+  isCuratedProvider,
+  isCurrentRowOrDatedSnapshot,
+} from "player-one/plugin-sdk/curated-models";
 import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { getProviderEnvVars } from "player-one/plugin-sdk/provider-env-vars";
 import { providerAuthState, type AuthState } from "./auth-state.js";

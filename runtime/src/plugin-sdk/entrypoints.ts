@@ -40,7 +40,9 @@ export function buildPluginSdkEntrySources(entries: readonly string[] = pluginSd
 
 /** List the public package specifiers that should resolve to plugin SDK entrypoints. */
 export function buildPluginSdkSpecifiers() {
-  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`));
+  return pluginSdkEntrypoints.map((entry) =>
+    entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`,
+  );
 }
 
 /** Build the package.json exports map for all plugin SDK subpaths. */

@@ -76,7 +76,13 @@ beforeEach(() => {
   stateDir = path.join(tmpDir, "state");
   fs.mkdirSync(stateDir, { recursive: true });
   configPath = path.join(stateDir, "1p.json");
-  for (const key of ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_FILES", "HOME", "USERPROFILE"]) {
+  for (const key of [
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_FILES",
+    "HOME",
+    "USERPROFILE",
+  ]) {
     savedEnv.set(key, process.env[key]);
   }
   process.env.PLAYER_ONE_CONFIG_PATH = configPath;

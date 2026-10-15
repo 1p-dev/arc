@@ -58,7 +58,9 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
   targetTokens: number;
 }): boolean {
   const defaultTargetTokens =
-    params.artifact === "checkpoint" ? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS : PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS;
+    params.artifact === "checkpoint"
+      ? PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_TOKENS
+      : PLAYER_ONE_COMPACTION_HISTORY_TARGET_TOKENS;
   const targetTokens =
     Number.isFinite(params.targetTokens) && params.targetTokens > 0
       ? Math.floor(params.targetTokens)

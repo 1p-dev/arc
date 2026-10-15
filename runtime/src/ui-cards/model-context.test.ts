@@ -3,7 +3,12 @@ import { buildUiResponseMarker, parseUiResponseMarkers } from "./compose.js";
 import { neutraliseUiResponseMarkersForModel } from "./model-context.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 
-const marker = buildUiResponseMarker("ui_abcdefghijklmnopqrst", { action: "confirm", round: 1, revision: 1, values: {} });
+const marker = buildUiResponseMarker("ui_abcdefghijklmnopqrst", {
+  action: "confirm",
+  round: 1,
+  revision: 1,
+  values: {},
+});
 
 afterEach(() => {
   setAcceptedPressKeyLookup(null);

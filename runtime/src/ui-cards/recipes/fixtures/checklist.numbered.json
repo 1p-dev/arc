@@ -26,10 +26,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "steps"
-          ]
+          "children": ["title", "steps"]
         },
         {
           "id": "title",
@@ -83,21 +80,13 @@
         {
           "id": "step-main",
           "component": "Column",
-          "children": [
-            "step-name",
-            "step-meta",
-            "step-text",
-            "step-image"
-          ],
+          "children": ["step-name", "step-meta", "step-text", "step-image"],
           "weight": 1
         },
         {
           "id": "step-row",
           "component": "Row",
-          "children": [
-            "step-number",
-            "step-main"
-          ],
+          "children": ["step-number", "step-main"],
           "align": "start"
         },
         {

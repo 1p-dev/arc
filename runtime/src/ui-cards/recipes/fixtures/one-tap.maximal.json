@@ -128,11 +128,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "prompt",
-            "choices"
-          ]
+          "children": ["title", "prompt", "choices"]
         },
         {
           "id": "title",
@@ -292,9 +288,7 @@
       "columns": 3,
       "chooseLabel": "Shortlist"
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Which hotel?"
   }

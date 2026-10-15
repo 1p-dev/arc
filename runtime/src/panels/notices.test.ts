@@ -110,14 +110,19 @@ describe("createPanelNotices", () => {
     await notices.flushAll();
     expect(delivered.map((d) => d.sessionKey).toSorted()).toEqual(["s1", "s2"]);
   });
-
 });
 
 describe("moving inside a tab (planning/panels phase 2)", () => {
   function filesTab() {
     // The agent's tab, so opening it is not part of the person's window.
     return ok(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "w" }, actor: "agent", now: 1 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "folder",
+        title: "Files",
+        source: { workspaceId: "w" },
+        actor: "agent",
+        now: 1,
+      }),
     ).state;
   }
 
@@ -125,7 +130,7 @@ describe("moving inside a tab (planning/panels phase 2)", () => {
     const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
     const notices = createPanelNotices({ deliver, windowMs: 60_000 });
     let state = filesTab();
-    for (const view of [{ folder: "docs" }, { selected: "docs/a.md" }, { selected: "docs/\"b\".md" }]) {
+    for (const view of [{ folder: "docs" }, { selected: "docs/a.md" }, { selected: 'docs/"b".md' }]) {
       const saved = ok(savePanelView(state, "t1", view));
       notices.record("s1", saved.change, state, saved.state);
       state = saved.state;
@@ -158,7 +163,13 @@ describe("stepping a file tab through its folder (ruling 39)", () => {
     const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
     const notices = createPanelNotices({ deliver, windowMs: 60_000 });
     let state = ok(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "a.jpg", source: { workspaceId: "w", path: "p/a.jpg" }, actor: "agent", now: 1 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "file",
+        title: "a.jpg",
+        source: { workspaceId: "w", path: "p/a.jpg" },
+        actor: "agent",
+        now: 1,
+      }),
     ).state;
     for (const view of [{ selected: "p/b.jpg" }, { selected: "p/c.jpg", scroll: null }]) {
       const saved = ok(savePanelView(state, "t1", view));
@@ -186,7 +197,13 @@ describe("a file the person saved", () => {
     const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
     const notices = createPanelNotices({ deliver, windowMs: 60_000 });
     const state = ok(
-      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "Notes", source: { workspaceId: "w", path: "docs/a.md" }, actor: "agent", now: 1 }),
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "file",
+        title: "Notes",
+        source: { workspaceId: "w", path: "docs/a.md" },
+        actor: "agent",
+        now: 1,
+      }),
     ).state;
     notices.recordSaved("s1", state.tabs[0], "docs/a.md", state);
     await notices.flushAll();
@@ -198,4 +215,3 @@ describe("a file the person saved", () => {
     expect(entry.data).toMatchObject({ saved: [{ tab: "t1", path: "docs/a.md" }] });
   });
 });
-

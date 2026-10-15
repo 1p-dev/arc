@@ -7,9 +7,9 @@
 import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";

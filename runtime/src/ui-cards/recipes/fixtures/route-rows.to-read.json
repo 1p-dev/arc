@@ -38,9 +38,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "flight-list"
-          ]
+          "children": ["flight-list"]
         },
         {
           "id": "flight-stops",
@@ -69,18 +67,13 @@
         {
           "id": "flight-out",
           "component": "Column",
-          "children": [
-            "flight-departure",
-            "flight-from"
-          ],
+          "children": ["flight-departure", "flight-from"],
           "weight": 3
         },
         {
           "id": "flight-middle",
           "component": "Column",
-          "children": [
-            "flight-stops"
-          ],
+          "children": ["flight-stops"],
           "align": "center",
           "weight": 2
         },
@@ -103,10 +96,7 @@
         {
           "id": "flight-in",
           "component": "Column",
-          "children": [
-            "flight-arrival",
-            "flight-to"
-          ],
+          "children": ["flight-arrival", "flight-to"],
           "weight": 3
         },
         {
@@ -120,21 +110,14 @@
         {
           "id": "flight-side",
           "component": "Column",
-          "children": [
-            "flight-price"
-          ],
+          "children": ["flight-price"],
           "align": "end",
           "weight": 2
         },
         {
           "id": "flight-row",
           "component": "Row",
-          "children": [
-            "flight-out",
-            "flight-middle",
-            "flight-in",
-            "flight-side"
-          ],
+          "children": ["flight-out", "flight-middle", "flight-in", "flight-side"],
           "align": "start"
         },
         {
@@ -155,10 +138,7 @@
         {
           "id": "flight-body",
           "component": "Column",
-          "children": [
-            "flight-row",
-            "flight-rules"
-          ]
+          "children": ["flight-row", "flight-rules"]
         },
         {
           "id": "flight-card",

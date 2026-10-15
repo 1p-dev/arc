@@ -55,7 +55,9 @@ describe("harnessModelIdFor", () => {
     it("passes a row with no name, or an id the catalogue cannot resolve, through bare", () => {
       const plain = fixtureModel("api-flagship");
       expect(harnessModelIdFor("claude", plain.ref)).toBe(plain.id);
-      expect(harnessModelIdFor("claude", "some-provider/player-one-unresolvable-model")).toBe("player-one-unresolvable-model");
+      expect(harnessModelIdFor("claude", "some-provider/player-one-unresolvable-model")).toBe(
+        "player-one-unresolvable-model",
+      );
     });
   });
 });

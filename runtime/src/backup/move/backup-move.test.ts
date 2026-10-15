@@ -21,15 +21,15 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
+import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
+import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
-import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
-import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
 import { VERSION } from "../../version.js";
 import {
   MOVE_CODE_PREFIX,

@@ -19,12 +19,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Job } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { Job } from "../../orchestration/types.js";
 import { describeFlowdownCorrectionMove } from "./correction-move.js";
 import { createFlowBuild, getFlowBuild } from "./registry.js";
 

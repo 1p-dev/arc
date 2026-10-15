@@ -61,7 +61,10 @@ describe("the quiz skill's cards (DECISIONS 88)", () => {
         },
       ],
     };
-    const fields = collectDeclaredFields(question, { options: [{ value: "kotor" }, { value: "valletta" }], reveal: { answer: "valletta" } });
+    const fields = collectDeclaredFields(question, {
+      options: [{ value: "kotor" }, { value: "valletta" }],
+      reveal: { answer: "valletta" },
+    });
     expect([...fields.keys()]).toEqual(["pick"]);
     expect(fields.get("pick")).toEqual({ key: "pick", options: ["kotor", "valletta"] });
   });
@@ -69,13 +72,24 @@ describe("the quiz skill's cards (DECISIONS 88)", () => {
   it("gives a deck that turns over and is marked its cards' values as the keys its marks may carry", () => {
     const deck = (props: Record<string, unknown>): CardSpec => ({
       components: [
-        { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" }, value: { path: "/marks" }, ...props },
+        {
+          id: "root",
+          component: "CardStack",
+          children: { componentId: "front", path: "/cards" },
+          back: { componentId: "back", path: "/cards" },
+          value: { path: "/marks" },
+          ...props,
+        },
         { id: "front", component: "Text", text: { path: "front" } },
         { id: "back", component: "Text", text: { path: "back" } },
       ],
     });
     const cards = [{ value: "manzana" }, { id: "pan" }, { value: "", id: "queso" }];
-    expect(collectDeclaredFields(deck({}), { cards }).get("marks")).toEqual({ key: "marks", options: ["manzana", "pan", "queso"], marks: true });
+    expect(collectDeclaredFields(deck({}), { cards }).get("marks")).toEqual({
+      key: "marks",
+      options: ["manzana", "pan", "queso"],
+      marks: true,
+    });
     // A deck that picks one keeps its value a plain field; one with no back takes no marks.
     expect(collectDeclaredFields(deck({ back: undefined }), { cards }).get("marks")).toEqual({ key: "marks" });
   });
@@ -88,7 +102,9 @@ describe("collectDeclaredActions", () => {
 
   it("finds an action inside a list of items, in either spelling", () => {
     const listed: CardSpec = {
-      components: [{ id: "l", component: "List", items: [{ action: { event: { name: "open" } } }, { action: { name: "more" } }] }],
+      components: [
+        { id: "l", component: "List", items: [{ action: { event: { name: "open" } } }, { action: { name: "more" } }] },
+      ],
     };
     expect([...collectDeclaredActions(listed)].toSorted()).toEqual(["more", "open"]);
   });

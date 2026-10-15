@@ -7,10 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { a2aConversationRef } from "../../../a2a/conversation/hosted-session-key.js";
 import type { SessionParticipant } from "../../../config/sessions/types.js";
 import {
-  closeOrchestrationDb as closeDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../../player-one-db/orchestration-store.js";
-import {
   addChannel,
   createContact,
   createContactList,
@@ -21,6 +17,10 @@ import {
   setOperatorContactAvatarRef,
   updateContact,
 } from "../../../flowdown/runtime/contacts.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../player-one-db/orchestration-store.js";
 
 const session = vi.hoisted(() => ({
   participants: undefined as SessionParticipant[] | undefined,

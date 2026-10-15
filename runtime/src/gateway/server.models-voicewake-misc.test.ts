@@ -235,9 +235,10 @@ describe("gateway server models + voicewake", () => {
       expect(after.ok).toBe(true);
       expect(after.payload?.triggers).toEqual(["hi", "there"]);
 
-      const onDisk = JSON.parse(
-        await fs.readFile(path.join(homeDir, ".1p", "settings", "voicewake.json"), "utf8"),
-      ) as { triggers?: unknown; updatedAtMs?: unknown };
+      const onDisk = JSON.parse(await fs.readFile(path.join(homeDir, ".1p", "settings", "voicewake.json"), "utf8")) as {
+        triggers?: unknown;
+        updatedAtMs?: unknown;
+      };
       expect(onDisk.triggers).toEqual(["hi", "there"]);
       expect(typeof onDisk.updatedAtMs).toBe("number");
     });

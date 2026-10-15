@@ -16,7 +16,10 @@ import {
   listResolvedDirectoryEntriesFromSources,
 } from "player-one/plugin-sdk/directory-runtime";
 import { runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import {
   listIrcAccountIds,
   resolveDefaultIrcAccountId,

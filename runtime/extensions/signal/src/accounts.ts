@@ -27,7 +27,10 @@ function mergeSignalAccountConfig(cfg: PlayerOneConfig, accountId: string): Sign
   });
 }
 
-export function resolveSignalAccount(params: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedSignalAccount {
+export function resolveSignalAccount(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): ResolvedSignalAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.signal?.enabled !== false;
   const merged = mergeSignalAccountConfig(params.cfg, accountId);

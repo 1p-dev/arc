@@ -2,7 +2,11 @@ import { DEFAULT_ACCOUNT_ID } from "player-one/plugin-sdk/account-id";
 import type { DiscordGuildEntry } from "player-one/plugin-sdk/config-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { createEnvPatchedAccountSetupAdapter } from "player-one/plugin-sdk/setup-adapter-runtime";
-import type { ChannelSetupAdapter, ChannelSetupDmPolicy, ChannelSetupWizard } from "player-one/plugin-sdk/setup-runtime";
+import type {
+  ChannelSetupAdapter,
+  ChannelSetupDmPolicy,
+  ChannelSetupWizard,
+} from "player-one/plugin-sdk/setup-runtime";
 import { createStandardChannelSetupStatus } from "player-one/plugin-sdk/setup-runtime";
 import { formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import {

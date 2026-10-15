@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
+import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
+import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import {
   PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV,
   PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
@@ -11,8 +13,6 @@ import {
   type PlayerOneTestServiceEnvironment,
   type PlayerOneTestServiceMaterialProjectionInput,
 } from "./player-one-test-service-oauth.js";
-import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
-import { projectConnectionBrokerMaterial } from "./material-projector.js";
 
 const RECEIVER_URL = "http://127.0.0.1:19800";
 

@@ -3,17 +3,22 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
+import { contactAvatarKey, createContact, MAIN_LIST_ID, updateContact } from "../flowdown/runtime/contacts.js";
+import { ensureOperatorCard, OPERATOR_CARD_PLACEHOLDER_NAME } from "../flowdown/runtime/operator-card.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { contactAvatarKey, createContact, MAIN_LIST_ID, updateContact } from "../flowdown/runtime/contacts.js";
-import { ensureOperatorCard, OPERATOR_CARD_PLACEHOLDER_NAME } from "../flowdown/runtime/operator-card.js";
-import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { migration, OPERATOR_CARD_FROM_BRANDING_ID } from "./2026-09-23-operator-card-from-branding.js";
-import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import {
+  PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationMarkerKey,
+  preparePlayerOneMigrations,
+  runPlayerOneMigrations,
+} from "./index.js";
 import type { PlayerOneMigrationLogger } from "./types.js";
 
 /**

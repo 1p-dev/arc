@@ -63,7 +63,10 @@ describe("resolveVitestCompileCacheDir", () => {
     expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "1" }, "/repo")).toBeNull();
     expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "true" }, "/repo")).toBeNull();
     expect(
-      resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "1", NODE_COMPILE_CACHE: "/elsewhere" }, "/repo"),
+      resolveVitestCompileCacheDir(
+        { PLAYER_ONE_TEST_NO_COMPILE_CACHE: "1", NODE_COMPILE_CACHE: "/elsewhere" },
+        "/repo",
+      ),
     ).toBeNull();
     // Anything else is not an opt-out: "0", "off" and an empty value all keep it on.
     expect(resolveVitestCompileCacheDir({ PLAYER_ONE_TEST_NO_COMPILE_CACHE: "0" }, "/repo")).toBe(expected);

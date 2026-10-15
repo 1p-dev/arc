@@ -79,7 +79,9 @@ describe("a connect card's regional endpoints", () => {
           },
         ]),
       ),
-    ).toEqual(['player-one-fixture-regions: endpoint "Region two" key page is not https (http://two.fixture.invalid/keys)']);
+    ).toEqual([
+      'player-one-fixture-regions: endpoint "Region two" key page is not https (http://two.fixture.invalid/keys)',
+    ]);
   });
 });
 

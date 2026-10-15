@@ -10,7 +10,12 @@ import {
   replaceProjectFoldSources,
   upsertFoldSource,
 } from "../context-sources/store.js";
-import { closePlayerOneDb, getPlayerOneDb, resolvePlayerOneDbPath, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import {
+  closePlayerOneDb,
+  getPlayerOneDb,
+  resolvePlayerOneDbPath,
+  setPlayerOneDbPathForTests,
+} from "../player-one-db/database.js";
 import { registerAgentProjectEntityPresenceCheck } from "./agent-presence.js";
 import { clearProjectEntityPresenceChecks, registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import { onProjectsChanged } from "./events.js";

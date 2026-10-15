@@ -251,7 +251,10 @@ function ensureDefaultUserBrowserProfile(
   return result;
 }
 
-export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?: PlayerOneConfig): ResolvedBrowserConfig {
+export function resolveBrowserConfig(
+  cfg: BrowserConfig | undefined,
+  rootConfig?: PlayerOneConfig,
+): ResolvedBrowserConfig {
   const enabled = cfg?.enabled ?? DEFAULT_PLAYER_ONE_BROWSER_ENABLED;
   const evaluateEnabled = cfg?.evaluateEnabled ?? DEFAULT_BROWSER_EVALUATE_ENABLED;
   const gatewayPort = resolveGatewayPort(rootConfig);

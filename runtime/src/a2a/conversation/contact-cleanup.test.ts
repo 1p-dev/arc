@@ -7,7 +7,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import {
   createContact,
   getContact,
@@ -15,6 +14,7 @@ import {
   updateChannel,
   updateContact,
 } from "../../flowdown/runtime/contacts.js";
+import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";

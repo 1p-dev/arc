@@ -888,7 +888,9 @@ async function handleAuthRoute(params: {
       sendJson(res, 503, { error: "Bootstrap unavailable" });
       return;
     }
-    logInfo(`player-one-auth: companion bootstrap issued for user ${user.username} (${user.id}), role ${bootstrapRole}`);
+    logInfo(
+      `player-one-auth: companion bootstrap issued for user ${user.username} (${user.id}), role ${bootstrapRole}`,
+    );
     sendJson(res, 200, {
       bootstrapToken, // secret-scan-ok: generated single-use bootstrap token
       bootstrapRole,
@@ -1095,7 +1097,8 @@ async function handleInternalRoute(params: {
 export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandlerOptions): PlayerOneAuthHttpHandler {
   const allowInternal = options.allowInternal === true;
   const internalSecret = options.internalSecret ?? ""; // secret-scan-ok: runtime configuration
-  const internalSecretHeaderName = options.internalSecretHeaderName?.trim() || DEFAULT_PLAYER_ONE_AUTH_INTERNAL_SECRET_HEADER;
+  const internalSecretHeaderName =
+    options.internalSecretHeaderName?.trim() || DEFAULT_PLAYER_ONE_AUTH_INTERNAL_SECRET_HEADER;
   const maxJsonBodyBytes =
     typeof options.maxJsonBodyBytes === "number" && options.maxJsonBodyBytes > 0
       ? Math.floor(options.maxJsonBodyBytes)

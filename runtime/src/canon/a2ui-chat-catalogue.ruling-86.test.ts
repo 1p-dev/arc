@@ -62,11 +62,26 @@ const LEAGUE = [
 describe("Table: the canon entry", () => {
   it("takes columns written out, rows written or bound, and a caption; it is a collection, never an input or a choice", () => {
     expect(COMPONENTS.Table.children).toBe("none");
-    expect(Object.keys(COMPONENTS.Table.props).toSorted()).toEqual(["accessibility", "caption", "columns", "rows", "weight"]);
+    expect(Object.keys(COMPONENTS.Table.props).toSorted()).toEqual([
+      "accessibility",
+      "caption",
+      "columns",
+      "rows",
+      "weight",
+    ]);
     expect(COMPONENTS.Table.props.columns).toMatchObject({ kind: "object", required: true, max: 8 });
     expect(COMPONENTS.Table.props.columns).not.toHaveProperty("bindable");
-    expect(COMPONENTS.Table.props.rows).toMatchObject({ kind: "object", required: true, bindable: true, max: LIMITS.maxListItems });
-    expect(COMPONENTS.Table.props.caption).toMatchObject({ kind: "string", bindable: true, max: LIMITS.maxFieldLabelChars });
+    expect(COMPONENTS.Table.props.rows).toMatchObject({
+      kind: "object",
+      required: true,
+      bindable: true,
+      max: LIMITS.maxListItems,
+    });
+    expect(COMPONENTS.Table.props.caption).toMatchObject({
+      kind: "string",
+      bindable: true,
+      max: LIMITS.maxFieldLabelChars,
+    });
     expect(COLLECTION_COMPONENT_NAMES).toContain("Table");
     for (const list of [CHOICE_COMPONENT_NAMES, INPUT_COMPONENT_NAMES]) {
       expect(list).not.toContain("Table");
@@ -90,13 +105,24 @@ describe("Table: written in the card", () => {
       { label: "Score", key: "score", align: "center" },
       { label: "Away", key: "away", width: "fill" },
     ];
-    const component = stored({ components: [{ id: "root", component: "Table", columns, rows: [{ home: "Spurs", score: null, away: "Chelsea" }] }] });
+    const component = stored({
+      components: [
+        { id: "root", component: "Table", columns, rows: [{ home: "Spurs", score: null, away: "Chelsea" }] },
+      ],
+    });
     expect(component.columns).toEqual(columns);
     expect(component.rows).toEqual([{ home: "Spurs", score: null, away: "Chelsea" }]);
   });
 
   it("stores a row written as a list of cells in column order as the record it means (a small slip, ruling 16)", () => {
-    const component = stored(table({ rows: [[1, "Arsenal", 30, 72], [2, { value: "Liverpool", mark: " LIV " }, 30, null]] }));
+    const component = stored(
+      table({
+        rows: [
+          [1, "Arsenal", 30, 72],
+          [2, { value: "Liverpool", mark: " LIV " }, 30, null],
+        ],
+      }),
+    );
     expect(component.rows).toEqual([
       { pos: 1, team: "Arsenal", played: 30, pts: 72 },
       { pos: 2, team: { value: "Liverpool", mark: "LIV" }, played: 30, pts: null },
@@ -131,23 +157,46 @@ describe("Table: written in the card", () => {
 
   it("refuses a cell it cannot draw, at the cell, saying what a cell is", () => {
     const at = (cell: unknown) => refusal(table({ rows: [{ pos: 1, team: cell, played: 30, pts: 72 }] }));
-    expect(at(true)).toMatchObject({ path: "/components/0/rows/0/team", message: "a cell is a short text or a number", hint: expect.stringMatching(/a pill/) });
-    expect(at(["Arsenal"])).toMatchObject({ path: "/components/0/rows/0/team", message: "a cell is a short text or a number" });
-    expect(at({ value: "Arsenal", colour: "red" })).toMatchObject({ path: "/components/0/rows/0/team/colour", message: "a cell has no colour" });
-    expect(at({ value: "Arsenal", tone: "green" })).toMatchObject({ path: "/components/0/rows/0/team/tone", message: expect.stringMatching(/^tone must be one of/) });
-    expect(at({ value: "Arsenal", mark: "ARSE" })).toMatchObject({ path: "/components/0/rows/0/team/mark", message: "a mark carries one to 3 characters" });
+    expect(at(true)).toMatchObject({
+      path: "/components/0/rows/0/team",
+      message: "a cell is a short text or a number",
+      hint: expect.stringMatching(/a pill/),
+    });
+    expect(at(["Arsenal"])).toMatchObject({
+      path: "/components/0/rows/0/team",
+      message: "a cell is a short text or a number",
+    });
+    expect(at({ value: "Arsenal", colour: "red" })).toMatchObject({
+      path: "/components/0/rows/0/team/colour",
+      message: "a cell has no colour",
+    });
+    expect(at({ value: "Arsenal", tone: "green" })).toMatchObject({
+      path: "/components/0/rows/0/team/tone",
+      message: expect.stringMatching(/^tone must be one of/),
+    });
+    expect(at({ value: "Arsenal", mark: "ARSE" })).toMatchObject({
+      path: "/components/0/rows/0/team/mark",
+      message: "a mark carries one to 3 characters",
+    });
     expect(at({ value: "Arsenal", mark: "  " })).toMatchObject({ path: "/components/0/rows/0/team/mark" });
-    expect(at({ tone: "success" })).toMatchObject({ path: "/components/0/rows/0/team/value", message: "a cell's value is a short text or a number" });
+    expect(at({ tone: "success" })).toMatchObject({
+      path: "/components/0/rows/0/team/value",
+      message: "a cell's value is a short text or a number",
+    });
     expect(at({ value: { nested: true } })).toMatchObject({ path: "/components/0/rows/0/team/value" });
   });
 
   it("refuses prose in a cell: a cell is held to a label's length", () => {
-    expect(refusal(table({ rows: [{ pos: 1, team: "x".repeat(LIMITS.maxLabelChars + 1), played: 30, pts: 72 }] }))).toMatchObject({
+    expect(
+      refusal(table({ rows: [{ pos: 1, team: "x".repeat(LIMITS.maxLabelChars + 1), played: 30, pts: 72 }] })),
+    ).toMatchObject({
       path: "/components/0/rows/0/team",
       message: `at most ${LIMITS.maxLabelChars} characters (got ${LIMITS.maxLabelChars + 1})`,
       hint: "a cell holds a short value; a sentence goes in a list of rows, never a table",
     });
-    expect(stored(table({ rows: [{ pos: 1, team: "x".repeat(LIMITS.maxLabelChars), played: 30, pts: 72 }] })).rows).toHaveLength(1);
+    expect(
+      stored(table({ rows: [{ pos: 1, team: "x".repeat(LIMITS.maxLabelChars), played: 30, pts: 72 }] })).rows,
+    ).toHaveLength(1);
   });
 
   it("refuses a binding inside a written cell or column, which the engine would draw as written", () => {
@@ -156,59 +205,109 @@ describe("Table: written in the card", () => {
       message: "a cell takes a literal here",
       hint: expect.stringMatching(/bind the whole rows/),
     });
-    expect(refusal(table({ rows: [{ pos: 1, team: { value: { path: "name" } }, played: 30, pts: 72 }] }))).toMatchObject({
+    expect(
+      refusal(table({ rows: [{ pos: 1, team: { value: { path: "name" } }, played: 30, pts: 72 }] })),
+    ).toMatchObject({
       path: "/components/0/rows/0/team/value",
       message: "a cell takes a literal here",
     });
     expect(
-      refusal({ components: [{ id: "root", component: "Table", columns: [{ label: { path: "/heading" }, key: "a" }], rows: [{ a: 1 }] }] }),
+      refusal({
+        components: [
+          { id: "root", component: "Table", columns: [{ label: { path: "/heading" }, key: "a" }], rows: [{ a: 1 }] },
+        ],
+      }),
     ).toMatchObject({ path: "/components/0/columns/0/label", message: "a column's label takes a literal here" });
-    expect(refusal({ components: [{ id: "root", component: "Table", columns: { path: "/columns" }, rows: [{ a: 1 }] }] })).toMatchObject({
+    expect(
+      refusal({ components: [{ id: "root", component: "Table", columns: { path: "/columns" }, rows: [{ a: 1 }] }] }),
+    ).toMatchObject({
       path: "/components/0/columns",
       message: "columns takes a literal value, not a binding",
     });
   });
 
   it("refuses columns it cannot read: none, a key twice, a key that is no field name, an empty heading, a value off the list", () => {
-    const columns = (value: unknown) => refusal({ components: [{ id: "root", component: "Table", columns: value, rows: [{ a: 1 }] }] });
-    expect(columns("Team, Pts")).toMatchObject({ path: "/components/0/columns", message: "columns is a list of { label, key }, one per column" });
+    const columns = (value: unknown) =>
+      refusal({ components: [{ id: "root", component: "Table", columns: value, rows: [{ a: 1 }] }] });
+    expect(columns("Team, Pts")).toMatchObject({
+      path: "/components/0/columns",
+      message: "columns is a list of { label, key }, one per column",
+    });
     expect(columns([])).toMatchObject({ path: "/components/0/columns", message: "between 1 and 8 items (got 0)" });
-    expect(columns([{ label: "A", key: "a" }, { label: "B", key: "a" }])).toMatchObject({
+    expect(
+      columns([
+        { label: "A", key: "a" },
+        { label: "B", key: "a" },
+      ]),
+    ).toMatchObject({
       path: "/components/0/columns/1/key",
       message: "two columns read the key a (also column 0)",
     });
     for (const key of ["", "goal difference", "stats/pts", "__proto__", "constructor", "x".repeat(41)]) {
       expect(columns([{ label: "A", key }]).path, key).toMatch(/^\/components\/0\/columns\/0\/key$/);
     }
-    expect(columns([{ label: "  ", key: "a" }])).toMatchObject({ path: "/components/0/columns/0/label", message: "a column needs a heading" });
-    expect(columns([{ label: "A", key: "a", align: "right" }])).toMatchObject({ path: "/components/0/columns/0/align", message: "align must be one of start, end, center" });
-    expect(columns([{ label: "A", key: "a", width: 120 }])).toMatchObject({ path: "/components/0/columns/0/width", message: "width must be one of auto, fill" });
-    expect(columns([{ label: "A", key: "a", header: "x" }])).toMatchObject({ path: "/components/0/columns/0/header", message: "a column has no header" });
-    expect(columns([{ key: "a" }])).toMatchObject({ path: "/components/0/columns/0/label", message: "a column needs label" });
-    expect(columns([{ label: "A" }])).toMatchObject({ path: "/components/0/columns/0/key", message: "a column needs key" });
+    expect(columns([{ label: "  ", key: "a" }])).toMatchObject({
+      path: "/components/0/columns/0/label",
+      message: "a column needs a heading",
+    });
+    expect(columns([{ label: "A", key: "a", align: "right" }])).toMatchObject({
+      path: "/components/0/columns/0/align",
+      message: "align must be one of start, end, center",
+    });
+    expect(columns([{ label: "A", key: "a", width: 120 }])).toMatchObject({
+      path: "/components/0/columns/0/width",
+      message: "width must be one of auto, fill",
+    });
+    expect(columns([{ label: "A", key: "a", header: "x" }])).toMatchObject({
+      path: "/components/0/columns/0/header",
+      message: "a column has no header",
+    });
+    expect(columns([{ key: "a" }])).toMatchObject({
+      path: "/components/0/columns/0/label",
+      message: "a column needs label",
+    });
+    expect(columns([{ label: "A" }])).toMatchObject({
+      path: "/components/0/columns/0/key",
+      message: "a column needs key",
+    });
   });
 
   it("holds the columns and the rows to their caps, refusing with what to do instead, never cutting", () => {
     const nine = Array.from({ length: 9 }, (_, i) => ({ label: `C${i}`, key: `c${i}` }));
-    expect(refusal({ components: [{ id: "root", component: "Table", columns: nine, rows: [{ c0: 1 }] }] })).toMatchObject({
+    expect(
+      refusal({ components: [{ id: "root", component: "Table", columns: nine, rows: [{ c0: 1 }] }] }),
+    ).toMatchObject({
       path: "/components/0/columns",
       message: "between 1 and 8 items (got 9)",
       hint: expect.stringMatching(/keep the columns that decide/),
     });
-    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ pos: i + 1, team: `Team ${i + 1}`, played: 30, pts: 90 - i }));
+    const rows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ pos: i + 1, team: `Team ${i + 1}`, played: 30, pts: 90 - i }));
     expect(stored(table({ rows: rows(LIMITS.maxListItems) })).rows).toHaveLength(LIMITS.maxListItems);
     expect(refusal(table({ rows: rows(LIMITS.maxListItems + 1) }))).toMatchObject({
       path: "/components/0/rows",
       message: `between 1 and ${LIMITS.maxListItems} rows (got ${LIMITS.maxListItems + 1})`,
       hint: expect.stringMatching(/a Table under each heading/),
     });
-    expect(refusal(table({ rows: [] }))).toMatchObject({ path: "/components/0/rows", message: `between 1 and ${LIMITS.maxListItems} rows (got 0)` });
-    expect(refusal(table({ rows: "Arsenal 72" }))).toMatchObject({ path: "/components/0/rows", message: "rows is a list of records, one per row" });
+    expect(refusal(table({ rows: [] }))).toMatchObject({
+      path: "/components/0/rows",
+      message: `between 1 and ${LIMITS.maxListItems} rows (got 0)`,
+    });
+    expect(refusal(table({ rows: "Arsenal 72" }))).toMatchObject({
+      path: "/components/0/rows",
+      message: "rows is a list of records, one per row",
+    });
   });
 
   it("needs its columns and its rows", () => {
-    expect(refusal({ components: [{ id: "root", component: "Table", rows: [{ a: 1 }] }] })).toMatchObject({ path: "/components/0/columns", message: "Table needs columns" });
-    expect(refusal({ components: [{ id: "root", component: "Table", columns: COLUMNS }] })).toMatchObject({ path: "/components/0/rows", message: "Table needs rows" });
+    expect(refusal({ components: [{ id: "root", component: "Table", rows: [{ a: 1 }] }] })).toMatchObject({
+      path: "/components/0/columns",
+      message: "Table needs columns",
+    });
+    expect(refusal({ components: [{ id: "root", component: "Table", columns: COLUMNS }] })).toMatchObject({
+      path: "/components/0/rows",
+      message: "Table needs rows",
+    });
   });
 });
 
@@ -249,13 +348,25 @@ describe("Table: rows bound to the data", () => {
       path: "/data/standings/0/team",
       hint: "a cell holds a short value; a sentence goes in a list of rows, never a table",
     });
-    expect(refusal(table({ rows: { path: "/standings" } }, { standings: [{ pos: 1, team: { value: "A", tone: "red" }, played: 1, pts: 1 }] }))).toMatchObject({
+    expect(
+      refusal(
+        table(
+          { rows: { path: "/standings" } },
+          { standings: [{ pos: 1, team: { value: "A", tone: "red" }, played: 1, pts: 1 }] },
+        ),
+      ),
+    ).toMatchObject({
       path: "/data/standings/0/team/tone",
     });
   });
 
   it("refuses bound rows past the cap with the table's own way out", () => {
-    const rows = Array.from({ length: LIMITS.maxListItems + 1 }, (_, i) => ({ pos: i + 1, team: "T", played: 1, pts: 1 }));
+    const rows = Array.from({ length: LIMITS.maxListItems + 1 }, (_, i) => ({
+      pos: i + 1,
+      team: "T",
+      played: 1,
+      pts: 1,
+    }));
     expect(refusal(table({ rows: { path: "/standings" } }, { standings: rows }))).toMatchObject({
       path: "/data/standings",
       message: `at most ${LIMITS.maxListItems} here, the most a Table.rows takes (got ${LIMITS.maxListItems + 1})`,
@@ -281,10 +392,20 @@ describe("Table: rows bound to the data", () => {
   it("is what ui_update holds a patched card to: checkBoundLists on the stored spec and the new data", () => {
     const spec = stored(table({ rows: { path: "/standings" } }, { standings: LEAGUE }));
     expect(checkBoundLists({ components: [spec] }, { standings: LEAGUE })).toEqual({ ok: true });
-    const patched = [...LEAGUE, { pos: 4, team: "Spurs", played: 30, pts: "fifty" }, { pos: 5, team: ["Chelsea"], played: 30, pts: 50 }];
+    const patched = [
+      ...LEAGUE,
+      { pos: 4, team: "Spurs", played: 30, pts: "fifty" },
+      { pos: 5, team: ["Chelsea"], played: 30, pts: 50 },
+    ];
     expect(checkBoundLists({ components: [spec] }, { standings: patched })).toEqual({
       ok: false,
-      errors: [{ path: "/data/standings/4/team", message: "a cell is a short text or a number", hint: expect.stringMatching(/a pill/) }],
+      errors: [
+        {
+          path: "/data/standings/4/team",
+          message: "a cell is a short text or a number",
+          hint: expect.stringMatching(/a pill/),
+        },
+      ],
     });
   });
 
@@ -299,7 +420,10 @@ describe("Table: rows bound to the data", () => {
     // A row's own __proto__ key (JSON.parse makes one) is no column's and never reaches the prototype.
     const row = JSON.parse('{ "pos": 1, "team": "A", "played": 1, "pts": 1, "__proto__": { "polluted": true } }');
     expect(validateCardStructure(table({ rows: { path: "/r" } }, { r: [row] })).ok).toBe(false);
-    expect(refusal(table({ rows: [row] }))).toMatchObject({ path: "/components/0/rows/0/__proto__", message: "no column reads __proto__" });
+    expect(refusal(table({ rows: [row] }))).toMatchObject({
+      path: "/components/0/rows/0/__proto__",
+      message: "no column reads __proto__",
+    });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(readTable(COLUMNS, [row]).rows[0]).toHaveLength(4);
   });
@@ -310,11 +434,30 @@ describe("Table: one reading for the card and the channels", () => {
     expect(readTableCell("  Arsenal \n FC ")).toEqual({ text: "Arsenal FC", numeric: false });
     expect(readTableCell(72)).toEqual({ text: "72", numeric: true });
     expect(readTableCell(-3.5)).toEqual({ text: "-3.5", numeric: true });
-    expect(readTableCell({ value: "Promoted", tone: "success" })).toEqual({ text: "Promoted", numeric: false, tone: "success" });
-    expect(readTableCell({ value: "Lufthansa", mark: "Lufthansa" })).toEqual({ text: "Lufthansa", numeric: false, mark: "Luf" });
+    expect(readTableCell({ value: "Promoted", tone: "success" })).toEqual({
+      text: "Promoted",
+      numeric: false,
+      tone: "success",
+    });
+    expect(readTableCell({ value: "Lufthansa", mark: "Lufthansa" })).toEqual({
+      text: "Lufthansa",
+      numeric: false,
+      mark: "Luf",
+    });
     expect(readTableCell({ value: "", mark: "LH" })).toEqual({ text: "", numeric: false, mark: "LH" });
     expect(readTableCell({ value: "A", tone: "chartreuse" })).toEqual({ text: "A", numeric: false });
-    for (const nothing of [null, undefined, "", "   ", true, [], {}, { value: { path: "/x" } }, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const nothing of [
+      null,
+      undefined,
+      "",
+      "   ",
+      true,
+      [],
+      {},
+      { value: { path: "/x" } },
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
       expect(readTableCell(nothing), JSON.stringify(nothing)).toBeNull();
     }
     for (const tone of TONES) {
@@ -338,10 +481,35 @@ describe("Table: one reading for the card and the channels", () => {
     expect(read.rows[3][1]).toBeNull();
     expect(read.lead).toBe(1);
     // A statement names its rows by its first column, the date; a table of figures alone by its first column.
-    expect(readTable([{ label: "Date", key: "d" }, { label: "Amount", key: "a" }], [{ d: "3 Oct", a: -42.1 }]).lead).toBe(0);
-    expect(readTable([{ label: "Year", key: "y" }, { label: "Sales", key: "s" }], [{ y: 2024, s: 10 }]).lead).toBe(0);
+    expect(
+      readTable(
+        [
+          { label: "Date", key: "d" },
+          { label: "Amount", key: "a" },
+        ],
+        [{ d: "3 Oct", a: -42.1 }],
+      ).lead,
+    ).toBe(0);
+    expect(
+      readTable(
+        [
+          { label: "Year", key: "y" },
+          { label: "Sales", key: "s" },
+        ],
+        [{ y: 2024, s: 10 }],
+      ).lead,
+    ).toBe(0);
     // A column of text that is empty in every row does not name the row.
-    expect(readTable([{ label: "#", key: "n" }, { label: "Note", key: "x" }, { label: "Team", key: "t" }], [{ n: 1, x: null, t: "A" }]).lead).toBe(2);
+    expect(
+      readTable(
+        [
+          { label: "#", key: "n" },
+          { label: "Note", key: "x" },
+          { label: "Team", key: "t" },
+        ],
+        [{ n: 1, x: null, t: "A" }],
+      ).lead,
+    ).toBe(2);
     expect(readTable(undefined, { path: "/rows" })).toEqual({ columns: [], rows: [], lead: 0 });
   });
 });

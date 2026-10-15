@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { USER_PROMPT_CREDENTIAL_NAME_RE } from "../vault/user-prompt-credentials.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
+import { USER_PROMPT_CREDENTIAL_NAME_RE } from "../vault/user-prompt-credentials.js";
 import {
   A2UI_VERSION,
   ACTION_NAME_PATTERN,
@@ -143,8 +143,33 @@ describe("the exports seam S1 names", () => {
   });
 
   it("names the 23 catalogue components, the seven additions and the ones a recipe could not be composed without, the Mark, the Table and the Chart among them", () => {
-    const standard = ["Text", "Icon", "Row", "Column", "List", "Card", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
-    const ours = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
+    const standard = [
+      "Text",
+      "Icon",
+      "Row",
+      "Column",
+      "List",
+      "Card",
+      "Divider",
+      "Button",
+      "TextField",
+      "CheckBox",
+      "ChoicePicker",
+      "Slider",
+      "DateTimeInput",
+    ];
+    const ours = [
+      "Badge",
+      "ChoiceCards",
+      "Stepper",
+      "Grid",
+      "FactList",
+      "Link",
+      "ConfirmField",
+      "KeyValueField",
+      "VaultField",
+      "FormFlow",
+    ];
     const added = ["Disclosure", "SortableList", "CardStack", "Tabs", "Image", "AudioPlayer", "Segmented"];
     // DECISIONS 61; their rules are in a2ui-chat-catalogue.ruling-61.test.ts.
     const ruling61 = ["Route", "Rating"];
@@ -154,13 +179,18 @@ describe("the exports seam S1 names", () => {
     const ruling86 = ["Table"];
     // DECISIONS 92; its rules are in a2ui-chat-catalogue.ruling-92.test.ts.
     const ruling92 = ["Chart"];
-    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...ours, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted());
+    expect([...COMPONENT_NAMES].toSorted()).toEqual(
+      [...standard, ...ours, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted(),
+    );
     expect(COMPONENT_NAMES).toHaveLength(35);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
       expect(["none", "single", "list"]).toContain(spec.children);
       for (const [prop, propSpec] of Object.entries(spec.props)) {
-        expect(["string", "number", "boolean", "enum", "binding", "child", "children", "action", "checks", "object"], `${name}.${prop}`).toContain(propSpec.kind);
+        expect(
+          ["string", "number", "boolean", "enum", "binding", "child", "children", "action", "checks", "object"],
+          `${name}.${prop}`,
+        ).toContain(propSpec.kind);
         if (propSpec.kind === "enum") {
           expect(propSpec.enum?.length, `${name}.${prop} enum`).toBeGreaterThan(0);
         }
@@ -236,8 +266,12 @@ describe("rule: every child reference resolves, no cycles", () => {
 
   it("refuses a dangling single child, template component and tab child", () => {
     expect(refused(card({ id: "root", component: "Card", child: "nope" }))[0].path).toBe("/components/0/child");
-    expect(refused(card(column("root", { componentId: "nope", path: "/items" })))[0].path).toBe("/components/0/children/componentId");
-    expect(refused(card({ id: "root", component: "Tabs", tabs: [{ title: "A", child: "nope" }] }))[0].path).toBe("/components/0/tabs/0/child");
+    expect(refused(card(column("root", { componentId: "nope", path: "/items" })))[0].path).toBe(
+      "/components/0/children/componentId",
+    );
+    expect(refused(card({ id: "root", component: "Tabs", tabs: [{ title: "A", child: "nope" }] }))[0].path).toBe(
+      "/components/0/tabs/0/child",
+    );
   });
 
   it("refuses a cycle and names the loop", () => {
@@ -248,7 +282,9 @@ describe("rule: every child reference resolves, no cycles", () => {
 
   it("refuses a component that lists itself, and a template of itself", () => {
     expect(refused(card(column("root", ["root"])))[0].message).toMatch(/contains itself/);
-    expect(refused(card(column("root", { componentId: "root", path: "/items" })))[0].message).toMatch(/contains itself/);
+    expect(refused(card(column("root", { componentId: "root", path: "/items" })))[0].message).toMatch(
+      /contains itself/,
+    );
   });
 
   it("accepts a template child and a shared leaf referenced twice from different parents", () => {
@@ -296,7 +332,9 @@ describe("rule: at most 120 components", () => {
     // 118 input components; one shorthand button with icon and label adds a
     // Row, an Icon and a Text, so 121 are stored.
     const ids = Array.from({ length: 116 }, (_, i) => `t${i}`);
-    const errors = refused(card(column("root", [...ids, "b"]), ...ids.map((id) => text(id, "x")), button("b", { icon: "check" })));
+    const errors = refused(
+      card(column("root", [...ids, "b"]), ...ids.map((id) => text(id, "x")), button("b", { icon: "check" })),
+    );
     expect(errors[0].message).toContain("after compiling");
   });
 });
@@ -336,13 +374,21 @@ describe("rule: prop names and kinds per the spec", () => {
   });
 
   it("refuses a value of the wrong kind", () => {
-    expect(refused(card(text("root", 5 as never)))[0]).toMatchObject({ path: "/components/0/text", message: "expected a string" });
+    expect(refused(card(text("root", 5 as never)))[0]).toMatchObject({
+      path: "/components/0/text",
+      message: "expected a string",
+    });
     expect(refused(card(text("root", "x", { maxLines: "3" })))[0].path).toBe("/components/0/maxLines");
-    expect(refused(card({ id: "root", component: "CheckBox", label: "x", value: "yes" }))[0].path).toBe("/components/0/value");
+    expect(refused(card({ id: "root", component: "CheckBox", label: "x", value: "yes" }))[0].path).toBe(
+      "/components/0/value",
+    );
   });
 
   it("requires the required props", () => {
-    expect(refused(card({ id: "root", component: "Text" }))[0]).toMatchObject({ path: "/components/0/text", message: "Text needs text" });
+    expect(refused(card({ id: "root", component: "Text" }))[0]).toMatchObject({
+      path: "/components/0/text",
+      message: "Text needs text",
+    });
     expect(refused(card({ id: "root", component: "Slider", value: 1 }))[0].message).toBe("Slider needs max");
   });
 
@@ -353,18 +399,42 @@ describe("rule: prop names and kinds per the spec", () => {
   });
 
   it("accepts the common props on every component", () => {
-    const result = stored(card(text("root", "x", { weight: 2, accessibility: { label: "Title", description: "The title" } })), "root");
+    const result = stored(
+      card(text("root", "x", { weight: 2, accessibility: { label: "Title", description: "The title" } })),
+      "root",
+    );
     expect(result.weight).toBe(2);
     expect(result.accessibility).toEqual({ label: "Title", description: "The title" });
   });
 
   it("checks the shape of structured props", () => {
-    expect(refused(card({ id: "root", component: "ChoicePicker", options: [{ label: "A" }], value: [] }))[0].path).toBe("/components/0/options/0/value");
-    expect(refused(card({ id: "root", component: "ChoicePicker", options: [{ label: "A", value: "a", extra: 1 }], value: [] }))[0].path).toBe("/components/0/options/0/extra");
-    expect(refused(card({ id: "root", component: "Stepper", steps: [{ label: "One", state: "doing" }] }))[0]).toMatchObject({ path: "/components/0/steps/0/state", hint: "did you mean done?" });
-    expect(refused(card({ id: "root", component: "ChoiceCards", options: Array.from({ length: 13 }, (_, i) => ({ value: `v${i}`, title: `T${i}` })) }))[0].message).toContain("between 1 and 12");
-    expect(refused(card({ id: "root", component: "Segmented", options: [{ label: "A", value: "a" }], value: "a" }))[0].message).toContain("between 2 and 8");
-    expect(refused(card({ id: "root", component: "KeyValueField", label: "Env", value: { HOST: 1 } }))[0].path).toBe("/components/0/value/HOST");
+    expect(refused(card({ id: "root", component: "ChoicePicker", options: [{ label: "A" }], value: [] }))[0].path).toBe(
+      "/components/0/options/0/value",
+    );
+    expect(
+      refused(
+        card({ id: "root", component: "ChoicePicker", options: [{ label: "A", value: "a", extra: 1 }], value: [] }),
+      )[0].path,
+    ).toBe("/components/0/options/0/extra");
+    expect(
+      refused(card({ id: "root", component: "Stepper", steps: [{ label: "One", state: "doing" }] }))[0],
+    ).toMatchObject({ path: "/components/0/steps/0/state", hint: "did you mean done?" });
+    expect(
+      refused(
+        card({
+          id: "root",
+          component: "ChoiceCards",
+          options: Array.from({ length: 13 }, (_, i) => ({ value: `v${i}`, title: `T${i}` })),
+        }),
+      )[0].message,
+    ).toContain("between 1 and 12");
+    expect(
+      refused(card({ id: "root", component: "Segmented", options: [{ label: "A", value: "a" }], value: "a" }))[0]
+        .message,
+    ).toContain("between 2 and 8");
+    expect(refused(card({ id: "root", component: "KeyValueField", label: "Env", value: { HOST: 1 } }))[0].path).toBe(
+      "/components/0/value/HOST",
+    );
   });
 
   it("accepts the structured props in their literal shapes", () => {
@@ -374,16 +444,50 @@ describe("rule: prop names and kinds per the spec", () => {
         {
           id: "cards",
           component: "ChoiceCards",
-          options: [{ value: "a", title: "Plan A", description: "Cheap", image: "https://img/x.jpg", badge: "Popular", tone: "brand", price: "$9", icon: "star" }],
+          options: [
+            {
+              value: "a",
+              title: "Plan A",
+              description: "Cheap",
+              image: "https://img/x.jpg",
+              badge: "Popular",
+              tone: "brand",
+              price: "$9",
+              icon: "star",
+            },
+          ],
           value: ["a"],
           action: { event: { name: "choose" } },
         },
-        { id: "steps", component: "Stepper", steps: [{ label: "Account", state: "done" }, { label: "Billing", state: "current" }], current: 1 },
-        { id: "facts", component: "FactList", facts: [{ label: "Price", value: 9, icon: "tag", tone: "success" }, { label: "Open", value: true }] },
+        {
+          id: "steps",
+          component: "Stepper",
+          steps: [
+            { label: "Account", state: "done" },
+            { label: "Billing", state: "current" },
+          ],
+          current: 1,
+        },
+        {
+          id: "facts",
+          component: "FactList",
+          facts: [
+            { label: "Price", value: 9, icon: "tag", tone: "success" },
+            { label: "Open", value: true },
+          ],
+        },
         { id: "tabs", component: "Tabs", tabs: [{ title: "Week 1", child: "w1" }] },
         text("w1", "Monday"),
         { id: "kv", component: "KeyValueField", label: "Env", value: { HOST: "x" }, keys: ["HOST", "PORT"] },
-        { id: "seg", component: "Segmented", options: [{ label: "Test", value: "test" }, { label: "Live", value: "live" }], value: "test" },
+        {
+          id: "seg",
+          component: "Segmented",
+          options: [
+            { label: "Test", value: "test" },
+            { label: "Live", value: "live" },
+          ],
+          value: "test",
+        },
       ),
     );
   });
@@ -396,22 +500,43 @@ describe("rule: enums enforced", () => {
   });
 
   it("refuses a tone outside TONES", () => {
-    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: "purple" }))[0].path).toBe("/components/0/tone");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: "purple" }))[0].path).toBe(
+      "/components/0/tone",
+    );
   });
 
   it("takes a bound Badge tone (the status pill moves through ui_update), a literal still from TONES, and no call", () => {
     // Coordinator ruling, 2026-10-08. Cards bind it under absolute paths, and in a template child's row under relative ones.
-    expect(stored(card({ id: "root", component: "Badge", label: { path: "/state/label" }, tone: { path: "/state/tone" } }), "root").tone).toEqual({ path: "/state/tone" });
-    expect(stored(card({ id: "root", component: "Badge", label: "x", tone: { path: "badge/tone" } }), "root").tone).toEqual({ path: "badge/tone" });
+    expect(
+      stored(
+        card({ id: "root", component: "Badge", label: { path: "/state/label" }, tone: { path: "/state/tone" } }),
+        "root",
+      ).tone,
+    ).toEqual({ path: "/state/tone" });
+    expect(
+      stored(card({ id: "root", component: "Badge", label: "x", tone: { path: "badge/tone" } }), "root").tone,
+    ).toEqual({ path: "badge/tone" });
     expect(COMPONENTS.Badge.props.tone).toMatchObject({ kind: "enum", bindable: true, enum: TONES });
-    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/__vault/x" } }))[0].path).toBe("/components/0/tone/path");
-    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "" } }))[0].path).toBe("/components/0/tone/path");
-    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { call: "formatString", args: { value: "info" } } }))[0].path).toBe("/components/0/tone");
-    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/t", extra: 1 } }))[0].path).toBe("/components/0/tone");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/__vault/x" } }))[0].path).toBe(
+      "/components/0/tone/path",
+    );
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "" } }))[0].path).toBe(
+      "/components/0/tone/path",
+    );
+    expect(
+      refused(
+        card({ id: "root", component: "Badge", label: "x", tone: { call: "formatString", args: { value: "info" } } }),
+      )[0].path,
+    ).toBe("/components/0/tone");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/t", extra: 1 } }))[0].path).toBe(
+      "/components/0/tone",
+    );
     // The control: an enum prop the spec does not mark bindable still refuses a binding.
     expect(COMPONENTS.Text.props.tone.bindable).toBeUndefined();
     expect(refused(card(text("root", "x", { tone: { path: "/tone" } })))[0].path).toBe("/components/0/tone");
-    expect(refused(card({ id: "root", component: "Icon", name: { path: "/icon" } }))[0].path).toBe("/components/0/name");
+    expect(refused(card({ id: "root", component: "Icon", name: { path: "/icon" } }))[0].path).toBe(
+      "/components/0/name",
+    );
   });
 
   it("refuses the obscured text field with the VaultField hint", () => {
@@ -440,12 +565,19 @@ describe("rule: text and label caps", () => {
     accepted(card({ id: "root", component: "Badge", label: "x".repeat(80) }));
     expect(refused(card({ id: "root", component: "Badge", label: "x".repeat(81) }))[0].message).toContain("80");
     expect(refused(card(button("root", { label: "x".repeat(81) })))[0].path).toBe("/components/0/label");
-    expect(refused(card({ id: "root", component: "Link", href: "https://x", label: "x".repeat(81) }))[0].path).toBe("/components/0/label");
-    expect(refused(card({ id: "root", component: "Tabs", tabs: [{ title: "x".repeat(81), child: "t" }] }, text("t", "x")))[0].path).toBe("/components/0/tabs/0/title");
+    expect(refused(card({ id: "root", component: "Link", href: "https://x", label: "x".repeat(81) }))[0].path).toBe(
+      "/components/0/label",
+    );
+    expect(
+      refused(card({ id: "root", component: "Tabs", tabs: [{ title: "x".repeat(81), child: "t" }] }, text("t", "x")))[0]
+        .path,
+    ).toBe("/components/0/tabs/0/title");
   });
 
   it("holds a form field's label to maxFieldLabelChars, so a long form question is not refused", () => {
-    const question = "Which of these should I book for you, and should I use the company card or your personal one? ".repeat(4).trim();
+    const question = "Which of these should I book for you, and should I use the company card or your personal one? "
+      .repeat(4)
+      .trim();
     expect(question.length).toBeGreaterThan(LIMITS.maxLabelChars);
     expect(question.length).toBeLessThanOrEqual(LIMITS.maxFieldLabelChars);
     for (const field of [
@@ -453,12 +585,24 @@ describe("rule: text and label caps", () => {
       { id: "root", component: "CheckBox", label: question, value: false },
       { id: "root", component: "ChoicePicker", label: question, options: [{ label: "A", value: "a" }], value: [] },
       { id: "root", component: "ConfirmField", label: question },
-      { id: "root", component: "Segmented", label: question, options: [{ label: "A", value: "a" }, { label: "B", value: "b" }], value: "a" },
+      {
+        id: "root",
+        component: "Segmented",
+        label: question,
+        options: [
+          { label: "A", value: "a" },
+          { label: "B", value: "b" },
+        ],
+        value: "a",
+      },
     ]) {
       accepted(card(field));
     }
     accepted(card({ id: "root", component: "TextField", label: "x".repeat(LIMITS.maxFieldLabelChars) }));
-    expect(refused(card({ id: "root", component: "TextField", label: "x".repeat(LIMITS.maxFieldLabelChars + 1) }))[0].message).toContain("400");
+    expect(
+      refused(card({ id: "root", component: "TextField", label: "x".repeat(LIMITS.maxFieldLabelChars + 1) }))[0]
+        .message,
+    ).toContain("400");
   });
 
   it("refuses control characters in any string", () => {
@@ -473,7 +617,11 @@ describe("rule: the Button shorthand compiles to the standard shape", () => {
     const root = result.components.find((component) => component.id === "root") as Component;
     expect(root.child).toBe("root__label");
     expect(root.label).toBeUndefined();
-    expect(result.components.find((component) => component.id === "root__label")).toEqual({ id: "root__label", component: "Text", text: "Approve" });
+    expect(result.components.find((component) => component.id === "root__label")).toEqual({
+      id: "root__label",
+      component: "Text",
+      text: "Approve",
+    });
   });
 
   it("compiles icon, label and iconEnd into a Row", () => {
@@ -482,25 +630,44 @@ describe("rule: the Button shorthand compiles to the standard shape", () => {
     expect(root.child).toBe("root__content");
     const row = result.components.find((component) => component.id === "root__content") as Component;
     expect(row).toMatchObject({ component: "Row", children: ["root__icon", "root__label", "root__iconEnd"] });
-    expect(result.components.find((component) => component.id === "root__icon")).toEqual({ id: "root__icon", component: "Icon", name: "check" });
+    expect(result.components.find((component) => component.id === "root__icon")).toEqual({
+      id: "root__icon",
+      component: "Icon",
+      name: "check",
+    });
   });
 
   it("keeps a standard child as it is", () => {
-    const result = accepted(card({ id: "root", component: "Button", child: "t", action: { event: { name: "go" } } }, text("t", "Go")));
+    const result = accepted(
+      card({ id: "root", component: "Button", child: "t", action: { event: { name: "go" } } }, text("t", "Go")),
+    );
     expect(result.components).toHaveLength(2);
   });
 
   it("refuses child together with the shorthand, and neither", () => {
-    expect(refused(card({ id: "root", component: "Button", child: "t", label: "x", action: { event: { name: "go" } } }, text("t", "Go")))[0].message).toContain("not both");
-    expect(refused(card({ id: "root", component: "Button", action: { event: { name: "go" } } }))[0].hint).toContain('"label"');
+    expect(
+      refused(
+        card(
+          { id: "root", component: "Button", child: "t", label: "x", action: { event: { name: "go" } } },
+          text("t", "Go"),
+        ),
+      )[0].message,
+    ).toContain("not both");
+    expect(refused(card({ id: "root", component: "Button", action: { event: { name: "go" } } }))[0].hint).toContain(
+      '"label"',
+    );
   });
 
   it("refuses an input id that collides with a compiled part", () => {
-    expect(refused(card(button("root", { label: "x" }), text("root__label", "taken")))[0].message).toContain("compiled button part");
+    expect(refused(card(button("root", { label: "x" }), text("root__label", "taken")))[0].message).toContain(
+      "compiled button part",
+    );
   });
 
   it("refuses the shorthand on an id too long to carry the compiled suffix", () => {
-    expect(refused(card(button("b".repeat(56), { label: "x" }), column("root", ["b".repeat(56)])))[0].path).toBe("/components/0/id");
+    expect(refused(card(button("b".repeat(56), { label: "x" }), column("root", ["b".repeat(56)])))[0].path).toBe(
+      "/components/0/id",
+    );
   });
 });
 
@@ -518,20 +685,32 @@ describe("rule: icon names from ICONS and never from RESERVED_ICONS", () => {
       const errors = refused(card({ id: "root", component: "Icon", name }));
       expect(errors[0]).toMatchObject({ path: "/components/0/name", message: `icon "${name}" is reserved` });
     }
-    expect(refused(card({ id: "root", component: "Badge", label: "x", icon: "lock" }))[0].message).toContain("reserved");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", icon: "lock" }))[0].message).toContain(
+      "reserved",
+    );
     expect(refused(card(button("root", { icon: "shield-check" })))[0].message).toContain("reserved");
     expect(refused(card(button("root", { label: "x", iconEnd: "key" })))[0].path).toBe("/components/0/iconEnd");
   });
 
   it("hints the lucide name for a basic-catalogue spelling and for a near miss", () => {
-    expect(refused(card({ id: "root", component: "Icon", name: "arrowBack" }))[0].hint).toBe("did you mean arrow-left?");
-    expect(refused(card({ id: "root", component: "Icon", name: "chevron-lef" }))[0].hint).toBe("did you mean chevron-left?");
-    expect(refused(card({ id: "root", component: "Icon", name: "ArrowLeft" }))[0].hint).toBe("did you mean arrow-left?");
+    expect(refused(card({ id: "root", component: "Icon", name: "arrowBack" }))[0].hint).toBe(
+      "did you mean arrow-left?",
+    );
+    expect(refused(card({ id: "root", component: "Icon", name: "chevron-lef" }))[0].hint).toBe(
+      "did you mean chevron-left?",
+    );
+    expect(refused(card({ id: "root", component: "Icon", name: "ArrowLeft" }))[0].hint).toBe(
+      "did you mean arrow-left?",
+    );
   });
 
   it("refuses a bound icon name and an svgPath", () => {
-    expect(refused(card({ id: "root", component: "Icon", name: { path: "/icon" } }))[0].path).toBe("/components/0/name");
-    expect(refused(card({ id: "root", component: "Icon", name: { svgPath: "M0 0" } }))[0].path).toBe("/components/0/name");
+    expect(refused(card({ id: "root", component: "Icon", name: { path: "/icon" } }))[0].path).toBe(
+      "/components/0/name",
+    );
+    expect(refused(card({ id: "root", component: "Icon", name: { svgPath: "M0 0" } }))[0].path).toBe(
+      "/components/0/name",
+    );
   });
 });
 
@@ -539,11 +718,16 @@ describe("rule: an icon-only button gets an accessibility label", () => {
   it("fills the label from the icon name", () => {
     const root = stored(card(button("root", { label: undefined, icon: "arrow-left" })), "root");
     expect(root.accessibility).toEqual({ label: "Arrow left" });
-    expect(stored(card(button("root", { label: undefined, icon: "trash-2" })), "root").accessibility).toEqual({ label: "Trash" });
+    expect(stored(card(button("root", { label: undefined, icon: "trash-2" })), "root").accessibility).toEqual({
+      label: "Trash",
+    });
   });
 
   it("keeps a label the agent gave", () => {
-    const root = stored(card(button("root", { label: undefined, icon: "x", accessibility: { label: "Close" } })), "root");
+    const root = stored(
+      card(button("root", { label: undefined, icon: "x", accessibility: { label: "Close" } })),
+      "root",
+    );
     expect(root.accessibility).toEqual({ label: "Close" });
   });
 
@@ -584,42 +768,85 @@ describe("rule: action names", () => {
   });
 
   it("refuses a local functionCall action and an action without an event", () => {
-    expect(refused(card(button("root", { action: { functionCall: { call: "openUrl", args: { url: "https://x" } } } })))[0].hint).toContain("Link");
+    expect(
+      refused(card(button("root", { action: { functionCall: { call: "openUrl", args: { url: "https://x" } } } })))[0]
+        .hint,
+    ).toContain("Link");
     expect(refused(card(button("root", { action: { name: "go" } })))[0].path).toBe("/components/0/action/name");
   });
 
   it("keeps a context of literals, bindings and calls, and refuses a nested object", () => {
     const root = stored(
-      card(button("root", { action: { event: { name: "go", context: { id: "x", n: 1, flag: true, bound: { path: "/a" }, list: [1, "2"] } } } })),
+      card(
+        button("root", {
+          action: {
+            event: { name: "go", context: { id: "x", n: 1, flag: true, bound: { path: "/a" }, list: [1, "2"] } },
+          },
+        }),
+      ),
       "root",
     );
-    expect(root.action).toEqual({ event: { name: "go", context: { id: "x", n: 1, flag: true, bound: { path: "/a" }, list: [1, "2"] } } });
-    expect(refused(card(button("root", { action: { event: { name: "go", context: { deep: { a: 1 } } } } })))[0].path).toBe("/components/0/action/event/context/deep");
+    expect(root.action).toEqual({
+      event: { name: "go", context: { id: "x", n: 1, flag: true, bound: { path: "/a" }, list: [1, "2"] } },
+    });
+    expect(
+      refused(card(button("root", { action: { event: { name: "go", context: { deep: { a: 1 } } } } })))[0].path,
+    ).toBe("/components/0/action/event/context/deep");
   });
 });
 
 describe("rule: the vault field", () => {
   const form = (...fields: Component[]) =>
-    card(column("root", ["form"]), { id: "form", component: "FormFlow", children: fields.map((field) => field.id), action: { event: { name: "submit" } } }, ...fields);
-  const vault = (id: string, value: unknown, extra: Record<string, unknown> = {}): Component => ({ id, component: "VaultField", label: "Key", value, ...extra });
+    card(
+      column("root", ["form"]),
+      {
+        id: "form",
+        component: "FormFlow",
+        children: fields.map((field) => field.id),
+        action: { event: { name: "submit" } },
+      },
+      ...fields,
+    );
+  const vault = (id: string, value: unknown, extra: Record<string, unknown> = {}): Component => ({
+    id,
+    component: "VaultField",
+    label: "Key",
+    value,
+    ...extra,
+  });
 
   it("accepts a vault field bound under /__vault inside a FormFlow", () => {
-    const result = stored(form(vault("k", { path: "/__vault/stripe.api-key" }, { kind: "api-key", description: "From the dashboard" })), "k");
+    const result = stored(
+      form(vault("k", { path: "/__vault/stripe.api-key" }, { kind: "api-key", description: "From the dashboard" })),
+      "k",
+    );
     expect(result.value).toEqual({ path: "/__vault/stripe.api-key" });
     expect(result.kind).toBe("api-key");
   });
 
-  it.each(["/vault/x", "/__vault", "/__vault/", "/__vault/x/y", "/__vaultx/y", "__vault/x", "/__vault/../x", "/__vault/.hidden", "/__vault/" + "a".repeat(129)])(
-    "refuses the vault path %j",
-    (path) => {
-      const errors = refused(form(vault("k", { path })));
-      expect(errors[0].path).toBe("/components/2/value/path");
-    },
-  );
+  it.each([
+    "/vault/x",
+    "/__vault",
+    "/__vault/",
+    "/__vault/x/y",
+    "/__vaultx/y",
+    "__vault/x",
+    "/__vault/../x",
+    "/__vault/.hidden",
+    "/__vault/" + "a".repeat(129),
+  ])("refuses the vault path %j", (path) => {
+    const errors = refused(form(vault("k", { path })));
+    expect(errors[0].path).toBe("/components/2/value/path");
+  });
 
   it("refuses a literal or a function call as the value", () => {
-    expect(refused(form(vault("k", "sk_live_123")))[0]).toMatchObject({ path: "/components/2/value", message: expect.stringContaining("binding") });
-    expect(refused(form(vault("k", { call: "formatString", args: { value: "x" } })))[0].path).toBe("/components/2/value");
+    expect(refused(form(vault("k", "sk_live_123")))[0]).toMatchObject({
+      path: "/components/2/value",
+      message: expect.stringContaining("binding"),
+    });
+    expect(refused(form(vault("k", { call: "formatString", args: { value: "x" } })))[0].path).toBe(
+      "/components/2/value",
+    );
   });
 
   it("refuses a vault field outside a FormFlow", () => {
@@ -639,7 +866,8 @@ describe("rule: the vault field", () => {
   });
 
   it("accepts eight vault fields and refuses nine", () => {
-    const fields = (count: number) => Array.from({ length: count }, (_, i) => vault(`k${i}`, { path: `/__vault/key-${i}` }));
+    const fields = (count: number) =>
+      Array.from({ length: count }, (_, i) => vault(`k${i}`, { path: `/__vault/key-${i}` }));
     // Five is a form of ordinary size.
     accepted(form(...fields(5)));
     accepted(form(...fields(8)));
@@ -647,10 +875,18 @@ describe("rule: the vault field", () => {
   });
 
   it("lets nothing but a VaultField bind under /__vault", () => {
-    expect(refused(card({ id: "root", component: "TextField", label: "x", value: { path: "/__vault/x" } }))[0].message).toContain("only a VaultField");
+    expect(
+      refused(card({ id: "root", component: "TextField", label: "x", value: { path: "/__vault/x" } }))[0].message,
+    ).toContain("only a VaultField");
     expect(refused(card(text("root", { path: "/__vault/x" } as never)))[0].path).toBe("/components/0/text/path");
-    expect(refused(card(button("root", { action: { event: { name: "go", context: { secret: { path: "/__vault/x" } } } } })))[0].path).toBe("/components/0/action/event/context/secret/path");
-    expect(refused(card(column("root", { componentId: "root", path: "/__vault" })))[0].path).toBe("/components/0/children/path");
+    expect(
+      refused(
+        card(button("root", { action: { event: { name: "go", context: { secret: { path: "/__vault/x" } } } } })),
+      )[0].path,
+    ).toBe("/components/0/action/event/context/secret/path");
+    expect(refused(card(column("root", { componentId: "root", path: "/__vault" })))[0].path).toBe(
+      "/components/0/children/path",
+    );
   });
 
   it("refuses a kind outside the vault's own list", () => {
@@ -664,25 +900,46 @@ describe("rule: links and media only on allowed protocols", () => {
     accepted(card({ id: "root", component: "Link", href: "mailto:someone@example.com" }));
   });
 
-  it.each(["javascript:alert(1)", "JAVASCRIPT:alert(1)", " javascript:alert(1)", "data:text/html,hi", "vbscript:x", "http://example.com", "ftp://x", "//example.com", "example.com", ""])(
-    "refuses the link %j",
-    (href) => {
-      const errors = refused(card({ id: "root", component: "Link", href }));
-      expect(errors[0].path).toBe("/components/0/href");
-    },
-  );
+  it.each([
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)",
+    " javascript:alert(1)",
+    "data:text/html,hi",
+    "vbscript:x",
+    "http://example.com",
+    "ftp://x",
+    "//example.com",
+    "example.com",
+    "",
+  ])("refuses the link %j", (href) => {
+    const errors = refused(card({ id: "root", component: "Link", href }));
+    expect(errors[0].path).toBe("/components/0/href");
+  });
 
   it("holds pictures and sounds to https and never an SVG", () => {
     accepted(card({ id: "root", component: "Image", url: "https://cdn/x.png", description: "A cat" }));
     accepted(card({ id: "root", component: "AudioPlayer", url: "https://cdn/x.mp3" }));
-    for (const url of ["mailto:a@b", "http://cdn/x.png", "javascript:1", "https://cdn/x.svg", "https://cdn/x.SVG?v=1", "data:image/png;base64,AAAA"]) {
+    for (const url of [
+      "mailto:a@b",
+      "http://cdn/x.png",
+      "javascript:1",
+      "https://cdn/x.svg",
+      "https://cdn/x.SVG?v=1",
+      "data:image/png;base64,AAAA",
+    ]) {
       expect(refused(card({ id: "root", component: "Image", url }))[0].path, url).toBe("/components/0/url");
     }
-    expect(refused(card({ id: "root", component: "AudioPlayer", url: "http://cdn/x.mp3" }))[0].path).toBe("/components/0/url");
+    expect(refused(card({ id: "root", component: "AudioPlayer", url: "http://cdn/x.mp3" }))[0].path).toBe(
+      "/components/0/url",
+    );
   });
 
   it("checks a choice card picture the same way", () => {
-    expect(refused(card({ id: "root", component: "ChoiceCards", options: [{ value: "a", title: "A", image: "javascript:1" }] }))[0].path).toBe("/components/0/options/0/image");
+    expect(
+      refused(
+        card({ id: "root", component: "ChoiceCards", options: [{ value: "a", title: "A", image: "javascript:1" }] }),
+      )[0].path,
+    ).toBe("/components/0/options/0/image");
   });
 
   it("leaves a bound href to the renderer, which asks the same predicate", () => {
@@ -704,7 +961,10 @@ describe("rule: links and media only on allowed protocols", () => {
 
 describe("rule: theme stripped", () => {
   it("drops a top-level theme and a theme prop without an error", () => {
-    const result = accepted({ components: [text("root", "x", { theme: { primaryColor: "#ff0000" } })], theme: { primaryColor: "#00ff00" } });
+    const result = accepted({
+      components: [text("root", "x", { theme: { primaryColor: "#ff0000" } })],
+      theme: { primaryColor: "#00ff00" },
+    });
     expect("theme" in result).toBe(false);
     expect(result.components[0].theme).toBeUndefined();
   });
@@ -712,7 +972,10 @@ describe("rule: theme stripped", () => {
 
 describe("rule: regex and validationRegexp dropped", () => {
   it("drops validationRegexp from a TextField", () => {
-    const field = stored(card({ id: "root", component: "TextField", label: "Zip", validationRegexp: "^\\d{5}$" }), "root");
+    const field = stored(
+      card({ id: "root", component: "TextField", label: "Zip", validationRegexp: "^\\d{5}$" }),
+      "root",
+    );
     expect(field.validationRegexp).toBeUndefined();
   });
 
@@ -723,14 +986,25 @@ describe("rule: regex and validationRegexp dropped", () => {
         component: "TextField",
         label: "Zip",
         checks: [
-          { condition: { call: "regex", args: { value: { path: "/zip" }, pattern: "^\\d{5}$" } }, message: "Five digits" },
-          { condition: { call: "and", args: { values: [{ call: "regex", args: { value: "x", pattern: "x" } }, true] } }, message: "nested" },
+          {
+            condition: { call: "regex", args: { value: { path: "/zip" }, pattern: "^\\d{5}$" } },
+            message: "Five digits",
+          },
+          {
+            condition: { call: "and", args: { values: [{ call: "regex", args: { value: "x", pattern: "x" } }, true] } },
+            message: "nested",
+          },
           { condition: { call: "required", args: { value: { path: "/zip" } } }, message: "Zip is required" },
         ],
       }),
       "root",
     );
-    expect(field.checks).toEqual([{ condition: { call: "required", args: { value: { path: "/zip" } }, returnType: "boolean" }, message: "Zip is required" }]);
+    expect(field.checks).toEqual([
+      {
+        condition: { call: "required", args: { value: { path: "/zip" } }, returnType: "boolean" },
+        message: "Zip is required",
+      },
+    ]);
   });
 
   it("refuses regex anywhere else, with a hint", () => {
@@ -742,10 +1016,20 @@ describe("rule: regex and validationRegexp dropped", () => {
 describe("rule: checks are { condition, message }", () => {
   it("lifts the protocol document's bare { call, args, message } spelling", () => {
     const field = stored(
-      card({ id: "root", component: "TextField", label: "Email", checks: [{ call: "required", args: { value: { path: "/email" } }, message: "Required" }] }),
+      card({
+        id: "root",
+        component: "TextField",
+        label: "Email",
+        checks: [{ call: "required", args: { value: { path: "/email" } }, message: "Required" }],
+      }),
       "root",
     );
-    expect(field.checks).toEqual([{ condition: { call: "required", args: { value: { path: "/email" } }, returnType: "boolean" }, message: "Required" }]);
+    expect(field.checks).toEqual([
+      {
+        condition: { call: "required", args: { value: { path: "/email" } }, returnType: "boolean" },
+        message: "Required",
+      },
+    ]);
   });
 
   it("accepts a literal, a binding and nested logic as the condition", () => {
@@ -758,7 +1042,10 @@ describe("rule: checks are { condition, message }", () => {
         checks: [
           { condition: true, message: "a" },
           { condition: { path: "/terms" }, message: "b" },
-          { condition: { call: "not", args: { value: { call: "required", args: { value: { path: "/x" } } } } }, message: "c" },
+          {
+            condition: { call: "not", args: { value: { call: "required", args: { value: { path: "/x" } } } } },
+            message: "c",
+          },
         ],
       }),
     );
@@ -767,9 +1054,17 @@ describe("rule: checks are { condition, message }", () => {
   it("refuses a check without a message, with extra keys, or with a non-boolean condition", () => {
     const base = { id: "root", component: "TextField", label: "x" };
     expect(refused(card({ ...base, checks: [{ condition: true }] }))[0].path).toBe("/components/0/checks/0/message");
-    expect(refused(card({ ...base, checks: [{ condition: true, message: "m", extra: 1 }] }))[0].path).toBe("/components/0/checks/0/extra");
-    expect(refused(card({ ...base, checks: [{ condition: { call: "formatString", args: { value: "x" } }, message: "m" }] }))[0].message).toContain("returns string");
-    expect(refused(card({ ...base, checks: [{ condition: "yes", message: "m" }] }))[0].path).toBe("/components/0/checks/0/condition");
+    expect(refused(card({ ...base, checks: [{ condition: true, message: "m", extra: 1 }] }))[0].path).toBe(
+      "/components/0/checks/0/extra",
+    );
+    expect(
+      refused(
+        card({ ...base, checks: [{ condition: { call: "formatString", args: { value: "x" } }, message: "m" }] }),
+      )[0].message,
+    ).toContain("returns string");
+    expect(refused(card({ ...base, checks: [{ condition: "yes", message: "m" }] }))[0].path).toBe(
+      "/components/0/checks/0/condition",
+    );
     expect(refused(card({ ...base, checks: { condition: true, message: "m" } }))[0].path).toBe("/components/0/checks");
   });
 });
@@ -803,11 +1098,14 @@ describe("rule: the version string is set, and v0.8 leakage is refused by name",
     accepted({ version: "v0.9.1", updateComponents: { surfaceId: "s", components: [text("root", "x")] } });
   });
 
-  it.each(["surfaceUpdate", "beginRendering", "explicitList", "componentProperties"])("refuses the v0.8 key %s with the v0.9.1 form", (key) => {
-    const errors = refused({ [key]: {}, components: [text("root", "x")] });
-    expect(errors[0]).toMatchObject({ path: `/${key}`, message: expect.stringContaining("v0.8") });
-    expect(errors[0].hint).toContain("v0.9.1");
-  });
+  it.each(["surfaceUpdate", "beginRendering", "explicitList", "componentProperties"])(
+    "refuses the v0.8 key %s with the v0.9.1 form",
+    (key) => {
+      const errors = refused({ [key]: {}, components: [text("root", "x")] });
+      expect(errors[0]).toMatchObject({ path: `/${key}`, message: expect.stringContaining("v0.8") });
+      expect(errors[0].hint).toContain("v0.9.1");
+    },
+  );
 
   it("refuses an unknown top-level key", () => {
     expect(refused({ components: [text("root", "x")], widgets: [] })[0].path).toBe("/widgets");
@@ -844,15 +1142,30 @@ describe("the nested v0.8 component spelling is refused with the flat form spell
 
 describe("function calls", () => {
   it("fills returnType from the function and keeps args", () => {
-    const root = stored(card(text("root", { call: "formatDate", args: { value: { path: "/when" }, format: "d MMM" } } as never)), "root");
-    expect(root.text).toEqual({ call: "formatDate", args: { value: { path: "/when" }, format: "d MMM" }, returnType: "string" });
+    const root = stored(
+      card(text("root", { call: "formatDate", args: { value: { path: "/when" }, format: "d MMM" } } as never)),
+      "root",
+    );
+    expect(root.text).toEqual({
+      call: "formatDate",
+      args: { value: { path: "/when" }, format: "d MMM" },
+      returnType: "string",
+    });
   });
 
   it("refuses a wrong returnType, a mismatched prop type and an unknown function", () => {
-    expect(refused(card(text("root", { call: "formatDate", args: { value: "x", format: "d" }, returnType: "boolean" } as never)))[0].message).toContain("returns string");
-    expect(refused(card(text("root", { call: "required", args: { value: "x" } } as never)))[0].message).toContain("this property takes string");
+    expect(
+      refused(
+        card(text("root", { call: "formatDate", args: { value: "x", format: "d" }, returnType: "boolean" } as never)),
+      )[0].message,
+    ).toContain("returns string");
+    expect(refused(card(text("root", { call: "required", args: { value: "x" } } as never)))[0].message).toContain(
+      "this property takes string",
+    );
     expect(refused(card(text("root", { call: "upper", args: { value: "x" } } as never)))[0].hint).toContain("one of");
-    expect(refused(card(text("root", { call: "openUrl", args: { url: "https://x" } } as never)))[0].hint).toContain("Link");
+    expect(refused(card(text("root", { call: "openUrl", args: { url: "https://x" } } as never)))[0].hint).toContain(
+      "Link",
+    );
   });
 
   it("bounds nesting", () => {
@@ -860,12 +1173,22 @@ describe("function calls", () => {
     for (let i = 0; i < 20; i += 1) {
       condition = { call: "not", args: { value: condition } };
     }
-    expect(refused(card({ id: "root", component: "TextField", label: "x", checks: [{ condition, message: "m" }] }))[0].message).toContain("nest at most");
+    expect(
+      refused(card({ id: "root", component: "TextField", label: "x", checks: [{ condition, message: "m" }] }))[0]
+        .message,
+    ).toContain("nest at most");
   });
 });
 
 describe("countRenderedNodes", () => {
-  const list = card(column("root", ["title", "items"]), text("title", "Hi"), column("items", { componentId: "row", path: "/items" }), { id: "row", component: "Row", children: ["name", "price"] }, text("name", { path: "name" } as never), text("price", { path: "price" } as never));
+  const list = card(
+    column("root", ["title", "items"]),
+    text("title", "Hi"),
+    column("items", { componentId: "row", path: "/items" }),
+    { id: "row", component: "Row", children: ["name", "price"] },
+    text("name", { path: "name" } as never),
+    text("price", { path: "price" } as never),
+  );
 
   it("counts static nodes once and a template once per bound item", () => {
     const spec = accepted(list);
@@ -880,14 +1203,22 @@ describe("countRenderedNodes", () => {
 
   it("multiplies nested templates by each item's own list", () => {
     const spec = accepted(
-      card(column("root", { componentId: "group", path: "/groups" }), column("group", { componentId: "leaf", path: "tags" }), text("leaf", { path: "name" } as never)),
+      card(
+        column("root", { componentId: "group", path: "/groups" }),
+        column("group", { componentId: "leaf", path: "tags" }),
+        text("leaf", { path: "name" } as never),
+      ),
     );
     expect(countRenderedNodes(spec, { groups: [{ tags: [1, 2] }, { tags: [1, 2, 3] }, { tags: [] }] })).toBe(1 + 3 + 5);
   });
 
   it("stops once the total passes maxRenderedNodes", () => {
     const spec = accepted(
-      card(column("root", { componentId: "group", path: "/groups" }), column("group", { componentId: "leaf", path: "/groups" }), text("leaf", "x")),
+      card(
+        column("root", { componentId: "group", path: "/groups" }),
+        column("group", { componentId: "leaf", path: "/groups" }),
+        text("leaf", "x"),
+      ),
     );
     const groups = Array.from({ length: 100 }, () => ({}));
     const total = countRenderedNodes(spec, { groups });
@@ -896,7 +1227,21 @@ describe("countRenderedNodes", () => {
   });
 
   it("counts tabs and single children, and tolerates a card that is not a card", () => {
-    const spec = accepted(card({ id: "root", component: "Tabs", tabs: [{ title: "A", child: "a" }, { title: "B", child: "b" }] }, { id: "a", component: "Card", child: "t" }, text("t", "x"), text("b", "y")));
+    const spec = accepted(
+      card(
+        {
+          id: "root",
+          component: "Tabs",
+          tabs: [
+            { title: "A", child: "a" },
+            { title: "B", child: "b" },
+          ],
+        },
+        { id: "a", component: "Card", child: "t" },
+        text("t", "x"),
+        text("b", "y"),
+      ),
+    );
     expect(countRenderedNodes(spec, {})).toBe(4);
     expect(countRenderedNodes(null, null)).toBe(0);
     expect(countRenderedNodes({ components: [column("root", ["root"])] }, {})).toBe(1);
@@ -910,23 +1255,47 @@ describe("validateDataModel", () => {
   });
 
   it("refuses __vault at any depth", () => {
-    expect(validateDataModel({ __vault: { k: "sk" } })).toMatchObject({ ok: false, errors: [{ path: "/data/__vault" }] });
-    expect(validateDataModel({ form: { __vault: 1 } })).toMatchObject({ ok: false, errors: [{ path: "/data/form/__vault" }] });
+    expect(validateDataModel({ __vault: { k: "sk" } })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/__vault" }],
+    });
+    expect(validateDataModel({ form: { __vault: 1 } })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/form/__vault" }],
+    });
     expect(refused({ components: [text("root", "x")], data: { __vault: {} } })[0].path).toBe("/data/__vault");
   });
 
   it("refuses prototype keys, non-objects and oversized data", () => {
-    expect(validateDataModel(JSON.parse('{"__proto__": {"polluted": true}}'))).toMatchObject({ ok: false, errors: [{ path: "/data/__proto__" }] });
-    expect(validateDataModel({ a: { constructor: 1 } })).toMatchObject({ ok: false, errors: [{ path: "/data/a/constructor" }] });
+    expect(validateDataModel(JSON.parse('{"__proto__": {"polluted": true}}'))).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/__proto__" }],
+    });
+    expect(validateDataModel({ a: { constructor: 1 } })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/a/constructor" }],
+    });
     expect(validateDataModel([])).toMatchObject({ ok: false });
     expect(validateDataModel("x")).toMatchObject({ ok: false });
-    expect(validateDataModel({ big: "x".repeat(LIMITS.maxDataBytes) })).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining("32768") }] });
+    expect(validateDataModel({ big: "x".repeat(LIMITS.maxDataBytes) })).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining("32768") }],
+    });
   });
 });
 
 describe("the field props of the 2026-10-08 ruling", () => {
   const form = (...fields: Component[]) =>
-    card(column("root", ["form"]), { id: "form", component: "FormFlow", children: fields.map((field) => field.id), action: { event: { name: "submit" } } }, ...fields);
+    card(
+      column("root", ["form"]),
+      {
+        id: "form",
+        component: "FormFlow",
+        children: fields.map((field) => field.id),
+        action: { event: { name: "submit" } },
+      },
+      ...fields,
+    );
   const inputs: Component[] = [
     { id: "f", component: "TextField", label: "Name" },
     { id: "f", component: "CheckBox", label: "Agree", value: false },
@@ -948,9 +1317,16 @@ describe("the field props of the 2026-10-08 ruling", () => {
 
   it("(2) description on the five standard inputs, bindable, held to maxTextChars", () => {
     for (const input of inputs.slice(0, 5)) {
-      expect(stored(form({ ...input, description: "Helper text" }), "f").description, input.component).toBe("Helper text");
-      expect(stored(form({ ...input, description: { path: "/help" } }), "f").description, input.component).toEqual({ path: "/help" });
-      expect(refused(form({ ...input, description: "x".repeat(LIMITS.maxTextChars + 1) }))[0].path, input.component).toBe("/components/2/description");
+      expect(stored(form({ ...input, description: "Helper text" }), "f").description, input.component).toBe(
+        "Helper text",
+      );
+      expect(stored(form({ ...input, description: { path: "/help" } }), "f").description, input.component).toEqual({
+        path: "/help",
+      });
+      expect(
+        refused(form({ ...input, description: "x".repeat(LIMITS.maxTextChars + 1) }))[0].path,
+        input.component,
+      ).toBe("/components/2/description");
     }
   });
 
@@ -958,65 +1334,153 @@ describe("the field props of the 2026-10-08 ruling", () => {
     for (const name of ["TextField", "KeyValueField", "VaultField"]) {
       const input = inputs.find((entry) => entry.component === name) as Component;
       expect(stored(form({ ...input, placeholder: "you@example.com" }), "f").placeholder, name).toBe("you@example.com");
-      expect(refused(form({ ...input, placeholder: "x".repeat(LIMITS.maxFieldLabelChars + 1) }))[0].path, name).toBe("/components/2/placeholder");
+      expect(refused(form({ ...input, placeholder: "x".repeat(LIMITS.maxFieldLabelChars + 1) }))[0].path, name).toBe(
+        "/components/2/placeholder",
+      );
     }
     expect(refused(form({ ...inputs[1], placeholder: "x" }))[0].hint).toContain("CheckBox takes");
   });
 
   it("(4) ChoicePicker options take an optional description; Segmented options do not", () => {
     const picker = stored(
-      card({ id: "root", component: "ChoicePicker", options: [{ label: "Email", value: "email", description: "We reply within a day" }, { label: "Phone", value: "phone" }], value: [] }),
+      card({
+        id: "root",
+        component: "ChoicePicker",
+        options: [
+          { label: "Email", value: "email", description: "We reply within a day" },
+          { label: "Phone", value: "phone" },
+        ],
+        value: [],
+      }),
       "root",
     );
-    expect(picker.options).toEqual([{ label: "Email", value: "email", description: "We reply within a day" }, { label: "Phone", value: "phone" }]);
+    expect(picker.options).toEqual([
+      { label: "Email", value: "email", description: "We reply within a day" },
+      { label: "Phone", value: "phone" },
+    ]);
     expect(
-      refused(card({ id: "root", component: "ChoicePicker", options: [{ label: "A", value: "a", description: "x".repeat(LIMITS.maxFieldLabelChars + 1) }], value: [] }))[0].path,
+      refused(
+        card({
+          id: "root",
+          component: "ChoicePicker",
+          options: [{ label: "A", value: "a", description: "x".repeat(LIMITS.maxFieldLabelChars + 1) }],
+          value: [],
+        }),
+      )[0].path,
     ).toBe("/components/0/options/0/description");
-    expect(refused(card({ id: "root", component: "Segmented", options: [{ label: "A", value: "a", description: "no" }, { label: "B", value: "b" }], value: "a" }))[0].path).toBe(
-      "/components/0/options/0/description",
-    );
+    expect(
+      refused(
+        card({
+          id: "root",
+          component: "Segmented",
+          options: [
+            { label: "A", value: "a", description: "no" },
+            { label: "B", value: "b" },
+          ],
+          value: "a",
+        }),
+      )[0].path,
+    ).toBe("/components/0/options/0/description");
   });
 
   it("(5) FormFlow takes title, description and autoSubmit", () => {
     const flow = stored(
-      card({ id: "root", component: "FormFlow", children: [], action: { event: { name: "submit" } }, title: "Connect Stripe", description: { path: "/intro" }, autoSubmit: true, allowSkip: false }),
+      card({
+        id: "root",
+        component: "FormFlow",
+        children: [],
+        action: { event: { name: "submit" } },
+        title: "Connect Stripe",
+        description: { path: "/intro" },
+        autoSubmit: true,
+        allowSkip: false,
+      }),
       "root",
     );
-    expect(flow).toMatchObject({ title: "Connect Stripe", description: { path: "/intro" }, autoSubmit: true, allowSkip: false });
+    expect(flow).toMatchObject({
+      title: "Connect Stripe",
+      description: { path: "/intro" },
+      autoSubmit: true,
+      allowSkip: false,
+    });
     const base = { id: "root", component: "FormFlow", children: [], action: { event: { name: "submit" } } };
     expect(refused(card({ ...base, title: "x".repeat(LIMITS.maxLabelChars + 1) }))[0].path).toBe("/components/0/title");
     expect(refused(card({ ...base, autoSubmit: "yes" }))[0].path).toBe("/components/0/autoSubmit");
     // The expander's old name; by edit distance skipLabel is the nearer prop, so the hint is a hint and the expander renames.
-    expect(refused(card({ ...base, skippable: true }))[0]).toMatchObject({ path: "/components/0/skippable", hint: expect.stringMatching(/did you mean (?:skipLabel|allowSkip)\?/) });
+    expect(refused(card({ ...base, skippable: true }))[0]).toMatchObject({
+      path: "/components/0/skippable",
+      hint: expect.stringMatching(/did you mean (?:skipLabel|allowSkip)\?/),
+    });
   });
 
   it("(6) ChoiceCards takes chooseLabel (literal or bound), min and max", () => {
-    const base = { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "A" }, { value: "b", title: "B" }], variant: "multipleSelection" };
-    expect(stored(card({ ...base, chooseLabel: "Book", min: 1, max: 2 }), "root")).toMatchObject({ chooseLabel: "Book", min: 1, max: 2 });
-    expect(stored(card({ ...base, chooseLabel: { path: "/chooseLabel" } }), "root").chooseLabel).toEqual({ path: "/chooseLabel" });
-    expect(refused(card({ ...base, chooseLabel: "x".repeat(LIMITS.maxLabelChars + 1) }))[0].path).toBe("/components/0/chooseLabel");
+    const base = {
+      id: "root",
+      component: "ChoiceCards",
+      options: [
+        { value: "a", title: "A" },
+        { value: "b", title: "B" },
+      ],
+      variant: "multipleSelection",
+    };
+    expect(stored(card({ ...base, chooseLabel: "Book", min: 1, max: 2 }), "root")).toMatchObject({
+      chooseLabel: "Book",
+      min: 1,
+      max: 2,
+    });
+    expect(stored(card({ ...base, chooseLabel: { path: "/chooseLabel" } }), "root").chooseLabel).toEqual({
+      path: "/chooseLabel",
+    });
+    expect(refused(card({ ...base, chooseLabel: "x".repeat(LIMITS.maxLabelChars + 1) }))[0].path).toBe(
+      "/components/0/chooseLabel",
+    );
     expect(refused(card({ ...base, min: "1" }))[0].path).toBe("/components/0/min");
     // The expander's old name, nothing near it: the hint lists what ChoiceCards takes.
-    expect(refused(card({ ...base, choose: true }))[0]).toMatchObject({ path: "/components/0/choose", hint: expect.stringContaining("ChoiceCards takes") });
+    expect(refused(card({ ...base, choose: true }))[0]).toMatchObject({
+      path: "/components/0/choose",
+      hint: expect.stringContaining("ChoiceCards takes"),
+    });
   });
 
   it("(7) VaultField takes disablePasswordManager and the persist block", () => {
     const vault = inputs[7];
-    const persist = { name: "stripe.api-key", title: "Stripe", description: "The live secret key", kind: "api-key", tags: ["stripe", "billing"], aliases: ["stripe secret"], label: "Keep it", default: true };
+    const persist = {
+      name: "stripe.api-key",
+      title: "Stripe",
+      description: "The live secret key",
+      kind: "api-key",
+      tags: ["stripe", "billing"],
+      aliases: ["stripe secret"],
+      label: "Keep it",
+      default: true,
+    };
     const field = stored(form({ ...vault, disablePasswordManager: true, persist }), "f");
     expect(field.disablePasswordManager).toBe(true);
     expect(field.persist).toEqual(persist);
     expect(stored(form({ ...vault, persist: { name: "k" } }), "f").persist).toEqual({ name: "k" });
     const bad = (value: unknown) => refused(form({ ...vault, persist: value }))[0];
-    expect(bad({ title: "No name" })).toMatchObject({ path: "/components/2/persist/name", message: expect.stringContaining("needs a name") });
+    expect(bad({ title: "No name" })).toMatchObject({
+      path: "/components/2/persist/name",
+      message: expect.stringContaining("needs a name"),
+    });
     expect(bad({ name: "../etc" }).path).toBe("/components/2/persist/name");
     expect(bad({ name: "a/b" }).path).toBe("/components/2/persist/name");
-    expect(bad({ name: "k", kind: "apikey" })).toMatchObject({ path: "/components/2/persist/kind", hint: "did you mean api-key?" });
-    expect(bad({ name: "k", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) }).path).toBe("/components/2/persist/tags");
+    expect(bad({ name: "k", kind: "apikey" })).toMatchObject({
+      path: "/components/2/persist/kind",
+      hint: "did you mean api-key?",
+    });
+    expect(bad({ name: "k", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) }).path).toBe(
+      "/components/2/persist/tags",
+    );
     expect(bad({ name: "k", aliases: ["x".repeat(41)] }).path).toBe("/components/2/persist/aliases/0");
     // The title is the field's question by default, so it takes the field-label cap (a real one ran to 99); the checkbox label keeps the label cap.
-    expect(stored(form({ ...vault, persist: { name: "k", title: "x".repeat(99) } }), "f").persist).toEqual({ name: "k", title: "x".repeat(99) });
-    expect(bad({ name: "k", title: "x".repeat(LIMITS.maxFieldLabelChars + 1) }).path).toBe("/components/2/persist/title");
+    expect(stored(form({ ...vault, persist: { name: "k", title: "x".repeat(99) } }), "f").persist).toEqual({
+      name: "k",
+      title: "x".repeat(99),
+    });
+    expect(bad({ name: "k", title: "x".repeat(LIMITS.maxFieldLabelChars + 1) }).path).toBe(
+      "/components/2/persist/title",
+    );
     expect(bad({ name: "k", label: "x".repeat(LIMITS.maxLabelChars + 1) }).path).toBe("/components/2/persist/label");
     expect(bad({ name: "k", default: "yes" }).path).toBe("/components/2/persist/default");
     expect(bad({ name: "k", folder: "x" })).toMatchObject({ path: "/components/2/persist/folder" });
@@ -1072,7 +1536,24 @@ describe("the vendored v0.9.1 schemas", () => {
     // differences are the ones the module header and DESIGN section 2 name.
     const documented = new Set(["TextField.validationRegexp", "Button.child:required"]);
     const basic = JSON.parse(read("basic_catalog.json").toString("utf8"));
-    const kept = ["Text", "Image", "Icon", "AudioPlayer", "Row", "Column", "List", "Card", "Tabs", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
+    const kept = [
+      "Text",
+      "Image",
+      "Icon",
+      "AudioPlayer",
+      "Row",
+      "Column",
+      "List",
+      "Card",
+      "Tabs",
+      "Divider",
+      "Button",
+      "TextField",
+      "CheckBox",
+      "ChoicePicker",
+      "Slider",
+      "DateTimeInput",
+    ];
     for (const name of kept) {
       const upstream = basic.components[name].allOf.find((entry: { properties?: unknown }) => entry.properties);
       const spec = COMPONENTS[name as keyof typeof COMPONENTS];
@@ -1080,16 +1561,26 @@ describe("the vendored v0.9.1 schemas", () => {
         if (prop === "component") {
           continue;
         }
-        expect(prop in spec.props || documented.has(`${name}.${prop}`), `${name}.${prop} is in the standard and not here`).toBe(true);
+        expect(
+          prop in spec.props || documented.has(`${name}.${prop}`),
+          `${name}.${prop} is in the standard and not here`,
+        ).toBe(true);
       }
       for (const prop of upstream.required as string[]) {
         if (prop === "component") {
           continue;
         }
-        expect(spec.props[prop]?.required === true || documented.has(`${name}.${prop}:required`), `${name}.${prop} is required upstream`).toBe(true);
+        expect(
+          spec.props[prop]?.required === true || documented.has(`${name}.${prop}:required`),
+          `${name}.${prop} is required upstream`,
+        ).toBe(true);
       }
     }
-    expect(Object.keys(basic.components).filter((name) => !kept.includes(name)).toSorted()).toEqual(["Modal", "Video"]);
+    expect(
+      Object.keys(basic.components)
+        .filter((name) => !kept.includes(name))
+        .toSorted(),
+    ).toEqual(["Modal", "Video"]);
   });
 
   it("list every function this module registers, and the two it refuses", () => {
@@ -1118,7 +1609,24 @@ describe("the icon names are lucide's", () => {
 
 describe("the vault path name grammar is the vault's", () => {
   it("accepts and refuses the same names as USER_PROMPT_CREDENTIAL_NAME_RE", () => {
-    const names = ["stripe.api-key", "a", "A1", "player-one-server-root", "x_y.z", "a".repeat(128), "a".repeat(129), ".hidden", "-x", "has space", "a/b", "", "ünï", "a..b", "x-", "_x"];
+    const names = [
+      "stripe.api-key",
+      "a",
+      "A1",
+      "player-one-server-root",
+      "x_y.z",
+      "a".repeat(128),
+      "a".repeat(129),
+      ".hidden",
+      "-x",
+      "has space",
+      "a/b",
+      "",
+      "ünï",
+      "a..b",
+      "x-",
+      "_x",
+    ];
     for (const name of names) {
       expect(VAULT_PATH_PATTERN.test(`/__vault/${name}`), name).toBe(USER_PROMPT_CREDENTIAL_NAME_RE.test(name));
     }

@@ -5,7 +5,6 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { createPlayerOneTools } from "../agents/player-one-tools.js";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import {
@@ -13,6 +12,7 @@ import {
   resolveGroupToolPolicy,
   resolveSubagentToolPolicy,
 } from "../agents/pi-tools.policy.js";
+import { createPlayerOneTools } from "../agents/player-one-tools.js";
 import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "../agents/tool-policy-pipeline.js";

@@ -1,6 +1,11 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { A2UI_VERSION, checkBoundLists, checkRenderedNodes, checkUnpickedQuestions } from "../canon/a2ui-chat-catalogue.mjs";
+import {
+  A2UI_VERSION,
+  checkBoundLists,
+  checkRenderedNodes,
+  checkUnpickedQuestions,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
@@ -73,7 +78,9 @@ type AjvLike = {
 const require = createRequire(import.meta.url);
 
 function makeAjv(): AjvLike {
-  const loaded = require("ajv/dist/2020.js") as { default?: new (opts?: object) => AjvLike } | (new (opts?: object) => AjvLike);
+  const loaded = require("ajv/dist/2020.js") as
+    | { default?: new (opts?: object) => AjvLike }
+    | (new (opts?: object) => AjvLike);
   const Ctor =
     typeof loaded === "function"
       ? loaded
@@ -115,7 +122,10 @@ function compileSchemas(schemas: A2uiSchemas): Compiled {
       ajv.addSchema({ ...catalog, $id: alias });
     }
   }
-  const components = catalog && typeof catalog.components === "object" && catalog.components ? (catalog.components as Record<string, unknown>) : null;
+  const components =
+    catalog && typeof catalog.components === "object" && catalog.components
+      ? (catalog.components as Record<string, unknown>)
+      : null;
   const perComponent = new Map<string, ValidateFunction | undefined>();
   return {
     component: (name) => {
@@ -167,7 +177,16 @@ function describeAjvError(error: ErrorObject): string {
 function fallbackDataModel(limits: Pick<CardLimits, "maxDataBytes">): ValidateDataModel {
   return (data) => {
     if (!isPlainObject(data)) {
-      return { ok: false, errors: [{ path: "/data", message: "data must be an object", hint: "Pass the data model as a JSON object of named values." }] };
+      return {
+        ok: false,
+        errors: [
+          {
+            path: "/data",
+            message: "data must be an object",
+            hint: "Pass the data model as a JSON object of named values.",
+          },
+        ],
+      };
     }
     if (Object.prototype.hasOwnProperty.call(data, VAULT_DATA_KEY)) {
       return {
@@ -211,7 +230,10 @@ export function createCardValidator(params: {
     if (compiled !== undefined) {
       return compiled;
     }
-    compiled = params.schemas && (params.schemas.catalog || params.schemas.serverToClient) ? compileSchemas(params.schemas) : null;
+    compiled =
+      params.schemas && (params.schemas.catalog || params.schemas.serverToClient)
+        ? compileSchemas(params.schemas)
+        : null;
     return compiled;
   };
 
@@ -221,7 +243,12 @@ export function createCardValidator(params: {
       if (data !== undefined && data !== null) {
         const checked = validateDataModel(data);
         if (!checked.ok) {
-          return take(checked.errors.map((error) => ({ ...error, path: error.path.startsWith("/data") ? error.path : `/data${error.path}` })));
+          return take(
+            checked.errors.map((error) => ({
+              ...error,
+              path: error.path.startsWith("/data") ? error.path : `/data${error.path}`,
+            })),
+          );
         }
       }
 
@@ -260,9 +287,14 @@ export function createCardValidator(params: {
           return take(errors);
         }
         if (check.envelope) {
-          const message = { version: card.version ?? A2UI_VERSION, updateComponents: { surfaceId: SURFACE_ID, components: card.components } };
+          const message = {
+            version: card.version ?? A2UI_VERSION,
+            updateComponents: { surfaceId: SURFACE_ID, components: card.components },
+          };
           if (!check.envelope(message)) {
-            const leaf = (check.envelope.errors ?? []).filter((error) => error.keyword !== "oneOf" && error.keyword !== "anyOf");
+            const leaf = (check.envelope.errors ?? []).filter(
+              (error) => error.keyword !== "oneOf" && error.keyword !== "anyOf",
+            );
             // The envelope is a oneOf over message kinds; its own summary line
             // says nothing the leaf errors do not, so it is kept only alone.
             for (const error of leaf.length > 0 ? leaf : (check.envelope.errors ?? [])) {

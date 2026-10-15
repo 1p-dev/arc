@@ -29,15 +29,8 @@
         }
       ],
       "verdict": "The one to buy if you drive long distances; the Kestrel is quicker in town.",
-      "pros": [
-        "Longest range",
-        "Biggest boot",
-        "Cheapest on the road"
-      ],
-      "cons": [
-        "Slowest of the three",
-        "Shortest battery warranty"
-      ],
+      "pros": ["Longest range", "Biggest boot", "Cheapest on the road"],
+      "cons": ["Slowest of the three", "Shortest battery warranty"],
       "offers": [
         {
           "id": "maker",
@@ -135,10 +128,7 @@
         {
           "id": "fact-body",
           "component": "Column",
-          "children": [
-            "fact-label",
-            "fact-value"
-          ]
+          "children": ["fact-label", "fact-value"]
         },
         {
           "id": "fact",
@@ -186,10 +176,7 @@
         {
           "id": "pros-block",
           "component": "Column",
-          "children": [
-            "pros-label",
-            "pros-list"
-          ],
+          "children": ["pros-label", "pros-list"],
           "weight": 1
         },
         {
@@ -218,19 +205,13 @@
         {
           "id": "cons-block",
           "component": "Column",
-          "children": [
-            "cons-label",
-            "cons-list"
-          ],
+          "children": ["cons-label", "cons-list"],
           "weight": 1
         },
         {
           "id": "pros-cons",
           "component": "Row",
-          "children": [
-            "pros-block",
-            "cons-block"
-          ],
+          "children": ["pros-block", "cons-block"],
           "align": "start"
         },
         {
@@ -260,10 +241,7 @@
         {
           "id": "choice-main",
           "component": "Column",
-          "children": [
-            "choice-title",
-            "choice-meta"
-          ],
+          "children": ["choice-title", "choice-meta"],
           "weight": 1
         },
         {
@@ -296,19 +274,13 @@
         {
           "id": "choice-side",
           "component": "Column",
-          "children": [
-            "choice-price",
-            "choice-links"
-          ],
+          "children": ["choice-price", "choice-links"],
           "align": "end"
         },
         {
           "id": "choice-row",
           "component": "Row",
-          "children": [
-            "choice-main",
-            "choice-side"
-          ],
+          "children": ["choice-main", "choice-side"],
           "align": "start"
         },
         {
@@ -362,10 +334,7 @@
         {
           "id": "sources-block",
           "component": "Column",
-          "children": [
-            "sources-label",
-            "sources"
-          ]
+          "children": ["sources-label", "sources"]
         }
       ]
     },
@@ -458,9 +427,7 @@
       ],
       "sourcesLabel": "Sources"
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true
   }
 }

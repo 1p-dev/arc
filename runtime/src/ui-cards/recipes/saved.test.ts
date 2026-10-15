@@ -38,14 +38,18 @@ afterEach(() => {
 });
 
 const rowsOf = (projectId: string) =>
-  (getPlayerOneDb().prepare(`SELECT name FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{ name: string }>).map(
-    (row) => row.name,
-  );
+  (
+    getPlayerOneDb()
+      .prepare(`SELECT name FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`)
+      .all(projectId) as Array<{ name: string }>
+  ).map((row) => row.name);
 
 /** A row written past the store, as a restore or a later release would leave it. */
 const writeRow = (projectId: string, name: string, recipe: unknown) =>
   getPlayerOneDb()
-    .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`)
+    .prepare(
+      `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`,
+    )
     .run(projectId, name, JSON.stringify(recipe));
 
 const composed = (name: string, hint = "team numbers by week") => recipeFromCard(cardFrom("figures"), { name, hint });
@@ -66,17 +70,25 @@ describe("a saved recipe", () => {
     });
     expect(recipeProblems(recipe, "team-figures")).toEqual([]);
     // A card that waits keeps its final actions.
-    expect(recipeFromCard(cardFrom("pick-one"), { name: "a-time", hint: "a time" }).finalActions).toEqual(getRecipe("pick-one")?.finalActions);
+    expect(recipeFromCard(cardFrom("pick-one"), { name: "a-time", hint: "a time" }).finalActions).toEqual(
+      getRecipe("pick-one")?.finalActions,
+    );
   });
 
   it("makes what the agent gives fit rather than refuse it: the name a slug, the hint cut at a word, each else the title", () => {
     const card = cardFrom("figures");
-    const made = recipeFromCard(card, { name: "  Café Team: Figures (weekly)! ", hint: "the bakery's numbers by week,\nwith the change against the week before and a note" });
+    const made = recipeFromCard(card, {
+      name: "  Café Team: Figures (weekly)! ",
+      hint: "the bakery's numbers by week,\nwith the change against the week before and a note",
+    });
     expect(made.name).toBe("cafe-team-figures-weekly");
     expect(made.hint).toBe("the bakery's numbers by week, with the change");
     expect(made.hint.length).toBeLessThanOrEqual(RECIPE_HINT_MAX_CHARS);
     expect(made.when).toBe(made.hint);
-    expect(recipeFromCard(card, { name: "2026 Q3 figures, all of them, every team and every single week", hint: "numbers" }).name).toBe("q3-figures-all-of-them-every-team-and-ev");
+    expect(
+      recipeFromCard(card, { name: "2026 Q3 figures, all of them, every team and every single week", hint: "numbers" })
+        .name,
+    ).toBe("q3-figures-all-of-them-every-team-and-ev");
     expect(recipeFromCard(card, {})).toMatchObject({ name: "this-week-at-the-bakery", hint: card.title });
     expect(recipeProblems(made, made.name)).toEqual([]);
   });
@@ -92,7 +104,10 @@ describe("a saved recipe", () => {
 
   it("leaves __vault out of its data and keeps a vault field's persist", () => {
     const card = cardFrom("fields");
-    const recipe = recipeFromCard({ ...card, data: { ...card.data, __vault: { token: "x" } } }, { name: "connect", hint: "an account to connect" });
+    const recipe = recipeFromCard(
+      { ...card, data: { ...card.data, __vault: { token: "x" } } },
+      { name: "connect", hint: "an account to connect" },
+    );
     expect(recipe.data).toEqual(card.data);
     expect(recipe.data).not.toHaveProperty("__vault");
     expect(JSON.stringify(recipe.components)).toBe(JSON.stringify(card.spec.components));
@@ -158,7 +173,10 @@ describe("caps", () => {
     const big = composed("big-figures");
     big.data = { ...big.data, notes: "x".repeat(SAVED_RECIPE_MAX_BYTES) };
     const outcome = saveRecipe({ projectId: projectA, recipe: big, build: testBuildCheck, now: () => 0 });
-    expect(outcome).toEqual({ ok: false, reason: `the recipe is ${Buffer.byteLength(JSON.stringify(big))} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}` });
+    expect(outcome).toEqual({
+      ok: false,
+      reason: `the recipe is ${Buffer.byteLength(JSON.stringify(big))} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}`,
+    });
     expect(rowsOf(projectA)).toEqual([]);
   });
 });
@@ -179,7 +197,9 @@ describe("names a save may not take", () => {
   });
 
   it("keeps the saved- prefix for the shadowed, and takes any other name as its slug", () => {
-    expect(refusal("saved-figures")).toBe('"saved-figures" starts with "saved-", kept for shadowed recipes; choose another');
+    expect(refusal("saved-figures")).toBe(
+      '"saved-figures" starts with "saved-", kept for shadowed recipes; choose another',
+    );
     expect(refusal("Team Figures")).toBeNull();
     expect(rowsOf(projectA)).toEqual(["team-figures"]);
   });

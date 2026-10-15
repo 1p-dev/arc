@@ -158,7 +158,11 @@ export async function collectChannelSecurityFindings(params: {
   const findings: SecurityAuditFinding[] = [];
   const sourceConfig = params.sourceConfig ?? params.cfg;
 
-  const inspectChannelAccount = async (plugin: (typeof params.plugins)[number], cfg: PlayerOneConfig, accountId: string) =>
+  const inspectChannelAccount = async (
+    plugin: (typeof params.plugins)[number],
+    cfg: PlayerOneConfig,
+    accountId: string,
+  ) =>
     plugin.config.inspectAccount?.(cfg, accountId) ??
     (await inspectReadOnlyChannelAccount({
       channelId: plugin.id,

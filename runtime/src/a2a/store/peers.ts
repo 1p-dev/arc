@@ -10,11 +10,11 @@
  */
 
 import crypto from "node:crypto";
-import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 // The one Ed25519 fingerprint derivation in this runtime. Named for devices
 // because devices got here first; the derivation is the key's, not the
 // device's, and a private copy here would be a second spelling of one id.
 import { deriveDeviceIdFromPublicKey } from "../../infra/device-identity.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { db, optionalText, type Row, rowToPeer } from "./rows.js";
 import type { A2aPeer } from "./types.js";
 

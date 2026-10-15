@@ -101,12 +101,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "weeks",
-            "actions"
-          ]
+          "children": ["title", "description", "weeks", "actions"]
         },
         {
           "id": "title",
@@ -149,11 +144,7 @@
         {
           "id": "entry-main",
           "component": "Column",
-          "children": [
-            "entry-name",
-            "entry-meta",
-            "entry-description"
-          ]
+          "children": ["entry-name", "entry-meta", "entry-description"]
         },
         {
           "id": "entry",
@@ -179,10 +170,7 @@
         {
           "id": "day",
           "component": "Column",
-          "children": [
-            "day-name",
-            "day-entries"
-          ]
+          "children": ["day-name", "day-entries"]
         },
         {
           "id": "week-0",
@@ -256,10 +244,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "revise",
-            "approve"
-          ],
+          "children": ["revise", "approve"],
           "justify": "end"
         }
       ]
@@ -354,10 +339,7 @@
         }
       ]
     },
-    "finalActions": [
-      "approve",
-      "revise"
-    ],
+    "finalActions": ["approve", "revise"],
     "wait": true,
     "title": "Autopilot"
   }

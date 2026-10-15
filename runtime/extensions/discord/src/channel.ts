@@ -10,7 +10,10 @@ import { createOpenProviderConfiguredRouteWarningCollector } from "player-one/pl
 import { createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
 import { resolveTargetsWithOptionalToken } from "player-one/plugin-sdk/channel-targets";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
-import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "player-one/plugin-sdk/directory-runtime";
+import {
+  createChannelDirectoryAdapter,
+  createRuntimeDirectoryLiveAdapter,
+} from "player-one/plugin-sdk/directory-runtime";
 import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "player-one/plugin-sdk/infra-runtime";
 import { sendTextMediaPayload } from "player-one/plugin-sdk/reply-payload";
 import {
@@ -20,7 +23,10 @@ import {
   resolveThreadSessionKeys,
   type RoutePeer,
 } from "player-one/plugin-sdk/routing";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import { listDiscordAccountIds, resolveDiscordAccount, type ResolvedDiscordAccount } from "./accounts.js";
 import { auditDiscordChannelPermissions, collectDiscordAuditChannelIds } from "./audit.js";
 import { listDiscordDirectoryGroupsFromConfig, listDiscordDirectoryPeersFromConfig } from "./directory-config.js";

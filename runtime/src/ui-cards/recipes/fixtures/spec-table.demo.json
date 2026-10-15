@@ -30,38 +30,22 @@
       "attributes": [
         {
           "name": "Range",
-          "values": [
-            "312 mi",
-            "640 mi",
-            "280 mi"
-          ],
+          "values": ["312 mi", "640 mi", "280 mi"],
           "best": 1
         },
         {
           "name": "0 to 62 mph",
-          "values": [
-            "6.9 s",
-            "8.4 s",
-            "5.2 s"
-          ],
+          "values": ["6.9 s", "8.4 s", "5.2 s"],
           "best": 2
         },
         {
           "name": "Boot",
-          "values": [
-            "470 L",
-            "510 L",
-            "395 L"
-          ],
+          "values": ["470 L", "510 L", "395 L"],
           "best": 1
         },
         {
           "name": "Battery warranty",
-          "values": [
-            "8 yrs",
-            "5 yrs",
-            "4 yrs"
-          ],
+          "values": ["8 yrs", "5 yrs", "4 yrs"],
           "best": 0
         }
       ],
@@ -76,13 +60,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "table",
-            "pick",
-            "verdict"
-          ]
+          "children": ["title", "description", "table", "pick", "verdict"]
         },
         {
           "id": "title",
@@ -127,10 +105,7 @@
         {
           "id": "head-0",
           "component": "Column",
-          "children": [
-            "head-0-image",
-            "head-0-name"
-          ],
+          "children": ["head-0-image", "head-0-name"],
           "weight": 1
         },
         {
@@ -155,10 +130,7 @@
         {
           "id": "head-1",
           "component": "Column",
-          "children": [
-            "head-1-image",
-            "head-1-name"
-          ],
+          "children": ["head-1-image", "head-1-name"],
           "weight": 1
         },
         {
@@ -183,21 +155,13 @@
         {
           "id": "head-2",
           "component": "Column",
-          "children": [
-            "head-2-image",
-            "head-2-name"
-          ],
+          "children": ["head-2-image", "head-2-name"],
           "weight": 1
         },
         {
           "id": "table-head",
           "component": "Row",
-          "children": [
-            "head-corner",
-            "head-0",
-            "head-1",
-            "head-2"
-          ],
+          "children": ["head-corner", "head-0", "head-1", "head-2"],
           "align": "end"
         },
         {
@@ -238,12 +202,7 @@
         {
           "id": "row-0",
           "component": "Row",
-          "children": [
-            "row-0-label",
-            "row-0-0",
-            "row-0-1",
-            "row-0-2"
-          ],
+          "children": ["row-0-label", "row-0-0", "row-0-1", "row-0-2"],
           "align": "start"
         },
         {
@@ -284,12 +243,7 @@
         {
           "id": "row-1",
           "component": "Row",
-          "children": [
-            "row-1-label",
-            "row-1-0",
-            "row-1-1",
-            "row-1-2"
-          ],
+          "children": ["row-1-label", "row-1-0", "row-1-1", "row-1-2"],
           "align": "start"
         },
         {
@@ -330,12 +284,7 @@
         {
           "id": "row-2",
           "component": "Row",
-          "children": [
-            "row-2-label",
-            "row-2-0",
-            "row-2-1",
-            "row-2-2"
-          ],
+          "children": ["row-2-label", "row-2-0", "row-2-1", "row-2-2"],
           "align": "start"
         },
         {
@@ -376,12 +325,7 @@
         {
           "id": "row-3",
           "component": "Row",
-          "children": [
-            "row-3-label",
-            "row-3-0",
-            "row-3-1",
-            "row-3-2"
-          ],
+          "children": ["row-3-label", "row-3-0", "row-3-1", "row-3-2"],
           "align": "start"
         },
         {
@@ -422,25 +366,13 @@
         {
           "id": "row-4",
           "component": "Row",
-          "children": [
-            "row-4-label",
-            "row-4-0",
-            "row-4-1",
-            "row-4-2"
-          ],
+          "children": ["row-4-label", "row-4-0", "row-4-1", "row-4-2"],
           "align": "start"
         },
         {
           "id": "table",
           "component": "List",
-          "children": [
-            "table-head",
-            "row-0",
-            "row-1",
-            "row-2",
-            "row-3",
-            "row-4"
-          ]
+          "children": ["table-head", "row-0", "row-1", "row-2", "row-3", "row-4"]
         },
         {
           "id": "pick-corner",
@@ -470,10 +402,7 @@
         {
           "id": "pick",
           "component": "Row",
-          "children": [
-            "pick-corner",
-            "choices"
-          ],
+          "children": ["pick-corner", "choices"],
           "align": "start"
         },
         {
@@ -514,43 +443,23 @@
       "rows": [
         {
           "label": "Price",
-          "values": [
-            "£31,400",
-            "£28,950",
-            "£36,200"
-          ]
+          "values": ["£31,400", "£28,950", "£36,200"]
         },
         {
           "label": "Range",
-          "values": [
-            "312 mi",
-            "640 mi",
-            "280 mi"
-          ]
+          "values": ["312 mi", "640 mi", "280 mi"]
         },
         {
           "label": "0 to 62 mph",
-          "values": [
-            "6.9 s",
-            "8.4 s",
-            "5.2 s"
-          ]
+          "values": ["6.9 s", "8.4 s", "5.2 s"]
         },
         {
           "label": "Boot",
-          "values": [
-            "470 L",
-            "510 L",
-            "395 L"
-          ]
+          "values": ["470 L", "510 L", "395 L"]
         },
         {
           "label": "Battery warranty",
-          "values": [
-            "8 yrs",
-            "5 yrs",
-            "4 yrs"
-          ]
+          "values": ["8 yrs", "5 yrs", "4 yrs"]
         }
       ],
       "options": [
@@ -569,9 +478,7 @@
       ],
       "verdict": "**Verdict:** the Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town."
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Your shortlist"
   }

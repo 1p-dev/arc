@@ -137,9 +137,7 @@ function resolveExaSearchCount(value: unknown, fallback: number): number {
   return Math.max(1, Math.min(EXA_MAX_SEARCH_COUNT, Math.floor(parsed)));
 }
 
-function parseExaContents(
-  rawContents: unknown,
-): { value?: ExaContentsArgs } | { error: string; message: string } {
+function parseExaContents(rawContents: unknown): { value?: ExaContentsArgs } | { error: string; message: string } {
   if (rawContents === undefined) {
     return { value: undefined };
   }
@@ -180,9 +178,7 @@ function parseExaContents(
     };
   };
 
-  const parseHighlights = (
-    value: unknown,
-  ): ExaHighlightsContentsOption | { error: string; message: string } => {
+  const parseHighlights = (value: unknown): ExaHighlightsContentsOption | { error: string; message: string } => {
     if (typeof value === "boolean") {
       return value;
     }
@@ -220,9 +216,7 @@ function parseExaContents(
     };
   };
 
-  const parseSummary = (
-    value: unknown,
-  ): ExaSummaryContentsOption | { error: string; message: string } => {
+  const parseSummary = (value: unknown): ExaSummaryContentsOption | { error: string; message: string } => {
     if (typeof value === "boolean") {
       return value;
     }

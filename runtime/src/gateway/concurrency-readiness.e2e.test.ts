@@ -70,10 +70,10 @@ import { isMinimalTestGateway, MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-ga
 import { importChats } from "../chat-catalog/store.js";
 import type { ChatImportEntry } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
-import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store.js";
 import type { CgroupReader } from "../infra/resource-cgroup.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { resetLogger } from "../logging/logger.js";
+import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "../plugins/runtime.js";
 import { captureEnv } from "../test-utils/env.js";

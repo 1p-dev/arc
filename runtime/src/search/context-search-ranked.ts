@@ -267,15 +267,7 @@ export const NO_RANKER_REASON =
   "no ranker is available: no judgement provider is connected and no chat model was found";
 
 /** The built-in catalogue providers, which the Searched line counts as one. */
-const CATALOGUE_PROVIDERS = new Set([
-  "skills",
-  "tools",
-  "toolsets",
-  "flows",
-  "triggers",
-  "agents",
-  "forge_templates",
-]);
+const CATALOGUE_PROVIDERS = new Set(["skills", "tools", "toolsets", "flows", "triggers", "agents", "forge_templates"]);
 
 /** Past this many Fold sources, the Searched line names only those with hits. */
 export const SEARCHED_FOLD_LISTED = 8;

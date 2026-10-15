@@ -6,16 +6,23 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { CATALOGUE_ID, CATALOGUE_VERSION, choiceRevealed, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  choiceRevealed,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { type CardBuildDeps, createCardBuilder } from "./build.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
-import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
 import { buildUiResponseMarker } from "./compose.js";
+import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
+import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { FILL_DETAILS_KEY, fillRecipe } from "./recipes/fill.js";
 import { getRecipe, resetRecipes } from "./recipes/index.js";
-import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import type { CardRecord, CardSpec, ValidateCardStructure } from "./types.js";
 
 const SESSION = "agent:main:main";
@@ -41,7 +48,10 @@ const pickSpec: CardSpec = {
   ],
 };
 
-const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
+const passThrough: ValidateCardStructure = (input) => ({
+  ok: true,
+  card: { ...(input as CardSpec), version: "v0.9.1" },
+});
 
 const deps: CardBuildDeps = {
   validate: passThrough,
@@ -55,7 +65,7 @@ const deps: CardBuildDeps = {
     maxDataBytes: 32768,
     maxTextChars: 4000,
     maxLabelChars: 80,
-  maxFieldLabelChars: 80,
+    maxFieldLabelChars: 80,
   },
   catalogue: "player-one-chat@1",
 };
@@ -70,11 +80,20 @@ function userEntry(id: string, parentId: string, text: string, extra: Record<str
   return entry({ id, parentId, message: { role: "user", content: [{ type: "text", text }], ...extra } });
 }
 
-const showArgs = { title: "Send the report?", components: confirmSpec.components, data: { body: "Send it?" }, finalActions: ["confirm", "cancel"] };
+const showArgs = {
+  title: "Send the report?",
+  components: confirmSpec.components,
+  data: { body: "Send it?" },
+  finalActions: ["confirm", "cancel"],
+};
 
 function showEntries(parentId: string | null): TranscriptEntry[] {
   return [
-    entry({ id: "a1", parentId, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: showArgs }] } }),
+    entry({
+      id: "a1",
+      parentId,
+      message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: showArgs }] },
+    }),
     entry({
       id: "r1",
       parentId: "a1",
@@ -82,7 +101,18 @@ function showEntries(parentId: string | null): TranscriptEntry[] {
         role: "toolResult",
         toolCallId: "tc1",
         toolName: "ui_show",
-        content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting", actions: [], final: ["confirm", "cancel"], message: "Card shown." }) }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              uiId: UI_ID,
+              status: "waiting",
+              actions: [],
+              final: ["confirm", "cancel"],
+              message: "Card shown.",
+            }),
+          },
+        ],
       },
     }),
   ];
@@ -124,18 +154,39 @@ describe("rebuildSessionCards", () => {
     const [call, shownResult] = showEntries("u0");
     const withChannel = {
       ...shownResult,
-      message: { ...(shownResult.message as Record<string, unknown>), details: { channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] } } },
+      message: {
+        ...(shownResult.message as Record<string, unknown>),
+        details: { channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] } },
+      },
     } as TranscriptEntry;
-    const [card] = rebuildSessionCards({ entries: [opening, call, withChannel], sessionKey: SESSION, agentId: "main", deps });
+    const [card] = rebuildSessionCards({
+      entries: [opening, call, withChannel],
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(card?.allowedSenders).toEqual(["operator", "telegram:5550001"]);
     // Control: the same card without the record is the web chat's alone, and a malformed record names nobody.
-    const [plain] = rebuildSessionCards({ entries: [opening, call, shownResult], sessionKey: SESSION, agentId: "main", deps });
+    const [plain] = rebuildSessionCards({
+      entries: [opening, call, shownResult],
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(plain?.allowedSenders).toBeNull();
     const malformed = {
       ...shownResult,
-      message: { ...(shownResult.message as Record<string, unknown>), details: { channel: { allowedSenders: ["operator", 42] } } },
+      message: {
+        ...(shownResult.message as Record<string, unknown>),
+        details: { channel: { allowedSenders: ["operator", 42] } },
+      },
     } as TranscriptEntry;
-    const [bad] = rebuildSessionCards({ entries: [opening, call, malformed], sessionKey: SESSION, agentId: "main", deps });
+    const [bad] = rebuildSessionCards({
+      entries: [opening, call, malformed],
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(bad?.allowedSenders).toBeNull();
   });
 
@@ -159,9 +210,13 @@ describe("rebuildSessionCards", () => {
         content: [{ type: "text", text: JSON.stringify({ promptId: UI_ID, status: "waiting", uiId: UI_ID }) }],
       },
     });
-    expect(rebuildSessionCards({ entries: [opening, call, result], sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+    expect(
+      rebuildSessionCards({ entries: [opening, call, result], sessionKey: SESSION, agentId: "main", deps }),
+    ).toEqual([]);
     // Control: a ui_show call in the same place is rebuilt.
-    expect(rebuildSessionCards({ entries: [opening, ...showEntries("u0")], sessionKey: SESSION, agentId: "main", deps })).toHaveLength(1);
+    expect(
+      rebuildSessionCards({ entries: [opening, ...showEntries("u0")], sessionKey: SESSION, agentId: "main", deps }),
+    ).toHaveLength(1);
   });
 
   it("rebuilds a shown card from its tool call and result, timestamps from the transcript", () => {
@@ -177,11 +232,22 @@ describe("rebuildSessionCards", () => {
 
   it("answers the card from the operator's own user entry, and records which entry", () => {
     seq = 0;
-    const entries = [...showEntries(null), userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`, { provenance: { kind: "external_user", sourceChannel: "webchat" }, clientMessageId: "press-1" })];
+    const entries = [
+      ...showEntries(null),
+      userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`, {
+        provenance: { kind: "external_user", sourceChannel: "webchat" },
+        clientMessageId: "press-1",
+      }),
+    ];
 
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
 
-    expect(card).toEqual({ ...expectedShown("2026-10-07T12:00:02.000Z"), state: "answered", answeredEntryId: "u1", updatedAt: "2026-10-07T12:00:03.000Z" });
+    expect(card).toEqual({
+      ...expectedShown("2026-10-07T12:00:02.000Z"),
+      state: "answered",
+      answeredEntryId: "u1",
+      updatedAt: "2026-10-07T12:00:03.000Z",
+    });
   });
 
   it("answers from a drained mid-turn steer by its display text", () => {
@@ -215,7 +281,11 @@ describe("rebuildSessionCards", () => {
     expect(card?.state).toBe("open");
     expect(card?.answeredEntryId).toBeNull();
     // The control on the same fixture: the operator's own marker does answer it.
-    const answered = rebuildSessionCards({ entries: [...entries, userEntry("ok", "p5", marker)], sessionKey: SESSION, deps });
+    const answered = rebuildSessionCards({
+      entries: [...entries, userEntry("ok", "p5", marker)],
+      sessionKey: SESSION,
+      deps,
+    });
     expect(answered[0]?.state).toBe("answered");
   });
 
@@ -224,32 +294,116 @@ describe("rebuildSessionCards", () => {
     const entries: TranscriptEntry[] = [
       ...showEntries(null),
       userEntry("u1", "r1", marker),
-      entry({ id: "a2", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Again?" }], reset: true } }] } }),
-      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 2, revision: 2 }) }] } }),
+      entry({
+        id: "a2",
+        parentId: "u1",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc2",
+              name: "ui_update",
+              arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Again?" }], reset: true },
+            },
+          ],
+        },
+      }),
+      entry({
+        id: "r2",
+        parentId: "a2",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc2",
+          toolName: "ui_update",
+          content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 2, revision: 2 }) }],
+        },
+      }),
       userEntry("u2", "r2", buildUiResponseMarker(UI_ID, { action: "dismiss", round: 2, revision: 2, values: {} })),
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, deps });
-    expect(card).toMatchObject({ state: "closed", round: 2, revision: 2, data: { body: "Again?" }, answeredEntryId: null });
+    expect(card).toMatchObject({
+      state: "closed",
+      round: 2,
+      revision: 2,
+      data: { body: "Again?" },
+      answeredEntryId: null,
+    });
   });
 
   it("replays a close on a card that asks for nothing as nothing: open, at its first revision (layout-3, fault 2)", () => {
     seq = 0;
-    const display = { title: "Five stays", components: [{ id: "root", component: "Text", text: { path: "/body" } }], data: { body: "Five stays" } };
+    const display = {
+      title: "Five stays",
+      components: [{ id: "root", component: "Text", text: { path: "/body" } }],
+      data: { body: "Five stays" },
+    };
     const entries: TranscriptEntry[] = [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: display }] } }),
-      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "shown" }) }] } }),
-      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }] } }),
-      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 1, revision: 1 }) }] } }),
+      entry({
+        id: "a1",
+        parentId: null,
+        message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: display }] },
+      }),
+      entry({
+        id: "r1",
+        parentId: "a1",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "shown" }) }],
+        },
+      }),
+      entry({
+        id: "a2",
+        parentId: "r1",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }],
+        },
+      }),
+      entry({
+        id: "r2",
+        parentId: "a2",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc2",
+          toolName: "ui_update",
+          content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 1, revision: 1 }) }],
+        },
+      }),
     ];
-    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "open", round: 1, revision: 1, finalActions: [], wait: false });
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: [],
+      wait: false,
+    });
   });
 
   it("ignores a ui_update whose result was an error", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [
       ...showEntries(null),
-      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }] } }),
-      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ error: "ui_not_owner" }) }] } }),
+      entry({
+        id: "a2",
+        parentId: "r1",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }],
+        },
+      }),
+      entry({
+        id: "r2",
+        parentId: "a2",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc2",
+          toolName: "ui_update",
+          content: [{ type: "text", text: JSON.stringify({ error: "ui_not_owner" }) }],
+        },
+      }),
     ];
     expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]?.state).toBe("open");
   });
@@ -260,8 +414,24 @@ describe("rebuildSessionCards", () => {
       ...showEntries(null),
       userEntry("old", "r1", marker),
       // Rewind to r1 and show a second card on the new branch.
-      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_show", arguments: showArgs }] } }),
-      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: "ui_bbbbbbbbbbbbbbbbbbbb" }) }] } }),
+      entry({
+        id: "a2",
+        parentId: "r1",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "tc2", name: "ui_show", arguments: showArgs }],
+        },
+      }),
+      entry({
+        id: "r2",
+        parentId: "a2",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc2",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: "ui_bbbbbbbbbbbbbbbbbbbb" }) }],
+        },
+      }),
     ];
     expect(activeBranch(entries).map((e) => e.id)).toEqual(["a1", "r1", "a2", "r2"]);
     const cards = rebuildSessionCards({ entries, sessionKey: SESSION, deps });
@@ -276,17 +446,68 @@ describe("rebuildSessionCards", () => {
     const OLD_ID = "ui_cccccccccccccccccccc";
     const oldMarker = buildUiResponseMarker(OLD_ID, { action: "confirm", round: 1, revision: 1, values: {} });
     const oldCall = (parentId: string | null) => [
-      entry({ id: "o1", parentId, message: { role: "assistant", content: [{ type: "toolCall", id: "to1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
-      entry({ id: "o2", parentId: "o1", message: { role: "toolResult", toolCallId: "to1", toolName: "ui_show", details: { template: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, status: "waiting" }) }] } }),
+      entry({
+        id: "o1",
+        parentId,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "to1",
+              name: "ui_show",
+              arguments: { template: "confirm", title: "Send the report?", data: { body: "Send it?" } },
+            },
+          ],
+        },
+      }),
+      entry({
+        id: "o2",
+        parentId: "o1",
+        message: {
+          role: "toolResult",
+          toolCallId: "to1",
+          toolName: "ui_show",
+          details: { template: { name: "confirm", version: 1 } },
+          content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, status: "waiting" }) }],
+        },
+      }),
       userEntry("o3", "o2", `Send the report?: confirm\n\n${oldMarker}`),
-      entry({ id: "o4", parentId: "o3", message: { role: "assistant", content: [{ type: "toolCall", id: "to2", name: "ui_update", arguments: { uiId: OLD_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] } }] } }),
-      entry({ id: "o5", parentId: "o4", message: { role: "toolResult", toolCallId: "to2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, state: "answered", round: 1, revision: 2 }) }] } }),
+      entry({
+        id: "o4",
+        parentId: "o3",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "to2",
+              name: "ui_update",
+              arguments: { uiId: OLD_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] },
+            },
+          ],
+        },
+      }),
+      entry({
+        id: "o5",
+        parentId: "o4",
+        message: {
+          role: "toolResult",
+          toolCallId: "to2",
+          toolName: "ui_update",
+          content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, state: "answered", round: 1, revision: 2 }) }],
+        },
+      }),
     ];
 
     it("leaves the card out, its answer and update with it, and rebuilds the cards around it", () => {
       seq = 0;
       // The old card, then a card sent as components and answered: only the second is drawn again.
-      const entries = [...oldCall(null), ...showEntries("o5"), userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`)];
+      const entries = [
+        ...oldCall(null),
+        ...showEntries("o5"),
+        userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`),
+      ];
       const rebuilt = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
       expect(rebuilt.map((card) => [card.uiId, card.state, card.answeredEntryId])).toEqual([[UI_ID, "answered", "u1"]]);
       expect(rebuilt[0]).not.toHaveProperty("recipe");
@@ -294,8 +515,15 @@ describe("rebuildSessionCards", () => {
 
     it("leaves it out through the real catalogue as well, and a transcript of nothing else rebuilds to no cards", () => {
       seq = 0;
-      const real: CardBuildDeps = { validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` };
-      expect(rebuildSessionCards({ entries: oldCall(null), sessionKey: SESSION, agentId: "main", deps: real })).toEqual([]);
+      const real: CardBuildDeps = {
+        validate: validateCardStructure,
+        validateDataModel,
+        limits: LIMITS,
+        catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      };
+      expect(rebuildSessionCards({ entries: oldCall(null), sessionKey: SESSION, agentId: "main", deps: real })).toEqual(
+        [],
+      );
       expect(rebuildSessionCards({ entries: oldCall(null), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
     });
   });
@@ -303,8 +531,26 @@ describe("rebuildSessionCards", () => {
   it("skips a ui_show whose result was an error or whose arguments no longer build", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", recipe: "nope", data: {} } }] } }),
-      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }] } }),
+      entry({
+        id: "a1",
+        parentId: null,
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", recipe: "nope", data: {} } },
+          ],
+        },
+      }),
+      entry({
+        id: "r1",
+        parentId: "a1",
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }],
+        },
+      }),
     ];
     expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })).toEqual([]);
   });
@@ -316,24 +562,66 @@ describe("answers in the data model, and the change of mind", () => {
 
   function pickEntries(): TranscriptEntry[] {
     return [
-      entry({ id: "pa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tp", name: "ui_show", arguments: { title: "Pick a plan", components: pickSpec.components, data: {}, finalActions: ["choose"] } }] } }),
-      entry({ id: "pr", parentId: "pa", message: { role: "toolResult", toolCallId: "tp", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: PICK, status: "waiting" }) }] } }),
+      entry({
+        id: "pa",
+        parentId: null,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tp",
+              name: "ui_show",
+              arguments: { title: "Pick a plan", components: pickSpec.components, data: {}, finalActions: ["choose"] },
+            },
+          ],
+        },
+      }),
+      entry({
+        id: "pr",
+        parentId: "pa",
+        message: {
+          role: "toolResult",
+          toolCallId: "tp",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: PICK, status: "waiting" }) }],
+        },
+      }),
     ];
   }
 
   /** A press's row as the door writes it: the composed text with its marker, the stamp beside it. */
-  function pressRow(id: string, parentId: string, action: string, round: number, revision: number, values: Record<string, unknown>, extra: Record<string, unknown> = OPERATOR) {
+  function pressRow(
+    id: string,
+    parentId: string,
+    action: string,
+    round: number,
+    revision: number,
+    values: Record<string, unknown>,
+    extra: Record<string, unknown> = OPERATOR,
+  ) {
     const pressMarker = buildUiResponseMarker(PICK, { action, round, revision, values });
-    return userEntry(id, parentId, `Pick a plan: ${action}\n\n${pressMarker}`, { ...extra, uiResponse: { uiId: PICK, round, revision, action } });
+    return userEntry(id, parentId, `Pick a plan: ${action}\n\n${pressMarker}`, {
+      ...extra,
+      uiResponse: { uiId: PICK, round, revision, action },
+    });
   }
 
   it("writes an answer's values into the data model, from the stamped row and from a marker alone", () => {
     seq = 0;
-    const [stamped] = rebuildSessionCards({ entries: [...pickEntries(), pressRow("u1", "pr", "choose", 1, 1, { plan: "pro" })], sessionKey: SESSION, deps });
+    const [stamped] = rebuildSessionCards({
+      entries: [...pickEntries(), pressRow("u1", "pr", "choose", 1, 1, { plan: "pro" })],
+      sessionKey: SESSION,
+      deps,
+    });
     expect(stamped).toMatchObject({ state: "answered", answeredEntryId: "u1", data: { plan: "pro" } });
 
     seq = 0;
-    const bare = userEntry("u1", "pr", buildUiResponseMarker(PICK, { action: "choose", round: 1, revision: 1, values: { plan: "free" } }));
+    const bare = userEntry(
+      "u1",
+      "pr",
+      buildUiResponseMarker(PICK, { action: "choose", round: 1, revision: 1, values: { plan: "free" } }),
+    );
     const [unstamped] = rebuildSessionCards({ entries: [...pickEntries(), bare], sessionKey: SESSION, deps });
     expect(unstamped).toMatchObject({ state: "answered", data: { plan: "free" } });
   });
@@ -347,11 +635,20 @@ describe("answers in the data model, and the change of mind", () => {
 
     const revised = [...reopened, pressRow("u3", "u2", "choose", 2, 2, { plan: "free" })];
     const [card] = rebuildSessionCards({ entries: revised, sessionKey: SESSION, deps });
-    expect(card).toMatchObject({ state: "answered", round: 2, revision: 2, answeredEntryId: "u3", data: { plan: "free" } });
+    expect(card).toMatchObject({
+      state: "answered",
+      round: 2,
+      revision: 2,
+      answeredEntryId: "u3",
+      data: { plan: "free" },
+    });
 
     // The first answer's numbers no longer answer anything.
     const replayed = [...revised, pressRow("u4", "u3", "choose", 1, 1, { plan: "pro" })];
-    expect(rebuildSessionCards({ entries: replayed, sessionKey: SESSION, deps })[0]).toMatchObject({ answeredEntryId: "u3", data: { plan: "free" } });
+    expect(rebuildSessionCards({ entries: replayed, sessionKey: SESSION, deps })[0]).toMatchObject({
+      answeredEntryId: "u3",
+      data: { plan: "free" },
+    });
   });
 
   it("opens nothing for a reopen from another door, bound to a stale answer, or on an open card", () => {
@@ -362,10 +659,18 @@ describe("answers in the data model, and the change of mind", () => {
       { ...pressRow("p1", "u1", "reopen", 1, 1, {}, { provenance: { kind: "remote_peer", sourceChannel: "a2a" } }) },
       pressRow("p2", "p1", "reopen", 1, 2, {}),
     ];
-    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "answered", round: 1, revision: 1 });
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({
+      state: "answered",
+      round: 1,
+      revision: 1,
+    });
     // Control on the same fixture: the operator's own reopen does open it, once.
     const opened = [...entries, pressRow("ok", "p2", "reopen", 1, 1, {}), pressRow("again", "ok", "reopen", 2, 2, {})];
-    expect(rebuildSessionCards({ entries: opened, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(rebuildSessionCards({ entries: opened, sessionKey: SESSION, deps })[0]).toMatchObject({
+      state: "open",
+      round: 2,
+      revision: 2,
+    });
   });
 });
 
@@ -381,7 +686,11 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
 
   function fillEntries(details?: Record<string, unknown>, called = args): TranscriptEntry[] {
     return [
-      entry({ id: "fa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: called }] } }),
+      entry({
+        id: "fa",
+        parentId: null,
+        message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: called }] },
+      }),
       entry({
         id: "fr",
         parentId: "fa",
@@ -389,7 +698,18 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
           role: "toolResult",
           toolCallId: "tf",
           toolName: "ui_show",
-          content: [{ type: "text", text: JSON.stringify({ uiId: FILLED, status: "waiting", actions: [], final: ["choose"], message: "Card shown." }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                uiId: FILLED,
+                status: "waiting",
+                actions: [],
+                final: ["choose"],
+                message: "Card shown.",
+              }),
+            },
+          ],
           ...(details ? { details } : {}),
         },
       }),
@@ -401,7 +721,11 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     if (!filled.ok) {
       throw new Error("not filled");
     }
-    const built = createCardBuilder(deps).build(filled.show, { sessionKey: SESSION, agentId: "main" }, { uiId: FILLED, at });
+    const built = createCardBuilder(deps).build(
+      filled.show,
+      { sessionKey: SESSION, agentId: "main" },
+      { uiId: FILLED, at },
+    );
     if (!built.ok) {
       throw new Error(JSON.stringify(built.errors));
     }
@@ -410,7 +734,12 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
 
   it("is rebuilt from the card its result kept and the call's own data, as the live call stored it", () => {
     seq = 0;
-    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: filled.ok && filled.details }), sessionKey: SESSION, agentId: "main", deps });
+    const [card] = rebuildSessionCards({
+      entries: fillEntries({ [FILL_DETAILS_KEY]: filled.ok && filled.details }),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(card).toEqual(live("2026-10-07T12:00:02.000Z"));
   });
 
@@ -422,7 +751,12 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
       { id: "row", component: "Text", text: { path: "fare" } },
     ];
     const kept = { ...(filled.ok ? filled.details : {}), components: older, finalActions: [] };
-    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: kept }), sessionKey: SESSION, agentId: "main", deps });
+    const [card] = rebuildSessionCards({
+      entries: fillEntries({ [FILL_DETAILS_KEY]: kept }),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(card?.spec.components).toEqual(older);
     expect(card?.data).toEqual(flights.data);
     expect(card?.recipe).toEqual({ name: "route-rows", filled: true });
@@ -447,8 +781,16 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
       throw new Error(JSON.stringify(outcome.errors));
     }
     seq = 0;
-    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
-    expect((card?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual(["See the page", "See the page"]);
+    const [card] = rebuildSessionCards({
+      entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
+    expect((card?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual([
+      "See the page",
+      "See the page",
+    ]);
     expect(card?.data).toEqual(outcome.show.data);
     expect(stays[0]).not.toHaveProperty("link");
   });
@@ -463,30 +805,49 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     }
     for (const details of [{ [FILL_DETAILS_KEY]: outcome.details }, undefined]) {
       seq = 0;
-      const [card] = rebuildSessionCards({ entries: fillEntries(details, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
+      const [card] = rebuildSessionCards({
+        entries: fillEntries(details, called as typeof args),
+        sessionKey: SESSION,
+        agentId: "main",
+        deps,
+      });
       expect(card && [card.finalActions, card.wait], details ? "kept" : "filled again").toEqual([[], false]);
-      expect(card?.spec.components.find((component) => component.id === "offers"), details ? "kept" : "filled again").not.toHaveProperty("action");
+      expect(
+        card?.spec.components.find((component) => component.id === "offers"),
+        details ? "kept" : "filled again",
+      ).not.toHaveProperty("action");
     }
   });
 
   it("reads Details on a row's disclosure the call gave something to open and no words for, as the live call stored it (DECISIONS 79)", () => {
     // The fill gives the words to the rows with rules and none to the row without; the call's own data has none at all.
     const route = getRecipe("route-rows")!;
-    const fares = ((route.data?.flights ?? []) as Array<Record<string, unknown>>).map(({ detailsLabel: _label, ...rest }, index) => {
-      if (index !== 2) {
-        return rest;
-      }
-      const { rules: _rules, ...bare } = rest;
-      return bare;
-    });
+    const fares = ((route.data?.flights ?? []) as Array<Record<string, unknown>>).map(
+      ({ detailsLabel: _label, ...rest }, index) => {
+        if (index !== 2) {
+          return rest;
+        }
+        const { rules: _rules, ...bare } = rest;
+        return bare;
+      },
+    );
     const called = { recipe: "route-rows", title: "London to Munich", data: { flights: fares } };
     const outcome = fillRecipe(route, called);
     if (!outcome.ok) {
       throw new Error(JSON.stringify(outcome.errors));
     }
     seq = 0;
-    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
-    expect((card?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map((fare) => fare.detailsLabel)).toEqual(["Details", "Details", undefined]);
+    const [card] = rebuildSessionCards({
+      entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
+    expect(
+      (card?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map(
+        (fare) => fare.detailsLabel,
+      ),
+    ).toEqual(["Details", "Details", undefined]);
     expect(card?.data).toEqual(outcome.show.data);
     expect(fares[0]).not.toHaveProperty("detailsLabel");
   });
@@ -495,10 +856,20 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     // A chat from before the recipes were named by their shape: the call said "flights" and its result kept that name.
     const old = { ...args, recipe: "flights" };
     seq = 0;
-    const [kept] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: { ...(filled.ok ? filled.details : {}), recipe: "flights" } }, old), sessionKey: SESSION, agentId: "main", deps });
+    const [kept] = rebuildSessionCards({
+      entries: fillEntries({ [FILL_DETAILS_KEY]: { ...(filled.ok ? filled.details : {}), recipe: "flights" } }, old),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(kept).toEqual(live("2026-10-07T12:00:02.000Z"));
     seq = 0;
-    const [again] = rebuildSessionCards({ entries: fillEntries(undefined, old), sessionKey: SESSION, agentId: "main", deps });
+    const [again] = rebuildSessionCards({
+      entries: fillEntries(undefined, old),
+      sessionKey: SESSION,
+      agentId: "main",
+      deps,
+    });
     expect(again).toEqual(live("2026-10-07T12:00:02.000Z"));
   });
 
@@ -506,14 +877,47 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     seq = 0;
     const entries = [
       ...fillEntries({ [FILL_DETAILS_KEY]: filled.ok && filled.details }),
-      entry({ id: "ua", parentId: "fr", message: { role: "assistant", content: [{ type: "toolCall", id: "tu", name: "ui_update", arguments: { uiId: FILLED, patches: [{ op: "set", path: "/flights/0/price", value: "£139" }] } }] } }),
-      entry({ id: "ur", parentId: "ua", message: { role: "toolResult", toolCallId: "tu", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: FILLED, state: "open", round: 1, revision: 2 }) }] } }),
-      userEntry("u1", "ur", `London to Munich: choose\n\n${buildUiResponseMarker(FILLED, { action: "choose", round: 1, revision: 2, values: { selection: "f2" } })}`, {
-        provenance: { kind: "external_user", sourceChannel: "webchat" },
+      entry({
+        id: "ua",
+        parentId: "fr",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tu",
+              name: "ui_update",
+              arguments: { uiId: FILLED, patches: [{ op: "set", path: "/flights/0/price", value: "£139" }] },
+            },
+          ],
+        },
       }),
+      entry({
+        id: "ur",
+        parentId: "ua",
+        message: {
+          role: "toolResult",
+          toolCallId: "tu",
+          toolName: "ui_update",
+          content: [{ type: "text", text: JSON.stringify({ uiId: FILLED, state: "open", round: 1, revision: 2 }) }],
+        },
+      }),
+      userEntry(
+        "u1",
+        "ur",
+        `London to Munich: choose\n\n${buildUiResponseMarker(FILLED, { action: "choose", round: 1, revision: 2, values: { selection: "f2" } })}`,
+        {
+          provenance: { kind: "external_user", sourceChannel: "webchat" },
+        },
+      ),
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
-    expect(card).toMatchObject({ state: "answered", revision: 2, answeredEntryId: "u1", recipe: { name: "route-rows", filled: true } });
+    expect(card).toMatchObject({
+      state: "answered",
+      revision: 2,
+      answeredEntryId: "u1",
+      recipe: { name: "route-rows", filled: true },
+    });
     const data = card.data;
     expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
     expect(data.selection).toBe("f2");
@@ -523,7 +927,12 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
 describe("a quiz question filled from its recipe (DECISIONS 88)", () => {
   const QUIZ = "ui_quizquizquizquizquiz";
   const question = getRecipe("pick-and-reveal")!;
-  const called = { recipe: "pick-and-reveal", title: "Question 1 of 5", summary: "Maltese landmarks", data: question.data };
+  const called = {
+    recipe: "pick-and-reveal",
+    title: "Question 1 of 5",
+    summary: "Maltese landmarks",
+    data: question.data,
+  };
   const filled = fillRecipe(question, called);
   if (!filled.ok) {
     throw new Error(JSON.stringify(filled.errors));
@@ -532,7 +941,11 @@ describe("a quiz question filled from its recipe (DECISIONS 88)", () => {
   it("is rebuilt from the call, the result and the tap as the live path left it: the pick beside the reveal, answered", () => {
     seq = 0;
     const entries = [
-      entry({ id: "qa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tq", name: "ui_show", arguments: called }] } }),
+      entry({
+        id: "qa",
+        parentId: null,
+        message: { role: "assistant", content: [{ type: "toolCall", id: "tq", name: "ui_show", arguments: called }] },
+      }),
       entry({
         id: "qr",
         parentId: "qa",
@@ -540,20 +953,47 @@ describe("a quiz question filled from its recipe (DECISIONS 88)", () => {
           role: "toolResult",
           toolCallId: "tq",
           toolName: "ui_show",
-          content: [{ type: "text", text: JSON.stringify({ uiId: QUIZ, status: "waiting", actions: [], final: ["answer"], message: "Card shown." }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                uiId: QUIZ,
+                status: "waiting",
+                actions: [],
+                final: ["answer"],
+                message: "Card shown.",
+              }),
+            },
+          ],
           details: { [FILL_DETAILS_KEY]: filled.ok && filled.details },
         },
       }),
-      userEntry("u1", "qr", `Question 1 of 5: answer\npick: kotor\n\n${buildUiResponseMarker(QUIZ, { action: "answer", round: 1, revision: 1, values: { pick: "kotor" } })}`, {
-        provenance: { kind: "external_user", sourceChannel: "webchat" },
-      }),
+      userEntry(
+        "u1",
+        "qr",
+        `Question 1 of 5: answer\npick: kotor\n\n${buildUiResponseMarker(QUIZ, { action: "answer", round: 1, revision: 1, values: { pick: "kotor" } })}`,
+        {
+          provenance: { kind: "external_user", sourceChannel: "webchat" },
+        },
+      ),
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
-    const live = createCardBuilder(deps).build(filled.ok ? filled.show : {}, { sessionKey: SESSION, agentId: "main" }, { uiId: QUIZ, at: "2026-10-07T12:00:02.000Z" });
+    const live = createCardBuilder(deps).build(
+      filled.ok ? filled.show : {},
+      { sessionKey: SESSION, agentId: "main" },
+      { uiId: QUIZ, at: "2026-10-07T12:00:02.000Z" },
+    );
     if (!live.ok) {
       throw new Error(JSON.stringify(live.errors));
     }
-    expect(card).toMatchObject({ state: "answered", answeredEntryId: "u1", round: 1, revision: 1, spec: live.record.spec, recipe: { name: "pick-and-reveal", filled: true } });
+    expect(card).toMatchObject({
+      state: "answered",
+      answeredEntryId: "u1",
+      round: 1,
+      revision: 1,
+      spec: live.record.spec,
+      recipe: { name: "pick-and-reveal", filled: true },
+    });
     expect(card?.data).toEqual({ ...live.record.data, pick: "kotor" });
     expect(card?.data.reveal).toEqual(question.data?.reveal);
     expect(choiceRevealed(card?.spec, card?.data)).toBe(true);
@@ -572,35 +1012,95 @@ describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", ()
   const stored = RETIRED_FAN.record as unknown as CardRecord;
 
   /** The chat as the last build with the recipe wrote it: the call under `name`, its result, the card kept beside it. */
-  function fanEntries(name: string, details: Record<string, unknown> | undefined = { ...RETIRED_FAN.details, [FILL_DETAILS_KEY]: { ...RETIRED_FAN.details.fill, recipe: name } }): TranscriptEntry[] {
+  function fanEntries(
+    name: string,
+    details: Record<string, unknown> | undefined = {
+      ...RETIRED_FAN.details,
+      [FILL_DETAILS_KEY]: { ...RETIRED_FAN.details.fill, recipe: name },
+    },
+  ): TranscriptEntry[] {
     return [
-      { type: "message", id: "fa", parentId: null, timestamp: "2026-10-10T11:59:59.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: { ...RETIRED_FAN.call, recipe: name } }] } },
+      {
+        type: "message",
+        id: "fa",
+        parentId: null,
+        timestamp: "2026-10-10T11:59:59.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: { ...RETIRED_FAN.call, recipe: name } }],
+        },
+      },
       {
         type: "message",
         id: "fr",
         parentId: "fa",
         timestamp: stored.createdAt,
-        message: { role: "toolResult", toolCallId: "tf", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify(RETIRED_FAN.result) }], ...(details ? { details } : {}) },
+        message: {
+          role: "toolResult",
+          toolCallId: "tf",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify(RETIRED_FAN.result) }],
+          ...(details ? { details } : {}),
+        },
       },
     ];
   }
 
   it("is rebuilt from the card its result kept, exactly as the store holds it, with the recipe gone", () => {
     expect(getRecipe("fanned-cards")).toBeUndefined();
-    const cards = rebuildSessionCards({ entries: fanEntries("fanned-cards"), sessionKey: stored.sessionKey, agentId: "main", deps: boot });
+    const cards = rebuildSessionCards({
+      entries: fanEntries("fanned-cards"),
+      sessionKey: stored.sessionKey,
+      agentId: "main",
+      deps: boot,
+    });
     expect(cards).toEqual([stored]);
   });
 
   it("is rebuilt the same under deck, the name it had before the shapes, which now labels it as it was shown", () => {
-    const cards = rebuildSessionCards({ entries: fanEntries("deck"), sessionKey: stored.sessionKey, agentId: "main", deps: boot });
+    const cards = rebuildSessionCards({
+      entries: fanEntries("deck"),
+      sessionKey: stored.sessionKey,
+      agentId: "main",
+      deps: boot,
+    });
     expect(cards).toEqual([{ ...stored, recipe: { name: "deck", filled: true } }]);
   });
 
   it("takes updates and answers like any card", () => {
     const entries = [
       ...fanEntries("fanned-cards"),
-      { type: "message", id: "ua", parentId: "fr", timestamp: "2026-10-10T12:00:01.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "tu", name: "ui_update", arguments: { uiId: stored.uiId, patches: [{ op: "set", path: "/items/0/title", value: "AutoScout24" }] } }] } },
-      { type: "message", id: "ur", parentId: "ua", timestamp: "2026-10-10T12:00:02.000Z", message: { role: "toolResult", toolCallId: "tu", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: stored.uiId, state: "open", round: 1, revision: 2 }) }] } },
+      {
+        type: "message",
+        id: "ua",
+        parentId: "fr",
+        timestamp: "2026-10-10T12:00:01.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tu",
+              name: "ui_update",
+              arguments: { uiId: stored.uiId, patches: [{ op: "set", path: "/items/0/title", value: "AutoScout24" }] },
+            },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "ur",
+        parentId: "ua",
+        timestamp: "2026-10-10T12:00:02.000Z",
+        message: {
+          role: "toolResult",
+          toolCallId: "tu",
+          toolName: "ui_update",
+          content: [
+            { type: "text", text: JSON.stringify({ uiId: stored.uiId, state: "open", round: 1, revision: 2 }) },
+          ],
+        },
+      },
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: stored.sessionKey, agentId: "main", deps: boot });
     expect(card).toMatchObject({ revision: 2, recipe: { name: "fanned-cards", filled: true }, spec: stored.spec });
@@ -608,6 +1108,13 @@ describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", ()
   });
 
   it("is left out when its result kept no card, as any fill whose recipe is gone: no fill of the fan ever did, the card kept since the fill shipped", () => {
-    expect(rebuildSessionCards({ entries: fanEntries("fanned-cards", {}), sessionKey: stored.sessionKey, agentId: "main", deps: boot })).toEqual([]);
+    expect(
+      rebuildSessionCards({
+        entries: fanEntries("fanned-cards", {}),
+        sessionKey: stored.sessionKey,
+        agentId: "main",
+        deps: boot,
+      }),
+    ).toEqual([]);
   });
 });

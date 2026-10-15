@@ -310,7 +310,12 @@ describe("the history a turn's model reads, when that turn may not reach the ope
   const sidekickLine = {
     role: "user",
     content: "[system] [Sidekick on Frank's PC: Full access]",
-    playerOneSystem: { type: "sidekick-mode-changed", severity: "info", forwardToModel: true, data: { nodeId: "n-pc" } },
+    playerOneSystem: {
+      type: "sidekick-mode-changed",
+      severity: "info",
+      forwardToModel: true,
+      data: { nodeId: "n-pc" },
+    },
   };
   const ownerMessage = { role: "user", content: "run the build on my PC" };
   const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };

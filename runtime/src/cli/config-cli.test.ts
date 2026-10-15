@@ -45,7 +45,9 @@ const mockReadConfigFileSnapshotForWrite = vi.fn(async () => ({
   snapshot: await mockReadConfigFileSnapshot(),
   writeOptions: { ...TEST_WRITE_OPTIONS },
 }));
-const mockWriteConfigFile = vi.fn<(cfg: PlayerOneConfig, options?: ConfigWriteTestOptions) => Promise<void>>(async () => {});
+const mockWriteConfigFile = vi.fn<(cfg: PlayerOneConfig, options?: ConfigWriteTestOptions) => Promise<void>>(
+  async () => {},
+);
 const mockResolveSecretRefValue = vi.fn();
 
 vi.mock("../config/config.js", () => ({

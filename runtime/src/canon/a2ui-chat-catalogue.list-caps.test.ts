@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkBoundLists, COMPONENTS, countRenderedNodes, LIMITS, validateCardStructure } from "./a2ui-chat-catalogue.mjs";
+import {
+  checkBoundLists,
+  COMPONENTS,
+  countRenderedNodes,
+  LIMITS,
+  validateCardStructure,
+} from "./a2ui-chat-catalogue.mjs";
 
 /**
  * A list is held to the cap of the component that reads it, written in the
@@ -16,14 +22,26 @@ type Spec = { kind: string; bindable?: boolean; max?: number };
 
 const PROPS = COMPONENTS as unknown as Record<string, { props: Record<string, Spec> }>;
 const CHOICE_CAP = PROPS.ChoiceCards.props.options.max as number;
-const CHOICE_HINT_PARTS = [/ChoicePicker with "displayStyle": "checkbox"/, /sections \(a heading per group/, /a pick split by group/];
+const CHOICE_HINT_PARTS = [
+  /ChoicePicker with "displayStyle": "checkbox"/,
+  /sections \(a heading per group/,
+  /a pick split by group/,
+];
 
-const items = (count: number) => Array.from({ length: count }, (_, i) => ({ value: `i${i}`, title: `Item ${i}`, label: `Item ${i}` }));
+const items = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ value: `i${i}`, title: `Item ${i}`, label: `Item ${i}` }));
 
 /** The packing card Opus sent in round 32 (`fc640ace`): the checklist recipe's Column, a multi-pick ChoiceCards of rows, a save button. */
 const PACKING: Component[] = [
   { id: "root", component: "Column", children: ["list", "save"] },
-  { id: "list", component: "ChoiceCards", columns: 1, variant: "multipleSelection", options: { path: "/items" }, value: { path: "/done" } },
+  {
+    id: "list",
+    component: "ChoiceCards",
+    columns: 1,
+    variant: "multipleSelection",
+    options: { path: "/items" },
+    value: { path: "/done" },
+  },
   { id: "save", component: "Button", label: "Save packed items", action: { event: { name: "save" } } },
 ];
 
@@ -48,7 +66,10 @@ describe("a ChoiceCards' options bound to the data (steering round 32)", () => {
     expect(result.ok).toBe(false);
     const errors = result.ok ? [] : result.errors;
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ path: "/data/items", message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got 17)` });
+    expect(errors[0]).toMatchObject({
+      path: "/data/items",
+      message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got 17)`,
+    });
     for (const part of CHOICE_HINT_PARTS) {
       expect(errors[0]?.hint).toMatch(part);
     }
@@ -61,7 +82,11 @@ describe("a ChoiceCards' options bound to the data (steering round 32)", () => {
   });
 
   it("says the same for a written list over the cap: one rule however the list came", () => {
-    const written = validateCardStructure({ components: [{ ...PACKING[1], id: "root", options: items(CHOICE_CAP + 1).map(({ value, title }) => ({ value, title })) }] });
+    const written = validateCardStructure({
+      components: [
+        { ...PACKING[1], id: "root", options: items(CHOICE_CAP + 1).map(({ value, title }) => ({ value, title })) },
+      ],
+    });
     const bound = checkBoundLists({ components: PACKING }, { items: items(CHOICE_CAP + 1) });
     expect(written.ok).toBe(false);
     expect(bound.ok).toBe(false);
@@ -82,14 +107,26 @@ describe("a ChoiceCards' options bound to the data (steering round 32)", () => {
     ];
     expect(checkBoundLists({ components }, { days })).toEqual({
       ok: false,
-      errors: [expect.objectContaining({ path: "/data/days/2/items", message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got ${CHOICE_CAP + 2})` })],
+      errors: [
+        expect.objectContaining({
+          path: "/data/days/2/items",
+          message: `at most ${CHOICE_CAP} here, the most a ChoiceCards.options takes (got ${CHOICE_CAP + 2})`,
+        }),
+      ],
     });
     expect(checkBoundLists({ components }, { days: days.slice(0, 2) })).toEqual({ ok: true });
   });
 
   it("names a list once, at its first reader, when the options and the row template read the same list", () => {
     const components: Component[] = [
-      { id: "root", component: "ChoiceCards", columns: 1, options: { path: "/rows" }, children: { componentId: "row", path: "/rows" }, detail: { componentId: "more", path: "/rows" } },
+      {
+        id: "root",
+        component: "ChoiceCards",
+        columns: 1,
+        options: { path: "/rows" },
+        children: { componentId: "row", path: "/rows" },
+        detail: { componentId: "more", path: "/rows" },
+      },
       { id: "row", component: "Text", text: { path: "title" } },
       { id: "more", component: "Text", text: { path: "value" } },
     ];
@@ -131,12 +168,20 @@ describe("every capped list a component reads", () => {
       ];
       // A KeyValueField's value is a map: its entries are its items.
       const list = (count: number) =>
-        name === "KeyValueField" ? Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, "v"])) : items(count);
+        name === "KeyValueField"
+          ? Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, "v"]))
+          : items(count);
       expect(checkBoundLists({ components }, { list: list(cap) })).toEqual({ ok: true });
       const over = checkBoundLists({ components }, { list: list(cap + 1) });
       expect(over).toEqual({
         ok: false,
-        errors: [{ path: "/data/list", message: `at most ${cap} here, the most a ${name}.${prop} takes (got ${cap + 1})`, hint: expect.any(String) }],
+        errors: [
+          {
+            path: "/data/list",
+            message: `at most ${cap} here, the most a ${name}.${prop} takes (got ${cap + 1})`,
+            hint: expect.any(String),
+          },
+        ],
       });
     });
   }
@@ -150,14 +195,29 @@ describe("every capped list a component reads", () => {
       expect(checkBoundLists({ components }, { rows: items(cap) })).toEqual({ ok: true });
       expect(checkBoundLists({ components }, { rows: items(cap + 1) })).toEqual({
         ok: false,
-        errors: [{ path: "/data/rows", message: `at most ${cap} here, the most a ${name} repeats a component for (got ${cap + 1})`, hint: expect.any(String) }],
+        errors: [
+          {
+            path: "/data/rows",
+            message: `at most ${cap} here, the most a ${name} repeats a component for (got ${cap + 1})`,
+            hint: expect.any(String),
+          },
+        ],
       });
     });
   }
 
   it("covers List, Grid, Row, Column, the deck and the sortable list among the templates", () => {
     expect(TEMPLATED.map(({ name, prop }) => `${name}.${prop}`)).toEqual(
-      expect.arrayContaining(["List.children", "Grid.children", "Row.children", "Column.children", "CardStack.children", "SortableList.children", "ChoiceCards.children", "ChoiceCards.detail"]),
+      expect.arrayContaining([
+        "List.children",
+        "Grid.children",
+        "Row.children",
+        "Column.children",
+        "CardStack.children",
+        "SortableList.children",
+        "ChoiceCards.children",
+        "ChoiceCards.detail",
+      ]),
     );
   });
 
@@ -180,22 +240,48 @@ describe("every capped list a component reads", () => {
 
 describe("Tabs: the cap holds because the tabs are written, never bound", () => {
   it("refuses a bound tabs list", () => {
-    const result = validateCardStructure({ components: [{ id: "root", component: "Tabs", tabs: { path: "/weeks" } }], data: { weeks: [] } });
-    expect(result).toMatchObject({ ok: false, errors: [{ path: "/components/0/tabs", message: "tabs takes a literal value, not a binding" }] });
+    const result = validateCardStructure({
+      components: [{ id: "root", component: "Tabs", tabs: { path: "/weeks" } }],
+      data: { weeks: [] },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      errors: [{ path: "/components/0/tabs", message: "tabs takes a literal value, not a binding" }],
+    });
   });
 
   it("refuses one tab past the cap, with what to do instead", () => {
     const cap = PROPS.Tabs.props.tabs.max as number;
     const tabs = Array.from({ length: cap + 1 }, (_, i) => ({ title: `Week ${i}`, child: "panel" }));
-    const result = validateCardStructure({ components: [{ id: "root", component: "Tabs", tabs }, { id: "panel", component: "Text", text: "x" }] });
-    expect(result).toMatchObject({ ok: false, errors: [{ path: "/components/0/tabs", message: `between 1 and ${cap} items (got ${cap + 1})`, hint: expect.stringMatching(/sections/) }] });
+    const result = validateCardStructure({
+      components: [
+        { id: "root", component: "Tabs", tabs },
+        { id: "panel", component: "Text", text: "x" },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          path: "/components/0/tabs",
+          message: `between 1 and ${cap} items (got ${cap + 1})`,
+          hint: expect.stringMatching(/sections/),
+        },
+      ],
+    });
   });
 });
 
 describe("countRenderedNodes sees the same cap", () => {
   const components: Component[] = [
     { id: "root", component: "Column", children: ["pick"] },
-    { id: "pick", component: "ChoiceCards", columns: 1, options: { path: "/rows" }, children: { componentId: "row", path: "/rows" } },
+    {
+      id: "pick",
+      component: "ChoiceCards",
+      columns: 1,
+      options: { path: "/rows" },
+      children: { componentId: "row", path: "/rows" },
+    },
     { id: "row", component: "Text", text: { path: "title" } },
   ];
 
@@ -215,7 +301,15 @@ describe("countRenderedNodes sees the same cap", () => {
 
 describe("hostile input", () => {
   it("never throws, and takes a non-card or non-data as nothing to check", () => {
-    for (const card of [null, undefined, 3, "card", [], { components: "x" }, { components: [null, 1, { id: 5 }, { id: "root" }] }]) {
+    for (const card of [
+      null,
+      undefined,
+      3,
+      "card",
+      [],
+      { components: "x" },
+      { components: [null, 1, { id: 5 }, { id: "root" }] },
+    ]) {
       for (const data of [null, undefined, 7, "data", [], { items: items(20) }]) {
         expect(() => checkBoundLists(card, data)).not.toThrow();
       }
@@ -245,7 +339,12 @@ describe("hostile input", () => {
     ];
     const cells = Array.from({ length: 100 }, () => ({ cells: Array.from({ length: 100 }, () => ({ cells: [] })) }));
     const started = Date.now();
-    expect(checkBoundLists({ components: bomb }, { rows: Array.from({ length: 100 }, () => ({ cells: cells.slice(0, 100) })) })).toEqual({ ok: true });
+    expect(
+      checkBoundLists(
+        { components: bomb },
+        { rows: Array.from({ length: 100 }, () => ({ cells: cells.slice(0, 100) })) },
+      ),
+    ).toEqual({ ok: true });
     expect(Date.now() - started).toBeLessThan(2000);
   });
 

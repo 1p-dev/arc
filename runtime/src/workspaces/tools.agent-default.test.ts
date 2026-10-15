@@ -20,7 +20,9 @@ let workspaceRoot = "";
 vi.mock("../agents/session-project-workspace.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveSessionProjectWorkspace: (sessionKey: string) =>
-    sessionKey === PROJECT_SESSION ? { workspaceDir: workspaceRoot, workspaceId: PROJECT_WS, workspaceName: "Project" } : null,
+    sessionKey === PROJECT_SESSION
+      ? { workspaceDir: workspaceRoot, workspaceId: PROJECT_WS, workspaceName: "Project" }
+      : null,
 }));
 
 vi.mock("../player-one-db/orchestration-store.js", async (importOriginal) => ({
@@ -40,17 +42,28 @@ vi.mock("./access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceFileAccess: async (workspaceId: string) => {
     requested.push(workspaceId);
-    return { workspace: { id: workspaceId, name: workspaceId, localPath: workspaceRoot }, basePath: undefined, entitlement: "workspace" as const };
+    return {
+      workspace: { id: workspaceId, name: workspaceId, localPath: workspaceRoot },
+      basePath: undefined,
+      entitlement: "workspace" as const,
+    };
   },
   requireWorkspaceBasePathAccess: async (workspaceId: string) => {
     requested.push(workspaceId);
-    return { workspace: { id: workspaceId, name: workspaceId, localPath: workspaceRoot }, basePath: undefined, entitlement: "workspace" as const };
+    return {
+      workspace: { id: workspaceId, name: workspaceId, localPath: workspaceRoot },
+      basePath: undefined,
+      entitlement: "workspace" as const,
+    };
   },
 }));
 
-const { createWorkspaceWriteFileTool, createWorkspaceReadFileTool, createWorkspaceListFilesTool, createWorkspaceDeleteFileTool } = await import(
-  "./tools.js"
-);
+const {
+  createWorkspaceWriteFileTool,
+  createWorkspaceReadFileTool,
+  createWorkspaceListFilesTool,
+  createWorkspaceDeleteFileTool,
+} = await import("./tools.js");
 
 const NO_PROJECT = { sessionKey: "agent:writer:no-project", agentId: "writer" };
 const text = (result: unknown) => JSON.stringify(result);
@@ -62,7 +75,10 @@ beforeEach(() => {
 
 describe("a chat with no project and no workspaceId", () => {
   it("saves to the agent's own workspace and says where, with the id to pass for another", async () => {
-    const result = await createWorkspaceWriteFileTool(NO_PROJECT).execute("w1", { path: "draft.md", content: "# Draft\n" });
+    const result = await createWorkspaceWriteFileTool(NO_PROJECT).execute("w1", {
+      path: "draft.md",
+      content: "# Draft\n",
+    });
     expect(requested).toEqual([AGENT_WS]);
     expect(fs.readFileSync(path.join(workspaceRoot, "draft.md"), "utf8")).toBe("# Draft\n");
     const out = JSON.parse((result as { content: Array<{ text: string }> }).content[0].text) as Record<string, unknown>;
@@ -80,7 +96,10 @@ describe("a chat with no project and no workspaceId", () => {
   });
 
   it("finds the agent from the session key when the call carries none", async () => {
-    await createWorkspaceWriteFileTool({ sessionKey: "agent:writer:no-project" }).execute("w2", { path: "a.txt", content: "a" });
+    await createWorkspaceWriteFileTool({ sessionKey: "agent:writer:no-project" }).execute("w2", {
+      path: "a.txt",
+      content: "a",
+    });
     expect(requested).toEqual([AGENT_WS]);
   });
 
@@ -98,13 +117,20 @@ describe("a chat with no project and no workspaceId", () => {
 
 describe("what still comes first", () => {
   it("an explicit workspaceId wins over the agent's own", async () => {
-    const result = await createWorkspaceWriteFileTool(NO_PROJECT).execute("w3", { path: "x.txt", content: "x", workspaceId: "ws-named" });
+    const result = await createWorkspaceWriteFileTool(NO_PROJECT).execute("w3", {
+      path: "x.txt",
+      content: "x",
+      workspaceId: "ws-named",
+    });
     expect(requested).toEqual(["ws-named"]);
     expect(text(result)).not.toContain("your own workspace");
   });
 
   it("a project chat uses the project's workspace, not the agent's", async () => {
-    await createWorkspaceWriteFileTool({ sessionKey: PROJECT_SESSION, agentId: "writer" }).execute("w4", { path: "y.txt", content: "y" });
+    await createWorkspaceWriteFileTool({ sessionKey: PROJECT_SESSION, agentId: "writer" }).execute("w4", {
+      path: "y.txt",
+      content: "y",
+    });
     expect(requested).toEqual([PROJECT_WS]);
   });
 

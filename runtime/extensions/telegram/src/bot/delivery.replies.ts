@@ -1,3 +1,4 @@
+import { type Bot, GrammyError, InputFile } from "grammy";
 import type { ReplyToMode } from "player-one/plugin-sdk/config-runtime";
 import type { MarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
 import { fireAndForgetHook } from "player-one/plugin-sdk/hook-runtime";
@@ -17,7 +18,6 @@ import { chunkMarkdownTextWithMode, type ChunkMode } from "player-one/plugin-sdk
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { danger, logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { loadWebMedia } from "player-one/plugin-sdk/web-media";
-import { type Bot, GrammyError, InputFile } from "grammy";
 import type { TelegramInlineButtons } from "../button-types.js";
 import { splitTelegramCaption } from "../caption.js";
 import {

@@ -2,7 +2,10 @@ import { Type } from "@sinclair/typebox";
 import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import { formatNormalizedAllowFromEntries } from "player-one/plugin-sdk/allow-from";
 import { createMessageToolButtonsSchema } from "player-one/plugin-sdk/channel-actions";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createScopedChannelConfigAdapter,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import type {
   ChannelMessageActionAdapter,
   ChannelMessageActionName,
@@ -13,7 +16,10 @@ import { createRestrictSendersChannelSecurity } from "player-one/plugin-sdk/chan
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import { createChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-runtime";
 import { buildPassiveProbedChannelStatusSummary } from "player-one/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import { MattermostConfigSchema } from "./config-schema.js";
 import { resolveMattermostGroupRequireMention } from "./group-mentions.js";
 import {

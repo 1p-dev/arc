@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   PLAYER_ONE_MIGRATION_MARKER_PREFIX,
   PLAYER_ONE_MIGRATIONS,
@@ -20,7 +20,10 @@ const ownershipStore = globalThis as Record<PropertyKey, unknown>;
 const silentLog: PlayerOneMigrationLogger = { info: () => {}, warn: () => {} };
 
 /** A migration that records the order it ran in and can be told to fail. */
-function testMigration(id: string, overrides: Partial<PlayerOneMigration> & { onRun?: () => void } = {}): PlayerOneMigration {
+function testMigration(
+  id: string,
+  overrides: Partial<PlayerOneMigration> & { onRun?: () => void } = {},
+): PlayerOneMigration {
   const { onRun, ...rest } = overrides;
   return {
     id,
@@ -33,14 +36,16 @@ function testMigration(id: string, overrides: Partial<PlayerOneMigration> & { on
 }
 
 function readMarker(id: string): string | undefined {
-  const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(playerOneMigrationMarkerKey(id)) as
-    | { value?: unknown }
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+    .get(playerOneMigrationMarkerKey(id)) as { value?: unknown } | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
 function probeRows(): string[] {
-  return (getPlayerOneDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map((row) => row.id);
+  return (getPlayerOneDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map(
+    (row) => row.id,
+  );
 }
 
 /**
@@ -208,7 +213,9 @@ describe("runPlayerOneMigrations: the marker and the run are one transaction", (
     claimGatewayProcessOwnership();
     runPlayerOneMigrations({ migrations: [testMigration("2026-09-01-key")], log: silentLog });
 
-    const keys = (getPlayerOneDb().prepare("SELECT key FROM player_one_meta").all() as { key: string }[]).map((row) => row.key);
+    const keys = (getPlayerOneDb().prepare("SELECT key FROM player_one_meta").all() as { key: string }[]).map(
+      (row) => row.key,
+    );
     expect(keys).toContain(`${PLAYER_ONE_MIGRATION_MARKER_PREFIX}2026-09-01-key`);
   });
 });

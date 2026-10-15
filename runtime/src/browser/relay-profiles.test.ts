@@ -76,10 +76,9 @@ describe("a relay's browser profile", () => {
     openCdpRelayProfile({ name, cdpUrl: "http://127.0.0.1:41234/deadbeef" });
     resolveBrowserConfig(CONFIG, {});
 
-    expect(
-      Object.keys(CONFIG.profiles),
-      "an attachment that dies with a port has no business in 1p.json",
-    ).toEqual(["work"]);
+    expect(Object.keys(CONFIG.profiles), "an attachment that dies with a port has no business in 1p.json").toEqual([
+      "work",
+    ]);
   });
 
   it("leaves the configured profiles exactly as they were", () => {

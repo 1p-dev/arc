@@ -1546,7 +1546,10 @@ describe("runReplyAgent messaging tool suppression", () => {
 
   it("remembers on the session that an account on a plan served the run", async () => {
     const run = async (accountPlan: true | undefined) => {
-      const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")), "sessions.json");
+      const storePath = path.join(
+        await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-store-")),
+        "sessions.json",
+      );
       const sessionKey = "main";
       await saveSessionStore(storePath, { [sessionKey]: { sessionId: "session", updatedAt: Date.now() } });
       runEmbeddedPiAgentMock.mockResolvedValueOnce({

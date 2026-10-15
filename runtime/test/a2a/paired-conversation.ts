@@ -18,12 +18,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import {
-  startPlayerOneInstance,
-  waitForProvisionedAgent,
-  type PlayerOneInstance,
-  type PlayerOneInstanceOptions,
-} from "./player-one-instance.js";
-import {
   HARNESS_RESPONSES_MODEL,
   putHarnessScenario,
   readHarnessRequests,
@@ -34,6 +28,12 @@ import {
 } from "./harness-provider.js";
 import { newestBootSummary, recordRunLine } from "./instance-process.js";
 import { pairInstances, PROVISIONED_AGENT_ID, stopPeople, type PairedAgents } from "./pairing-steps.js";
+import {
+  startPlayerOneInstance,
+  waitForProvisionedAgent,
+  type PlayerOneInstance,
+  type PlayerOneInstanceOptions,
+} from "./player-one-instance.js";
 import { startRecordingProxy, type RecordingProxy } from "./recording-proxy.js";
 
 export type PairedConversation = {

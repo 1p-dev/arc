@@ -12,8 +12,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
-import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import {

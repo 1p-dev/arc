@@ -332,7 +332,8 @@ describe("session.message websocket events", () => {
         const event = await eventPromise;
         expect((event.payload as { messageSeq?: number }).messageSeq).toBe(3);
         expect(
-          (event.payload as { message?: { [PLAYER_ONE_META_KEY]?: { seq?: number } } }).message?.[PLAYER_ONE_META_KEY]?.seq,
+          (event.payload as { message?: { [PLAYER_ONE_META_KEY]?: { seq?: number } } }).message?.[PLAYER_ONE_META_KEY]
+            ?.seq,
         ).toBe(3);
       } finally {
         ws.close();

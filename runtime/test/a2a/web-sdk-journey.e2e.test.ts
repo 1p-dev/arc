@@ -37,7 +37,6 @@ import {
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
 import { CONNECTIONS_LIST_ID } from "../../src/flowdown/runtime/contacts.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
-import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -46,6 +45,7 @@ import {
   waitForResponsiveInstance,
 } from "./harness-provider.js";
 import { sessionKeysOf } from "./paired-conversation.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);
 const SETUP_TIMEOUT_MS = scaleTestTimeout(1_200_000);

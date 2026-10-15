@@ -143,7 +143,11 @@ function requireConfigBaseHash(
   return true;
 }
 
-function requireReservedEngramUnchanged(currentSource: PlayerOneConfig, next: PlayerOneConfig, respond: RespondFn): boolean {
+function requireReservedEngramUnchanged(
+  currentSource: PlayerOneConfig,
+  next: PlayerOneConfig,
+  respond: RespondFn,
+): boolean {
   if (
     !changesReservedEngramAgent({
       currentSource,
@@ -221,7 +225,11 @@ function requireAgentLeavesChannelExecApprovals(params: {
  * The check runs at write time, never in the schema: a catalogue change must
  * never fail a config load.
  */
-function requireStreamingLiveTranscription(currentSource: PlayerOneConfig, next: PlayerOneConfig, respond: RespondFn): boolean {
+function requireStreamingLiveTranscription(
+  currentSource: PlayerOneConfig,
+  next: PlayerOneConfig,
+  respond: RespondFn,
+): boolean {
   const refusals = liveTranscriptionRefusals(currentSource, next);
   if (refusals.length === 0) {
     return true;

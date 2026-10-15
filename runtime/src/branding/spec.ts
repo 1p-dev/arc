@@ -66,7 +66,12 @@ export const ICONS: readonly IconSpec[] = [
  * same commit as this runtime. platform-tests/unit/branding-assets.test.ts
  * checks each file is there at its stated size.
  */
-export const PRODUCT_MANIFEST_ICONS: readonly { src: string; sizes: string; type: "image/png"; purpose: "any" | "maskable" }[] = [
+export const PRODUCT_MANIFEST_ICONS: readonly {
+  src: string;
+  sizes: string;
+  type: "image/png";
+  purpose: "any" | "maskable";
+}[] = [
   { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
   { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
   { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },

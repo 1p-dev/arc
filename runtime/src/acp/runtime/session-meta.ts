@@ -33,7 +33,10 @@ export function resolveSessionStorePathForAcp(params: { sessionKey: string; cfg?
   return { cfg, storePath };
 }
 
-export function readAcpSessionEntry(params: { sessionKey: string; cfg?: PlayerOneConfig }): AcpSessionStoreEntry | null {
+export function readAcpSessionEntry(params: {
+  sessionKey: string;
+  cfg?: PlayerOneConfig;
+}): AcpSessionStoreEntry | null {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
     return null;

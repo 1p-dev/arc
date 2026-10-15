@@ -15,10 +15,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findA2aSharedAvatar } from "../../../a2a/profile/avatar-store.js";
 import {
-  closeOrchestrationDb as closeDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../../player-one-db/orchestration-store.js";
-import {
   addChannel,
   contactAvatarKey,
   createContact,
@@ -27,6 +23,10 @@ import {
   setContactAvatarRef,
   touchContactLastSeen,
 } from "../../../flowdown/runtime/contacts.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../../player-one-db/orchestration-store.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {

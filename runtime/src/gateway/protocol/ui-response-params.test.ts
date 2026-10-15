@@ -8,21 +8,38 @@
 import { describe, expect, it } from "vitest";
 import { validateAgentParams, validateChatSendParams } from "./index.js";
 
-const press = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 2, action: "confirm", values: { note: "yes" }, idempotencyKey: "press-1" };
+const press = {
+  uiId: "ui_abcdefghijklmnopqrst",
+  round: 1,
+  revision: 2,
+  action: "confirm",
+  values: { note: "yes" },
+  idempotencyKey: "press-1",
+};
 
 describe("uiResponse on the door schemas", () => {
   it("passes a well-formed press on both doors, with or without the optional parts", () => {
-    expect(validateAgentParams({ message: "x", idempotencyKey: "k", sessionKey: "agent:main:main", uiResponse: press })).toBe(true);
-    expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: press })).toBe(true);
+    expect(
+      validateAgentParams({ message: "x", idempotencyKey: "k", sessionKey: "agent:main:main", uiResponse: press }),
+    ).toBe(true);
+    expect(
+      validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: press }),
+    ).toBe(true);
     const bare = { uiId: press.uiId, round: 1, revision: 1, action: "dismiss" };
     expect(validateAgentParams({ message: "x", idempotencyKey: "k", uiResponse: bare })).toBe(true);
-    expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: bare })).toBe(true);
+    expect(
+      validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: bare }),
+    ).toBe(true);
   });
 
   it("passes the pressed control's context beside the values, which row's button (live check 2026-10-12, fault 2)", () => {
     const row = { ...press, action: "shortlist", values: {}, context: { product: "Smeg KLF03" } };
-    expect(validateAgentParams({ message: "x", idempotencyKey: "k", sessionKey: "agent:main:main", uiResponse: row })).toBe(true);
-    expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: row })).toBe(true);
+    expect(
+      validateAgentParams({ message: "x", idempotencyKey: "k", sessionKey: "agent:main:main", uiResponse: row }),
+    ).toBe(true);
+    expect(
+      validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: row }),
+    ).toBe(true);
   });
 
   it("stays optional: the doors without it validate as before", () => {
@@ -43,8 +60,13 @@ describe("uiResponse on the door schemas", () => {
       "nope",
     ];
     for (const uiResponse of bad) {
-      expect(validateAgentParams({ message: "x", idempotencyKey: "k", uiResponse }), JSON.stringify(uiResponse)).toBe(false);
-      expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse }), JSON.stringify(uiResponse)).toBe(false);
+      expect(validateAgentParams({ message: "x", idempotencyKey: "k", uiResponse }), JSON.stringify(uiResponse)).toBe(
+        false,
+      );
+      expect(
+        validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse }),
+        JSON.stringify(uiResponse),
+      ).toBe(false);
     }
   });
 });

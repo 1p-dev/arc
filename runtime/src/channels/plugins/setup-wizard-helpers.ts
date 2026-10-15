@@ -920,7 +920,11 @@ export async function runSingleChannelSecretStep(params: {
   preferredEnvVar?: string;
   onMissingConfigured?: () => Promise<void>;
   applyUseEnv?: (cfg: PlayerOneConfig) => PlayerOneConfig | Promise<PlayerOneConfig>;
-  applySet?: (cfg: PlayerOneConfig, value: SecretInput, resolvedValue: string) => PlayerOneConfig | Promise<PlayerOneConfig>;
+  applySet?: (
+    cfg: PlayerOneConfig,
+    value: SecretInput,
+    resolvedValue: string,
+  ) => PlayerOneConfig | Promise<PlayerOneConfig>;
 }): Promise<{
   cfg: PlayerOneConfig;
   action: SingleChannelSecretInputPromptResult["action"];

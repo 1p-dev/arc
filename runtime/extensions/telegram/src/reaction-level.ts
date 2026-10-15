@@ -12,7 +12,10 @@ export type ResolvedReactionLevel = BaseResolvedReactionLevel;
 /**
  * Resolve the effective reaction level and its implications.
  */
-export function resolveTelegramReactionLevel(params: { cfg: PlayerOneConfig; accountId?: string }): ResolvedReactionLevel {
+export function resolveTelegramReactionLevel(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string;
+}): ResolvedReactionLevel {
   const account = resolveTelegramAccount({
     cfg: params.cfg,
     accountId: params.accountId,

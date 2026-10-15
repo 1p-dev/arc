@@ -18,8 +18,16 @@ import { createOperatorApprovalsGatewayClient } from "player-one/plugin-sdk/gate
 import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import { getExecApprovalApproverDmNoticeText } from "player-one/plugin-sdk/infra-runtime";
-import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "player-one/plugin-sdk/infra-runtime";
-import { normalizeAccountId, normalizeMessageChannel, resolveAgentIdFromSessionKey } from "player-one/plugin-sdk/routing";
+import type {
+  ExecApprovalDecision,
+  ExecApprovalRequest,
+  ExecApprovalResolved,
+} from "player-one/plugin-sdk/infra-runtime";
+import {
+  normalizeAccountId,
+  normalizeMessageChannel,
+  resolveAgentIdFromSessionKey,
+} from "player-one/plugin-sdk/routing";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { compileSafeRegex, testRegexWithBoundedInput } from "player-one/plugin-sdk/security-runtime";
 import { logDebug, logError } from "player-one/plugin-sdk/text-runtime";

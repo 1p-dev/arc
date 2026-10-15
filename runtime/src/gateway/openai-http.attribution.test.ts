@@ -247,7 +247,12 @@ describe("an app's text on /v1 is words, never a command", () => {
 
   it("the operator's voice turn still behaves as the operator's", async () => {
     startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
-    const options = await firstTurnOptions("/v1/chat/completions", { "x-player-one-session-key": OPERATOR_CHAT }, {}, TEXT);
+    const options = await firstTurnOptions(
+      "/v1/chat/completions",
+      { "x-player-one-session-key": OPERATOR_CHAT },
+      {},
+      TEXT,
+    );
     expect(options?.inputProvenance).toBeUndefined();
     expect(options?.senderIsOwner).toBe(true);
     // Unchanged: the endpoint never parsed inline directives, and the slash

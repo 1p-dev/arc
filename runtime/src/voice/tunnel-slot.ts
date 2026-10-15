@@ -13,5 +13,7 @@ import type { VoiceTunnelClient } from "./tunnel.js";
 export type VoiceTunnelState = { client: VoiceTunnelClient | null };
 
 export function voiceTunnelSlot(): VoiceTunnelState {
-  return resolveGlobalSingleton<VoiceTunnelState>(Symbol.for("player-one.voice.tunnel-client"), () => ({ client: null }));
+  return resolveGlobalSingleton<VoiceTunnelState>(Symbol.for("player-one.voice.tunnel-client"), () => ({
+    client: null,
+  }));
 }

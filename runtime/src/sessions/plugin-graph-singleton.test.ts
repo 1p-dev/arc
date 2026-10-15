@@ -89,10 +89,7 @@ function installPluginGraphHooks(): Record<string, Hook> {
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-two-graphs-"));
-  for (const name of [
-    "PLAYER_ONE_STATE_DIR",
-    "PLAYER_ONE_CONFIG_PATH",
-  ]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"]) {
     previousEnv[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");

@@ -17,12 +17,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
+import type { TaggedLogger } from "../../logging/tagged-log.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { TaggedLogger } from "../../logging/tagged-log.js";
 import { recordWorkerSpawn } from "../store/worker-ledger.js";
 import { __testing, TASK_EVENT_MARKER, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 

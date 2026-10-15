@@ -1,5 +1,8 @@
 import type { ChannelAccountSnapshot } from "player-one/plugin-sdk/channel-contract";
-import { createConnectedChannelStatusPatch, createTransportActivityStatusPatch } from "player-one/plugin-sdk/gateway-runtime";
+import {
+  createConnectedChannelStatusPatch,
+  createTransportActivityStatusPatch,
+} from "player-one/plugin-sdk/gateway-runtime";
 
 export type TelegramPollingStatusSink = (patch: Omit<ChannelAccountSnapshot, "accountId">) => void;
 

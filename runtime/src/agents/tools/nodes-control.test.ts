@@ -52,7 +52,11 @@ import {
   verifyPredicate,
   windowParam,
 } from "./nodes-control.js";
-import { nameUndeclaredComputers, sidekickScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
+import {
+  nameUndeclaredComputers,
+  sidekickScreenFailureText,
+  UNDECLARED_COMPUTER_PREFIX,
+} from "./nodes-screen-capture.js";
 
 const NOTEPAD = { id: "331942", title: "Untitled - Notepad", process: "Notepad.exe", focused: true };
 
@@ -747,9 +751,13 @@ describe("find an element by name", () => {
   // refusal means nothing happened and a fresh token is the whole fix. It
   // reaches the tool two ways, and both have to read as the same refusal.
   it("recognises the stale-token refusal from the payload path and the gateway path", () => {
-    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" }) ?? "")).toBe(true);
+    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" }) ?? "")).toBe(
+      true,
+    );
     expect(isSidekickStaleElementRefusal("node.invoke failed: SIDEKICK_STALE_ELEMENT")).toBe(true);
-    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_PAUSED_BY_USER" }) ?? "")).toBe(false);
+    expect(isSidekickStaleElementRefusal(sidekickControlFailureText({ code: "SIDEKICK_PAUSED_BY_USER" }) ?? "")).toBe(
+      false,
+    );
     expect(isSidekickStaleElementRefusal("this action needs the foreground")).toBe(false);
   });
 
@@ -802,7 +810,9 @@ describe("control refusals", () => {
     expect(sidekickControlFailureText({ code: "SIDEKICK_REOBSERVE_REQUIRED" })).toBe(
       "snapshot the window again before acting",
     );
-    expect(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" })).toBe("snapshot again, the element token is stale");
+    expect(sidekickControlFailureText({ code: "SIDEKICK_STALE_ELEMENT" })).toBe(
+      "snapshot again, the element token is stale",
+    );
   });
 
   it("keeps the older companion's unverified refusal, with Cua's detail", () => {
@@ -825,7 +835,9 @@ describe("control refusals", () => {
   });
 
   it("names Change things in a mode refusal, in the seeing half's own words", () => {
-    expect(sidekickControlFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+    expect(
+      sidekickControlFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" }),
+    ).toBe(
       "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
@@ -961,9 +973,9 @@ describe("leg timings", () => {
 
   it("leaves a result alone when no leg had anything to say", () => {
     expect(appendSidekickNotes("the table", [])).toBe("the table");
-    expect(appendSidekickNotes("the table", ["the snapshot took 6.2 s on that computer; pass query to narrow it."])).toBe(
-      "the table\n\nthe snapshot took 6.2 s on that computer; pass query to narrow it.",
-    );
+    expect(
+      appendSidekickNotes("the table", ["the snapshot took 6.2 s on that computer; pass query to narrow it."]),
+    ).toBe("the table\n\nthe snapshot took 6.2 s on that computer; pass query to narrow it.");
   });
 });
 
@@ -980,7 +992,9 @@ describe("describeSidekickStep", () => {
 
   it("is the action's own line, hint included, when neither was asked for", () => {
     expect(describeSidekickStep({ action: CLICK })).toBe(describeSidekickAction(CLICK));
-    expect(describeSidekickStep({ action: CLICK })).toContain("verify with ui_verify or ui_snapshot before relying on it");
+    expect(describeSidekickStep({ action: CLICK })).toContain(
+      "verify with ui_verify or ui_snapshot before relying on it",
+    );
   });
 
   it("carries a satisfied check on the action's own line and drops the hint", () => {

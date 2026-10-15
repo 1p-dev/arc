@@ -280,7 +280,9 @@ describe("security audit", () => {
     const credentialsDir = path.join(sharedChannelSecurityStateDir, "credentials");
     await fs.rm(credentialsDir, { recursive: true, force: true }).catch(() => undefined);
     await fs.mkdir(credentialsDir, { recursive: true, mode: 0o700 });
-    await withEnvAsync({ PLAYER_ONE_STATE_DIR: sharedChannelSecurityStateDir }, () => fn(sharedChannelSecurityStateDir));
+    await withEnvAsync({ PLAYER_ONE_STATE_DIR: sharedChannelSecurityStateDir }, () =>
+      fn(sharedChannelSecurityStateDir),
+    );
   };
 
   const runSharedExtensionsAudit = async (config: PlayerOneConfig) => {

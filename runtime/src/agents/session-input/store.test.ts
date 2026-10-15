@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { createSessionInputQueueStore, dropQueuedSessionInputsForJob, hasQueuedSessionInput } from "./store.js";
 
 function createStore() {

@@ -78,7 +78,9 @@ describe("loader", () => {
     return handlerPath;
   }
 
-  function createEnabledHooksConfig(handlers?: Array<{ event: string; module: string; export?: string }>): PlayerOneConfig {
+  function createEnabledHooksConfig(
+    handlers?: Array<{ event: string; module: string; export?: string }>,
+  ): PlayerOneConfig {
     return {
       hooks: {
         internal: handlers ? { enabled: true, handlers } : { enabled: true },

@@ -33,14 +33,14 @@ import type {
 import { playerOneWorkspaceDir } from "../../src/canon/paths.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { sleep } from "../../src/utils.js";
+import { waitForResponsiveInstance } from "./harness-provider.js";
+import { connectSignedInOperator } from "./instance-clients.js";
 import {
   type PlayerOneInstance,
   type PlayerOneInstancePair,
   startPlayerOneInstancePair,
   waitForProvisionedAgent,
 } from "./player-one-instance.js";
-import { waitForResponsiveInstance } from "./harness-provider.js";
-import { connectSignedInOperator } from "./instance-clients.js";
 
 const BOOT_TIMEOUT_MS = 480_000;
 const STEP_TIMEOUT_MS = 600_000;
@@ -236,7 +236,10 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     betaClient = await signIn(pair.beta);
 
     // Seed alpha: an agent of the operator's own and a scheduled task that runs.
-    await alphaClient.request("agents.create", { name: agentId, workspace: playerOneWorkspaceDir(agentId, pair.alpha.env) });
+    await alphaClient.request("agents.create", {
+      name: agentId,
+      workspace: playerOneWorkspaceDir(agentId, pair.alpha.env),
+    });
     // The task names an agent both instances have. Without an agent id, cron
     // targets the default agent, `main`, which a tenant gets from its deploy
     // config (ops/deploy/1p.json) and this harness's config never lists.

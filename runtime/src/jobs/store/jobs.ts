@@ -13,8 +13,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { dropQueuedSessionInputsForJob } from "../../agents/session-input/store.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
-import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import {
   emitJobDeleted,
   emitJobUpdated,
@@ -23,6 +21,8 @@ import {
 } from "../../infra/domain-events/publishers.js";
 import { logWarn } from "../../logger.js";
 import type { Job, JobSummary, OrchestratorState, TeamMember } from "../../orchestration/types.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
 import { jobCallbackIdempotencyKey } from "../orchestrator/completion-turn.js";
 import { JobDeletedError } from "./job-deleted.js";

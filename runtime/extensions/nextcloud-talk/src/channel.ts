@@ -6,11 +6,17 @@ import {
   createScopedDmSecurityResolver,
 } from "player-one/plugin-sdk/channel-config-helpers";
 import { createAccountStatusSink } from "player-one/plugin-sdk/channel-lifecycle";
-import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "player-one/plugin-sdk/channel-pairing";
+import {
+  createLoggedPairingApprovalNotifier,
+  createPairingPrefixStripper,
+} from "player-one/plugin-sdk/channel-pairing";
 import { createAllowlistProviderRouteAllowlistWarningCollector } from "player-one/plugin-sdk/channel-policy";
 import { createChatChannelPlugin } from "player-one/plugin-sdk/core";
 import { runStoppablePassiveMonitor } from "player-one/plugin-sdk/extension-shared";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import {
   buildBaseChannelStatusSummary,
   buildChannelConfigSchema,

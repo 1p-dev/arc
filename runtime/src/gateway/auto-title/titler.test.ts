@@ -126,7 +126,10 @@ describe("scheduleAutoTitle", () => {
     await flush();
 
     expect(completeSimpleText).toHaveBeenCalledTimes(1);
-    expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "player-one-dev-fake", model: "echo-32k" });
+    expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({
+      provider: "player-one-dev-fake",
+      model: "echo-32k",
+    });
   });
 
   it("stays on the account the chat uses, with its pinned credential", async () => {

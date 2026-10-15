@@ -18,11 +18,6 @@ import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runne
 import { __testing as abortRecordTesting } from "../../agents/session-abort-record.js";
 import { createTaskCompleteTool } from "../../agents/tools/jobs/task-complete.js";
 import { createTaskFailTool } from "../../agents/tools/jobs/task-fail.js";
-import {
-  closeOrchestrationDb as closeDb,
-  getOrchestrationDb as getDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../player-one-db/orchestration-store.js";
 import { __testing as wakeTesting } from "../../jobs/orchestrator/coordinator-wake.js";
 import { classifyStuckClaim } from "../../jobs/orchestrator/orchestrator.js";
 import { clearReleasedAttempts } from "../../jobs/orchestrator/task-attempt-terminal.js";
@@ -32,6 +27,11 @@ import {
 } from "../../jobs/orchestrator/worker-terminal-release.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../player-one-db/orchestration-store.js";
 
 /** What the subagent_ended hook does, in order: ledger write, then release. */
 async function endWorker(event: { targetSessionKey: string; runId?: string; outcome: string; error?: string }) {

@@ -40,7 +40,9 @@ vi.mock("./runtime.js", () => ({
 import { msteamsPlugin } from "./channel.js";
 import { editMessageMSTeams } from "./send.js";
 
-const CONFIGURED = { channels: { msteams: { appId: "a", appPassword: "p", tenantId: "t" } } } as unknown as PlayerOneConfig;
+const CONFIGURED = {
+  channels: { msteams: { appId: "a", appPassword: "p", tenantId: "t" } },
+} as unknown as PlayerOneConfig;
 
 describe("msteams edit", () => {
   beforeEach(() => {

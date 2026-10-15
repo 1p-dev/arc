@@ -257,7 +257,9 @@ describe("thinking replay and the one owner of the binding field (#888)", () => 
     expect(thinkingBlockBinding({ PLAYER_ONE_THINKING_BINDING_MISMATCH: "error" } as NodeJS.ProcessEnv)).toEqual({
       prefix_mismatch_behavior: "error",
     });
-    expect(thinkingBlockBinding({ PLAYER_ONE_THINKING_BINDING_MISMATCH: "anything else" } as NodeJS.ProcessEnv)).toEqual({
+    expect(
+      thinkingBlockBinding({ PLAYER_ONE_THINKING_BINDING_MISMATCH: "anything else" } as NodeJS.ProcessEnv),
+    ).toEqual({
       prefix_mismatch_behavior: "drop_block",
     });
   });

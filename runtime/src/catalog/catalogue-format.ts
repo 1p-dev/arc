@@ -2707,7 +2707,9 @@ export function readProviderFile(
       (Array.isArray(raw.models) && raw.models.length > 0) ||
       (Array.isArray(raw.disabled) && raw.disabled.length > 0)
     ) {
-      errors.push(`${provider} is included with Player One, so it serves no chat rows: its models and disabled stay empty`);
+      errors.push(
+        `${provider} is included with Player One, so it serves no chat rows: its models and disabled stay empty`,
+      );
     }
   }
   if (raw.links !== undefined) {

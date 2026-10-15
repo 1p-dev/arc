@@ -58,16 +58,7 @@ describe.runIf(process.platform !== "win32")("findGatewayPidsOnPortSync", () => 
     spawnSyncMock.mockReturnValue({
       error: undefined,
       status: 0,
-      stdout: [
-        `p${process.pid}`,
-        "c1p",
-        "p4100",
-        "c1p-gateway",
-        "p4200",
-        "cnode",
-        "p4300",
-        "c1P",
-      ].join("\n"),
+      stdout: [`p${process.pid}`, "c1p", "p4100", "c1p-gateway", "p4200", "cnode", "p4300", "c1P"].join("\n"),
     });
 
     const pids = findGatewayPidsOnPortSync(18789);

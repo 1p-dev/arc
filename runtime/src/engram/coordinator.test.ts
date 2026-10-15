@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { clearEngramCoreBridgeForTest } from "./adapter-registry.js";
 import { EngramCoordinator } from "./coordinator.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";

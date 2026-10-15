@@ -153,7 +153,8 @@ const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("player-one.vault.agentExecBridg
 
 const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(AGENT_EXEC_VAULT_BRIDGES_KEY, () => ({}));
 
-const PLAYER_ONE_VAULT_COMMAND_PATTERN = /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?player-one-vault['"]?(?=$|[\s;&|()])/u;
+const PLAYER_ONE_VAULT_COMMAND_PATTERN =
+  /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?player-one-vault['"]?(?=$|[\s;&|()])/u;
 const VAULT_COMMAND_REF_PATTERN =
   /vault:\{([^{}\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gu;
 

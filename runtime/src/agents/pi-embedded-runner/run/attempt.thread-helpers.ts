@@ -5,7 +5,10 @@ import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
-import { PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE, type PlayerOneCompactionRequest } from "../../compaction-scheduler.js";
+import {
+  PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE,
+  type PlayerOneCompactionRequest,
+} from "../../compaction-scheduler.js";
 
 export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "player-one.cache-ttl";
 

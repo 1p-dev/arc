@@ -36,11 +36,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "days",
-            "actions"
-          ]
+          "children": ["title", "days", "actions"]
         },
         {
           "id": "title",
@@ -69,10 +65,7 @@
         {
           "id": "entry-main",
           "component": "Column",
-          "children": [
-            "entry-name",
-            "entry-meta"
-          ]
+          "children": ["entry-name", "entry-meta"]
         },
         {
           "id": "entry",
@@ -98,10 +91,7 @@
         {
           "id": "day",
           "component": "Column",
-          "children": [
-            "day-name",
-            "day-entries"
-          ]
+          "children": ["day-name", "day-entries"]
         },
         {
           "id": "days",
@@ -135,10 +125,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "revise",
-            "approve"
-          ],
+          "children": ["revise", "approve"],
           "justify": "end"
         }
       ]
@@ -166,10 +153,7 @@
         }
       ]
     },
-    "finalActions": [
-      "approve",
-      "revise"
-    ],
+    "finalActions": ["approve", "revise"],
     "wait": true,
     "title": "Workout week"
   }

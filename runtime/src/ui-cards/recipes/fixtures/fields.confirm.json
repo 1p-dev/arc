@@ -25,9 +25,7 @@
               "name": "submit"
             }
           },
-          "children": [
-            "field-0"
-          ],
+          "children": ["field-0"],
           "submitLabel": "Submit",
           "allowSkip": true,
           "autoSubmit": true
@@ -60,9 +58,7 @@
         "deploy": null
       }
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true
   }
 }

@@ -103,9 +103,7 @@ export function registerVoiceCallCli(params: {
   logger: Logger;
 }) {
   const { program, config, ensureRuntime, logger } = params;
-  const root = program
-    .command("voicecall")
-    .description("Voice call utilities");
+  const root = program.command("voicecall").description("Voice call utilities");
 
   root
     .command("call")

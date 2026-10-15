@@ -101,7 +101,10 @@ describe("providers.* handlers", () => {
     const provider = { id: "player-one-voice", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1" };
     const attempts: Array<[string, Record<string, unknown>]> = [
       ["providers.set", { provider }],
-      ["providers.connect", { provider, credentialRef: { source: "vault", provider: "player-one", id: "captured-item" } }],
+      [
+        "providers.connect",
+        { provider, credentialRef: { source: "vault", provider: "player-one", id: "captured-item" } },
+      ],
     ];
     for (const [method, params] of attempts) {
       const { respond, run } = call(method, params);

@@ -140,7 +140,12 @@ describe("web media loading", () => {
     // Ensure state dir is stable and not influenced by other tests that stub PLAYER_ONE_STATE_DIR.
     // Also keep it outside the Player One temp root so default localRoots doesn't accidentally make all state readable.
     stateDirSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR"]);
-    process.env.PLAYER_ONE_STATE_DIR = path.join(path.parse(os.tmpdir()).root, "var", "lib", "player-one-media-state-test");
+    process.env.PLAYER_ONE_STATE_DIR = path.join(
+      path.parse(os.tmpdir()).root,
+      "var",
+      "lib",
+      "player-one-media-state-test",
+    );
   });
 
   afterAll(() => {

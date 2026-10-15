@@ -73,7 +73,8 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   }
 
   const sessionId = stored.sessionId;
-  const playerOneSessionVersion = typeof stored.playerOneSessionVersion === "number" ? stored.playerOneSessionVersion : undefined;
+  const playerOneSessionVersion =
+    typeof stored.playerOneSessionVersion === "number" ? stored.playerOneSessionVersion : undefined;
   const resolutionMeta = { ...stored, __agentDir: agentId };
   let filePath = await resolveSessionFile(resolutionMeta, sessionKey);
   if (!filePath) {

@@ -830,7 +830,9 @@ describe("the watch deadline a two-instance test may lower", () => {
 
   it("is ignored on an instance with no test harness provider", () => {
     expect(a2aReplyWatchDeadlineMs(lowered)).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
-    expect(a2aReplyWatchDeadlineMs({ ...lowered, PLAYER_ONE_TEST_HARNESS_PROVIDER: "0" })).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
+    expect(a2aReplyWatchDeadlineMs({ ...lowered, PLAYER_ONE_TEST_HARNESS_PROVIDER: "0" })).toBe(
+      A2A_REPLY_WATCH_DEADLINE_MS,
+    );
   });
 
   it("is honoured in two-instance test mode, and can only lower the number", () => {
@@ -839,9 +841,9 @@ describe("the watch deadline a two-instance test may lower", () => {
     // Set to something that is not a smaller number, the mode is on and the
     // deadline is what it always was.
     for (const value of ["0", "-5", "soon", String(A2A_REPLY_WATCH_DEADLINE_MS * 10)]) {
-      expect(a2aReplyWatchDeadlineMs({ [A2A_TWO_INSTANCE_TEST_ENV]: value, PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" })).toBe(
-        A2A_REPLY_WATCH_DEADLINE_MS,
-      );
+      expect(
+        a2aReplyWatchDeadlineMs({ [A2A_TWO_INSTANCE_TEST_ENV]: value, PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" }),
+      ).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
     }
   });
 });

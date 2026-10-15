@@ -215,7 +215,9 @@ describe("models.purposes", () => {
         current: { row: "transcribe-file", status: "current" },
       });
       // A CLI entry is not a provider choice, so Player One Provider stays in effect.
-      const cli = { tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } } } as PlayerOneConfig;
+      const cli = {
+        tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } },
+      } as PlayerOneConfig;
       const withCli = modelPurposesPayload(deps({ cfg: cli, platformProviders: () => [KINDS], connected: [] }));
       expect(provider(withCli, "transcription", KINDS).current).toMatchObject({ status: "current" });
     });

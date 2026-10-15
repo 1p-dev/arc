@@ -19,8 +19,8 @@ import {
 } from "../a2a/files/instance-transfer-adapter.js";
 import { getSelfA2aPeer } from "../a2a/store/peers.js";
 import { MOVE_AUTH_HEADER } from "../canon/wire-headers.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { dispatchInstanceTransfer } from "../instance-transfer/index.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import {
   registerInstanceTransferConsumer,
   resetInstanceTransferConsumersForTests,

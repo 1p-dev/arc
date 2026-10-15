@@ -1,1003 +1,904 @@
 {
- "note": "Cards shown before a2ui recipes (DECISIONS 60), as the retired expanders drew them and the store keeps them: frozen components, read by the channel projection like any card. Keyed by the name the migration kept as the card's recipe and the data it was shown with.",
- "cards": {
-  "[\"confirm\",{\"title\":\"Delete the draft?\",\"body\":\"It has **3** unsent replies.\"}]": {
-   "title": "Delete the draft?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "body",
-       "actions"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
+  "note": "Cards shown before a2ui recipes (DECISIONS 60), as the retired expanders drew them and the store keeps them: frozen components, read by the channel projection like any card. Keyed by the name the migration kept as the card's recipe and the data it was shown with.",
+  "cards": {
+    "[\"confirm\",{\"title\":\"Delete the draft?\",\"body\":\"It has **3** unsent replies.\"}]": {
+      "title": "Delete the draft?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "body", "actions"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "body",
+            "component": "Text",
+            "text": {
+              "path": "/body"
+            }
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["cancel", "confirm"],
+            "justify": "end"
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": {
+              "path": "/cancelLabel"
+            },
+            "action": {
+              "event": {
+                "name": "cancel"
+              }
+            }
+          },
+          {
+            "id": "confirm",
+            "component": "Button",
+            "variant": "primary",
+            "label": {
+              "path": "/confirmLabel"
+            },
+            "action": {
+              "event": {
+                "name": "confirm"
+              }
+            }
+          }
+        ]
       },
-      "variant": "h3"
-     },
-     {
-      "id": "body",
-      "component": "Text",
-      "text": {
-       "path": "/body"
-      }
-     },
-     {
-      "id": "actions",
-      "component": "Row",
-      "children": [
-       "cancel",
-       "confirm"
-      ],
-      "justify": "end"
-     },
-     {
-      "id": "cancel",
-      "component": "Button",
-      "label": {
-       "path": "/cancelLabel"
+      "data": {
+        "title": "Delete the draft?",
+        "body": "It has **3** unsent replies.",
+        "confirmLabel": "Confirm",
+        "cancelLabel": "Cancel"
       },
-      "action": {
-       "event": {
-        "name": "cancel"
-       }
-      }
-     },
-     {
-      "id": "confirm",
-      "component": "Button",
-      "variant": "primary",
-      "label": {
-       "path": "/confirmLabel"
+      "finalActions": ["confirm", "cancel"],
+      "wait": true
+    },
+    "[\"confirm\",{\"title\":\"Send this reply?\",\"message\":\"Thanks, see you Tuesday.\",\"confirmLabel\":\"Send\"}]": {
+      "title": "Send this reply?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "message", "actions"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "message",
+            "component": "TextField",
+            "label": "Message",
+            "variant": "longText",
+            "value": {
+              "path": "/message"
+            }
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["cancel", "confirm"],
+            "justify": "end"
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": {
+              "path": "/cancelLabel"
+            },
+            "action": {
+              "event": {
+                "name": "cancel"
+              }
+            }
+          },
+          {
+            "id": "confirm",
+            "component": "Button",
+            "variant": "primary",
+            "label": {
+              "path": "/confirmLabel"
+            },
+            "action": {
+              "event": {
+                "name": "confirm"
+              }
+            }
+          }
+        ]
       },
-      "action": {
-       "event": {
-        "name": "confirm"
-       }
-      }
-     }
-    ]
-   },
-   "data": {
-    "title": "Delete the draft?",
-    "body": "It has **3** unsent replies.",
-    "confirmLabel": "Confirm",
-    "cancelLabel": "Cancel"
-   },
-   "finalActions": [
-    "confirm",
-    "cancel"
-   ],
-   "wait": true
-  },
-  "[\"confirm\",{\"title\":\"Send this reply?\",\"message\":\"Thanks, see you Tuesday.\",\"confirmLabel\":\"Send\"}]": {
-   "title": "Send this reply?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "message",
-       "actions"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
+      "data": {
+        "title": "Send this reply?",
+        "message": "Thanks, see you Tuesday.",
+        "confirmLabel": "Send",
+        "cancelLabel": "Cancel"
       },
-      "variant": "h3"
-     },
-     {
-      "id": "message",
-      "component": "TextField",
-      "label": "Message",
-      "variant": "longText",
-      "value": {
-       "path": "/message"
-      }
-     },
-     {
-      "id": "actions",
-      "component": "Row",
-      "children": [
-       "cancel",
-       "confirm"
-      ],
-      "justify": "end"
-     },
-     {
-      "id": "cancel",
-      "component": "Button",
-      "label": {
-       "path": "/cancelLabel"
+      "finalActions": ["confirm", "cancel"],
+      "wait": true
+    },
+    "[\"confirm\",{\"title\":\"Send a reply?\",\"message\":\"\"}]": {
+      "title": "Send a reply?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "message", "actions"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "message",
+            "component": "TextField",
+            "label": "Message",
+            "variant": "longText",
+            "value": {
+              "path": "/message"
+            }
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["cancel", "confirm"],
+            "justify": "end"
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": {
+              "path": "/cancelLabel"
+            },
+            "action": {
+              "event": {
+                "name": "cancel"
+              }
+            }
+          },
+          {
+            "id": "confirm",
+            "component": "Button",
+            "variant": "primary",
+            "label": {
+              "path": "/confirmLabel"
+            },
+            "action": {
+              "event": {
+                "name": "confirm"
+              }
+            }
+          }
+        ]
       },
-      "action": {
-       "event": {
-        "name": "cancel"
-       }
-      }
-     },
-     {
-      "id": "confirm",
-      "component": "Button",
-      "variant": "primary",
-      "label": {
-       "path": "/confirmLabel"
+      "data": {
+        "title": "Send a reply?",
+        "message": "",
+        "confirmLabel": "Confirm",
+        "cancelLabel": "Cancel"
       },
-      "action": {
-       "event": {
-        "name": "confirm"
-       }
-      }
-     }
-    ]
-   },
-   "data": {
-    "title": "Send this reply?",
-    "message": "Thanks, see you Tuesday.",
-    "confirmLabel": "Send",
-    "cancelLabel": "Cancel"
-   },
-   "finalActions": [
-    "confirm",
-    "cancel"
-   ],
-   "wait": true
-  },
-  "[\"confirm\",{\"title\":\"Send a reply?\",\"message\":\"\"}]": {
-   "title": "Send a reply?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "message",
-       "actions"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
+      "finalActions": ["confirm", "cancel"],
+      "wait": true
+    },
+    "[\"choice-cards\",{\"title\":\"Which room?\",\"prompt\":\"Two nights.\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}]}]": {
+      "title": "Which room?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "prompt", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "prompt",
+            "component": "Text",
+            "text": {
+              "path": "/prompt"
+            }
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "mutuallyExclusive"
+          }
+        ]
       },
-      "variant": "h3"
-     },
-     {
-      "id": "message",
-      "component": "TextField",
-      "label": "Message",
-      "variant": "longText",
-      "value": {
-       "path": "/message"
-      }
-     },
-     {
-      "id": "actions",
-      "component": "Row",
-      "children": [
-       "cancel",
-       "confirm"
-      ],
-      "justify": "end"
-     },
-     {
-      "id": "cancel",
-      "component": "Button",
-      "label": {
-       "path": "/cancelLabel"
+      "data": {
+        "title": "Which room?",
+        "prompt": "Two nights.",
+        "options": [
+          {
+            "value": "harbour",
+            "title": "Harbour view"
+          },
+          {
+            "value": "garden",
+            "title": "Garden room"
+          },
+          {
+            "value": "loft",
+            "title": "The loft"
+          },
+          {
+            "value": "suite",
+            "title": "Suite"
+          }
+        ],
+        "multiple": false,
+        "chooseLabel": "Choose"
       },
-      "action": {
-       "event": {
-        "name": "cancel"
-       }
-      }
-     },
-     {
-      "id": "confirm",
-      "component": "Button",
-      "variant": "primary",
-      "label": {
-       "path": "/confirmLabel"
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"choice-cards\",{\"title\":\"Plan\",\"options\":[{\"value\":\"basic\",\"title\":\"Basic\",\"price\":\"€5\"},{\"value\":\"pro\",\"title\":\"Pro\",\"description\":\"For teams\",\"price\":\"€20\"}]}]": {
+      "title": "Plan",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "mutuallyExclusive"
+          }
+        ]
       },
-      "action": {
-       "event": {
-        "name": "confirm"
-       }
-      }
-     }
-    ]
-   },
-   "data": {
-    "title": "Send a reply?",
-    "message": "",
-    "confirmLabel": "Confirm",
-    "cancelLabel": "Cancel"
-   },
-   "finalActions": [
-    "confirm",
-    "cancel"
-   ],
-   "wait": true
-  },
-  "[\"choice-cards\",{\"title\":\"Which room?\",\"prompt\":\"Two nights.\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}]}]": {
-   "title": "Which room?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "prompt",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
+      "data": {
+        "title": "Plan",
+        "options": [
+          {
+            "value": "basic",
+            "title": "Basic",
+            "price": "€5"
+          },
+          {
+            "value": "pro",
+            "title": "Pro",
+            "description": "For teams",
+            "price": "€20"
+          }
+        ],
+        "multiple": false,
+        "chooseLabel": "Choose"
       },
-      "variant": "h3"
-     },
-     {
-      "id": "prompt",
-      "component": "Text",
-      "text": {
-       "path": "/prompt"
-      }
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}]}]": {
+      "title": "Which room?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "mutuallyExclusive"
+          }
+        ]
       },
-      "value": {
-       "path": "/selection"
+      "data": {
+        "title": "Which room?",
+        "options": [
+          {
+            "value": "harbour",
+            "title": "Harbour view"
+          },
+          {
+            "value": "garden",
+            "title": "Garden room"
+          },
+          {
+            "value": "loft",
+            "title": "The loft"
+          },
+          {
+            "value": "suite",
+            "title": "Suite"
+          }
+        ],
+        "multiple": false,
+        "chooseLabel": "Choose"
       },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"choice-cards\",{\"title\":\"Which rooms?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}],\"multiple\":true}]": {
+      "title": "Which rooms?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "multipleSelection"
+          }
+        ]
       },
-      "chooseLabel": {
-       "path": "/chooseLabel"
+      "data": {
+        "title": "Which rooms?",
+        "options": [
+          {
+            "value": "harbour",
+            "title": "Harbour view"
+          },
+          {
+            "value": "garden",
+            "title": "Garden room"
+          },
+          {
+            "value": "loft",
+            "title": "The loft"
+          },
+          {
+            "value": "suite",
+            "title": "Suite"
+          }
+        ],
+        "multiple": true,
+        "chooseLabel": "Choose"
       },
-      "variant": "mutuallyExclusive"
-     }
-    ]
-   },
-   "data": {
-    "title": "Which room?",
-    "prompt": "Two nights.",
-    "options": [
-     {
-      "value": "harbour",
-      "title": "Harbour view"
-     },
-     {
-      "value": "garden",
-      "title": "Garden room"
-     },
-     {
-      "value": "loft",
-      "title": "The loft"
-     },
-     {
-      "value": "suite",
-      "title": "Suite"
-     }
-    ],
-    "multiple": false,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"choice-cards\",{\"title\":\"Plan\",\"options\":[{\"value\":\"basic\",\"title\":\"Basic\",\"price\":\"€5\"},{\"value\":\"pro\",\"title\":\"Pro\",\"description\":\"For teams\",\"price\":\"€20\"}]}]": {
-   "title": "Plan",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"a\",\"title\":\"A room with a very long name that goes on and on past any button\"},{\"value\":\"garden\",\"title\":\"Garden room\"}]}]": {
+      "title": "Which room?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "mutuallyExclusive"
+          }
+        ]
       },
-      "variant": "h3"
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
+      "data": {
+        "title": "Which room?",
+        "options": [
+          {
+            "value": "a",
+            "title": "A room with a very long name that goes on and on past any button"
+          },
+          {
+            "value": "garden",
+            "title": "Garden room"
+          }
+        ],
+        "multiple": false,
+        "chooseLabel": "Choose"
       },
-      "value": {
-       "path": "/selection"
-      },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
-      },
-      "chooseLabel": {
-       "path": "/chooseLabel"
-      },
-      "variant": "mutuallyExclusive"
-     }
-    ]
-   },
-   "data": {
-    "title": "Plan",
-    "options": [
-     {
-      "value": "basic",
-      "title": "Basic",
-      "price": "€5"
-     },
-     {
-      "value": "pro",
-      "title": "Pro",
-      "description": "For teams",
-      "price": "€20"
-     }
-    ],
-    "multiple": false,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}]}]": {
-   "title": "Which room?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
-      },
-      "value": {
-       "path": "/selection"
-      },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
-      },
-      "chooseLabel": {
-       "path": "/chooseLabel"
-      },
-      "variant": "mutuallyExclusive"
-     }
-    ]
-   },
-   "data": {
-    "title": "Which room?",
-    "options": [
-     {
-      "value": "harbour",
-      "title": "Harbour view"
-     },
-     {
-      "value": "garden",
-      "title": "Garden room"
-     },
-     {
-      "value": "loft",
-      "title": "The loft"
-     },
-     {
-      "value": "suite",
-      "title": "Suite"
-     }
-    ],
-    "multiple": false,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"choice-cards\",{\"title\":\"Which rooms?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"},{\"value\":\"loft\",\"title\":\"The loft\"},{\"value\":\"suite\",\"title\":\"Suite\"}],\"multiple\":true}]": {
-   "title": "Which rooms?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
-      },
-      "value": {
-       "path": "/selection"
-      },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
-      },
-      "chooseLabel": {
-       "path": "/chooseLabel"
-      },
-      "variant": "multipleSelection"
-     }
-    ]
-   },
-   "data": {
-    "title": "Which rooms?",
-    "options": [
-     {
-      "value": "harbour",
-      "title": "Harbour view"
-     },
-     {
-      "value": "garden",
-      "title": "Garden room"
-     },
-     {
-      "value": "loft",
-      "title": "The loft"
-     },
-     {
-      "value": "suite",
-      "title": "Suite"
-     }
-    ],
-    "multiple": true,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"a\",\"title\":\"A room with a very long name that goes on and on past any button\"},{\"value\":\"garden\",\"title\":\"Garden room\"}]}]": {
-   "title": "Which room?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
-      },
-      "value": {
-       "path": "/selection"
-      },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
-      },
-      "chooseLabel": {
-       "path": "/chooseLabel"
-      },
-      "variant": "mutuallyExclusive"
-     }
-    ]
-   },
-   "data": {
-    "title": "Which room?",
-    "options": [
-     {
-      "value": "a",
-      "title": "A room with a very long name that goes on and on past any button"
-     },
-     {
-      "value": "garden",
-      "title": "Garden room"
-     }
-    ],
-    "multiple": false,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"form\",{\"title\":\"Your details\",\"fields\":[{\"type\":\"text\",\"id\":\"name\",\"label\":\"Name\"},{\"type\":\"text\",\"id\":\"city\",\"label\":\"City\"}]}]": {
-   "title": "Your details",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "FormFlow",
-      "action": {
-       "event": {
-        "name": "submit"
-       }
-      },
-      "children": [
-       "field-0",
-       "field-1"
-      ],
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"form\",{\"title\":\"Your details\",\"fields\":[{\"type\":\"text\",\"id\":\"name\",\"label\":\"Name\"},{\"type\":\"text\",\"id\":\"city\",\"label\":\"City\"}]}]": {
       "title": "Your details",
-      "submitLabel": "Submit",
-      "allowSkip": true
-     },
-     {
-      "id": "field-0",
-      "component": "TextField",
-      "label": "Name",
-      "variant": "shortText",
-      "value": {
-       "path": "/answers/name"
-      }
-     },
-     {
-      "id": "field-1",
-      "component": "TextField",
-      "label": "City",
-      "variant": "shortText",
-      "value": {
-       "path": "/answers/city"
-      }
-     }
-    ]
-   },
-   "data": {
-    "title": "Your details",
-    "fields": [
-     {
-      "type": "text",
-      "id": "name",
-      "label": "Name"
-     },
-     {
-      "type": "text",
-      "id": "city",
-      "label": "City"
-     }
-    ],
-    "skippable": true,
-    "submitLabel": "Submit",
-    "answers": {
-     "name": "",
-     "city": ""
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "FormFlow",
+            "action": {
+              "event": {
+                "name": "submit"
+              }
+            },
+            "children": ["field-0", "field-1"],
+            "title": "Your details",
+            "submitLabel": "Submit",
+            "allowSkip": true
+          },
+          {
+            "id": "field-0",
+            "component": "TextField",
+            "label": "Name",
+            "variant": "shortText",
+            "value": {
+              "path": "/answers/name"
+            }
+          },
+          {
+            "id": "field-1",
+            "component": "TextField",
+            "label": "City",
+            "variant": "shortText",
+            "value": {
+              "path": "/answers/city"
+            }
+          }
+        ]
+      },
+      "data": {
+        "title": "Your details",
+        "fields": [
+          {
+            "type": "text",
+            "id": "name",
+            "label": "Name"
+          },
+          {
+            "type": "text",
+            "id": "city",
+            "label": "City"
+          }
+        ],
+        "skippable": true,
+        "submitLabel": "Submit",
+        "answers": {
+          "name": "",
+          "city": ""
+        }
+      },
+      "finalActions": ["submit"],
+      "wait": true
+    },
+    "[\"status\",{\"title\":\"Import\",\"state\":{\"label\":\"Running\",\"busy\":true},\"stats\":[{\"name\":\"Rows\",\"value\":1200},{\"name\":\"Errors\",\"value\":2}],\"note\":\"About a minute left.\"}]": {
+      "title": "Import",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["head", "stats", "note"]
+          },
+          {
+            "id": "state",
+            "component": "Badge",
+            "label": {
+              "path": "/state/label"
+            },
+            "tone": {
+              "path": "/state/tone"
+            },
+            "busy": {
+              "path": "/state/busy"
+            }
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "head-text",
+            "component": "Column",
+            "children": ["title"],
+            "weight": 1
+          },
+          {
+            "id": "head",
+            "component": "Row",
+            "children": ["head-text", "state"],
+            "justify": "spaceBetween",
+            "align": "start"
+          },
+          {
+            "id": "stat-note",
+            "component": "Text",
+            "text": {
+              "path": "note"
+            },
+            "variant": "caption"
+          },
+          {
+            "id": "stat-badge",
+            "component": "Badge",
+            "label": {
+              "path": "badge/label"
+            },
+            "tone": {
+              "path": "badge/tone"
+            }
+          },
+          {
+            "id": "stat-slot",
+            "component": "Row",
+            "children": ["stat-note", "stat-badge"]
+          },
+          {
+            "id": "stat-label",
+            "component": "Text",
+            "text": {
+              "path": "label"
+            },
+            "variant": "overline"
+          },
+          {
+            "id": "stat-value",
+            "component": "Text",
+            "text": {
+              "path": "value"
+            },
+            "variant": "h2"
+          },
+          {
+            "id": "stat-body",
+            "component": "Column",
+            "children": ["stat-label", "stat-value", "stat-slot"]
+          },
+          {
+            "id": "stat",
+            "component": "Card",
+            "child": "stat-body"
+          },
+          {
+            "id": "stats",
+            "component": "Grid",
+            "children": {
+              "componentId": "stat",
+              "path": "/stats"
+            }
+          },
+          {
+            "id": "note",
+            "component": "Text",
+            "text": {
+              "path": "/note"
+            },
+            "variant": "caption"
+          }
+        ]
+      },
+      "data": {
+        "title": "Import",
+        "state": {
+          "label": "Running",
+          "tone": "info",
+          "busy": true
+        },
+        "stats": [
+          {
+            "label": "Rows",
+            "value": "1,200",
+            "note": "",
+            "badge": {
+              "label": "",
+              "tone": "warning"
+            }
+          },
+          {
+            "label": "Errors",
+            "value": "2",
+            "note": "",
+            "badge": {
+              "label": "",
+              "tone": "warning"
+            }
+          }
+        ],
+        "note": "About a minute left."
+      },
+      "finalActions": [],
+      "wait": false
+    },
+    "[\"status\",{\"title\":\"Log\",\"state\":{\"label\":\"Done\"},\"note\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]": {
+      "title": "Log",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["head", "note"]
+          },
+          {
+            "id": "state",
+            "component": "Badge",
+            "label": {
+              "path": "/state/label"
+            },
+            "tone": {
+              "path": "/state/tone"
+            },
+            "busy": {
+              "path": "/state/busy"
+            }
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "head-text",
+            "component": "Column",
+            "children": ["title"],
+            "weight": 1
+          },
+          {
+            "id": "head",
+            "component": "Row",
+            "children": ["head-text", "state"],
+            "justify": "spaceBetween",
+            "align": "start"
+          },
+          {
+            "id": "note",
+            "component": "Text",
+            "text": {
+              "path": "/note"
+            },
+            "variant": "caption"
+          }
+        ]
+      },
+      "data": {
+        "title": "Log",
+        "state": {
+          "label": "Done",
+          "tone": "info",
+          "busy": false
+        },
+        "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "finalActions": [],
+      "wait": false
+    },
+    "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"}]}]": {
+      "title": "Which room?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "choices"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "choices",
+            "component": "ChoiceCards",
+            "options": {
+              "path": "/options"
+            },
+            "value": {
+              "path": "/selection"
+            },
+            "action": {
+              "event": {
+                "name": "choose"
+              }
+            },
+            "chooseLabel": {
+              "path": "/chooseLabel"
+            },
+            "variant": "mutuallyExclusive"
+          }
+        ]
+      },
+      "data": {
+        "title": "Which room?",
+        "options": [
+          {
+            "value": "harbour",
+            "title": "Harbour view"
+          },
+          {
+            "value": "garden",
+            "title": "Garden room"
+          }
+        ],
+        "multiple": false,
+        "chooseLabel": "Choose"
+      },
+      "finalActions": ["choose"],
+      "wait": true
+    },
+    "[\"confirm\",{\"title\":\"Go?\",\"confirmLabel\":\"Go\"}]": {
+      "title": "Go?",
+      "spec": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Column",
+            "children": ["title", "actions"]
+          },
+          {
+            "id": "title",
+            "component": "Text",
+            "text": {
+              "path": "/title"
+            },
+            "variant": "h3"
+          },
+          {
+            "id": "actions",
+            "component": "Row",
+            "children": ["cancel", "confirm"],
+            "justify": "end"
+          },
+          {
+            "id": "cancel",
+            "component": "Button",
+            "label": {
+              "path": "/cancelLabel"
+            },
+            "action": {
+              "event": {
+                "name": "cancel"
+              }
+            }
+          },
+          {
+            "id": "confirm",
+            "component": "Button",
+            "variant": "primary",
+            "label": {
+              "path": "/confirmLabel"
+            },
+            "action": {
+              "event": {
+                "name": "confirm"
+              }
+            }
+          }
+        ]
+      },
+      "data": {
+        "title": "Go?",
+        "confirmLabel": "Go",
+        "cancelLabel": "Cancel"
+      },
+      "finalActions": ["confirm", "cancel"],
+      "wait": true
     }
-   },
-   "finalActions": [
-    "submit"
-   ],
-   "wait": true
-  },
-  "[\"status\",{\"title\":\"Import\",\"state\":{\"label\":\"Running\",\"busy\":true},\"stats\":[{\"name\":\"Rows\",\"value\":1200},{\"name\":\"Errors\",\"value\":2}],\"note\":\"About a minute left.\"}]": {
-   "title": "Import",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "head",
-       "stats",
-       "note"
-      ]
-     },
-     {
-      "id": "state",
-      "component": "Badge",
-      "label": {
-       "path": "/state/label"
-      },
-      "tone": {
-       "path": "/state/tone"
-      },
-      "busy": {
-       "path": "/state/busy"
-      }
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "head-text",
-      "component": "Column",
-      "children": [
-       "title"
-      ],
-      "weight": 1
-     },
-     {
-      "id": "head",
-      "component": "Row",
-      "children": [
-       "head-text",
-       "state"
-      ],
-      "justify": "spaceBetween",
-      "align": "start"
-     },
-     {
-      "id": "stat-note",
-      "component": "Text",
-      "text": {
-       "path": "note"
-      },
-      "variant": "caption"
-     },
-     {
-      "id": "stat-badge",
-      "component": "Badge",
-      "label": {
-       "path": "badge/label"
-      },
-      "tone": {
-       "path": "badge/tone"
-      }
-     },
-     {
-      "id": "stat-slot",
-      "component": "Row",
-      "children": [
-       "stat-note",
-       "stat-badge"
-      ]
-     },
-     {
-      "id": "stat-label",
-      "component": "Text",
-      "text": {
-       "path": "label"
-      },
-      "variant": "overline"
-     },
-     {
-      "id": "stat-value",
-      "component": "Text",
-      "text": {
-       "path": "value"
-      },
-      "variant": "h2"
-     },
-     {
-      "id": "stat-body",
-      "component": "Column",
-      "children": [
-       "stat-label",
-       "stat-value",
-       "stat-slot"
-      ]
-     },
-     {
-      "id": "stat",
-      "component": "Card",
-      "child": "stat-body"
-     },
-     {
-      "id": "stats",
-      "component": "Grid",
-      "children": {
-       "componentId": "stat",
-       "path": "/stats"
-      }
-     },
-     {
-      "id": "note",
-      "component": "Text",
-      "text": {
-       "path": "/note"
-      },
-      "variant": "caption"
-     }
-    ]
-   },
-   "data": {
-    "title": "Import",
-    "state": {
-     "label": "Running",
-     "tone": "info",
-     "busy": true
-    },
-    "stats": [
-     {
-      "label": "Rows",
-      "value": "1,200",
-      "note": "",
-      "badge": {
-       "label": "",
-       "tone": "warning"
-      }
-     },
-     {
-      "label": "Errors",
-      "value": "2",
-      "note": "",
-      "badge": {
-       "label": "",
-       "tone": "warning"
-      }
-     }
-    ],
-    "note": "About a minute left."
-   },
-   "finalActions": [],
-   "wait": false
-  },
-  "[\"status\",{\"title\":\"Log\",\"state\":{\"label\":\"Done\"},\"note\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]": {
-   "title": "Log",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "head",
-       "note"
-      ]
-     },
-     {
-      "id": "state",
-      "component": "Badge",
-      "label": {
-       "path": "/state/label"
-      },
-      "tone": {
-       "path": "/state/tone"
-      },
-      "busy": {
-       "path": "/state/busy"
-      }
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "head-text",
-      "component": "Column",
-      "children": [
-       "title"
-      ],
-      "weight": 1
-     },
-     {
-      "id": "head",
-      "component": "Row",
-      "children": [
-       "head-text",
-       "state"
-      ],
-      "justify": "spaceBetween",
-      "align": "start"
-     },
-     {
-      "id": "note",
-      "component": "Text",
-      "text": {
-       "path": "/note"
-      },
-      "variant": "caption"
-     }
-    ]
-   },
-   "data": {
-    "title": "Log",
-    "state": {
-     "label": "Done",
-     "tone": "info",
-     "busy": false
-    },
-    "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-   },
-   "finalActions": [],
-   "wait": false
-  },
-  "[\"choice-cards\",{\"title\":\"Which room?\",\"options\":[{\"value\":\"harbour\",\"title\":\"Harbour view\"},{\"value\":\"garden\",\"title\":\"Garden room\"}]}]": {
-   "title": "Which room?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "choices"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "choices",
-      "component": "ChoiceCards",
-      "options": {
-       "path": "/options"
-      },
-      "value": {
-       "path": "/selection"
-      },
-      "action": {
-       "event": {
-        "name": "choose"
-       }
-      },
-      "chooseLabel": {
-       "path": "/chooseLabel"
-      },
-      "variant": "mutuallyExclusive"
-     }
-    ]
-   },
-   "data": {
-    "title": "Which room?",
-    "options": [
-     {
-      "value": "harbour",
-      "title": "Harbour view"
-     },
-     {
-      "value": "garden",
-      "title": "Garden room"
-     }
-    ],
-    "multiple": false,
-    "chooseLabel": "Choose"
-   },
-   "finalActions": [
-    "choose"
-   ],
-   "wait": true
-  },
-  "[\"confirm\",{\"title\":\"Go?\",\"confirmLabel\":\"Go\"}]": {
-   "title": "Go?",
-   "spec": {
-    "components": [
-     {
-      "id": "root",
-      "component": "Column",
-      "children": [
-       "title",
-       "actions"
-      ]
-     },
-     {
-      "id": "title",
-      "component": "Text",
-      "text": {
-       "path": "/title"
-      },
-      "variant": "h3"
-     },
-     {
-      "id": "actions",
-      "component": "Row",
-      "children": [
-       "cancel",
-       "confirm"
-      ],
-      "justify": "end"
-     },
-     {
-      "id": "cancel",
-      "component": "Button",
-      "label": {
-       "path": "/cancelLabel"
-      },
-      "action": {
-       "event": {
-        "name": "cancel"
-       }
-      }
-     },
-     {
-      "id": "confirm",
-      "component": "Button",
-      "variant": "primary",
-      "label": {
-       "path": "/confirmLabel"
-      },
-      "action": {
-       "event": {
-        "name": "confirm"
-       }
-      }
-     }
-    ]
-   },
-   "data": {
-    "title": "Go?",
-    "confirmLabel": "Go",
-    "cancelLabel": "Cancel"
-   },
-   "finalActions": [
-    "confirm",
-    "cancel"
-   ],
-   "wait": true
   }
- }
 }

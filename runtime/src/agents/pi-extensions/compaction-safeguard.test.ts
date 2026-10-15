@@ -745,7 +745,10 @@ describe("compaction envelope invariant", () => {
     expect(markerCount).toBeLessThanOrEqual(TURNS * 2 + 1);
     expect(markerCount).toBeGreaterThanOrEqual(TURNS * 2 - 2);
     // Budget: the whole marker envelope stays under ~130 chars per boundary.
-    const markerChars = (serialized.match(/<player-one-entry[^>]*>/g) ?? []).reduce((sum, marker) => sum + marker.length, 0);
+    const markerChars = (serialized.match(/<player-one-entry[^>]*>/g) ?? []).reduce(
+      (sum, marker) => sum + marker.length,
+      0,
+    );
     expect(markerChars).toBeLessThan((TURNS * 2 + 1) * 130);
   });
 });

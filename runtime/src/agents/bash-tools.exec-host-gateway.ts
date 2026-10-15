@@ -619,7 +619,8 @@ export function describeVaultShapeRefusal(input: {
   const unmediatedSegment =
     input.analysis?.ok === true
       ? input.segments.find(
-          (segment) => !isPlayerOneVaultExecutable(segment.argv[0]) && findVaultReferenceOccurrences(segment.raw).length > 0,
+          (segment) =>
+            !isPlayerOneVaultExecutable(segment.argv[0]) && findVaultReferenceOccurrences(segment.raw).length > 0,
         )
       : undefined;
   const { construct, cause } = scan.hasHeredoc

@@ -7,9 +7,12 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
-import type { SessionTranscriptAppendCertificate, SessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
+import type {
+  SessionTranscriptAppendCertificate,
+  SessionTranscriptMutation,
+} from "../sessions/transcript-mutations.js";
 import { buildUiResponseMarker } from "./compose.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
@@ -88,7 +91,11 @@ function watch() {
 
 describe("the append watcher", () => {
   it("answers the pending card from the entry carrying the press key", () => {
-    entries[`${PATH}:0:100`] = { type: "message", id: "u9", message: { role: "user", content: "T: ok", clientMessageId: "press-1" } };
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u9",
+      message: { role: "user", content: "T: ok", clientMessageId: "press-1" },
+    };
 
     watch().onMutation(append("u9"));
 
@@ -98,13 +105,22 @@ describe("the append watcher", () => {
   });
 
   it("answers from a drained mid-turn steer record too", () => {
-    entries[`${PATH}:0:100`] = { type: "custom_message", id: "s1", customType: "player-one.mid_turn_message", details: { clientMessageId: "press-1" } };
+    entries[`${PATH}:0:100`] = {
+      type: "custom_message",
+      id: "s1",
+      customType: "player-one.mid_turn_message",
+      details: { clientMessageId: "press-1" },
+    };
     watch().onMutation(append("s1"));
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "s1" });
   });
 
   it("leaves the card pending for an entry with another key, no key, or on another transcript", () => {
-    entries[`${PATH}:0:100`] = { type: "message", id: "u1", message: { role: "user", content: "typed", clientMessageId: "typed-7" } };
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u1",
+      message: { role: "user", content: "typed", clientMessageId: "typed-7" },
+    };
     watch().onMutation(append("u1"));
     expect(store.get(UI_ID)?.state).toBe("pending");
 
@@ -125,7 +141,13 @@ describe("the append watcher", () => {
   });
 
   it("marks the transcript's rows stale on a rewrite or a remap", () => {
-    const invalidate: SessionTranscriptMutation = { kind: "invalidate", path: PATH, epoch: "e", generation: 2, reason: "truncate" };
+    const invalidate: SessionTranscriptMutation = {
+      kind: "invalidate",
+      path: PATH,
+      epoch: "e",
+      generation: 2,
+      reason: "truncate",
+    };
     watch().onMutation(invalidate);
     expect(store.sessionIsStale("agent:main:main")).toBe(true);
 
@@ -134,7 +156,13 @@ describe("the append watcher", () => {
     migration.run({ db, log: { info() {}, warn() {} } });
     store = createUiInstancesStore({ db, now: () => 0 });
     store.create(card(), { transcriptPath: PATH });
-    const remap: SessionTranscriptMutation = { kind: "entry_remap", path: PATH, epoch: "e", generation: 2, remaps: [{ oldEntryId: "a", newEntryId: "b" }] };
+    const remap: SessionTranscriptMutation = {
+      kind: "entry_remap",
+      path: PATH,
+      epoch: "e",
+      generation: 2,
+      remaps: [{ oldEntryId: "a", newEntryId: "b" }],
+    };
     watch().onMutation(remap);
     expect(store.sessionIsStale("agent:main:main")).toBe(true);
   });
@@ -142,8 +170,16 @@ describe("the append watcher", () => {
 
 describe("the answer's values in the data model", () => {
   const OTHER = "ui_bbbbbbbbbbbbbbbbbbbb";
-  const own = (values: Record<string, unknown>, extra: Partial<{ uiId: string; round: number; revision: number }> = {}) =>
-    buildUiResponseMarker(extra.uiId ?? UI_ID, { action: "ok", round: extra.round ?? 1, revision: extra.revision ?? 1, values });
+  const own = (
+    values: Record<string, unknown>,
+    extra: Partial<{ uiId: string; round: number; revision: number }> = {},
+  ) =>
+    buildUiResponseMarker(extra.uiId ?? UI_ID, {
+      action: "ok",
+      round: extra.round ?? 1,
+      revision: extra.revision ?? 1,
+      values,
+    });
 
   it("writes the values of the press's own marker at their bound paths when the answer lands", () => {
     entries[`${PATH}:0:100`] = {
@@ -174,14 +210,22 @@ describe("the answer's values in the data model", () => {
     entries[`${PATH}:0:100`] = {
       type: "message",
       id: "u9",
-      message: { role: "user", content: `${own({ plan: "x" }, { uiId: OTHER })} ${own({ plan: "y" }, { round: 2 })}`, clientMessageId: "press-1" },
+      message: {
+        role: "user",
+        content: `${own({ plan: "x" }, { uiId: OTHER })} ${own({ plan: "y" }, { round: 2 })}`,
+        clientMessageId: "press-1",
+      },
     };
     watch().onMutation(append("u9"));
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: {} });
 
     // Control on the same fixture: the card's own marker is written.
     store.transition(UI_ID, "answered", "pending", { pressKey: "press-2" });
-    entries[`${PATH}:0:100`] = { type: "message", id: "u10", message: { role: "user", content: own({ plan: "z" }), clientMessageId: "press-2" } };
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u10",
+      message: { role: "user", content: own({ plan: "z" }), clientMessageId: "press-2" },
+    };
     watch().onMutation(append("u10"));
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: { plan: "z" } });
   });
@@ -194,11 +238,19 @@ describe("a dismiss or a reopen in flight", () => {
     store.transition(UI_ID, "answered", "open", { round: 2, revision: 2, pressKey: "reopen-1", pendingSince: "t2" });
     expect(store.inFlightByTranscript(PATH)).toEqual([{ uiId: UI_ID, pressKey: "reopen-1" }]);
 
-    entries[`${PATH}:0:100`] = { type: "message", id: "u2", message: { role: "user", content: "typed", clientMessageId: "typed-1" } };
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u2",
+      message: { role: "user", content: "typed", clientMessageId: "typed-1" },
+    };
     watch().onMutation(append("u2"));
     expect(store.lockInfo(UI_ID)?.pendingSince).toBe("t2");
 
-    entries[`${PATH}:0:100`] = { type: "message", id: "u3", message: { role: "user", content: "T: reopen", clientMessageId: "reopen-1" } };
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u3",
+      message: { role: "user", content: "T: reopen", clientMessageId: "reopen-1" },
+    };
     watch().onMutation(append("u3"));
     expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: null });
     expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2 });
@@ -210,7 +262,9 @@ describe("entryClientMessageId", () => {
   it("reads the plain and the wire-metadata spellings on a user row, and a steer's details", () => {
     expect(entryClientMessageId({ message: { role: "user", clientMessageId: "a" } })).toBe("a");
     expect(entryClientMessageId({ message: { role: "user", __playerOne: { clientMessageId: "b" } } })).toBe("b");
-    expect(entryClientMessageId({ customType: "player-one.mid_turn_message", details: { clientMessageId: "c" } })).toBe("c");
+    expect(entryClientMessageId({ customType: "player-one.mid_turn_message", details: { clientMessageId: "c" } })).toBe(
+      "c",
+    );
     expect(entryClientMessageId({ message: { role: "assistant" } })).toBeUndefined();
   });
 });

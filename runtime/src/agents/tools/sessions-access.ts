@@ -110,7 +110,10 @@ export function isPassthroughAgentId(agentId: string | null | undefined): boolea
   return agentId === PASSTHROUGH_AGENT_ID;
 }
 
-export function createAgentToAgentPolicy(cfg: PlayerOneConfig, opts?: { requesterSandboxed?: boolean }): AgentToAgentPolicy {
+export function createAgentToAgentPolicy(
+  cfg: PlayerOneConfig,
+  opts?: { requesterSandboxed?: boolean },
+): AgentToAgentPolicy {
   const routingA2A = cfg.tools?.agentToAgent;
   // Cross-agent messaging is ON by default in code -- every non-sandboxed,
   // non-passthrough agent can message every other. An operator can still hard

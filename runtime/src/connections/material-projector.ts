@@ -1,15 +1,15 @@
 import {
-  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
-  isPlayerOneTestServiceOAuthBundle,
-  projectPlayerOneTestServiceBrokerMaterial,
-} from "./player-one-test-service-oauth.js";
-import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   parseGoogleWorkspaceOAuthBundle,
   projectGoogleWorkspaceBrokerMaterial,
   type GoogleWorkspaceMaterialProjectionInput,
 } from "./google-workspace-oauth.js";
 import { isMicrosoft365OAuthBundle } from "./microsoft-365-oauth.js";
+import {
+  PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
+  isPlayerOneTestServiceOAuthBundle,
+  projectPlayerOneTestServiceBrokerMaterial,
+} from "./player-one-test-service-oauth.js";
 
 export type ConnectionBrokerMaterialProjectionInput = GoogleWorkspaceMaterialProjectionInput;
 
@@ -26,7 +26,10 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   if (isGoogleWorkspaceOAuthBundle(input.material) && input.binding.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER) {
     throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
   }
-  if (isPlayerOneTestServiceOAuthBundle(input.material) && input.binding.consumer !== PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
+  if (
+    isPlayerOneTestServiceOAuthBundle(input.material) &&
+    input.binding.consumer !== PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER
+  ) {
     throw new Error("Player One test service OAuth material requires the Player One test service consumer");
   }
   if (isMicrosoft365OAuthBundle(input.material)) {

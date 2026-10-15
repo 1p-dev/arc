@@ -491,7 +491,10 @@ describe("a message stored with queued system events in front", () => {
 
   test("then reads back a media note behind the events, as for any older photo", () => {
     recordInboundMediaNoteCutover(CUTOVER, "note");
-    const photo = path.join(playerOneStatePath("media", "inbound"), "file_9---6f1c2d3e-0000-4000-8000-000000000009.jpg");
+    const photo = path.join(
+      playerOneStatePath("media", "inbound"),
+      "file_9---6f1c2d3e-0000-4000-8000-000000000009.jpg",
+    );
     const note = buildInboundMediaNote({ MediaPath: photo, MediaType: "image/jpeg", MediaUrl: photo }) as string;
     const result = stripEnvelopeFromMessage({
       role: "user",

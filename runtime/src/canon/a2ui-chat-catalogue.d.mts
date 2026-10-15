@@ -58,7 +58,15 @@ export interface VaultPersist {
   name: string;
   title?: string;
   description?: string;
-  kind?: "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
+  kind?:
+    | "secret-text"
+    | "secure-note"
+    | "api-key"
+    | "private-key"
+    | "certificate"
+    | "password"
+    | "oauth-bundle"
+    | "credential-bundle";
   tags?: string[];
   aliases?: string[];
   /** The checkbox label; default "Save permanently". */
@@ -183,7 +191,10 @@ export interface TableColumn {
  * A Table as the card draws it and a channel reads it: the columns, each row's cells in column order, and `lead`,
  * the index of the last column that names a row (the first column holding text, with any figures before it).
  */
-export function readTable(columns: unknown, rows: unknown): { columns: TableColumn[]; rows: Array<Array<TableCell | null>>; lead: number };
+export function readTable(
+  columns: unknown,
+  rows: unknown,
+): { columns: TableColumn[]; rows: Array<Array<TableCell | null>>; lead: number };
 
 /** What a person says of a card on a deck that turns over (DECISIONS 88): the words of the two buttons under its back. */
 export type DeckMark = "knew" | "not-yet";
@@ -244,7 +255,10 @@ export interface ChartReading {
 }
 
 export function readChart(
-  chart: { kind?: unknown; points?: unknown; highlight?: unknown; compare?: unknown; series?: unknown } | null | undefined,
+  chart:
+    | { kind?: unknown; points?: unknown; highlight?: unknown; compare?: unknown; series?: unknown }
+    | null
+    | undefined,
 ): ChartReading;
 
 /**
@@ -257,7 +271,12 @@ export function chartValueText(value: number, unit: unknown, locale?: string): s
  * One Chart point in words, for a screen reader and a channel: "Label: value", or on a line with a second series
  * "Label: Name value, Other value", the second only where it has one.
  */
-export function chartPointText(point: ChartPoint, names: [string, string] | null, unit: unknown, locale?: string): string;
+export function chartPointText(
+  point: ChartPoint,
+  names: [string, string] | null,
+  unit: unknown,
+  locale?: string,
+): string;
 
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {

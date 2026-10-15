@@ -44,7 +44,10 @@ export function createDiscordActionGate(params: {
   });
 }
 
-export function resolveDiscordAccount(params: { cfg: PlayerOneConfig; accountId?: string | null }): ResolvedDiscordAccount {
+export function resolveDiscordAccount(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): ResolvedDiscordAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.discord?.enabled !== false;
   const merged = mergeDiscordAccountConfig(params.cfg, accountId);

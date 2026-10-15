@@ -637,9 +637,7 @@ function printVerificationStatus(status: MatrixCliVerificationStatus, verbose = 
 }
 
 export function registerMatrixCli(params: { program: Command }): void {
-  const root = params.program
-    .command("matrix")
-    .description("Matrix channel utilities");
+  const root = params.program.command("matrix").description("Matrix channel utilities");
 
   const account = root.command("account").description("Manage matrix channel accounts");
 

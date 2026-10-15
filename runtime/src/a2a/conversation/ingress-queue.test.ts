@@ -61,7 +61,11 @@ import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+} from "../wire/envelope.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { clearA2aConversationObservers } from "./native-state.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -320,9 +324,9 @@ describe("a peer's message through the real session-input queue", () => {
     expect(outcome.state).toMatchObject({ status: "refused", reason: "message_too_large" });
     expect(harness.steers).toEqual([]);
     expect(harness.runs).toEqual([]);
-    expect(getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
-      { state: "active" },
-    );
+    expect(
+      getPlayerOneDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
   });
 
   it("queues a remote agent's own reply nowhere, because a projection is not input", async () => {

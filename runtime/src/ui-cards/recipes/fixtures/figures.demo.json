@@ -42,11 +42,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "stats"
-          ]
+          "children": ["title", "description", "stats"]
         },
         {
           "id": "title",
@@ -100,10 +96,7 @@
         {
           "id": "stat-change",
           "component": "Row",
-          "children": [
-            "stat-change-badge",
-            "stat-change-label"
-          ]
+          "children": ["stat-change-badge", "stat-change-label"]
         },
         {
           "id": "stat-description",
@@ -116,12 +109,7 @@
         {
           "id": "stat-body",
           "component": "Column",
-          "children": [
-            "stat-label",
-            "stat-value",
-            "stat-change",
-            "stat-description"
-          ]
+          "children": ["stat-label", "stat-value", "stat-change", "stat-description"]
         },
         {
           "id": "stat",

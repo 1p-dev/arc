@@ -1,4 +1,8 @@
-import { createDetectedBinaryStatus, setSetupChannelEnabled, type ChannelSetupWizard } from "player-one/plugin-sdk/setup";
+import {
+  createDetectedBinaryStatus,
+  setSetupChannelEnabled,
+  type ChannelSetupWizard,
+} from "player-one/plugin-sdk/setup";
 import { detectBinary, installSignalCli } from "player-one/plugin-sdk/setup-tools";
 import { listSignalAccountIds, resolveSignalAccount } from "./accounts.js";
 import {

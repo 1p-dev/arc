@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { normalizeTeamChatRecord, normalizeTeamChatRemoteAuthor } from "../../sessions/team-chat.js";
-import { A2A_PLAYER_ONE_METADATA_KEY, A2A_PLAYER_ONE_WIRE_VERSION, readPlayerOneWireEnvelope } from "../wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  A2A_PLAYER_ONE_WIRE_VERSION,
+  readPlayerOneWireEnvelope,
+} from "../wire/envelope.js";
 import { isRemoteHumanAuthor, toTeamChatRemoteAuthor } from "./authorship.js";
 
 /**

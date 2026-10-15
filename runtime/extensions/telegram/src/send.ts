@@ -1,4 +1,6 @@
 import type { InlineKeyboardButton, InlineKeyboardMarkup, ReactionType, ReactionTypeEmoji } from "@grammyjs/types";
+import { type ApiClientOptions, Bot, HttpError } from "grammy";
+import * as grammy from "grammy";
 import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "player-one/plugin-sdk/config-runtime";
 import { recordChannelActivity } from "player-one/plugin-sdk/infra-runtime";
@@ -14,8 +16,6 @@ import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
 import { redactSensitiveText } from "player-one/plugin-sdk/text-runtime";
 import { loadWebMedia } from "player-one/plugin-sdk/web-media";
-import { type ApiClientOptions, Bot, HttpError } from "grammy";
-import * as grammy from "grammy";
 import { type ResolvedTelegramAccount, resolveTelegramAccount } from "./accounts.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { buildTelegramThreadParams, buildTypingThreadParams } from "./bot/helpers.js";

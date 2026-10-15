@@ -36,11 +36,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "prompt",
-            "choices"
-          ]
+          "children": ["title", "prompt", "choices"]
         },
         {
           "id": "title",
@@ -107,9 +103,7 @@
       "multiple": false,
       "chooseLabel": "Choose"
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "Pick a hosting plan"
   }

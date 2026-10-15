@@ -12,8 +12,8 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import type { Job, Run, Task } from "../../orchestration/types.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { buildJobResumePrompt, buildJobSystemPrompt, formatTaskWorkspaceRefs } from "./prompt.js";
 

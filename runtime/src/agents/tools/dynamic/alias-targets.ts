@@ -152,9 +152,7 @@ export function aliasTargetRejectionReason(target: string): string | null {
 // without an exported token env var can still serve loopback invokes.
 let _cachedConfigToken: string | null | undefined;
 function resolveGatewayToken(): string | undefined {
-  const env =
-    process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() ||
-    process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
+  const env = process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (env) {
     return env;
   }

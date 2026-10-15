@@ -36,8 +36,16 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     },
     servedBy: null,
     decisions: [
-      { decision: "candidate_failed", candidate: "player-one-test-harness/alpha", next: "player-one-test-harness/beta" },
-      { decision: "candidate_failed", candidate: "player-one-test-harness/beta", next: "player-one-test-harness/gamma" },
+      {
+        decision: "candidate_failed",
+        candidate: "player-one-test-harness/alpha",
+        next: "player-one-test-harness/beta",
+      },
+      {
+        decision: "candidate_failed",
+        candidate: "player-one-test-harness/beta",
+        next: "player-one-test-harness/gamma",
+      },
       { decision: "candidate_failed", candidate: "player-one-test-harness/gamma", next: "none" },
     ],
   },
@@ -54,13 +62,22 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     },
     servedBy: "player-one-test-harness/beta",
     decisions: [
-      { decision: "candidate_failed", candidate: "player-one-test-harness/alpha", next: "player-one-test-harness/beta" },
+      {
+        decision: "candidate_failed",
+        candidate: "player-one-test-harness/alpha",
+        next: "player-one-test-harness/beta",
+      },
       // #497: on a success record, `reason` is the REQUESTED model's
       // DISPLACEMENT reason -- why the model the caller asked for is not the
       // one that served -- not the winner's own state. Here that is alpha's
       // failure, carried onto beta's success so the transition card can say
       // why the switch happened instead of reporting `unknown`.
-      { decision: "candidate_succeeded", candidate: "player-one-test-harness/beta", reason: "overloaded", next: "none" },
+      {
+        decision: "candidate_succeeded",
+        candidate: "player-one-test-harness/beta",
+        reason: "overloaded",
+        next: "none",
+      },
     ],
   },
 
@@ -130,7 +147,9 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "of the scenario above produced exactly this walk, because both candidates share the provider.",
     status: "pins-current",
     route: ["player-one-test-harness/alpha", "player-one-test-harness/beta"],
-    inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "outcome", reason: "overloaded" }],
+    inject: [
+      { entity: { kind: "provider", provider: "player-one-test-harness" }, class: "outcome", reason: "overloaded" },
+    ],
     servedBy: null,
     decisions: [
       {
@@ -278,7 +297,9 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "Class P wiring (the fault is a predicate) AND the runner supports a second dispatch after " +
       "injected-clock expiry -- two conditions, both named.",
     route: ["player-one-test-harness/alpha"],
-    inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "predicate", state: "unavailable" }],
+    inject: [
+      { entity: { kind: "provider", provider: "player-one-test-harness" }, class: "predicate", state: "unavailable" },
+    ],
     servedBy: "player-one-test-harness/alpha",
   },
 
@@ -296,7 +317,9 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     route: ["player-one-test-harness/alpha"],
     inject: [{ entity: { kind: "provider", provider: "player-one-test-harness" }, class: "outcome", reason: "auth" }],
     servedBy: null,
-    decisions: [{ decision: "candidate_failed", candidate: "player-one-test-harness/alpha", reason: "auth", next: "none" }],
+    decisions: [
+      { decision: "candidate_failed", candidate: "player-one-test-harness/alpha", reason: "auth", next: "none" },
+    ],
     failsStructured: { next: "none" },
   },
 ];

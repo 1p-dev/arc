@@ -96,7 +96,11 @@ export async function resolvePlayerOnePackageRoot(opts: {
   return null;
 }
 
-export function resolvePlayerOnePackageRootSync(opts: { cwd?: string; argv1?: string; moduleUrl?: string }): string | null {
+export function resolvePlayerOnePackageRootSync(opts: {
+  cwd?: string;
+  argv1?: string;
+  moduleUrl?: string;
+}): string | null {
   for (const candidate of buildCandidates(opts)) {
     const found = findPackageRootSync(candidate);
     if (found) {

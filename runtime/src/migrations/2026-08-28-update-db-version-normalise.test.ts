@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/io.js";
 import type { PlayerOneConfig } from "../config/types.js";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { updateDbPath } from "../update-gate/db.js";
 import {
   BUILD_DATE_VERSION,
@@ -156,7 +156,9 @@ describe("through the runner", () => {
     writeDb({ lastVersion: "8.20.1744", updatedAt: "x" });
     expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("ran");
     const after = fs.readFileSync(dbPath, "utf-8");
-    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("already-marked");
+    expect(runPlayerOneMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
+      "already-marked",
+    );
     expect(fs.readFileSync(dbPath, "utf-8")).toBe(after);
   });
 

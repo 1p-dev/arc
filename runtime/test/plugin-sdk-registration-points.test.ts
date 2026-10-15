@@ -220,7 +220,9 @@ describe("package.json plugin-sdk exports", () => {
     fs.writeFileSync(path.join(home, "consumer.js"), "\n");
 
     const require = createRequire(path.join(home, "consumer.js"));
-    expect(require.resolve("player-one/plugin-sdk/player-one-todos")).toBe(path.join(pkg, "dist/plugin-sdk/player-one-todos.js"));
+    expect(require.resolve("player-one/plugin-sdk/player-one-todos")).toBe(
+      path.join(pkg, "dist/plugin-sdk/player-one-todos.js"),
+    );
   });
 
   it("is ENUMERATED by the plugin loader, so a wildcard yields no usable alias", () => {

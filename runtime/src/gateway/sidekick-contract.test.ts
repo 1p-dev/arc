@@ -233,12 +233,16 @@ describe("the Sidekick contract", () => {
     // The mode is only half the answer: in Change things the person has to have
     // ticked Run commands, and in Full access there is nothing to tick.
     expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}full-access`])).toBe(true);
-    expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}control`, `${SIDEKICK_TOOL_CAP_PREFIX}shell`])).toBe(true);
+    expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}control`, `${SIDEKICK_TOOL_CAP_PREFIX}shell`])).toBe(
+      true,
+    );
     expect(
       sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}control`, `${SIDEKICK_TOOL_CAP_PREFIX}screen`]),
       "Change things without Run commands ticked runs nothing",
     ).toBe(false);
-    expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}observe`, `${SIDEKICK_TOOL_CAP_PREFIX}shell`])).toBe(false);
+    expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}observe`, `${SIDEKICK_TOOL_CAP_PREFIX}shell`])).toBe(
+      false,
+    );
     expect(sidekickCapsAdmitShell([`${SIDEKICK_MODE_CAP_PREFIX}off`])).toBe(false);
     // Silence is not a denial: an older companion reports no mode and its own
     // gate answers.

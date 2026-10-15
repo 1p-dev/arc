@@ -1,4 +1,8 @@
-import { type PlayerOneConfig, type WizardPrompter, type ChannelSetupWizard } from "player-one/plugin-sdk/setup-runtime";
+import {
+  type PlayerOneConfig,
+  type WizardPrompter,
+  type ChannelSetupWizard,
+} from "player-one/plugin-sdk/setup-runtime";
 import { formatDocsLink } from "player-one/plugin-sdk/setup-tools";
 import { resolveDiscordChannelAllowlist } from "./resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "./resolve-users.js";

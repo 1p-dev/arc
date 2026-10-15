@@ -127,7 +127,10 @@ function createRuntimeThatThrowsOnExit() {
   return runtime;
 }
 
-async function withTempConfig(initialConfig: PlayerOneConfig, run: (configPath: string) => Promise<void>): Promise<void> {
+async function withTempConfig(
+  initialConfig: PlayerOneConfig,
+  run: (configPath: string) => Promise<void>,
+): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bind-concurrency-"));
   const configPath = path.join(root, "1p.json");
   await fs.writeFile(configPath, `${JSON.stringify(initialConfig, null, 2)}\n`, "utf-8");

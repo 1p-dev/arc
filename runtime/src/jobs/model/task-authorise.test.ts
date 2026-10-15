@@ -11,11 +11,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Job, Run, Task } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import type { Job, Run, Task } from "../../orchestration/types.js";
 import { saveJob } from "../store/jobs.js";
 import { saveRuns } from "../store/runs.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "../store/store-test-support.js";

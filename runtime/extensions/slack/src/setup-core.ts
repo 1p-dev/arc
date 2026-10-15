@@ -64,7 +64,8 @@ function createSlackTokenCredential(params: {
         envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env[params.preferredEnvVar]?.trim() : undefined,
       };
     },
-    applyUseEnv: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) => enableSlackAccount(cfg, accountId),
+    applyUseEnv: ({ cfg, accountId }: { cfg: PlayerOneConfig; accountId: string }) =>
+      enableSlackAccount(cfg, accountId),
     applySet: ({ cfg, accountId, value }: { cfg: PlayerOneConfig; accountId: string; value: unknown }) =>
       patchChannelConfigForAccount({
         cfg,

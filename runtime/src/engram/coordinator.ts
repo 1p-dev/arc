@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
 import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
@@ -11,6 +10,7 @@ import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
 import { withTimeout } from "../node-host/with-timeout.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { registerEngramCoreBridge, type RegisteredEngramCoreBridge } from "./adapter-registry.js";
 import {
   createEngramContinuationAdmission,

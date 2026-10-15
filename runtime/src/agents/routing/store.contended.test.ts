@@ -2,13 +2,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   holdWriteLockFromAnotherProcess,
   reportMeasurement,
   startLoopLagProbe,
   type WriteLockHolder,
 } from "../../player-one-db/contended-write.test-helpers.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   closeRoutingStore,
   deleteSessionRoutingRows,

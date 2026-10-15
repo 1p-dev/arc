@@ -7,11 +7,6 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneStatePath } from "../../canon/paths.js";
-import {
-  closeOrchestrationDb as closeDb,
-  getOrchestrationDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../player-one-db/orchestration-store.js";
 import { createContactsManageTool } from "../../gateway/player-one-registrations/runtime/contactsAgentTools.js";
 import { registerContactsGateway } from "../../gateway/player-one-registrations/runtime/contactsGateway.js";
 import { readOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
@@ -20,6 +15,11 @@ import {
   resetOperatorTimeZoneForTests,
   resolveOperatorTimeZone,
 } from "../../infra/operator-time-zone.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../player-one-db/orchestration-store.js";
 import {
   agentNotesRevision,
   createContact,

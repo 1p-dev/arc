@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
-import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import {
   API_KEY_TOKEN_PREFIX,
   createApiKey,

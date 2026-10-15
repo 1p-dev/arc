@@ -35,12 +35,12 @@ import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import {
   CommandLaneClearedError,
@@ -54,6 +54,7 @@ import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-versi
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -124,7 +125,6 @@ import {
 } from "./chat-transcript-append.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
-import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 
 type AbortOrigin = "rpc" | "stop-command";
 
@@ -921,7 +921,9 @@ export const chatHandlers: GatewayRequestHandlers = {
         ? readHistoryPage(sessionId, transcriptPath, {
             limit: max,
             // The entry is the version's authority, not the transcript header.
-            ...(entry?.playerOneSessionVersion !== undefined ? { playerOneSessionVersion: entry.playerOneSessionVersion } : {}),
+            ...(entry?.playerOneSessionVersion !== undefined
+              ? { playerOneSessionVersion: entry.playerOneSessionVersion }
+              : {}),
           })
         : undefined;
     const rawMessages = historyPage?.messages ?? [];

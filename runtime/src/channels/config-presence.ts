@@ -48,7 +48,10 @@ function hasWhatsAppAuthState(env: NodeJS.ProcessEnv): boolean {
   }
 }
 
-export function listPotentialConfiguredChannelIds(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+export function listPotentialConfiguredChannelIds(
+  cfg: PlayerOneConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const configuredChannelIds = new Set<string>();
   const channels = isRecord(cfg.channels) ? cfg.channels : null;
   if (channels) {

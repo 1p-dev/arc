@@ -56,7 +56,10 @@ export function adaptScopedAccountAccessor<Result, Config extends PlayerOneConfi
 }
 
 /** Build the shared allowlist/default target adapter surface for account-scoped channel configs. */
-export function createScopedAccountConfigAccessors<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
+export function createScopedAccountConfigAccessors<
+  ResolvedAccount,
+  Config extends PlayerOneConfig = PlayerOneConfig,
+>(params: {
   resolveAccount: (params: { cfg: Config; accountId?: string | null }) => ResolvedAccount;
   resolveAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
   formatAllowFrom: (allowFrom: Array<string | number>) => string[];
@@ -80,7 +83,10 @@ export function createScopedAccountConfigAccessors<ResolvedAccount, Config exten
 }
 
 /** Build the common CRUD/config helpers for channels that store multiple named accounts. */
-export function createScopedChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
+export function createScopedChannelConfigBase<
+  ResolvedAccount,
+  Config extends PlayerOneConfig = PlayerOneConfig,
+>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;
@@ -226,7 +232,10 @@ function clearTopLevelChannelConfigFields<Config extends PlayerOneConfig>(params
 }
 
 /** Build CRUD/config helpers for top-level single-account channels. */
-export function createTopLevelChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
+export function createTopLevelChannelConfigBase<
+  ResolvedAccount,
+  Config extends PlayerOneConfig = PlayerOneConfig,
+>(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
   listAccountIds?: (cfg: Config) => string[];
@@ -316,7 +325,10 @@ export function createTopLevelChannelConfigAdapter<
 }
 
 /** Build CRUD/config helpers for channels where the default account lives at channel root and named accounts live under `accounts`. */
-export function createHybridChannelConfigBase<ResolvedAccount, Config extends PlayerOneConfig = PlayerOneConfig>(params: {
+export function createHybridChannelConfigBase<
+  ResolvedAccount,
+  Config extends PlayerOneConfig = PlayerOneConfig,
+>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;

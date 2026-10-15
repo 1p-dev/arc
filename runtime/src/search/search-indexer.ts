@@ -737,9 +737,12 @@ export const LAST_GOOD_STATUS_MAX_AGE_MS = 10 * 60_000;
 type LastGoodStatus = { reading: SearchIndexerStatusResult; at: number };
 
 function lastGoodStatusSlot(): { value: LastGoodStatus | null } {
-  return resolveGlobalSingleton<{ value: LastGoodStatus | null }>(Symbol.for("player-one.search.last-good-status"), () => ({
-    value: null,
-  }));
+  return resolveGlobalSingleton<{ value: LastGoodStatus | null }>(
+    Symbol.for("player-one.search.last-good-status"),
+    () => ({
+      value: null,
+    }),
+  );
 }
 
 /** The slot outlives `vi.resetModules()`, so a suite has to be able to empty it. */

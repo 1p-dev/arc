@@ -754,7 +754,10 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     it("does not ask under Everything for a plain non-recursive rm, even in a subshell", async () => {
       await writeApprovals({ defaults: { mode: "everything" } });
       // A named file, no recursive flag and no expansion: Everything runs it.
-      for (const command of ["cd /tmp && rm player-one-epr-no-such-file", "(cd /tmp && rm player-one-epr-no-such-file)"]) {
+      for (const command of [
+        "cd /tmp && rm player-one-epr-no-such-file",
+        "(cd /tmp && rm player-one-epr-no-such-file)",
+      ]) {
         sessionInputMocks.deliver.mockClear();
         const ran = await run(command);
         expect(ran.status, command).not.toBe("approval-pending");

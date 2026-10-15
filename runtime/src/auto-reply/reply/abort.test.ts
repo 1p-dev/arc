@@ -118,7 +118,12 @@ describe("abort detection", () => {
     });
   }
 
-  function enqueueQueuedFollowupRun(params: { root: string; cfg: PlayerOneConfig; sessionId: string; sessionKey: string }) {
+  function enqueueQueuedFollowupRun(params: {
+    root: string;
+    cfg: PlayerOneConfig;
+    sessionId: string;
+    sessionKey: string;
+  }) {
     const followupRun: FollowupRun = {
       prompt: "queued",
       enqueuedAt: Date.now(),

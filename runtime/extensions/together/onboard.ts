@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithModelCatalogPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import { TOGETHER_BASE_URL, TOGETHER_PROVIDER_ID } from "./provider-catalog.js";
 
 /** `together/<id>` of Together's recommended catalogue row, read when onboarding runs; undefined seeds no model. */

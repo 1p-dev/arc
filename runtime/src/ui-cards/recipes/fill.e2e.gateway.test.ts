@@ -55,7 +55,11 @@ vi.mock("../../commands/agent.js", async () => {
       uiResponse: opts.uiResponse as never,
       inputProvenance: opts.inputProvenance as never,
     });
-    guarded.appendMessage({ role: "user", content: [{ type: "text", text: opts.message as string }], timestamp: Date.now() } as never);
+    guarded.appendMessage({
+      role: "user",
+      content: [{ type: "text", text: opts.message as string }],
+      timestamp: Date.now(),
+    } as never);
     return { runId: "run-e2e" };
   };
   return { agentCommand: persistTurn, agentCommandFromIngress: persistTurn };
@@ -72,7 +76,9 @@ const { getRecipe } = await import("./index.js");
 const { withNeutralLabels } = await import("./fill.js");
 
 const SESSION = "agent:main:main";
-const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
+const OPERATOR = {
+  connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
+};
 
 /** The fluency harness's three fill asks, as an agent sends them: data shaped like each recipe's sample. */
 const ASKS = {
@@ -81,9 +87,44 @@ const ASKS = {
     summary: "1 adult · economy · three fares found",
     data: {
       flights: [
-        { value: "k", title: "06:20 EDI → AMS · £96", from: { label: "06:20" }, to: { label: "09:05" }, duration: "1h 45m", stops: "Direct", fare: "EDI → AMS · KLM · Light · cabin bag only", price: "£96", priceNote: "return £181", rules: [{ label: "Changes", value: "Not permitted" }], href: "https://www.example.com/fares/kl1276" },
-        { value: "e", title: "10:55 EDI → AMS · £74", from: { label: "10:55" }, to: { label: "13:45" }, duration: "1h 50m", stops: "Direct", fare: "EDI → AMS · playerOneJet · Standard · one small bag", price: "£74", priceNote: "return £139", rules: [{ label: "Changes", value: "For a fee" }], href: "https://www.example.com/fares/ezy6861" },
-        { value: "l", title: "07:00 EDI → AMS · £152", from: { label: "07:00" }, to: { label: "12:10" }, duration: "4h 10m", stops: "1 stop", fare: "EDI → AMS · Lufthansa via Frankfurt · Classic · 23 kg bag", price: "£152", priceNote: "return £288", href: "https://www.example.com/fares/lh965" },
+        {
+          value: "k",
+          title: "06:20 EDI → AMS · £96",
+          from: { label: "06:20" },
+          to: { label: "09:05" },
+          duration: "1h 45m",
+          stops: "Direct",
+          fare: "EDI → AMS · KLM · Light · cabin bag only",
+          price: "£96",
+          priceNote: "return £181",
+          rules: [{ label: "Changes", value: "Not permitted" }],
+          href: "https://www.example.com/fares/kl1276",
+        },
+        {
+          value: "e",
+          title: "10:55 EDI → AMS · £74",
+          from: { label: "10:55" },
+          to: { label: "13:45" },
+          duration: "1h 50m",
+          stops: "Direct",
+          fare: "EDI → AMS · playerOneJet · Standard · one small bag",
+          price: "£74",
+          priceNote: "return £139",
+          rules: [{ label: "Changes", value: "For a fee" }],
+          href: "https://www.example.com/fares/ezy6861",
+        },
+        {
+          value: "l",
+          title: "07:00 EDI → AMS · £152",
+          from: { label: "07:00" },
+          to: { label: "12:10" },
+          duration: "4h 10m",
+          stops: "1 stop",
+          fare: "EDI → AMS · Lufthansa via Frankfurt · Classic · 23 kg bag",
+          price: "£152",
+          priceNote: "return £288",
+          href: "https://www.example.com/fares/lh965",
+        },
       ],
     },
   },
@@ -187,7 +228,11 @@ async function show(callId: string, args: Record<string, unknown>) {
   const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
   const result = await uiShow.execute(callId, args);
   const manager = SessionManager.open(session.transcriptPath);
-  manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: callId, name: "ui_show", arguments: args }], timestamp: Date.now() } as never);
+  manager.appendMessage({
+    role: "assistant",
+    content: [{ type: "toolCall", id: callId, name: "ui_show", arguments: args }],
+    timestamp: Date.now(),
+  } as never);
   manager.appendMessage({
     role: "toolResult",
     toolCallId: callId,
@@ -197,7 +242,10 @@ async function show(callId: string, args: Record<string, unknown>) {
     isError: false,
     timestamp: Date.now(),
   } as never);
-  return { ...(JSON.parse(result.content[0]?.text ?? "{}") as { uiId: string; status: string; error?: string }), details: result.details };
+  return {
+    ...(JSON.parse(result.content[0]?.text ?? "{}") as { uiId: string; status: string; error?: string }),
+    details: result.details,
+  };
 }
 
 /** A card as the chat reads it, its id and clock set aside to set beside another. */
@@ -255,21 +303,20 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
       expect(read?.data).toEqual(data);
       if (name === "route-rows") {
         // Two fares came with rules and no words for them, the third with none: no disclosure to draw (DECISIONS 79).
-        expect((read?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map((fare) => fare.detailsLabel)).toEqual([
-          "Details",
-          "Details",
-          undefined,
-        ]);
+        expect(
+          (read?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map(
+            (fare) => fare.detailsLabel,
+          ),
+        ).toEqual(["Details", "Details", undefined]);
       }
       if (name === "picture-tiles") {
-        expect((read?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual([
-          "Rooms at Torel Avantgarde",
-          "Rooms at Pestana Vintage",
-          "Rooms at The Yeatman",
-          "See the page",
-        ]);
+        expect(
+          (read?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link),
+        ).toEqual(["Rooms at Torel Avantgarde", "Rooms at Pestana Vintage", "Rooms at The Yeatman", "See the page"]);
       }
-      expect(read?.spec.components.map((component) => component.id)).toEqual(expect.arrayContaining(recipe.components.map((component) => component.id)));
+      expect(read?.spec.components.map((component) => component.id)).toEqual(
+        expect.arrayContaining(recipe.components.map((component) => component.id)),
+      );
     });
   }
 
@@ -285,8 +332,19 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
     expect(bare(rebuilt)).toEqual(bare(before));
     expect(runtime.store.get(filled.uiId)?.recipe).toEqual({ name: "route-rows", filled: true });
 
-    const pressed = await press("press-fill", { uiId: filled.uiId, round: 1, revision: 1, action: "choose", values: { selection: "e" } });
-    expect(pressed).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "press-fill" }), undefined, expect.anything());
+    const pressed = await press("press-fill", {
+      uiId: filled.uiId,
+      round: 1,
+      revision: 1,
+      action: "choose",
+      values: { selection: "e" },
+    });
+    expect(pressed).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ runId: "press-fill" }),
+      undefined,
+      expect.anything(),
+    );
     const answered = await getCard(filled.uiId);
     expect(answered).toMatchObject({ state: "answered", data: { selection: "e" } });
     expect(run.dispatched[0]?.message).toMatch(/^Edinburgh to Amsterdam · Thu 6 Nov: choose/);

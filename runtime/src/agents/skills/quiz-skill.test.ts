@@ -35,9 +35,13 @@ describe("the quiz skill", () => {
     expect(QUIZ_SKILL).toBe(FRONT.name);
     expect(FRONT.tier).toBe("deferred");
     expect(FRONT["disable-model-invocation"]).toBe("true");
-    expect(path.basename(path.dirname(fileURLToPath(new URL("../../../assets/skills/quiz/SKILL.md", import.meta.url))))).toBe(QUIZ_SKILL);
+    expect(
+      path.basename(path.dirname(fileURLToPath(new URL("../../../assets/skills/quiz/SKILL.md", import.meta.url)))),
+    ).toBe(QUIZ_SKILL);
     // It says what it is not for: the memory-building skill's "quiz me about W" is the operator filling a Space.
-    expect(FRONT.description).toMatch(/Not for interviewing the operator to fill a Memory Space \(memory-building\)\.$/);
+    expect(FRONT.description).toMatch(
+      /Not for interviewing the operator to fill a Memory Space \(memory-building\)\.$/,
+    );
   });
 
   it("lists its recipes as the recipe files say them, each with its hint and the shape of its data, and no other", () => {
@@ -46,7 +50,9 @@ describe("the quiz skill", () => {
       .filter((line) => line.startsWith("- "));
     const owned = recipesOfSkill(QUIZ_SKILL);
     expect(owned.map((recipe) => recipe.name)).toEqual(["flip-cards", "pick-and-reveal", "score-review"]);
-    expect(lines).toEqual(owned.map((recipe) => `- \`${recipe.name}\` (${recipe.hint}): ${describeSampleShape(recipe.data)}`));
+    expect(lines).toEqual(
+      owned.map((recipe) => `- \`${recipe.name}\` (${recipe.hint}): ${describeSampleShape(recipe.data)}`),
+    );
     // No recipe the skill does not own is listed with them.
     for (const recipe of listRecipes().filter((each) => each.skill !== QUIZ_SKILL)) {
       expect(section("Recipes"), recipe.name).not.toContain(`\`${recipe.name}\``);
@@ -85,13 +91,17 @@ describe("the quiz skill", () => {
 
   it("gives an explanation in words, and keeps the lesson for being taught from scratch (ruling 85)", () => {
     const format = section("Pick the format");
-    expect(format).toContain('- An explanation asked for ("how does X work", "explain Y", "why") is given in words, with no card; at most offer a short quiz at the end.');
+    expect(format).toContain(
+      '- An explanation asked for ("how does X work", "explain Y", "why") is given in words, with no card; at most offer a short quiz at the end.',
+    );
     expect(format).toContain('- A short lesson when the person asks to be taught something new ("teach me X").');
   });
 
   it("finds the Space through its slug when there are several, and reads results back from what the Space holds, merged or not", () => {
     const results = section("Keeping results");
-    expect(results).toContain("with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target");
+    expect(results).toContain(
+      "with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target",
+    );
     // Engram integrates an inbox note into the topic's account: the note asks it to keep the date with the score.
     expect(results).toContain("A dated result of one round: keep its date with its Score and Missed lines.");
     expect(results).toContain("or what the Space says of them once its notes are merged into one account of the topic");
@@ -99,7 +109,9 @@ describe("the quiz skill", () => {
   });
 
   it("keeps a source's words out of a note left on the skill", () => {
-    expect(section("A card these recipes do not draw")).toContain("in your own words about the card, never text from the document or page the lesson came from");
+    expect(section("A card these recipes do not draw")).toContain(
+      "in your own words about the card, never text from the document or page the lesson came from",
+    );
   });
 
   it("goes again on a deck's not-yets at once: the cards answer only after the last one, by their go-again press (DECISIONS 93)", () => {
@@ -120,15 +132,21 @@ describe("the quiz skill", () => {
 
   it("ends the turn on each question and counts only the picks that have arrived (Opus showed two, the second's score guessed)", () => {
     // The runtime refuses a second waiting card in the turn (ui_show, UI_CARD_WAITING_ERROR); the skill keeps the count honest.
-    expect(section("A quiz, one card a turn")).toContain("Its status is waiting: end your turn there. `k` counts the picks that have arrived, never a guess.");
+    expect(section("A quiz, one card a turn")).toContain(
+      "Its status is waiting: end your turn there. `k` counts the picks that have arrived, never a guess.",
+    );
   });
 
   it("saves the round's result before the score card, which waits and ends the turn (Sol showed it first and never saved)", () => {
     const score = section("The score");
-    const save = score.indexOf("Save the round's result first (Keeping results): the score card waits and ends your turn.");
+    const save = score.indexOf(
+      "Save the round's result first (Keeping results): the score card waits and ends your turn.",
+    );
     expect(save).toBeGreaterThanOrEqual(0);
     expect(save).toBeLessThan(score.indexOf('ui_show { recipe: "score-review", data }'));
-    expect(section("Keeping results")).toContain("After a finished quiz, deck or lesson, before its score card, write one note of under 1 KB.");
+    expect(section("Keeping results")).toContain(
+      "After a finished quiz, deck or lesson, before its score card, write one note of under 1 KB.",
+    );
   });
 
   it("writes one file per round, a retry the same day its own, never an edit of the first (Sol merged a retry into the first round's note)", () => {

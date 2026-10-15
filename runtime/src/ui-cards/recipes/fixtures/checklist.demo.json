@@ -31,12 +31,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "steps",
-            "submit"
-          ]
+          "children": ["title", "description", "steps", "submit"]
         },
         {
           "id": "title",
@@ -103,9 +98,7 @@
       ],
       "done": []
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true,
     "title": "Site move"
   }

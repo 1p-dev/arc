@@ -23,13 +23,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // whether a build id is accepted.
 const flowBuildMocks = vi.hoisted(() => ({ getFlowBuild: vi.fn((_id: string) => null as null | { status: string }) }));
 vi.mock("../../../flowdown/builds/registry.js", () => ({ getFlowBuild: flowBuildMocks.getFlowBuild }));
+import { getJob } from "../../../jobs/store/jobs.js";
+import { listRuns } from "../../../jobs/store/runs.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
-import { getJob } from "../../../jobs/store/jobs.js";
-import { listRuns } from "../../../jobs/store/runs.js";
 import { createJobListTool } from "./job-list.js";
 import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
 import { createRunCompleteTool } from "./run-complete.js";

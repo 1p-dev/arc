@@ -155,7 +155,8 @@ describe("compaction hook wiring", () => {
 
     expect(entries).toHaveLength(2);
     const runningData = (entries[0]?.message.playerOneSystem as { data?: { operationId?: string } } | undefined)?.data;
-    const completedData = (entries[1]?.message.playerOneSystem as { data?: { operationId?: string } } | undefined)?.data;
+    const completedData = (entries[1]?.message.playerOneSystem as { data?: { operationId?: string } } | undefined)
+      ?.data;
     expect(runningData?.operationId).toMatch(/^run-durable:/);
     expect(completedData?.operationId).toBe(runningData?.operationId);
     expect(entries.map((entry) => entry.message)).toMatchObject([

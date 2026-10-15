@@ -1,5 +1,8 @@
 import { resolveCloudflareAiGatewayBaseUrl } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithModelCatalogPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithModelCatalogPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 
 const PROVIDER_ID = "cloudflare-ai-gateway";
 

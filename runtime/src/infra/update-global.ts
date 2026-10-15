@@ -86,7 +86,8 @@ export function resolveGlobalInstallSpec(params: {
   tag: string;
   env?: NodeJS.ProcessEnv;
 }): string {
-  const override = params.env?.PLAYER_ONE_UPDATE_PACKAGE_SPEC?.trim() || process.env.PLAYER_ONE_UPDATE_PACKAGE_SPEC?.trim();
+  const override =
+    params.env?.PLAYER_ONE_UPDATE_PACKAGE_SPEC?.trim() || process.env.PLAYER_ONE_UPDATE_PACKAGE_SPEC?.trim();
   if (override) {
     return override;
   }

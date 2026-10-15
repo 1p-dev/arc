@@ -571,7 +571,11 @@ describe("the row a teammate message to another instance leaves", () => {
    * was handed and has not answered yet.
    */
   describe("a message that names a file", () => {
-    const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
+    const ENV_NAMES = [
+      "PLAYER_ONE_GATEWAY_PUBLIC_URL",
+      A2A_TWO_INSTANCE_TEST_ENV,
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+    ] as const;
     const previousEnv = new Map<string, string | undefined>();
     let crossed: A2aOutboundMessage[];
     let workspace: { id: string; localPath: string };

@@ -279,15 +279,27 @@ describe("resolveModelCostConfig for a run served by an account on a plan", () =
 
   it("prices the run at zero, as its messages were", () => {
     expect(
-      resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config, accountPlan: true }),
+      resolveModelCostConfig({
+        provider: "player-one-fixture-l5-plan",
+        model: "plan-priced",
+        config,
+        accountPlan: true,
+      }),
     ).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   });
 
   it("keeps the listed price when the account is not on a plan", () => {
     const listed = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
-    expect(resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config })).toEqual(listed);
+    expect(resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config })).toEqual(
+      listed,
+    );
     expect(
-      resolveModelCostConfig({ provider: "player-one-fixture-l5-plan", model: "plan-priced", config, accountPlan: false }),
+      resolveModelCostConfig({
+        provider: "player-one-fixture-l5-plan",
+        model: "plan-priced",
+        config,
+        accountPlan: false,
+      }),
     ).toEqual(listed);
   });
 });

@@ -64,9 +64,7 @@
           "type": "key-value",
           "id": "env",
           "label": "Environment",
-          "keys": [
-            "REGION"
-          ],
+          "keys": ["REGION"],
           "allowCustomKeys": false
         }
       ],
@@ -86,14 +84,7 @@
               "name": "submit"
             }
           },
-          "children": [
-            "field-0",
-            "field-1",
-            "field-2",
-            "field-3",
-            "field-4",
-            "field-5"
-          ],
+          "children": ["field-0", "field-1", "field-2", "field-3", "field-4", "field-5"],
           "title": "Project Setup",
           "description": "Configure your new project. See the [docs](https://example.test/docs).",
           "submitLabel": "Create Project",
@@ -180,9 +171,7 @@
           "id": "field-5",
           "component": "KeyValueField",
           "label": "Environment",
-          "keys": [
-            "REGION"
-          ],
+          "keys": ["REGION"],
           "allowCustomKeys": false,
           "value": {
             "path": "/answers/env"
@@ -253,9 +242,7 @@
           "type": "key-value",
           "id": "env",
           "label": "Environment",
-          "keys": [
-            "REGION"
-          ],
+          "keys": ["REGION"],
           "allowCustomKeys": false
         }
       ],
@@ -269,9 +256,7 @@
         "env": {}
       }
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true,
     "title": "Project Setup"
   }

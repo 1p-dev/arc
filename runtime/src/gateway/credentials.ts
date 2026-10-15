@@ -286,7 +286,9 @@ export function resolveGatewayProbeCredentialsFromConfig(params: {
   });
 }
 
-export function resolveGatewayDriftCheckCredentialsFromConfig(params: { cfg: PlayerOneConfig }): ResolvedGatewayCredentials {
+export function resolveGatewayDriftCheckCredentialsFromConfig(params: {
+  cfg: PlayerOneConfig;
+}): ResolvedGatewayCredentials {
   return resolveGatewayCredentialsFromConfig({
     cfg: params.cfg,
     env: {} as NodeJS.ProcessEnv,

@@ -85,7 +85,9 @@ function normalizedScopes(value: unknown): string[] | undefined {
   return [...new Set(scopes)].toSorted();
 }
 
-export function resolvePlayerOneTestServiceReceiverUrl(env: PlayerOneTestServiceEnvironment = process.env): URL | undefined {
+export function resolvePlayerOneTestServiceReceiverUrl(
+  env: PlayerOneTestServiceEnvironment = process.env,
+): URL | undefined {
   const raw = env[PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL_ENV];
   if (raw === undefined || raw.trim() === "") {
     return undefined;

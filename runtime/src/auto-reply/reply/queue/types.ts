@@ -7,9 +7,9 @@ import type { SessionEntry } from "../../../config/sessions.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { InboundSystemEntry } from "../../../sessions/system-entry.js";
+import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 import type { OriginatingChannelType } from "../../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../directives.js";
-import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 
 export type QueueMode = "steer" | "followup" | "collect" | "steer-backlog" | "interrupt" | "queue";
 

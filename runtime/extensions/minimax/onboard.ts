@@ -1,5 +1,8 @@
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { applyProviderConfigWithDefaultModelsPreset, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import {
+  applyProviderConfigWithDefaultModelsPreset,
+  type PlayerOneConfig,
+} from "player-one/plugin-sdk/provider-onboard";
 import {
   MINIMAX_BASE_URL,
   MINIMAX_CN_BASE_URL,
@@ -61,7 +64,10 @@ function tokenPlanBaseUrl(region: MinimaxRegion): string {
 }
 
 /** The Token Plan with a Subscription Key, on the global or China host. */
-export function applyMinimaxTokenPlanProviderConfig(cfg: PlayerOneConfig, region: MinimaxRegion = "global"): PlayerOneConfig {
+export function applyMinimaxTokenPlanProviderConfig(
+  cfg: PlayerOneConfig,
+  region: MinimaxRegion = "global",
+): PlayerOneConfig {
   return applyConnection(cfg, { providerId: MINIMAX_PORTAL_PROVIDER_ID, baseUrl: tokenPlanBaseUrl(region) });
 }
 

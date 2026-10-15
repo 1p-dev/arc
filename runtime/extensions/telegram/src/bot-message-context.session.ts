@@ -8,7 +8,11 @@ import {
 import { normalizeCommandBody } from "player-one/plugin-sdk/command-auth";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { readSessionUpdatedAt, resolveStorePath } from "player-one/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import type {
+  TelegramDirectConfig,
+  TelegramGroupConfig,
+  TelegramTopicConfig,
+} from "player-one/plugin-sdk/config-runtime";
 import { recordInboundSession } from "player-one/plugin-sdk/conversation-runtime";
 import { buildPendingHistoryContextFromMap, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
 import { finalizeInboundContext } from "player-one/plugin-sdk/reply-runtime";

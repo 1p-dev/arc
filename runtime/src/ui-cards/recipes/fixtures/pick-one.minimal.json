@@ -21,10 +21,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "options",
-            "choose"
-          ]
+          "children": ["options", "choose"]
         },
         {
           "id": "options",
@@ -63,9 +60,7 @@
       ],
       "selection": ""
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true
   }
 }

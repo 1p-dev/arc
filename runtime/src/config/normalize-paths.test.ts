@@ -47,9 +47,7 @@ describe("normalizeConfigPaths", () => {
       expect(cfg.hooks?.path).toBe(path.join(home, ".1p", "hooks.json5"));
       expect(cfg.hooks?.transformsDir).toBe(path.join(home, "hooks-xform"));
       expect(cfg.tools?.exec?.pathPrepend?.[0]).toBe(path.join(home, "bin"));
-      expect(cfg.channels?.telegram?.accounts?.personal?.tokenFile).toBe(
-        path.join(home, ".1p", "telegram.token"),
-      );
+      expect(cfg.channels?.telegram?.accounts?.personal?.tokenFile).toBe(path.join(home, ".1p", "telegram.token"));
       expect(cfg.channels?.imessage?.accounts?.personal?.dbPath).toBe(
         path.join(home, "Library", "Messages", "chat.db"),
       );

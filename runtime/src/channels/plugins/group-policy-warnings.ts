@@ -33,9 +33,9 @@ export function projectConfigWarningCollector<Params extends { cfg: PlayerOneCon
   return projectWarningCollector((params) => ({ cfg: params.cfg }), collector);
 }
 
-export function projectConfigAccountIdWarningCollector<Params extends { cfg: PlayerOneConfig; accountId?: string | null }>(
-  collector: WarningCollector<{ cfg: PlayerOneConfig; accountId?: string | null }>,
-): WarningCollector<Params> {
+export function projectConfigAccountIdWarningCollector<
+  Params extends { cfg: PlayerOneConfig; accountId?: string | null },
+>(collector: WarningCollector<{ cfg: PlayerOneConfig; accountId?: string | null }>): WarningCollector<Params> {
   return projectWarningCollector((params) => ({ cfg: params.cfg, accountId: params.accountId }), collector);
 }
 

@@ -49,7 +49,11 @@ export type HarnessSkill = {
  * VS Code all read. The page's copy is pinned by `harness.ui-parity.test.ts`.
  */
 export const HARNESS_SKILL_LOCATIONS: ReadonlyArray<{ harness: string; user: string; project: string }> = [
-  { harness: "Claude Code", user: "~/.claude/skills/player-one/SKILL.md", project: ".claude/skills/player-one/SKILL.md" },
+  {
+    harness: "Claude Code",
+    user: "~/.claude/skills/player-one/SKILL.md",
+    project: ".claude/skills/player-one/SKILL.md",
+  },
   { harness: "Codex", user: "~/.agents/skills/player-one/SKILL.md", project: ".agents/skills/player-one/SKILL.md" },
   { harness: "Cursor", user: "~/.cursor/skills/player-one/SKILL.md", project: ".cursor/skills/player-one/SKILL.md" },
   { harness: "VS Code", user: "~/.copilot/skills/player-one/SKILL.md", project: ".github/skills/player-one/SKILL.md" },

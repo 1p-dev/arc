@@ -19,7 +19,10 @@ import type { PlayerOneConfig } from "../config/types.player-one.js";
 export type ChannelTypingRuntime = {
   telegram: {
     typing: {
-      pulse: (to: string, opts: { accountId?: string; cfg?: PlayerOneConfig; messageThreadId?: number }) => Promise<unknown>;
+      pulse: (
+        to: string,
+        opts: { accountId?: string; cfg?: PlayerOneConfig; messageThreadId?: number },
+      ) => Promise<unknown>;
     };
   };
   discord: {

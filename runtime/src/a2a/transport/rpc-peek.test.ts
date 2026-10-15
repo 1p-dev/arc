@@ -10,7 +10,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { A2A_PLAYER_ONE_METADATA_KEY, readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
+import {
+  A2A_PLAYER_ONE_METADATA_KEY,
+  readPlayerOneWireEnvelope,
+  writePlayerOneWireEnvelope,
+} from "../wire/envelope.js";
 import { peekA2aRpcRequest } from "./rpc-peek.js";
 import { loadA2aSdk } from "./sdk-load.js";
 

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getMemorySystem, registerMemorySystem } from "../knowledge/memory-systems.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
@@ -10,7 +11,6 @@ import {
   setOrchestrationDbPathForTests,
   sqlParams,
 } from "../player-one-db/orchestration-store.js";
-import { getMemorySystem, registerMemorySystem } from "../knowledge/memory-systems.js";
 import { getProject, setProjectDefaultWorkspace, setProjectLink } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";

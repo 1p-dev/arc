@@ -71,7 +71,9 @@ function sourceValues(input: ProviderEnvironmentDiscoveryInput): Array<{
   ];
 }
 
-function providersByEnvironmentName(config?: PlayerOneConfig): Map<string, Array<{ provider: string; precedence: number }>> {
+function providersByEnvironmentName(
+  config?: PlayerOneConfig,
+): Map<string, Array<{ provider: string; precedence: number }>> {
   const result = new Map<string, Array<{ provider: string; precedence: number }>>();
   const registry = { ...PROVIDER_ENV_VARS, ...EXTRA_PROVIDER_ENV_VARS };
   for (const [provider, names] of Object.entries(registry)) {

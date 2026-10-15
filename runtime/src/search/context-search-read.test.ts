@@ -247,9 +247,7 @@ describe("lines", () => {
 
   it("returns the inclusive range, numbered", async () => {
     expect(await read({ source: "fold:player-one", path: "planning/models/remote.md", lines: "2-4" })).toBe(
-      ["fold:player-one planning/models/remote.md:2-4 (40 lines)", " 2  line 2", " 3  line 3", " 4  line 4"].join(
-        "\n",
-      ),
+      ["fold:player-one planning/models/remote.md:2-4 (40 lines)", " 2  line 2", " 3  line 3", " 4  line 4"].join("\n"),
     );
   });
 

@@ -13,8 +13,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aImportedChat, ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -43,7 +43,11 @@ const OTHER_AGENT = "files-offer-other";
 /** An agent whose turns run on a peer, so it holds nothing on this instance. */
 const PEER_RUN_AGENT = "files-offer-peer-run";
 const PEER = createA2aTestKeys();
-const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = [
+  "PLAYER_ONE_GATEWAY_PUBLIC_URL",
+  A2A_TWO_INSTANCE_TEST_ENV,
+  "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+] as const;
 
 let env: A2aTestEnvironment;
 let chatNumber = 0;

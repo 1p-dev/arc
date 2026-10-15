@@ -1,7 +1,10 @@
 import type { Client } from "@buape/carbon";
 import type { GatewayPlugin } from "@buape/carbon/gateway";
 import { createArmableStallWatchdog } from "player-one/plugin-sdk/channel-lifecycle";
-import { createConnectedChannelStatusPatch, startExecApprovalHandlerSafely } from "player-one/plugin-sdk/gateway-runtime";
+import {
+  createConnectedChannelStatusPatch,
+  startExecApprovalHandlerSafely,
+} from "player-one/plugin-sdk/gateway-runtime";
 import { danger } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { attachDiscordGatewayLogging } from "../gateway-logging.js";

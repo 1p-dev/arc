@@ -229,11 +229,7 @@ const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;
 let workspace: string;
 const savedEnv = new Map<string, string | undefined>();
-const ENV_KEYS = [
-  "PLAYER_ONE_CONFIG_PATH",
-  "PLAYER_ONE_STATE_DIR",
-  "PLAYER_ONE_BOOT_HEAPSNAPSHOT",
-] as const;
+const ENV_KEYS = ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_BOOT_HEAPSNAPSHOT"] as const;
 
 function resetBootState() {
   delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.boot.state")];

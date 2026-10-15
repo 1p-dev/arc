@@ -1,4 +1,7 @@
-import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "player-one/plugin-sdk/channel-send-result";
+import {
+  type ChannelOutboundAdapter,
+  createAttachedChannelResultAdapter,
+} from "player-one/plugin-sdk/channel-send-result";
 import { resolveOutboundSendDep, type OutboundIdentity } from "player-one/plugin-sdk/outbound-runtime";
 import { getGlobalHookRunner } from "player-one/plugin-sdk/plugin-runtime";
 import { SLACK_TEXT_LIMIT } from "./limits.js";

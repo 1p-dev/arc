@@ -6,11 +6,11 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
 import { XAI_UNSUPPORTED_SCHEMA_KEYWORDS } from "../plugin-sdk/provider-tools.js";
 import "./test-helpers/fast-coding-tools.js";
-import { createPlayerOneTools } from "./player-one-tools.js";
 import { applyXaiModelCompat } from "./model-compat.js";
 import { findUnsupportedSchemaKeywords } from "./pi-embedded-runner/google.js";
 import { __testing, createPlayerOneCodingTools } from "./pi-tools.js";
 import { createPlayerOneReadTool, createSandboxedReadTool } from "./pi-tools.read.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
 import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 

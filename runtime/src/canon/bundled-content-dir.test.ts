@@ -60,7 +60,9 @@ describe("where a bundled content directory is", () => {
   it("resolves the root itself for the empty dirname, which is what bundledRoots() reads", () => {
     const packageRoot = make("pkg2");
     make("pkg2", "assets");
-    expect(playerOneBundledContentDirCandidates(packageRoot, "")).toEqual([path.resolve(path.join(packageRoot, "assets"))]);
+    expect(playerOneBundledContentDirCandidates(packageRoot, "")).toEqual([
+      path.resolve(path.join(packageRoot, "assets")),
+    ]);
   });
 
   it("gives the templates face exactly the candidates the general one gives", () => {

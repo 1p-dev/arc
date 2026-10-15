@@ -98,9 +98,11 @@ const providerMonitorTestMocks: ProviderMonitorTestMocks = vi.hoisted(() => {
       staleSessionKeys: [],
     })),
     createdBindingManagers,
-    getAcpSessionStatusMock: vi.fn(async (_params: { cfg: PlayerOneConfig; sessionKey: string; signal?: AbortSignal }) => ({
-      state: "idle",
-    })),
+    getAcpSessionStatusMock: vi.fn(
+      async (_params: { cfg: PlayerOneConfig; sessionKey: string; signal?: AbortSignal }) => ({
+        state: "idle",
+      }),
+    ),
     getPluginCommandSpecsMock: vi.fn<() => PluginCommandSpecMock[]>(() => []),
     listNativeCommandSpecsForConfigMock: vi.fn<() => NativeCommandSpecMock[]>(() => [
       { name: "cmd", description: "built-in", acceptsArgs: false },
@@ -305,7 +307,9 @@ vi.mock("@buape/carbon/voice", () => ({
 }));
 
 vi.mock("player-one/plugin-sdk/acp-runtime", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/acp-runtime")>("player-one/plugin-sdk/acp-runtime");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/acp-runtime")>(
+    "player-one/plugin-sdk/acp-runtime",
+  );
   return {
     ...actual,
     getAcpSessionManager: () => ({
@@ -316,7 +320,9 @@ vi.mock("player-one/plugin-sdk/acp-runtime", async () => {
 });
 
 vi.mock("player-one/plugin-sdk/command-auth", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/command-auth")>("player-one/plugin-sdk/command-auth");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/command-auth")>(
+    "player-one/plugin-sdk/command-auth",
+  );
   return {
     ...actual,
     listNativeCommandSpecsForConfig: listNativeCommandSpecsForConfigMock,
@@ -325,7 +331,9 @@ vi.mock("player-one/plugin-sdk/command-auth", async () => {
   };
 });
 vi.mock("player-one/plugin-sdk/reply-runtime", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/reply-runtime")>("player-one/plugin-sdk/reply-runtime");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/reply-runtime")>(
+    "player-one/plugin-sdk/reply-runtime",
+  );
   return {
     ...actual,
     resolveTextChunkLimit: () => 2000,
@@ -346,7 +354,9 @@ vi.mock("player-one/plugin-sdk/config-runtime", async () => {
 });
 
 vi.mock("player-one/plugin-sdk/runtime-env", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/runtime-env")>("player-one/plugin-sdk/runtime-env");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/runtime-env")>(
+    "player-one/plugin-sdk/runtime-env",
+  );
   return {
     ...actual,
     danger: (value: string) => value,
@@ -369,7 +379,9 @@ vi.mock("player-one/plugin-sdk/runtime-env", async () => {
 });
 
 vi.mock("player-one/plugin-sdk/infra-runtime", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/infra-runtime")>("player-one/plugin-sdk/infra-runtime");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/infra-runtime")>(
+    "player-one/plugin-sdk/infra-runtime",
+  );
   return {
     ...actual,
     formatErrorMessage: (error: unknown) => String(error),

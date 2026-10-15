@@ -19,8 +19,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getPlayerOneDb, resolvePlayerOneDbPath } from "../../player-one-db/database.js";
 import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
+import { getPlayerOneDb, resolvePlayerOneDbPath } from "../../player-one-db/database.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
@@ -46,7 +46,11 @@ import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 
 const HOST_AGENT = "transfer-adapter-host";
 const PEERS = [createA2aTestKeys(), createA2aTestKeys()];
-const ENV_NAMES = ["PLAYER_ONE_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "PLAYER_ONE_TEST_HARNESS_PROVIDER"] as const;
+const ENV_NAMES = [
+  "PLAYER_ONE_GATEWAY_PUBLIC_URL",
+  A2A_TWO_INSTANCE_TEST_ENV,
+  "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+] as const;
 
 let env: A2aTestEnvironment;
 let peerServer: Server;

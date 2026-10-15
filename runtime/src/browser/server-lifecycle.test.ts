@@ -79,7 +79,9 @@ describe("reapUntrackedBrowserProfiles", () => {
     await reapUntrackedBrowserProfiles({ resolved, onWarn });
 
     expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledTimes(2);
-    expect(onWarn).toHaveBeenCalledWith('Player One browser recovery failed for profile "first": Error: residual pid 42');
+    expect(onWarn).toHaveBeenCalledWith(
+      'Player One browser recovery failed for profile "first": Error: residual pid 42',
+    );
   });
 });
 
@@ -118,7 +120,9 @@ describe("stopKnownBrowserProfiles", () => {
 
     expect(stopMap["player-one"]).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
-    expect(onWarn).toHaveBeenCalledWith('Player One browser stop failed for profile "user": Error: profile stop failed');
+    expect(onWarn).toHaveBeenCalledWith(
+      'Player One browser stop failed for profile "user": Error: profile stop failed',
+    );
   });
 
   it("stops tracked runtime browsers even when the profile no longer resolves", async () => {

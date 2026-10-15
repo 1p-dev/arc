@@ -236,7 +236,11 @@ function emitChange(): void {
  * auto-resume producer) and BEFORE startResourceMonitor (whose first tick
  * overwrites the marker evidence). Never throws.
  */
-export function evaluateBootSafeMode(opts?: { cfg?: PlayerOneConfig; nowMs?: number; stateDir?: string }): SafeModeStatus {
+export function evaluateBootSafeMode(opts?: {
+  cfg?: PlayerOneConfig;
+  nowMs?: number;
+  stateDir?: string;
+}): SafeModeStatus {
   try {
     const nowMs = opts?.nowMs ?? Date.now();
     const dir = markerDir(opts?.stateDir);

@@ -92,7 +92,9 @@ describe("chat history index guards", () => {
   it("rebuilds an exact-snapshot header when an offset row is missing", () => {
     writeTranscript(3);
     readHistoryPage("partial-index", transcriptPath, { limit: 50 });
-    getPlayerOneDb().prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`).run("partial-index", 2);
+    getPlayerOneDb()
+      .prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`)
+      .run("partial-index", 2);
 
     const page = readHistoryPage("partial-index", transcriptPath, { limit: 50 });
 

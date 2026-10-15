@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
-import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import {
   CONNECTIONS_LIST_ID,
   CONNECTIONS_LIST_NAME,
@@ -19,6 +17,8 @@ import {
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
+import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { a2aOpenDeclaredVisitorKey } from "../open/visitor-declaration.js";

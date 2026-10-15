@@ -198,8 +198,10 @@ describeLive("gateway live (cli backend)", () => {
       throw new Error(`PLAYER_ONE_LIVE_CLI_BACKEND_ARGS is required for provider "${providerId}".`);
     }
     const cliClearEnv =
-      parseJsonStringArray("PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV", process.env.PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV) ??
-      (providerId === "claude-cli" ? DEFAULT_CLEAR_ENV : []);
+      parseJsonStringArray(
+        "PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV",
+        process.env.PLAYER_ONE_LIVE_CLI_BACKEND_CLEAR_ENV,
+      ) ?? (providerId === "claude-cli" ? DEFAULT_CLEAR_ENV : []);
     const cliImageArg = process.env.PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_ARG?.trim() || undefined;
     const cliImageMode = parseImageMode(process.env.PLAYER_ONE_LIVE_CLI_BACKEND_IMAGE_MODE);
 

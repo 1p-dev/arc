@@ -4,9 +4,9 @@ import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpScope } from "../../canon/api-key-scopes.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { ApiKeyCaller } from "../../gateway/api-key-caller.js";
 import { createApiKey, hashApiKey, mintApiKeyId } from "../../gateway/api-keys-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { VERSION } from "../../version.js";
 import { buildApiKeyCaller, toolsForScopes } from "../caller.js";
 import { HARNESS_SKILL_LOCATIONS, readHarnessSkill } from "../harness-skill.js";
@@ -111,7 +111,11 @@ describe("what setup tells a harness", () => {
   it("gives each scope set its own capabilities and tools, and nothing it was not given", async () => {
     const cases: Array<{ scopes: McpScope[]; can: RegExp[]; cannotMention: RegExp[] }> = [
       { scopes: ["mcp.read"], can: [/^Read Player One's agents/], cannotMention: [/^Start chats/, /^Search and read/] },
-      { scopes: ["mcp.memory"], can: [/^Search and read what Player One knows/], cannotMention: [/^Read Player One's agents/] },
+      {
+        scopes: ["mcp.memory"],
+        can: [/^Search and read what Player One knows/],
+        cannotMention: [/^Read Player One's agents/],
+      },
       {
         scopes: ["mcp.chat", "mcp.owner"],
         can: [/^Start chats/, /carry the operator's authority/],

@@ -85,16 +85,19 @@ describe("system-presence version fallback", () => {
     },
   );
 
-  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when PLAYER_ONE_VERSION and PLAYER_ONE_SERVICE_VERSION are blank", async () => {
-    await expectSelfVersion(
-      {
-        PLAYER_ONE_VERSION: " ",
-        PLAYER_ONE_SERVICE_VERSION: "\t",
-        npm_package_version: "1.0.0-package",
-      },
-      async () => (await import("../version.js")).VERSION,
-    );
-  });
+  it.skipIf(!STAMPED_BUILD)(
+    "uses runtime VERSION when PLAYER_ONE_VERSION and PLAYER_ONE_SERVICE_VERSION are blank",
+    async () => {
+      await expectSelfVersion(
+        {
+          PLAYER_ONE_VERSION: " ",
+          PLAYER_ONE_SERVICE_VERSION: "\t",
+          npm_package_version: "1.0.0-package",
+        },
+        async () => (await import("../version.js")).VERSION,
+      );
+    },
+  );
 
   it("falls back to hostname when self-presence LAN discovery throws", async () => {
     await withEnvAsync({}, async () => {

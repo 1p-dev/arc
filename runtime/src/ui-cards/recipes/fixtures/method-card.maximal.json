@@ -10,12 +10,7 @@
       "prepTime": "30 min",
       "cookTime": "15 min",
       "totalTime": "2 h 45 min",
-      "ingredients": [
-        "500 g strong white flour",
-        "7 g dried yeast",
-        "2 tsp ground cardamom",
-        "75 g butter, soft"
-      ],
+      "ingredients": ["500 g strong white flour", "7 g dried yeast", "2 tsp ground cardamom", "75 g butter, soft"],
       "steps": [
         {
           "name": "Make the dough",
@@ -96,10 +91,7 @@
         {
           "id": "fact-body",
           "component": "Column",
-          "children": [
-            "fact-label",
-            "fact-value"
-          ]
+          "children": ["fact-label", "fact-value"]
         },
         {
           "id": "fact",
@@ -178,20 +170,13 @@
         {
           "id": "step-main",
           "component": "Column",
-          "children": [
-            "step-name",
-            "step-meta",
-            "step-text"
-          ],
+          "children": ["step-name", "step-meta", "step-text"],
           "weight": 1
         },
         {
           "id": "step-row",
           "component": "Row",
-          "children": [
-            "step-number",
-            "step-main"
-          ],
+          "children": ["step-number", "step-main"],
           "align": "start"
         },
         {

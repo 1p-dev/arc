@@ -63,7 +63,10 @@ function loadBundleSettingsFile(params: { rootDir: string; relativePath: string 
   }
 }
 
-export function loadEnabledBundlePiSettingsSnapshot(params: { cwd: string; cfg?: PlayerOneConfig }): PiSettingsSnapshot {
+export function loadEnabledBundlePiSettingsSnapshot(params: {
+  cwd: string;
+  cfg?: PlayerOneConfig;
+}): PiSettingsSnapshot {
   const workspaceDir = params.cwd.trim();
   if (!workspaceDir) {
     return {};

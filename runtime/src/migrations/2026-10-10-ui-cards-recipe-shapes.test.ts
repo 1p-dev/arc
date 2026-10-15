@@ -24,7 +24,8 @@ import { migration } from "./2026-10-10-ui-cards-recipe-shapes.js";
 import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 
 const log = { info: () => {}, warn: () => {} };
-const SPEC = (text: string) => JSON.stringify({ components: [{ id: "root", component: "Text", text }], root: "root", version: "v0.9.1" });
+const SPEC = (text: string) =>
+  JSON.stringify({ components: [{ id: "root", component: "Text", text }], root: "root", version: "v0.9.1" });
 
 /** The cards the previous release stored, by id and recipe reference (`recipe_json`). */
 const CARDS: Array<[uiId: string, recipe: string | null]> = [
@@ -55,7 +56,8 @@ function previousDb(cards: ReadonlyArray<[string, string | null]> = CARDS): Data
   return db;
 }
 
-const rows = (db: DatabaseSync) => db.prepare(`SELECT * FROM ${UI_INSTANCES_TABLE} ORDER BY created_at`).all() as Array<Record<string, unknown>>;
+const rows = (db: DatabaseSync) =>
+  db.prepare(`SELECT * FROM ${UI_INSTANCES_TABLE} ORDER BY created_at`).all() as Array<Record<string, unknown>>;
 
 describe("2026-10-10-ui-cards-recipe-shapes", () => {
   it("is named, kinded and registered, after the recipes migration whose names it renames", () => {
@@ -85,7 +87,9 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
       "not json",
       '{"filled":true}',
     ]);
-    expect(after.map(({ recipe_json: _recipe, ...rest }) => rest)).toEqual(before.map(({ recipe_json: _recipe, ...rest }) => rest));
+    expect(after.map(({ recipe_json: _recipe, ...rest }) => rest)).toEqual(
+      before.map(({ recipe_json: _recipe, ...rest }) => rest),
+    );
     expect(migration.verify({ db, log })).toBe(true);
   });
 
@@ -110,7 +114,9 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
   it("renames by the one table, every old name of the twenty that name a recipe now", () => {
     const old = Object.keys(RECIPE_RENAMES);
     expect(old).toHaveLength(20);
-    const db = previousDb(old.map((name, index) => [`ui_${String(index).padStart(20, "a")}`, JSON.stringify({ name })]));
+    const db = previousDb(
+      old.map((name, index) => [`ui_${String(index).padStart(20, "a")}`, JSON.stringify({ name })]),
+    );
     migration.run({ db, log });
     expect(rows(db).map((row) => JSON.parse(String(row.recipe_json)).name)).toEqual(Object.values(RECIPE_RENAMES));
     expect(migration.verify({ db, log })).toBe(true);
@@ -178,9 +184,23 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
       `INSERT INTO ui_instances (ui_id, version, catalogue, session_key, title, spec_json, data_json, template_json, final_actions_json, state, created_at, updated_at)
        VALUES (?, 'v0.9.1', 'player-one-chat@1', 'agent:main:main', 'Card', ?, '{}', ?, '["confirm"]', 'answered', ?, ?)`,
     );
-    insert.run("ui_confirmconfirmconfi", SPEC("Send it?"), '{"name":"confirm","version":1,"args":{}}', "2026-10-08T12:00:00.000Z", "2026-10-08T12:00:00.000Z");
-    insert.run("ui_hotelshotelshotelsh", SPEC("The Ned"), '{"name":"hotels","version":3,"args":{}}', "2026-10-08T12:00:01.000Z", "2026-10-08T12:00:01.000Z");
-    for (const step of PLAYER_ONE_MIGRATIONS.filter((m) => m.id.startsWith("2026-10-09-ui-cards") || m === migration).toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
+    insert.run(
+      "ui_confirmconfirmconfi",
+      SPEC("Send it?"),
+      '{"name":"confirm","version":1,"args":{}}',
+      "2026-10-08T12:00:00.000Z",
+      "2026-10-08T12:00:00.000Z",
+    );
+    insert.run(
+      "ui_hotelshotelshotelsh",
+      SPEC("The Ned"),
+      '{"name":"hotels","version":3,"args":{}}',
+      "2026-10-08T12:00:01.000Z",
+      "2026-10-08T12:00:01.000Z",
+    );
+    for (const step of PLAYER_ONE_MIGRATIONS.filter(
+      (m) => m.id.startsWith("2026-10-09-ui-cards") || m === migration,
+    ).toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
       step.run({ db, log });
     }
     expect(rows(db).map((row) => [row.recipe_json, row.template_json])).toEqual([

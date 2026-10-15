@@ -1,13 +1,13 @@
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
-import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
-import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
-import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
 import type { Microsoft365ConnectionAdapterDependencies } from "./microsoft-365.js";
+import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
+import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
+import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
 import type {
   ConnectionAdapter,
   ConnectionCallerContext,

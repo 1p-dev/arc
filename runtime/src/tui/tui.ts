@@ -448,9 +448,7 @@ export async function runTui(opts: TuiOptions) {
   const updateHeader = () => {
     const sessionLabel = formatSessionKey(currentSessionKey);
     const agentLabel = formatAgentLabel(currentAgentId);
-    header.setText(
-      theme.header(`1p tui - ${client.connection.url} - agent ${agentLabel} - session ${sessionLabel}`),
-    );
+    header.setText(theme.header(`1p tui - ${client.connection.url} - agent ${agentLabel} - session ${sessionLabel}`));
   };
 
   const busyStates = new Set(["sending", "waiting", "streaming", "running"]);

@@ -263,7 +263,10 @@ export function readPlayerOneConfig(): Record<string, unknown> {
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
 
-export function findAgentIndex(config: Record<string, unknown>, id: string): { list: PlayerOneAgentEntry[]; index: number } {
+export function findAgentIndex(
+  config: Record<string, unknown>,
+  id: string,
+): { list: PlayerOneAgentEntry[]; index: number } {
   const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
   const list = (agents.list as PlayerOneAgentEntry[] | undefined) ?? [];
   const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;

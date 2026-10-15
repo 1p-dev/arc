@@ -234,7 +234,9 @@ describe("locator pickers reach every schema version the worker can terminate", 
       schemaVersion: 7,
       state: "unindexed",
     });
-    getPlayerOneDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run("agent:main:aa:cold-session");
+    getPlayerOneDb()
+      .prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`)
+      .run("agent:main:aa:cold-session");
 
     expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
     expect(locatorRow("agent:main:aa:cold-session")).toBeUndefined();

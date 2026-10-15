@@ -245,7 +245,11 @@ function routeLine(component: A2UIComponent, data: Record<string, unknown>, scop
   const duration = resolveText(component.duration, data, scope)?.trim();
   const stops = readRouteStops(resolveValue(component.stops, data, scope));
   const stopsText = stops?.label ?? (stops?.count ? "●".repeat(Math.min(stops.count, ROUTE_STOP_MARKS)) : undefined);
-  return [`${from ?? "…"} → ${to ?? "…"}`, duration ? oneLine(duration) : undefined, stopsText ? oneLine(stopsText) : undefined]
+  return [
+    `${from ?? "…"} → ${to ?? "…"}`,
+    duration ? oneLine(duration) : undefined,
+    stopsText ? oneLine(stopsText) : undefined,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -291,7 +295,12 @@ function ratingLine(component: A2UIComponent, data: Record<string, unknown>, sco
 /** A tab's pill as words: its label, literal, bound whole, or written as a bare string. */
 function tabBadgeText(value: unknown, data: Record<string, unknown>, scope: Scope): string | undefined {
   const badge = resolveValue(value, data, scope);
-  const label = typeof badge === "string" ? badge : isPlainObject(badge) && typeof badge.label === "string" ? badge.label : undefined;
+  const label =
+    typeof badge === "string"
+      ? badge
+      : isPlainObject(badge) && typeof badge.label === "string"
+        ? badge.label
+        : undefined;
   return label?.trim() ? oneLine(label) : undefined;
 }
 
@@ -331,8 +340,10 @@ function stepperLines(component: A2UIComponent, data: Record<string, unknown>, s
     if (!label) {
       return;
     }
-    const own = typeof step.state === "string" && step.state in STEP_MARKS ? (step.state as keyof typeof STEP_MARKS) : undefined;
-    const state = own ?? (!Number.isFinite(current) ? "todo" : current > index ? "done" : current === index ? "current" : "todo");
+    const own =
+      typeof step.state === "string" && step.state in STEP_MARKS ? (step.state as keyof typeof STEP_MARKS) : undefined;
+    const state =
+      own ?? (!Number.isFinite(current) ? "todo" : current > index ? "done" : current === index ? "current" : "todo");
     lines.push(`${STEP_MARKS[state]} ${oneLine(label)}`);
   });
   return lines;
@@ -349,7 +360,8 @@ const TABLE_TEXT_WIDTH = 40;
  * and spaces. A wide character (CJK, an emoji), a combining mark or a backtick (which would close the block) puts the
  * table in the labelled lines instead, where nothing needs to line up.
  */
-const MONOSPACE_NARROW = /^(?:(?![`\p{Extended_Pictographic}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}])*$/u;
+const MONOSPACE_NARROW =
+  /^(?:(?![`\p{Extended_Pictographic}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}])*$/u;
 
 /** A cell as words: its mark, then its text ("ARS Arsenal"); a pill is its text, as a Badge reads. */
 function tableCellText(cell: TableCell | null): string {
@@ -431,7 +443,9 @@ function tableLines(component: A2UIComponent, data: Record<string, unknown>, sco
     });
     return { name, cells: cells.join(" · ") };
   });
-  const oneLineEach = read.every(({ name, cells }) => [name, cells].filter(Boolean).join(" · ").length <= TABLE_TEXT_WIDTH);
+  const oneLineEach = read.every(
+    ({ name, cells }) => [name, cells].filter(Boolean).join(" · ").length <= TABLE_TEXT_WIDTH,
+  );
   const lines = read.flatMap(({ name, cells }) => {
     const lead = name ? `**${name}**` : "";
     if (oneLineEach || !lead || !cells) {
@@ -519,7 +533,14 @@ type Walk = {
  * template's words for that item joined, or "" when it says nothing. Undefined when there is no such template.
  * `folded` leaves what the template folds away (a Disclosure) to the web card.
  */
-function choiceTemplateLines(walk: Walk, template: unknown, options: Option[], scope: Scope, depth: number, folded: boolean): string[] | undefined {
+function choiceTemplateLines(
+  walk: Walk,
+  template: unknown,
+  options: Option[],
+  scope: Scope,
+  depth: number,
+  folded: boolean,
+): string[] | undefined {
   if (!isPlainObject(template) || typeof template.componentId !== "string" || typeof template.path !== "string") {
     return undefined;
   }
@@ -542,8 +563,16 @@ function choiceTemplateLines(walk: Walk, template: unknown, options: Option[], s
  * long as its options): one line per option, that row's words joined (what a row folds away, its Disclosure,
  * stays the web card's), its title when the row says nothing. Undefined for a choice with no row child.
  */
-function choiceSlotLines(walk: Walk, component: A2UIComponent, options: Option[], scope: Scope, depth: number): string[] | undefined {
-  return choiceTemplateLines(walk, component.children, options, scope, depth, true)?.map((line, index) => line || options[index].label);
+function choiceSlotLines(
+  walk: Walk,
+  component: A2UIComponent,
+  options: Option[],
+  scope: Scope,
+  depth: number,
+): string[] | undefined {
+  return choiceTemplateLines(walk, component.children, options, scope, depth, true)?.map(
+    (line, index) => line || options[index].label,
+  );
 }
 
 function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope: Scope, depth: number): string[] {
@@ -672,16 +701,25 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     const slot = choiceSlotLines(walk, component, options, scope, depth);
     // A row's detail (DECISIONS 67) reads on the line under its row: a channel cannot unfold it, so it shows them all.
     const details = choiceTemplateLines(walk, component.detail, options, scope, depth, false);
-    const under = (lines: string[]) => (details ? lines.flatMap((line, index) => (details[index] ? [line, details[index]] : [line])) : lines);
+    const under = (lines: string[]) =>
+      details ? lines.flatMap((line, index) => (details[index] ? [line, details[index]] : [line])) : lines;
     if (slot) {
       // Each option as the row the card draws for it; the buttons carry the titles.
-      return under(component.id === walk.buttonChoiceId ? slot.map((line, index) => `${index + 1}. ${line}`) : slot.map((line) => `• ${line}`));
+      return under(
+        component.id === walk.buttonChoiceId
+          ? slot.map((line, index) => `${index + 1}. ${line}`)
+          : slot.map((line) => `• ${line}`),
+      );
     }
     if (component.id === walk.buttonChoiceId) {
       // The buttons carry the titles; the text lists the options only when
       // they say more than their title.
       return options.some((option) => option.detail) || details?.some(Boolean)
-        ? under(options.map((option, index) => `${index + 1}. ${option.label}${option.detail ? ` · ${option.detail}` : ""}`))
+        ? under(
+            options.map(
+              (option, index) => `${index + 1}. ${option.label}${option.detail ? ` · ${option.detail}` : ""}`,
+            ),
+          )
         : [];
     }
     return under(options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`));
@@ -782,7 +820,10 @@ function holdsBlock(
   if (is(component.component)) {
     return true;
   }
-  const ids = [...(Array.isArray(component.children) ? component.children : []), ...(typeof component.child === "string" ? [component.child] : [])];
+  const ids = [
+    ...(Array.isArray(component.children) ? component.children : []),
+    ...(typeof component.child === "string" ? [component.child] : []),
+  ];
   return ids.some((id) => typeof id === "string" && holdsBlock(byId.get(id), byId, is, depth + 1));
 }
 
@@ -1053,7 +1094,11 @@ export function cardAnswerLabel(
  */
 export function revealLine(card: CardProjectionInput): string | undefined {
   for (const component of card.spec.components ?? []) {
-    if (component.component !== "ChoiceCards" || actionNameOf(component) === undefined || component.reveal === undefined) {
+    if (
+      component.component !== "ChoiceCards" ||
+      actionNameOf(component) === undefined ||
+      component.reveal === undefined
+    ) {
       continue;
     }
     const revealPath = boundPath(component.reveal);
@@ -1070,8 +1115,16 @@ export function revealLine(card: CardProjectionInput): string | undefined {
     }
     const options = optionsOf(component, card.data, undefined);
     const titles = (values: string[]) =>
-      values.map((value) => bounded(options.find((option) => option.value === value)?.label ?? oneLine(value), CARD_BUTTON_LABEL_MAX_CHARS)).join(", ");
-    const head = read.verdict === "wrong" ? `✗ ${titles(read.picked)} · ✓ ${titles(read.answer)}` : `✓ ${titles(read.answer)}`;
+      values
+        .map((value) =>
+          bounded(
+            options.find((option) => option.value === value)?.label ?? oneLine(value),
+            CARD_BUTTON_LABEL_MAX_CHARS,
+          ),
+        )
+        .join(", ");
+    const head =
+      read.verdict === "wrong" ? `✗ ${titles(read.picked)} · ✓ ${titles(read.answer)}` : `✓ ${titles(read.answer)}`;
     return read.note ? `${head}\n${oneLine(read.note)}` : head;
   }
   return undefined;

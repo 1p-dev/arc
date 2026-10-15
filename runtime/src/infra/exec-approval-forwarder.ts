@@ -287,7 +287,10 @@ function resolveForwardTargets(params: {
   cfg: PlayerOneConfig;
   config?: ExecApprovalForwardingConfig;
   request: ExecApprovalRequest;
-  resolveSessionTarget: (params: { cfg: PlayerOneConfig; request: ExecApprovalRequest }) => ExecApprovalForwardTarget | null;
+  resolveSessionTarget: (params: {
+    cfg: PlayerOneConfig;
+    request: ExecApprovalRequest;
+  }) => ExecApprovalForwardTarget | null;
 }): ForwardTarget[] {
   const mode = normalizeMode(params.config?.mode);
   const targets: ForwardTarget[] = [];

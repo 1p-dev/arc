@@ -9,7 +9,18 @@ import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/d
 import { installUiCards, markUiCardsSessionStale, type UiCardsRuntime } from "./index.js";
 import type { CardRecord, CardSpec } from "./types.js";
 
-const LIMITS = { maxComponents: 120, maxDepth: 12, maxRenderedNodes: 400, maxListItems: 100, maxVaultFields: 4, maxActionNames: 20, maxDataBytes: 32768, maxTextChars: 4000, maxLabelChars: 80, maxFieldLabelChars: 80 };
+const LIMITS = {
+  maxComponents: 120,
+  maxDepth: 12,
+  maxRenderedNodes: 400,
+  maxListItems: 100,
+  maxVaultFields: 4,
+  maxActionNames: 20,
+  maxDataBytes: 32768,
+  maxTextChars: 4000,
+  maxLabelChars: 80,
+  maxFieldLabelChars: 80,
+};
 
 function card(uiId: string, sessionKey: string): CardRecord {
   return {

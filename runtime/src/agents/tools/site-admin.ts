@@ -776,7 +776,8 @@ function resolveSandboxWriteForAgent(
   // entry's own `default` flag, else the first entry); `agents.default` is a
   // legacy field kept in the test the way `agent_delete` keeps it, so a config
   // that still carries one is not judged by a different rule than it runs by.
-  const isDefaultAgent = resolveDefaultAgentId(config as PlayerOneConfig) === agentId || config?.agents?.default === agentId;
+  const isDefaultAgent =
+    resolveDefaultAgentId(config as PlayerOneConfig) === agentId || config?.agents?.default === agentId;
   if (isDefaultAgent) {
     return {
       ok: false,

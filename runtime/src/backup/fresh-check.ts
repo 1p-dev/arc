@@ -31,11 +31,11 @@ import { isManagedInfrastructureCredential } from "../agents/auth-profiles/crede
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
-import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";

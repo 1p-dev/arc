@@ -162,7 +162,10 @@ export interface PlayerOneAuthService {
   getUser(id: string): PlayerOneAuthUser | null;
   getUserByUsername(username: string): PlayerOneAuthUser | null;
   createUser(username: string, password: string, role?: string): Promise<PlayerOneAuthUser | null>;
-  updateUser(id: string, changes: { password?: string | null; role?: string | null }): Promise<PlayerOneAuthUser | null>;
+  updateUser(
+    id: string,
+    changes: { password?: string | null; role?: string | null },
+  ): Promise<PlayerOneAuthUser | null>;
   deleteUser(id: string): boolean;
 
   issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
@@ -785,7 +788,9 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       // A store that cannot be read starts this process with no sessions,
       // which is what every restart did before it existed. It must never stop
       // the gateway coming up.
-      logWarn(`player-one-auth: session store could not be read, every browser starts signed out: ${describeError(error)}`);
+      logWarn(
+        `player-one-auth: session store could not be read, every browser starts signed out: ${describeError(error)}`,
+      );
       return;
     }
 
@@ -880,6 +885,8 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   }
 }
 
-export async function createPlayerOneAuthService(options: PlayerOneAuthServiceOptions = {}): Promise<PlayerOneAuthService> {
+export async function createPlayerOneAuthService(
+  options: PlayerOneAuthServiceOptions = {},
+): Promise<PlayerOneAuthService> {
   return await InMemoryPlayerOneAuthService.create(options);
 }

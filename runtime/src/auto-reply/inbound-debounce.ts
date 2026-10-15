@@ -18,7 +18,11 @@ const resolveChannelOverride = (params: {
   return resolveMs(params.byChannel[params.channel]);
 };
 
-export function resolveInboundDebounceMs(params: { cfg: PlayerOneConfig; channel: string; overrideMs?: number }): number {
+export function resolveInboundDebounceMs(params: {
+  cfg: PlayerOneConfig;
+  channel: string;
+  overrideMs?: number;
+}): number {
   const inbound = params.cfg.messages?.inbound;
   const override = resolveMs(params.overrideMs);
   const byChannel = resolveChannelOverride({

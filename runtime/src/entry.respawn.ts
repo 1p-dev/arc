@@ -50,7 +50,11 @@ export function buildCliRespawnPlan(
       execPath,
       includeDarwinDefaults: false,
     }).NODE_EXTRA_CA_CERTS;
-  if (autoNodeExtraCaCerts && !isTruthyEnvValue(env[PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY]) && !env.NODE_EXTRA_CA_CERTS) {
+  if (
+    autoNodeExtraCaCerts &&
+    !isTruthyEnvValue(env[PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY]) &&
+    !env.NODE_EXTRA_CA_CERTS
+  ) {
     childEnv.NODE_EXTRA_CA_CERTS = autoNodeExtraCaCerts;
     childEnv[PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY] = "1";
     needsRespawn = true;

@@ -28,7 +28,6 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { waitForProvisionedAgent } from "./player-one-instance.js";
 import { waitForResponsiveInstance } from "./harness-provider.js";
 import {
   exchangeBySend,
@@ -41,6 +40,7 @@ import {
   type SentExchange,
 } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
+import { waitForProvisionedAgent } from "./player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 const CASE_TIMEOUT_MS = 12 * 60 * 1000;

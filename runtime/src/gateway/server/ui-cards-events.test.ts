@@ -63,7 +63,11 @@ describe("ui.cards.changed", () => {
 
     expect(reader.socket.send).toHaveBeenCalledTimes(1);
     expect(writer.socket.send).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(reader.socket.send.mock.calls[0]?.[0] as string)).toMatchObject({ type: "event", event: "ui.cards.changed", payload: CHANGE });
+    expect(JSON.parse(reader.socket.send.mock.calls[0]?.[0] as string)).toMatchObject({
+      type: "event",
+      event: "ui.cards.changed",
+      payload: CHANGE,
+    });
     // In the subscriber set and still told nothing: the guard asks READ.
     expect(unscoped.socket.send).not.toHaveBeenCalled();
     expect(node.socket.send).not.toHaveBeenCalled();

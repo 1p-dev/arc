@@ -24,6 +24,7 @@ import {
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import type { UiResponseStamp } from "../ui-cards/stamp.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
   type EmbeddedRunOrigin,
@@ -35,7 +36,6 @@ import {
 } from "./pi-embedded-runner/runs.js";
 import { armSteerForNextRun } from "./steering-armed.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
-import type { UiResponseStamp } from "../ui-cards/stamp.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at

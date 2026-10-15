@@ -1,5 +1,8 @@
 import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
-import { transcribeOpenAiCompatibleAudio, type MediaUnderstandingProvider } from "player-one/plugin-sdk/media-understanding";
+import {
+  transcribeOpenAiCompatibleAudio,
+  type MediaUnderstandingProvider,
+} from "player-one/plugin-sdk/media-understanding";
 
 const DEFAULT_MISTRAL_AUDIO_BASE_URL = "https://api.mistral.ai/v1";
 

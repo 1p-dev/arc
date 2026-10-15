@@ -14,7 +14,11 @@ import {
 import { writeConfigFile } from "player-one/plugin-sdk/config-runtime";
 import { SessionStore, upsertSessionStoreEntry } from "player-one/plugin-sdk/config-runtime";
 import type { DmPolicy } from "player-one/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import type {
+  TelegramDirectConfig,
+  TelegramGroupConfig,
+  TelegramTopicConfig,
+} from "player-one/plugin-sdk/config-runtime";
 import { applyModelOverrideToSessionEntry } from "player-one/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,

@@ -40,21 +40,24 @@ describe("assertNoPathAliasEscape", () => {
   it.runIf(process.platform !== "win32")(
     "rejects broken targets that traverse via an in-root symlink alias",
     async () => {
-      await withTempDir({ prefix: "player-one-path-alias-", parentDir: process.cwd(), subdir: "root" }, async (root) => {
-        const outside = path.join(path.dirname(root), "outside");
-        await fs.mkdir(outside, { recursive: true });
-        await fs.symlink(outside, path.join(root, "hop"));
-        const linkPath = path.join(root, "jump");
-        await fs.symlink(path.join("hop", "missing", "owned.txt"), linkPath);
+      await withTempDir(
+        { prefix: "player-one-path-alias-", parentDir: process.cwd(), subdir: "root" },
+        async (root) => {
+          const outside = path.join(path.dirname(root), "outside");
+          await fs.mkdir(outside, { recursive: true });
+          await fs.symlink(outside, path.join(root, "hop"));
+          const linkPath = path.join(root, "jump");
+          await fs.symlink(path.join("hop", "missing", "owned.txt"), linkPath);
 
-        await expect(
-          assertNoPathAliasEscape({
-            absolutePath: linkPath,
-            rootPath: root,
-            boundaryLabel: "sandbox root",
-          }),
-        ).rejects.toThrow(/Symlink escapes sandbox root/);
-      });
+          await expect(
+            assertNoPathAliasEscape({
+              absolutePath: linkPath,
+              rootPath: root,
+              boundaryLabel: "sandbox root",
+            }),
+          ).rejects.toThrow(/Symlink escapes sandbox root/);
+        },
+      );
     },
   );
 });

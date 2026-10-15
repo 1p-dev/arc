@@ -7,7 +7,6 @@ import { WebSocket } from "ws";
 import { MINIMAL_TEST_GATEWAY_ENV, requestMinimalTestGateway } from "../canon/test-gateway-mode.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
 import { resolveMainSessionKeyFromConfig, saveSessionStore, type SessionEntry } from "../config/sessions.js";
-import { closeOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -17,6 +16,7 @@ import {
 import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
 import { rawDataToString } from "../infra/ws.js";
 import { resetLogger, setLoggerOverride } from "../logging.js";
+import { closeOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { clearGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import {
   DEFAULT_AGENT_ID,

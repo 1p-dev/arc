@@ -255,7 +255,10 @@ async function resolveGatewayPasswordSecretRef(cfg: PlayerOneConfig, env: NodeJS
   };
 }
 
-async function materializePairingSetupAuthConfig(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): Promise<PlayerOneConfig> {
+async function materializePairingSetupAuthConfig(
+  cfg: PlayerOneConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<PlayerOneConfig> {
   const cfgWithToken = await resolveGatewayTokenSecretRef(cfg, env);
   return await resolveGatewayPasswordSecretRef(cfgWithToken, env);
 }

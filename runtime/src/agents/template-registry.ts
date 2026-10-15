@@ -787,11 +787,14 @@ type TemplateCacheState = {
   lite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null;
 };
 
-const cache = resolveGlobalSingleton<TemplateCacheState>(Symbol.for("player-one.agents.template-registry.cache"), () => ({
-  templates: null,
-  summaries: null,
-  lite: null,
-}));
+const cache = resolveGlobalSingleton<TemplateCacheState>(
+  Symbol.for("player-one.agents.template-registry.cache"),
+  () => ({
+    templates: null,
+    summaries: null,
+    lite: null,
+  }),
+);
 
 /** Path to the pre-built bundled-gallery index. Produced at build time by
  * `runtime/scripts/build-gallery-index.mjs` (a gateway build step since chunk 23). Lives next to the bundled

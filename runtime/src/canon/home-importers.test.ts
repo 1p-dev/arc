@@ -182,7 +182,9 @@ describe("the legacy sessions dir hangs off the canon's config home", () => {
     for (const layout of layouts(home)) {
       withProcessEnv(layout.env, () => {
         const candidates = resolveSessionTranscriptCandidates("abc123", undefined);
-        expect(`${layout.name}: ${candidates.join("|")}`).toContain(path.join(resolvePlayerOneConfigHome(), "sessions"));
+        expect(`${layout.name}: ${candidates.join("|")}`).toContain(
+          path.join(resolvePlayerOneConfigHome(), "sessions"),
+        );
       });
     }
   });

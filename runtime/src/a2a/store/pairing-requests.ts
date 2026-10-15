@@ -24,8 +24,8 @@
 
 import crypto from "node:crypto";
 import type { A2aGrantDirection } from "../../canon/a2a-grant-state.js";
-import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { pruneUnapprovedA2aPeers } from "./peers.js";
 import { db, type Row, rowToPairingRequest } from "./rows.js";
 import type { A2aPairingClaimedOwner, A2aPairingRequest } from "./types.js";

@@ -84,7 +84,10 @@ function shouldPersistGeneratedToken(params: {
   return true;
 }
 
-function replaceUnavailableGatewayAuthRef(cfg: PlayerOneConfig, options: { disableTailscaleFunnel: boolean }): PlayerOneConfig {
+function replaceUnavailableGatewayAuthRef(
+  cfg: PlayerOneConfig,
+  options: { disableTailscaleFunnel: boolean },
+): PlayerOneConfig {
   return {
     ...cfg,
     gateway: {
@@ -412,7 +415,10 @@ export async function ensureGatewayStartupAuth(params: {
   };
 }
 
-export function assertHooksTokenSeparateFromGatewayAuth(params: { cfg: PlayerOneConfig; auth: ResolvedGatewayAuth }): void {
+export function assertHooksTokenSeparateFromGatewayAuth(params: {
+  cfg: PlayerOneConfig;
+  auth: ResolvedGatewayAuth;
+}): void {
   if (params.cfg.hooks?.enabled !== true) {
     return;
   }

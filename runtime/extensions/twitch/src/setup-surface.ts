@@ -201,7 +201,11 @@ export async function configureWithEnvToken(
   return { cfg: cfgWithAccount };
 }
 
-function setTwitchAccessControl(cfg: PlayerOneConfig, allowedRoles: TwitchRole[], requireMention: boolean): PlayerOneConfig {
+function setTwitchAccessControl(
+  cfg: PlayerOneConfig,
+  allowedRoles: TwitchRole[],
+  requireMention: boolean,
+): PlayerOneConfig {
   const account = getAccountConfig(cfg, DEFAULT_ACCOUNT_ID);
   if (!account) {
     return cfg;

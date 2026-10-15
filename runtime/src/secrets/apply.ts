@@ -582,7 +582,11 @@ function asConfigPathRoot(store: MutableAuthProfileStore): PlayerOneConfig {
   return store as unknown as PlayerOneConfig;
 }
 
-function resolveAuthStorePathForAgent(params: { nextConfig: PlayerOneConfig; stateDir: string; agentId: string }): string {
+function resolveAuthStorePathForAgent(params: {
+  nextConfig: PlayerOneConfig;
+  stateDir: string;
+  agentId: string;
+}): string {
   const normalizedAgentId = normalizeAgentId(params.agentId);
   const configuredAgentDir = resolveAgentConfig(params.nextConfig, normalizedAgentId)?.agentDir?.trim();
   if (configuredAgentDir) {

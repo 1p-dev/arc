@@ -14,9 +14,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "state"
-          ]
+          "children": ["state"]
         },
         {
           "id": "state",

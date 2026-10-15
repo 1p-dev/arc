@@ -154,7 +154,11 @@ describe("applyModelDefaults", () => {
 
   it("gives a stale mistral row the catalogue does not name the default output cap", () => {
     const next = applyModelDefaults(
-      buildMistralProviderConfig({ modelId: "player-one-uncatalogued-model", contextWindow: 262_144, maxTokens: 262_144 }),
+      buildMistralProviderConfig({
+        modelId: "player-one-uncatalogued-model",
+        contextWindow: 262_144,
+        maxTokens: 262_144,
+      }),
     );
     expect(next.models?.providers?.mistral?.models?.[0]?.maxTokens).toBe(8192);
   });

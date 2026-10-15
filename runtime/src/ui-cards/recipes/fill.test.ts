@@ -88,8 +88,21 @@ const SCRATCH: Recipe = {
   summary: "Sample line",
   components: [
     { id: "root", component: "Column", children: ["picks", "tabs", "go"] },
-    { id: "picks", component: "ChoiceCards", options: { path: "/picks" }, value: { path: "/selection" }, action: { event: { name: "choose" } } },
-    { id: "tabs", component: "Tabs", tabs: [{ title: { path: "/weeks/0/name" }, child: "w1" }, { title: { path: "/weeks/1/name" }, child: "w2" }] },
+    {
+      id: "picks",
+      component: "ChoiceCards",
+      options: { path: "/picks" },
+      value: { path: "/selection" },
+      action: { event: { name: "choose" } },
+    },
+    {
+      id: "tabs",
+      component: "Tabs",
+      tabs: [
+        { title: { path: "/weeks/0/name" }, child: "w1" },
+        { title: { path: "/weeks/1/name" }, child: "w2" },
+      ],
+    },
     { id: "w1", component: "Text", text: { path: "/weeks/0/note" } },
     { id: "w2", component: "Text", text: { path: "/weeks/1/note" } },
     { id: "go", component: "Button", label: { path: "/go" }, action: { event: { name: "go" } } },
@@ -136,8 +149,15 @@ describe("a fill", () => {
   it("draws the agent's own data under the recipe's components, verbatim, with more or fewer items than the sample", () => {
     const results = recipe("linked-rows");
     const sample = results.data?.results as Array<Record<string, unknown>>;
-    for (const items of [sample.slice(0, 1), [...sample, ...sample].map((item, index) => ({ ...item, value: `r${index}` }))]) {
-      const { outcome, built } = filled(results, { recipe: "linked-rows", title: "Car sites", data: { results: items } });
+    for (const items of [
+      sample.slice(0, 1),
+      [...sample, ...sample].map((item, index) => ({ ...item, value: `r${index}` })),
+    ]) {
+      const { outcome, built } = filled(results, {
+        recipe: "linked-rows",
+        title: "Car sites",
+        data: { results: items },
+      });
       expect(outcome.ok && outcome.show.components).toEqual(results.components);
       expect(built.ok && built.record.data).toEqual({ results: items });
       expect(built).toEqual(asComponents(results, { results: items }, { title: "Car sites" }));
@@ -156,8 +176,16 @@ describe("the head of a fill", () => {
   const data = results.data;
 
   it("is the agent's title and summary when it gives them", () => {
-    const { outcome } = filled(results, { recipe: "linked-rows", data, title: "Car sites in Germany", summary: "Five, by traffic" });
-    expect(outcome.ok && [outcome.show.title, outcome.show.summary]).toEqual(["Car sites in Germany", "Five, by traffic"]);
+    const { outcome } = filled(results, {
+      recipe: "linked-rows",
+      data,
+      title: "Car sites in Germany",
+      summary: "Five, by traffic",
+    });
+    expect(outcome.ok && [outcome.show.title, outcome.show.summary]).toEqual([
+      "Car sites in Germany",
+      "Five, by traffic",
+    ]);
   });
 
   it("falls back to the recipe's title and summary together when the agent gives neither", () => {
@@ -192,11 +220,15 @@ describe("the final actions of a fill", () => {
   it("make a display card when the agent passes none: a show-me ask drops the pick", () => {
     const { outcome, built } = filled(flights, { recipe: "route-rows", data: flights.data, finalActions: [] });
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
-    const pick = outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
+    const pick = outcome.ok
+      ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards")
+      : undefined;
     expect(pick).toBeDefined();
     expect(pick).not.toHaveProperty("action");
     // Everything else is the recipe's, and the recipe itself is untouched.
-    const others = outcome.ok ? (outcome.show.components as Recipe["components"]).filter((component) => component !== pick) : [];
+    const others = outcome.ok
+      ? (outcome.show.components as Recipe["components"]).filter((component) => component !== pick)
+      : [];
     expect(others).toEqual(flights.components.filter((component) => component.component !== "ChoiceCards"));
     expect(flights.components.find((component) => component.component === "ChoiceCards")).toHaveProperty("action");
   });
@@ -207,14 +239,19 @@ describe("the final actions of a fill", () => {
       const { outcome, built } = filled(source, { recipe: name, data: source.data, finalActions: [] });
       expect(built.ok, `${name}: ${JSON.stringify(built.ok ? null : built.errors)}`).toBe(true);
       expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
-      const pick = outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
+      const pick = outcome.ok
+        ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards")
+        : undefined;
       expect(pick, name).not.toHaveProperty("action");
     }
     // What made each pick answer on a press is still there, and asks nothing of a choice with no action.
-    const kept = (name: string) => filled(recipe(name), { recipe: name, data: recipe(name).data, finalActions: [] }).outcome;
+    const kept = (name: string) =>
+      filled(recipe(name), { recipe: name, data: recipe(name).data, finalActions: [] }).outcome;
     const pickOf = (name: string) => {
       const outcome = kept(name);
-      return outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
+      return outcome.ok
+        ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards")
+        : undefined;
     };
     expect(pickOf("one-tap")).toMatchObject({ autoSubmit: true });
     expect(pickOf("spec-table")).toMatchObject({ layout: "columns" });
@@ -230,8 +267,14 @@ describe("the final actions of a fill", () => {
       expect(built.ok ? [] : built.errors, name).toEqual([]);
       expect(built.ok && [built.record.finalActions, built.record.wait], name).toEqual([[], false]);
       const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
-      expect(components.filter((component) => component.component === "Button"), name).toEqual([]);
-      expect(components.filter((component) => component.action !== undefined), name).toEqual([]);
+      expect(
+        components.filter((component) => component.component === "Button"),
+        name,
+      ).toEqual([]);
+      expect(
+        components.filter((component) => component.action !== undefined),
+        name,
+      ).toEqual([]);
       // Nothing points at what left.
       const ids = new Set(components.map((component) => component.id));
       for (const component of components) {
@@ -240,10 +283,17 @@ describe("the final actions of a fill", () => {
         }
       }
       // The recipe itself is untouched.
-      expect(source.components.some((component) => component.component === "Button"), name).toBe(true);
+      expect(
+        source.components.some((component) => component.component === "Button"),
+        name,
+      ).toBe(true);
     }
     // plan-to-approve's actions row held only the two buttons: it leaves with them, and the root no longer names it.
-    const plan = filled(recipe("plan-to-approve"), { recipe: "plan-to-approve", data: recipe("plan-to-approve").data, finalActions: [] }).outcome;
+    const plan = filled(recipe("plan-to-approve"), {
+      recipe: "plan-to-approve",
+      data: recipe("plan-to-approve").data,
+      finalActions: [],
+    }).outcome;
     const planComponents = plan.ok ? (plan.show.components as Recipe["components"]) : [];
     expect(planComponents.map((component) => component.id)).not.toContain("actions");
     expect(planComponents.find((component) => component.id === "root")?.children).toEqual(["weeks"]);
@@ -254,21 +304,27 @@ describe("the final actions of a fill", () => {
     const { outcome, built } = filled(plan, { recipe: "plan-to-approve", data: plan.data, finalActions: ["approve"] });
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["approve"], true]);
     const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
-    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual(["approve"]);
+    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual([
+      "approve",
+    ]);
     expect(components.find((component) => component.id === "actions")?.children).toEqual(["approve"]);
   });
 
-  it("take out score-review's retry for a perfect round: finalActions [\"more\"] keeps one button and no misses (DECISIONS 88)", () => {
+  it('take out score-review\'s retry for a perfect round: finalActions ["more"] keeps one button and no misses (DECISIONS 88)', () => {
     const source = recipe("score-review");
     const data = { stats: [{ label: "Score", value: "5 of 5" }], moreLabel: "Five more" };
     const { outcome, built } = filled(source, { recipe: "score-review", data, finalActions: ["more"] });
     expect(built.ok ? [] : built.errors).toEqual([]);
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["more"], true]);
     const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
-    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual(["more"]);
+    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual([
+      "more",
+    ]);
     expect(components.find((component) => component.id === "actions")?.children).toEqual(["more"]);
     // Its words are not asked for once it has gone; the one left needs its own.
-    expect(fillRecipe(source, { recipe: "score-review", data: { stats: data.stats }, finalActions: ["more"] })).toMatchObject({
+    expect(
+      fillRecipe(source, { recipe: "score-review", data: { stats: data.stats }, finalActions: ["more"] }),
+    ).toMatchObject({
       ok: false,
       errors: [{ path: "/data/moreLabel" }],
     });
@@ -279,7 +335,9 @@ describe("the final actions of a fill", () => {
     const one = recipe("one-thing");
     const { rows: _rows, ...noOffers } = one.data ?? {};
     const offersOf = (outcome: ReturnType<typeof fillRecipe>) =>
-      outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.id === "offers") : undefined;
+      outcome.ok
+        ? (outcome.show.components as Recipe["components"]).find((component) => component.id === "offers")
+        : undefined;
     for (const [why, args] of [
       ["the list left out", { recipe: "one-thing", data: noOffers }],
       ["an empty list", { recipe: "one-thing", data: { ...noOffers, rows: [] } }],
@@ -301,9 +359,18 @@ describe("the final actions of a fill", () => {
 
   it("keep a pick that has options anywhere the card draws it: time-slots with one day of entries waits, with none it is a display", () => {
     const slots = recipe("time-slots");
-    const [week] = (slots.data?.weeks ?? []) as Array<{ name: string; badge: unknown; days: Array<{ name: string; entries: unknown[] }> }>;
-    const days = (entries: (index: number) => unknown[]) => ({ weeks: [{ ...week, days: (week?.days ?? []).map((day, index) => ({ ...day, entries: entries(index) })) }] });
-    const some = filled(slots, { recipe: "time-slots", data: days((index) => (index === 0 ? (week?.days[0]?.entries ?? []) : [])) });
+    const [week] = (slots.data?.weeks ?? []) as Array<{
+      name: string;
+      badge: unknown;
+      days: Array<{ name: string; entries: unknown[] }>;
+    }>;
+    const days = (entries: (index: number) => unknown[]) => ({
+      weeks: [{ ...week, days: (week?.days ?? []).map((day, index) => ({ ...day, entries: entries(index) })) }],
+    });
+    const some = filled(slots, {
+      recipe: "time-slots",
+      data: days((index) => (index === 0 ? (week?.days[0]?.entries ?? []) : [])),
+    });
     expect(some.built.ok && [some.built.record.finalActions, some.built.record.wait]).toEqual([["choose"], true]);
     const none = filled(slots, { recipe: "time-slots", data: days(() => []) });
     expect(none.built.ok && [none.built.record.finalActions, none.built.record.wait]).toEqual([[], false]);
@@ -312,15 +379,26 @@ describe("the final actions of a fill", () => {
   it("keep an action a Button answers, or a selector with literal options, whatever the data leaves out", () => {
     // pick-one's Button submits its picker: the fill cannot tie a Button to a list, so it stays, and asks for its words.
     const pickOne = recipe("pick-one");
-    expect(fillRecipe(pickOne, { recipe: "pick-one", data: { chooseLabel: "Book it" } })).toMatchObject({ ok: true, show: { finalActions: ["choose"] } });
+    expect(fillRecipe(pickOne, { recipe: "pick-one", data: { chooseLabel: "Book it" } })).toMatchObject({
+      ok: true,
+      show: { finalActions: ["choose"] },
+    });
     const literal: Recipe = {
       ...SCRATCH,
-      components: SCRATCH.components.map((component) => (component.id === "picks" ? { ...component, options: [{ value: "a", title: "A" }] } : component)),
+      components: SCRATCH.components.map((component) =>
+        component.id === "picks" ? { ...component, options: [{ value: "a", title: "A" }] } : component,
+      ),
     };
     const { weeks } = SCRATCH.data as { weeks: unknown };
-    expect(fillRecipe(literal, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({ ok: true, show: { finalActions: ["choose"] } });
+    expect(fillRecipe(literal, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({
+      ok: true,
+      show: { finalActions: ["choose"] },
+    });
     // The scratch card's bound pick with no picks is dropped; its Button's own action was never final.
-    expect(fillRecipe(SCRATCH, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({ ok: true, show: { finalActions: [] } });
+    expect(fillRecipe(SCRATCH, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({
+      ok: true,
+      show: { finalActions: [] },
+    });
   });
 
   it("ask no words of a Button they take out: pick-one shows its options without a chooseLabel, and needs one with its pick", () => {
@@ -329,13 +407,17 @@ describe("the final actions of a fill", () => {
     expect(fillRecipe(pickOne, { recipe: "pick-one", data: { options }, finalActions: [] }).ok).toBe(true);
     expect(fillRecipe(pickOne, { recipe: "pick-one", data: { options } })).toEqual({
       ok: false,
-      errors: [expect.objectContaining({ path: "/data/chooseLabel", message: "missing: the card's Button.label reads it" })],
+      errors: [
+        expect.objectContaining({ path: "/data/chooseLabel", message: "missing: the card's Button.label reads it" }),
+      ],
     });
   });
 
   it("are refused as any call's are when they name an action the card does not declare", () => {
     const { built } = filled(flights, { recipe: "route-rows", data: flights.data, finalActions: ["book"] });
-    expect(built.ok ? [] : built.errors).toEqual([{ path: "/finalActions/0", message: '"book" is not an action of this card', hint: "Declared: choose." }]);
+    expect(built.ok ? [] : built.errors).toEqual([
+      { path: "/finalActions/0", message: '"book" is not an action of this card', hint: "Declared: choose." },
+    ]);
   });
 });
 
@@ -351,12 +433,17 @@ describe("data not shaped like the sample", () => {
         hint: `linked-rows takes data shaped like its sample: ${describeSampleShape(results.data)}`,
       },
     ]);
-    expect(describeSampleShape(results.data)).toBe("{ results: [{ value, title, description, meta, image, alt, links: [{ label, href }] }] }");
+    expect(describeSampleShape(results.data)).toBe(
+      "{ results: [{ value, title, description, meta, image, alt, links: [{ label, href }] }] }",
+    );
   });
 
   it("names the nearest key for a slip", () => {
     const [error] = checkFillData(results, { result: [] });
-    expect(error).toMatchObject({ path: "/data/result", hint: expect.stringMatching(/^did you mean "results"\? linked-rows takes data shaped like its sample: /) });
+    expect(error).toMatchObject({
+      path: "/data/result",
+      hint: expect.stringMatching(/^did you mean "results"\? linked-rows takes data shaped like its sample: /),
+    });
   });
 
   it("is refused for each wrong kind of value: an object, a list, a text, true or false, a null", () => {
@@ -371,7 +458,9 @@ describe("data not shaped like the sample", () => {
       [{ results: [{ title: null }] }, "/data/results/0/title", /null: leave out a value/],
     ];
     for (const [data, path, message] of cases) {
-      expect(checkFillData(results, data), JSON.stringify(data)).toEqual([expect.objectContaining({ path, message: expect.stringMatching(message) })]);
+      expect(checkFillData(results, data), JSON.stringify(data)).toEqual([
+        expect.objectContaining({ path, message: expect.stringMatching(message) }),
+      ]);
     }
     expect(checkFillData(status, { ...status.data, state: { label: "Running", tone: "info", busy: "yes" } })).toEqual([
       expect.objectContaining({ path: "/data/state/busy", message: "must be true or false, as in the sample" }),
@@ -388,7 +477,9 @@ describe("data not shaped like the sample", () => {
       expect.objectContaining({
         path: "/data/products",
         message: "this recipe draws exactly 3 here (got 2)",
-        hint: expect.stringMatching(/^send 3, or send the recipe's components adapted for another count\. spec-table takes data shaped like its sample: /),
+        hint: expect.stringMatching(
+          /^send 3, or send the recipe's components adapted for another count\. spec-table takes data shaped like its sample: /,
+        ),
       }),
     ]);
     // A tab per item: one up to the recipe's tabs, so none or one more is refused.
@@ -398,7 +489,9 @@ describe("data not shaped like the sample", () => {
         expect.objectContaining({
           path: "/data/weeks",
           message: `this recipe draws one to 2 here, a tab each (got ${weeks.length})`,
-          hint: expect.stringMatching(/^send one to 2, or send the recipe's components adapted for more\. scratch takes data shaped like its sample: /),
+          hint: expect.stringMatching(
+            /^send one to 2, or send the recipe's components adapted for more\. scratch takes data shaped like its sample: /,
+          ),
         }),
       ]);
     }
@@ -425,14 +518,21 @@ describe("data not shaped like the sample", () => {
   it("is refused past the most a component takes", () => {
     const picks = Array.from({ length: 13 }, (_, index) => ({ value: `v${index}`, title: `T${index}` }));
     expect(checkFillData(SCRATCH, { ...SCRATCH.data, picks })).toEqual([
-      expect.objectContaining({ path: "/data/picks", message: "at most 12 here, the most a ChoiceCards.options takes (got 13)" }),
+      expect.objectContaining({
+        path: "/data/picks",
+        message: "at most 12 here, the most a ChoiceCards.options takes (got 13)",
+      }),
     ]);
   });
 
   it("refuses a recipe with no data to fill, pointing at its components", () => {
     const literal: Recipe = { ...SCRATCH, data: undefined };
     expect(checkFillData(literal, { picks: [] })).toEqual([
-      { path: "/data", message: "the scratch recipe has no data to fill", hint: "Send its components adapted, with your own values." },
+      {
+        path: "/data",
+        message: "the scratch recipe has no data to fill",
+        hint: "Send its components adapted, with your own values.",
+      },
     ]);
   });
 
@@ -445,10 +545,15 @@ describe("data not shaped like the sample", () => {
 describe("the tabs of a fill", () => {
   it("are one per item the agent gives, up to the recipe's: a tab and what only it draws leave with the item", () => {
     const sample = SCRATCH.data?.weeks as unknown[];
-    const { outcome, built } = filled(SCRATCH, { recipe: "scratch", data: { ...SCRATCH.data, weeks: sample.slice(0, 1) } });
+    const { outcome, built } = filled(SCRATCH, {
+      recipe: "scratch",
+      data: { ...SCRATCH.data, weeks: sample.slice(0, 1) },
+    });
     expect(built.ok ? [] : built.errors).toEqual([]);
     const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
-    expect(components.find((component) => component.id === "tabs")?.tabs).toEqual([{ title: { path: "/weeks/0/name" }, child: "w1" }]);
+    expect(components.find((component) => component.id === "tabs")?.tabs).toEqual([
+      { title: { path: "/weeks/0/name" }, child: "w1" },
+    ]);
     expect(components.map((component) => component.id)).not.toContain("w2");
     // The details keep the card as it was shown, so a rebuild draws one tab too; the recipe is untouched.
     expect(outcome.ok && outcome.details.components).toEqual(components);
@@ -459,21 +564,33 @@ describe("the tabs of a fill", () => {
     const stays = recipe("tabbed-detail");
     const list = (stays.data?.stays ?? []) as unknown[];
     for (const count of [1, 2]) {
-      const { outcome, built } = filled(stays, { recipe: "tabbed-detail", data: { ...stays.data, stays: list.slice(0, count) } });
+      const { outcome, built } = filled(stays, {
+        recipe: "tabbed-detail",
+        data: { ...stays.data, stays: list.slice(0, count) },
+      });
       expect(built.ok ? [] : built.errors, String(count)).toEqual([]);
       const ids = outcome.ok ? (outcome.show.components as Recipe["components"]).map((component) => component.id) : [];
-      expect(ids.filter((id) => id.startsWith("stay3")), String(count)).toEqual([]);
-      expect(ids.some((id) => id.startsWith("stay2")), String(count)).toBe(count === 2);
+      expect(
+        ids.filter((id) => id.startsWith("stay3")),
+        String(count),
+      ).toEqual([]);
+      expect(
+        ids.some((id) => id.startsWith("stay2")),
+        String(count),
+      ).toBe(count === 2);
     }
     const plan = recipe("plan-to-approve");
     const weeks = (plan.data?.weeks ?? []) as unknown[];
-    expect(filled(plan, { recipe: "plan-to-approve", data: { ...plan.data, weeks: weeks.slice(0, 1) } }).built.ok).toBe(true);
+    expect(filled(plan, { recipe: "plan-to-approve", data: { ...plan.data, weeks: weeks.slice(0, 1) } }).built.ok).toBe(
+      true,
+    );
   });
 });
 
 describe("the time-slots recipe (steering round 24)", () => {
   const slots = recipe("time-slots");
-  const components = (outcome: ReturnType<typeof fillRecipe>) => (outcome.ok ? (outcome.show.components as Recipe["components"]) : []);
+  const components = (outcome: ReturnType<typeof fillRecipe>) =>
+    outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
 
   it("draws days of timed entries, not a plan to approve: a tile per week with its pill, each day's entries a pick with the time", () => {
     // Its hint said "days of timed entries, to show or pick" while its body was the approval plan (Approve and
@@ -484,11 +601,23 @@ describe("the time-slots recipe (steering round 24)", () => {
     const tabs = slots.components.find((component) => component.component === "Tabs");
     expect((tabs?.tabs as Array<{ badge?: unknown }> | undefined)?.every((tab) => tab.badge !== undefined)).toBe(true);
     const pick = slots.components.find((component) => component.component === "ChoiceCards");
-    expect(pick).toMatchObject({ options: { path: "entries" }, value: { path: "/selection" }, autoSubmit: true, action: { event: { name: "choose" } } });
+    expect(pick).toMatchObject({
+      options: { path: "entries" },
+      value: { path: "/selection" },
+      autoSubmit: true,
+      action: { event: { name: "choose" } },
+    });
     expect(JSON.stringify(slots)).not.toMatch(/approve|revise|Suggest changes/i);
     // Each entry is a pick: its value, its words and the time in meta.
     const weeks = slots.data?.weeks as Array<{ days: Array<{ entries: Array<Record<string, unknown>> }> }>;
-    expect(Object.keys(weeks[0]?.days[0]?.entries[0] ?? {})).toEqual(["value", "title", "meta", "description", "badge", "tone"]);
+    expect(Object.keys(weeks[0]?.days[0]?.entries[0] ?? {})).toEqual([
+      "value",
+      "title",
+      "meta",
+      "description",
+      "badge",
+      "tone",
+    ]);
   });
 
   it("is a card to read with finalActions []: nothing answers and it does not wait", () => {
@@ -520,22 +649,40 @@ describe("the time-slots recipe (steering round 24)", () => {
     expect(withoutAnswers(checklist.data, checklist.components, checklist.data)).toBe(checklist.data);
     // Each item of a list the card repeats over is bound as the list's item: a key its template reads is the item's own.
     expect(checkFillData(slots, { weeks: weeks.map((week) => ({ ...week, chosen: 1 })) })).toEqual(
-      weeks.map((_, i) => expect.objectContaining({ path: `/data/weeks/${i}/chosen`, message: "not a key of the time-slots recipe's data here (name, badge, days)" })),
+      weeks.map((_, i) =>
+        expect.objectContaining({
+          path: `/data/weeks/${i}/chosen`,
+          message: "not a key of the time-slots recipe's data here (name, badge, days)",
+        }),
+      ),
     );
     expect(checkFillData(slots, { ...slots.data, chosen: pick })).toEqual([
-      expect.objectContaining({ path: "/data/chosen", message: "not a key of the time-slots recipe's data here (weeks)" }),
+      expect.objectContaining({
+        path: "/data/chosen",
+        message: "not a key of the time-slots recipe's data here (weeks)",
+      }),
     ]);
   });
 
   it("shows one week as one tile, a timetable or what is on, and refuses four", () => {
     const weeks = (slots.data?.weeks ?? []) as unknown[];
-    const one = filled(slots, { recipe: "time-slots", title: "School week", data: { weeks: weeks.slice(1, 2) }, finalActions: [] });
+    const one = filled(slots, {
+      recipe: "time-slots",
+      title: "School week",
+      data: { weeks: weeks.slice(1, 2) },
+      finalActions: [],
+    });
     expect(one.built.ok ? [] : one.built.errors).toEqual([]);
     expect(components(one.outcome).find((component) => component.component === "Tabs")?.tabs).toHaveLength(1);
     expect(components(one.outcome).map((component) => component.id)).not.toContain("week3");
     expect(fillRecipe(slots, { recipe: "time-slots", data: { weeks: [...weeks, weeks[0]] } })).toEqual({
       ok: false,
-      errors: [expect.objectContaining({ path: "/data/weeks", message: "this recipe draws one to 3 here, a tab each (got 4)" })],
+      errors: [
+        expect.objectContaining({
+          path: "/data/weeks",
+          message: "this recipe draws one to 3 here, a tab each (got 4)",
+        }),
+      ],
     });
   });
 });
@@ -544,7 +691,8 @@ describe("a link to the original page (ruling 62) in a fill", () => {
   const stays = recipe("picture-tiles");
   const sample = (stays.data?.stays ?? []) as Array<Record<string, unknown>>;
   const withoutWords = sample.map(({ link: _link, ...rest }) => rest);
-  const linksOf = (data: unknown, list: string) => ((data as Record<string, Array<{ link?: unknown }>>)[list] ?? []).map((item) => item.link);
+  const linksOf = (data: unknown, list: string) =>
+    ((data as Record<string, Array<{ link?: unknown }>>)[list] ?? []).map((item) => item.link);
 
   it("takes its words from the data where the data gives them", () => {
     const words = sample.map((stay, index) => ({ ...stay, link: `Book room ${index + 1}` }));
@@ -577,11 +725,22 @@ describe("a link to the original page (ruling 62) in a fill", () => {
     }
     // The other recipes with a page and its words: product-tiles, tabbed-detail (by place) and sections (one page).
     const products = recipe("product-tiles");
-    const items = ((products.data?.products ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest);
-    expect(linksOf(withNeutralLabels(products.components, { products: items }), "products")).toEqual(items.map(() => "See the page"));
+    const items = ((products.data?.products ?? []) as Array<Record<string, unknown>>).map(
+      ({ link: _link, ...rest }) => rest,
+    );
+    expect(linksOf(withNeutralLabels(products.components, { products: items }), "products")).toEqual(
+      items.map(() => "See the page"),
+    );
     const detail = recipe("tabbed-detail");
-    const tabbed = { ...detail.data, stays: ((detail.data?.stays ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest) };
-    expect(linksOf(withNeutralLabels(detail.components, tabbed), "stays")).toEqual(["See the page", "See the page", "See the page"]);
+    const tabbed = {
+      ...detail.data,
+      stays: ((detail.data?.stays ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest),
+    };
+    expect(linksOf(withNeutralLabels(detail.components, tabbed), "stays")).toEqual([
+      "See the page",
+      "See the page",
+      "See the page",
+    ]);
     const menu = recipe("sections");
     const { link: _menuLink, ...unworded } = menu.data ?? {};
     expect((withNeutralLabels(menu.components, unworded) as { link?: unknown }).link).toBe("See the page");
@@ -600,7 +759,8 @@ describe("a row's disclosure in a fill: its words from the data, else Details, a
     const { rules: _rules, ...bare } = rest;
     return bare;
   });
-  const labelsOf = (data: unknown) => ((data as { flights?: Array<{ detailsLabel?: unknown }> }).flights ?? []).map((fare) => fare.detailsLabel);
+  const labelsOf = (data: unknown) =>
+    ((data as { flights?: Array<{ detailsLabel?: unknown }> }).flights ?? []).map((fare) => fare.detailsLabel);
 
   it("route-rows binds its disclosure's words to detailsLabel and its body to the row's rules, the sample saying Fare rules", () => {
     // On mai every fare drew a fixed "Fare rules" toggle, with nothing behind it on a fare that came with no rules.
@@ -608,7 +768,10 @@ describe("a row's disclosure in a fill: its words from the data, else Details, a
     expect(DETAILS_LABEL).toBe("Details");
     const disclosure = route.components.find((component) => component.component === "Disclosure");
     expect(disclosure).toMatchObject({ summary: { path: DETAILS_LABEL_KEY }, child: "flight-rules-facts" });
-    expect(route.components.find((component) => component.id === "flight-rules-facts")).toMatchObject({ component: "FactList", facts: { path: "rules" } });
+    expect(route.components.find((component) => component.id === "flight-rules-facts")).toMatchObject({
+      component: "FactList",
+      facts: { path: "rules" },
+    });
     expect(sample.map((fare) => fare.detailsLabel)).toEqual(["Fare rules", "Fare rules", "Fare rules"]);
     // The sample gives its own words, so a fill of it is the sample's data as it is: the recipe at parity.
     expect(withNeutralLabels(route.components, route.data)).toBe(route.data);
@@ -619,7 +782,14 @@ describe("a row's disclosure in a fill: its words from the data, else Details, a
     const data = {
       flights: [
         fares[0],
-        { ...fares[1], detailsLabel: "Bags and changes", rules: [{ label: "Bags", value: "One cabin bag" }, { label: "Note", value: "Seats at check-in" }] },
+        {
+          ...fares[1],
+          detailsLabel: "Bags and changes",
+          rules: [
+            { label: "Bags", value: "One cabin bag" },
+            { label: "Note", value: "Seats at check-in" },
+          ],
+        },
         fares[2],
         { ...fares[0], value: "f4", rules: [] },
       ],
@@ -638,7 +808,10 @@ describe("a row's disclosure in a fill: its words from the data, else Details, a
     expect(built.ok).toBe(true);
     // A typo of the new key is refused at its pointer with the nearest name, as every other key is.
     expect(checkFillData(route, { flights: [{ ...fares[0], detailLabel: "More" }] })).toEqual([
-      expect.objectContaining({ path: "/data/flights/0/detailLabel", hint: expect.stringMatching(/^did you mean "detailsLabel"\?/) }),
+      expect.objectContaining({
+        path: "/data/flights/0/detailLabel",
+        hint: expect.stringMatching(/^did you mean "detailsLabel"\?/),
+      }),
     ]);
   });
 
@@ -654,15 +827,19 @@ describe("a row's disclosure in a fill: its words from the data, else Details, a
       { id: "bags", component: "List", children: { componentId: "bag", path: "bags" } },
       { id: "bag", component: "Text", text: { path: "text" } },
     ]);
-    const rows = [{ note: "Gate closes 30 minutes before" }, { bags: [{ text: "One cabin bag" }] }, { bags: [] }, { note: "  " }, {}, { detailsLabel: "Mine", note: "x" }];
-    expect((withNeutralLabels(noted, { rows }) as { rows: Array<{ detailsLabel?: unknown }> }).rows.map((row) => row.detailsLabel)).toEqual([
-      "Details",
-      "Details",
-      undefined,
-      undefined,
-      undefined,
-      "Mine",
-    ]);
+    const rows = [
+      { note: "Gate closes 30 minutes before" },
+      { bags: [{ text: "One cabin bag" }] },
+      { bags: [] },
+      { note: "  " },
+      {},
+      { detailsLabel: "Mine", note: "x" },
+    ];
+    expect(
+      (withNeutralLabels(noted, { rows }) as { rows: Array<{ detailsLabel?: unknown }> }).rows.map(
+        (row) => row.detailsLabel,
+      ),
+    ).toEqual(["Details", "Details", undefined, undefined, undefined, "Mine"]);
     const literal = card([{ id: "body", component: "Text", text: "Bring a passport" }]);
     expect(withNeutralLabels(literal, { rows: [{}] })).toEqual({ rows: [{ detailsLabel: "Details" }] });
     // A disclosure whose words are literal, or bound to another key, is the recipe's own and is left alone.
@@ -683,7 +860,10 @@ describe("the sections recipe without prices (steering round 24)", () => {
     expect(sections.when).toMatch(/a picture, marks and a price only where they apply/);
     const changelog = {
       sections: [
-        { name: "2.4 · 8 Oct", items: [{ title: "Added", description: "Dark mode for the reader." }, { title: "Fixed" }] },
+        {
+          name: "2.4 · 8 Oct",
+          items: [{ title: "Added", description: "Dark mode for the reader." }, { title: "Fixed" }],
+        },
         { name: "2.3 · 24 Sep", items: [{ title: "Changed", description: "Faster search." }] },
       ],
     };
@@ -698,11 +878,21 @@ describe("the progress recipe's snapshot (steering round 24)", () => {
     // Opus kept busy: true for a pasted snapshot, so it pulsed as a live job, and had nowhere to say its age.
     const status = recipe("progress");
     expect(status.data).toMatchObject({ asOf: expect.any(String), state: { busy: false } });
-    expect(status.components.find((component) => component.id === "as-of")).toMatchObject({ component: "Text", text: { path: "/asOf" } });
-    expect(status.when).toMatch(/A job you run: state busy, moved on with ui_update; a snapshot you were given: not busy, and asOf says when it was taken\.$/);
-    expect(checkFillData(status, { ...status.data, asOf: { at: "14:32" } })).toEqual([expect.objectContaining({ path: "/data/asOf", message: "must be a text or a number, as in the sample" })]);
+    expect(status.components.find((component) => component.id === "as-of")).toMatchObject({
+      component: "Text",
+      text: { path: "/asOf" },
+    });
+    expect(status.when).toMatch(
+      /A job you run: state busy, moved on with ui_update; a snapshot you were given: not busy, and asOf says when it was taken\.$/,
+    );
+    expect(checkFillData(status, { ...status.data, asOf: { at: "14:32" } })).toEqual([
+      expect.objectContaining({ path: "/data/asOf", message: "must be a text or a number, as in the sample" }),
+    ]);
     const { asOf: _asOf, ...live } = status.data ?? {};
-    expect(filled(status, { recipe: "progress", data: { ...live, state: { label: "Running", tone: "info", busy: true } } }).built.ok).toBe(true);
+    expect(
+      filled(status, { recipe: "progress", data: { ...live, state: { label: "Running", tone: "info", busy: true } } })
+        .built.ok,
+    ).toBe(true);
   });
 });
 
@@ -720,7 +910,15 @@ describe("what a fill's check reads from the canon", () => {
   it("holds the option lists the canon checks without a table to what the canon refuses", () => {
     // OPTION_LIST_FIELDS restates the canon's `checkOptionList`: an option without either field is refused there too.
     const card = (component: string, options: unknown) => ({
-      components: [{ id: "root", component, options, value: component === "Segmented" ? "a" : ["a"], ...(component === "Segmented" ? {} : { label: "Pick" }) }],
+      components: [
+        {
+          id: "root",
+          component,
+          options,
+          value: component === "Segmented" ? "a" : ["a"],
+          ...(component === "Segmented" ? {} : { label: "Pick" }),
+        },
+      ],
     });
     for (const [prop, fields] of Object.entries(OPTION_LIST_FIELDS)) {
       const component = prop.split(".")[0];
@@ -738,9 +936,20 @@ describe("what a fill's check reads from the canon", () => {
 
 describe("the sample's keys in a line", () => {
   it("names each top-level key, and a list of records with its records' keys", () => {
-    expect(sampleKeysLine(recipe("linked-rows").data)).toBe("results: value, title, description, meta, image, alt, links");
+    expect(sampleKeysLine(recipe("linked-rows").data)).toBe(
+      "results: value, title, description, meta, image, alt, links",
+    );
     // A status card's shape, spelt here so another lane's change to the progress recipe does not move it.
-    const status = { title: "x", state: { label: "Done" }, steps: [{ label: "a" }], current: 1, stats: [{ label: "a", value: "1" }, { label: "b", value: "2", note: "n" }] };
+    const status = {
+      title: "x",
+      state: { label: "Done" },
+      steps: [{ label: "a" }],
+      current: 1,
+      stats: [
+        { label: "a", value: "1" },
+        { label: "b", value: "2", note: "n" },
+      ],
+    };
     expect(sampleKeysLine(status)).toBe("title, state; steps: label; current; stats: label, value, note");
     expect(sampleKeysLine(SCRATCH.data)).toBe("picks: value, title; selection, go; weeks: name, note");
     expect(sampleKeysLine(undefined)).toBe("");
@@ -764,7 +973,9 @@ describe("the way out of a refused fill", () => {
     const bars = Array.from({ length: 13 }, (_, index) => ({ label: `Bar ${index + 1}`, value: index }));
     const points = Array.from({ length: 61 }, (_, index) => ({ label: `D${index + 1}`, value: index }));
     const rows = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => ({ ...leagueRow(), pos: index + 1 }));
-    const slots = recipe("time-slots").data as { weeks: Array<{ days: Array<{ entries: Array<Record<string, unknown>> }> }> };
+    const slots = recipe("time-slots").data as {
+      weeks: Array<{ days: Array<{ entries: Array<Record<string, unknown>> }> }>;
+    };
     const entry = slots.weeks[0].days[0].entries[0];
     const crowded = structuredClone(slots);
     crowded.weeks[0].days[0].entries = Array.from({ length: 13 }, (_, index) => ({ ...entry, value: `slot-${index}` }));
@@ -786,11 +997,59 @@ describe("the way out of a refused fill", () => {
     const months = recipe("line-chart").data?.points as Array<{ label: string; value: number }>;
     const quiz = recipe("pick-and-reveal").data as Record<string, unknown>;
     const slips: Array<[string, unknown, string, string]> = [
-      ["bar-chart", { points: [{ label: "Rent", value: 1100 }, { label: "Groceries", value: "£412.50" }] }, "/data/points/1/value", 'a number such as 420, not "£420": the unit goes in unit'],
-      ["bar-chart", { points: [{ label: "Rent", value: 1100 }, { label: "Rent", value: 5 }] }, "/data/points/1/label", "give each bar a label of its own"],
-      ["line-chart", { points: months, compare: [{ label: "Mar", value: 1 }, { label: "Feb", value: 2 }] }, "/data/compare/1/label", "compare takes points' labels in points' order, each once; leave out a label the second line has no value for"],
-      ["table-rows", { rows: league.map(({ gd: _gd, ...row }) => row) }, "/data/rows", "leave the column out, or give its key as the rows carry it"],
-      ["table-rows", { rows: [{ ...league[0], team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it" }] }, "/data/rows/0/team", "a cell holds a short value; a sentence goes in a list of rows, never a table"],
+      [
+        "bar-chart",
+        {
+          points: [
+            { label: "Rent", value: 1100 },
+            { label: "Groceries", value: "£412.50" },
+          ],
+        },
+        "/data/points/1/value",
+        'a number such as 420, not "£420": the unit goes in unit',
+      ],
+      [
+        "bar-chart",
+        {
+          points: [
+            { label: "Rent", value: 1100 },
+            { label: "Rent", value: 5 },
+          ],
+        },
+        "/data/points/1/label",
+        "give each bar a label of its own",
+      ],
+      [
+        "line-chart",
+        {
+          points: months,
+          compare: [
+            { label: "Mar", value: 1 },
+            { label: "Feb", value: 2 },
+          ],
+        },
+        "/data/compare/1/label",
+        "compare takes points' labels in points' order, each once; leave out a label the second line has no value for",
+      ],
+      [
+        "table-rows",
+        { rows: league.map(({ gd: _gd, ...row }) => row) },
+        "/data/rows",
+        "leave the column out, or give its key as the rows carry it",
+      ],
+      [
+        "table-rows",
+        {
+          rows: [
+            {
+              ...league[0],
+              team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it",
+            },
+          ],
+        },
+        "/data/rows/0/team",
+        "a cell holds a short value; a sentence goes in a list of rows, never a table",
+      ],
     ];
     for (const [name, data, path, hint] of slips) {
       const [first] = refusals(name, data);

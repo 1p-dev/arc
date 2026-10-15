@@ -123,7 +123,10 @@ export function createPanelsService(
     }
     // A card tab shows only a card this chat showed: another chat's card is not this chat's to draw or answer.
     if (kind === "card" && !cardBelongsToSession((parsed.source as { uiId: string }).uiId, sessionKey)) {
-      return refuse("unknown_card", "No card with that uiId was shown in this chat. Use the uiId ui_show returned here.");
+      return refuse(
+        "unknown_card",
+        "No card with that uiId was shown in this chat. Use the uiId ui_show returned here.",
+      );
     }
     return resolvePanelSource(kind, parsed.source, opener, deps.sources);
   };

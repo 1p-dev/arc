@@ -375,7 +375,9 @@ describe("the request shaper, field by field (fixture)", () => {
     // A gateway's spelling names the same model; a row that does not bind answers nothing.
     expect(curatedThinkingBindingForModelId(`player-one/${always().id}-20260301`)).toBe("prefix");
     expect(curatedThinkingBindingForModelId(disabled().id)).toBeUndefined();
-    const other = send({ provider: "player-one-custom-anthropic-proxy", id: disabled().id }, "high", { temperature: 0.2 });
+    const other = send({ provider: "player-one-custom-anthropic-proxy", id: disabled().id }, "high", {
+      temperature: 0.2,
+    });
     expect(other).toEqual({ payload: { temperature: 0.2 }, headers: undefined });
   });
 

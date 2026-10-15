@@ -7,7 +7,11 @@
 import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
+import {
+  playerOneConfigHomePath,
+  resolvePlayerOneCustomSkillsDir,
+  resolvePlayerOneManagedSkillsDir,
+} from "../canon/paths.js";
 import {
   getProjectSkill,
   listProjectSkills,
@@ -147,7 +151,9 @@ export function effectiveSkillRoots(): string[] {
  * `<configHome>/skill-data`, the same two trees skills-sync maintains.
  */
 export function effectiveSystemSkillRoots(): string[] {
-  return skillRootsState().systemSkillRoots ?? [resolvePlayerOneManagedSkillsDir(), playerOneConfigHomePath("skill-data")];
+  return (
+    skillRootsState().systemSkillRoots ?? [resolvePlayerOneManagedSkillsDir(), playerOneConfigHomePath("skill-data")]
+  );
 }
 
 /** The roots the shared-skill packer walks. The canon's answer unless overridden. */

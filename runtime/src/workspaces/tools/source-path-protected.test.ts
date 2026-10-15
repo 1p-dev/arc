@@ -27,7 +27,10 @@ vi.mock("../access.js", async (importOriginal) => ({
 const { createWorkspaceWriteFileTool } = await import("./files.js");
 
 const WORKSPACE_ID = "6a0f3c2e-1b7d-4e59-8c21-9f4d2a7b3e10";
-const previousEnv = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH };
+const previousEnv = {
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+  PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
+};
 
 function payload(result: unknown): Record<string, unknown> {
   const [block] = (result as { content: Array<{ text: string }> }).content;

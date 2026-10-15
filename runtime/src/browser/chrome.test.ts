@@ -510,7 +510,9 @@ describe("browser chrome helpers", () => {
       cdpUrl: "http://127.0.0.1:18800",
     } as const;
 
-    await expect(stopUntrackedPlayerOneChrome(resolved, { ...baseProfile, attachOnly: true } as never)).resolves.toBe(false);
+    await expect(stopUntrackedPlayerOneChrome(resolved, { ...baseProfile, attachOnly: true } as never)).resolves.toBe(
+      false,
+    );
     await expect(
       stopUntrackedPlayerOneChrome(resolved, {
         ...baseProfile,

@@ -27,9 +27,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "flight-list"
-          ]
+          "children": ["flight-list"]
         },
         {
           "id": "flight-departure",
@@ -50,10 +48,7 @@
         {
           "id": "flight-out",
           "component": "Column",
-          "children": [
-            "flight-departure",
-            "flight-from"
-          ],
+          "children": ["flight-departure", "flight-from"],
           "weight": 3
         },
         {
@@ -82,10 +77,7 @@
         {
           "id": "flight-in",
           "component": "Column",
-          "children": [
-            "flight-arrival",
-            "flight-to"
-          ],
+          "children": ["flight-arrival", "flight-to"],
           "weight": 3
         },
         {
@@ -99,21 +91,14 @@
         {
           "id": "flight-side",
           "component": "Column",
-          "children": [
-            "flight-price"
-          ],
+          "children": ["flight-price"],
           "align": "end",
           "weight": 2
         },
         {
           "id": "flight-row",
           "component": "Row",
-          "children": [
-            "flight-out",
-            "flight-middle",
-            "flight-in",
-            "flight-side"
-          ],
+          "children": ["flight-out", "flight-middle", "flight-in", "flight-side"],
           "align": "start"
         },
         {

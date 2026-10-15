@@ -80,8 +80,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
-import { resolveOrchestrationDbPath } from "../../src/player-one-db/orchestration-store-path.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { resolveOrchestrationDbPath } from "../../src/player-one-db/orchestration-store-path.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {
   hostedChatKeys,

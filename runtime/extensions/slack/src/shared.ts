@@ -1,6 +1,9 @@
 import { describeAccountSnapshot } from "player-one/plugin-sdk/account-helpers";
 import { formatAllowFromLowercase } from "player-one/plugin-sdk/allow-from";
-import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "player-one/plugin-sdk/channel-config-helpers";
+import {
+  adaptScopedAccountAccessor,
+  createScopedChannelConfigAdapter,
+} from "player-one/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "player-one/plugin-sdk/core";
 import { hasConfiguredSecretInput, patchChannelConfigForAccount } from "player-one/plugin-sdk/setup";
 import { inspectSlackAccount } from "./account-inspect.js";
@@ -122,7 +125,11 @@ export function buildSlackSetupLines(botName = "Player One"): string[] {
   ];
 }
 
-export function setSlackChannelAllowlist(cfg: PlayerOneConfig, accountId: string, channelKeys: string[]): PlayerOneConfig {
+export function setSlackChannelAllowlist(
+  cfg: PlayerOneConfig,
+  accountId: string,
+  channelKeys: string[],
+): PlayerOneConfig {
   const channels = Object.fromEntries(channelKeys.map((key) => [key, { allow: true }]));
   return patchChannelConfigForAccount({
     cfg,

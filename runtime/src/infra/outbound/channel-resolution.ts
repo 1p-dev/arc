@@ -71,7 +71,10 @@ function resolveDirectFromActiveRegistry(channel: DeliverableMessageChannel): Ch
   return undefined;
 }
 
-export function resolveOutboundChannelPlugin(params: { channel: string; cfg?: PlayerOneConfig }): ChannelPlugin | undefined {
+export function resolveOutboundChannelPlugin(params: {
+  channel: string;
+  cfg?: PlayerOneConfig;
+}): ChannelPlugin | undefined {
   const normalized = normalizeDeliverableOutboundChannel(params.channel);
   if (!normalized) {
     return undefined;

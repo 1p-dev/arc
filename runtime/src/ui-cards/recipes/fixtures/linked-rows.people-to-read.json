@@ -27,9 +27,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "person-list"
-          ]
+          "children": ["person-list"]
         },
         {
           "id": "person-title",
@@ -61,10 +59,7 @@
         {
           "id": "person-main",
           "component": "Column",
-          "children": [
-            "person-title",
-            "person-meta"
-          ],
+          "children": ["person-title", "person-meta"],
           "weight": 1
         },
         {
@@ -89,19 +84,13 @@
         {
           "id": "person-side",
           "component": "Column",
-          "children": [
-            "person-links"
-          ],
+          "children": ["person-links"],
           "align": "end"
         },
         {
           "id": "person-row",
           "component": "Row",
-          "children": [
-            "person-image",
-            "person-main",
-            "person-side"
-          ],
+          "children": ["person-image", "person-main", "person-side"],
           "align": "start"
         },
         {

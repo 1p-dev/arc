@@ -135,9 +135,7 @@ export function resolveKnownAgentId(params: { cfg: PlayerOneConfig; rawAgentId?:
   const agentId = normalizeAgentId(raw);
   const knownAgents = listAgentIds(params.cfg);
   if (!knownAgents.includes(agentId)) {
-    throw new Error(
-      `Unknown agent id "${raw}". Use "${formatCliCommand("1p agents list")}" to see configured agents.`,
-    );
+    throw new Error(`Unknown agent id "${raw}". Use "${formatCliCommand("1p agents list")}" to see configured agents.`);
   }
   return agentId;
 }

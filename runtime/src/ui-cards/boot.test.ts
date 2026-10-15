@@ -7,11 +7,11 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildUiCardsSection } from "../agents/prompt/ui-cards-section.js";
-import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js";
 import { SANDBOX_BUILTINS } from "../agents/tools/policy/agent-groups-access.js";
+import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js";
+import { createUiShowTool, createUiUpdateTool, readRecipeCard } from "../agents/tools/ui-show.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
-import { createUiShowTool, createUiUpdateTool, readRecipeCard } from "../agents/tools/ui-show.js";
 import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 
@@ -37,18 +37,28 @@ describe("installUiCardsAtBoot", () => {
     const show = createUiShowTool(ctx, uiCardsTools);
     const update = createUiUpdateTool(ctx, uiCardsTools);
     expect([show.name, update.name]).toEqual(["ui_show", "ui_update"]);
-    const before = JSON.parse((await show.execute("c0", recipeShowArgs("yes-or-no"))).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const before = JSON.parse(
+      (await show.execute("c0", recipeShowArgs("yes-or-no"))).content[0]?.text ?? "{}",
+    ) as Record<string, unknown>;
     expect(before).toMatchObject({ error: "ui_unavailable" });
-    expect(JSON.parse((await update.execute("c0", { uiId: "ui_abcdefghijklmnopqrst", close: true })).content[0]?.text ?? "{}")).toMatchObject({ error: "ui_unavailable" });
+    expect(
+      JSON.parse(
+        (await update.execute("c0", { uiId: "ui_abcdefghijklmnopqrst", close: true })).content[0]?.text ?? "{}",
+      ),
+    ).toMatchObject({ error: "ui_unavailable" });
 
     runtime = installUiCardsAtBoot();
 
     expect(getUiCardsRuntime()).toBe(runtime);
     // The same tool objects, made before the install, run the installed tools now.
-    const shown = JSON.parse((await show.execute("c1", recipeShowArgs("yes-or-no", { title: "Send?" }))).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
+    const shown = JSON.parse(
+      (await show.execute("c1", recipeShowArgs("yes-or-no", { title: "Send?" }))).content[0]?.text ?? "{}",
+    ) as { uiId?: string; status?: string; error?: string };
     expect(shown.error, JSON.stringify(shown)).toBeUndefined();
     expect(shown.status).toBe("waiting");
-    const closed = JSON.parse((await update.execute("c2", { uiId: shown.uiId, close: true })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const closed = JSON.parse(
+      (await update.execute("c2", { uiId: shown.uiId, close: true })).content[0]?.text ?? "{}",
+    ) as Record<string, unknown>;
     expect(closed).toMatchObject({ uiId: shown.uiId, state: "closed", revision: 2 });
   });
 
@@ -58,7 +68,14 @@ describe("installUiCardsAtBoot", () => {
     const recipe = readRecipeCard((await uiShow.execute("c0", { recipe: "yes-or-no" })).content[0]?.text ?? "") ?? {};
     expect(recipe).toMatchObject({ status: "recipe", recipe: "yes-or-no", finalActions: ["confirm", "cancel"] });
     const out = JSON.parse(
-      (await uiShow.execute("c1", { title: "Send the report?", components: recipe.components, data: recipe.data, finalActions: recipe.finalActions })).content[0]?.text ?? "{}",
+      (
+        await uiShow.execute("c1", {
+          title: "Send the report?",
+          components: recipe.components,
+          data: recipe.data,
+          finalActions: recipe.finalActions,
+        })
+      ).content[0]?.text ?? "{}",
     ) as Record<string, unknown>;
     expect(out.error, JSON.stringify(out)).toBeUndefined();
     expect(out.status).toBe("waiting");
@@ -72,7 +89,8 @@ describe("installUiCardsAtBoot", () => {
     runtime = installUiCardsAtBoot();
     const uiShow = runtime.tools.uiShow({ sessionKey: "agent:main:main" });
     const out = JSON.parse(
-      (await uiShow.execute("c1", { title: "x", components: [{ id: "root", component: "Marquee", text: "hi" }] })).content[0]?.text ?? "{}",
+      (await uiShow.execute("c1", { title: "x", components: [{ id: "root", component: "Marquee", text: "hi" }] }))
+        .content[0]?.text ?? "{}",
     ) as { error?: string; errors?: Array<{ path: string }> };
     expect(out.error).toBe("ui_invalid");
     expect(out.errors?.[0]?.path).toMatch(/^\/components\/0/);
@@ -80,7 +98,8 @@ describe("installUiCardsAtBoot", () => {
 
   it("leaves the prompt's recipe names to the recipe set: the same before the install, after it and after it is gone", async () => {
     const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
-    const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
+    const build = () =>
+      buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
     const before = await build();
     expect(before).toContain("Recipes: picture-tiles (");
     expect(before).not.toMatch(/template/i);

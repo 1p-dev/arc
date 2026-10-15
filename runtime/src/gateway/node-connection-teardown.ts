@@ -4,8 +4,8 @@ import { sidekickComputerName } from "../infra/sidekick-node-prompt.js";
 import { removeRemoteNodeInfo } from "../infra/skills-remote.js";
 import { recordNodeDisconnect } from "./node-last-disconnect.js";
 import type { NodeRegistry } from "./node-registry.js";
-import { announceSidekickConnectionChange } from "./sidekick-mode-entry.js";
 import { clearInstanceOverviewNodeWatcher } from "./server/instance-overview-events.js";
+import { announceSidekickConnectionChange } from "./sidekick-mode-entry.js";
 
 /**
  * Everything the gateway holds for ONE node connection, dropped together.

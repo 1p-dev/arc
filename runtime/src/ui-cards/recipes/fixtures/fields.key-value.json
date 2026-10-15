@@ -7,11 +7,7 @@
           "type": "key-value",
           "id": "env_vars",
           "label": "Environment variables",
-          "keys": [
-            "REGION",
-            "LOG_LEVEL",
-            "FEATURE_FLAG"
-          ],
+          "keys": ["REGION", "LOG_LEVEL", "FEATURE_FLAG"],
           "allowCustomKeys": true
         }
       ]
@@ -29,9 +25,7 @@
               "name": "submit"
             }
           },
-          "children": [
-            "field-0"
-          ],
+          "children": ["field-0"],
           "submitLabel": "Submit",
           "allowSkip": true
         },
@@ -39,11 +33,7 @@
           "id": "field-0",
           "component": "KeyValueField",
           "label": "Environment variables",
-          "keys": [
-            "REGION",
-            "LOG_LEVEL",
-            "FEATURE_FLAG"
-          ],
+          "keys": ["REGION", "LOG_LEVEL", "FEATURE_FLAG"],
           "allowCustomKeys": true,
           "value": {
             "path": "/answers/env_vars"
@@ -57,11 +47,7 @@
           "type": "key-value",
           "id": "env_vars",
           "label": "Environment variables",
-          "keys": [
-            "REGION",
-            "LOG_LEVEL",
-            "FEATURE_FLAG"
-          ],
+          "keys": ["REGION", "LOG_LEVEL", "FEATURE_FLAG"],
           "allowCustomKeys": true
         }
       ],
@@ -71,9 +57,7 @@
         "env_vars": {}
       }
     },
-    "finalActions": [
-      "submit"
-    ],
+    "finalActions": ["submit"],
     "wait": true
   }
 }

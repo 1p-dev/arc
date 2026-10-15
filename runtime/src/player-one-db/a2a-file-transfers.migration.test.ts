@@ -32,7 +32,9 @@ import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
 function seedPreviousVersion(db: DatabaseSync): void {
   migratePlayerOneDb(db);
   db.exec("DROP TABLE IF EXISTS a2a_file_transfers");
-  db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(String(PLAYER_ONE_DB_SCHEMA_VERSION - 1));
+  db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
+    String(PLAYER_ONE_DB_SCHEMA_VERSION - 1),
+  );
   db.prepare(
     `INSERT INTO a2a_peers (peer_id, key_id, public_key, is_self, created_at, updated_at)
      VALUES ('peer-1', 'key-1', 'pk-1', 0, 1700000000000, 1700000000000)`,

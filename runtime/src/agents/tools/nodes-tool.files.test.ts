@@ -228,7 +228,12 @@ describe("createNodesTool Sidekick file actions", () => {
 
   it("names the granted folders when a path falls outside them", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      sidekickPc(["sidekick.mode:control", "sidekick.tool:files", "sidekick.files:rw:Documents", "sidekick.files:r:Projects"]),
+      sidekickPc([
+        "sidekick.mode:control",
+        "sidekick.tool:files",
+        "sidekick.files:rw:Documents",
+        "sidekick.files:r:Projects",
+      ]),
     ]);
     answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
     const tool = createNodesTool();

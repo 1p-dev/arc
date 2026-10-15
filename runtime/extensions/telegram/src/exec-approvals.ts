@@ -16,11 +16,17 @@ export function resolveTelegramExecApprovalConfig(params: {
   return resolveTelegramAccount(params).config.execApprovals;
 }
 
-export function getTelegramExecApprovalApprovers(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
+export function getTelegramExecApprovalApprovers(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): string[] {
   return (resolveTelegramExecApprovalConfig(params)?.approvers ?? []).map(normalizeApproverId).filter(Boolean);
 }
 
-export function isTelegramExecApprovalClientEnabled(params: { cfg: PlayerOneConfig; accountId?: string | null }): boolean {
+export function isTelegramExecApprovalClientEnabled(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): boolean {
   const config = resolveTelegramExecApprovalConfig(params);
   return Boolean(config?.enabled && getTelegramExecApprovalApprovers(params).length > 0);
 }
@@ -64,7 +70,10 @@ export function shouldInjectTelegramExecApprovalButtons(params: {
   return target === "both";
 }
 
-function resolveExecApprovalButtonsExplicitlyDisabled(params: { cfg: PlayerOneConfig; accountId?: string | null }): boolean {
+function resolveExecApprovalButtonsExplicitlyDisabled(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): boolean {
   const capabilities = resolveTelegramAccount(params).config.capabilities;
   if (!capabilities || Array.isArray(capabilities) || typeof capabilities !== "object") {
     return false;

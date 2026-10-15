@@ -17,12 +17,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "body",
-            "message",
-            "actions"
-          ]
+          "children": ["title", "body", "message", "actions"]
         },
         {
           "id": "title",
@@ -51,10 +46,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "cancel",
-            "confirm"
-          ],
+          "children": ["cancel", "confirm"],
           "justify": "end"
         },
         {
@@ -92,10 +84,7 @@
       "confirmLabel": "Send now",
       "cancelLabel": "Not yet"
     },
-    "finalActions": [
-      "confirm",
-      "cancel"
-    ],
+    "finalActions": ["confirm", "cancel"],
     "wait": true,
     "title": "Send the newsletter?"
   }

@@ -193,7 +193,12 @@ export function stripStructuralPrefixes(text: string): string {
     .trim();
 }
 
-export function stripMentions(text: string, ctx: MsgContext, cfg: PlayerOneConfig | undefined, agentId?: string): string {
+export function stripMentions(
+  text: string,
+  ctx: MsgContext,
+  cfg: PlayerOneConfig | undefined,
+  agentId?: string,
+): string {
   let result = text;
   const providerId = ctx.Provider ? normalizeChannelId(ctx.Provider) : null;
   const providerMentions = providerId ? getChannelPlugin(providerId)?.mentions : undefined;

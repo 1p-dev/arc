@@ -1,10 +1,10 @@
 import { relativeWithin } from "../canon/paths.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { deleteFlow, FlowDeleteError } from "./delete.js";
 import {
   resolveFlow as flowResolverResolve,
   invalidateWorkspaceIndex as flowResolverInvalidate,
 } from "./lib/resolver.js";
-import { deleteFlow, FlowDeleteError } from "./delete.js";
 import { listFlows as flowListFlows } from "./list.js";
 import { stopArtifactRun } from "./runtime/artifact-runner.js";
 import {
@@ -153,11 +153,12 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
       // A refusal's sentence is written for the operator. Anything else may
       // be a filesystem error carrying the host's absolute path, so only the
       // files layer's own codes pass through.
-      const message = e instanceof FlowDeleteError
-        ? e.message
-        : typeof e?.message === "string" && /^workspace_[a-z_]+$/.test(e.message)
+      const message =
+        e instanceof FlowDeleteError
           ? e.message
-          : "The flow's folder could not be deleted.";
+          : typeof e?.message === "string" && /^workspace_[a-z_]+$/.test(e.message)
+            ? e.message
+            : "The flow's folder could not be deleted.";
       respond(false, { error: e instanceof FlowDeleteError ? e.code : "delete_flow_failed", message });
     }
   });

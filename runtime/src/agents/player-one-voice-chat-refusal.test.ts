@@ -10,7 +10,11 @@
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID, isVoiceOnlyProvider } from "../canon/player-one-voice.js";
+import {
+  PLAYER_ONE_VOICE_PROFILE_ID,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  isVoiceOnlyProvider,
+} from "../canon/player-one-voice.js";
 import {
   ChainEntrySchema,
   ModelRoutingSchema,
@@ -106,10 +110,16 @@ describe("Player One Provider is refused by every chat surface", () => {
     expect(sync.model).toBeUndefined();
     expect(sync.error).toMatch(/Player One Provider, which only transcribes voice/);
 
-    const async = await resolveModelAsync(PLAYER_ONE_VOICE_PROVIDER_ID, "whisper-large-v3-turbo", "/tmp/unused", undefined, {
-      modelRegistry: registry,
-      authStorage: {} as never,
-    });
+    const async = await resolveModelAsync(
+      PLAYER_ONE_VOICE_PROVIDER_ID,
+      "whisper-large-v3-turbo",
+      "/tmp/unused",
+      undefined,
+      {
+        modelRegistry: registry,
+        authStorage: {} as never,
+      },
+    );
     expect(async.model).toBeUndefined();
     expect(async.error).toMatch(/Player One Provider/);
   });
@@ -130,7 +140,9 @@ describe("Player One Provider is refused by every chat surface", () => {
       false,
     );
     expect(SessionRoutingOverrideSchema.safeParse({ models: [ref] }).success).toBe(false);
-    expect(ModelRoutingSchema.safeParse({ providerOrder: ["anthropic", PLAYER_ONE_VOICE_PROVIDER_ID] }).success).toBe(false);
+    expect(ModelRoutingSchema.safeParse({ providerOrder: ["anthropic", PLAYER_ONE_VOICE_PROVIDER_ID] }).success).toBe(
+      false,
+    );
     // An operator's own Groq stays routable.
     expect(ModelRoutingSchema.safeParse({ default: { models: ["groq/llama-3.3-70b-versatile"] } }).success).toBe(true);
     expect(ModelRoutingSchema.safeParse({ providerOrder: ["groq", "anthropic"] }).success).toBe(true);

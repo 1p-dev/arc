@@ -111,7 +111,12 @@ function createExpiredOauthStore(params: { profileId: string; provider: string; 
 }
 
 describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
-  const envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AGENT_DIR", "PI_CODING_AGENT_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE"]);
+  const envSnapshot = captureEnv([
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_AGENT_DIR",
+    "PI_CODING_AGENT_DIR",
+    "PLAYER_ONE_AUTH_SINGLE_STORE",
+  ]);
   let tempRoot = "";
   let agentDir = "";
 

@@ -14,7 +14,8 @@ import type { PlayerOnePluginApi, ProviderPlugin } from "../types.js";
 
 type LoginOpenAICodexOAuth = (typeof import("player-one/plugin-sdk/provider-auth-login"))["loginOpenAICodexOAuth"];
 type LoginMiniMaxPortalOAuth = (typeof import("../../../extensions/minimax/oauth.js"))["loginMiniMaxPortalOAuth"];
-type GithubCopilotLoginCommand = (typeof import("player-one/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
+type GithubCopilotLoginCommand =
+  (typeof import("player-one/plugin-sdk/provider-auth-login"))["githubCopilotLoginCommand"];
 type CreateVpsAwareHandlers = (typeof import("../provider-oauth-flow.js"))["createVpsAwareOAuthHandlers"];
 type EnsureAuthProfileStore = typeof import("player-one/plugin-sdk/agent-runtime").ensureAuthProfileStore;
 type ListProfilesForProvider = typeof import("player-one/plugin-sdk/agent-runtime").listProfilesForProvider;

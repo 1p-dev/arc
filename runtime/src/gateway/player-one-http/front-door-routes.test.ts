@@ -72,12 +72,7 @@ function composePrefixes(): string[] {
 
 let root: string;
 const savedEnv = new Map<string, string | undefined>();
-const ENV_KEYS = [
-  "HOME",
-  "USERPROFILE",
-  "PLAYER_ONE_CONFIG_PATH",
-  "PLAYER_ONE_STATE_DIR",
-] as const;
+const ENV_KEYS = ["HOME", "USERPROFILE", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR"] as const;
 let served: string[];
 
 beforeAll(async () => {

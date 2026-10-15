@@ -94,7 +94,9 @@ function writes(): unknown[] {
     .map(([, params]) => JSON.parse(String(params.raw)));
 }
 
-const SPEECH_WRITE = { agents: { defaults: { voiceModels: { speech: { "player-one-fixture-am": "am-speech-alt" } } } } };
+const SPEECH_WRITE = {
+  agents: { defaults: { voiceModels: { speech: { "player-one-fixture-am": "am-speech-alt" } } } },
+};
 
 beforeEach(() => {
   loopbackRequest.mockClear();
@@ -134,7 +136,11 @@ describe("models set, as the main agent", () => {
     expect(first).toMatchObject({ status: "ok", applied: false, needsConfirm: true });
     expect(String(first.warning)).toContain("anything already embedded is embedded again with the new model");
     expect(writes()).toEqual([]);
-    const confirmed = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small", confirm: true });
+    const confirmed = await run(MAIN, {
+      setting: "embedding",
+      model: "player-one-fixture-embed/embed-small",
+      confirm: true,
+    });
     expect(confirmed).toMatchObject({ applied: true });
     expect(writes()).toHaveLength(1);
   });

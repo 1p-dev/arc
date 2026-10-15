@@ -7,13 +7,13 @@
 
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
-import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { getJob, saveJob } from "./jobs.js";
 import { appendJobRunId, insertRun, listRuns, saveRuns, updateRun } from "./runs.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, T0 } from "./store-test-support.js";

@@ -4,11 +4,7 @@
     "data": {
       "title": "Autopilot",
       "description": "Next week's ideas are ready for you",
-      "steps": [
-        "Theme",
-        "Ideas",
-        "Review posts"
-      ],
+      "steps": ["Theme", "Ideas", "Review posts"],
       "current": 1,
       "weeks": [
         {
@@ -106,12 +102,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "weeks",
-            "actions"
-          ]
+          "children": ["title", "description", "weeks", "actions"]
         },
         {
           "id": "title",
@@ -159,10 +150,7 @@
         {
           "id": "week-0-head",
           "component": "Column",
-          "children": [
-            "week-0-status",
-            "week-0-headline"
-          ]
+          "children": ["week-0-status", "week-0-headline"]
         },
         {
           "id": "week-0-ideas",
@@ -178,11 +166,7 @@
         {
           "id": "week-0",
           "component": "Column",
-          "children": [
-            "week-0-progress",
-            "week-0-head",
-            "week-0-ideas"
-          ]
+          "children": ["week-0-progress", "week-0-head", "week-0-ideas"]
         },
         {
           "id": "week-1-progress",
@@ -215,10 +199,7 @@
         {
           "id": "week-1-head",
           "component": "Column",
-          "children": [
-            "week-1-status",
-            "week-1-headline"
-          ]
+          "children": ["week-1-status", "week-1-headline"]
         },
         {
           "id": "week-1-ideas",
@@ -234,11 +215,7 @@
         {
           "id": "week-1",
           "component": "Column",
-          "children": [
-            "week-1-progress",
-            "week-1-head",
-            "week-1-ideas"
-          ]
+          "children": ["week-1-progress", "week-1-head", "week-1-ideas"]
         },
         {
           "id": "weeks",
@@ -282,10 +259,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "revise",
-            "approve"
-          ],
+          "children": ["revise", "approve"],
           "justify": "end"
         }
       ]
@@ -378,22 +352,11 @@
         }
       ],
       "keep": {
-        "w39": [
-          "flapjacks",
-          "loaves",
-          "early"
-        ],
-        "w40": [
-          "flat-white",
-          "buns",
-          "galette"
-        ]
+        "w39": ["flapjacks", "loaves", "early"],
+        "w40": ["flat-white", "buns", "galette"]
       }
     },
-    "finalActions": [
-      "approve",
-      "revise"
-    ],
+    "finalActions": ["approve", "revise"],
     "wait": true,
     "title": "Autopilot"
   }

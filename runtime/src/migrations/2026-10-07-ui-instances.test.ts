@@ -43,9 +43,9 @@ describe("2026-10-07-ui-instances", () => {
 
     expect(columnsOf(db)).toEqual([...UI_INSTANCES_COLUMNS]);
     expect(migration.verify({ db, log })).toBe(true);
-    const indexes = (
-      db.prepare(`PRAGMA index_list(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>
-    ).map((r) => r.name);
+    const indexes = (db.prepare(`PRAGMA index_list(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map(
+      (r) => r.name,
+    );
     expect(indexes).toEqual(expect.arrayContaining(["idx_ui_instances_session", "idx_ui_instances_pending"]));
   });
 

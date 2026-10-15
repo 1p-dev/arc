@@ -24,10 +24,14 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
-import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import {
+  getOrchestrationDb as getDb,
+  runOrchestrationWrite,
+  sqlParams,
+} from "../../player-one-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";

@@ -167,7 +167,12 @@ describe("weakness 1: name takeover", () => {
 
   it("refuses an agent that cannot hold vault items from rotating any existing name, its own included", async () => {
     await capture({ name: "owned-by-ada", value: PLACEHOLDER, agentId: "worker-a", projectId: "project-a" });
-    const jailedFirst = await capture({ name: "from-jail", value: PLACEHOLDER, agentId: "jailed", projectId: "project-a" });
+    const jailedFirst = await capture({
+      name: "from-jail",
+      value: PLACEHOLDER,
+      agentId: "jailed",
+      projectId: "project-a",
+    });
     expect(jailedFirst.grantedToAgent).toBe(false);
 
     for (const agentId of ["jailed", "passthrough"]) {
@@ -290,7 +295,13 @@ describe("weakness 2: kind change on replace", () => {
     );
     expect(created.item.metadata.kind).toBe("api-key");
 
-    const noted = await capture({ name: "note", value: PLACEHOLDER, agentId: "worker-a", projectId: "p", kind: "secure-note" });
+    const noted = await capture({
+      name: "note",
+      value: PLACEHOLDER,
+      agentId: "worker-a",
+      projectId: "p",
+      kind: "secure-note",
+    });
     const rotated = await saveUserPromptVaultCredential(
       { name: "note", value: `${PLACEHOLDER}-two`, agentId: "worker-a", projectId: "p", defaultKind: "api-key" },
       { service, context: { ...operator, projectId: "p" } },
@@ -304,7 +315,13 @@ describe("weakness 3: readable kinds", () => {
   const NOTE = "captured-note-text-not-a-secret";
 
   async function capturedNote(name = "captured-note") {
-    const saved = await capture({ name, value: NOTE, agentId: "worker-a", projectId: "project-a", kind: "secure-note" });
+    const saved = await capture({
+      name,
+      value: NOTE,
+      agentId: "worker-a",
+      projectId: "project-a",
+      kind: "secure-note",
+    });
     expect(saved.grantedToAgent).toBe(true);
     return saved;
   }
@@ -392,7 +409,13 @@ describe("weakness 3: readable kinds", () => {
     // an old capture left behind: the strongest position an agent can be in.
     for (const kind of ["secure-note", "api-key"] as const) {
       it(`${kind}: the agent surfaces return references and metadata, never material`, async () => {
-        const saved = await capture({ name: `enum-${kind}`, value: NOTE, agentId: "worker-a", projectId: "project-a", kind });
+        const saved = await capture({
+          name: `enum-${kind}`,
+          value: NOTE,
+          agentId: "worker-a",
+          projectId: "project-a",
+          kind,
+        });
         strayReadGrant(saved.item.id);
         const itemId = saved.item.id;
         const sourceId = saved.item.metadata.provenance?.sourceId ?? "";
@@ -415,9 +438,9 @@ describe("weakness 3: readable kinds", () => {
         expect(await denial(service.resolveForIntegration(worker(), itemId))).toBe("integration_required");
         expect(await denial(service.resolveImportedForIntegration(worker(), sourceId))).toBe("integration_required");
         // 7. The migration recovery read needs management with no grants in play: operator only in practice.
-        expect(await denial(service.readImportedMaterialForRecovery(worker(), { sourceId, sourceType: "user-prompt" }))).toBe(
-          "policy_denied",
-        );
+        expect(
+          await denial(service.readImportedMaterialForRecovery(worker(), { sourceId, sourceType: "user-prompt" })),
+        ).toBe("policy_denied");
         // 8. The validation read is operator only.
         expect(await denial(service.readManagedMaterialForValidation(worker(), itemId))).toBe("operator_required");
         // 9. The backup export is operator only.

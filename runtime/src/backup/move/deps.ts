@@ -220,7 +220,9 @@ function productionDeps(): BackupMoveDeps {
 // One slot per process, across the plugin loader's second graph of the backup domain
 // (`backup-state.plugin-graph.test.ts` says why): whichever graph binds, both read it.
 const slot = () =>
-  resolveGlobalSingleton<{ deps: BackupMoveDeps | null }>(Symbol.for("player-one.backup-move.deps"), () => ({ deps: null }));
+  resolveGlobalSingleton<{ deps: BackupMoveDeps | null }>(Symbol.for("player-one.backup-move.deps"), () => ({
+    deps: null,
+  }));
 
 /** The move's seams as bound now. */
 export function backupMoveDeps(): BackupMoveDeps {

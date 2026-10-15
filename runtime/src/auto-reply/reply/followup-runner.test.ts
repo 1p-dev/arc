@@ -272,7 +272,10 @@ describe("createFollowupRunner compaction", () => {
   });
 
   it("does not count failed compaction end events in followup runs", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-failed-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "player-one-compaction-failed-")),
+      "sessions.json",
+    );
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -591,7 +594,10 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes queued config into usage persistence during drained followups", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-cfg-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-cfg-")),
+      "sessions.json",
+    );
     const sessionKey = "main";
     const sessionEntry: SessionEntry = {
       sessionId: "session",
@@ -651,7 +657,10 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes the run's plan answer into usage persistence", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-plan-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "player-one-followup-usage-plan-")),
+      "sessions.json",
+    );
     const sessionKey = "main";
     const persistSpy = vi.spyOn(sessionRunAccounting, "persistRunSessionUsage");
     try {

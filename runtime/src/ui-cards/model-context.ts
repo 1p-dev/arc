@@ -8,6 +8,8 @@ import { isAcceptedPressKey } from "./press-keys.js";
  * text and never as an answer. Light on purpose: compose and the press-key
  * registry only, nothing of the gateway.
  */
-export function neutraliseUiResponseMarkersForModel<T extends { role?: unknown; content?: unknown }>(messages: T[]): T[] {
+export function neutraliseUiResponseMarkersForModel<T extends { role?: unknown; content?: unknown }>(
+  messages: T[],
+): T[] {
   return neutraliseForgedUiResponseMarkers(messages, isAcceptedPressKey);
 }

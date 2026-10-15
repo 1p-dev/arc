@@ -24,7 +24,10 @@ let workspaceDir: string;
 let projectSkills: string;
 const PROJECT = "p-scope";
 const OTHER_PROJECT = "p-elsewhere";
-const previous = { PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR };
+const previous = {
+  PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
+  PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+};
 
 function writeSkill(root: string, name: string): void {
   const dir = path.join(root, name);

@@ -11,7 +11,11 @@ import {
 import { resolveControlCommandGate } from "player-one/plugin-sdk/command-auth";
 import { hasControlCommand } from "player-one/plugin-sdk/command-auth";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "player-one/plugin-sdk/config-runtime";
+import type {
+  TelegramDirectConfig,
+  TelegramGroupConfig,
+  TelegramTopicConfig,
+} from "player-one/plugin-sdk/config-runtime";
 import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "player-one/plugin-sdk/reply-history";
 import type { MsgContext } from "player-one/plugin-sdk/reply-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";

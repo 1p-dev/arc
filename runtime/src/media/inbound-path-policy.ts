@@ -131,7 +131,10 @@ export function resolveIMessageAttachmentRoots(params: { cfg: PlayerOneConfig; a
   );
 }
 
-export function resolveIMessageRemoteAttachmentRoots(params: { cfg: PlayerOneConfig; accountId?: string | null }): string[] {
+export function resolveIMessageRemoteAttachmentRoots(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): string[] {
   const accountConfig = resolveIMessageAccountConfig(params);
   return mergeInboundPathRoots(
     accountConfig?.remoteAttachmentRoots,

@@ -43,7 +43,11 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: vi.fn(
     async (params: {
       ctx: MsgContext;
-      dispatcher: { sendFinalReply: (payload: { text: string }) => boolean; markComplete: () => void; waitForIdle: () => Promise<void> };
+      dispatcher: {
+        sendFinalReply: (payload: { text: string }) => boolean;
+        markComplete: () => void;
+        waitForIdle: () => Promise<void>;
+      };
       replyOptions?: { runId?: string; onAgentRunStart?: (runId: string) => void };
     }) => {
       state.contexts.push(params.ctx);
@@ -99,7 +103,9 @@ const spec: CardSpecShape = {
     { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
   ],
 };
-const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
+const OPERATOR = {
+  connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
+};
 
 let runtime: ReturnType<typeof installUiCards>;
 let fixtureDir = "";
@@ -150,7 +156,15 @@ function refusal(respond: ReturnType<typeof vi.fn>) {
 }
 
 function uiResponse(overrides: Record<string, unknown> = {}) {
-  return { uiId: UI_ID, round: 1, revision: 1, action: "confirm", values: { note: "yes please" }, idempotencyKey: "press-1", ...overrides };
+  return {
+    uiId: UI_ID,
+    round: 1,
+    revision: 1,
+    action: "confirm",
+    values: { note: "yes please" },
+    idempotencyKey: "press-1",
+    ...overrides,
+  };
 }
 
 beforeEach(async () => {
@@ -211,7 +225,12 @@ describe("a card press through chat.send", () => {
   it("runs the server-composed text as the operator with command authority off, and holds the lock", async () => {
     const respond = await send({ uiResponse: uiResponse() });
 
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "press-1", status: "started" }), undefined, expect.anything());
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ runId: "press-1", status: "started" }),
+      undefined,
+      expect.anything(),
+    );
     const ctx = state.contexts[0];
     const expected = `Pick: confirm\nnote: yes please\n\n${buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: { note: "yes please" } })}`;
     expect(ctx?.Body).toBe(expected);
@@ -232,7 +251,12 @@ describe("a card press through chat.send", () => {
   it("gives the lock back when the turn is held after the acknowledgement and no row was written", async () => {
     state.fail = "held";
     const respond = await send({ uiResponse: uiResponse() }, OPERATOR, { settles: false });
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ status: "started" }), undefined, expect.anything());
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ status: "started" }),
+      undefined,
+      expect.anything(),
+    );
     await vi.waitFor(() => {
       expect(runtime.store.get(UI_ID)?.state).toBe("open");
     });
@@ -263,7 +287,10 @@ describe("a card press through chat.send", () => {
       expect(respond.mock.calls[0]?.[0], reason).toBe(false);
       expect(refusal(respond)?.details?.reason, reason).toBe(reason);
     }
-    const node = await send({ uiResponse: uiResponse() }, { connect: { role: "node", client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } });
+    const node = await send(
+      { uiResponse: uiResponse() },
+      { connect: { role: "node", client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } },
+    );
     expect(refusal(node)?.details?.reason).toBe("not_operator");
     expect(state.contexts).toEqual([]);
     expect(runtime.store.get(UI_ID)?.state).toBe("open");

@@ -75,6 +75,9 @@ export function createPhoneLineEndHandler(deps: Partial<PhoneLineGatewayDeps> = 
   };
 }
 
-export function registerPhoneLineGatewayMethods(api: PlayerOnePluginApi, deps: Partial<PhoneLineGatewayDeps> = {}): void {
+export function registerPhoneLineGatewayMethods(
+  api: PlayerOnePluginApi,
+  deps: Partial<PhoneLineGatewayDeps> = {},
+): void {
   api.registerGatewayMethod("phoneLine.end", createPhoneLineEndHandler(deps) as never);
 }

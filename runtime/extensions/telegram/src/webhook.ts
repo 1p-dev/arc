@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import * as grammy from "grammy";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { isDiagnosticsEnabled } from "player-one/plugin-sdk/infra-runtime";
 import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
@@ -13,7 +14,6 @@ import {
   startDiagnosticHeartbeat,
   stopDiagnosticHeartbeat,
 } from "player-one/plugin-sdk/text-runtime";
-import * as grammy from "grammy";
 import { resolveTelegramAllowedUpdates } from "./allowed-updates.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { createTelegramBot } from "./bot.js";

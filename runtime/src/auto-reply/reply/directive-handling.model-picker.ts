@@ -77,7 +77,10 @@ export function buildModelPickerItems(catalog: ModelPickerCatalogEntry[]): Model
   return out;
 }
 
-export function resolveProviderEndpointLabel(provider: string, cfg: PlayerOneConfig): { endpoint?: string; api?: string } {
+export function resolveProviderEndpointLabel(
+  provider: string,
+  cfg: PlayerOneConfig,
+): { endpoint?: string; api?: string } {
   const normalized = normalizeProviderId(provider);
   const providers = (cfg.models?.providers ?? {}) as Record<string, { baseUrl?: string; api?: string } | undefined>;
   const entry = providers[normalized];

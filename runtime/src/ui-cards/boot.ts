@@ -5,13 +5,13 @@ import {
   validateCardStructure,
   validateDataModel,
 } from "../canon/a2ui-chat-catalogue.mjs";
-import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { getSessionProjectId } from "../projects/store.js";
 import { getVaultService } from "../vault/runtime.js";
 import { ttlForAgent } from "../vault/secret-transport.js";
 import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
+import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { installUiCards, type UiCardsRuntime } from "./index.js";
 import { getCardVaultTickets } from "./vault-tickets.js";
 

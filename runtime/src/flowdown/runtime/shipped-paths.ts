@@ -77,16 +77,7 @@ export function flowdownCliCandidates(context: ShippedPathContext): string[] {
         ]
       : []),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(
-      home,
-      ".1p",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "cli",
-      "flowdown.mjs",
-    ),
+    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
     nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(cwd, "dist", "flowdown", "flowdown.mjs"),
     nodePath.resolve(cwd, "flowdown", "flowdown.mjs"),

@@ -113,7 +113,12 @@ export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelRe
       const { selected: _selected, scroll: _scroll, ...rest } = view;
       view = Object.keys(rest).length > 0 ? rest : undefined;
     }
-    const tab = { ...existing, title: keepTitle ? existing.title : title.title, source: input.source, view } as PanelTab;
+    const tab = {
+      ...existing,
+      title: keepTitle ? existing.title : title.title,
+      source: input.source,
+      view,
+    } as PanelTab;
     const tabs = state.tabs.map((t) => (t.id === existing.id ? tab : t));
     return {
       ok: true,

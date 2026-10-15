@@ -374,7 +374,9 @@ describe("compaction reports store", () => {
     expect(upsertCompactionReportFromEntry(SESSION_KEY, entry)).toBe(true);
 
     expect(
-      getPlayerOneDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
+      getPlayerOneDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(SESSION_KEY),
     ).toEqual({ count: 1 });
     expect(getCompactionReport(SESSION_KEY, "op-a")).toEqual({
       sessionKey: SESSION_KEY,
@@ -467,7 +469,9 @@ describe("compaction reports store", () => {
       compactionEntryId: "compaction-op-a",
     });
     expect(
-      getPlayerOneDb().prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(SESSION_KEY),
+      getPlayerOneDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(SESSION_KEY),
     ).toEqual({ count: 1 });
   });
 

@@ -13,11 +13,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "message",
-            "actions"
-          ]
+          "children": ["title", "message", "actions"]
         },
         {
           "id": "title",
@@ -39,10 +35,7 @@
         {
           "id": "actions",
           "component": "Row",
-          "children": [
-            "cancel",
-            "confirm"
-          ],
+          "children": ["cancel", "confirm"],
           "justify": "end"
         },
         {
@@ -78,10 +71,7 @@
       "confirmLabel": "Confirm",
       "cancelLabel": "Cancel"
     },
-    "finalActions": [
-      "confirm",
-      "cancel"
-    ],
+    "finalActions": ["confirm", "cancel"],
     "wait": true,
     "title": "Send this reply?"
   }

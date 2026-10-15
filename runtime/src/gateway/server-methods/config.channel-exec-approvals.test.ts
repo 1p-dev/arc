@@ -50,7 +50,9 @@ const AGENT_CAPABILITY = {
   internal: { localRuntimeCapability: { capabilityId: "cap-1", agentId: "main", allowedMethods: [] } },
 } as unknown as GatewayClient;
 /** The operator's web UI. */
-const OPERATOR_UI = { connect: { client: clientInfo("player-one-control-ui", "Player One") } } as unknown as GatewayClient;
+const OPERATOR_UI = {
+  connect: { client: clientInfo("player-one-control-ui", "Player One") },
+} as unknown as GatewayClient;
 /** The operator's own CLI. */
 const OPERATOR_CLI = { connect: { client: clientInfo("cli") } } as unknown as GatewayClient;
 

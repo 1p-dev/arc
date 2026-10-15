@@ -87,7 +87,11 @@ export function patchUiPrefs(
   return next;
 }
 
-export function updateUiPref<T>(keyValue: string, update: (current: unknown) => T, db: DatabaseSync = getPlayerOneDb()): T {
+export function updateUiPref<T>(
+  keyValue: string,
+  update: (current: unknown) => T,
+  db: DatabaseSync = getPlayerOneDb(),
+): T {
   const key = keyValue.trim();
   if (!key) {
     throw new Error("ui prefs key must not be empty");

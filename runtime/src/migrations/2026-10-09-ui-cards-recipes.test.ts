@@ -235,7 +235,9 @@ describe("2026-10-09-ui-cards-recipes", () => {
     const db = new DatabaseSync(":memory:");
     migratePlayerOneDb(db);
     uiInstances.run({ db, log });
-    const fresh = (db.prepare(`PRAGMA table_info(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map((c) => c.name);
+    const fresh = (db.prepare(`PRAGMA table_info(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
     expect(fresh).toContain("recipe_json");
     expect(fresh).not.toContain("template_json");
     expect(migration.verify({ db, log })).toBe(true);

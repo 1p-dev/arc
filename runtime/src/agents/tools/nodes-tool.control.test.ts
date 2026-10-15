@@ -638,7 +638,9 @@ describe("createNodesTool Sidekick control actions", () => {
 
   it("keeps that rule when the refusal arrives as a thrown gateway error, which is how it arrives live", async () => {
     gatewayMocks.callGatewayTool.mockRejectedValue(
-      new Error("node.invoke failed: SIDEKICK_BACKGROUND_UNAVAILABLE (this app exposes no accelerator for that hotkey)"),
+      new Error(
+        "node.invoke failed: SIDEKICK_BACKGROUND_UNAVAILABLE (this app exposes no accelerator for that hotkey)",
+      ),
     );
     const tool = createNodesTool();
 

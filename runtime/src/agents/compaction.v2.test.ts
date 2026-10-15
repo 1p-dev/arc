@@ -197,7 +197,9 @@ describe("envelope invariant end to end", () => {
       let seen = "";
       const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
         seen = request.userMessage;
-        return carrierResult(`<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`);
+        return carrierResult(
+          `<player-one-checkpoint>${summaryForEnvelope(request.userMessage)}</player-one-checkpoint>`,
+        );
       });
       __testing.setRunPlayerOneCompactorCallForTest(run);
       await summarizeInStagesV2(baseParams(messages));
@@ -522,7 +524,9 @@ describe("single-pass v2 compaction", () => {
   it("keeps a summary that ignores the heading grammar", async () => {
     const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
       const citation = summaryForEnvelope(request.userMessage).match(/\{"fromEntryId[^}]*\}/u)?.[0] ?? "";
-      return carrierResult(`<player-one-checkpoint>Worked on the carrier and landed it. ${citation}</player-one-checkpoint>`);
+      return carrierResult(
+        `<player-one-checkpoint>Worked on the carrier and landed it. ${citation}</player-one-checkpoint>`,
+      );
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 

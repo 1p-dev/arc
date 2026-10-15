@@ -117,7 +117,8 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
         sessionKey,
         sessionId,
         agentId: ctx.agentId,
-        playerOneSessionVersion: typeof _event.playerOneSessionVersion === "number" ? _event.playerOneSessionVersion : undefined,
+        playerOneSessionVersion:
+          typeof _event.playerOneSessionVersion === "number" ? _event.playerOneSessionVersion : undefined,
         lineage,
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);

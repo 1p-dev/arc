@@ -1,6 +1,10 @@
 import * as nodePath from "path";
 import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
-import { resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir, resolvePlayerOneStateDir } from "../../canon/paths.js";
+import {
+  resolvePlayerOneConfigPath,
+  resolvePlayerOneManagedSkillsDir,
+  resolvePlayerOneStateDir,
+} from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
@@ -455,8 +459,15 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // The chat's project, for the recipes it saved (DECISIONS 100): looked up
     // here once, by its primary key, and only for an agent that holds the tool
     // and could see them; a lookup that fails lists none.
-    const uiCardsProjectId = !sandboxed && sessionKey && holdsUiShow(toolsVisibility) ? cardsProjectOf(sessionKey) : undefined;
-    const uiCardsSection = await buildUiCardsSection({ agentId, sessionKey, sandboxed, tools: toolsVisibility, projectId: uiCardsProjectId });
+    const uiCardsProjectId =
+      !sandboxed && sessionKey && holdsUiShow(toolsVisibility) ? cardsProjectOf(sessionKey) : undefined;
+    const uiCardsSection = await buildUiCardsSection({
+      agentId,
+      sessionKey,
+      sandboxed,
+      tools: toolsVisibility,
+      projectId: uiCardsProjectId,
+    });
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.

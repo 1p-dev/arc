@@ -99,9 +99,9 @@ describe("browser.request node selection skips a person's own browser", () => {
   });
 
   it("refuses a configured node that is not connected, whatever else is", () => {
-    expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "sidekick-browser-1" }), nodes: [HEADLESS_NODE] })).toThrow(
-      "Configured browser node not connected: sidekick-browser-1",
-    );
+    expect(() =>
+      resolveBrowserNodeTarget({ cfg: cfg({ node: "sidekick-browser-1" }), nodes: [HEADLESS_NODE] }),
+    ).toThrow("Configured browser node not connected: sidekick-browser-1");
     expect(() => resolveBrowserNodeTarget({ cfg: cfg({ node: "sidekick-browser-1" }), nodes: [] })).toThrow(
       "No connected browser-capable nodes.",
     );

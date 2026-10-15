@@ -534,7 +534,11 @@ describe("checkCardMedia", () => {
         { id: "row", component: "Mark", code: { path: "carrier" }, image: { path: "logo" } },
       ],
     };
-    const flights = [{ carrier: "LH", logo: { src: BRAVE_THUMB } }, { carrier: "KL", logo: { workspace: "logos/kl.svg" } }, { carrier: "BA" }];
+    const flights = [
+      { carrier: "LH", logo: { src: BRAVE_THUMB } },
+      { carrier: "KL", logo: { workspace: "logos/kl.svg" } },
+      { carrier: "BA" },
+    ];
     expect(checkCardMedia(spec, { flights })).toEqual({
       ok: false,
       errors: [
@@ -542,7 +546,10 @@ describe("checkCardMedia", () => {
         { path: "/data/flights/1/logo", message: "a picture is never an SVG", hint: "Use a PNG, JPEG, WebP or GIF." },
       ],
     });
-    const fine = { ...spec, components: spec.components.map((c) => (c.id === "brand" ? { ...c, image: "https://cdn.example.org/b.png" } : c)) };
+    const fine = {
+      ...spec,
+      components: spec.components.map((c) => (c.id === "brand" ? { ...c, image: "https://cdn.example.org/b.png" } : c)),
+    };
     expect(checkCardMedia(fine, { flights: [flights[0], flights[2]] })).toEqual({ ok: true });
   });
 
@@ -552,15 +559,24 @@ describe("checkCardMedia", () => {
         {
           id: "root",
           component: "ChoiceCards",
-          options: [{ value: "a", title: "A" }, { value: "b", title: "B" }],
+          options: [
+            { value: "a", title: "A" },
+            { value: "b", title: "B" },
+          ],
           columns: 1,
           detail: { componentId: "more", path: "/rows" },
         },
         { id: "more", component: "Image", url: { path: "plate" }, variant: "smallFeature" },
       ],
     };
-    expect(checkCardMedia(spec, { rows: [{ plate: { src: BRAVE_THUMB } }, { plate: "https://cdn.example.org/b.png" }] })).toEqual({ ok: true });
-    expect(checkCardMedia(spec, { rows: [{ plate: { src: BRAVE_THUMB } }, { plate: { workspace: "../../etc/passwd.png" } }] })).toMatchObject({
+    expect(
+      checkCardMedia(spec, { rows: [{ plate: { src: BRAVE_THUMB } }, { plate: "https://cdn.example.org/b.png" }] }),
+    ).toEqual({ ok: true });
+    expect(
+      checkCardMedia(spec, {
+        rows: [{ plate: { src: BRAVE_THUMB } }, { plate: { workspace: "../../etc/passwd.png" } }],
+      }),
+    ).toMatchObject({
       ok: false,
       errors: [{ path: "/data/rows/1/plate" }],
     });
@@ -644,7 +660,12 @@ describe("checkCardMedia", () => {
     const deck = (n: number, at: number): [CardSpec, Record<string, unknown>] => [
       {
         components: [
-          { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" } },
+          {
+            id: "root",
+            component: "CardStack",
+            children: { componentId: "front", path: "/cards" },
+            back: { componentId: "back", path: "/cards" },
+          },
           { id: "front", component: "Column", children: ["word", "hint"] },
           { id: "word", component: "Text", text: { path: "front" } },
           { id: "hint", component: "Text", text: { path: "hint" } },
@@ -655,7 +676,10 @@ describe("checkCardMedia", () => {
       { cards: Array.from({ length: n }, (_, i) => (i === at ? { backImage: "https://192.168.1.1/x.jpg" } : {})) },
     ];
     // 1 + 5 a card: 79 cards are 396 nodes, walked whole; the raw address is found on the last back.
-    expect(checkCardMedia(...deck(79, 78))).toMatchObject({ ok: false, errors: [{ path: "/data/cards/78/backImage", message: "the address is a raw IP" }] });
+    expect(checkCardMedia(...deck(79, 78))).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/cards/78/backImage", message: "the address is a raw IP" }],
+    });
     expect(checkCardMedia(...deck(100, 99))).toEqual({
       ok: false,
       errors: [
@@ -712,7 +736,15 @@ describe("resolveCardMedia", () => {
         { id: "person", component: "Mark", code: { path: "initials" }, image: { path: "face" } },
       ],
     };
-    const out = resolveCardMedia(record(spec, { people: [{ initials: "MA", face: { avatar: "main" } }, { initials: "JS", face: { workspace: "media/js.png" } }] }), CTX);
+    const out = resolveCardMedia(
+      record(spec, {
+        people: [
+          { initials: "MA", face: { avatar: "main" } },
+          { initials: "JS", face: { workspace: "media/js.png" } },
+        ],
+      }),
+      CTX,
+    );
     expect(at(out, "/people/0/face")).toBe("https://ai.example.org/__avatars__/main");
     expect(query(out, "/people/1/face", "path")).toBe("media/js.png");
     expect(at(out, "/people/0/initials")).toBe("MA");

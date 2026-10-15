@@ -5,7 +5,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { adoptRestoredContactHandle, getContactList } from "../flowdown/runtime/contacts.js";
 import {
   applySettingsToRow,
@@ -13,6 +12,7 @@ import {
   readSettings,
   registerMemorySystem,
 } from "../knowledge/memory-systems.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";

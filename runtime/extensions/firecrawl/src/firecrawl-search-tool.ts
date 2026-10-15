@@ -1,5 +1,10 @@
 import { Type } from "@sinclair/typebox";
-import { jsonResult, readNumberParam, readStringArrayParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
+import {
+  jsonResult,
+  readNumberParam,
+  readStringArrayParam,
+  readStringParam,
+} from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 

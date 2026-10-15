@@ -8,9 +8,9 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../gateway/method-scopes.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { PENDING_PRESS_TTL_MS } from "./accept.js";
 import { createUiCardsHandlers, UI_CARDS_GET_METHOD, UI_CARDS_LIST_METHOD } from "./rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
@@ -62,7 +62,14 @@ beforeEach(() => {
 async function call(method: string, params: Record<string, unknown>, installed = true) {
   const handlers = createUiCardsHandlers({ runtime: () => (installed ? { store, rebuild } : null), now: () => clock });
   const respond = vi.fn();
-  await handlers[method]({ params, respond: respond as never, req: { type: "req", id: "1", method }, client: null, isWebchatConnect: () => false, context: {} as never });
+  await handlers[method]({
+    params,
+    respond: respond as never,
+    req: { type: "req", id: "1", method },
+    client: null,
+    isWebchatConnect: () => false,
+    context: {} as never,
+  });
   return respond.mock.calls[0] as [boolean, unknown, { code?: string; message?: string } | undefined];
 }
 
@@ -193,7 +200,9 @@ describe("the wire", () => {
     store.markStaleBySession(SESSION);
     rebuild.mockReturnValue([card({ recipe: { name: "yes-or-no" }, state: "answered", answeredEntryId: "e1" })]);
     const [, payload] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
-    expect((payload as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "yes-or-no" }, state: "answered", answeredEntryId: "e1" })]);
+    expect((payload as { cards: CardRecord[] }).cards).toEqual([
+      card({ recipe: { name: "yes-or-no" }, state: "answered", answeredEntryId: "e1" }),
+    ]);
   });
 
   it("sends a card an agent composed with no recipe field at all", async () => {
@@ -206,16 +215,22 @@ describe("the wire", () => {
     // The chat reads no card by its recipe (DECISIONS 76), so the wire carries the record as it is.
     const filled = card({ recipe: { name: "route-rows", filled: true } });
     store.create(filled, { transcriptPath: "/tmp/a.jsonl" });
-    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"route-rows","filled":true}' });
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({
+      recipe_json: '{"name":"route-rows","filled":true}',
+    });
     const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
     const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
     for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
       expect(sent).toEqual(filled);
     }
     store.markStaleBySession(SESSION);
-    rebuild.mockReturnValue([card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" })]);
+    rebuild.mockReturnValue([
+      card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" }),
+    ]);
     const [, rebuilt] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
-    expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" })]);
+    expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([
+      card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" }),
+    ]);
   });
 
   it("answers no card where a rebuild left one out, as for a call from the template phase (DECISIONS 76)", async () => {

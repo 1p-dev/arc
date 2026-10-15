@@ -15,7 +15,6 @@ import { resolveAgentConfig } from "./agent-scope.js";
 import { createApplyPatchTool } from "./apply-patch.js";
 import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
-import { createPlayerOneTools } from "./player-one-tools.js";
 import { resolveImageSanitizationLimits } from "./image-sanitization.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { hasNativeWebSearchTool } from "./model-compat.js";
@@ -45,6 +44,7 @@ import {
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
 import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
 import type { SandboxContext } from "./sandbox.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";

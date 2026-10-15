@@ -1,5 +1,8 @@
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { resolveConfiguredBindingRoute, type ConfiguredBindingRouteResult } from "player-one/plugin-sdk/conversation-runtime";
+import {
+  resolveConfiguredBindingRoute,
+  type ConfiguredBindingRouteResult,
+} from "player-one/plugin-sdk/conversation-runtime";
 import { getSessionBindingService } from "player-one/plugin-sdk/conversation-runtime";
 import { isPluginOwnedSessionBindingRecord } from "player-one/plugin-sdk/conversation-runtime";
 import { buildAgentSessionKey, deriveLastRoutePolicy, resolveAgentRoute } from "player-one/plugin-sdk/routing";

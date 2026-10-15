@@ -11,7 +11,9 @@ const BROWSER_SAFE_LOG_FILE = `${POSIX_PLAYER_ONE_TMP_DIR}/player-one.log`;
 const originalGetBuiltinModule = (process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown })
   .getBuiltinModule;
 
-async function importBrowserSafeLogger(params?: { resolvePreferredPlayerOneTmpDir?: ReturnType<typeof vi.fn> }): Promise<{
+async function importBrowserSafeLogger(params?: {
+  resolvePreferredPlayerOneTmpDir?: ReturnType<typeof vi.fn>;
+}): Promise<{
   module: LoggerModule;
   resolvePreferredPlayerOneTmpDir: ReturnType<typeof vi.fn>;
 }> {
@@ -23,7 +25,9 @@ async function importBrowserSafeLogger(params?: { resolvePreferredPlayerOneTmpDi
     });
 
   vi.doMock("../infra/tmp-player-one-dir.js", async () => {
-    const actual = await vi.importActual<typeof import("../infra/tmp-player-one-dir.js")>("../infra/tmp-player-one-dir.js");
+    const actual = await vi.importActual<typeof import("../infra/tmp-player-one-dir.js")>(
+      "../infra/tmp-player-one-dir.js",
+    );
     return {
       ...actual,
       resolvePreferredPlayerOneTmpDir,

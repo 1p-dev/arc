@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   assertEngramExecutionAdmission,
   createEngramContinuationAdmission,
@@ -17,6 +16,7 @@ import {
   recordEngramCheckpoint,
 } from "../../engram/store.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
 

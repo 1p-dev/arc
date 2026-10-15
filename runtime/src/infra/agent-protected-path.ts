@@ -264,10 +264,7 @@ function buildDefaultProtectedPathSpecs(params: {
   ]);
   // The environment files the runtime loads at boot (`infra/dotenv.ts`,
   // `cli/dotenv.ts`); they hold credentials such as the Fold endpoint key.
-  const envFiles = new Set([
-    path.join(stateDir, ".env"),
-    resolveConfigHomeFile(".env", params.env, params.homedir),
-  ]);
+  const envFiles = new Set([path.join(stateDir, ".env"), resolveConfigHomeFile(".env", params.env, params.homedir)]);
   const rcloneHome = params.env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || path.join(stateDir, "rclone");
   const rcloneConfig = params.env.RCLONE_CONFIG?.trim();
   // A full restore stages its files and journal in `.restore/` beside each root

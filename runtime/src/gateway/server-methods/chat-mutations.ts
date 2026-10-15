@@ -206,7 +206,9 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         await fs.mkdir(sessionsDir, { recursive: true });
         const newFile = path.join(sessionsDir, `${newSessionId}.jsonl`);
         const sourcePlayerOneSessionVersion =
-          source.entry.playerOneSessionVersion === CURRENT_PLAYER_ONE_SESSION_VERSION ? CURRENT_PLAYER_ONE_SESSION_VERSION : undefined;
+          source.entry.playerOneSessionVersion === CURRENT_PLAYER_ONE_SESSION_VERSION
+            ? CURRENT_PLAYER_ONE_SESSION_VERSION
+            : undefined;
         const baseHeader = extract.header ?? {
           type: "session",
           version: 3,
@@ -249,7 +251,9 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         });
         await SessionStore.upsert(source.storePath, newSessionKey, {
           sessionId: newSessionId,
-          ...(sourcePlayerOneSessionVersion !== undefined ? { playerOneSessionVersion: sourcePlayerOneSessionVersion } : {}),
+          ...(sourcePlayerOneSessionVersion !== undefined
+            ? { playerOneSessionVersion: sourcePlayerOneSessionVersion }
+            : {}),
           sessionFile: newFile,
           updatedAt: nowMs,
           label: source.entry.label ? `Fork of ${source.entry.label}` : undefined,
@@ -263,7 +267,9 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         const sourceProjectId = inheritSessionProjectId(source.sessionKey, newSessionKey);
         updateChat(newSessionKey, {
           usageSchemaVersion:
-            sourcePlayerOneSessionVersion === CURRENT_PLAYER_ONE_SESSION_VERSION ? CURRENT_PLAYER_ONE_SESSION_VERSION : 0,
+            sourcePlayerOneSessionVersion === CURRENT_PLAYER_ONE_SESSION_VERSION
+              ? CURRENT_PLAYER_ONE_SESSION_VERSION
+              : 0,
           messageCount: extract.messageCount,
           ...createChatUsageResetPatch(),
           ...createChatTranscriptPathUsagePatch(

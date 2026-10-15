@@ -14,9 +14,9 @@ import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION } from "../../config/sessions/types.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { sessionsHandlers } from "../../gateway/server-methods/sessions.js";
 import { trashHandlers } from "../../gateway/server-methods/trash.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
 
 /**

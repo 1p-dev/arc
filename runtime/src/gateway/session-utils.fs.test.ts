@@ -812,7 +812,9 @@ describe("readSessionMessages switch-marker dividers", () => {
       piModel("openai", "gpt-5.5"),
       userMsg("three"),
     ]);
-    const divider = out.find((m) => (m as { __playerOne?: { kind?: string } }).__playerOne?.kind === "model_change") as {
+    const divider = out.find(
+      (m) => (m as { __playerOne?: { kind?: string } }).__playerOne?.kind === "model_change",
+    ) as {
       content?: Array<{ text?: string }>;
       __playerOne?: { initiatedBy?: string };
     };

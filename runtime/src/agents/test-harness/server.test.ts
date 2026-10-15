@@ -407,7 +407,9 @@ describe("test harness HTTP provider", () => {
       contextWindow: 128_000,
       responseStatus: 200,
     });
-    expect(captured.requests[0].rawHeaders).toEqual(expect.arrayContaining(["x-player-one-harness-session", "session:test"]));
+    expect(captured.requests[0].rawHeaders).toEqual(
+      expect.arrayContaining(["x-player-one-harness-session", "session:test"]),
+    );
     expect(captured.requests[0].body.tools[0]).toEqual({
       type: "function",
       name: "read",

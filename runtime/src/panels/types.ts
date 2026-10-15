@@ -7,7 +7,16 @@
  * (`service.ts`), so there is one writer and one shape.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card"] as const;
+export const PANEL_TAB_KINDS = [
+  "file",
+  "folder",
+  "url",
+  "browser",
+  "flow",
+  "forge",
+  "provider-approval",
+  "card",
+] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 /** A tab's name as the person reads it on the band: short, one line (planning/panels B10). */

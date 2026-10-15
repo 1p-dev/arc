@@ -45,7 +45,9 @@ describe("providers_info account rows", () => {
   });
 
   it("call the platform's own provider Included", () => {
-    expect(withAccountKind({ provider: "player-one-fixture-l18", type: "api_key" })).toMatchObject({ account: "Included" });
+    expect(withAccountKind({ provider: "player-one-fixture-l18", type: "api_key" })).toMatchObject({
+      account: "Included",
+    });
   });
 
   it("call an API key on a provider the catalogue knows nothing of API, and leave anything else there as it came", () => {

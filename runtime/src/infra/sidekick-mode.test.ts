@@ -46,7 +46,9 @@ describe("withSidekickAccessCaps", () => {
   });
 
   it("clears the ticks on an empty set and leaves them on a missing one", () => {
-    expect(withSidekickAccessCaps(CONNECTED, "control", []).filter((cap) => cap.startsWith("sidekick.tool:"))).toEqual([]);
+    expect(withSidekickAccessCaps(CONNECTED, "control", []).filter((cap) => cap.startsWith("sidekick.tool:"))).toEqual(
+      [],
+    );
     // Nothing said is not nothing ticked: an older companion sends no `tools`.
     expect(readSidekickToolsFromCaps(withSidekickAccessCaps(CONNECTED, "observe"))).toEqual(["screen", "shell"]);
     expect(withSidekickAccessCaps(CONNECTED, "observe")).toContain("sidekick.mode:observe");

@@ -12,19 +12,14 @@
               "name": "Charred leeks, romesco",
               "description": "Hazelnut, smoked paprika, grilled sourdough.",
               "price": 7.5,
-              "diet": [
-                "V",
-                "VG"
-              ],
+              "diet": ["V", "VG"],
               "image": "https://images.example.com/food/leeks.jpg"
             },
             {
               "name": "Crispy squid",
               "description": "Lemon aioli, chilli.",
               "price": 9,
-              "diet": [
-                "GF"
-              ]
+              "diet": ["GF"]
             }
           ]
         },
@@ -35,9 +30,7 @@
               "name": "Lamb shoulder",
               "description": "White beans, salsa verde.",
               "price": 24,
-              "diet": [
-                "GF"
-              ]
+              "diet": ["GF"]
             }
           ]
         }
@@ -52,11 +45,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "sections",
-            "note"
-          ]
+          "children": ["title", "sections", "note"]
         },
         {
           "id": "title",
@@ -95,10 +84,7 @@
         {
           "id": "dish-head",
           "component": "Row",
-          "children": [
-            "dish-name",
-            "dish-diet"
-          ],
+          "children": ["dish-name", "dish-diet"],
           "align": "center"
         },
         {
@@ -122,10 +108,7 @@
         {
           "id": "dish-main",
           "component": "Column",
-          "children": [
-            "dish-head",
-            "dish-description"
-          ],
+          "children": ["dish-head", "dish-description"],
           "weight": 1
         },
         {
@@ -139,11 +122,7 @@
         {
           "id": "dish-row",
           "component": "Row",
-          "children": [
-            "dish-image",
-            "dish-main",
-            "dish-price"
-          ],
+          "children": ["dish-image", "dish-main", "dish-price"],
           "align": "start"
         },
         {
@@ -170,10 +149,7 @@
         {
           "id": "section",
           "component": "Column",
-          "children": [
-            "section-name",
-            "section-dishes"
-          ]
+          "children": ["section-name", "section-dishes"]
         },
         {
           "id": "sections",

@@ -49,8 +49,8 @@ import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { normalizeA2aPairingSecret } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import { personRpc, stopPersonClient } from "./person-client.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 
 /**
  * An agent a full boot really registers.
@@ -191,7 +191,10 @@ export async function readPairingCode(params: { requester: PlayerOneInstance; re
  * the owner's. Matched on the publication rather than on being the only pending
  * row, so a suite that pairs twice does not approve the wrong one.
  */
-export async function findOwnerPairingRequest(params: { owner: PlayerOneInstance; publicationId: string }): Promise<string> {
+export async function findOwnerPairingRequest(params: {
+  owner: PlayerOneInstance;
+  publicationId: string;
+}): Promise<string> {
   const pending = await params.owner.rpc<PairList>("a2a.pair.list", { direction: "export" });
   const row = (pending.requests ?? []).find(
     (request) => request.direction === "export" && request.publicationId === params.publicationId,

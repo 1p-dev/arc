@@ -313,7 +313,9 @@ function createReloaderHarness(
 ) {
   const watcher = createWatcherMock();
   vi.spyOn(chokidar, "watch").mockReturnValue(watcher as unknown as never);
-  const onHotReload = vi.fn(async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: PlayerOneConfig) => {});
+  const onHotReload = vi.fn(
+    async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: PlayerOneConfig) => {},
+  );
   const onRestart = vi.fn();
   const log = {
     info: vi.fn(),

@@ -538,7 +538,11 @@ export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: PlayerOneCon
   return [...ordered];
 }
 
-export function isTtsProviderConfigured(config: ResolvedTtsConfig, provider: TtsProvider, cfg?: PlayerOneConfig): boolean {
+export function isTtsProviderConfigured(
+  config: ResolvedTtsConfig,
+  provider: TtsProvider,
+  cfg?: PlayerOneConfig,
+): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
   return resolvedProvider?.isConfigured({ cfg, config }) ?? false;
 }

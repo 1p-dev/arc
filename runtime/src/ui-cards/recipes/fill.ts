@@ -94,7 +94,8 @@ export const DETAILS_LABEL_KEY = "detailsLabel";
 export const DETAILS_LABEL = "Details";
 
 /** How a fill shows a list longer than its recipe's component takes, after the canon's own hint: the fill keeps the components. */
-export const FILL_LIST_WAY_OUT = "a fill keeps the recipe's components, so use another recipe or send these components adapted";
+export const FILL_LIST_WAY_OUT =
+  "a fill keeps the recipe's components, so use another recipe or send these components adapted";
 
 /**
  * The option lists the canon checks field by field but does not table in
@@ -111,7 +112,9 @@ const REQUIRED_BOUND_PROPS: ReadonlySet<string> = new Set(["Button.label"]);
 
 /** The selectors whose action a fill may drop: the canon lets them stand without one. */
 function actionIsOptional(component: string): boolean {
-  const spec = (COMPONENTS as Record<string, { props: Record<string, { kind: string; required?: boolean }> }>)[component];
+  const spec = (COMPONENTS as Record<string, { props: Record<string, { kind: string; required?: boolean }> }>)[
+    component
+  ];
   return Boolean(spec?.props.action) && spec?.props.action?.kind === "action" && spec.props.action.required !== true;
 }
 
@@ -150,7 +153,8 @@ const isBinding = (value: unknown): value is { path: string } =>
 
 const own = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
-const eventNameOf = (component: RecipeComponent): unknown => (component.action as { event?: { name?: unknown } } | undefined)?.event?.name;
+const eventNameOf = (component: RecipeComponent): unknown =>
+  (component.action as { event?: { name?: unknown } } | undefined)?.event?.name;
 
 /**
  * The recipe's card with the agent's head, final actions and data (see the
@@ -163,13 +167,18 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   const summary = own(args.summary) ?? (own(args.title) ? undefined : recipe.summary);
   const recipeFinal = recipe.finalActions ?? [];
   const finalActions: unknown = args.finalActions !== undefined ? args.finalActions : recipeFinal;
-  const kept = Array.isArray(finalActions) ? new Set(finalActions.filter((name): name is string => typeof name === "string").map((name) => name.trim())) : null;
+  const kept = Array.isArray(finalActions)
+    ? new Set(finalActions.filter((name): name is string => typeof name === "string").map((name) => name.trim()))
+    : null;
   // A pick is dropped only for final actions the card declares: a name it does not is refused by the build, which
   // names the declared ones, and those are the recipe's.
   const declared = new Set(recipe.components.map(eventNameOf));
-  const dropped = kept && [...kept].every((name) => declared.has(name)) ? recipeFinal.filter((name) => !kept.has(name)) : [];
+  const dropped =
+    kept && [...kept].every((name) => declared.has(name)) ? recipeFinal.filter((name) => !kept.has(name)) : [];
   // A final action left with nothing to choose from: the data gives none of its picks an option.
-  const unpickable = kept ? [...kept].filter((name) => declared.has(name) && nothingToPick(recipe.components, name, args.data)) : [];
+  const unpickable = kept
+    ? [...kept].filter((name) => declared.has(name) && nothingToPick(recipe.components, name, args.data))
+    : [];
   const components = tabsForData(withoutDroppedPicks(recipe.components, [...dropped, ...unpickable]), args.data);
   const data = withoutAnswers(recipe.data, components, args.data);
   const errors = checkFillData({ ...recipe, components }, data);
@@ -183,7 +192,11 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions: shownFinal };
   return {
     ok: true,
-    show: { ...card, data: withNeutralLabels(components, data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
+    show: {
+      ...card,
+      data: withNeutralLabels(components, data),
+      ...(args.wait !== undefined ? { wait: args.wait } : {}),
+    },
     details: { recipe: recipe.name, ...card },
   };
 }
@@ -252,7 +265,10 @@ function withoutComponents(components: readonly RecipeComponent[], gone: Set<str
         continue;
       }
       const { children, child } = component;
-      const emptied = Array.isArray(children) && children.length > 0 && children.every((id) => typeof id === "string" && gone.has(id));
+      const emptied =
+        Array.isArray(children) &&
+        children.length > 0 &&
+        children.every((id) => typeof id === "string" && gone.has(id));
       if (emptied || (typeof child === "string" && gone.has(child))) {
         gone.add(component.id);
         grew = true;
@@ -263,11 +279,22 @@ function withoutComponents(components: readonly RecipeComponent[], gone: Set<str
     .filter((component) => !gone.has(component.id))
     .map((component) => {
       let next = component;
-      if (Array.isArray(component.children) && component.children.some((id) => typeof id === "string" && gone.has(id))) {
+      if (
+        Array.isArray(component.children) &&
+        component.children.some((id) => typeof id === "string" && gone.has(id))
+      ) {
         next = { ...next, children: component.children.filter((id) => !(typeof id === "string" && gone.has(id))) };
       }
-      if (Array.isArray(component.tabs) && component.tabs.some((tab) => isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child))) {
-        next = { ...next, tabs: component.tabs.filter((tab) => !(isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child))) };
+      if (
+        Array.isArray(component.tabs) &&
+        component.tabs.some((tab) => isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child))
+      ) {
+        next = {
+          ...next,
+          tabs: component.tabs.filter(
+            (tab) => !(isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child)),
+          ),
+        };
       }
       return next;
     });
@@ -337,13 +364,21 @@ function tabsForData(components: RecipeComponent[], data: unknown): RecipeCompon
  * goes away only when the count was the fault. A refusal the cut leaves standing (a column no row carries, a reveal
  * no option answers) is the data's to fix. Run only on a refused fill, at most eight times.
  */
-function pastItsCap(card: { components: readonly RecipeComponent[] }, data: unknown, error: { path: string; message: string }): boolean {
+function pastItsCap(
+  card: { components: readonly RecipeComponent[] },
+  data: unknown,
+  error: { path: string; message: string },
+): boolean {
   if (!error.path.startsWith("/data/")) {
     return false;
   }
   const segments = segmentsOf(error.path.slice("/data".length));
   const list = valueAt(data, segments);
-  const cut = Array.isArray(list) ? list.slice(0, 1) : isPlainObject(list) ? Object.fromEntries(Object.entries(list).slice(0, 1)) : undefined;
+  const cut = Array.isArray(list)
+    ? list.slice(0, 1)
+    : isPlainObject(list)
+      ? Object.fromEntries(Object.entries(list).slice(0, 1))
+      : undefined;
   if (cut === undefined || segments.length === 0) {
     return false;
   }
@@ -380,14 +415,22 @@ function valueAt(data: unknown, segments: readonly string[]): unknown {
  * A label a recipe binds to a key of its own (its last path segment), the neutral words a fill gives it, and what the
  * data must give for those words to stand: the page a link opens, the body a disclosure opens.
  */
-const NEUTRAL_LABELS: ReadonlyArray<{ component: string; prop: string; key: string; words: string; about: "href" | "child" }> = [
+const NEUTRAL_LABELS: ReadonlyArray<{
+  component: string;
+  prop: string;
+  key: string;
+  words: string;
+  about: "href" | "child";
+}> = [
   { component: "Link", prop: "label", key: PAGE_LINK_KEY, words: PAGE_LINK_LABEL, about: "href" },
   { component: "Disclosure", prop: "summary", key: DETAILS_LABEL_KEY, words: DETAILS_LABEL, about: "child" },
 ];
 
 /** A value that draws something: words, a number, a flag, a list or a record with anything in it. */
 const something = (value: unknown): boolean =>
-  present(value) && !(Array.isArray(value) && value.length === 0) && !(isPlainObject(value) && Object.keys(value).length === 0);
+  present(value) &&
+  !(Array.isArray(value) && value.length === 0) &&
+  !(isPlainObject(value) && Object.keys(value).length === 0);
 
 /**
  * Whether the components under `id`, drawn for the item at `at`, have something to show: a bound value the data gives
@@ -438,7 +481,9 @@ export function withNeutralLabels(components: readonly RecipeComponent[], data: 
       const resolve = (path: string) => (path.startsWith("/") ? segmentsOf(path) : [...at, ...segmentsOf(path)]);
       const page = isBinding(about) ? valueAt(data, resolve(about.path)) : undefined;
       const given =
-        neutral.about === "child" ? typeof about === "string" && hasSomethingUnder(components, about, at, data) : typeof page === "string" && page.trim() !== "";
+        neutral.about === "child"
+          ? typeof about === "string" && hasSomethingUnder(components, about, at, data)
+          : typeof page === "string" && page.trim() !== "";
       if (given) {
         places.push({ label: resolve(label.path), words: neutral.words });
       }
@@ -471,7 +516,13 @@ type Shape =
 
 function shapeOf(value: unknown): Shape {
   if (Array.isArray(value)) {
-    return { kind: "list", item: value.reduce<Shape | null>((merged, item) => (merged ? mergeShapes(merged, shapeOf(item)) : shapeOf(item)), null) };
+    return {
+      kind: "list",
+      item: value.reduce<Shape | null>(
+        (merged, item) => (merged ? mergeShapes(merged, shapeOf(item)) : shapeOf(item)),
+        null,
+      ),
+    };
   }
   if (isPlainObject(value)) {
     return { kind: "object", keys: new Map(Object.entries(value).map(([key, inner]) => [key, shapeOf(inner)])) };
@@ -504,7 +555,10 @@ function mergeShapes(left: Shape, right: Shape): Shape {
     return { kind: "object", keys };
   }
   if (left.kind === "list" && right.kind === "list") {
-    return { kind: "list", item: left.item && right.item ? mergeShapes(left.item, right.item) : (left.item ?? right.item) };
+    return {
+      kind: "list",
+      item: left.item && right.item ? mergeShapes(left.item, right.item) : (left.item ?? right.item),
+    };
   }
   return left.kind === right.kind ? left : { kind: "any" };
 }
@@ -513,11 +567,15 @@ function mergeShapes(left: Shape, right: Shape): Shape {
 export function describeSampleShape(sample: Record<string, unknown> | undefined): string {
   const describe = (shape: Shape, depth: number): string => {
     if (shape.kind === "object") {
-      const parts = [...shape.keys].map(([key, inner]) => (inner.kind === "object" || inner.kind === "list") && depth < 3 ? `${key}: ${describe(inner, depth + 1)}` : key);
+      const parts = [...shape.keys].map(([key, inner]) =>
+        (inner.kind === "object" || inner.kind === "list") && depth < 3 ? `${key}: ${describe(inner, depth + 1)}` : key,
+      );
       return `{ ${parts.join(", ")} }`;
     }
     if (shape.kind === "list") {
-      return shape.item && (shape.item.kind === "object" || shape.item.kind === "list") ? `[${describe(shape.item, depth + 1)}]` : "[...]";
+      return shape.item && (shape.item.kind === "object" || shape.item.kind === "list")
+        ? `[${describe(shape.item, depth + 1)}]`
+        : "[...]";
     }
     return "...";
   };
@@ -567,7 +625,8 @@ type Reads = {
   records: Array<{ pattern: Pattern; reader: string; fields: readonly string[]; unique?: string }>;
 };
 
-const keyOf = (pattern: Pattern): string => `/${pattern.map((segment) => (/^\d+$/.test(segment) ? "*" : segment)).join("/")}`;
+const keyOf = (pattern: Pattern): string =>
+  `/${pattern.map((segment) => (/^\d+$/.test(segment) ? "*" : segment)).join("/")}`;
 
 function segmentsOf(path: string): string[] {
   return path
@@ -712,7 +771,12 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
 function sampleLeavesOut(shape: Shape, pattern: Pattern): boolean {
   let holder: Shape | null | undefined = shape;
   for (const segment of pattern.slice(0, -1)) {
-    holder = holder?.kind === "object" ? holder.keys.get(segment) : holder?.kind === "list" && (segment === "*" || /^\d+$/.test(segment)) ? holder.item : undefined;
+    holder =
+      holder?.kind === "object"
+        ? holder.keys.get(segment)
+        : holder?.kind === "list" && (segment === "*" || /^\d+$/.test(segment))
+          ? holder.item
+          : undefined;
   }
   const key = pattern.at(-1);
   return holder?.kind === "object" && key !== undefined && !holder.keys.has(key);
@@ -724,7 +788,11 @@ function sampleLeavesOut(shape: Shape, pattern: Pattern): boolean {
  * at the top or in each item a template draws. A copy when anything is taken out, else the data itself. `fillRecipe`
  * and the transcript rebuild both call it, so a rebuilt card is the one shown.
  */
-export function withoutAnswers(sample: Record<string, unknown> | undefined, components: readonly RecipeComponent[], data: unknown): unknown {
+export function withoutAnswers(
+  sample: Record<string, unknown> | undefined,
+  components: readonly RecipeComponent[],
+  data: unknown,
+): unknown {
   if (!isPlainObject(data)) {
     return data;
   }
@@ -743,7 +811,10 @@ export function withoutAnswers(sample: Record<string, unknown> | undefined, comp
     answers.flatMap((pattern) =>
       expand(pattern.slice(0, -1), root)
         .map(({ value }) => ({ holder: value, key: pattern.at(-1) as string }))
-        .filter((place): place is { holder: Record<string, unknown>; key: string } => isPlainObject(place.holder) && Object.prototype.hasOwnProperty.call(place.holder, place.key)),
+        .filter(
+          (place): place is { holder: Record<string, unknown>; key: string } =>
+            isPlainObject(place.holder) && Object.prototype.hasOwnProperty.call(place.holder, place.key),
+        ),
     );
   if (seeded(data).length === 0) {
     return data;
@@ -768,7 +839,10 @@ function expand(pattern: Pattern, data: unknown): Array<{ at: string[]; value: u
       } else if (Array.isArray(value)) {
         next.push({ at: [...at, segment], value: /^\d+$/.test(segment) ? value[Number(segment)] : undefined });
       } else if (isPlainObject(value)) {
-        next.push({ at: [...at, segment], value: Object.prototype.hasOwnProperty.call(value, segment) ? value[segment] : undefined });
+        next.push({
+          at: [...at, segment],
+          value: Object.prototype.hasOwnProperty.call(value, segment) ? value[segment] : undefined,
+        });
       } else {
         next.push({ at: [...at, segment], value: undefined });
       }
@@ -778,7 +852,8 @@ function expand(pattern: Pattern, data: unknown): Array<{ at: string[]; value: u
   return found;
 }
 
-const pointerOf = (at: readonly string[]): string => `/data${at.map((segment) => `/${segment.replace(/~/g, "~0").replace(/\//g, "~1")}`).join("")}`;
+const pointerOf = (at: readonly string[]): string =>
+  `/data${at.map((segment) => `/${segment.replace(/~/g, "~0").replace(/\//g, "~1")}`).join("")}`;
 
 const present = (value: unknown): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim() === "");
@@ -815,7 +890,11 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
     return errors;
   }
   if (!recipe.data || Object.keys(recipe.data).length === 0) {
-    errors.push({ path: "/data", message: `the ${recipe.name} recipe has no data to fill`, hint: "Send its components adapted, with your own values." });
+    errors.push({
+      path: "/data",
+      message: `the ${recipe.name} recipe has no data to fill`,
+      hint: "Send its components adapted, with your own values.",
+    });
     return errors;
   }
   if (Object.keys(data).length === 0) {
@@ -842,7 +921,11 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
         const expected = shape.keys.get(key);
         if (!expected) {
           const guess = nearest(key, known);
-          fail([...at, key], `not a key of the ${recipe.name} recipe's data here (${known.join(", ")})`, guess ? `did you mean "${guess}"?` : undefined);
+          fail(
+            [...at, key],
+            `not a key of the ${recipe.name} recipe's data here (${known.join(", ")})`,
+            guess ? `did you mean "${guess}"?` : undefined,
+          );
           continue;
         }
         walk(inner, expected, [...at, key]);
@@ -858,9 +941,17 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       if (fixed !== undefined && value.length !== fixed) {
         if (reads.tabbed.has(keyOf(at))) {
           // A tab per item: the fill drew one for each item given, so this is none or more than the recipe's tabs.
-          fail(at, `this recipe draws one to ${fixed} here, a tab each (got ${value.length})`, `send one to ${fixed}, or send the recipe's components adapted for more.`);
+          fail(
+            at,
+            `this recipe draws one to ${fixed} here, a tab each (got ${value.length})`,
+            `send one to ${fixed}, or send the recipe's components adapted for more.`,
+          );
         } else {
-          fail(at, `this recipe draws exactly ${fixed} here (got ${value.length})`, `send ${fixed}, or send the recipe's components adapted for another count.`);
+          fail(
+            at,
+            `this recipe draws exactly ${fixed} here (got ${value.length})`,
+            `send ${fixed}, or send the recipe's components adapted for another count.`,
+          );
         }
         return;
       }
@@ -891,7 +982,9 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
   const card = { components: recipe.components };
   const lists = checkBoundLists(card, data);
   if (!lists.ok) {
-    return lists.errors.map((error) => (pastItsCap(card, data, error) ? { ...error, hint: `${error.hint}; ${FILL_LIST_WAY_OUT}` } : error));
+    return lists.errors.map((error) =>
+      pastItsCap(card, data, error) ? { ...error, hint: `${error.hint}; ${FILL_LIST_WAY_OUT}` } : error,
+    );
   }
   // What the card cannot draw without, and the lists a component takes whole.
   for (const { pattern, reader } of reads.required) {
@@ -910,12 +1003,18 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       value.forEach((item, index) => {
         for (const field of fields) {
           if (!isPlainObject(item) || !present(item[field])) {
-            fail([...at, String(index), field], `missing: each item needs ${fields.join(" and ")}, which the card's ${reader} reads`);
+            fail(
+              [...at, String(index), field],
+              `missing: each item needs ${fields.join(" and ")}, which the card's ${reader} reads`,
+            );
           }
         }
         if (unique && isPlainObject(item) && present(item[unique])) {
           if (values.has(item[unique])) {
-            fail([...at, String(index), unique], `${JSON.stringify(item[unique])} repeats: each item needs its own ${unique}`);
+            fail(
+              [...at, String(index), unique],
+              `${JSON.stringify(item[unique])} repeats: each item needs its own ${unique}`,
+            );
           }
           values.add(item[unique]);
         }

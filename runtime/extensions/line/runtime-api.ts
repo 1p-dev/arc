@@ -8,8 +8,16 @@ export type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 export type { ChannelAccountSnapshot, ChannelGatewayContext } from "player-one/plugin-sdk/testing";
 export type { ChannelStatusIssue } from "player-one/plugin-sdk/channel-contract";
 export type { ChannelSetupDmPolicy, ChannelSetupWizard } from "player-one/plugin-sdk/setup";
-export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "player-one/plugin-sdk/status-helpers";
-export { DEFAULT_ACCOUNT_ID, formatDocsLink, setSetupChannelEnabled, splitSetupEntries } from "player-one/plugin-sdk/setup";
+export {
+  buildComputedAccountStatusSnapshot,
+  buildTokenChannelStatusSummary,
+} from "player-one/plugin-sdk/status-helpers";
+export {
+  DEFAULT_ACCOUNT_ID,
+  formatDocsLink,
+  setSetupChannelEnabled,
+  splitSetupEntries,
+} from "player-one/plugin-sdk/setup";
 // Pre-export all symbols that src/plugin-sdk/line-runtime.ts re-exports from this
 // extension's source files. These named exports register the symbols in jiti's
 // _exportNames map at transform time. The star re-export below then skips them

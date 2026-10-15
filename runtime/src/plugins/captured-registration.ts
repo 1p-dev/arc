@@ -56,7 +56,9 @@ export function createCapturedPluginRegistration(): CapturedPluginRegistration {
   };
 }
 
-export function capturePluginRegistration(params: { register(api: PlayerOnePluginApi): void }): CapturedPluginRegistration {
+export function capturePluginRegistration(params: {
+  register(api: PlayerOnePluginApi): void;
+}): CapturedPluginRegistration {
   const captured = createCapturedPluginRegistration();
   params.register(captured.api);
   return captured;

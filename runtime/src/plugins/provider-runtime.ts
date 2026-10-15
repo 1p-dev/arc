@@ -36,7 +36,10 @@ function matchesProviderId(provider: ProviderPlugin, providerId: string): boolea
 }
 
 let cachedHookProvidersWithoutConfig = new WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>();
-let cachedHookProvidersByConfig = new WeakMap<PlayerOneConfig, WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>>();
+let cachedHookProvidersByConfig = new WeakMap<
+  PlayerOneConfig,
+  WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
+>();
 
 function resolveHookProviderCacheBucket(params: { config?: PlayerOneConfig; env: NodeJS.ProcessEnv }) {
   if (!params.config) {
@@ -75,7 +78,10 @@ function buildHookProviderCacheKey(params: {
 
 export function clearProviderRuntimeHookCache(): void {
   cachedHookProvidersWithoutConfig = new WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>();
-  cachedHookProvidersByConfig = new WeakMap<PlayerOneConfig, WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>>();
+  cachedHookProvidersByConfig = new WeakMap<
+    PlayerOneConfig,
+    WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
+  >();
 }
 
 export function resetProviderRuntimeHookCacheForTest(): void {

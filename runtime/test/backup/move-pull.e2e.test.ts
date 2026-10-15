@@ -55,9 +55,9 @@ import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
-import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 import { TEST_MODE_ENV, until } from "../a2a/file-transfer-steps.js";
 import { waitForResponsiveInstance } from "../a2a/harness-provider.js";
+import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "../a2a/player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 20 * 60 * 1000;
 const CASE_TIMEOUT_MS = 10 * 60 * 1000;

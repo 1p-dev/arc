@@ -197,7 +197,11 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
 });
 
 describe("transcribeWithRecordingChain: the next provider only on billing or quota", () => {
-  const chain: RecordingTranscriber[] = [{ provider: "player-one-voice" }, { provider: "openai" }, { provider: "groq" }];
+  const chain: RecordingTranscriber[] = [
+    { provider: "player-one-voice" },
+    { provider: "openai" },
+    { provider: "groq" },
+  ];
 
   it("moves on when a provider is out of quota or billing", async () => {
     const seen: Array<{ provider: string }> = [];

@@ -165,10 +165,15 @@ describe("guardSessionManager transcript updates", () => {
       sessionKey: "agent:main:main",
     });
 
-    const messageId = sm.appendCustomMessageEntry("player-one.mid_turn_message", "private model-facing envelope", false, {
-      source: "user",
-      displayText: "clean user text",
-    });
+    const messageId = sm.appendCustomMessageEntry(
+      "player-one.mid_turn_message",
+      "private model-facing envelope",
+      false,
+      {
+        source: "user",
+        displayText: "clean user text",
+      },
+    );
 
     expect(updates).toHaveLength(1);
     expect(updates[0]).toMatchObject({
@@ -267,10 +272,15 @@ describe("guardSessionManager transcript updates", () => {
       stopReason: "stop",
       timestamp: 2,
     });
-    const messageId = sm.appendCustomMessageEntry("player-one.mid_turn_message", "private model-facing envelope", false, {
-      source: "user",
-      displayText: "sequenced user text",
-    });
+    const messageId = sm.appendCustomMessageEntry(
+      "player-one.mid_turn_message",
+      "private model-facing envelope",
+      false,
+      {
+        source: "user",
+        displayText: "sequenced user text",
+      },
+    );
 
     expect(updates).toHaveLength(2);
     expect(updates[0]).toMatchObject({ messageSeq: 2 });

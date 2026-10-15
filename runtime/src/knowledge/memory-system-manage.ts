@@ -13,7 +13,13 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
-import { isSamePath, isWithin, relativeWithin, resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
+import {
+  isSamePath,
+  isWithin,
+  relativeWithin,
+  resolvePlayerOneConfigHome,
+  resolvePlayerOneStateDir,
+} from "../canon/paths.js";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,

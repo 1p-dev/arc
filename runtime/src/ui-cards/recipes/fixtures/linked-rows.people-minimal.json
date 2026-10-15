@@ -16,9 +16,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "person-list"
-          ]
+          "children": ["person-list"]
         },
         {
           "id": "person-title",
@@ -31,17 +29,13 @@
         {
           "id": "person-main",
           "component": "Column",
-          "children": [
-            "person-title"
-          ],
+          "children": ["person-title"],
           "weight": 1
         },
         {
           "id": "person-row",
           "component": "Row",
-          "children": [
-            "person-main"
-          ],
+          "children": ["person-main"],
           "align": "start"
         },
         {

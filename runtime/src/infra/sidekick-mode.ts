@@ -323,7 +323,9 @@ export function sidekickFileGrantList(grants: readonly SidekickFileGrant[]): str
  * the same reasoning as a malformed grant: a reach the gateway invented has
  * the model plan work the computer will refuse.
  */
-export function readSidekickAllFilesAccessFromCaps(caps: readonly string[] | undefined): SidekickFileAccess | undefined {
+export function readSidekickAllFilesAccessFromCaps(
+  caps: readonly string[] | undefined,
+): SidekickFileAccess | undefined {
   if (!Array.isArray(caps)) {
     return undefined;
   }

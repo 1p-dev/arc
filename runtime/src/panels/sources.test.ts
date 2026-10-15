@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LookupFn } from "../infra/net/ssrf.js";
-import { checkUrlEmbeddable, parsePanelSource,
-  videoPlayerUrl, parsePanelUrl } from "./sources.js";
+import { checkUrlEmbeddable, parsePanelSource, videoPlayerUrl, parsePanelUrl } from "./sources.js";
 
 /** Every host resolves to a public address, so the SSRF guard lets the probe through to the fake fetch. */
 const publicLookup = vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]) as unknown as LookupFn;
@@ -124,9 +123,15 @@ describe("the embedding probe (moved from preview_url, now through the SSRF guar
 
 describe("a video page's player (2026-10-13)", () => {
   it("turns YouTube and Vimeo pages into their players, keeping a start time", () => {
-    expect(videoPlayerUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
-    expect(videoPlayerUrl("https://youtu.be/dQw4w9WgXcQ?t=1m30s")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90");
-    expect(videoPlayerUrl("https://m.youtube.com/shorts/abcdefghijk")).toBe("https://www.youtube-nocookie.com/embed/abcdefghijk");
+    expect(videoPlayerUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    );
+    expect(videoPlayerUrl("https://youtu.be/dQw4w9WgXcQ?t=1m30s")).toBe(
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90",
+    );
+    expect(videoPlayerUrl("https://m.youtube.com/shorts/abcdefghijk")).toBe(
+      "https://www.youtube-nocookie.com/embed/abcdefghijk",
+    );
     expect(videoPlayerUrl("https://vimeo.com/123456789")).toBe("https://player.vimeo.com/video/123456789");
     expect(videoPlayerUrl("https://example.com/watch?v=dQw4w9WgXcQ")).toBeNull();
     expect(videoPlayerUrl("https://www.youtube.com/channel/abc")).toBeNull();
@@ -145,7 +150,8 @@ describe("a file tab at a line", () => {
       source: { workspaceId: "ws1", path: "a.ts", line: 12, lineEnd: 18 },
     });
     expect(parsePanelSource("file", { workspaceId: "ws1", path: "a.ts", line: 0 })).toMatchObject({ ok: false });
-    expect(parsePanelSource("file", { workspaceId: "ws1", path: "a.ts", line: 9, lineEnd: 3 })).toMatchObject({ ok: false });
+    expect(parsePanelSource("file", { workspaceId: "ws1", path: "a.ts", line: 9, lineEnd: 3 })).toMatchObject({
+      ok: false,
+    });
   });
 });
-

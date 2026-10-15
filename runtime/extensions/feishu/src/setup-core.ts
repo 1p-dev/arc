@@ -1,7 +1,11 @@
 import { DEFAULT_ACCOUNT_ID, type ChannelSetupAdapter, type PlayerOneConfig } from "player-one/plugin-sdk/setup";
 import type { FeishuConfig } from "./types.js";
 
-export function setFeishuNamedAccountEnabled(cfg: PlayerOneConfig, accountId: string, enabled: boolean): PlayerOneConfig {
+export function setFeishuNamedAccountEnabled(
+  cfg: PlayerOneConfig,
+  accountId: string,
+  enabled: boolean,
+): PlayerOneConfig {
   const feishuCfg = cfg.channels?.feishu as FeishuConfig | undefined;
   return {
     ...cfg,

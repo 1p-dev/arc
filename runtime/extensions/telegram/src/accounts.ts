@@ -121,7 +121,10 @@ export function resolveDefaultTelegramAccountId(cfg: PlayerOneConfig): string {
   return resolved;
 }
 
-export function resolveTelegramAccountConfig(cfg: PlayerOneConfig, accountId: string): TelegramAccountConfig | undefined {
+export function resolveTelegramAccountConfig(
+  cfg: PlayerOneConfig,
+  accountId: string,
+): TelegramAccountConfig | undefined {
   const normalized = normalizeAccountId(accountId);
   return resolveAccountEntry(cfg.channels?.telegram?.accounts, normalized);
 }

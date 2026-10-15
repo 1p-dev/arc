@@ -17,9 +17,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "event-list"
-          ]
+          "children": ["event-list"]
         },
         {
           "id": "event-title",
@@ -40,18 +38,13 @@
         {
           "id": "event-main",
           "component": "Column",
-          "children": [
-            "event-title",
-            "event-meta"
-          ],
+          "children": ["event-title", "event-meta"],
           "weight": 1
         },
         {
           "id": "event-row",
           "component": "Row",
-          "children": [
-            "event-main"
-          ],
+          "children": ["event-main"],
           "align": "start"
         },
         {

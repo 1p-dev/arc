@@ -369,7 +369,9 @@ describe("browser tool managed profiles", () => {
 
     expect(description).toContain("load the browser-login skill before calling start_login");
     expect(description).toContain('tools_load({ tools: ["panels"] })');
-    expect(description).toContain('panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" })');
+    expect(description).toContain(
+      'panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" })',
+    );
     expect(description).toContain("before saying the browser is ready");
     expect(description).toContain(
       "when a browser-control-request asks you to upgrade an already-open View only browser tab",
@@ -571,7 +573,11 @@ describe("browser tool snapshot maxChars", () => {
   it("carries a start's relaunch note into the status it returns (#853)", async () => {
     const notice =
       'The browser for profile "player-one" was restarted before this call because its settings changed (noSandbox).';
-    browserClientMocks.browserStart.mockResolvedValueOnce({ ok: true, profile: "player-one", browserRelaunched: notice });
+    browserClientMocks.browserStart.mockResolvedValueOnce({
+      ok: true,
+      profile: "player-one",
+      browserRelaunched: notice,
+    });
 
     const result = await createBrowserTool().execute?.("call-1", { action: "start", target: "host" });
 

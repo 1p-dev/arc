@@ -2,7 +2,14 @@ import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
-import { collectActionContexts, collectDeclaredActions, collectDeclaredFields, FORM_SKIPPED_KEY, formAllowsSkip, readDataPath } from "./spec-fields.js";
+import {
+  collectActionContexts,
+  collectDeclaredActions,
+  collectDeclaredFields,
+  FORM_SKIPPED_KEY,
+  formAllowsSkip,
+  readDataPath,
+} from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
 import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
@@ -116,7 +123,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function refuse(reason: UiResponseRefusalReason, message: string, details: UiResponseRefusal["details"] = {}): UiResponseRefusal {
+function refuse(
+  reason: UiResponseRefusalReason,
+  message: string,
+  details: UiResponseRefusal["details"] = {},
+): UiResponseRefusal {
   return { ok: false, reason, message, details };
 }
 
@@ -199,7 +210,10 @@ function checkValues(
     }
     if (typeof value === "string") {
       if (value.length > limits.maxTextChars) {
-        return { path: `/values/${key}`, message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}` };
+        return {
+          path: `/values/${key}`,
+          message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}`,
+        };
       }
     } else if (typeof value === "number") {
       if (!Number.isFinite(value)) {
@@ -207,7 +221,10 @@ function checkValues(
       }
     } else if (Array.isArray(value)) {
       if (value.length > limits.maxListItems) {
-        return { path: `/values/${key}`, message: `"${key}" has ${value.length} items; the limit is ${limits.maxListItems}` };
+        return {
+          path: `/values/${key}`,
+          message: `"${key}" has ${value.length} items; the limit is ${limits.maxListItems}`,
+        };
       }
       if (!value.every((item) => isPrimitive(item))) {
         return { path: `/values/${key}`, message: `"${key}" must be a list of strings, numbers or booleans` };
@@ -215,16 +232,27 @@ function checkValues(
     } else if (isPlainObject(value)) {
       const entries = Object.entries(value);
       if (entries.length > limits.maxListItems) {
-        return { path: `/values/${key}`, message: `"${key}" has ${entries.length} entries; the limit is ${limits.maxListItems}` };
+        return {
+          path: `/values/${key}`,
+          message: `"${key}" has ${entries.length} entries; the limit is ${limits.maxListItems}`,
+        };
       }
       if (!entries.every(([, inner]) => isPrimitive(inner))) {
         return { path: `/values/${key}`, message: `"${key}" must map names to strings, numbers or booleans` };
       }
       if (field.marks) {
         // A deck's marks (DECISIONS 88): a card of this deck to the person's word for it, nothing else.
-        const wrong = entries.find(([card, mark]) => PROTOTYPE_KEYS.has(card) || !field.options?.includes(card) || !(DECK_MARKS as readonly unknown[]).includes(mark));
+        const wrong = entries.find(
+          ([card, mark]) =>
+            PROTOTYPE_KEYS.has(card) ||
+            !field.options?.includes(card) ||
+            !(DECK_MARKS as readonly unknown[]).includes(mark),
+        );
         if (wrong) {
-          return { path: `/values/${key}`, message: `"${wrong[0]}": ${JSON.stringify(wrong[1])} is not a mark on a card of this deck (${DECK_MARKS.join(" or ")})` };
+          return {
+            path: `/values/${key}`,
+            message: `"${wrong[0]}": ${JSON.stringify(wrong[1])} is not a mark on a card of this deck (${DECK_MARKS.join(" or ")})`,
+          };
         }
         continue;
       }
@@ -269,12 +297,20 @@ function checkContext(
     if (!entry) {
       return { path: `/context/${key}`, message: `"${key}" is not in the context the card declared for "${action}"` };
     }
-    const plain = isPrimitive(value) || (Array.isArray(value) && value.length <= limits.maxListItems && value.every((item) => isPrimitive(item)));
+    const plain =
+      isPrimitive(value) ||
+      (Array.isArray(value) && value.length <= limits.maxListItems && value.every((item) => isPrimitive(item)));
     if (!plain || (typeof value === "number" && !Number.isFinite(value))) {
-      return { path: `/context/${key}`, message: `"${key}" must be a text, a number, true or false, or a list of them` };
+      return {
+        path: `/context/${key}`,
+        message: `"${key}" must be a text, a number, true or false, or a list of them`,
+      };
     }
     if (typeof value === "string" && value.length > limits.maxTextChars) {
-      return { path: `/context/${key}`, message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}` };
+      return {
+        path: `/context/${key}`,
+        message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}`,
+      };
     }
     if (!entry.bound && !entry.literals.some((literal) => JSON.stringify(literal) === JSON.stringify(value))) {
       return { path: `/context/${key}`, message: `"${key}" is not what the card wrote for "${action}"` };
@@ -312,7 +348,12 @@ export function createUiResponseAcceptor(params: {
     return null;
   };
 
-  const reopen = (card: CardRecord, pressKey: string, transcriptPath: string | null, values: Record<string, unknown>): AcceptUiResponseResult => {
+  const reopen = (
+    card: CardRecord,
+    pressKey: string,
+    transcriptPath: string | null,
+    values: Record<string, unknown>,
+  ): AcceptUiResponseResult => {
     const details = { uiId: card.uiId };
     if (card.state !== "answered") {
       const why =
@@ -325,9 +366,17 @@ export function createUiResponseAcceptor(params: {
     }
     if (choiceRevealed(card.spec, card.data)) {
       // The person has seen the answer: a question asked again is a new card (DECISIONS 88).
-      return refuse("not_answered", "This question's answer has been shown, so it cannot be changed.", { ...details, state: card.state });
+      return refuse("not_answered", "This question's answer has been shown, so it cannot be changed.", {
+        ...details,
+        state: card.state,
+      });
     }
-    const before = { round: card.round, revision: card.revision, answeredEntryId: card.answeredEntryId, data: card.data };
+    const before = {
+      round: card.round,
+      revision: card.revision,
+      answeredEntryId: card.answeredEntryId,
+      data: card.data,
+    };
     const previousPressKey = store.lockInfo(card.uiId)?.pressKey ?? null;
     // Start over: the deck opens on its new round with no marks, in the record itself, so a reload agrees.
     const startedOver = startOverData(card, values);
@@ -350,7 +399,13 @@ export function createUiResponseAcceptor(params: {
     }
     // The press is bound to the answer it withdraws, so its marker carries
     // that answer's round and revision, as every press's marker does.
-    const composed = composeUiResponseText({ card, action: REOPEN_ACTION, round: before.round, revision: before.revision, values: startedOver ? values : {} });
+    const composed = composeUiResponseText({
+      card,
+      action: REOPEN_ACTION,
+      round: before.round,
+      revision: before.revision,
+      values: startedOver ? values : {},
+    });
     return {
       ok: true,
       uiId: card.uiId,
@@ -405,16 +460,25 @@ export function createUiResponseAcceptor(params: {
     }
     const values = response.values ?? {};
     if (isReopen && Object.keys(values).length > 0 && !startOverData(card, values)) {
-      return refuse("invalid_values", "Changing an answer carries no values, except a deck's marks cleared to start over; answer the card again once it is open.", {
-        ...details,
-        path: "/values",
-      });
+      return refuse(
+        "invalid_values",
+        "Changing an answer carries no values, except a deck's marks cleared to start over; answer the card again once it is open.",
+        {
+          ...details,
+          path: "/values",
+        },
+      );
     }
     const context = response.context ?? {};
     if ((isReopen || isDismiss) && Object.keys(context).length > 0) {
-      return refuse("invalid_values", "Changing an answer or dismissing a card carries no context.", { ...details, path: "/context" });
+      return refuse("invalid_values", "Changing an answer or dismissing a card carries no context.", {
+        ...details,
+        path: "/context",
+      });
     }
-    const problem = isReopen ? null : (checkValues(card, values, params.limits) ?? checkContext(card, response.action, context, params.limits));
+    const problem = isReopen
+      ? null
+      : (checkValues(card, values, params.limits) ?? checkContext(card, response.action, context, params.limits));
     if (problem) {
       return refuse("invalid_values", problem.message, { ...details, path: problem.path });
     }
@@ -484,7 +548,12 @@ export function createUiResponseAcceptor(params: {
       context,
     });
     const pressKey = response.idempotencyKey;
-    const stamp: UiResponseStamp = { uiId: card.uiId, round: card.round, revision: card.revision, action: response.action };
+    const stamp: UiResponseStamp = {
+      uiId: card.uiId,
+      round: card.round,
+      revision: card.revision,
+      action: response.action,
+    };
 
     if (isDismiss) {
       const closed = store.transition(card.uiId, "open", "closed", {
@@ -494,7 +563,10 @@ export function createUiResponseAcceptor(params: {
         transcriptPath: input.transcriptPath ?? undefined,
       });
       if (!closed) {
-        return refuse("not_open", "This card is being answered already.", { ...details, state: store.get(card.uiId)?.state });
+        return refuse("not_open", "This card is being answered already.", {
+          ...details,
+          state: store.get(card.uiId)?.state,
+        });
       }
       return {
         ok: true,
@@ -538,7 +610,10 @@ export function createUiResponseAcceptor(params: {
     });
     if (!pending) {
       // The race: another press took the lock between our read and our write.
-      return refuse("not_open", "This card is being answered already.", { ...details, state: store.get(card.uiId)?.state });
+      return refuse("not_open", "This card is being answered already.", {
+        ...details,
+        state: store.get(card.uiId)?.state,
+      });
     }
     return {
       ok: true,
@@ -566,7 +641,11 @@ export function createUiResponseAcceptor(params: {
  * gateway restart). Called from the read RPCs so a reload after a restart
  * finds an answerable card.
  */
-export function settleStalePendingPresses(params: { store: UiInstancesStore; now: () => number; pendingTtlMs?: number }): string[] {
+export function settleStalePendingPresses(params: {
+  store: UiInstancesStore;
+  now: () => number;
+  pendingTtlMs?: number;
+}): string[] {
   const ttl = params.pendingTtlMs ?? PENDING_PRESS_TTL_MS;
   const reopened: string[] = [];
   for (const row of params.store.listPending()) {

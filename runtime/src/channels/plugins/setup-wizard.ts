@@ -132,7 +132,11 @@ export type ChannelSetupWizardTextInput = {
     accountId: string;
     credentialValues: ChannelSetupWizardCredentialValues;
   }) => string;
-  applySet?: (params: { cfg: PlayerOneConfig; accountId: string; value: string }) => PlayerOneConfig | Promise<PlayerOneConfig>;
+  applySet?: (params: {
+    cfg: PlayerOneConfig;
+    accountId: string;
+    value: string;
+  }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardAllowFromEntry = {
@@ -156,7 +160,11 @@ export type ChannelSetupWizardAllowFrom = {
     credentialValues: ChannelSetupWizardCredentialValues;
     entries: string[];
   }) => Promise<ChannelSetupWizardAllowFromEntry[]>;
-  apply: (params: { cfg: PlayerOneConfig; accountId: string; allowFrom: string[] }) => PlayerOneConfig | Promise<PlayerOneConfig>;
+  apply: (params: {
+    cfg: PlayerOneConfig;
+    accountId: string;
+    allowFrom: string[];
+  }) => PlayerOneConfig | Promise<PlayerOneConfig>;
 };
 
 export type ChannelSetupWizardGroupAccess = {

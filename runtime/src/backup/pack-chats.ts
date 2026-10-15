@@ -35,8 +35,8 @@ import type { ChatRecord } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptPath } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
 import { redactSensitiveText } from "../logging/redact.js";
+import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
 import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../sessions/chat-attachment-files.js";
 import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
@@ -713,7 +713,9 @@ function readTranscriptHeaderFields(transcriptPath: string): ChatBundle["header"
     const parsed = JSON.parse(firstLine) as Record<string, unknown>;
     return {
       ...(typeof parsed.version === "number" ? { version: parsed.version } : {}),
-      ...(typeof parsed.playerOneSessionVersion === "number" ? { playerOneSessionVersion: parsed.playerOneSessionVersion } : {}),
+      ...(typeof parsed.playerOneSessionVersion === "number"
+        ? { playerOneSessionVersion: parsed.playerOneSessionVersion }
+        : {}),
       ...(typeof parsed.timestamp === "string" ? { timestamp: parsed.timestamp } : {}),
     };
   } catch {

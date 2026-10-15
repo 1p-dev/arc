@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
 import {
   assertProjectEntityPresent,
@@ -912,8 +912,9 @@ export function deleteGlobalLink(entityTypeValue: GlobalLinkEntityType, entityId
   assertMutableEntity(entityType, entityId);
   const changed =
     Number(
-      getPlayerOneDb().prepare("DELETE FROM global_links WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId)
-        .changes ?? 0,
+      getPlayerOneDb()
+        .prepare("DELETE FROM global_links WHERE entity_type = ? AND entity_id = ?")
+        .run(entityType, entityId).changes ?? 0,
     ) > 0;
   if (changed) {
     emitProjectsChanged({ action: "global_link_delete", entityType, entityId });
@@ -1494,9 +1495,9 @@ export function hasSessionProjectAssignment(sessionKeyValue: string): boolean {
   if (!sessionKey) {
     return false;
   }
-  const row = getPlayerOneDb().prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?").get(sessionKey) as
-    | { present: number }
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?")
+    .get(sessionKey) as { present: number } | undefined;
   return row !== undefined;
 }
 
@@ -1508,9 +1509,9 @@ export function getSessionProjectId(sessionKeyValue: string): string {
   if (isEngramSessionKey(sessionKey)) {
     return DEFAULT_PROJECT_ID;
   }
-  const row = getPlayerOneDb().prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(sessionKey) as
-    | { project_id: string }
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
+    .get(sessionKey) as { project_id: string } | undefined;
   return row?.project_id ?? DEFAULT_PROJECT_ID;
 }
 

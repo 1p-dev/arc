@@ -248,7 +248,9 @@ export function buildOversizedChatHistoryPlaceholder(
             ? "toolResult"
             : "assistant";
   const sourceMetadata =
-    source?.__playerOne && typeof source.__playerOne === "object" ? (source.__playerOne as Record<string, unknown>) : {};
+    source?.__playerOne && typeof source.__playerOne === "object"
+      ? (source.__playerOne as Record<string, unknown>)
+      : {};
   return {
     role,
     ...(typeof source?.timestamp === "number" ? { timestamp: source.timestamp } : {}),

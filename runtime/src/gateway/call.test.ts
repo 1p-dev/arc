@@ -105,7 +105,11 @@ function makeRemotePasswordGatewayConfig(remotePassword: string, localPassword =
 }
 
 describe("callGateway url resolution", () => {
-  const envSnapshot = captureEnv(["PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS", "PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_TOKEN"]);
+  const envSnapshot = captureEnv([
+    "PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS",
+    "PLAYER_ONE_GATEWAY_LISTEN_URL",
+    "PLAYER_ONE_GATEWAY_TOKEN",
+  ]);
 
   beforeEach(() => {
     envSnapshot.restore();
@@ -664,7 +668,11 @@ describe("callGateway url override auth requirements", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_PASSWORD", "PLAYER_ONE_GATEWAY_LISTEN_URL"]);
+    envSnapshot = captureEnv([
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_PASSWORD",
+      "PLAYER_ONE_GATEWAY_LISTEN_URL",
+    ]);
     resetGatewayCallMocks();
     delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     delete process.env.PLAYER_ONE_GATEWAY_PASSWORD;

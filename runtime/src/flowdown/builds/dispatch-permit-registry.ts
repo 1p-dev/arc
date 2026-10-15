@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { isSamePath } from "../../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyFlowdownJobDispatchPermit, type FlowdownOperatorPreflight } from "./operator-preflight.js";
 

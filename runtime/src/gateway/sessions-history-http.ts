@@ -528,7 +528,14 @@ export async function handleSessionHistoryHttpRequest(
       (candidate) => fs.existsSync(candidate),
     );
   const readCurrentHistory = () =>
-    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after, entry.playerOneSessionVersion);
+    paginateSessionMessages(
+      entry.sessionId,
+      resolveTranscriptPath(),
+      limit,
+      cursor,
+      after,
+      entry.playerOneSessionVersion,
+    );
   const history = readCurrentHistory();
 
   const transcriptCandidates = new Set(

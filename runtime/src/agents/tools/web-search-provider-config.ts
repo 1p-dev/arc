@@ -19,7 +19,10 @@ function cloneWithDescriptors<T extends object>(value: T | undefined): T {
   return next;
 }
 
-export function withForcedProvider(config: PlayerOneConfig | undefined, provider: ConfiguredWebSearchProvider): PlayerOneConfig {
+export function withForcedProvider(
+  config: PlayerOneConfig | undefined,
+  provider: ConfiguredWebSearchProvider,
+): PlayerOneConfig {
   const next = cloneWithDescriptors(config ?? {});
   const tools = cloneWithDescriptors(next.tools ?? {});
   const web = cloneWithDescriptors(tools.web ?? {});

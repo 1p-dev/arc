@@ -1,10 +1,10 @@
 import path from "node:path";
+import { GrammyError } from "grammy";
 import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
 import { retryAsync } from "player-one/plugin-sdk/infra-runtime";
 import { fetchRemoteMedia } from "player-one/plugin-sdk/media-runtime";
 import { saveMediaBuffer } from "player-one/plugin-sdk/media-runtime";
 import { logVerbose, warn } from "player-one/plugin-sdk/runtime-env";
-import { GrammyError } from "grammy";
 import { resolveTelegramApiBase, shouldRetryTelegramTransportFallback, type TelegramTransport } from "../fetch.js";
 import { cacheSticker, getCachedSticker } from "../sticker-cache.js";
 import { resolveTelegramMediaPlaceholder } from "./helpers.js";

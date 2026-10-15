@@ -258,7 +258,9 @@ describe("the managed skills root has one owner", () => {
   });
 
   it("keeps every listed consumer importing the canon resolver", () => {
-    const missing = CONSUMERS.filter((relative) => !readConsumer(relative).includes("resolvePlayerOneManagedSkillsDir"));
+    const missing = CONSUMERS.filter(
+      (relative) => !readConsumer(relative).includes("resolvePlayerOneManagedSkillsDir"),
+    );
     expect(missing).toEqual([]);
   });
 });

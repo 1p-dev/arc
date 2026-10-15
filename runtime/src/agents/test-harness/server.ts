@@ -509,7 +509,8 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
  */
 function isCompactionRequest(wire: WireRequest): boolean {
   return (
-    wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) && wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)
+    wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) &&
+    wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)
   );
 }
 

@@ -106,9 +106,11 @@ describe("describeVaultShapeRefusal", () => {
 
   it("says there is no split when the reference is documentation in a heredoc body (shape 5)", () => {
     const refusal = refuse(
-      ["cat >> context.md <<'EOF'", `Deploy with player-one-vault env SRV_PASS=vault:{${SRV}} -- ./deploy.sh`, "EOF"].join(
-        "\n",
-      ),
+      [
+        "cat >> context.md <<'EOF'",
+        `Deploy with player-one-vault env SRV_PASS=vault:{${SRV}} -- ./deploy.sh`,
+        "EOF",
+      ].join("\n"),
     );
 
     expect(refusal.construct).toBe("heredoc");

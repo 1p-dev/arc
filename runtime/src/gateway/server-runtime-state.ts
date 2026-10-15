@@ -17,6 +17,8 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
+import type { HooksConfigResolved } from "./hooks.js";
+import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import {
   LOGIN_THROTTLE_MODE_ENV,
@@ -25,8 +27,6 @@ import {
   resolveLoginClient,
 } from "./player-one-auth-login-throttle.js";
 import { getProcessPlayerOneAuthService } from "./player-one-auth-process.js";
-import type { HooksConfigResolved } from "./hooks.js";
-import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import {
   createGatewayBroadcaster,
   type GatewayBroadcastFn,
@@ -265,7 +265,10 @@ export async function createGatewayRuntimeState(params: {
     }
 
     const compatibilityPublicPort = parseCompatibilityPort("PLAYER_ONE_COMPAT_PUBLIC_PORT", "Sidecar__PublicPort");
-    const compatibilityInternalPort = parseCompatibilityPort("PLAYER_ONE_COMPAT_INTERNAL_PORT", "Sidecar__InternalPort");
+    const compatibilityInternalPort = parseCompatibilityPort(
+      "PLAYER_ONE_COMPAT_INTERNAL_PORT",
+      "Sidecar__InternalPort",
+    );
     if (compatibilityPublicPort && compatibilityInternalPort && compatibilityPublicPort === compatibilityInternalPort) {
       throw new Error("Player One public and internal compatibility ports must be different");
     }

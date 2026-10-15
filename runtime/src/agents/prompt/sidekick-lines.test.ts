@@ -75,7 +75,12 @@ function texts(entries: ReturnType<typeof resolveSidekickLineEntries>): string[]
 
 describe("resolveSidekickLineEntries", () => {
   it("writes every reachable line on the first turn of an operator's chat whose tools reach both", () => {
-    const entries = resolveSidekickLineEntries({ transcriptMessages: [], agentId: "main", sessionKey: CHAT, reach: BOTH });
+    const entries = resolveSidekickLineEntries({
+      transcriptMessages: [],
+      agentId: "main",
+      sessionKey: CHAT,
+      reach: BOTH,
+    });
 
     expect(texts(entries).toSorted()).toEqual([BRAVE_LINE, PC_LINE].toSorted());
   });
@@ -250,7 +255,12 @@ describe("sidekickEntriesHiddenFrom: whose model does not read the entries a cha
   it("hides them from a turn a message passed on from a denied turn started, and from a phone caller by the decider", () => {
     const relayed = { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" };
     expect(
-      sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true, teamChatChain: relayed }),
+      sidekickEntriesHiddenFrom({
+        sessionKey: CHAT,
+        channelId: "webchat",
+        senderIsOwner: true,
+        teamChatChain: relayed,
+      }),
     ).toBe(true);
     expect(
       sidekickLinesWithheld({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true, teamChatChain: relayed }),

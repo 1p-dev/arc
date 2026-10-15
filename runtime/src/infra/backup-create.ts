@@ -301,7 +301,9 @@ export async function createBackupArchive(opts: BackupCreateOptions = {}): Promi
 
   if (plan.included.length === 0) {
     throw new Error(
-      onlyConfig ? "No Player One config file was found to back up." : "No local Player One state was found to back up.",
+      onlyConfig
+        ? "No Player One config file was found to back up."
+        : "No local Player One state was found to back up.",
     );
   }
 

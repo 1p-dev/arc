@@ -255,7 +255,11 @@ export function createCardChannels(params: {
     const line = revealLine(shown);
     const text = line
       ? `${projected}\n\n${line}`
-      : settledCardText(projected, answered ? CARD_MARKS.answered : CARD_MARKS.closed, answered ? (label ?? row.answerLabel) : undefined);
+      : settledCardText(
+          projected,
+          answered ? CARD_MARKS.answered : CARD_MARKS.closed,
+          answered ? (label ?? row.answerLabel) : undefined,
+        );
     try {
       await host.editMessage({
         channel: row.channel,
@@ -477,7 +481,9 @@ export function createCardChannels(params: {
     }
     host.info?.(`ui-cards: answered ${uiId} from a ${press.channel} press`);
     // A question tells the presser at once whether the pick was right, and why (DECISIONS 88).
-    await tell(revealLine({ ...card, data: answerData(card.data, chosen.values) }) ?? `${CARD_MARKS.answered} ${chosen.label}`);
+    await tell(
+      revealLine({ ...card, data: answerData(card.data, chosen.values) }) ?? `${CARD_MARKS.answered} ${chosen.label}`,
+    );
     const now = store.get(uiId) ?? card;
     for (const row of deliveries.forCard(uiId)) {
       if (!row.settled) {

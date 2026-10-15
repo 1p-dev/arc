@@ -187,8 +187,7 @@ export function createContextSearchTool(
             forge_templates: { type: "number" },
             agents: { type: "number" },
           },
-          description:
-            "Per source: 0 turns it off, a number caps it. With raw, forge_templates is off unless set.",
+          description: "Per source: 0 turns it off, a number caps it. With raw, forge_templates is off unless set.",
         },
         raw: {
           type: "boolean",

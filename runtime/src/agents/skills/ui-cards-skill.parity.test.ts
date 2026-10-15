@@ -41,9 +41,9 @@ import {
   validateDataModel,
 } from "../../canon/a2ui-chat-catalogue.mjs";
 import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
+import { listRecipes } from "../../ui-cards/recipes/index.js";
 import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
-import { listRecipes } from "../../ui-cards/recipes/index.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import {
   createUiTools,
@@ -60,7 +60,8 @@ import { UiUpdateInput } from "../tools/ui-update.js";
  * The layout block that opens "Building from components", spelled out: the operator's three paragraphs (2026-10-09).
  * It lives in the skill only from steering round 28 (ruling 82), so it is pinned here, not to the nano.
  */
-const SKILL_LAYOUT_BLOCK = "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.";
+const SKILL_LAYOUT_BLOCK =
+  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.";
 
 const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
 const SKILL_DIR = path.join(ASSETS, "skills", "ui-cards");
@@ -302,7 +303,9 @@ describe("the ui-cards skill", () => {
       "Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card, and needs no skill; `ui_show` with `recipe` and `data` shaped like its sample shows it as it is. When none is close, compose",
     );
     // Using a recipe as it is comes first (DECISIONS 68): the agent that rewrote the flights recipe lost its layout.
-    expect(SKILL).toMatch(/\*\*Adapt a recipe, never abandon it\.\*\* First choice: use it as it is, `ui_show` with `recipe` and `data` shaped like its sample/);
+    expect(SKILL).toMatch(
+      /\*\*Adapt a recipe, never abandon it\.\*\* First choice: use it as it is, `ui_show` with `recipe` and `data` shaped like its sample/,
+    );
     expect(SKILL).not.toMatch(/^## Recipes$/m);
     expect(SKILL).not.toMatch(/template/i);
     for (const recipe of listRecipes()) {
@@ -356,7 +359,11 @@ describe("the ui-cards skill", () => {
     expect(two).toBe(
       "Two series to compare over the same points (this year against last, two people's scores) are one line chart: the first in `points`, the second in `compare` under the same labels in the same order (leave out a label it has no value for), and `series` names the two for the legend, the first's name first, a word or two each. A bar chart draws one series: two sets of figures by category are a `Table` with a column each. ",
     );
-    expect(COMPONENTS.Chart.props.compare).toMatchObject({ kind: "object", bindable: true, max: COMPONENTS.Chart.props.points.max });
+    expect(COMPONENTS.Chart.props.compare).toMatchObject({
+      kind: "object",
+      bindable: true,
+      max: COMPONENTS.Chart.props.points.max,
+    });
     expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
 
     // A card written as the line says, through the real ui_show: last year's spending under this year's months, one
@@ -372,12 +379,24 @@ describe("the ui-cards skill", () => {
       newId: () => "ui_cccccccccccccccccccc",
     });
     const run = async (args: Record<string, unknown>) =>
-      JSON.parse((await tools.uiShow({ sessionKey: "agent:main:main" }).execute("call", args)).content[0]?.text ?? "{}") as Record<string, unknown>;
+      JSON.parse(
+        (await tools.uiShow({ sessionKey: "agent:main:main" }).execute("call", args)).content[0]?.text ?? "{}",
+      ) as Record<string, unknown>;
     const months = ["Jan", "Feb", "Mar"].map((label, i) => ({ label, value: 1000 + i * 50 }));
     const chart = (kind: string) => ({
       title: "Spending, this year and last",
       summary: "By month",
-      components: [{ id: "root", component: "Chart", kind, unit: "£", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"] }],
+      components: [
+        {
+          id: "root",
+          component: "Chart",
+          kind,
+          unit: "£",
+          points: { path: "/thisYear" },
+          compare: { path: "/lastYear" },
+          series: ["This year", "Last year"],
+        },
+      ],
       data: { thisYear: months, lastYear: [months[0], months[2]] },
     });
     expect(await run(chart("line"))).toMatchObject({ uiId: "ui_cccccccccccccccccccc", status: "shown" });
@@ -389,7 +408,9 @@ describe("the ui-cards skill", () => {
     const paragraphs = building.split("\n\n").map((paragraph) => paragraph.trim());
     expect(paragraphs[0]).toBe("## Building from components");
     // The operator's layout block is three paragraphs (2026-10-09); they open the section as one block.
-    expect(paragraphs.slice(1, 4).join("\n\n"), "the layout block comes before any component is named").toBe(SKILL_LAYOUT_BLOCK);
+    expect(paragraphs.slice(1, 4).join("\n\n"), "the layout block comes before any component is named").toBe(
+      SKILL_LAYOUT_BLOCK,
+    );
     expect(SKILL.split(SKILL_LAYOUT_BLOCK)).toHaveLength(2);
     // The rule that put several things two-up pushed ten Gozo hotels into small tiles; the model knows how sites show them.
     expect(building).not.toMatch(/^- \*\*Tiles\*\*/m);
@@ -406,7 +427,8 @@ describe("the ui-cards skill", () => {
     type Component = Record<string, unknown> & { id: string; component: string };
     const tiles = jsonBlocks()[1]! as { components: Component[]; data: { stays: Array<Record<string, unknown>> } };
     const byId = new Map(tiles.components.map((component) => [component.id, component]));
-    const repeated = (component: Component | undefined) => byId.get((component?.children as { componentId: string }).componentId);
+    const repeated = (component: Component | undefined) =>
+      byId.get((component?.children as { componentId: string }).componentId);
     const grid = byId.get("root")!;
     expect(grid).toMatchObject({ component: "Grid", columns: 2 });
     const tile = repeated(grid)!;
@@ -417,17 +439,24 @@ describe("the ui-cards skill", () => {
     const strip = tiles.components.find((component) => component.component === "List")!;
     expect(strip).toMatchObject({ direction: "horizontal" });
     expect(repeated(strip)).toMatchObject({ component: "Image", variant: "smallFeature" });
-    expect((body.children as string[]).filter((id) => byId.get(id)?.component === "Image"), "one large picture per tile").toHaveLength(1);
+    expect(
+      (body.children as string[]).filter((id) => byId.get(id)?.component === "Image"),
+      "one large picture per tile",
+    ).toHaveLength(1);
 
     // A strip holds three to six pictures; a value nobody checked is absent, never a word in its place.
     for (const stay of tiles.data.stays) {
       const images = (stay.images as unknown[] | undefined) ?? [];
-      expect(images.length === 0 || (images.length >= 3 && images.length <= 6), `${String(stay.name)}'s strip`).toBe(true);
+      expect(images.length === 0 || (images.length >= 3 && images.length <= 6), `${String(stay.name)}'s strip`).toBe(
+        true,
+      );
       for (const fact of stay.facts as Array<{ value: string }>) {
         expect(fact.value, `${String(stay.name)}'s facts are values`).toMatch(/\d/);
       }
     }
-    expect(tiles.data.stays.some((stay) => (stay.facts as Array<{ label: string }>).every((fact) => fact.label !== "Total"))).toBe(true);
+    expect(
+      tiles.data.stays.some((stay) => (stay.facts as Array<{ label: string }>).every((fact) => fact.label !== "Total")),
+    ).toBe(true);
   });
 
   it("keeps the deck for picture-led things browsed one at a time and never for comparing (DECISIONS 81, 84)", () => {

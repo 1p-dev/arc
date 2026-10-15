@@ -17,7 +17,10 @@ const log = createSubsystemLogger("llm-slug-generator");
 /**
  * Generate a short 1-2 word filename slug from session content using LLM
  */
-export async function generateSlugViaLLM(params: { sessionContent: string; cfg: PlayerOneConfig }): Promise<string | null> {
+export async function generateSlugViaLLM(params: {
+  sessionContent: string;
+  cfg: PlayerOneConfig;
+}): Promise<string | null> {
   let tempSessionFile: string | null = null;
   const runId = `slug-gen-${Date.now()}`;
   const lifecycleOwner = createAgentRunLifecycleOwner({ runId });

@@ -10,7 +10,13 @@ import {
 } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import type { PanelRefusal } from "./state.js";
-import { PANEL_TAB_KINDS, type PanelFileSource, type PanelSourceByKind, type PanelTabKind, type PanelUrlSource } from "./types.js";
+import {
+  PANEL_TAB_KINDS,
+  type PanelFileSource,
+  type PanelSourceByKind,
+  type PanelTabKind,
+  type PanelUrlSource,
+} from "./types.js";
 
 /**
  * What a tab may point at, checked by whoever opens it (planning/panels,
@@ -227,7 +233,10 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
     case "card": {
       const uiId = boundedString(raw.uiId, MAX_ID);
       if (!uiId || !/^ui_[A-Za-z0-9]+$/.test(uiId)) {
-        return refuse("invalid_source", "A card tab needs uiId, the id ui_show returned for a card shown in this chat.");
+        return refuse(
+          "invalid_source",
+          "A card tab needs uiId, the id ui_show returned for a card shown in this chat.",
+        );
       }
       return { ok: true, source: { uiId } };
     }

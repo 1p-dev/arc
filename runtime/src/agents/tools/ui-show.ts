@@ -1,14 +1,26 @@
-import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
-import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe, isRecipeFill } from "../../ui-cards/recipes/fill.js";
-import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import {
+  FILL_DETAILS_KEY,
+  FILL_LIST_WAY_OUT,
+  type FillOutcome,
+  fillRecipe,
+  isRecipeFill,
+} from "../../ui-cards/recipes/fill.js";
+import {
+  getRecipe,
+  nearestRecipeName as nearestName,
+  type Recipe,
+  recipeNames,
+  SANDBOX_RECIPES,
+} from "../../ui-cards/recipes/index.js";
 import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
 import { recipeFromCard, saveRecipe, savedRecipe, savedRecipeNames } from "../../ui-cards/recipes/saved.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardRecord, LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { renderUiCardsSection } from "../prompt/ui-cards-section.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -94,15 +106,18 @@ export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
 /** A card shown in a tab beside the chat (planning/panels phase 3): the chat carries a line pointing to it. */
 export const UI_SHOW_TAB_WAITING_MESSAGE =
   "Card shown in a tab beside the chat; the chat shows a line pointing to it. The answer arrives as the next user message. End your turn now.";
-export const UI_SHOW_TAB_SHOWN_MESSAGE = "Card shown in a tab beside the chat; the chat shows a line pointing to it. Carry on.";
+export const UI_SHOW_TAB_SHOWN_MESSAGE =
+  "Card shown in a tab beside the chat; the chat shows a line pointing to it. Carry on.";
 /** Why a card asked for in a tab is in the chat instead: tabs are the web chat's, and the card is never refused for it. */
 export const UI_SHOW_NO_TAB_HINT = "There are no tabs here (a channel or a sandboxed run), so the card is in the chat.";
 export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
 /** A sandboxed agent cannot load the skill. */
-export const UI_INVALID_HINT_SANDBOXED = "Fix the listed paths and call ui_show again in this turn, keeping to the recipe's components.";
+export const UI_INVALID_HINT_SANDBOXED =
+  "Fix the listed paths and call ui_show again in this turn, keeping to the recipe's components.";
 /** A recipe filled with data that is not shaped like its sample: the components were never the agent's to fix. */
-export const UI_FILL_INVALID_HINT = "Fix the listed paths in data and call ui_show again in this turn with recipe and data shaped like the recipe's sample.";
+export const UI_FILL_INVALID_HINT =
+  "Fix the listed paths in data and call ui_show again in this turn with recipe and data shaped like the recipe's sample.";
 /**
  * A recipe filled with a list longer than its component takes: the data alone does not fix it, so the result's hint
  * says what each error's does (the canon's way to show the list, then `FILL_LIST_WAY_OUT`). On mai the two disagreed,
@@ -114,7 +129,8 @@ export const UI_FILL_LIST_HINT = `Do as each listed hint says: ${FILL_LIST_WAY_O
  * A recipe named with data and components beside them (DECISIONS 71): the recipe is drawn, or its fill refused, and
  * the agent's components never are. Said in the result, shown or refused, so the agent learns which call it made.
  */
-export const UI_FILL_COMPONENTS_IGNORED_HINT = "Your components were ignored: recipe with data draws the recipe. For your own layout, send components without recipe.";
+export const UI_FILL_COMPONENTS_IGNORED_HINT =
+  "Your components were ignored: recipe with data draws the recipe. For your own layout, send components without recipe.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Player One, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
@@ -141,7 +157,10 @@ export const UI_CARDS_SECTION_ADVISED_BYTES = 6000;
  * project and the advice to keep it small (left out where the agent has no such section: a sandboxed run, a chat
  * with no project), and for a refusal the agent can mend, how to save it next time.
  */
-export function saveResultLine(outcome: { saved: string; replaced: boolean } | { refused: string; again?: boolean }, sectionBytes: number | null): string {
+export function saveResultLine(
+  outcome: { saved: string; replaced: boolean } | { refused: string; again?: boolean },
+  sectionBytes: number | null,
+): string {
   const number = (value: number) => new Intl.NumberFormat("en-GB").format(value);
   return [
     "saved" in outcome
@@ -211,9 +230,12 @@ export type UiToolsDeps = CardBuildDeps & {
    * Puts a shown card in a tab beside the chat (planning/panels phase 3), wired to the panels service at install.
    * `tabId` names a card tab of this chat to show it in instead of opening another; any other id opens a new tab.
    */
-  showInTab?: (args: { sessionKey: string; uiId: string; title: string; tabId?: string }) => Promise<
-    { ok: true; tabId: string } | { ok: false; message: string }
-  >;
+  showInTab?: (args: {
+    sessionKey: string;
+    uiId: string;
+    title: string;
+    tabId?: string;
+  }) => Promise<{ ok: true; tabId: string } | { ok: false; message: string }>;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -239,21 +261,28 @@ export const UiShowInput = {
     },
     title: {
       type: "string",
-      description: "The card's head: what the card is, in a few words. Required to show a card from components; a recipe filled with data takes the recipe's when left out.",
+      description:
+        "The card's head: what the card is, in a few words. Required to show a card from components; a recipe filled with data takes the recipe's when left out.",
     },
-    summary: { type: "string", description: "The line under the title: the fact that frames the rest (dates, place, how many)." },
+    summary: {
+      type: "string",
+      description: "The line under the title: the fact that frames the rest (dates, place, how many).",
+    },
     components: {
       type: "array",
       items: { type: "object" },
-      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}.",
+      description:
+        'A2UI v0.9.1 components, flat: {id, component: "Text", ...props}, one with id root; children as [ids] or {componentId, path}.',
     },
     data: {
       type: "object",
-      description: "The data model: the values the components bind. A JSON object. With recipe, shaped like the recipe's sample data.",
+      description:
+        "The data model: the values the components bind. A JSON object. With recipe, shaped like the recipe's sample data.",
     },
     wait: {
       type: "boolean",
-      description: "Wait for the operator's answer (default: true when the card has final actions). A display card sets false.",
+      description:
+        "Wait for the operator's answer (default: true when the card has final actions). A display card sets false.",
     },
     finalActions: {
       type: "array",
@@ -321,7 +350,12 @@ export function recipeResult(recipe: Recipe): UiToolResult {
     ...(recipe.data ? { data: recipe.data } : {}),
     ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
   };
-  const text = [`Recipe ${recipe.name}, when: ${recipe.when}`, `Vary: ${recipe.vary}`, UI_SHOW_RECIPE_MESSAGE, JSON.stringify(card)].join("\n");
+  const text = [
+    `Recipe ${recipe.name}, when: ${recipe.when}`,
+    `Vary: ${recipe.vary}`,
+    UI_SHOW_RECIPE_MESSAGE,
+    JSON.stringify(card),
+  ].join("\n");
   return { content: [{ type: "text", text }] };
 }
 
@@ -341,7 +375,11 @@ export function readRecipeCard(text: string): Record<string, unknown> | null {
  * one), else one of the chat's project's saved recipes (`projectId`, null for a sandboxed agent), `saved` marking it.
  * No name answers both ways: `savedRecipe` never answers a bundled, old or retired name.
  */
-function recipeFor(name: string, ctx: UiToolContext, projectId: string | null): { recipe: Recipe; saved: boolean } | undefined {
+function recipeFor(
+  name: string,
+  ctx: UiToolContext,
+  projectId: string | null,
+): { recipe: Recipe; saved: boolean } | undefined {
   const current = currentRecipeName(name);
   const bundled = recipesFor(ctx).includes(current) ? getRecipe(current) : undefined;
   const saved = bundled || !projectId ? undefined : savedRecipe(projectId, name);
@@ -357,7 +395,13 @@ function answerRecipe(name: string, ctx: UiToolContext, projectId: string | null
   const result = recipeResult(recipe);
   const renamed = renamedRecipe(name);
   // The hint first, before the recipe's own lines; the card stays the JSON on the last line.
-  return renamed ? { content: [{ type: "text", text: `${recipeRenamedHint(name.trim(), renamed)}\n${result.content[0]?.text ?? ""}` }] } : result;
+  return renamed
+    ? {
+        content: [
+          { type: "text", text: `${recipeRenamedHint(name.trim(), renamed)}\n${result.content[0]?.text ?? ""}` },
+        ],
+      }
+    : result;
 }
 
 /**
@@ -455,11 +499,18 @@ export function createUiTools(deps: UiToolsDeps): {
    * `save` beside a card this call showed (DECISIONS 100): the card kept as a recipe of the chat's project, or why
    * not, as the result's `save` line. The card is shown whatever this says.
    */
-  const saveShownCard = (save: unknown, ctx: UiToolContext, card: CardRecord, plainFill: boolean, projectId: string | null): string => {
+  const saveShownCard = (
+    save: unknown,
+    ctx: UiToolContext,
+    card: CardRecord,
+    plainFill: boolean,
+    projectId: string | null,
+  ): string => {
     if (ctx.sandboxed) {
       return saveResultLine({ refused: UI_SAVE_SANDBOXED }, null);
     }
-    const sectionBytes = () => (projectId ? Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8") : null);
+    const sectionBytes = () =>
+      projectId ? Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8") : null;
     const refusal = ctx.senderIsOwner === false ? UI_SAVE_NOT_OWNER : plainFill ? UI_SAVE_FILLED : null;
     if (refusal || !projectId) {
       return saveResultLine({ refused: refusal ?? UI_SAVE_NO_PROJECT }, sectionBytes());
@@ -470,12 +521,23 @@ export function createUiTools(deps: UiToolsDeps): {
         projectId,
         recipe,
         // The fill check builds as this call built: the same builder, the same chat.
-        build: (args) => builder.build(args, { sessionKey: card.sessionKey, agentId: ctx.agentId }, { uiId: card.uiId, at: card.createdAt }),
+        build: (args) =>
+          builder.build(
+            args,
+            { sessionKey: card.sessionKey, agentId: ctx.agentId },
+            { uiId: card.uiId, at: card.createdAt },
+          ),
         now: deps.now,
       });
-      return saveResultLine(outcome.ok ? { saved: recipe.name, replaced: outcome.replaced } : { refused: outcome.reason, again: true }, sectionBytes());
+      return saveResultLine(
+        outcome.ok ? { saved: recipe.name, replaced: outcome.replaced } : { refused: outcome.reason, again: true },
+        sectionBytes(),
+      );
     } catch (error) {
-      return saveResultLine({ refused: `it could not be stored: ${error instanceof Error ? error.message : String(error)}`, again: true }, sectionBytes());
+      return saveResultLine(
+        { refused: `it could not be stored: ${error instanceof Error ? error.message : String(error)}`, again: true },
+        sectionBytes(),
+      );
     }
   };
 
@@ -500,9 +562,10 @@ export function createUiTools(deps: UiToolsDeps): {
       // Components sent beside a recipe and data (DECISIONS 71): ignored, and the fill's result says so.
       let ignoredComponents = false;
       const fillNotes = () =>
-        [renamedFrom ? recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom)) : null, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null].filter(
-          (note): note is string => note !== null,
-        );
+        [
+          renamedFrom ? recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom)) : null,
+          ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null,
+        ].filter((note): note is string => note !== null);
       const fillHint = (hint: string) => [...fillNotes(), hint].join(" ");
       // The chat's project, for its saved recipes; a sandboxed agent never sees one.
       const projectId = ctx.sandboxed ? null : projectOfSession(ctx);
@@ -514,7 +577,12 @@ export function createUiTools(deps: UiToolsDeps): {
         ignoredComponents = params.components !== undefined;
         const found = recipeFor(params.recipe, ctx, projectId);
         if (!found) {
-          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null, projectId);
+          return noSuchRecipe(
+            params.recipe,
+            ctx,
+            ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null,
+            projectId,
+          );
         }
         const outcome = fillRecipe(found.recipe, params);
         savedSample = found.saved ? found.recipe.data : undefined;
@@ -522,7 +590,11 @@ export function createUiTools(deps: UiToolsDeps): {
         if (!outcome.ok) {
           // A list past its cap has one way out, the one its errors give; anything else is the data's shape.
           const tooLong = outcome.errors.some((error) => error.hint?.endsWith(FILL_LIST_WAY_OUT));
-          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: fillHint(tooLong ? UI_FILL_LIST_HINT : UI_FILL_INVALID_HINT) });
+          return toolText({
+            error: "ui_invalid",
+            errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS),
+            hint: fillHint(tooLong ? UI_FILL_LIST_HINT : UI_FILL_INVALID_HINT),
+          });
         }
         filled = outcome;
         card = outcome.show;
@@ -548,10 +620,18 @@ export function createUiTools(deps: UiToolsDeps): {
         }
       }
       const sessionKey = ctx.sessionKey ?? "";
-      const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
+      const built = builder.build(
+        card,
+        { sessionKey, agentId: ctx.agentId },
+        { uiId: newId(), at: new Date(deps.now()).toISOString() },
+      );
       if (!built.ok) {
         return filled
-          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: fillHint(UI_FILL_INVALID_HINT) })
+          ? toolText({
+              error: "ui_invalid",
+              errors: built.errors.slice(0, MAX_LOCATED_ERRORS),
+              hint: fillHint(UI_FILL_INVALID_HINT),
+            })
           : invalidResult(built.errors, ctx.sandboxed === true);
       }
       // One card that waits per turn: refused before it is stored, so nothing of it reaches the chat.
@@ -562,7 +642,9 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       const { declaredActions } = built;
       // A filled card names the recipe it came from, marked filled.
-      const shownCard = filled ? { ...built.record, recipe: { name: filled.details.recipe, filled: true as const } } : built.record;
+      const shownCard = filled
+        ? { ...built.record, recipe: { name: filled.details.recipe, filled: true as const } }
+        : built.record;
       // Who may answer it from the channel, stored on the card for the press
       // path and recorded beside the result so a rebuild keeps it.
       const record = route ? { ...shownCard, allowedSenders: route.allowedSenders } : shownCard;
@@ -600,7 +682,8 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       const notes = [...fillNotes(), ...(tabNote ? [tabNote] : [])];
       // Saved once the card is stored, so a refused save never stops it.
-      const saved = params.save === undefined ? null : saveShownCard(params.save, ctx, shownCard, filled !== null, projectId);
+      const saved =
+        params.save === undefined ? null : saveShownCard(params.save, ctx, shownCard, filled !== null, projectId);
       const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",
@@ -625,7 +708,9 @@ export function createUiTools(deps: UiToolsDeps): {
       // who may answer it on a channel, and a filled card as it was shown, with a saved recipe's sample.
       const details = {
         ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
-        ...(filled ? { [FILL_DETAILS_KEY]: savedSample ? { ...filled.details, sample: savedSample } : filled.details } : {}),
+        ...(filled
+          ? { [FILL_DETAILS_KEY]: savedSample ? { ...filled.details, sample: savedSample } : filled.details }
+          : {}),
       };
       return Object.keys(details).length > 0 ? { ...shown, details } : shown;
     },

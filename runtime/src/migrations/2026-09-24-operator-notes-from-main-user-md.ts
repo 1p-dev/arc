@@ -76,7 +76,9 @@ function copyableText(prepared: OperatorNotesFromMainPrepared): string | null {
   return text;
 }
 
-export function createOperatorNotesFromMainUserMdMigration(deps: { mainWorkspace?: () => string } = {}): PlayerOneMigration {
+export function createOperatorNotesFromMainUserMdMigration(
+  deps: { mainWorkspace?: () => string } = {},
+): PlayerOneMigration {
   return {
     id: OPERATOR_NOTES_FROM_MAIN_USER_MD_ID,
     introducedIn: "0.3.257",

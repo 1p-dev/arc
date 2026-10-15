@@ -46,7 +46,6 @@ import { a2aTransferSetTag } from "../../src/a2a/files/transfer-destination.js";
 import { resolveManagedPlayerOneTmpDir } from "../../src/infra/managed-temp.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { appendAttachmentManifestToText } from "../../src/sessions/chat-attachment-manifest-codec.js";
-import type { PlayerOneInstance } from "./player-one-instance.js";
 import {
   Settled,
   TEST_MODE_ENV,
@@ -69,6 +68,7 @@ import { killGateway, newestBootSummary, recordRunLine } from "./instance-proces
 import { startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import { stopPersonClient } from "./person-client.js";
+import type { PlayerOneInstance } from "./player-one-instance.js";
 import type { RecordedRequest } from "./recording-proxy.js";
 
 const SUITE_TIMEOUT_MS = 50 * 60 * 1000;

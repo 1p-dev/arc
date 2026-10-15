@@ -564,7 +564,8 @@ export async function resolveApnsAuthConfigFromEnv(
   }
 
   const inlineKeyRaw =
-    normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY_P8) ?? normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY);
+    normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY_P8) ??
+    normalizeNonEmptyString(env.PLAYER_ONE_APNS_PRIVATE_KEY);
   if (inlineKeyRaw) {
     return {
       ok: true,

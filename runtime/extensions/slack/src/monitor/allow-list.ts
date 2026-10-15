@@ -1,5 +1,9 @@
 import { compileAllowlist, resolveCompiledAllowlistMatch, type AllowlistMatch } from "player-one/plugin-sdk/allow-from";
-import { normalizeHyphenSlug, normalizeStringEntries, normalizeStringEntriesLower } from "player-one/plugin-sdk/text-runtime";
+import {
+  normalizeHyphenSlug,
+  normalizeStringEntries,
+  normalizeStringEntriesLower,
+} from "player-one/plugin-sdk/text-runtime";
 
 const SLACK_SLUG_CACHE_MAX = 512;
 const slackSlugCache = new Map<string, string>();

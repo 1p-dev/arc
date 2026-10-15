@@ -1,5 +1,8 @@
 import { normalizeAccountId } from "player-one/plugin-sdk/account-id";
-import { listResolvedDirectoryEntriesFromSources, type DirectoryConfigParams } from "player-one/plugin-sdk/directory-runtime";
+import {
+  listResolvedDirectoryEntriesFromSources,
+  type DirectoryConfigParams,
+} from "player-one/plugin-sdk/directory-runtime";
 import { mergeDiscordAccountConfig, resolveDefaultDiscordAccountId } from "./accounts.js";
 
 function resolveDiscordDirectoryConfigAccount(cfg: DirectoryConfigParams["cfg"], accountId?: string | null) {

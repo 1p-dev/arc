@@ -13,10 +13,7 @@
       "attributes": [
         {
           "name": "Price",
-          "values": [
-            "£10",
-            "£15"
-          ]
+          "values": ["£10", "£15"]
         }
       ]
     }
@@ -28,9 +25,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "table"
-          ]
+          "children": ["table"]
         },
         {
           "id": "head-corner",
@@ -49,9 +44,7 @@
         {
           "id": "head-0",
           "component": "Column",
-          "children": [
-            "head-0-name"
-          ],
+          "children": ["head-0-name"],
           "weight": 1
         },
         {
@@ -65,19 +58,13 @@
         {
           "id": "head-1",
           "component": "Column",
-          "children": [
-            "head-1-name"
-          ],
+          "children": ["head-1-name"],
           "weight": 1
         },
         {
           "id": "table-head",
           "component": "Row",
-          "children": [
-            "head-corner",
-            "head-0",
-            "head-1"
-          ],
+          "children": ["head-corner", "head-0", "head-1"],
           "align": "end"
         },
         {
@@ -108,20 +95,13 @@
         {
           "id": "row-0",
           "component": "Row",
-          "children": [
-            "row-0-label",
-            "row-0-0",
-            "row-0-1"
-          ],
+          "children": ["row-0-label", "row-0-0", "row-0-1"],
           "align": "start"
         },
         {
           "id": "table",
           "component": "List",
-          "children": [
-            "table-head",
-            "row-0"
-          ]
+          "children": ["table-head", "row-0"]
         }
       ]
     },
@@ -139,10 +119,7 @@
       "rows": [
         {
           "label": "Price",
-          "values": [
-            "£10",
-            "£15"
-          ]
+          "values": ["£10", "£15"]
         }
       ]
     },

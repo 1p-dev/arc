@@ -115,12 +115,9 @@ describe("restart sentinel", () => {
     };
 
     expect(formatRestartSentinelMessage(payload)).toBe(
-      [
-        "Gateway restart config-patch error (patch)",
-        "Patch failed",
-        "Reason: validation failed",
-        "Run 1p doctor",
-      ].join("\n"),
+      ["Gateway restart config-patch error (patch)", "Patch failed", "Reason: validation failed", "Run 1p doctor"].join(
+        "\n",
+      ),
     );
   });
 

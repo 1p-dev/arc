@@ -551,11 +551,9 @@ describe("readSystemdServiceExecStart", () => {
     vi.spyOn(fs, "readFile").mockImplementation(async (pathname) => {
       const pathValue = pathLikeToString(pathname);
       if (pathValue.endsWith("/player-one-gateway.service")) {
-        return [
-          "[Service]",
-          "ExecStart=/usr/bin/player-one gateway run",
-          "EnvironmentFile=%h/.1p/gateway.env",
-        ].join("\n");
+        return ["[Service]", "ExecStart=/usr/bin/player-one gateway run", "EnvironmentFile=%h/.1p/gateway.env"].join(
+          "\n",
+        );
       }
       if (pathValue === "/home/test/.1p/gateway.env") {
         return [

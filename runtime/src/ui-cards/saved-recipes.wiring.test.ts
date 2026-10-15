@@ -22,12 +22,12 @@ import {
 } from "../agents/tools/ui-show.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { createProject, getSessionProjectId, setSessionProjectId } from "../projects/store.js";
+import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { FILL_DETAILS_KEY } from "./recipes/fill.js";
 import { getRecipe, SANDBOX_RECIPES } from "./recipes/index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 import { savedRecipe, savedRecipeNames, UI_RECIPES_TABLE } from "./recipes/saved.js";
 import { closeSavedRecipesDb, openSavedRecipesDb, saveFrom, TEST_BUILD } from "./recipes/saved.test-helpers.js";
-import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 
@@ -52,7 +52,12 @@ beforeEach(() => {
 
 afterEach(() => closeSavedRecipesDb());
 
-const ctxOf = (sessionKey: string, extra: Partial<UiToolContext> = {}): UiToolContext => ({ sessionKey, agentId: "main", messageChannel: "webchat", ...extra });
+const ctxOf = (sessionKey: string, extra: Partial<UiToolContext> = {}): UiToolContext => ({
+  sessionKey,
+  agentId: "main",
+  messageChannel: "webchat",
+  ...extra,
+});
 
 /** `ui_show` as the boot builds it: the result's text, parsed, and its details. */
 async function show(ctx: UiToolContext, args: Record<string, unknown>) {
@@ -77,18 +82,22 @@ const composed = (save?: Record<string, unknown>, extra: Record<string, unknown>
   ...extra,
 });
 
-const sectionBytes = (projectId: string) => Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8");
+const sectionBytes = (projectId: string) =>
+  Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8");
 const savedLine = (name: string, bytes: number) =>
   `Saved as this project's recipe "${name}". The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`;
 const refusedLine = (reason: string, bytes: number | null, again = false) =>
   [
     `Not saved: ${reason}.`,
-    bytes === null ? null : `The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`,
+    bytes === null
+      ? null
+      : `The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`,
     again ? UI_SAVE_AGAIN : null,
   ]
     .filter((part) => part !== null)
     .join(" ");
-const rowCount = () => (getPlayerOneDb().prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE}`).get() as { n: number }).n;
+const rowCount = () =>
+  (getPlayerOneDb().prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE}`).get() as { n: number }).n;
 
 describe("a composed card shown with save", () => {
   it("is shown, kept as the project's recipe, fetched in the bundled format and filled as a bundled one", async () => {
@@ -97,7 +106,9 @@ describe("a composed card shown with save", () => {
     const card = store.get(shown.out.uiId as string);
     expect(card).not.toBeNull();
     // The result gives the section's size now, its new line included.
-    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(" Saved in this project: team-figures (team numbers by week).");
+    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(
+      " Saved in this project: team-figures (team numbers by week).",
+    );
     expect(shown.out.save).toBe(savedLine("team-figures", sectionBytes(projectA)));
     expect(sectionBytes(projectA)).toBeGreaterThan(Buffer.byteLength(renderUiCardsSection({ sandboxed: false })));
 
@@ -116,7 +127,9 @@ describe("a composed card shown with save", () => {
     });
 
     // Filled: the recipe's own components over new data, stored under its name, marked filled, the sample kept.
-    const data = { stats: [{ label: "Tickets", value: "41", change: { label: "+3", tone: "success" }, changeLabel: "vs last week" }] };
+    const data = {
+      stats: [{ label: "Tickets", value: "41", change: { label: "+3", tone: "success" }, changeLabel: "vs last week" }],
+    };
     const filled = await show(ctxOf(SESSION_A), { recipe: "team-figures", data, title: "Support this week" });
     expect(filled.out.status).toBe("shown");
     const stored = store.get(filled.out.uiId as string);
@@ -132,23 +145,32 @@ describe("a composed card shown with save", () => {
     // B cannot fetch or fill A's recipe, even naming A.
     const fetched = await show(ctxOf(SESSION_B), { recipe: "team-figures", projectId: projectA });
     expect(fetched.out.error).toBe("ui_invalid");
-    expect(fetched.out.errors).toEqual([expect.objectContaining({ path: "/recipe", message: 'no recipe "team-figures"' })]);
+    expect(fetched.out.errors).toEqual([
+      expect.objectContaining({ path: "/recipe", message: 'no recipe "team-figures"' }),
+    ]);
     const filled = await show(ctxOf(SESSION_B), { recipe: "team-figures", data: { stats: [] }, projectId: projectA });
     expect(filled.out.error).toBe("ui_invalid");
     // A save from B naming A is B's.
-    const saved = await show(ctxOf(SESSION_B), composed({ name: "b-figures", hint: "numbers" }, { projectId: projectA }));
+    const saved = await show(
+      ctxOf(SESSION_B),
+      composed({ name: "b-figures", hint: "numbers" }, { projectId: projectA }),
+    );
     expect(saved.out.save).toMatch(/^Saved as this project's recipe "b-figures"\./);
     expect(savedRecipeNames(projectB)).toEqual(["b-figures"]);
     expect(savedRecipeNames(projectA)).toEqual(["team-figures"]);
     // The control: A still has its own.
-    expect((await show(ctxOf(SESSION_A), { recipe: "team-figures" })).text.split("\n")[0]).toBe("Recipe team-figures, when: team numbers by week");
+    expect((await show(ctxOf(SESSION_A), { recipe: "team-figures" })).text.split("\n")[0]).toBe(
+      "Recipe team-figures, when: team numbers by week",
+    );
   });
 
   it("names the project's saved recipes when it refuses a name that is none", async () => {
     await show(ctxOf(SESSION_A), composed({ name: "team-figures", hint: "team numbers by week" }));
     const refused = await show(ctxOf(SESSION_A), { recipe: "nothing-like-it" });
     expect(refused.out.hint).toMatch(/one of: .*plan-to-approve.*, team-figures\.$/);
-    expect(JSON.stringify((await show(ctxOf(SESSION_B), { recipe: "nothing-like-it" })).out)).not.toContain("team-figures");
+    expect(JSON.stringify((await show(ctxOf(SESSION_B), { recipe: "nothing-like-it" })).out)).not.toContain(
+      "team-figures",
+    );
   });
 });
 
@@ -157,19 +179,29 @@ describe("a name another recipe holds is never a saved recipe's", () => {
     // A row saved before a release retired the name.
     const own = { ...getRecipe("figures")!, name: "deck", hint: "our own deck", when: "our own deck" };
     getPlayerOneDb()
-      .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+      .prepare(
+        `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      )
       .run(projectA, "deck", JSON.stringify(own), "t", "t");
     const bare = await show(ctxOf(SESSION_A), { recipe: "deck" });
-    expect(bare.out.errors).toEqual([expect.objectContaining({ path: "/recipe", message: 'the recipe "deck" is retired' })]);
-    expect((await show(ctxOf(SESSION_A), { recipe: "deck", data: getRecipe("figures")!.data })).out.error).toBe("ui_invalid");
-    expect((await show(ctxOf(SESSION_A), { recipe: "saved-deck" })).text.split("\n")[0]).toBe("Recipe saved-deck, when: our own deck");
+    expect(bare.out.errors).toEqual([
+      expect.objectContaining({ path: "/recipe", message: 'the recipe "deck" is retired' }),
+    ]);
+    expect((await show(ctxOf(SESSION_A), { recipe: "deck", data: getRecipe("figures")!.data })).out.error).toBe(
+      "ui_invalid",
+    );
+    expect((await show(ctxOf(SESSION_A), { recipe: "saved-deck" })).text.split("\n")[0]).toBe(
+      "Recipe saved-deck, when: our own deck",
+    );
   });
 
   it("gives the bundled recipe for its name while the project holds a saved one of that name, which is reachable as saved-<name>", async () => {
     // A row a project saved before a release shipped a recipe of that name.
     const own = { ...getRecipe("figures")!, name: "picture-tiles", hint: "our own tiles", when: "our own tiles" };
     getPlayerOneDb()
-      .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`)
+      .prepare(
+        `INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 't', 't')`,
+      )
       .run(projectA, "picture-tiles", JSON.stringify(own));
 
     const bare = await show(ctxOf(SESSION_A), { recipe: "picture-tiles" });
@@ -179,13 +211,19 @@ describe("a name another recipe holds is never a saved recipe's", () => {
     const prefixed = await show(ctxOf(SESSION_A), { recipe: "saved-picture-tiles" });
     expect(prefixed.text.split("\n")[0]).toBe("Recipe saved-picture-tiles, when: our own tiles");
     expect(readRecipeCard(prefixed.text)?.components).toEqual(getRecipe("figures")!.components);
-    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(" Saved in this project: saved-picture-tiles (our own tiles).");
+    expect(renderUiCardsSection({ sandboxed: false, projectId: projectA })).toContain(
+      " Saved in this project: saved-picture-tiles (our own tiles).",
+    );
   });
 });
 
 describe("a save that is refused never stops the card", () => {
   it("refuses a plain fill: that card is a recipe already", async () => {
-    const shown = await show(ctxOf(SESSION_A), { recipe: "figures", data: getRecipe("figures")!.data, save: { name: "my-figures", hint: "numbers" } });
+    const shown = await show(ctxOf(SESSION_A), {
+      recipe: "figures",
+      data: getRecipe("figures")!.data,
+      save: { name: "my-figures", hint: "numbers" },
+    });
     expect(shown.out.status).toBe("shown");
     expect(store.get(shown.out.uiId as string)).not.toBeNull();
     expect(shown.out.save).toBe(refusedLine(UI_SAVE_FILLED, sectionBytes(projectA)));
@@ -203,24 +241,38 @@ describe("a save that is refused never stops the card", () => {
     // Its lookups: the asking recipes and no saved one, fetched or filled.
     const fetched = await show(sandboxed, { recipe: "team-figures" });
     expect(fetched.out.error).toBe("ui_invalid");
-    expect(fetched.out.hint).toBe(`Call ui_show with only recipe, one of: ${SANDBOX_RECIPES.filter((name) => getRecipe(name)).toSorted().join(", ")}.`);
-    expect((await show(sandboxed, { recipe: "team-figures", data: getRecipe("figures")!.data })).out.error).toBe("ui_invalid");
+    expect(fetched.out.hint).toBe(
+      `Call ui_show with only recipe, one of: ${SANDBOX_RECIPES.filter((name) => getRecipe(name))
+        .toSorted()
+        .join(", ")}.`,
+    );
+    expect((await show(sandboxed, { recipe: "team-figures", data: getRecipe("figures")!.data })).out.error).toBe(
+      "ui_invalid",
+    );
   });
 
   it("refuses a turn whose sender is not the owner, as a channel stranger's or a peer's", async () => {
-    const shown = await show(ctxOf(SESSION_A, { senderIsOwner: false }), composed({ name: "team-figures", hint: "numbers" }));
+    const shown = await show(
+      ctxOf(SESSION_A, { senderIsOwner: false }),
+      composed({ name: "team-figures", hint: "numbers" }),
+    );
     expect(shown.out.status).toBe("shown");
     expect(store.get(shown.out.uiId as string)).not.toBeNull();
     expect(shown.out.save).toBe(refusedLine(UI_SAVE_NOT_OWNER, sectionBytes(projectA)));
     expect(rowCount()).toBe(0);
     // The control: the owner's turn saves.
-    expect((await show(ctxOf(SESSION_A, { senderIsOwner: true }), composed({ name: "team-figures", hint: "numbers" }))).out.save).toMatch(/^Saved as/);
+    expect(
+      (await show(ctxOf(SESSION_A, { senderIsOwner: true }), composed({ name: "team-figures", hint: "numbers" }))).out
+        .save,
+    ).toMatch(/^Saved as/);
   });
 
   it("says why a taken name is refused and to save it with the next such card, the card shown", async () => {
     const shown = await show(ctxOf(SESSION_A), composed({ name: "Picture Tiles", hint: "numbers" }));
     expect(shown.out.status).toBe("shown");
-    expect(shown.out.save).toBe(refusedLine("\"picture-tiles\" is a bundled recipe's name; choose another", sectionBytes(projectA), true));
+    expect(shown.out.save).toBe(
+      refusedLine('"picture-tiles" is a bundled recipe\'s name; choose another', sectionBytes(projectA), true),
+    );
     expect(rowCount()).toBe(0);
   });
 
@@ -235,16 +287,33 @@ describe("a filled saved card rebuilt from the transcript", () => {
   /** The session's cards rebuilt from the transcript of one call and the result it got. */
   const rebuilt = (args: Record<string, unknown>, resultText: string, details: unknown): CardRecord[] => {
     const entries: TranscriptEntry[] = [
-      { type: "message", id: "a1", parentId: null, timestamp: "2026-10-14T00:00:01.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "ui_show", arguments: args }] } },
+      {
+        type: "message",
+        id: "a1",
+        parentId: null,
+        timestamp: "2026-10-14T00:00:01.000Z",
+        message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "ui_show", arguments: args }] },
+      },
       {
         type: "message",
         id: "r1",
         parentId: "a1",
         timestamp: SHOWN_AT,
-        message: { role: "toolResult", toolCallId: "t1", toolName: "ui_show", content: [{ type: "text", text: resultText }], details },
+        message: {
+          role: "toolResult",
+          toolCallId: "t1",
+          toolName: "ui_show",
+          content: [{ type: "text", text: resultText }],
+          details,
+        },
       },
     ];
-    return rebuildSessionCards({ entries, sessionKey: SESSION_A, agentId: "main", deps: { ...TEST_BUILD, resolveProjectId: getSessionProjectId } });
+    return rebuildSessionCards({
+      entries,
+      sessionKey: SESSION_A,
+      agentId: "main",
+      deps: { ...TEST_BUILD, resolveProjectId: getSessionProjectId },
+    });
   };
 
   it("draws the card shown after the project replaces its recipe: the sample it was filled against is kept beside it", async () => {

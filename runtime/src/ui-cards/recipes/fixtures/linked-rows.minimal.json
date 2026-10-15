@@ -16,9 +16,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "result-list"
-          ]
+          "children": ["result-list"]
         },
         {
           "id": "result-title",
@@ -31,17 +29,13 @@
         {
           "id": "result-main",
           "component": "Column",
-          "children": [
-            "result-title"
-          ],
+          "children": ["result-title"],
           "weight": 1
         },
         {
           "id": "result-row",
           "component": "Row",
-          "children": [
-            "result-main"
-          ],
+          "children": ["result-main"],
           "align": "start"
         },
         {

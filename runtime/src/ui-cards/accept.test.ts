@@ -7,8 +7,15 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS as CANON_LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   createUiResponseAcceptor,
   normalizeUiResponse,
@@ -16,7 +23,6 @@ import {
   settleStalePendingPresses,
   type UiResponseAcceptor,
 } from "./accept.js";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS as CANON_LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import { createCardBuilder } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
 import { getRecipe } from "./recipes/index.js";
@@ -138,7 +144,11 @@ describe("acceptUiResponse", () => {
     expect(store.lockInfo(UI_ID)?.pressKey).toBe("press-1");
     // And once answered, a third press is told so, and the card stays answered.
     store.transition(UI_ID, "pending", "answered", { answeredEntryId: "e1" });
-    expect(accept(input(press({ idempotencyKey: "press-3" })))).toMatchObject({ ok: false, reason: "not_open", details: { state: "answered" } });
+    expect(accept(input(press({ idempotencyKey: "press-3" })))).toMatchObject({
+      ok: false,
+      reason: "not_open",
+      details: { state: "answered" },
+    });
     expect(store.get(UI_ID)?.state).toBe("answered");
   });
 
@@ -163,14 +173,24 @@ describe("acceptUiResponse", () => {
       expect(accept(input({ uiId: UI_ID }))).toMatchObject({ ok: false, reason: "invalid_request" });
     });
     it("not_operator", () => {
-      expect(accept(input(press(), { operatorConnection: false }))).toMatchObject({ ok: false, reason: "not_operator", details: { uiId: UI_ID } });
+      expect(accept(input(press(), { operatorConnection: false }))).toMatchObject({
+        ok: false,
+        reason: "not_operator",
+        details: { uiId: UI_ID },
+      });
       expect(store.get(UI_ID)?.state).toBe("open");
     });
     it("unknown_card", () => {
-      expect(accept(input(press({ uiId: "ui_zzzzzzzzzzzzzzzzzzzz" })))).toMatchObject({ ok: false, reason: "unknown_card" });
+      expect(accept(input(press({ uiId: "ui_zzzzzzzzzzzzzzzzzzzz" })))).toMatchObject({
+        ok: false,
+        reason: "unknown_card",
+      });
     });
     it("wrong_session", () => {
-      expect(accept(input(press(), { sessionKey: "agent:main:other" }))).toMatchObject({ ok: false, reason: "wrong_session" });
+      expect(accept(input(press(), { sessionKey: "agent:main:other" }))).toMatchObject({
+        ok: false,
+        reason: "wrong_session",
+      });
       expect(store.get(UI_ID)?.state).toBe("open");
     });
     it("unknown_action", () => {
@@ -202,26 +222,54 @@ describe("acceptUiResponse", () => {
       });
     });
     it("invalid_values: oversized", () => {
-      expect(accept(input(press({ values: { note: "x".repeat(4001) } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/note" } });
+      expect(accept(input(press({ values: { note: "x".repeat(4001) } })))).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: "/values/note" },
+      });
       const small = createUiResponseAcceptor({ store, now: () => clock, limits: { ...LIMITS, maxDataBytes: 20 } });
-      expect(small(input(press({ values: { note: "x".repeat(30) } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values" } });
+      expect(small(input(press({ values: { note: "x".repeat(30) } })))).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: "/values" },
+      });
     });
     it("invalid_values: skipped, unless a FormFlow offers a skip and the value is true", () => {
       // The Column card has no FormFlow: skipped is not a field of it.
-      expect(accept(input(press({ values: { skipped: true } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+      expect(accept(input(press({ values: { skipped: true } })))).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: "/values/skipped" },
+      });
     });
     it("invalid_values: a vault path is never a value", () => {
-      expect(accept(input(press({ values: { "__vault/stripe_key": "sk_live" } })))).toMatchObject({ ok: false, reason: "invalid_values" });
+      expect(accept(input(press({ values: { "__vault/stripe_key": "sk_live" } })))).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+      });
     });
     it("stale_round and stale_revision carry the card's current numbers", () => {
       store.transition(UI_ID, "open", "open", { round: 2, revision: 4 });
-      expect(accept(input(press({ round: 1, revision: 4 })))).toMatchObject({ ok: false, reason: "stale_round", details: { round: 2, revision: 4 } });
-      expect(accept(input(press({ round: 2, revision: 3 })))).toMatchObject({ ok: false, reason: "stale_revision", details: { round: 2, revision: 4 } });
+      expect(accept(input(press({ round: 1, revision: 4 })))).toMatchObject({
+        ok: false,
+        reason: "stale_round",
+        details: { round: 2, revision: 4 },
+      });
+      expect(accept(input(press({ round: 2, revision: 3 })))).toMatchObject({
+        ok: false,
+        reason: "stale_revision",
+        details: { round: 2, revision: 4 },
+      });
       expect(accept(input(press({ round: 2, revision: 4 }))).ok).toBe(true);
     });
     it("not_open for a closed card", () => {
       store.transition(UI_ID, "open", "closed");
-      expect(accept(input(press()))).toMatchObject({ ok: false, reason: "not_open", message: "This card is closed.", details: { state: "closed" } });
+      expect(accept(input(press()))).toMatchObject({
+        ok: false,
+        reason: "not_open",
+        message: "This card is closed.",
+        details: { state: "closed" },
+      });
     });
   });
 
@@ -233,7 +281,13 @@ describe("acceptUiResponse", () => {
         spec: {
           root: "root",
           components: [
-            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["name"], ...(allowSkip ? { allowSkip: true } : {}) },
+            {
+              id: "root",
+              component: "FormFlow",
+              action: { event: { name: "submit" } },
+              children: ["name"],
+              ...(allowSkip ? { allowSkip: true } : {}),
+            },
             { id: "name", component: "TextField", label: "Name", value: { path: "/answers/name" } },
           ],
         },
@@ -241,16 +295,36 @@ describe("acceptUiResponse", () => {
         finalActions: ["submit"],
       });
     store.create(form(false));
-    const skip = (values: Record<string, unknown>) => accept(input(press({ uiId: FORM_ID, action: "submit", values, idempotencyKey: `skip-${JSON.stringify(values)}` })));
-    expect(skip({ skipped: true })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    const skip = (values: Record<string, unknown>) =>
+      accept(
+        input(press({ uiId: FORM_ID, action: "submit", values, idempotencyKey: `skip-${JSON.stringify(values)}` })),
+      );
+    expect(skip({ skipped: true })).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/values/skipped" },
+    });
     store.deleteBySession(SESSION);
     store.create(form(true));
-    expect(skip({ skipped: "yes" })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
-    expect(skip({ skipped: false })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    expect(skip({ skipped: "yes" })).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/values/skipped" },
+    });
+    expect(skip({ skipped: false })).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/values/skipped" },
+    });
     const accepted = skip({ skipped: true });
     expect(accepted).toMatchObject({ ok: true, final: true, card: { state: "pending" } });
     if (accepted.ok) {
-      expect(parseUiResponseMarkers(accepted.message)[0]?.body).toEqual({ action: "submit", round: 1, revision: 1, values: { skipped: true } });
+      expect(parseUiResponseMarkers(accepted.message)[0]?.body).toEqual({
+        action: "submit",
+        round: 1,
+        revision: 1,
+        values: { skipped: true },
+      });
     }
   });
 
@@ -273,7 +347,12 @@ describe("acceptUiResponse", () => {
     expect(result).toMatchObject({ ok: true, final: false, dismissed: true });
     expect(store.get(UI_ID)?.state).toBe("closed");
     if (result.ok) {
-      expect(parseUiResponseMarkers(result.message)[0]?.body).toEqual({ action: "dismiss", round: 1, revision: 1, values: {} });
+      expect(parseUiResponseMarkers(result.message)[0]?.body).toEqual({
+        action: "dismiss",
+        round: 1,
+        revision: 1,
+        values: {},
+      });
       result.release();
       expect(store.get(UI_ID)?.state).toBe("open");
     }
@@ -294,7 +373,10 @@ describe("acceptUiResponse", () => {
     accept(input(press({ uiId: "ui_bbbbbbbbbbbbbbbbbbbb", idempotencyKey: "p2" })));
     expect(settleStalePendingPresses({ store, now: () => clock })).toEqual([]);
     clock = T0 + PENDING_PRESS_TTL_MS;
-    expect(settleStalePendingPresses({ store, now: () => clock }).toSorted()).toEqual([UI_ID, "ui_bbbbbbbbbbbbbbbbbbbb"]);
+    expect(settleStalePendingPresses({ store, now: () => clock }).toSorted()).toEqual([
+      UI_ID,
+      "ui_bbbbbbbbbbbbbbbbbbbb",
+    ]);
     expect(store.listPending()).toEqual([]);
   });
 
@@ -332,7 +414,13 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
   function questionCard(): CardRecord {
     const recipe = getRecipe("one-tap")!;
     const built = builder.build(
-      { title: recipe.title, summary: recipe.summary, components: recipe.components, data: recipe.data, finalActions: recipe.finalActions },
+      {
+        title: recipe.title,
+        summary: recipe.summary,
+        components: recipe.components,
+        data: recipe.data,
+        finalActions: recipe.finalActions,
+      },
       { sessionKey: SESSION },
       { uiId: ONE_TAP_UI_ID, at: new Date(T0).toISOString() },
     );
@@ -346,12 +434,22 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
     const card = questionCard();
     expect(card.wait).toBe(true);
     expect(card.finalActions).toEqual(["choose"]);
-    expect(card.spec.components.find((component) => component.id === "plans")).toMatchObject({ autoSubmit: true, value: { path: "/selection" } });
+    expect(card.spec.components.find((component) => component.id === "plans")).toMatchObject({
+      autoSubmit: true,
+      value: { path: "/selection" },
+    });
   });
 
   it("accepts the tap's envelope: the action, the pick as the card's value, locked and composed as any answer", () => {
     store.create(questionCard());
-    const tap = { uiId: ONE_TAP_UI_ID, round: 1, revision: 1, action: "choose", values: { selection: "pro" }, idempotencyKey: "tap-1" };
+    const tap = {
+      uiId: ONE_TAP_UI_ID,
+      round: 1,
+      revision: 1,
+      action: "choose",
+      values: { selection: "pro" },
+      idempotencyKey: "tap-1",
+    };
     const result = accept(input(tap));
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -362,14 +460,26 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
     expect(result.message).toBe(
       `Pick a hosting plan: choose\nselection: pro\n\n<!-- ui_response:${ONE_TAP_UI_ID} {"action":"choose","round":1,"revision":1,"values":{"selection":"pro"}} -->`,
     );
-    expect(parseUiResponseMarkers(result.message)).toEqual([{ uiId: ONE_TAP_UI_ID, body: { action: "choose", round: 1, revision: 1, values: { selection: "pro" } } }]);
+    expect(parseUiResponseMarkers(result.message)).toEqual([
+      { uiId: ONE_TAP_UI_ID, body: { action: "choose", round: 1, revision: 1, values: { selection: "pro" } } },
+    ]);
     // A second tap, on the way or after, is refused as any second press is.
-    expect(accept(input({ ...tap, values: { selection: "business" }, idempotencyKey: "tap-2" }))).toMatchObject({ ok: false, reason: "not_open" });
+    expect(accept(input({ ...tap, values: { selection: "business" }, idempotencyKey: "tap-2" }))).toMatchObject({
+      ok: false,
+      reason: "not_open",
+    });
   });
 
   it("refuses a tap on an option the question does not offer", () => {
     store.create(questionCard());
-    const tap = { uiId: ONE_TAP_UI_ID, round: 1, revision: 1, action: "choose", values: { selection: "enterprise" }, idempotencyKey: "tap-1" };
+    const tap = {
+      uiId: ONE_TAP_UI_ID,
+      round: 1,
+      revision: 1,
+      action: "choose",
+      values: { selection: "enterprise" },
+      idempotencyKey: "tap-1",
+    };
     expect(accept(input(tap))).toMatchObject({ ok: false, reason: "invalid_values" });
   });
 });
@@ -392,7 +502,12 @@ describe("a press's context (S5): which row's button was pressed", () => {
           { id: "root", component: "Column", children: { componentId: "row", path: "/products" } },
           { id: "row", component: "Row", children: ["name", "pick"] },
           { id: "name", component: "Text", text: { path: "name" } },
-          { id: "pick", component: "Button", label: "Shortlist", action: { event: { name: "shortlist", context: { product: { path: "name" }, list: "kettles" } } } },
+          {
+            id: "pick",
+            component: "Button",
+            label: "Shortlist",
+            action: { event: { name: "shortlist", context: { product: { path: "name" }, list: "kettles" } } },
+          },
           { id: "skip", component: "Button", label: "None of these", action: { event: { name: "none" } } },
         ],
       },
@@ -400,14 +515,28 @@ describe("a press's context (S5): which row's button was pressed", () => {
       finalActions: ["shortlist", "none"],
     });
   }
-  const shortlist = (context: unknown, key = "row-1", action = "shortlist") => ({ uiId: ROWS_UI_ID, round: 1, revision: 1, action, context, idempotencyKey: key });
+  const shortlist = (context: unknown, key = "row-1", action = "shortlist") => ({
+    uiId: ROWS_UI_ID,
+    round: 1,
+    revision: 1,
+    action,
+    context,
+    idempotencyKey: key,
+  });
 
   beforeEach(() => {
     store.create(rowsCard());
   });
 
   it("keeps the context in the normalised press, and nothing that is not a record", () => {
-    expect(normalizeUiResponse(shortlist({ product: "Kestrel" }))).toEqual({ uiId: ROWS_UI_ID, round: 1, revision: 1, action: "shortlist", context: { product: "Kestrel" }, idempotencyKey: "row-1" });
+    expect(normalizeUiResponse(shortlist({ product: "Kestrel" }))).toEqual({
+      uiId: ROWS_UI_ID,
+      round: 1,
+      revision: 1,
+      action: "shortlist",
+      context: { product: "Kestrel" },
+      idempotencyKey: "row-1",
+    });
     expect(normalizeUiResponse(shortlist(["Kestrel"]))).toBeUndefined();
     expect(normalizeUiResponse(shortlist("Kestrel"))).toBeUndefined();
   });
@@ -421,19 +550,31 @@ describe("a press's context (S5): which row's button was pressed", () => {
     expect(result.message).toBe(
       `Four kettles: shortlist\nproduct: Smeg KLF03\nlist: kettles\n\n<!-- ui_response:${ROWS_UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{},"context":{"product":"Smeg KLF03","list":"kettles"}} -->`,
     );
-    expect(parseUiResponseMarkers(result.message)[0]?.body).toEqual({ action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg KLF03", list: "kettles" } });
+    expect(parseUiResponseMarkers(result.message)[0]?.body).toEqual({
+      action: "shortlist",
+      round: 1,
+      revision: 1,
+      values: {},
+      context: { product: "Smeg KLF03", list: "kettles" },
+    });
     // The context names the row; it is no field, so the card's data model is not written with it.
     expect(store.get(ROWS_UI_ID)?.data).toEqual({ products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] });
   });
 
   it("composes a press with no context as before, byte for byte", () => {
     const result = accept(input(shortlist(undefined, "row-2", "none")));
-    expect(result.ok && result.message).toBe(`Four kettles: none\n\n<!-- ui_response:${ROWS_UI_ID} {"action":"none","round":1,"revision":1,"values":{}} -->`);
+    expect(result.ok && result.message).toBe(
+      `Four kettles: none\n\n<!-- ui_response:${ROWS_UI_ID} {"action":"none","round":1,"revision":1,"values":{}} -->`,
+    );
   });
 
   it("refuses a context the card never declared on that action, or one it cannot carry", () => {
     const refused = (context: unknown, why: string, action = "shortlist") => {
-      expect(accept(input(shortlist(context, why, action))), why).toMatchObject({ ok: false, reason: "invalid_values", details: { path: expect.stringMatching(/^\/context/) } });
+      expect(accept(input(shortlist(context, why, action))), why).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: expect.stringMatching(/^\/context/) },
+      });
     };
     refused({ price: 30 }, "a key the action does not declare");
     refused({ product: "Kestrel" }, "a key of another action", "none");
@@ -443,9 +584,16 @@ describe("a press's context (S5): which row's button was pressed", () => {
     refused(JSON.parse('{ "__proto__": "Kestrel" }'), "the prototype");
     expect(store.get(ROWS_UI_ID)?.state).toBe("open");
     // A dismiss and a change of mind carry none.
-    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "dismiss-1"), action: "dismiss" }))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context" } });
+    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "dismiss-1"), action: "dismiss" }))).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/context" },
+    });
     store.transition(ROWS_UI_ID, "open", "answered", { answeredEntryId: "e1" });
-    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "reopen-1"), action: "reopen" }))).toMatchObject({ ok: false, reason: "invalid_values" });
+    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "reopen-1"), action: "reopen" }))).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+    });
   });
 });
 
@@ -468,7 +616,14 @@ describe("a press's context sized as its values are", () => {
             { id: "root", component: "Column", children: ["message", "subject", "send"] },
             { id: "message", component: "TextField", label: "Message", value: { path: "/message" } },
             { id: "subject", component: "TextField", label: "Subject", value: { path: "/subject" } },
-            { id: "send", component: "Button", label: "Send", action: { event: { name: "send", context: { message: { path: "/message" }, subject: { path: "/subject" } } } } },
+            {
+              id: "send",
+              component: "Button",
+              label: "Send",
+              action: {
+                event: { name: "send", context: { message: { path: "/message" }, subject: { path: "/subject" } } },
+              },
+            },
           ],
         },
         data: {},
@@ -490,9 +645,24 @@ describe("a press's context sized as its values are", () => {
   it("takes two mirrored fields that together pass 4 KB, and refuses a text past its own limit or a context past the values' bytes", () => {
     const subject = "s".repeat(LIMITS.maxTextChars);
     const message = "m".repeat(LIMITS.maxTextChars);
-    expect(send({}, { message: "m".repeat(LIMITS.maxTextChars + 1) }, "too-long")).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context/message" } });
+    expect(send({}, { message: "m".repeat(LIMITS.maxTextChars + 1) }, "too-long")).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/context/message" },
+    });
     const small = createUiResponseAcceptor({ store, now: () => clock, limits: { ...LIMITS, maxDataBytes: 6000 } });
-    expect(small(input({ uiId: FORM_UI_ID, round: 1, revision: 1, action: "send", context: { message, subject }, idempotencyKey: "too-big" }))).toMatchObject({
+    expect(
+      small(
+        input({
+          uiId: FORM_UI_ID,
+          round: 1,
+          revision: 1,
+          action: "send",
+          context: { message, subject },
+          idempotencyKey: "too-big",
+        }),
+      ),
+    ).toMatchObject({
       ok: false,
       reason: "invalid_values",
       details: { path: "/context" },
@@ -512,15 +682,30 @@ describe("a press's context sized as its values are", () => {
           root: "root",
           components: [
             { id: "root", component: "Column", children: ["go"] },
-            { id: "go", component: "Button", label: "Go", action: { event: { name: "go", context: { note: { call: "formatString", args: { value: "Kettles" }, returnType: "string" } } } } },
+            {
+              id: "go",
+              component: "Button",
+              label: "Go",
+              action: {
+                event: {
+                  name: "go",
+                  context: { note: { call: "formatString", args: { value: "Kettles" }, returnType: "string" } },
+                },
+              },
+            },
           ],
         },
         data: {},
         finalActions: ["go"],
       }),
     );
-    const go = (context: unknown, key: string) => accept(input({ uiId: CALL_UI_ID, round: 1, revision: 1, action: "go", context, idempotencyKey: key }));
-    expect(go({ note: { name: "Kettles" } }, "go-record")).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context/note" } });
+    const go = (context: unknown, key: string) =>
+      accept(input({ uiId: CALL_UI_ID, round: 1, revision: 1, action: "go", context, idempotencyKey: key }));
+    expect(go({ note: { name: "Kettles" } }, "go-record")).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/context/note" },
+    });
     expect(go({ note: "Kettles" }, "go-1")).toMatchObject({ ok: true, final: true });
   });
 });
@@ -557,12 +742,24 @@ describe("a question whose answer has been shown (DECISIONS 88)", () => {
 
   function answered(record: CardRecord) {
     store.create(record);
-    const tap = { uiId: QUIZ_UI_ID, round: 1, revision: 1, action: "answer", values: { pick: "kotor" }, idempotencyKey: "tap-1" };
+    const tap = {
+      uiId: QUIZ_UI_ID,
+      round: 1,
+      revision: 1,
+      action: "answer",
+      values: { pick: "kotor" },
+      idempotencyKey: "tap-1",
+    };
     expect(accept(input(tap)).ok).toBe(true);
-    store.transition(QUIZ_UI_ID, "pending", "answered", { answeredEntryId: "entry-1", pendingSince: null, data: { ...record.data, pick: "kotor" } });
+    store.transition(QUIZ_UI_ID, "pending", "answered", {
+      answeredEntryId: "entry-1",
+      pendingSince: null,
+      data: { ...record.data, pick: "kotor" },
+    });
   }
 
-  const reopen = () => accept(input({ uiId: QUIZ_UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: "reopen-1" }));
+  const reopen = () =>
+    accept(input({ uiId: QUIZ_UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: "reopen-1" }));
 
   it("refuses the change of mind: the person has seen the answer, so the question is settled", () => {
     answered(question(true));
@@ -572,7 +769,12 @@ describe("a question whose answer has been shown (DECISIONS 88)", () => {
       message: "This question's answer has been shown, so it cannot be changed.",
       details: { uiId: QUIZ_UI_ID, state: "answered" },
     });
-    expect(store.get(QUIZ_UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1, answeredEntryId: "entry-1" });
+    expect(store.get(QUIZ_UI_ID)).toMatchObject({
+      state: "answered",
+      round: 1,
+      revision: 1,
+      answeredEntryId: "entry-1",
+    });
   });
 
   it("still reopens the same question with no reveal", () => {
@@ -589,7 +791,11 @@ describe("reopen: the operator's change of mind", () => {
     // As the watcher leaves a card once the answer landed: answered, the
     // values in the data model, the press's key still on the row.
     store.transition(UI_ID, "open", "pending", { pressKey: "press-1", pendingSince: new Date(T0).toISOString() });
-    store.transition(UI_ID, "pending", "answered", { answeredEntryId: "entry-1", pendingSince: null, data: answeredData });
+    store.transition(UI_ID, "pending", "answered", {
+      answeredEntryId: "entry-1",
+      pendingSince: null,
+      data: answeredData,
+    });
   }
 
   function reopenPress(overrides: Record<string, unknown> = {}) {
@@ -603,26 +809,53 @@ describe("reopen: the operator's change of mind", () => {
     if (!result.ok) {
       return;
     }
-    expect(result.card).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: answeredData });
-    expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: answeredData });
+    expect(result.card).toMatchObject({
+      state: "open",
+      round: 2,
+      revision: 2,
+      answeredEntryId: null,
+      data: answeredData,
+    });
+    expect(store.get(UI_ID)).toMatchObject({
+      state: "open",
+      round: 2,
+      revision: 2,
+      answeredEntryId: null,
+      data: answeredData,
+    });
     // The marker is bound to the answer it withdraws, as every press's is.
     expect(result.message).toBe(
       `Choose a plan: reopen\n\n<!-- ui_response:${UI_ID} {"action":"reopen","round":1,"revision":1,"values":{}} -->`,
     );
     expect(result.stamp).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen" });
     // In flight until its row lands: a rebuild before then keeps the card open.
-    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: new Date(T0).toISOString(), transcriptPath: "/tmp/main.jsonl" });
+    expect(store.lockInfo(UI_ID)).toMatchObject({
+      pressKey: "reopen-1",
+      pendingSince: new Date(T0).toISOString(),
+      transcriptPath: "/tmp/main.jsonl",
+    });
   });
 
   it("makes the next answer a revision: the old round is stale, the new one takes the lock", () => {
     answered();
     expect(accept(input(reopenPress())).ok).toBe(true);
-    expect(accept(input(press({ idempotencyKey: "press-2" })))).toMatchObject({ ok: false, reason: "stale_round", details: { round: 2, revision: 2 } });
-    const revision = accept(input(press({ round: 2, revision: 2, values: { plan: "free" }, idempotencyKey: "press-3" })));
+    expect(accept(input(press({ idempotencyKey: "press-2" })))).toMatchObject({
+      ok: false,
+      reason: "stale_round",
+      details: { round: 2, revision: 2 },
+    });
+    const revision = accept(
+      input(press({ round: 2, revision: 2, values: { plan: "free" }, idempotencyKey: "press-3" })),
+    );
     expect(revision).toMatchObject({ ok: true, final: true });
     if (revision.ok) {
       expect(revision.stamp).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose" });
-      expect(parseUiResponseMarkers(revision.message)[0]?.body).toEqual({ action: "choose", round: 2, revision: 2, values: { plan: "free" } });
+      expect(parseUiResponseMarkers(revision.message)[0]?.body).toEqual({
+        action: "choose",
+        round: 2,
+        revision: 2,
+        values: { plan: "free" },
+      });
     }
     expect(store.get(UI_ID)?.state).toBe("pending");
   });
@@ -631,7 +864,10 @@ describe("reopen: the operator's change of mind", () => {
     answered();
     expect(accept(input(reopenPress())).ok).toBe(true);
     // Control: an undeclared name that is not reserved is refused.
-    expect(accept(input(press({ action: "reopen_now", round: 2, revision: 2 })))).toMatchObject({ ok: false, reason: "unknown_action" });
+    expect(accept(input(press({ action: "reopen_now", round: 2, revision: 2 })))).toMatchObject({
+      ok: false,
+      reason: "unknown_action",
+    });
   });
 
   it("gives the answer back, as it was, when its turn is dropped", () => {
@@ -641,7 +877,13 @@ describe("reopen: the operator's change of mind", () => {
       throw new Error("expected acceptance");
     }
     result.release();
-    expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1, answeredEntryId: "entry-1", data: answeredData });
+    expect(store.get(UI_ID)).toMatchObject({
+      state: "answered",
+      round: 1,
+      revision: 1,
+      answeredEntryId: "entry-1",
+      data: answeredData,
+    });
     expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", pendingSince: null });
     // Released twice is a no-op, and the card can be reopened again.
     result.release();
@@ -662,17 +904,35 @@ describe("reopen: the operator's change of mind", () => {
 
   describe("refusals", () => {
     it("not_answered on an open, a pending or a closed card, which stays as it is", () => {
-      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", message: "This card is open already.", details: { state: "open" } });
+      expect(accept(input(reopenPress()))).toMatchObject({
+        ok: false,
+        reason: "not_answered",
+        message: "This card is open already.",
+        details: { state: "open" },
+      });
       expect(accept(input(press())).ok).toBe(true);
-      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", details: { state: "pending" } });
+      expect(accept(input(reopenPress()))).toMatchObject({
+        ok: false,
+        reason: "not_answered",
+        details: { state: "pending" },
+      });
       store.transition(UI_ID, "pending", "closed");
-      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", message: "This card is closed.", details: { state: "closed" } });
+      expect(accept(input(reopenPress()))).toMatchObject({
+        ok: false,
+        reason: "not_answered",
+        message: "This card is closed.",
+        details: { state: "closed" },
+      });
       expect(store.get(UI_ID)).toMatchObject({ state: "closed", round: 1, revision: 1 });
     });
 
     it("invalid_values: a change of mind carries no values", () => {
       answered();
-      expect(accept(input(reopenPress({ values: { plan: "free" } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values" } });
+      expect(accept(input(reopenPress({ values: { plan: "free" } })))).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: "/values" },
+      });
       expect(store.get(UI_ID)?.state).toBe("answered");
       // An empty values object is no values.
       expect(accept(input(reopenPress({ values: {} }))).ok).toBe(true);
@@ -681,15 +941,25 @@ describe("reopen: the operator's change of mind", () => {
     it("stale_round and stale_revision: bound to the answer it changes", () => {
       answered();
       store.transition(UI_ID, "answered", "answered", { revision: 2 });
-      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "stale_revision", details: { round: 1, revision: 2 } });
+      expect(accept(input(reopenPress()))).toMatchObject({
+        ok: false,
+        reason: "stale_revision",
+        details: { round: 1, revision: 2 },
+      });
       expect(accept(input(reopenPress({ round: 2, revision: 2 })))).toMatchObject({ ok: false, reason: "stale_round" });
       expect(store.get(UI_ID)?.state).toBe("answered");
     });
 
     it("not_operator and wrong_session, as for every press", () => {
       answered();
-      expect(accept(input(reopenPress(), { operatorConnection: false }))).toMatchObject({ ok: false, reason: "not_operator" });
-      expect(accept(input(reopenPress(), { sessionKey: "agent:main:other" }))).toMatchObject({ ok: false, reason: "wrong_session" });
+      expect(accept(input(reopenPress(), { operatorConnection: false }))).toMatchObject({
+        ok: false,
+        reason: "not_operator",
+      });
+      expect(accept(input(reopenPress(), { sessionKey: "agent:main:other" }))).toMatchObject({
+        ok: false,
+        reason: "wrong_session",
+      });
       expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1 });
     });
   });
@@ -704,14 +974,27 @@ describe("a session rebuilt while a press is in flight", () => {
     expect(accept(input(press())).ok).toBe(true);
     store.replaceSession(SESSION, fromTranscript());
     expect(store.get(UI_ID)?.state).toBe("pending");
-    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", pendingSince: new Date(T0).toISOString(), stale: false });
-    expect(accept(input(press({ idempotencyKey: "press-2", values: { plan: "free" } })))).toMatchObject({ ok: false, reason: "not_open", details: { state: "pending" } });
-    expect(store.pendingByTranscript("/tmp/main.jsonl")).toEqual([{ uiId: UI_ID, pressKey: "press-1", pendingSince: new Date(T0).toISOString() }]);
+    expect(store.lockInfo(UI_ID)).toMatchObject({
+      pressKey: "press-1",
+      pendingSince: new Date(T0).toISOString(),
+      stale: false,
+    });
+    expect(accept(input(press({ idempotencyKey: "press-2", values: { plan: "free" } })))).toMatchObject({
+      ok: false,
+      reason: "not_open",
+      details: { state: "pending" },
+    });
+    expect(store.pendingByTranscript("/tmp/main.jsonl")).toEqual([
+      { uiId: UI_ID, pressKey: "press-1", pendingSince: new Date(T0).toISOString() },
+    ]);
   });
 
   it("takes the transcript's card once the answer is in it, or once the press is past the TTL", () => {
     expect(accept(input(press())).ok).toBe(true);
-    store.replaceSession(SESSION, fromTranscript({ state: "answered", answeredEntryId: "e1", data: { plan: "pro", seats: 3 } }));
+    store.replaceSession(
+      SESSION,
+      fromTranscript({ state: "answered", answeredEntryId: "e1", data: { plan: "pro", seats: 3 } }),
+    );
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "e1" });
 
     // A fresh card, a fresh press, then a rebuild after the TTL: the press is

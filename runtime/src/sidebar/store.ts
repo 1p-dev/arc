@@ -425,7 +425,10 @@ function readPrefetchedFolderPages(
   });
 }
 
-export function listSidebarChats(options: SidebarChatListOptions, db: DatabaseSync = getPlayerOneDb()): SidebarChatPage {
+export function listSidebarChats(
+  options: SidebarChatListOptions,
+  db: DatabaseSync = getPlayerOneDb(),
+): SidebarChatPage {
   const limit = normalizeLimit(options.limit);
   const projectId = requiredText(options.projectId, "sidebar_project_id_required");
   const folder = options.folder === null ? null : normalizeFolderRef(options.folder);

@@ -12,9 +12,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "name"
-          ]
+          "children": ["name"]
         },
         {
           "id": "name",

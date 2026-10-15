@@ -108,7 +108,9 @@ function deliveryNotices(): Array<{ state: string; text: string }> {
       continue;
     }
     const message = (
-      parsed as { message?: { playerOneSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } }
+      parsed as {
+        message?: { playerOneSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown };
+      }
     )?.message;
     const system = message?.playerOneSystem;
     if (system?.type !== "a2a-delivery-failed") {

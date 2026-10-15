@@ -25,9 +25,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "sections"
-          ]
+          "children": ["sections"]
         },
         {
           "id": "dish-name",
@@ -47,18 +45,13 @@
         {
           "id": "dish-main",
           "component": "Column",
-          "children": [
-            "dish-name",
-            "dish-description"
-          ],
+          "children": ["dish-name", "dish-description"],
           "weight": 1
         },
         {
           "id": "dish-row",
           "component": "Row",
-          "children": [
-            "dish-main"
-          ],
+          "children": ["dish-main"],
           "align": "start"
         },
         {
@@ -85,10 +78,7 @@
         {
           "id": "section",
           "component": "Column",
-          "children": [
-            "section-name",
-            "section-dishes"
-          ]
+          "children": ["section-name", "section-dishes"]
         },
         {
           "id": "sections",

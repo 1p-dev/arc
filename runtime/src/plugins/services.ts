@@ -15,7 +15,10 @@ function createPluginLogger(): PluginLogger {
   };
 }
 
-function createServiceContext(params: { config: PlayerOneConfig; workspaceDir?: string }): PlayerOnePluginServiceContext {
+function createServiceContext(params: {
+  config: PlayerOneConfig;
+  workspaceDir?: string;
+}): PlayerOnePluginServiceContext {
   return {
     config: params.config,
     workspaceDir: params.workspaceDir,

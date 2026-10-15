@@ -594,7 +594,8 @@ async function classifyItem(
       input: [
         {
           role: "system",
-          content: "You classify GitHub issues and pull requests for Player One. Respond with JSON only, no extra text.",
+          content:
+            "You classify GitHub issues and pull requests for Player One. Respond with JSON only, no extra text.",
         },
         {
           role: "user",

@@ -296,7 +296,8 @@ const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const V08_KEYS = Object.freeze({
   surfaceUpdate: 'v0.9.1 has no surfaceUpdate: send { "components": [ { "id": "root", "component": "Column", ... } ] }',
   beginRendering: "v0.9.1 has no beginRendering: the component with id root is rendered as soon as it is defined",
-  explicitList: 'v0.9.1 children are a plain array of ids or a template: "children": ["a", "b"] or { "componentId": "row", "path": "/items" }',
+  explicitList:
+    'v0.9.1 children are a plain array of ids or a template: "children": ["a", "b"] or { "componentId": "row", "path": "/items" }',
   componentProperties: 'v0.9.1 components are flat: { "id": "x", "component": "Text", "text": "..." }',
   componentUpdate: 'v0.9.1 has no componentUpdate: send { "components": [ ... ] }',
   dataModelUpdate: 'v0.9.1 has no dataModelUpdate: pass the data model as "data"',
@@ -325,7 +326,9 @@ const placeholder = p("string", { max: LIMITS.maxFieldLabelChars });
 const icon = p("enum", { enum: ICONS });
 const childList = p("children", { required: true });
 const singleChild = p("child", { required: true });
-const justify = p("enum", { enum: ["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"] });
+const justify = p("enum", {
+  enum: ["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"],
+});
 const align = p("enum", { enum: ["start", "center", "end", "stretch"] });
 
 /** Props every component carries, from `common_types.json` and the basic catalogue's common block. */
@@ -675,7 +678,12 @@ export const COMPONENTS = Object.freeze({
   }),
   // ── Added after the demo reviews ───────────────────────────────────────
   Disclosure: Object.freeze({
-    props: Object.freeze({ ...COMMON_PROPS, summary: requiredLabel, child: singleChild, open: p("boolean", { bindable: true }) }),
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      summary: requiredLabel,
+      child: singleChild,
+      open: p("boolean", { bindable: true }),
+    }),
     children: "single",
   }),
   SortableList: Object.freeze({
@@ -898,7 +906,10 @@ export function readMarkCode(value) {
   if (!line) {
     return "";
   }
-  const segmenter = typeof Intl === "object" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  const segmenter =
+    typeof Intl === "object" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
   const characters = segmenter ? Array.from(segmenter.segment(line), (part) => part.segment) : Array.from(line);
   return characters.slice(0, MARK_MAX_CHARS).join("").trim();
 }
@@ -943,9 +954,15 @@ export function readTable(columns, rows) {
   );
   const cells = (Array.isArray(rows) ? rows : [])
     .filter(isPlainObject)
-    .map((row) => cols.map((column) => readTableCell(Object.prototype.hasOwnProperty.call(row, column.key) ? row[column.key] : undefined)));
+    .map((row) =>
+      cols.map((column) =>
+        readTableCell(Object.prototype.hasOwnProperty.call(row, column.key) ? row[column.key] : undefined),
+      ),
+    );
   const filled = (index) => cells.some((row) => row[index] !== null);
-  const figures = cols.map((_column, index) => filled(index) && cells.every((row) => row[index] === null || row[index].numeric));
+  const figures = cols.map(
+    (_column, index) => filled(index) && cells.every((row) => row[index] === null || row[index].numeric),
+  );
   const named = figures.findIndex((figure, index) => !figure && filled(index));
   return {
     columns: cols.map((column, index) => ({
@@ -1010,12 +1027,24 @@ export function readChoiceReveal(reveal, value) {
   if (!answer || answer.length === 0 || !answer.every((item) => typeof item === "string" && item !== "")) {
     return null;
   }
-  const picked = typeof value === "string" ? (value ? [value] : []) : Array.isArray(value) ? value.filter((item) => typeof item === "string" && item !== "") : [];
+  const picked =
+    typeof value === "string"
+      ? value
+        ? [value]
+        : []
+      : Array.isArray(value)
+        ? value.filter((item) => typeof item === "string" && item !== "")
+        : [];
   const right = new Set(answer);
   const chosen = new Set(picked);
   const same = chosen.size === right.size && [...chosen].every((item) => right.has(item));
   const note = typeof reveal.note === "string" && reveal.note.trim() ? reveal.note : undefined;
-  return { answer: [...answer], ...(note ? { note } : {}), picked, verdict: picked.length === 0 ? "none" : same ? "right" : "wrong" };
+  return {
+    answer: [...answer],
+    ...(note ? { note } : {}),
+    picked,
+    verdict: picked.length === 0 ? "none" : same ? "right" : "wrong",
+  };
 }
 
 /**
@@ -1032,10 +1061,19 @@ export function choiceRevealed(card, data) {
   const model = isPlainObject(data) ? data : {};
   const absolute = (value) => isBinding(value) && value.path.startsWith("/");
   return components.some((component) => {
-    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.action === undefined || !absolute(component.value)) {
+    if (
+      !isPlainObject(component) ||
+      component.component !== "ChoiceCards" ||
+      component.action === undefined ||
+      !absolute(component.value)
+    ) {
       return false;
     }
-    const reveal = isBinding(component.reveal) ? (absolute(component.reveal) ? resolvePath(component.reveal.path, model, "") : undefined) : component.reveal;
+    const reveal = isBinding(component.reveal)
+      ? absolute(component.reveal)
+        ? resolvePath(component.reveal.path, model, "")
+        : undefined
+      : component.reveal;
     const read = readChoiceReveal(reveal, resolvePath(component.value.path, model, ""));
     return read !== null && read.verdict !== "none";
   });
@@ -1087,7 +1125,12 @@ export function readChart(chart) {
     }
   }
   const marked = chartText(chart?.highlight);
-  return { kind: line ? "line" : "bar", points, mark: marked ? points.findIndex((point) => point.label === marked) : -1, names: at < 0 ? null : [names[0], names[1]] };
+  return {
+    kind: line ? "line" : "bar",
+    points,
+    mark: marked ? points.findIndex((point) => point.label === marked) : -1,
+    names: at < 0 ? null : [names[0], names[1]],
+  };
 }
 
 /**
@@ -1103,7 +1146,10 @@ export function readChart(chart) {
 export function chartValueText(value, unit, locale) {
   const text = chartText(unit);
   const money = /^\p{Sc}+$/u.test(text);
-  const figures = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: money && !Number.isInteger(value) ? 2 : 0 }).format(Math.abs(value));
+  const figures = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: money && !Number.isInteger(value) ? 2 : 0,
+  }).format(Math.abs(value));
   const sign = value < 0 ? "-" : "";
   return money ? `${sign}${text}${figures}` : `${sign}${figures}${text === "%" ? "%" : text ? ` ${text}` : ""}`;
 }
@@ -1180,7 +1226,9 @@ function hasControlChars(text) {
 }
 
 function fold(name) {
-  return String(name).toLowerCase().replace(/[-_\s]/g, "");
+  return String(name)
+    .toLowerCase()
+    .replace(/[-_\s]/g, "");
 }
 
 /** Bounded Levenshtein distance, bailing out above `limit`. */
@@ -1319,7 +1367,12 @@ export function isAllowedLinkHref(value) {
  * `/..//evil.example` resolves to (lane cards-clickable, 2026-10-10).
  */
 export function isAppPath(value) {
-  return typeof value === "string" && /^(?![^?#]*\/\/)\/[^\s\\]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
+  return (
+    typeof value === "string" &&
+    /^(?![^?#]*\/\/)\/[^\s\\]{0,2047}$/.test(value) &&
+    !hasControlChars(value) &&
+    !/^\/[^/]*:/.test(value)
+  );
 }
 
 /** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
@@ -1374,7 +1427,11 @@ function readComponent(entry, index, ctx) {
     return null;
   }
   if (typeof name !== "string") {
-    ctx.fail(at + pointer("component"), "component must be a string naming a catalogue component", `one of ${COMPONENT_NAMES.join(", ")}`);
+    ctx.fail(
+      at + pointer("component"),
+      "component must be a string naming a catalogue component",
+      `one of ${COMPONENT_NAMES.join(", ")}`,
+    );
     return null;
   }
   return { at, propAt: (prop) => at + pointer(prop), id: entry.id, name, raw: entry };
@@ -1408,7 +1465,11 @@ function checkPath(path, at, ctx, vaultAllowed) {
     return false;
   }
   if (!vaultAllowed && /(^|\/)__vault(\/|$)/.test(path)) {
-    ctx.fail(at, "only a VaultField may bind under /__vault", "put the secret in a VaultField; nothing else may read or write that part of the data model");
+    ctx.fail(
+      at,
+      "only a VaultField may bind under /__vault",
+      "put the secret in a VaultField; nothing else may read or write that part of the data model",
+    );
     return false;
   }
   for (const segment of path.split("/")) {
@@ -1428,7 +1489,9 @@ function checkPath(path, at, ctx, vaultAllowed) {
  */
 function checkDynamic(value, expected, at, ctx, depth = 0, options = {}) {
   if (isBinding(value)) {
-    return checkPath(value.path, at + pointer("path"), ctx, options.vaultAllowed === true) ? { path: value.path } : undefined;
+    return checkPath(value.path, at + pointer("path"), ctx, options.vaultAllowed === true)
+      ? { path: value.path }
+      : undefined;
   }
   if (isCall(value)) {
     return checkCall(value, expected, at, ctx, depth);
@@ -1571,7 +1634,11 @@ function callsRegex(value, depth = 0) {
  */
 function checkChecks(value, at, ctx) {
   if (!Array.isArray(value)) {
-    ctx.fail(at, "checks must be an array", '[{ "condition": { "call": "required", "args": { "value": { "path": "/form/email" } } }, "message": "Email is required" }]');
+    ctx.fail(
+      at,
+      "checks must be an array",
+      '[{ "condition": { "call": "required", "args": { "value": { "path": "/form/email" } } }, "message": "Email is required" }]',
+    );
     return undefined;
   }
   if (value.length > LIMITS.maxListItems) {
@@ -1596,7 +1663,11 @@ function checkChecks(value, at, ctx) {
       return undefined;
     }
     if (condition === undefined) {
-      ctx.fail(itemAt + pointer("condition"), "a check needs a condition", '{ "condition": { "call": "required", "args": { "value": { "path": "..." } } }, "message": "..." }');
+      ctx.fail(
+        itemAt + pointer("condition"),
+        "a check needs a condition",
+        '{ "condition": { "call": "required", "args": { "value": { "path": "..." } } }, "message": "..." }',
+      );
       return undefined;
     }
     if (typeof item.message !== "string" || item.message.length === 0) {
@@ -1625,7 +1696,11 @@ function checkAction(value, at, ctx, actions) {
     return undefined;
   }
   if (value.functionCall !== undefined) {
-    ctx.fail(at + pointer("functionCall"), "local function-call actions are not available", "an action is an event the agent receives; for a link use a Link component");
+    ctx.fail(
+      at + pointer("functionCall"),
+      "local function-call actions are not available",
+      "an action is an event the agent receives; for a link use a Link component",
+    );
     return undefined;
   }
   for (const key of Object.keys(value)) {
@@ -1655,7 +1730,11 @@ function checkAction(value, at, ctx, actions) {
     return undefined;
   }
   if (!ACTION_NAME_PATTERN.test(event.name)) {
-    ctx.fail(nameAt, `action name "${event.name}" does not match ${ACTION_NAME_PATTERN}`, "a lowercase letter, then letters, digits, _ or -, at most 40 characters");
+    ctx.fail(
+      nameAt,
+      `action name "${event.name}" does not match ${ACTION_NAME_PATTERN}`,
+      "a lowercase letter, then letters, digits, _ or -, at most 40 characters",
+    );
     return undefined;
   }
   const out = { event: { name: event.name } };
@@ -1722,7 +1801,11 @@ function checkChildren(value, at, ctx) {
   if (isPlainObject(value)) {
     for (const key of Object.keys(value)) {
       if (key !== "componentId" && key !== "path") {
-        ctx.fail(at + pointer(key), "a template is { componentId, path }", '"children": { "componentId": "item_row", "path": "/items" }');
+        ctx.fail(
+          at + pointer(key),
+          "a template is { componentId, path }",
+          '"children": { "componentId": "item_row", "path": "/items" }',
+        );
         return undefined;
       }
     }
@@ -1735,7 +1818,11 @@ function checkChildren(value, at, ctx) {
     }
     return { componentId, path: value.path };
   }
-  ctx.fail(at, "children must be an array of ids or a template", '"children": ["a", "b"] or { "componentId": "row", "path": "/items" }');
+  ctx.fail(
+    at,
+    "children must be an array of ids or a template",
+    '"children": ["a", "b"] or { "componentId": "row", "path": "/items" }',
+  );
   return undefined;
 }
 
@@ -1758,7 +1845,10 @@ function checkOptionList(value, at, ctx, max, minItems, withDescription = false)
     }
     for (const key of Object.keys(item)) {
       if (key !== "label" && key !== "value" && !(withDescription && key === "description")) {
-        ctx.fail(itemAt + pointer(key), `an option is { label, value${withDescription ? ", description?" : ""} }, not ${key}`);
+        ctx.fail(
+          itemAt + pointer(key),
+          `an option is { label, value${withDescription ? ", description?" : ""} }, not ${key}`,
+        );
         return undefined;
       }
     }
@@ -1805,7 +1895,11 @@ const MAX_PERSIST_TAG_CHARS = 40;
 /** The VaultField `persist` block: what the vault stores a capture under when the user ticks "Save permanently". */
 function checkPersist(value, at, ctx) {
   if (!isPlainObject(value)) {
-    ctx.fail(at, "persist is { name, title?, description?, kind?, tags?, aliases?, label?, default? }", '{ "name": "stripe-api-key", "kind": "api-key" }');
+    ctx.fail(
+      at,
+      "persist is { name, title?, description?, kind?, tags?, aliases?, label?, default? }",
+      '{ "name": "stripe-api-key", "kind": "api-key" }',
+    );
     return undefined;
   }
   const out = {};
@@ -1847,7 +1941,11 @@ function checkPersist(value, at, ctx) {
       case "kind": {
         if (!VAULT_ITEM_KINDS.includes(entry)) {
           const hint = typeof entry === "string" ? nearest(entry, VAULT_ITEM_KINDS) : null;
-          ctx.fail(keyAt, `kind must be one of ${VAULT_ITEM_KINDS.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+          ctx.fail(
+            keyAt,
+            `kind must be one of ${VAULT_ITEM_KINDS.join(", ")}`,
+            hint ? `did you mean ${hint}?` : undefined,
+          );
           return undefined;
         }
         out.kind = entry;
@@ -1894,7 +1992,11 @@ function checkRecord(value, at, ctx, fields, what) {
   for (const key of Object.keys(value)) {
     if (!Object.prototype.hasOwnProperty.call(fields, key)) {
       const hint = nearest(key, Object.keys(fields));
-      ctx.fail(at + pointer(key), `${what} has no ${key}`, hint ? `did you mean ${hint}?` : `one of ${Object.keys(fields).join(", ")}`);
+      ctx.fail(
+        at + pointer(key),
+        `${what} has no ${key}`,
+        hint ? `did you mean ${hint}?` : `one of ${Object.keys(fields).join(", ")}`,
+      );
       return undefined;
     }
   }
@@ -1958,12 +2060,22 @@ function checkInlineRecord(value, at, ctx, fields, what, key) {
     return checkString(value, at, fields.label.max ?? LIMITS.maxLabelChars, ctx) ? { label: value } : undefined;
   }
   if (!isPlainObject(value)) {
-    ctx.fail(at, `${what} is { ${Object.entries(fields).map(([name, spec]) => (spec.required ? name : `${name}?`)).join(", ")} }`, example);
+    ctx.fail(
+      at,
+      `${what} is { ${Object.entries(fields)
+        .map(([name, spec]) => (spec.required ? name : `${name}?`))
+        .join(", ")} }`,
+      example,
+    );
     return undefined;
   }
   for (const field of Object.keys(value)) {
     if (isBinding(value[field]) || isCall(value[field])) {
-      ctx.fail(at + pointer(field), `${field} takes a literal here`, `bind the whole ${key} instead: "${key}": { "path": "/..." }, with ${example} in the data`);
+      ctx.fail(
+        at + pointer(field),
+        `${field} takes a literal here`,
+        `bind the whole ${key} instead: "${key}": { "path": "/..." }, with ${example} in the data`,
+      );
       return undefined;
     }
   }
@@ -2049,7 +2161,11 @@ function checkFormSteps(value, at, ctx) {
   const records = value.map((step) => (typeof step === "string" ? { title: step } : step));
   for (const [i, step] of records.entries()) {
     if (isPlainObject(step) && (isBinding(step.title) || isCall(step.title))) {
-      ctx.fail(at + pointer(i, "title"), "a step's title takes a literal here", 'write the step\'s name, such as "Account"');
+      ctx.fail(
+        at + pointer(i, "title"),
+        "a step's title takes a literal here",
+        'write the step\'s name, such as "Account"',
+      );
       return undefined;
     }
   }
@@ -2067,7 +2183,8 @@ const TABLE_COLUMN_FIELDS = Object.freeze({
 const TABLE_COLUMNS_EXAMPLE = '[{ "label": "Team", "key": "team" }, { "label": "Pts", "key": "pts" }]';
 const TABLE_ROW_EXAMPLE = '{ "team": "Arsenal", "pts": 72 }: each value under its column\'s key';
 const TABLE_ROWS_EXAMPLE = '[{ "team": "Arsenal", "pts": 72 }, { "team": "Chelsea", "pts": 63 }]';
-const TABLE_CELL_HINT = 'a short text or a number, or { "value": "Promoted", "tone": "success" } for a pill, { "value": "Lufthansa", "mark": "LH" } for a mark before it';
+const TABLE_CELL_HINT =
+  'a short text or a number, or { "value": "Promoted", "tone": "success" } for a pill, { "value": "Lufthansa", "mark": "LH" } for a mark before it';
 
 /**
  * `Table.columns`: one `{ label, key, align?, width? }` per column, written out. The prop is not a dynamic value the
@@ -2082,7 +2199,11 @@ function checkTableColumns(value, at, ctx) {
   for (const [i, column] of value.entries()) {
     for (const field of isPlainObject(column) ? Object.keys(column) : []) {
       if (isBinding(column[field]) || isCall(column[field])) {
-        ctx.fail(at + pointer(i, field), `a column's ${field} takes a literal here`, 'write it out, such as "label": "Pts"');
+        ctx.fail(
+          at + pointer(i, field),
+          `a column's ${field} takes a literal here`,
+          'write it out, such as "label": "Pts"',
+        );
         return undefined;
       }
     }
@@ -2098,11 +2219,19 @@ function checkTableColumns(value, at, ctx) {
       return undefined;
     }
     if (!TABLE_KEY_PATTERN.test(column.key) || PROTOTYPE_KEYS.has(column.key)) {
-      ctx.fail(at + pointer(i, "key"), `a column's key is the name its cells sit under in each row: letters, digits, _ or -, at most ${TABLE_KEY_MAX_CHARS}`, '"key": "pts"');
+      ctx.fail(
+        at + pointer(i, "key"),
+        `a column's key is the name its cells sit under in each row: letters, digits, _ or -, at most ${TABLE_KEY_MAX_CHARS}`,
+        '"key": "pts"',
+      );
       return undefined;
     }
     if (seen.has(column.key)) {
-      ctx.fail(at + pointer(i, "key"), `two columns read the key ${column.key} (also column ${seen.get(column.key)})`, "give each column a key of its own");
+      ctx.fail(
+        at + pointer(i, "key"),
+        `two columns read the key ${column.key} (also column ${seen.get(column.key)})`,
+        "give each column a key of its own",
+      );
       return undefined;
     }
     seen.set(column.key, i);
@@ -2130,14 +2259,19 @@ function checkTableCell(value, at, ctx) {
     const before = ctx.errors.length;
     if (!checkString(value, at, LIMITS.maxLabelChars, ctx)) {
       if (ctx.errors.length > before) {
-        ctx.errors[ctx.errors.length - 1].hint ??= "a cell holds a short value; a sentence goes in a list of rows, never a table";
+        ctx.errors[ctx.errors.length - 1].hint ??=
+          "a cell holds a short value; a sentence goes in a list of rows, never a table";
       }
       return undefined;
     }
     return value;
   }
   if (isBinding(value) || isCall(value)) {
-    ctx.fail(at, "a cell takes a literal here", 'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data');
+    ctx.fail(
+      at,
+      "a cell takes a literal here",
+      'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data',
+    );
     return undefined;
   }
   if (!isPlainObject(value)) {
@@ -2150,7 +2284,11 @@ function checkTableCell(value, at, ctx) {
       return undefined;
     }
     if (isBinding(value[key]) || isCall(value[key])) {
-      ctx.fail(at + pointer(key), "a cell takes a literal here", 'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data');
+      ctx.fail(
+        at + pointer(key),
+        "a cell takes a literal here",
+        'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data',
+      );
       return undefined;
     }
   }
@@ -2166,7 +2304,11 @@ function checkTableCell(value, at, ctx) {
   if (value.tone !== undefined) {
     if (!TONES.includes(value.tone)) {
       const hint = typeof value.tone === "string" ? nearest(value.tone, TONES) : null;
-      ctx.fail(at + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+      ctx.fail(
+        at + pointer("tone"),
+        `tone must be one of ${TONES.join(", ")}`,
+        hint ? `did you mean ${hint}?` : undefined,
+      );
       return undefined;
     }
     cell.tone = value.tone;
@@ -2198,7 +2340,11 @@ function checkTableRows(rows, columns, at, ctx, written) {
     let record = row;
     if (Array.isArray(row) && written) {
       if (row.length !== keys.length) {
-        ctx.fail(rowAt, `a row written as a list has one cell per column: ${keys.length} columns, ${row.length} cells`, `write it as ${TABLE_ROW_EXAMPLE}, leaving out what you do not have`);
+        ctx.fail(
+          rowAt,
+          `a row written as a list has one cell per column: ${keys.length} columns, ${row.length} cells`,
+          `write it as ${TABLE_ROW_EXAMPLE}, leaving out what you do not have`,
+        );
         return undefined;
       }
       record = Object.fromEntries(keys.map((key, index) => [key, row[index]]));
@@ -2211,12 +2357,20 @@ function checkTableRows(rows, columns, at, ctx, written) {
       if (!keys.includes(key)) {
         if (written) {
           const hint = nearest(key, keys);
-          ctx.fail(rowAt + pointer(key), `no column reads ${key}`, hint ? `did you mean ${hint}?` : `the columns' keys are ${keys.join(", ")}`);
+          ctx.fail(
+            rowAt + pointer(key),
+            `no column reads ${key}`,
+            hint ? `did you mean ${hint}?` : `the columns' keys are ${keys.join(", ")}`,
+          );
           return undefined;
         }
         continue;
       }
-      const cell = checkTableCell(record[key], Array.isArray(row) ? rowAt + pointer(keys.indexOf(key)) : rowAt + pointer(key), ctx);
+      const cell = checkTableCell(
+        record[key],
+        Array.isArray(row) ? rowAt + pointer(keys.indexOf(key)) : rowAt + pointer(key),
+        ctx,
+      );
       if (cell === undefined) {
         return undefined;
       }
@@ -2227,7 +2381,9 @@ function checkTableRows(rows, columns, at, ctx, written) {
   for (const [i, key] of keys.entries()) {
     if (out.length > 0 && !out.some((row) => Object.prototype.hasOwnProperty.call(row, key))) {
       // The keys the rows carry that no column reads: where a mistyped column key's cells are.
-      const carried = written ? [] : [...new Set(out.flatMap((row) => Object.keys(row)))].filter((name) => !keys.includes(name));
+      const carried = written
+        ? []
+        : [...new Set(out.flatMap((row) => Object.keys(row)))].filter((name) => !keys.includes(name));
       const hint = nearest(key, written ? [] : carried);
       ctx.fail(
         written ? at.replace(/\/rows$/, "") + pointer("columns", i, "key") : at,
@@ -2252,9 +2408,12 @@ const CHART_POINT_FIELDS = Object.freeze({
 
 const CHART_POINT_HINT = '{ "label": "Groceries", "value": 420 }: a short label and a number, the unit in unit';
 const CHART_POINTS_EXAMPLE = '[{ "label": "Groceries", "value": 420 }, { "label": "Rent", "value": 1100 }]';
-const CHART_SERIES_HINT = '"series": ["This year", "Last year"]: the name of the line of points, then of the line of compare';
-const CHART_COMPARE_HINT = "compare takes points' labels in points' order, each once; leave out a label the second line has no value for";
-const CHART_COMPARE_EXAMPLE = '[{ "label": "Jan", "value": 1180 }, { "label": "Feb", "value": 1020 }] under the labels of points';
+const CHART_SERIES_HINT =
+  '"series": ["This year", "Last year"]: the name of the line of points, then of the line of compare';
+const CHART_COMPARE_HINT =
+  "compare takes points' labels in points' order, each once; leave out a label the second line has no value for";
+const CHART_COMPARE_EXAMPLE =
+  '[{ "label": "Jan", "value": 1180 }, { "label": "Feb", "value": 1020 }] under the labels of points';
 
 /**
  * One Chart point, written in the card or read from the data (`written` false): a record of a label (a short text, or
@@ -2274,12 +2433,23 @@ function checkChartPoint(point, at, ctx, written, prop) {
       break;
     }
     if (!Object.prototype.hasOwnProperty.call(CHART_POINT_FIELDS, key)) {
-      const hint = key === "compare" ? "a second line is the Chart's own compare, a list of { label, value } under these labels, with series naming the two lines" : nearest(key, Object.keys(CHART_POINT_FIELDS));
-      ctx.fail(at + pointer(key), `a point has no ${key}`, key === "compare" ? hint : hint ? `did you mean ${hint}?` : CHART_POINT_HINT);
+      const hint =
+        key === "compare"
+          ? "a second line is the Chart's own compare, a list of { label, value } under these labels, with series naming the two lines"
+          : nearest(key, Object.keys(CHART_POINT_FIELDS));
+      ctx.fail(
+        at + pointer(key),
+        `a point has no ${key}`,
+        key === "compare" ? hint : hint ? `did you mean ${hint}?` : CHART_POINT_HINT,
+      );
       return undefined;
     }
     if (isBinding(point[key]) || isCall(point[key])) {
-      ctx.fail(at + pointer(key), "a point takes a literal here", `bind the whole ${prop} instead: "${prop}": { "path": "/${prop}" }, with the records in the data`);
+      ctx.fail(
+        at + pointer(key),
+        "a point takes a literal here",
+        `bind the whole ${prop} instead: "${prop}": { "path": "/${prop}" }, with the records in the data`,
+      );
       return undefined;
     }
   }
@@ -2289,11 +2459,16 @@ function checkChartPoint(point, at, ctx, written, prop) {
     return undefined;
   }
   if (!checkString(label, at + pointer("label"), CHART_LABEL_MAX_CHARS, ctx)) {
-    ctx.errors[ctx.errors.length - 1].hint ??= "a short label by its bar or under its point; the longer name goes in the caption";
+    ctx.errors[ctx.errors.length - 1].hint ??=
+      "a short label by its bar or under its point; the longer name goes in the caption";
     return undefined;
   }
   if (typeof point.value !== "number" || !Number.isFinite(point.value)) {
-    ctx.fail(at + pointer("value"), "a point's value is a number", 'a number such as 420, not "£420": the unit goes in unit');
+    ctx.fail(
+      at + pointer("value"),
+      "a point's value is a number",
+      'a number such as 420, not "£420": the unit goes in unit',
+    );
     return undefined;
   }
   return { label, value: point.value };
@@ -2319,7 +2494,11 @@ function checkChartPoints(points, kind, at, ctx, written, refuse, prop = "points
       return undefined;
     }
     if (kind === "bar" && labels.has(checked.label)) {
-      ctx.fail(at + pointer(i, "label"), `two bars are labelled ${checked.label} (also point ${labels.get(checked.label)})`, "give each bar a label of its own");
+      ctx.fail(
+        at + pointer(i, "label"),
+        `two bars are labelled ${checked.label} (also point ${labels.get(checked.label)})`,
+        "give each bar a label of its own",
+      );
       return undefined;
     }
     labels.set(checked.label, i);
@@ -2344,7 +2523,11 @@ function alignChartCompare(points, compare, at, ctx) {
     if (index < 0) {
       const known = labels.includes(label);
       const hint = known ? undefined : nearest(label, labels);
-      ctx.fail(at + pointer(i, "label"), known ? `${label} is out of points' order, or taken twice` : `points has no point labelled ${label}`, hint ? `did you mean ${hint}?` : CHART_COMPARE_HINT);
+      ctx.fail(
+        at + pointer(i, "label"),
+        known ? `${label} is out of points' order, or taken twice` : `points has no point labelled ${label}`,
+        hint ? `did you mean ${hint}?` : CHART_COMPARE_HINT,
+      );
       return false;
     }
     from = index + 1;
@@ -2387,7 +2570,8 @@ const ROUTE_END_FIELDS = /* @__PURE__ */ (() =>
  * binds (`{ "path": "from" }` over a list item holding `{ label, sublabel }`).
  */
 function routeEnd(prop) {
-  const example = prop === "from" ? '{ "label": "07:15", "sublabel": "LHR" }' : '{ "label": "10:05", "sublabel": "MUC" }';
+  const example =
+    prop === "from" ? '{ "label": "07:15", "sublabel": "LHR" }' : '{ "label": "10:05", "sublabel": "MUC" }';
   return (value, at, ctx) => {
     if (typeof value === "string") {
       return checkString(value, at, LIMITS.maxLabelChars, ctx) ? { label: value } : undefined;
@@ -2398,7 +2582,11 @@ function routeEnd(prop) {
     }
     for (const key of Object.keys(value)) {
       if (isBinding(value[key]) || isCall(value[key])) {
-        ctx.fail(at + pointer(key), `${key} takes a literal string here`, `bind the whole end instead: "${prop}": { "path": "${prop}" }, with { label, sublabel } in the data`);
+        ctx.fail(
+          at + pointer(key),
+          `${key} takes a literal string here`,
+          `bind the whole end instead: "${prop}": { "path": "${prop}" }, with { label, sublabel } in the data`,
+        );
         return undefined;
       }
     }
@@ -2496,9 +2684,14 @@ function checkRevealShape(value, at, ctx) {
 const OBJECT_SHAPES = Object.freeze({
   "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 1, true),
   "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
-  "ChoiceCards.options": (value, at, ctx) => checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
+  "ChoiceCards.options": (value, at, ctx) =>
+    checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>
-    typeof value === "string" ? (checkString(value, at, LIMITS.maxLabelChars, ctx) ? value : undefined) : checkStringList(value, at, ctx, MAX_CHOICE_CARDS),
+    typeof value === "string"
+      ? checkString(value, at, LIMITS.maxLabelChars, ctx)
+        ? value
+        : undefined
+      : checkStringList(value, at, ctx, MAX_CHOICE_CARDS),
   "ChoiceCards.reveal": checkRevealShape,
   // A deck's value: the chosen card's, a string as before; the marks a deck that turns over is given are the person's,
   // so a record written in the card is refused.
@@ -2521,7 +2714,11 @@ const OBJECT_SHAPES = Object.freeze({
   // A Table's written rows: the list here; each row against the columns once both are read (`checkTableLiterals`).
   "Table.rows": (value, at, ctx) => {
     if (!Array.isArray(value)) {
-      ctx.fail(at, "rows is a list of records, one per row", `${TABLE_ROWS_EXAMPLE}, or { "path": "/rows" } over them in the data`);
+      ctx.fail(
+        at,
+        "rows is a list of records, one per row",
+        `${TABLE_ROWS_EXAMPLE}, or { "path": "/rows" } over them in the data`,
+      );
       return undefined;
     }
     if (value.length < 1 || value.length > LIMITS.maxListItems) {
@@ -2533,7 +2730,11 @@ const OBJECT_SHAPES = Object.freeze({
   // A Chart's written points: the list here; each point and the kind's cap once the kind is read (`checkChartLiterals`).
   "Chart.points": (value, at, ctx) => {
     if (!Array.isArray(value) || value.length < 1) {
-      ctx.fail(at, "points is a list of { label, value }, one per bar or per point of the line", `${CHART_POINTS_EXAMPLE}, or { "path": "/points" } over them in the data`);
+      ctx.fail(
+        at,
+        "points is a list of { label, value }, one per bar or per point of the line",
+        `${CHART_POINTS_EXAMPLE}, or { "path": "/points" } over them in the data`,
+      );
       return undefined;
     }
     return value;
@@ -2541,7 +2742,11 @@ const OBJECT_SHAPES = Object.freeze({
   // A line's second series, written: the list here; each point, the cap and its labels against points' in `checkChartLiterals`.
   "Chart.compare": (value, at, ctx) => {
     if (!Array.isArray(value) || value.length < 1) {
-      ctx.fail(at, "compare is the second line's points, a list of { label, value }", `${CHART_COMPARE_EXAMPLE}, or { "path": "/lastYear" } over them in the data`);
+      ctx.fail(
+        at,
+        "compare is the second line's points, a list of { label, value }",
+        `${CHART_COMPARE_EXAMPLE}, or { "path": "/lastYear" } over them in the data`,
+      );
       return undefined;
     }
     return value;
@@ -2549,7 +2754,10 @@ const OBJECT_SHAPES = Object.freeze({
   // The two lines' names for the legend, points' first, each its own.
   "Chart.series": (value, at, ctx) => {
     const names = checkStringList(value, at, ctx, 2, CHART_SERIES_MAX_CHARS);
-    if (names !== undefined && (names.length !== 2 || names.some((name) => !chartText(name)) || chartText(names[0]) === chartText(names[1]))) {
+    if (
+      names !== undefined &&
+      (names.length !== 2 || names.some((name) => !chartText(name)) || chartText(names[0]) === chartText(names[1]))
+    ) {
       ctx.fail(at, "series is the two lines' names, each its own", CHART_SERIES_HINT);
       return undefined;
     }
@@ -2567,7 +2775,11 @@ const OBJECT_SHAPES = Object.freeze({
     }
     const out = {};
     for (const key of keys) {
-      if (PROTOTYPE_KEYS.has(key) || !checkString(key, at, LIMITS.maxLabelChars, ctx) || !checkString(value[key], at + pointer(key), LIMITS.maxTextChars, ctx)) {
+      if (
+        PROTOTYPE_KEYS.has(key) ||
+        !checkString(key, at, LIMITS.maxLabelChars, ctx) ||
+        !checkString(value[key], at + pointer(key), LIMITS.maxTextChars, ctx)
+      ) {
         return undefined;
       }
       out[key] = value[key];
@@ -2581,15 +2793,24 @@ const OBJECT_SHAPES = Object.freeze({
   "Route.from": routeEnd("from"),
   "Route.to": routeEnd("to"),
   accessibility: (value, at, ctx) =>
-    checkRecord(value, at, ctx, { label: p("string", { max: LIMITS.maxLabelChars }), description: p("string", { max: LIMITS.maxTextChars }) }, "accessibility"),
+    checkRecord(
+      value,
+      at,
+      ctx,
+      { label: p("string", { max: LIMITS.maxLabelChars }), description: p("string", { max: LIMITS.maxTextChars }) },
+      "accessibility",
+    ),
 });
 
 /** What to write instead, for a prop whose kind check failed in the usual way. */
 const PROP_HINTS = Object.freeze({
   "Mark.code": `one to ${MARK_MAX_CHARS} characters: a carrier's code ("BA") or initials ("JS"); a name goes in a Text beside it`,
-  "Mark.image": "the https address of a logo, drawn in place of the letters once it loads; leave it out for the letters",
-  "ChoiceCards.detail": '{ "componentId": "place-detail", "path": "/rows" }: one component repeated per option, as the rows are',
-  "ChoiceCards.reveal": '{ "answer": "canberra", "note": "Chosen in 1908 as a compromise between Sydney and Melbourne." }',
+  "Mark.image":
+    "the https address of a logo, drawn in place of the letters once it loads; leave it out for the letters",
+  "ChoiceCards.detail":
+    '{ "componentId": "place-detail", "path": "/rows" }: one component repeated per option, as the rows are',
+  "ChoiceCards.reveal":
+    '{ "answer": "canberra", "note": "Chosen in 1908 as a compromise between Sydney and Melbourne." }',
   "CardStack.back": '{ "componentId": "back", "path": "/cards" }',
   "Route.from": '{ "label": "07:15", "sublabel": "LHR" }: where the journey starts',
   "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
@@ -2599,7 +2820,8 @@ const PROP_HINTS = Object.freeze({
   "Rating.count": "the number of reviews, such as 1204; the card formats it",
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
-  "Card.href": 'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
+  "Card.href":
+    'the page the card is about: "https://..." or a path in Player One such as /chat/..., or { "path": "href" } per item',
   "Chart.kind": '"bar" for categories with a value each, "line" for a series over ordered points such as weeks',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
   "Chart.series": CHART_SERIES_HINT,
@@ -2650,7 +2872,11 @@ function checkMarkLiterals(out, propAt, ctx) {
 function checkRatingLiterals(out, propAt, ctx) {
   const { scale, value, count } = out;
   if (typeof scale === "number" && !(Number.isInteger(scale) && scale >= 1 && scale <= RATING_MAX_SCALE)) {
-    ctx.fail(propAt("scale"), `scale is a whole number from 1 to ${RATING_MAX_SCALE} (got ${scale})`, PROP_HINTS["Rating.scale"]);
+    ctx.fail(
+      propAt("scale"),
+      `scale is a whole number from 1 to ${RATING_MAX_SCALE} (got ${scale})`,
+      PROP_HINTS["Rating.scale"],
+    );
     return false;
   }
   const top = typeof scale === "number" ? scale : RATING_DEFAULT_SCALE;
@@ -2667,7 +2893,11 @@ function checkRatingLiterals(out, propAt, ctx) {
     return false;
   }
   if (typeof count === "number" && !(Number.isInteger(count) && count >= 0)) {
-    ctx.fail(propAt("count"), `count is a whole number of reviews, 0 or more (got ${count})`, "1204, not 1.2k; the card formats it");
+    ctx.fail(
+      propAt("count"),
+      `count is a whole number of reviews, 0 or more (got ${count})`,
+      "1204, not 1.2k; the card formats it",
+    );
     return false;
   }
   return true;
@@ -2729,7 +2959,11 @@ function checkChartLiterals(out, propAt, ctx, given) {
   let points;
   if (Array.isArray(out.points)) {
     points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
-      ctx.fail(propAt("points"), `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`, listCapHint("Chart", "points", out)),
+      ctx.fail(
+        propAt("points"),
+        `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`,
+        listCapHint("Chart", "points", out),
+      ),
     );
     if (points === undefined) {
       ok = false;
@@ -2737,14 +2971,25 @@ function checkChartLiterals(out, propAt, ctx, given) {
       out.points = points;
       const marked = chartText(out.highlight);
       if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
-        const hint = nearest(marked, points.map((point) => point.label));
-        ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
+        const hint = nearest(
+          marked,
+          points.map((point) => point.label),
+        );
+        ctx.fail(
+          propAt("highlight"),
+          `no point is labelled ${marked}`,
+          hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points",
+        );
         ok = false;
       }
     }
   }
   if (given("compare") && out.kind !== "line") {
-    ctx.fail(propAt("compare"), "only a line chart draws a second series", "two sets of figures by category are a Table with a column each; over ordered points (months, sessions) they are a line");
+    ctx.fail(
+      propAt("compare"),
+      "only a line chart draws a second series",
+      "two sets of figures by category are a Table with a column each; over ordered points (months, sessions) they are a line",
+    );
     return false;
   }
   if (given("compare") && !given("series")) {
@@ -2752,7 +2997,11 @@ function checkChartLiterals(out, propAt, ctx, given) {
     ok = false;
   }
   if (!given("compare") && given("series")) {
-    ctx.fail(propAt("series"), "series names two lines, and there is no compare", "give the second line's points in compare, or leave series out");
+    ctx.fail(
+      propAt("series"),
+      "series names two lines, and there is no compare",
+      "give the second line's points in compare, or leave series out",
+    );
     ok = false;
   }
   if (Array.isArray(out.compare)) {
@@ -2762,10 +3011,18 @@ function checkChartLiterals(out, propAt, ctx, given) {
       propAt("compare"),
       ctx,
       true,
-      (cap) => ctx.fail(propAt("compare"), `at most ${cap} points on a line chart (got ${out.compare.length})`, listCapHint("Chart", "compare", out)),
+      (cap) =>
+        ctx.fail(
+          propAt("compare"),
+          `at most ${cap} points on a line chart (got ${out.compare.length})`,
+          listCapHint("Chart", "compare", out),
+        ),
       "compare",
     );
-    if (compare === undefined || (points !== undefined && !alignChartCompare(points, compare, propAt("compare"), ctx))) {
+    if (
+      compare === undefined ||
+      (points !== undefined && !alignChartCompare(points, compare, propAt("compare"), ctx))
+    ) {
       return false;
     }
     out.compare = compare;
@@ -2838,14 +3095,26 @@ function checkProps(component, spec, ctx, actions, generated) {
         }
         if (!propSpec.enum.includes(value)) {
           if (name === "TextField" && key === "variant" && value === "obscured") {
-            ctx.fail(at, "obscured text fields are not available", "a secret belongs in a VaultField, whose value binds under /__vault/");
+            ctx.fail(
+              at,
+              "obscured text fields are not available",
+              "a secret belongs in a VaultField, whose value binds under /__vault/",
+            );
           } else if (key === "icon" || key === "iconEnd" || key === "name") {
             const reserved = typeof value === "string" && RESERVED_ICONS.includes(value);
             const hint = reserved ? "that icon is reserved for Player One's own chrome; pick another" : iconHint(value);
-            ctx.fail(at, reserved ? `icon "${value}" is reserved` : `unknown icon "${String(value)}"`, reserved ? hint : hint ? `did you mean ${hint}?` : "one of the catalogue icons");
+            ctx.fail(
+              at,
+              reserved ? `icon "${value}" is reserved` : `unknown icon "${String(value)}"`,
+              reserved ? hint : hint ? `did you mean ${hint}?` : "one of the catalogue icons",
+            );
           } else {
             const hint = typeof value === "string" ? nearest(value, propSpec.enum) : null;
-            ctx.fail(at, `${key} must be one of ${propSpec.enum.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+            ctx.fail(
+              at,
+              `${key} must be one of ${propSpec.enum.join(", ")}`,
+              hint ? `did you mean ${hint}?` : undefined,
+            );
           }
           failed = true;
           continue;
@@ -2855,13 +3124,21 @@ function checkProps(component, spec, ctx, actions, generated) {
       }
       case "binding": {
         if (!isBinding(value)) {
-          ctx.fail(at, `${key} must be a binding`, name === "VaultField" ? '{ "path": "/__vault/stripe-api-key" }' : '{ "path": "/..." }');
+          ctx.fail(
+            at,
+            `${key} must be a binding`,
+            name === "VaultField" ? '{ "path": "/__vault/stripe-api-key" }' : '{ "path": "/..." }',
+          );
           failed = true;
           continue;
         }
         if (name === "VaultField") {
           if (!VAULT_PATH_PATTERN.test(value.path)) {
-            ctx.fail(at + pointer("path"), "a VaultField value binds under /__vault/<name>", "<name>: letters, digits, dot, dash or underscore, alphanumeric first, at most 128");
+            ctx.fail(
+              at + pointer("path"),
+              "a VaultField value binds under /__vault/<name>",
+              "<name>: letters, digits, dot, dash or underscore, alphanumeric first, at most 128",
+            );
             failed = true;
             continue;
           }
@@ -2922,13 +3199,22 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // Literal link and media URLs: a Link's, and the page a Card opens (DECISIONS 74), on the one allow-list.
   if (!failed && (name === "Link" || name === "Card") && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
-    ctx.fail(propAt("href"), `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Player One (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Player One such as /chat/...`);
+    ctx.fail(
+      propAt("href"),
+      `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Player One (a path starting with /)`,
+      `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Player One such as /chat/...`,
+    );
     failed = true;
   }
   if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {
     failed = true;
   }
-  if (!failed && (name === "Image" || name === "AudioPlayer") && typeof out.url === "string" && !isAllowedMediaUrl(out.url)) {
+  if (
+    !failed &&
+    (name === "Image" || name === "AudioPlayer") &&
+    typeof out.url === "string" &&
+    !isAllowedMediaUrl(out.url)
+  ) {
     ctx.fail(propAt("url"), `${name === "Image" ? "a picture" : "a sound"} loads from https: only, and never an SVG`);
     failed = true;
   }
@@ -2944,11 +3230,17 @@ function checkProps(component, spec, ctx, actions, generated) {
   }
 
   // A form's step titles, one per step in the order of its children (DECISIONS 67).
-  if (!failed && name === "FormFlow" && Array.isArray(out.steps) && Array.isArray(out.children) && out.steps.length !== out.children.length) {
+  if (
+    !failed &&
+    name === "FormFlow" &&
+    Array.isArray(out.steps) &&
+    Array.isArray(out.children) &&
+    out.steps.length !== out.children.length
+  ) {
     ctx.fail(
       propAt("steps"),
       `one title per step: ${out.children.length} ${out.children.length === 1 ? "step" : "steps"}, ${out.steps.length} ${out.steps.length === 1 ? "title" : "titles"}`,
-      "steps[i] names children[i]; give each step its { \"title\": ... }, in order",
+      'steps[i] names children[i]; give each step its { "title": ... }, in order',
     );
     failed = true;
   }
@@ -2982,11 +3274,18 @@ function checkProps(component, spec, ctx, actions, generated) {
       ctx.fail(propAt("child"), "a Button takes either child or the label/icon shorthand, not both");
       failed = true;
     } else if (out.child === undefined && !hasShorthand) {
-      ctx.fail(propAt("child"), "a Button needs a child, or a label and/or icon", '{ "id": "ok", "component": "Button", "label": "Approve", "action": { "event": { "name": "approve" } } }');
+      ctx.fail(
+        propAt("child"),
+        "a Button needs a child, or a label and/or icon",
+        '{ "id": "ok", "component": "Button", "label": "Approve", "action": { "event": { "name": "approve" } } }',
+      );
       failed = true;
     } else if (hasShorthand && component.id.length > MAX_SHORTHAND_BUTTON_ID) {
       // The compiled parts are `<id>__content` and friends, and they must fit ID_PATTERN too.
-      ctx.fail(propAt("id"), `a Button using the label/icon shorthand needs an id of at most ${MAX_SHORTHAND_BUTTON_ID} characters`);
+      ctx.fail(
+        propAt("id"),
+        `a Button using the label/icon shorthand needs an id of at most ${MAX_SHORTHAND_BUTTON_ID} characters`,
+      );
       failed = true;
     } else if (hasShorthand) {
       const parts = [];
@@ -3012,7 +3311,10 @@ function checkProps(component, spec, ctx, actions, generated) {
         // Icon-only: the accessibility label comes from the icon name.
         const iconName = out.icon ?? out.iconEnd;
         const spoken = iconName.replace(/-\d+$/, "").replace(/-/g, " ");
-        out.accessibility = { ...out.accessibility, label: out.accessibility?.label ?? spoken.charAt(0).toUpperCase() + spoken.slice(1) };
+        out.accessibility = {
+          ...out.accessibility,
+          label: out.accessibility?.label ?? spoken.charAt(0).toUpperCase() + spoken.slice(1),
+        };
       }
       delete out.label;
       delete out.icon;
@@ -3084,11 +3386,19 @@ export function validateCardStructure(input) {
 
 function validate(input, ctx) {
   if (!isPlainObject(input)) {
-    ctx.fail("", "a card is an object with a components array", '{ "components": [ { "id": "root", "component": "Column", "children": [] } ] }');
+    ctx.fail(
+      "",
+      "a card is an object with a components array",
+      '{ "components": [ { "id": "root", "component": "Column", "children": [] } ] }',
+    );
     return undefined;
   }
   let components = input.components;
-  if (components === undefined && isPlainObject(input.updateComponents) && Array.isArray(input.updateComponents.components)) {
+  if (
+    components === undefined &&
+    isPlainObject(input.updateComponents) &&
+    Array.isArray(input.updateComponents.components)
+  ) {
     components = input.updateComponents.components;
   }
   for (const [key, hint] of Object.entries(V08_KEYS)) {
@@ -3113,7 +3423,11 @@ function validate(input, ctx) {
     return undefined;
   }
   if (components.length > LIMITS.maxComponents) {
-    ctx.fail(pointer("components"), `at most ${LIMITS.maxComponents} components (got ${components.length})`, "put repeated items in the data model and draw them with one template");
+    ctx.fail(
+      pointer("components"),
+      `at most ${LIMITS.maxComponents} components (got ${components.length})`,
+      "put repeated items in the data model and draw them with one template",
+    );
     return undefined;
   }
   if (input.data !== undefined) {
@@ -3135,7 +3449,11 @@ function validate(input, ctx) {
     }
     const idAt = component.propAt("id");
     if (typeof component.id !== "string" || !ID_PATTERN.test(component.id)) {
-      ctx.fail(idAt, "an id is a letter, then letters, digits, _ or -, at most 64 characters", component.id === undefined ? "every component needs an id" : undefined);
+      ctx.fail(
+        idAt,
+        "an id is a letter, then letters, digits, _ or -, at most 64 characters",
+        component.id === undefined ? "every component needs an id" : undefined,
+      );
       continue;
     }
     if (seen.has(component.id)) {
@@ -3155,7 +3473,11 @@ function validate(input, ctx) {
     read.push({ ...component, index });
   }
   if (!seen.has("root")) {
-    ctx.fail(pointer("components"), 'exactly one component must have the id "root"', "the root is the component everything else hangs off");
+    ctx.fail(
+      pointer("components"),
+      'exactly one component must have the id "root"',
+      "the root is the component everything else hangs off",
+    );
   }
 
   // Pass B: props.
@@ -3173,14 +3495,21 @@ function validate(input, ctx) {
   }
   for (const part of generated) {
     if (seen.has(part.id)) {
-      ctx.fail(pointer("components"), `the id "${part.id}" is taken by a compiled button part`, "ids ending in __label, __icon, __iconEnd or __content are generated");
+      ctx.fail(
+        pointer("components"),
+        `the id "${part.id}" is taken by a compiled button part`,
+        "ids ending in __label, __icon, __iconEnd or __content are generated",
+      );
       return undefined;
     }
     seen.set(part.id, "generated");
   }
   const all = [...stored, ...generated.map((part) => ({ ...part, index: -1 }))];
   if (all.length > LIMITS.maxComponents) {
-    ctx.fail(pointer("components"), `at most ${LIMITS.maxComponents} stored components (${all.length} after compiling button shorthand)`);
+    ctx.fail(
+      pointer("components"),
+      `at most ${LIMITS.maxComponents} stored components (${all.length} after compiling button shorthand)`,
+    );
     return undefined;
   }
   if (actions.size > LIMITS.maxActionNames) {
@@ -3194,7 +3523,11 @@ function validate(input, ctx) {
     for (const ref of childReferences(component)) {
       const target = byId.get(ref.id);
       if (!target) {
-        ctx.fail(ref.at, `no component has the id "${ref.id}"`, nearest(ref.id, [...byId.keys()]) ? `did you mean ${nearest(ref.id, [...byId.keys()])}?` : undefined);
+        ctx.fail(
+          ref.at,
+          `no component has the id "${ref.id}"`,
+          nearest(ref.id, [...byId.keys()]) ? `did you mean ${nearest(ref.id, [...byId.keys()])}?` : undefined,
+        );
         continue;
       }
       if (!parents.has(ref.id)) {
@@ -3217,7 +3550,11 @@ function validate(input, ctx) {
     if (state.get(id) === "open") {
       if (!cycleReported) {
         cycleReported = true;
-        ctx.fail(pointer("components", Math.max(0, component.index)), `component "${id}" contains itself (${[...trail, id].join(" > ")})`, "a component may appear once in a tree; copy it under a new id");
+        ctx.fail(
+          pointer("components", Math.max(0, component.index)),
+          `component "${id}" contains itself (${[...trail, id].join(" > ")})`,
+          "a component may appear once in a tree; copy it under a new id",
+        );
       }
       return 0;
     }
@@ -3238,7 +3575,11 @@ function validate(input, ctx) {
     walk(component.id, 1, []);
   }
   if (rootDepth > LIMITS.maxDepth) {
-    ctx.fail(pointer("components"), `the tree is ${rootDepth} deep; at most ${LIMITS.maxDepth}`, "flatten the layout: fewer nested Rows and Columns");
+    ctx.fail(
+      pointer("components"),
+      `the tree is ${rootDepth} deep; at most ${LIMITS.maxDepth}`,
+      "flatten the layout: fewer nested Rows and Columns",
+    );
   }
 
   // Vault fields: inside a FormFlow, at most LIMITS.maxVaultFields.
@@ -3248,7 +3589,11 @@ function validate(input, ctx) {
   }
   for (const field of vaultFields) {
     if (!hasAncestor(field.id, "FormFlow", byId, parents)) {
-      ctx.fail(pointer("components", field.index), `VaultField "${field.id}" must sit inside a FormFlow`, "a FormFlow owns the submit that stages the secret");
+      ctx.fail(
+        pointer("components", field.index),
+        `VaultField "${field.id}" must sit inside a FormFlow`,
+        "a FormFlow owns the submit that stages the secret",
+      );
     }
   }
   checkChoiceAnswers(all, byId, parents, ctx);
@@ -3297,7 +3642,9 @@ function answersThrough(component) {
     INPUT_COMPONENT_NAMES.includes(name) ||
     CHOICE_COMPONENT_NAMES.includes(name) ||
     name === "Segmented" ||
-    (name === "CardStack" && ((component.choose !== undefined && component.choose !== false) || (component.back !== undefined && isBinding(component.value))))
+    (name === "CardStack" &&
+      ((component.choose !== undefined && component.choose !== false) ||
+        (component.back !== undefined && isBinding(component.value))))
   );
 }
 
@@ -3310,19 +3657,35 @@ function answersThrough(component) {
  */
 function checkChoiceReveal(component, at, ctx) {
   if (component.action === undefined) {
-    ctx.fail(at("reveal"), "a reveal follows an answer: give the choice an action", '"action": { "event": { "name": "answer" } }');
+    ctx.fail(
+      at("reveal"),
+      "a reveal follows an answer: give the choice an action",
+      '"action": { "event": { "name": "answer" } }',
+    );
     return false;
   }
   if (component.layout === "columns") {
-    ctx.fail(at("layout"), "a question that shows its answer draws its options to tap, not buttons under a table's columns", "leave layout out");
+    ctx.fail(
+      at("layout"),
+      "a question that shows its answer draws its options to tap, not buttons under a table's columns",
+      "leave layout out",
+    );
     return false;
   }
   if (component.detail !== undefined) {
-    ctx.fail(at("detail"), "a row's detail and a reveal both open under the pick: a question has the reveal", "leave detail out; the reveal's note says why");
+    ctx.fail(
+      at("detail"),
+      "a row's detail and a reveal both open under the pick: a question has the reveal",
+      "leave detail out; the reveal's note says why",
+    );
     return false;
   }
   if (!isBinding(component.value)) {
-    ctx.fail(at("value"), "the pick a reveal is measured against is the person's: bind value", '"value": { "path": "/pick" }');
+    ctx.fail(
+      at("value"),
+      "the pick a reveal is measured against is the person's: bind value",
+      '"value": { "path": "/pick" }',
+    );
     return false;
   }
   const reveal = component.reveal;
@@ -3335,7 +3698,11 @@ function checkChoiceReveal(component, at, ctx) {
     const values = component.options.map((option) => option.value);
     const missing = answers.findIndex((answer) => !values.includes(answer));
     if (missing >= 0) {
-      ctx.fail(at("reveal") + pointer("answer", ...(several ? [missing] : [])), `"${answers[missing]}" is not one of the options`, `one of: ${values.join(", ")}`);
+      ctx.fail(
+        at("reveal") + pointer("answer", ...(several ? [missing] : [])),
+        `"${answers[missing]}" is not one of the options`,
+        `one of: ${values.join(", ")}`,
+      );
       return false;
     }
   }
@@ -3360,11 +3727,19 @@ function checkDeckBacks(all, ctx) {
     const at = (...parts) => pointer("components", component.index, ...parts);
     const { back, children } = component;
     if (!isPlainObject(back)) {
-      ctx.fail(at("back"), "a card's back is one component repeated per card, over the same list as its children", PROP_HINTS["CardStack.back"]);
+      ctx.fail(
+        at("back"),
+        "a card's back is one component repeated per card, over the same list as its children",
+        PROP_HINTS["CardStack.back"],
+      );
       continue;
     }
     if (!isPlainObject(children)) {
-      ctx.fail(at("children"), "a deck that turns over draws its faces from a list, one component per card, as its backs", `"children": { "componentId": "front", "path": "${back.path}" }`);
+      ctx.fail(
+        at("children"),
+        "a deck that turns over draws its faces from a list, one component per card, as its backs",
+        `"children": { "componentId": "front", "path": "${back.path}" }`,
+      );
       continue;
     }
     if (children.path !== back.path) {
@@ -3372,7 +3747,11 @@ function checkDeckBacks(all, ctx) {
       continue;
     }
     if (component.choose !== undefined && component.choose !== false) {
-      ctx.fail(at("choose"), "a deck that turns over marks each card; it picks none", "leave choose out: the deck's action answers with the marks");
+      ctx.fail(
+        at("choose"),
+        "a deck that turns over marks each card; it picks none",
+        "leave choose out: the deck's action answers with the marks",
+      );
     }
   }
 }
@@ -3393,11 +3772,19 @@ function checkChoiceDetail(component, at, ctx) {
     return false;
   }
   if (component.variant === "multipleSelection") {
-    ctx.fail(at, "a detail opens under the one row picked, and a multi-pick has none", "leave detail out, or let one be picked (variant mutuallyExclusive)");
+    ctx.fail(
+      at,
+      "a detail opens under the one row picked, and a multi-pick has none",
+      "leave detail out, or let one be picked (variant mutuallyExclusive)",
+    );
     return false;
   }
   if (component.autoSubmit === true) {
-    ctx.fail(at, "a one-tap answer comes before the detail could be read", "leave autoSubmit out: the footer's action follows the detail");
+    ctx.fail(
+      at,
+      "a one-tap answer comes before the detail could be read",
+      "leave autoSubmit out: the footer's action follows the detail",
+    );
     return false;
   }
   return true;
@@ -3426,7 +3813,11 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     }
     if (columns && (component.children !== undefined || component.detail !== undefined)) {
       const prop = component.children !== undefined ? "children" : "detail";
-      ctx.fail(at(prop), 'layout "columns" draws a button under each column, not rows', `leave ${prop} out; the table above draws each option`);
+      ctx.fail(
+        at(prop),
+        'layout "columns" draws a button under each column, not rows',
+        `leave ${prop} out; the table above draws each option`,
+      );
       continue;
     }
     if (component.detail !== undefined && !checkChoiceDetail(component, at("detail"), ctx)) {
@@ -3434,7 +3825,11 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     }
     const literal = Array.isArray(component.options) ? component.options.length : 0;
     if (columns && typeof component.columns === "number" && component.columns < literal) {
-      ctx.fail(at("columns"), `columns counts the table's columns, its label column among them: at least the ${literal} options`, `"columns": ${literal + 1} for a table with a label column`);
+      ctx.fail(
+        at("columns"),
+        `columns counts the table's columns, its label column among them: at least the ${literal} options`,
+        `"columns": ${literal + 1} for a table with a label column`,
+      );
       continue;
     }
     const prop = columns ? "layout" : component.autoSubmit === true ? "autoSubmit" : null;
@@ -3450,13 +3845,21 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     if (component.variant === "multipleSelection") {
       ctx.fail(
         at(prop),
-        columns ? "a button under each column answers one pick; a multi-pick keeps its footer" : "a multi-pick keeps its footer: the person picks several, then presses the action",
-        columns ? "leave layout out for several picks; chooseLabel names the footer's button" : "leave autoSubmit out; chooseLabel names the footer's button",
+        columns
+          ? "a button under each column answers one pick; a multi-pick keeps its footer"
+          : "a multi-pick keeps its footer: the person picks several, then presses the action",
+        columns
+          ? "leave layout out for several picks; chooseLabel names the footer's button"
+          : "leave autoSubmit out; chooseLabel names the footer's button",
       );
       continue;
     }
     if (hasAncestor(component.id, "FormFlow", byId, parents)) {
-      ctx.fail(at(prop), "inside a FormFlow the form owns the submit", `leave ${columns ? "layout" : "autoSubmit"} out here and set the FormFlow's own autoSubmit`);
+      ctx.fail(
+        at(prop),
+        "inside a FormFlow the form owns the submit",
+        `leave ${columns ? "layout" : "autoSubmit"} out here and set the FormFlow's own autoSubmit`,
+      );
       continue;
     }
     const other = all.find((candidate) => candidate.id !== component.id && answersThrough(candidate));
@@ -3472,7 +3875,10 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
 
 /** A choice system whose options are what it repeats: a ChoiceCards, and a deck that picks. */
 function isChoiceSystem(component) {
-  return component.component === "ChoiceCards" || (component.component === "CardStack" && component.choose !== undefined && component.choose !== false);
+  return (
+    component.component === "ChoiceCards" ||
+    (component.component === "CardStack" && component.choose !== undefined && component.choose !== false)
+  );
 }
 
 /** The first component under `id` (itself excluded) that `test` accepts, or undefined. */
@@ -3499,11 +3905,26 @@ function findDescendant(id, test, byId, depth = 0) {
 
 /** What a card with a page may not sit inside, where a press on it already means something (DECISIONS 74). */
 const PRESS_OWNERS = Object.freeze({
-  choice: ["a card in a choice is one of its options: a press picks it, so it opens no page", "leave href out and put a Link to the page inside the option"],
-  flip: ["a card on a deck that turns over is turned by a press, so it opens no page", "leave href out and put a Link on the card's back"],
-  Button: ["a card inside a Button is the Button's press, so it opens no page", "leave href out, or draw the card beside the Button"],
-  SortableList: ["a card in a list to reorder is dragged, so it opens no page", "leave href out and put a Link to the page inside it"],
-  FormFlow: ["a card in a form opens no page: a press would leave the form half filled", "leave href out and put a Link to the page in the card"],
+  choice: [
+    "a card in a choice is one of its options: a press picks it, so it opens no page",
+    "leave href out and put a Link to the page inside the option",
+  ],
+  flip: [
+    "a card on a deck that turns over is turned by a press, so it opens no page",
+    "leave href out and put a Link on the card's back",
+  ],
+  Button: [
+    "a card inside a Button is the Button's press, so it opens no page",
+    "leave href out, or draw the card beside the Button",
+  ],
+  SortableList: [
+    "a card in a list to reorder is dragged, so it opens no page",
+    "leave href out and put a Link to the page inside it",
+  ],
+  FormFlow: [
+    "a card in a form opens no page: a press would leave the form half filled",
+    "leave href out and put a Link to the page in the card",
+  ],
 });
 
 /**
@@ -3524,7 +3945,12 @@ function checkCardLinks(all, byId, parents, ctx) {
     const owner = ["choice", "flip", "Button", "SortableList", "FormFlow"].find((kind) =>
       hasAncestorWhere(
         component.id,
-        (parent) => (kind === "choice" ? isChoiceSystem(parent) : kind === "flip" ? parent.component === "CardStack" && parent.back !== undefined : parent.component === kind),
+        (parent) =>
+          kind === "choice"
+            ? isChoiceSystem(parent)
+            : kind === "flip"
+              ? parent.component === "CardStack" && parent.back !== undefined
+              : parent.component === kind,
         byId,
         parents,
       ),
@@ -3533,9 +3959,17 @@ function checkCardLinks(all, byId, parents, ctx) {
       ctx.fail(at, ...PRESS_OWNERS[owner]);
       continue;
     }
-    const input = findDescendant(component.id, (child) => answersThrough(child) || child.component === "FormFlow", byId);
+    const input = findDescendant(
+      component.id,
+      (child) => answersThrough(child) || child.component === "FormFlow",
+      byId,
+    );
     if (input) {
-      ctx.fail(at, `a card that holds an input opens no page: a press on it would leave "${input.id}" half filled`, "leave href out and put a Link to the page in the card");
+      ctx.fail(
+        at,
+        `a card that holds an input opens no page: a press on it would leave "${input.id}" half filled`,
+        "leave href out and put a Link to the page in the card",
+      );
     }
   }
 }
@@ -3746,23 +4180,26 @@ function renderedNodes(card, data, onList) {
  * initialiser reads a property (here LIMITS), used or not, so written plainly
  * they rode in the cards chunk unread (about 500 B gzip, lane cards-chart).
  */
-const LIST_CAP_HINTS = /* @__PURE__ */ (() => Object.freeze({
-  ChoiceCards: `show them another way: a list of rows with a tick each (a ChoicePicker with "displayStyle": "checkbox" takes up to ${LIMITS.maxListItems}), sections (a heading per group with its rows under it), or a pick split by group (a ChoiceCards per day or kind, each of at most ${MAX_CHOICE_CARDS})`,
-  ChoicePicker: "split them by group: a ChoicePicker under each heading",
-  Segmented: `use a ChoicePicker, which takes up to ${LIMITS.maxListItems} options`,
-  Stepper: `group the steps into phases, at most ${MAX_STEPS}, or show them as a List of rows`,
-  FactList: "split the facts by group: a FactList under each heading",
-  Tabs: "fold the rest into fewer tabs, or show the views as sections (a heading each) instead of tabs",
-  // A Table's two caps (DECISIONS 86), by prop: a refusal, never a cut.
-  "Table.rows": "split the rows by group, a Table under each heading (a month, a division), or show the ones that matter and say in the summary how many more there are",
-  "Table.columns": "keep the columns that decide and leave the rest out, or split the table in two under headings",
-  // A Chart's points (DECISIONS 92), by the kind whose cap was passed.
-  "Chart.bar": "keep the bars that matter and sum the rest into one, or show every row in a Table",
-  "Chart.line": "take a coarser step (a week a point rather than a day), or split the series into two charts",
-}))();
+const LIST_CAP_HINTS = /* @__PURE__ */ (() =>
+  Object.freeze({
+    ChoiceCards: `show them another way: a list of rows with a tick each (a ChoicePicker with "displayStyle": "checkbox" takes up to ${LIMITS.maxListItems}), sections (a heading per group with its rows under it), or a pick split by group (a ChoiceCards per day or kind, each of at most ${MAX_CHOICE_CARDS})`,
+    ChoicePicker: "split them by group: a ChoicePicker under each heading",
+    Segmented: `use a ChoicePicker, which takes up to ${LIMITS.maxListItems} options`,
+    Stepper: `group the steps into phases, at most ${MAX_STEPS}, or show them as a List of rows`,
+    FactList: "split the facts by group: a FactList under each heading",
+    Tabs: "fold the rest into fewer tabs, or show the views as sections (a heading each) instead of tabs",
+    // A Table's two caps (DECISIONS 86), by prop: a refusal, never a cut.
+    "Table.rows":
+      "split the rows by group, a Table under each heading (a month, a division), or show the ones that matter and say in the summary how many more there are",
+    "Table.columns": "keep the columns that decide and leave the rest out, or split the table in two under headings",
+    // A Chart's points (DECISIONS 92), by the kind whose cap was passed.
+    "Chart.bar": "keep the bars that matter and sum the rest into one, or show every row in a Table",
+    "Chart.line": "take a coarser step (a week a point rather than a day), or split the series into two charts",
+  }))();
 
 /** A list a component repeats one component over (a template child), with no hint of its own above. */
-const TEMPLATE_LIST_HINT = "show the ones that matter and say in the summary how many more there are, or split them by group under headings";
+const TEMPLATE_LIST_HINT =
+  "show the ones that matter and say in the summary how many more there are, or split them by group under headings";
 
 /** Any other capped list. */
 const LIST_HINT = "split it by group, one under each heading";
@@ -3872,11 +4309,21 @@ export function checkBoundLists(card, data) {
         : name === "Chart" && CHART_KINDS.includes(component.kind)
           ? `a ${component.kind} Chart draws`
           : `a ${name}.${prop} takes`;
-    errors.push({ path: `/data${listPointer}`, message: `at most ${cap} here, the most ${what} (got ${count})`, hint: listCapHint(name, prop, component) });
+    errors.push({
+      path: `/data${listPointer}`,
+      message: `at most ${cap} here, the most ${what} (got ${count})`,
+      hint: listCapHint(name, prop, component),
+    });
   };
   const visit = (id, scope, depth, trail) => {
     const component = byId.get(id);
-    if (!component || depth > LIMITS.maxDepth || trail.has(id) || visits >= LIST_WALK_VISITS || errors.length >= MAX_ERRORS) {
+    if (
+      !component ||
+      depth > LIMITS.maxDepth ||
+      trail.has(id) ||
+      visits >= LIST_WALK_VISITS ||
+      errors.length >= MAX_ERRORS
+    ) {
       return;
     }
     visits += 1;
@@ -3950,7 +4397,13 @@ export function checkBoundLists(card, data) {
       }
     }
     // A deck that is marked card by card (DECISIONS 88): each card's value is the key its mark is written under.
-    if (name === "CardStack" && isPlainObject(component.back) && isBinding(component.value) && isPlainObject(component.children) && errors.length < MAX_ERRORS) {
+    if (
+      name === "CardStack" &&
+      isPlainObject(component.back) &&
+      isBinding(component.value) &&
+      isPlainObject(component.children) &&
+      errors.length < MAX_ERRORS
+    ) {
       const error = deckKeysInData(component.children, scope, model, refused);
       if (error) {
         errors.push(error);
@@ -4003,9 +4456,28 @@ function chartInData(component, scope, model, refused, index) {
     }
     const at = `/data${listPointer}`;
     const kind = prop === "points" ? component.kind : "line";
-    const points = Array.isArray(list) ? checkChartPoints(list, kind, at, shape, false, (cap) => shape.fail(at, `at most ${cap} here, the most a ${kind} Chart draws (got ${list.length})`, listCapHint("Chart", prop, component)), prop) : undefined;
+    const points = Array.isArray(list)
+      ? checkChartPoints(
+          list,
+          kind,
+          at,
+          shape,
+          false,
+          (cap) =>
+            shape.fail(
+              at,
+              `at most ${cap} here, the most a ${kind} Chart draws (got ${list.length})`,
+              listCapHint("Chart", prop, component),
+            ),
+          prop,
+        )
+      : undefined;
     if (!Array.isArray(list)) {
-      shape.fail(at, `a Chart's ${prop} are a list of { label, value }, ${prop === "points" ? "one per bar or per point of the line" : "the second line's points under the labels of points"}`, prop === "points" ? CHART_POINTS_EXAMPLE : CHART_COMPARE_EXAMPLE);
+      shape.fail(
+        at,
+        `a Chart's ${prop} are a list of { label, value }, ${prop === "points" ? "one per bar or per point of the line" : "the second line's points under the labels of points"}`,
+        prop === "points" ? CHART_POINTS_EXAMPLE : CHART_COMPARE_EXAMPLE,
+      );
     }
     if (points === undefined) {
       refused.add(listPointer);
@@ -4014,7 +4486,13 @@ function chartInData(component, scope, model, refused, index) {
     read[prop] = { list: points, at, listPointer };
   }
   // An empty first series draws nothing and waits for its points; the second is held to them once they come.
-  if (bound && component.kind === "line" && read.points?.list.length && read.compare && !alignChartCompare(read.points.list, read.compare.list, read.compare.at, shape)) {
+  if (
+    bound &&
+    component.kind === "line" &&
+    read.points?.list.length &&
+    read.compare &&
+    !alignChartCompare(read.points.list, read.compare.list, read.compare.at, shape)
+  ) {
     if (read.compare.listPointer) {
       refused.add(read.compare.listPointer);
     }
@@ -4061,17 +4539,32 @@ function revealInData(component, scope, model, refused) {
   const answers = several ? reveal.answer : [reveal.answer];
   const options = optionsBound ? resolvePath(component.options.path, model, scope) : component.options;
   if (Array.isArray(options)) {
-    const values = options.filter(isPlainObject).map((option) => option.value).filter((value) => typeof value === "string");
+    const values = options
+      .filter(isPlainObject)
+      .map((option) => option.value)
+      .filter((value) => typeof value === "string");
     const missing = answers.findIndex((answer) => !values.includes(answer));
     if (missing >= 0) {
       const hint = `one of: ${values.join(", ")}`;
       return revealBound
-        ? { path: `/data${revealPointer}/answer${several ? `/${missing}` : ""}`, message: `"${answers[missing]}" is not one of the options`, hint }
-        : { path: `/data${optionsPointer}`, message: `no option has the value "${answers[missing]}", the reveal's answer`, hint };
+        ? {
+            path: `/data${revealPointer}/answer${several ? `/${missing}` : ""}`,
+            message: `"${answers[missing]}" is not one of the options`,
+            hint,
+          }
+        : {
+            path: `/data${optionsPointer}`,
+            message: `no option has the value "${answers[missing]}", the reveal's answer`,
+            hint,
+          };
     }
   }
   if (revealBound && component.variant !== "multipleSelection" && answers.length > 1) {
-    return { path: `/data${revealPointer}/answer`, message: REVEAL_ONE_PICK, hint: '"variant": "multipleSelection", with no autoSubmit' };
+    return {
+      path: `/data${revealPointer}/answer`,
+      message: REVEAL_ONE_PICK,
+      hint: '"variant": "multipleSelection", with no autoSubmit',
+    };
   }
   return undefined;
 }
@@ -4085,7 +4578,13 @@ function deckCardKey(card) {
     return undefined;
   }
   const key = typeof card.value === "string" && card.value !== "" ? card.value : card.id;
-  return typeof key === "string" && key.trim() && key.length <= LIMITS.maxLabelChars && !hasControlChars(key) && !PROTOTYPE_KEYS.has(key) ? key : undefined;
+  return typeof key === "string" &&
+    key.trim() &&
+    key.length <= LIMITS.maxLabelChars &&
+    !hasControlChars(key) &&
+    !PROTOTYPE_KEYS.has(key)
+    ? key
+    : undefined;
 }
 
 /** Each card of a marked deck's list with a key of its own, refused at the first that has none or another's. */
@@ -4107,7 +4606,11 @@ function deckKeysInData(faces, scope, model, refused) {
       return { path, message: "each card needs a value, the key its mark is written under", hint };
     }
     if (seen.has(key)) {
-      return { path, message: `"${key}" is card ${seen.get(key)}'s value too: each card needs its own, the key its mark is written under`, hint };
+      return {
+        path,
+        message: `"${key}" is card ${seen.get(key)}'s value too: each card needs its own, the key its mark is written under`,
+        hint,
+      };
     }
     seen.set(key, i);
   }
@@ -4133,7 +4636,13 @@ export function checkUnpickedQuestions(card, data) {
     if (errors.length >= MAX_ERRORS) {
       break;
     }
-    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.reveal === undefined || !isBinding(component.value) || !component.value.path.startsWith("/")) {
+    if (
+      !isPlainObject(component) ||
+      component.component !== "ChoiceCards" ||
+      component.reveal === undefined ||
+      !isBinding(component.value) ||
+      !component.value.path.startsWith("/")
+    ) {
       continue;
     }
     const path = component.value.path;
@@ -4141,7 +4650,11 @@ export function checkUnpickedQuestions(card, data) {
     if (seeded === undefined || seeded === null || seeded === "" || (Array.isArray(seeded) && seeded.length === 0)) {
       continue;
     }
-    errors.push({ path: `/data${path}`, message: `a question starts unpicked: leave ${path} out of the data`, hint: "the person's tap writes it, and the answer is shown once it does" });
+    errors.push({
+      path: `/data${path}`,
+      message: `a question starts unpicked: leave ${path} out of the data`,
+      hint: "the person's tap writes it, and the answer is shown once it does",
+    });
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
 }
@@ -4165,7 +4678,13 @@ export function checkQuestionPicks(card, data) {
     if (errors.length >= MAX_ERRORS) {
       break;
     }
-    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.reveal === undefined || !isBinding(component.value) || !component.value.path.startsWith("/")) {
+    if (
+      !isPlainObject(component) ||
+      component.component !== "ChoiceCards" ||
+      component.reveal === undefined ||
+      !isBinding(component.value) ||
+      !component.value.path.startsWith("/")
+    ) {
       continue;
     }
     const path = component.value.path;
@@ -4174,7 +4693,10 @@ export function checkQuestionPicks(card, data) {
       continue;
     }
     const options = isBinding(component.options) ? resolvePath(component.options.path, model, "") : component.options;
-    const values = (Array.isArray(options) ? options : []).filter(isPlainObject).map((option) => option.value).filter((value) => typeof value === "string");
+    const values = (Array.isArray(options) ? options : [])
+      .filter(isPlainObject)
+      .map((option) => option.value)
+      .filter((value) => typeof value === "string");
     const hint = `one of: ${values.join(", ")}; when the answer matches no option, close the question with no pick`;
     if (Array.isArray(pick) && pick.length > 1 && component.variant !== "multipleSelection") {
       errors.push({ path: `/data${path}`, message: "this question takes one pick: one option's value", hint });
@@ -4186,7 +4708,10 @@ export function checkQuestionPicks(card, data) {
       const item = picks[wrong];
       errors.push({
         path: Array.isArray(pick) ? `/data${path}/${wrong}` : `/data${path}`,
-        message: typeof item === "string" ? `"${item}" is not one of the options: a pick is an option's value` : "a pick is an option's value",
+        message:
+          typeof item === "string"
+            ? `"${item}" is not one of the options: a pick is an option's value`
+            : "a pick is an option's value",
         hint,
       });
     }
@@ -4197,7 +4722,10 @@ export function checkQuestionPicks(card, data) {
 /** The data with the list at `pointer` cut to its first `count` items; the rest of the data as it was. */
 function withListCut(model, pointer, count) {
   const copy = JSON.parse(JSON.stringify(model));
-  const segments = pointer.split("/").slice(1).map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const segments = pointer
+    .split("/")
+    .slice(1)
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
   const last = segments.pop();
   let parent = copy;
   for (const segment of segments) {
@@ -4225,7 +4753,9 @@ export function checkRenderedNodes(card, data) {
   const cap = LIMITS.maxRenderedNodes;
   const model = isPlainObject(data) ? data : {};
   const lists = new Map();
-  if (renderedNodes(card, model, (pointer, items) => lists.set(pointer, Math.max(items, lists.get(pointer) ?? 0))) <= cap) {
+  if (
+    renderedNodes(card, model, (pointer, items) => lists.set(pointer, Math.max(items, lists.get(pointer) ?? 0))) <= cap
+  ) {
     return { ok: true };
   }
   // The list whose cut alone brings the card within the cap: the outermost first (a list of groups before one group's
@@ -4261,6 +4791,12 @@ export function checkRenderedNodes(card, data) {
   }
   return {
     ok: false,
-    errors: [{ path: "/components", message: `the card would draw more than ${cap} parts`, hint: "draw fewer: fewer items in its lists, or split it across cards" }],
+    errors: [
+      {
+        path: "/components",
+        message: `the card would draw more than ${cap} parts`,
+        hint: "draw fewer: fewer items in its lists, or split it across cards",
+      },
+    ],
   };
 }

@@ -81,7 +81,11 @@ describe("resolveGatewayConnection", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeEach(() => {
-    envSnapshot = captureEnv(["PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_TOKEN", "PLAYER_ONE_GATEWAY_PASSWORD"]);
+    envSnapshot = captureEnv([
+      "PLAYER_ONE_GATEWAY_LISTEN_URL",
+      "PLAYER_ONE_GATEWAY_TOKEN",
+      "PLAYER_ONE_GATEWAY_PASSWORD",
+    ]);
     loadConfig.mockClear();
     resolveGatewayPort.mockClear();
     resolveGatewayPort.mockReturnValue(18789);

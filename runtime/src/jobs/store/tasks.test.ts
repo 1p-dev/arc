@@ -9,14 +9,14 @@
 
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
+import type { Task } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { subscribeDomainEvents } from "../../infra/domain-events/bus.js";
-import type { DomainEvent } from "../../infra/domain-events/types.js";
-import type { Task } from "../../orchestration/types.js";
 import { dropTempStore, makeTempStoreDir, mkTask, T0 } from "./store-test-support.js";
 import {
   claimTaskConditional,

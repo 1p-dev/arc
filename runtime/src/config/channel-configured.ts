@@ -141,7 +141,11 @@ function isGenericChannelConfigured(cfg: PlayerOneConfig, channelId: string): bo
   return hasMeaningfulChannelConfig(entry);
 }
 
-export function isChannelConfigured(cfg: PlayerOneConfig, channelId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isChannelConfigured(
+  cfg: PlayerOneConfig,
+  channelId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   ensureChannelAuthPresenceBuiltinsRegistered();
   if (channelId === "whatsapp") {
     return isWhatsAppConfigured(cfg);

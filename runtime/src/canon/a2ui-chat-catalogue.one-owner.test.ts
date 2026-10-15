@@ -34,7 +34,24 @@ const GENERIC_LIMIT_NAMES = new Set(["maxDepth", "maxComponents"]);
 const limitNames = Object.keys(LIMITS)
   .filter((name) => !GENERIC_LIMIT_NAMES.has(name))
   .join("|");
-const playerOneOnly = ["ChoiceCards", "FormFlow", "VaultField", "FactList", "CardStack", "SortableList", "KeyValueField", "ConfirmField", "Segmented", "Stepper", "Disclosure", "Route", "Rating", "Mark", "Table", "Chart"].join("|");
+const playerOneOnly = [
+  "ChoiceCards",
+  "FormFlow",
+  "VaultField",
+  "FactList",
+  "CardStack",
+  "SortableList",
+  "KeyValueField",
+  "ConfirmField",
+  "Segmented",
+  "Stepper",
+  "Disclosure",
+  "Route",
+  "Rating",
+  "Mark",
+  "Table",
+  "Chart",
+].join("|");
 const anyComponent = COMPONENT_NAMES.join("|");
 
 /** The shapes a hand-rolled copy actually takes. */
@@ -83,7 +100,9 @@ const KNOWN_RESTATEMENTS: readonly KnownRestatement[] = [
 ];
 
 function isKnown(root: "runtime" | "ui", offence: string): boolean {
-  return KNOWN_RESTATEMENTS.some((known) => known.root === root && offence.startsWith(`${known.file}: ${known.rule} --`));
+  return KNOWN_RESTATEMENTS.some(
+    (known) => known.root === root && offence.startsWith(`${known.file}: ${known.rule} --`),
+  );
 }
 
 /** Every source file under a root, tests, declarations, vendored JSON and the owner itself aside. */
@@ -99,7 +118,12 @@ function collectSources(root: string): string[] {
         walk(full);
         continue;
       }
-      if (!SOURCE_EXTENSIONS.has(path.extname(entry.name)) || /\.test\.[cm]?[jt]sx?$/.test(entry.name) || entry.name.endsWith(".d.mts") || entry.name.endsWith(".d.ts")) {
+      if (
+        !SOURCE_EXTENSIONS.has(path.extname(entry.name)) ||
+        /\.test\.[cm]?[jt]sx?$/.test(entry.name) ||
+        entry.name.endsWith(".d.mts") ||
+        entry.name.endsWith(".d.ts")
+      ) {
         continue;
       }
       if (full === owner) {
@@ -150,7 +174,7 @@ describe("the chat card catalogue has one owner", () => {
   it("leaves the shapes that are not this fact alone", () => {
     for (const line of [
       "  if (components.length > LIMITS.maxComponents) {",
-      '  const views = { ChoiceCards: ChoiceCardsView, Text: TextView };',
+      "  const views = { ChoiceCards: ChoiceCardsView, Text: TextView };",
       '  const label = t("vault.badge");',
       "  expect(record.version).toBe(A2UI_VERSION);",
       '  const kind = "Text";',

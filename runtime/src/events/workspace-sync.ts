@@ -1,6 +1,6 @@
-import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { redactGoogleWorkspaceDriveSecrets } from "../workspaces/google-workspace-drive.js";
 import { workspaceSyncAll } from "../workspaces/manager.js";

@@ -215,7 +215,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "web",
     label: "Web access",
-    description: "Search the web, fetch pages, drive a browser, and show pages and browser handoffs in a tab beside the chat.",
+    description:
+      "Search the web, fetch pages, drive a browser, and show pages and browser handoffs in a tab beside the chat.",
     tools: ["web_search", "web_fetch", "oc_browser", "panels"],
   },
 

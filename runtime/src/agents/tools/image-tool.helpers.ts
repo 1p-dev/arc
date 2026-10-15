@@ -55,7 +55,10 @@ export function coerceImageModelConfig(cfg?: PlayerOneConfig): ImageModelConfig 
   return coerceToolModelConfig(cfg?.agents?.defaults?.imageModel);
 }
 
-export function resolveProviderVisionModelFromConfig(params: { cfg?: PlayerOneConfig; provider: string }): string | null {
+export function resolveProviderVisionModelFromConfig(params: {
+  cfg?: PlayerOneConfig;
+  provider: string;
+}): string | null {
   const providerCfg = params.cfg?.models?.providers?.[params.provider] as unknown as
     | { models?: Array<{ id?: string; input?: string[] }> }
     | undefined;

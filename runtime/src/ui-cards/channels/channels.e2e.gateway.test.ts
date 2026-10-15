@@ -428,10 +428,11 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("lets only the operator answer in a group", async () => {
-    const { uiId } = await showOnTelegram(
-      confirmCard("Deploy?"),
-      { requesterSenderId: "7770001", messageTo: "telegram:-100555", groupId: "-100555" },
-    );
+    const { uiId } = await showOnTelegram(confirmCard("Deploy?"), {
+      requesterSenderId: "7770001",
+      messageTo: "telegram:-100555",
+      groupId: "-100555",
+    });
     expect(card(uiId)?.allowedSenders).toEqual(["operator"]);
     const member = await telegramPress(`crd:${uiId}:1:1`, { senderId: "7770001", chatId: "-100555", isGroup: true });
     expect(member.notices()).toEqual(["⛔"]);
@@ -557,10 +558,10 @@ describe("a card shown in a Telegram turn", () => {
 
   it("lets the direct chat's own peer answer, as who they are, never with the session's owner authority", async () => {
     const PEER = "7770001";
-    const { uiId } = await showOnTelegram(
-      confirmCard("Book it?"),
-      { requesterSenderId: PEER, messageTo: `telegram:${PEER}` },
-    );
+    const { uiId } = await showOnTelegram(confirmCard("Book it?"), {
+      requesterSenderId: PEER,
+      messageTo: `telegram:${PEER}`,
+    });
     expect(card(uiId)?.allowedSenders).toEqual(["operator", `telegram:${PEER}`]);
 
     const pressed = await telegramPress(`crd:${uiId}:1:1`, { senderId: PEER, chatId: PEER });

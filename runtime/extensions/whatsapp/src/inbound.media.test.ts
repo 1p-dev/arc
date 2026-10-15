@@ -48,7 +48,9 @@ vi.mock("../../../src/pairing/pairing-store.js", () => {
 });
 
 vi.mock("player-one/plugin-sdk/media-runtime", async () => {
-  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/media-runtime")>("player-one/plugin-sdk/media-runtime");
+  const actual = await vi.importActual<typeof import("player-one/plugin-sdk/media-runtime")>(
+    "player-one/plugin-sdk/media-runtime",
+  );
   return {
     ...actual,
     saveMediaBuffer: vi.fn(async (...args: Parameters<typeof actual.saveMediaBuffer>) => {

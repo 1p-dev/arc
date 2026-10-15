@@ -21,9 +21,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "days"
-          ]
+          "children": ["days"]
         },
         {
           "id": "entry-name",
@@ -36,9 +34,7 @@
         {
           "id": "entry-main",
           "component": "Column",
-          "children": [
-            "entry-name"
-          ]
+          "children": ["entry-name"]
         },
         {
           "id": "entry",
@@ -64,10 +60,7 @@
         {
           "id": "day",
           "component": "Column",
-          "children": [
-            "day-name",
-            "day-entries"
-          ]
+          "children": ["day-name", "day-entries"]
         },
         {
           "id": "days",

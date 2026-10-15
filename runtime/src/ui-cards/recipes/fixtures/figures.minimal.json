@@ -17,9 +17,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "stats"
-          ]
+          "children": ["stats"]
         },
         {
           "id": "stat-label",
@@ -40,10 +38,7 @@
         {
           "id": "stat-body",
           "component": "Column",
-          "children": [
-            "stat-label",
-            "stat-value"
-          ]
+          "children": ["stat-label", "stat-value"]
         },
         {
           "id": "stat",

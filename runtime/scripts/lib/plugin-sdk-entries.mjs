@@ -41,7 +41,9 @@ export function buildPluginSdkEntrySources() {
 }
 
 export function buildPluginSdkSpecifiers() {
-  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`));
+  return pluginSdkEntrypoints.map((entry) =>
+    entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`,
+  );
 }
 
 export function buildPluginSdkPackageExports(entries = pluginSdkEntrypoints) {

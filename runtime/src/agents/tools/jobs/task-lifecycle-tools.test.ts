@@ -19,14 +19,14 @@
  *   - `task_attach` appends to the artifact list rather than replacing it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listMessages } from "../../../jobs/store/mailbox.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import { getWorkerRunBySession, markWorkerTerminal, recordWorkerSpawn } from "../../../jobs/store/worker-ledger.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
-import { listMessages } from "../../../jobs/store/mailbox.js";
-import { listTasks } from "../../../jobs/store/tasks.js";
-import { getWorkerRunBySession, markWorkerTerminal, recordWorkerSpawn } from "../../../jobs/store/worker-ledger.js";
 import { createTaskAttachTool } from "./task-attach.js";
 import { createTaskDropTool } from "./task-drop.js";
 import { createTaskFailTool } from "./task-fail.js";

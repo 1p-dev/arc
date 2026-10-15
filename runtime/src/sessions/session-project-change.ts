@@ -3,9 +3,9 @@ import {
   sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
-import { isSqliteBusyError } from "../player-one-db/write-slot.js";
 import { appendSystemEntryWarm, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { isSqliteBusyError } from "../player-one-db/write-slot.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import { clearSessionSkillStateForProjectChange, type ClearedSessionSkillState } from "./session-skill-state.js";
 

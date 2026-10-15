@@ -33,12 +33,7 @@
         {
           "id": "root",
           "component": "Column",
-          "children": [
-            "title",
-            "description",
-            "options",
-            "choose"
-          ]
+          "children": ["title", "description", "options", "choose"]
         },
         {
           "id": "title",
@@ -102,9 +97,7 @@
       ],
       "selection": ""
     },
-    "finalActions": [
-      "choose"
-    ],
+    "finalActions": ["choose"],
     "wait": true,
     "title": "What time for Ember & Rye?"
   }

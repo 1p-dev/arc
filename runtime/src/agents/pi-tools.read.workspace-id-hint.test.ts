@@ -12,9 +12,7 @@ describe("workspaceIdPathHint", () => {
     // directory. Nothing escapes the sandbox root there, so the boundary check
     // never sees it and the file is simply missing.
     expect(
-      workspaceIdPathHint(
-        "/home/operator/.1p/workspaces/e8151e04-a27f-4abb-aa7f-a253b0e27170/attachments/x.pdf",
-      ),
+      workspaceIdPathHint("/home/operator/.1p/workspaces/e8151e04-a27f-4abb-aa7f-a253b0e27170/attachments/x.pdf"),
     ).toMatch(/workspace id is not a directory name/);
   });
 

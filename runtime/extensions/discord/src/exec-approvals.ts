@@ -3,7 +3,10 @@ import { getExecApprovalReplyMetadata } from "player-one/plugin-sdk/infra-runtim
 import type { ReplyPayload } from "player-one/plugin-sdk/reply-runtime";
 import { resolveDiscordAccount } from "./accounts.js";
 
-export function isDiscordExecApprovalClientEnabled(params: { cfg: PlayerOneConfig; accountId?: string | null }): boolean {
+export function isDiscordExecApprovalClientEnabled(params: {
+  cfg: PlayerOneConfig;
+  accountId?: string | null;
+}): boolean {
   const config = resolveDiscordAccount(params).config.execApprovals;
   return Boolean(config?.enabled && (config.approvers?.length ?? 0) > 0);
 }

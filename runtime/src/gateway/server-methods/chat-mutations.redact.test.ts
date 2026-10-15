@@ -6,8 +6,8 @@ import { updateChat } from "../../chat-catalog/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resetKnownCredentialsForTests } from "../../infra/exec-output-redaction.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { chatMutationHandlers } from "./chat-mutations.js";
 
 const publishSessionIndexUpdated = vi.hoisted(() => vi.fn());

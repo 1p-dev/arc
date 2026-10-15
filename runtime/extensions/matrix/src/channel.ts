@@ -19,7 +19,10 @@ import {
 import { buildTrafficStatusSummary } from "player-one/plugin-sdk/extension-shared";
 import { createLazyRuntimeNamedExport } from "player-one/plugin-sdk/lazy-runtime";
 import { createRuntimeOutboundDelegates } from "player-one/plugin-sdk/outbound-runtime";
-import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "player-one/plugin-sdk/status-helpers";
+import {
+  createComputedAccountStatusAdapter,
+  createDefaultChannelRuntimeState,
+} from "player-one/plugin-sdk/status-helpers";
 import { matrixMessageActions } from "./actions.js";
 import { MatrixConfigSchema } from "./config-schema.js";
 import { resolveMatrixGroupRequireMention, resolveMatrixGroupToolPolicy } from "./group-mentions.js";

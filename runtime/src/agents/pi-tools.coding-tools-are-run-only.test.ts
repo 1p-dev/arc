@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createPlayerOneTools } from "./player-one-tools.js";
 import { createPlayerOneCodingTools } from "./pi-tools.js";
+import { createPlayerOneTools } from "./player-one-tools.js";
 import { TOOLS_CODING } from "./tools/policy/agent-tool-groups.js";
 
 /**
@@ -18,7 +18,9 @@ describe("the coding tools exist only in the agent run", () => {
 
   it("keeps every coding tool out of the standalone set the HTTP route builds", () => {
     for (const name of TOOLS_CODING) {
-      expect(standaloneNames.includes(name), `${name} is now in createPlayerOneTools; the refusal message lies`).toBe(false);
+      expect(standaloneNames.includes(name), `${name} is now in createPlayerOneTools; the refusal message lies`).toBe(
+        false,
+      );
     }
   });
 

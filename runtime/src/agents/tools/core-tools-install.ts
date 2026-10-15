@@ -120,7 +120,6 @@ import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
-import { uiCardsTools } from "../../ui-cards/index.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
@@ -162,6 +161,7 @@ import {
   getGatewaySubagentRuntime,
 } from "../../plugins/runtime/index.js";
 import { createContextSearchTool } from "../../search/context-search.js";
+import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
 import { createVoiceCredentialSaveTool } from "../../voice/setup-tool.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";

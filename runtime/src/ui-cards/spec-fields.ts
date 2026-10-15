@@ -92,7 +92,14 @@ function optionValues(raw: unknown, data: Record<string, unknown>, nonEmpty = fa
  */
 function deckCardValues(component: Record<string, unknown>, data: Record<string, unknown>): string[] | undefined {
   const faces = component.children;
-  if (component.component !== "CardStack" || component.back === undefined || !readBinding(component.value) || !isPlainObject(faces) || typeof faces.path !== "string" || !faces.path.startsWith("/")) {
+  if (
+    component.component !== "CardStack" ||
+    component.back === undefined ||
+    !readBinding(component.value) ||
+    !isPlainObject(faces) ||
+    typeof faces.path !== "string" ||
+    !faces.path.startsWith("/")
+  ) {
     return undefined;
   }
   return optionValues({ path: faces.path }, data, true) ?? [];
@@ -174,7 +181,9 @@ export const FORM_SKIPPED_KEY = "skipped";
 
 /** Whether a FormFlow in the spec offers a skip. */
 export function formAllowsSkip(spec: CardSpec): boolean {
-  return (spec.components ?? []).some((component) => isPlainObject(component) && component.component === "FormFlow" && component.allowSkip === true);
+  return (spec.components ?? []).some(
+    (component) => isPlainObject(component) && component.component === "FormFlow" && component.allowSkip === true,
+  );
 }
 
 function walkActions(value: unknown, into: Set<string>, depth: number): void {
@@ -227,7 +236,11 @@ function holdsBinding(value: unknown, depth = 0): boolean {
     return value.some((item) => holdsBinding(item, depth + 1));
   }
   const { path, call } = value as { path?: unknown; call?: unknown };
-  return (typeof path === "string" && Object.keys(value).length === 1) || typeof call === "string" || Object.values(value).some((inner) => holdsBinding(inner, depth + 1));
+  return (
+    (typeof path === "string" && Object.keys(value).length === 1) ||
+    typeof call === "string" ||
+    Object.values(value).some((inner) => holdsBinding(inner, depth + 1))
+  );
 }
 
 /**

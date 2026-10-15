@@ -53,7 +53,11 @@ describe("agents_list", () => {
     const { ctx, call } = fakeContext({
       "agents.list": {
         defaultId: "main",
-        agents: [{ id: "main", name: "Player One" }, { id: "research", identity: { name: "Researcher" } }, { id: "bare" }],
+        agents: [
+          { id: "main", name: "Player One" },
+          { id: "research", identity: { name: "Researcher" } },
+          { id: "bare" },
+        ],
       },
       "agents.profiles": {
         profiles: [

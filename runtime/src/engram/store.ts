@@ -933,7 +933,10 @@ export function clearEngramCircuitCooldown(
   return getEngramCoordinatorSettings(db);
 }
 
-export function reenableEngramCircuit(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): EngramCoordinatorSettings {
+export function reenableEngramCircuit(
+  now = Date.now(),
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramCoordinatorSettings {
   const reenabledAt = requireTimestamp(now, "now");
   const updatedAt = new Date(reenabledAt).toISOString();
   db.exec("BEGIN IMMEDIATE");
@@ -1180,7 +1183,10 @@ export function discoverEngramMemorySettings(
   return getEngramMemorySettings(slug, db)!;
 }
 
-export function getEngramMemorySettings(slug: string, db: DatabaseSync = getPlayerOneDb()): EngramMemorySettings | null {
+export function getEngramMemorySettings(
+  slug: string,
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramMemorySettings | null {
   const row = db.prepare("SELECT * FROM engram_memory_settings WHERE slug = ?").get(slug.trim()) as
     | MemorySettingsRow
     | undefined;
@@ -1445,7 +1451,10 @@ export function listEngramQueue(
   return { items, total, hasMore: offset + items.length < total, limit, offset };
 }
 
-export function listEngramQueueForSlugs(slugs: readonly string[], db: DatabaseSync = getPlayerOneDb()): EngramQueueItem[] {
+export function listEngramQueueForSlugs(
+  slugs: readonly string[],
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramQueueItem[] {
   const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
   if (normalized.length === 0) {
     return [];
@@ -1997,7 +2006,10 @@ export function getEngramRun(runId: string, db: DatabaseSync = getPlayerOneDb())
   return row ? runFromRow(row) : null;
 }
 
-export function getActiveEngramBySession(sessionKey: string, db: DatabaseSync = getPlayerOneDb()): EngramQueueItem | null {
+export function getActiveEngramBySession(
+  sessionKey: string,
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramQueueItem | null {
   const row = db
     .prepare("SELECT * FROM engram_queue WHERE status IN ('launching', 'running') AND session_key = ? LIMIT 1")
     .get(sessionKey) as QueueRow | undefined;
@@ -2098,7 +2110,11 @@ function cancelQueueRowInTransaction(queue: QueueRow, reason: string, finishedAt
   return runId;
 }
 
-export function cancelActiveEngram(queueId: string, reason: string, db: DatabaseSync = getPlayerOneDb()): EngramRun | null {
+export function cancelActiveEngram(
+  queueId: string,
+  reason: string,
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramRun | null {
   const id = requireNonEmpty(queueId, "queue_id");
   const error = requireNonEmpty(reason, "cancellation_reason");
   const finishedAt = Date.now();
@@ -3032,7 +3048,10 @@ export function recoverExpiredEngramLeases(
   return result;
 }
 
-export function recoverExpiredEngramLaunches(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): EngramLeaseRecovery {
+export function recoverExpiredEngramLaunches(
+  now = Date.now(),
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramLeaseRecovery {
   let result: EngramLeaseRecovery;
   db.exec("BEGIN IMMEDIATE");
   try {

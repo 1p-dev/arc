@@ -1,6 +1,6 @@
-import type { CardRecord, UiResponseMarkerBody } from "./types.js";
 import { UI_ID_PATTERN } from "./ids.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
+import type { CardRecord, UiResponseMarkerBody } from "./types.js";
 
 /**
  * The user text a press becomes (seam S5), composed by the server and never
@@ -32,11 +32,13 @@ export const UI_RESPONSE_MARKER_PREFIX = "<!-- ui_response:";
 const MARKER_RE = /<!--\s*ui_response:(ui_[a-z2-7]{20})\s+(\{[\s\S]*?\})\s*-->/g;
 
 function escapeReadable(value: string): string {
-  return value
-    // oxlint-disable-next-line no-control-regex -- stripping control characters is the point.
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    .replace(/\r?\n/g, " ")
-    .replace(/</g, "&lt;");
+  return (
+    value
+      // oxlint-disable-next-line no-control-regex -- stripping control characters is the point.
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+      .replace(/\r?\n/g, " ")
+      .replace(/</g, "&lt;")
+  );
 }
 
 function readableValue(value: unknown): string {
@@ -138,7 +140,9 @@ export function parseUiResponseMarkers(text: string): ParsedUiResponseMarker[] {
         round: record.round as number,
         revision: record.revision as number,
         values: record.values as Record<string, unknown>,
-        ...(context && typeof context === "object" && !Array.isArray(context) ? { context: context as Record<string, unknown> } : {}),
+        ...(context && typeof context === "object" && !Array.isArray(context)
+          ? { context: context as Record<string, unknown> }
+          : {}),
       },
     });
   }
@@ -220,7 +224,10 @@ function readMessageClientId(message: MessageLike): string | undefined {
  * one marker that stamp names is kept, and any other marker in the same text
  * is escaped.
  */
-export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(messages: T[], isPressKey: PressKeyLookup): T[] {
+export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(
+  messages: T[],
+  isPressKey: PressKeyLookup,
+): T[] {
   return messages.map((message) => {
     if (message.role !== "user") {
       return message;
@@ -248,7 +255,11 @@ export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(message
         return block;
       }
       const candidate = block as { type?: unknown; text?: unknown };
-      if (candidate.type === "text" && typeof candidate.text === "string" && textCarriesUiResponseMarker(candidate.text)) {
+      if (
+        candidate.type === "text" &&
+        typeof candidate.text === "string" &&
+        textCarriesUiResponseMarker(candidate.text)
+      ) {
         const escaped = escape(candidate.text);
         if (escaped === candidate.text) {
           return block;
