@@ -161,6 +161,13 @@ if [ -n "$FILTER" ]; then
     fi
     i="${slice%/*}"
     n="${slice#*/}"
+    # Checked as text before any number is compared: the emit loop below
+    # matches the index as text, so `02` (or an index too large for `[`)
+    # passed a numeric check and then matched no entry, and the slice was
+    # dropped without a word.
+    if ! printf '%s' "$i" | grep -qE '^[1-9][0-9]{0,2}$' || ! printf '%s' "$n" | grep -qE '^[1-9][0-9]{0,2}$'; then
+      refuse "'${token}': a slice is <lane>:<i>/<n> with i and n plain numbers from 1, no leading zero (runtime-unit:2/4)."
+    fi
     want="$(shards_for "$lane")"
     if [ "$want" -le 1 ]; then
       refuse "'${token}': ${lane} is not sliced at this ref, so it runs whole. Name it whole: ${lane}"
@@ -357,18 +364,27 @@ EOF
 json="${json}]"
 skipped_json="${skipped_json}]"
 
-# The side outputs: the lanes this changed-files run skips, and whether the
-# boot rehearsal runs. The boot rehearsal is not a test-all.sh lane, so its
-# reach is its own file, pinned against its Dockerfile's COPY lines.
+# Every slice asked for is an entry now, or its lane was skipped by name
+# (changed-files mode). A slice that silently became nothing would let the
+# battery report on less than it was asked for.
+while read -r lane i; do
+  [ -n "$lane" ] || continue
+  case "$json" in *"\"id\":\"${lane}-${i}of"*) continue ;; esac
+  case "$skipped_json" in *"\"lane\":\"${lane}\""*) continue ;; esac
+  refuse "slice ${i} of '${lane}' was asked for and made no entry. This is a defect in this script; nothing ran."
+done <<EOF
+$SLICES
+EOF
+
+# The side output: the lanes this changed-files run skips. The boot
+# rehearsal is not among them, ever: it runs whenever it is asked for,
+# because the base a changed-files run names usually ran with boot_matrix=no
+# (the dispatch router-testing recommends), so a skip would cite as evidence
+# a run that booted nothing, and nothing can check what the base ran.
+# runtime-e2e is whole for the same reason (test-all.sh's `whole:`).
 if [ -n "${BATTERY_MATRIX_SIDE:-}" ]; then
   mkdir -p "$BATTERY_MATRIX_SIDE"
   printf '%s\n' "$skipped_json" > "$BATTERY_MATRIX_SIDE/skipped.json"
-  boot="full"
-  if [ -n "$CHANGED_SINCE" ] && [ -n "${TEST_ALL_CHANGED_FILES:-}" ]; then
-    boot="$(python3 "$ROOT/scripts/lane-scope.py" boot --root "$ROOT" \
-      --changed "$TEST_ALL_CHANGED_FILES" --reach "$ROOT/scripts/boot-matrix/reach.txt")" || boot="full:scope-engine-failed"
-  fi
-  printf '%s\n' "$boot" > "$BATTERY_MATRIX_SIDE/boot-scope"
 fi
 
 printf '%s\n' "$json"

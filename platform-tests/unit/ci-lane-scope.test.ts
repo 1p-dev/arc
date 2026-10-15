@@ -225,12 +225,188 @@ describe("what a change reaches", () => {
     expect(other["runtime-unit"]).not.toBe("candidate:snapshot");
   });
 
+  it("runs a lane whole for a deleted module in its reach, which no test's graph still holds", async () => {
+    // vitest drops a dependency that does not exist, so a deletion selects
+    // nothing and the lane read as unaffected while its tests failed on the
+    // missing import (services/search-indexer/src/hash.ts, still imported by
+    // session-documents.ts).
+    const gone = "services/search-indexer/src/hash.ts";
+    const s = await scopes([gone, `#deleted: ${gone}`]);
+    expect(s["search-indexer"]).toBe(`full:deleted=${gone}`);
+    // A deleted test file has nothing left to run and nothing imports it.
+    const test = "services/search-indexer/src/__tests__/agent-files.test.ts";
+    expect((await scopes([test, `#deleted: ${test}`]))["search-indexer"]).toBe("candidate:in-reach");
+  });
+
+  it("type-checks runtime on a change to the search indexer contract its program compiles", async () => {
+    const d = "services/search-indexer/contracts/gateway-session-reader/check-shape.d.mts";
+    const s = await scopes([d]);
+    expect(s["tc-runtime"]).toBe(`full:root=${d}`);
+    expect(s["runtime-lint"]).toBe(`full:root=${d}`);
+  });
+
+  it("runs the UI lane whole for a card recipe, which its tests read through a template", async () => {
+    // ui/src/components/ui-cards/chat/frame.test.ts reads `recipes/${name}.json`
+    // with the name a bare string, so no rule could match the file.
+    const recipe = "runtime/assets/ui-cards/recipes/bar-chart.json";
+    expect((await scopes([recipe])).ui).toBe(`full:trigger=${recipe}`);
+  });
+
+  it("runs every lane whole when the change list says so", async () => {
+    const all = await scopes(["#force-all: the workflow file differs", PROSE.event], ["--with-e2e"]);
+    for (const [lane, scope] of Object.entries(all)) {
+      expect(scope, lane).toBe("full:force-all=the_workflow_file_differs");
+    }
+  });
+
+  it("runs runtime-e2e whole in every changed-files run, since its base may not have run it", async () => {
+    expect((await scopes([PROSE.event], ["--with-e2e"]))["runtime-e2e"]).toBe("full:opt-in-lane-base-unchecked");
+  });
+
   it("counts another lane's test file as that lane's change only", async () => {
     const s = await scopes(["services/search-indexer/src/__tests__/agent-files.test.ts"]);
     expect(s["search-indexer"]).toBe("candidate:in-reach");
     expect(s["tc-searchidx"]).toBe("full:root=services/search-indexer/src/__tests__/agent-files.test.ts");
     expect(s["web-sdk"]).toMatch(/^skip:/);
   });
+});
+
+/**
+ * The tests the path stage hands the graph stage to ADD to vitest's import
+ * graph, read from lane-scope.py's hits file for one lane's declaration as
+ * scripts/test-all.sh spells it.
+ */
+describe("what the import graph cannot show", () => {
+  const source = readFileSync(TEST_ALL, "utf8");
+  const reach = (name: string) => new RegExp(`^${name}="([^"]+)"`, "m").exec(source)![1]!;
+  const hitsFor = async (paths: string[], lane: string, dir: string, command: string, spec: string) => {
+    const work = tmp("hits-");
+    writeFileSync(join(work, "changed.txt"), `${paths.join("\n")}\n`);
+    const child = execFile("python3", [
+      join(ROOT, "scripts/lane-scope.py"),
+      "scope",
+      "--root",
+      ROOT,
+      "--changed",
+      join(work, "changed.txt"),
+      "--hits-out",
+      join(work, "hits.json"),
+    ]);
+    child.stdin!.end(`${lane}\t${dir}\t${command}\t${spec}\n`);
+    const scope = await new Promise<string>((done, fail) => {
+      let out = "";
+      child.stdout!.on("data", (c) => (out += c));
+      child.on("error", fail);
+      child.on("close", (code) => (code === 0 ? done(out.trim().split("\t")[1]!) : fail(new Error(`exit ${code}`))));
+    });
+    const hits = JSON.parse(readFileSync(join(work, "hits.json"), "utf8")) as Record<string, Record<string, string[]>>;
+    return { scope, hits: hits[lane] ?? {} };
+  };
+  const runtimeUnit = (paths: string[]) =>
+    hitsFor(paths, "runtime-unit", "runtime", "pnpm test -- --reporter=verbose", `graph:${reach("RUNTIME_REACH")}`);
+
+  it("selects a test that loads a module through a computed path on any change it may load", async () => {
+    // progress-notes.ui-parity.test.ts imports ui/src/lib/progress-entries.ts
+    // with import(/* @vite-ignore */ path.join(uiLib, ...)), which imports
+    // ./tool-names: a break there failed only this test, and no rule saw it.
+    const r = await runtimeUnit(["ui/src/lib/tool-names.ts"]);
+    expect(r.scope).toMatch(/^candidate:/);
+    expect(r.hits.dynamicImport).toContain("runtime/src/shared/text/progress-notes.ui-parity.test.ts");
+    expect(r.hits.dynamicImport).toContain("runtime/src/infra/resource-disk.ui-parity.test.ts");
+    // Prose loads nothing.
+    expect((await runtimeUnit([PROSE.event])).scope).toBe("skip:no-change-in-reach");
+  }, 60_000);
+
+  it("selects a test that hands a walking module a root it builds from its own location", async () => {
+    // tool-refusal.platform-codes.test.ts calls findRefusalProducers(SRC_ROOT),
+    // SRC_ROOT = new URL("../../", import.meta.url), and the walk is in
+    // tool-refusal.producers.ts: a new refusal code in a producer the guard
+    // does not name is exactly what the guard exists to catch.
+    const r = await runtimeUnit(["runtime/src/workspaces/tools/workspace-crud.ts"]);
+    expect(r.hits.rooted).toContain("runtime/src/agents/tools/tool-refusal.platform-codes.test.ts");
+  }, 60_000);
+
+  it("selects a test that reads an unknown file of a directory through a template", async () => {
+    // Chart.test.tsx reads `../styles/${file}`: a stylesheet it never imports.
+    const r = await hitsFor(
+      ["ui/src/components/ui-cards/styles/strip.css"],
+      "ui",
+      "ui",
+      "npm test",
+      `graph:${reach("UI_REACH")}`,
+    );
+    expect(r.hits.rooted).toContain("ui/src/components/ui-cards/components/Chart.test.tsx");
+  }, 60_000);
+});
+
+/**
+ * The fallbacks that keep a narrowed run honest, pinned by RUNNING test-all.sh
+ * with a stand-in graph stage (TEST_ALL_FAKE_SELECTOR, pin-only behind
+ * TEST_ALL_ALLOW_FAKE). web-sdk is the lane: its whole run takes about a
+ * second, and the stand-in's commands print vitest's summary lines themselves.
+ */
+describe("the graph stage's fallbacks", () => {
+  const runWith = async (selection: string, rc = 0) => {
+    const dir = tmp("fallback-");
+    const selector = join(dir, "selector.sh");
+    writeFileSync(selector, 'printf "%s\\n" "$FAKE_SELECTION"\nexit "${FAKE_SELECTION_RC:-0}"\n');
+    const changed = join(dir, "changed.txt");
+    writeFileSync(changed, "packages/web-sdk/src/x.ts\n");
+    // Asynchronous, as above: a lane run is seconds long.
+    try {
+      const r = await run("bash", [TEST_ALL, "--no-lock", "--lanes=web-sdk", "--changed-since=HEAD"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...process.env,
+          TEST_ALL_CHANGED_FILES: changed,
+          TEST_ALL_ALLOW_FAKE: "1",
+          TEST_ALL_FAKE_SELECTOR: selector,
+          TEST_ALL_OUT: join(dir, "out"),
+          FAKE_SELECTION: selection,
+          FAKE_SELECTION_RC: String(rc),
+        },
+      });
+      return { status: 0, out: `${r.stdout}${r.stderr}` };
+    } catch (error) {
+      const e = error as { code?: number; stdout?: string; stderr?: string };
+      return { status: e.code ?? 1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+    }
+  };
+  const affected = (command: string) =>
+    ["scope=affected", "reason=", "affected=2", "total=9", "breakdown=2/0/0", `command=${command}`].join("\n");
+
+  it("refuses the stand-in unless it is explicitly allowed", () => {
+    const r = spawnSync("bash", [TEST_ALL, "--list"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, TEST_ALL_FAKE_SELECTOR: "/dev/null", TEST_ALL_ALLOW_FAKE: "" },
+    });
+    expect(r.status).toBe(7);
+  });
+
+  it("runs a lane whole when its selection fails, never skips it", async () => {
+    const r = await runWith("", 1);
+    expect(r.out).toContain("=== web-sdk SELECTION FAILED (exit 1), so the lane runs whole");
+    expect(r.out).toContain("=== web-sdk START ===");
+    expect(r.out).toContain("=== web-sdk SCOPE:full:selection-failed ===");
+    expect(r.out).not.toContain("UNAFFECTED");
+  }, 120_000);
+
+  it("is not clean when fewer files ran than were selected", async () => {
+    const r = await runWith(affected("printf ' Test Files  1 passed (1)\\n      Tests  3 passed (3)\\n'"));
+    expect(r.out).toContain("=== web-sdk exit=0 files 1/0f tests 3/0f SELECTION-MISMATCH:1/2 ===");
+    expect(r.out).toContain("RESULT: NOT CLEAN");
+    expect(r.status).not.toBe(0);
+  }, 120_000);
+
+  it("calls an affected run that collected none of its files a harness fault", async () => {
+    const r = await runWith(affected("echo No test files found, exiting with code 1; exit 1"));
+    expect(r.out).toContain("=== web-sdk collected none of the 2 selected files: a harness fault");
+    expect(r.out).toContain("=== web-sdk exit=1 NO-SUMMARY ===");
+    expect(r.status).not.toBe(0);
+  }, 120_000);
 });
 
 describe("the changed list a local run computes", () => {
@@ -251,12 +427,15 @@ describe("the changed list a local run computes", () => {
     chmodSync(join(repo, "mode.sh"), 0o755);
     writeFileSync(join(repo, "content.txt"), "two\n");
     writeFileSync(join(repo, "new.txt"), "new\n");
+    // git C-quotes this name by default, and a quoted path matches no glob.
+    writeFileSync(join(repo, "caf\u00e9.ts"), "export {};\n");
     rmSync(join(repo, "empty.txt"));
     const out = execFileSync("python3", [join(ROOT, "scripts/lane-scope.py"), "changed", "--root", repo, "--since", "HEAD"], {
       encoding: "utf8",
     });
-    // The deleted empty file is a change (0 lines either way, but status D).
-    expect(out.trim().split("\n")).toEqual(["content.txt", "empty.txt", "new.txt"]);
+    // The deleted empty file is a change (0 lines either way, but status D),
+    // and is named as deleted.
+    expect(out.trim().split("\n")).toEqual(["caf\u00e9.ts", "content.txt", "empty.txt", "new.txt", "#deleted: empty.txt"]);
   });
 });
 

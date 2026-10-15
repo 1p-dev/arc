@@ -3,11 +3,12 @@
 
     lane-scope.py changed --root <repo> --since <sha>
         Prints the files changed between <sha> and the working tree (tracked
-        changes plus untracked files), one per line. A change of permission
-        bits alone is left out: it cannot alter what a lane compiles or runs,
-        and pnpm chmods files at install (the same rule as test-all.sh's DRIFT
-        check). An unresolvable <sha> exits 2, by name: a changed-files run
-        with no base must never quietly become a full run, nor a skip.
+        changes plus untracked files), one per line, then `#deleted: <path>`
+        for each one that is gone. A change of permission bits alone is left
+        out: it cannot alter what a lane compiles or runs, and pnpm chmods
+        files at install (the same rule as test-all.sh's DRIFT check). An
+        unresolvable <sha> exits 2, by name: a changed-files run with no base
+        must never quietly become a full run, nor a skip.
 
     lane-scope.py scope --root <repo> --changed <file> [--hits-out <json>] < lanes.tsv
         Reads one lane per line, `<lane>\\t<dir>\\t<command>\\t<select spec>`,
@@ -19,18 +20,17 @@
           skip:<reason>   nothing that changed can reach this lane
 
         With --hits-out it also writes, for each candidate lane, the test and
-        helper files the reference and walker rules matched, the tests a
-        changed snapshot belongs to, and the lane package's support files that
-        run code outside their import graph (a process, jiti, a worker) -- the
-        inputs the graph stage adds to vitest's own import graph.
-
-    lane-scope.py boot --root <repo> --changed <file> --reach <file>
-        The same decision for the boot rehearsal matrix, from its reach file.
+        helper files the reference, walker and rooted rules matched, the tests
+        a changed snapshot belongs to, the lane package's support files that
+        run code outside their import graph (a process, jiti, a worker), and
+        the ones that import a module by a computed path -- the inputs the
+        graph stage adds to vitest's own import graph.
 
 The changed-files list is one repo-relative path per line. A line
 `#force-all: <reason>` makes every lane full (scripts/ci/battery-changes.sh
-writes it when the workflow file differs from the one that ran the base);
-other `#` lines are comments.
+writes it when the workflow file differs from the one that ran the base); a
+line `#deleted: <path>` says that path, also listed, is gone; other `#` lines
+are comments.
 
 THE RULE BEHIND EVERY RULE BELOW: an uncertainty resolves to FULL. A lane is
 skipped only when nothing that changed can reach it; a graph lane is narrowed
@@ -45,16 +45,21 @@ declares none runs full:undeclared.
   graph:<root>,...  a vitest lane: the roots are its REACH, everything its
                     tests import. Full on a change in reach that import
                     tracing cannot see (manifests, configs, test support,
-                    generated files, data files); a candidate on a change of a
-                    module in reach, or one a test names or walks; skipped
-                    otherwise. `read:<glob>` marks a path the tests only read
-                    (a candidate only by the reference and walker rules), and
-                    `full:<glob>` one whose change makes the lane full.
+                    generated files, data files, a deleted module); a
+                    candidate on a change of a module in reach, or one a test
+                    names, walks, builds a path to from its own location, or
+                    may load through a computed import(); skipped otherwise.
+                    `read:<glob>` marks a path the tests only read (a
+                    candidate only by those rules), and `full:<glob>` one
+                    whose change makes the lane full.
+  whole:<reason>    the lane runs whole in every changed-files run, whatever
+                    changed: runtime-e2e, which a base run may not have run.
 """
 
 import argparse
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -237,7 +242,9 @@ def snapshot_test(path):
 
 
 def read_changed(path):
-    files, force = [], ""
+    """The changed paths, the `#force-all:` reason if any, and the paths the
+    list marks `#deleted:` (each also listed as a changed path)."""
+    files, force, deleted = [], "", set()
     with open(path, encoding="utf-8", errors="replace") as fh:
         for raw in fh:
             line = raw.rstrip("\n").rstrip("\r")
@@ -246,10 +253,13 @@ def read_changed(path):
             if line.startswith("#force-all:"):
                 force = line.split(":", 1)[1].strip() or "forced"
                 continue
+            if line.startswith("#deleted:"):
+                deleted.add(line.split(":", 1)[1].strip())
+                continue
             if line.startswith("#"):
                 continue
             files.append(line.strip())
-    return files, force
+    return files, force, deleted
 
 
 def token(text):
@@ -277,14 +287,21 @@ def cmd_changed(args):
         )
         return 2
     since = probe.stdout.strip()
+    # NUL-separated and unquoted: git C-quotes a path holding a non-ASCII byte,
+    # a quote or a backslash, and a quoted path matches no glob, so the lane
+    # that owns it would read as unchanged.
+    def z(*argv):
+        return git(root, "-c", "core.quotePath=false", *argv).stdout.split("\0")
+
     status = {}
-    for line in git(root, "diff", "--name-status", "--no-renames", since).stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2:
-            status[parts[-1]] = parts[0]
+    words = z("diff", "--name-status", "-z", "--no-renames", since)
+    i = 0
+    while i + 1 < len(words) and words[i]:
+        status[words[i + 1]] = words[i]
+        i += 2
     numstat = {}
-    for line in git(root, "diff", "--numstat", "--no-renames", since).stdout.splitlines():
-        parts = line.split("\t")
+    for rec in z("diff", "--numstat", "-z", "--no-renames", since):
+        parts = rec.split("\t")
         if len(parts) >= 3:
             numstat[parts[2]] = (parts[0], parts[1])
     out = []
@@ -293,9 +310,17 @@ def cmd_changed(args):
         if st == "M" and numstat.get(path) == ("0", "0"):
             continue
         out.append(path)
-    untracked = git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
+    untracked = z("ls-files", "-z", "--others", "--exclude-standard")
     out.extend(p for p in untracked if p and p not in status)
-    sys.stdout.write("".join(p + "\n" for p in sorted(set(out))))
+    paths = sorted(set(out))
+    if any("\n" in p for p in paths):
+        # One path a line cannot hold a newline: every lane runs whole.
+        sys.stdout.write("#force-all: a changed path holds a newline\n")
+        paths = [p for p in paths if "\n" not in p]
+    sys.stdout.write("".join(p + "\n" for p in paths))
+    # A deleted module is in no test's import graph any more (vitest drops a
+    # dependency that does not exist), so the path stage is told by name.
+    sys.stdout.write("".join(f"#deleted: {p}\n" for p in paths if status.get(p) == "D"))
     return 0
 
 
@@ -312,6 +337,8 @@ def parse_select(spec):
     if ":" not in spec:
         return "bad", {}
     kind, rest = spec.split(":", 1)
+    if kind == "whole":
+        return ("whole", {"reason": rest}) if rest and not re.search(r"[\s,]", rest) else ("bad", {})
     parts = [r for r in rest.split(",") if r]
     if kind not in ("graph", "roots") or not parts:
         return "bad", {}
@@ -453,14 +480,24 @@ class Package:
         self.dir = directory.rstrip("/")
         listed = git(root, "ls-files", "-z", "--", self.dir).stdout.split("\0")
         whole = self.dir in WHOLE_TEST_PACKAGES
+        self.modules = [p for p in listed if p and ext_of(p) in MODULE_EXTENSIONS and "/node_modules/" not in p]
         self.files = [
-            p for p in listed
-            if p and ext_of(p) in MODULE_EXTENSIONS and "/node_modules/" not in p
-            and (whole or SUPPORT_PATH_RE.search(p[len(self.dir) + 1:] if p.startswith(self.dir + "/") else p))
+            p for p in self.modules
+            if whole or SUPPORT_PATH_RE.search(p[len(self.dir) + 1:] if p.startswith(self.dir + "/") else p)
         ]
         self._walkers = None
         self._opaque = None
+        self._dynamic = None
+        self._walker_modules = None
+        self._rooted = None
         self._grep_cache = {}
+
+    def read(self, rel):
+        try:
+            with open(os.path.join(self.root, rel), encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+        except OSError:
+            return ""
 
     def grep(self, fixed=None, regex=None, files=None):
         """The files among `files` (default: the package's tests and support)
@@ -502,6 +539,228 @@ class Package:
         if self._opaque is None:
             self._opaque = self.grep(regex=OPAQUE_RE)
         return self._opaque
+
+    @property
+    def dynamic(self):
+        """Tests and support files that import a module by a path computed at
+        run time (`import(/* @vite-ignore */ path.join(uiLib, "x.ts"))`). vite
+        cannot follow such an import, so nothing the loaded module imports in
+        turn is in the test's graph."""
+        if self._dynamic is None:
+            self._dynamic = [f for f in self.grep(regex=r"import\(|@vite-ignore") if computed_import(self.read(f))]
+        return self._dynamic
+
+    @property
+    def walker_modules(self):
+        """Every module of the package that walks a directory, product code
+        included: a test that hands one a root walks that root."""
+        if self._walker_modules is None:
+            self._walker_modules = set(self.grep(regex=WALKER_RE, files=self.modules))
+        return self._walker_modules
+
+    @property
+    def rooted(self):
+        """For each test and support file, the paths it builds from its own
+        location (rooted_paths), with whether it walks: by itself, or through
+        a module it imports directly."""
+        if self._rooted is None:
+            self._rooted = {}
+            walkers = set(self.walkers)
+            for f in self.grep(regex=r"import\.meta\.(url|dirname)|__dirname"):
+                text = self.read(f)
+                always, walked = rooted_paths(self.root, self.dir, f, text)
+                if not always and not walked:
+                    continue
+                walks = f in walkers or any(m in self.walker_modules for m in relative_imports(self.root, f, text))
+                self._rooted[f] = (always, walked, walks)
+        return self._rooted
+
+
+def computed_import(text):
+    """Does the text import a module by a path that is not a literal?"""
+    if "@vite-ignore" in text:
+        return True
+    for m in re.finditer(r"\bimport\(", text):
+        i = m.end()
+        while True:
+            while i < len(text) and text[i].isspace():
+                i += 1
+            if text.startswith("/*", i):
+                j = text.find("*/", i + 2)
+                if j < 0:
+                    return True
+                i = j + 2
+                continue
+            if text.startswith("//", i):
+                j = text.find("\n", i)
+                i = len(text) if j < 0 else j
+                continue
+            break
+        if i >= len(text):
+            continue
+        c = text[i]
+        if c in "\"')":
+            continue
+        if c == "`":
+            j = text.find("`", i + 1)
+            if j >= 0 and "${" not in text[i:j]:
+                continue
+        return True
+    return False
+
+
+def _split_args(text, start):
+    """The top-level arguments of the call whose `(` is at text[start - 1],
+    as source strings, or None when the call does not close."""
+    args, depth, cur, i, quote = [], 0, [], start, None
+    while i < len(text):
+        c = text[i]
+        if quote:
+            cur.append(c)
+            if c == "\\" and i + 1 < len(text):
+                cur.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "\"'`":
+            quote = c
+            cur.append(c)
+        elif c in "([{":
+            depth += 1
+            cur.append(c)
+        elif c in ")]}":
+            if depth == 0:
+                args.append("".join(cur).strip())
+                return [a for a in args if a]
+            depth -= 1
+            cur.append(c)
+        elif c == "," and depth == 0:
+            args.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    return None
+
+
+_SELF_DIR = re.compile(
+    r"^(?:import\.meta\.dirname|__dirname"
+    r"|(?:path\.)?dirname\(\s*(?:url\.)?fileURLToPath\(\s*import\.meta\.url\s*\)\s*\))$"
+)
+_URL = re.compile(r"new URL\(\s*([\"'])([^\"'`$]*)\1\s*,\s*import\.meta\.url\s*\)")
+_LITERAL = re.compile(r"^([\"'])(.*)\1$", re.S)
+
+
+def _eval_path(expr, here, known):
+    """A path expression built from the file's own location, as
+    ("path", <repo path>) for a literal one, ("prefix", <repo dir>) for one
+    that goes on past what the source spells (a template hole, a variable),
+    or None when it does not start from the file's location."""
+    expr = expr.strip()
+    expr = re.sub(r"^(?:url\.)?fileURLToPath\((.*)\)$", r"\1", expr, flags=re.S).strip()
+    expr = re.sub(r"\.(?:pathname|href)$", "", expr)
+    if _SELF_DIR.match(expr):
+        return ("path", here)
+    if re.match(r"^[A-Za-z_$][\w$]*$", expr):
+        return known.get(expr)
+    m = _URL.match(expr)
+    if m and m.end() == len(expr):
+        return ("path", posixpath.normpath(posixpath.join(here, m.group(2) or ".")))
+    m = re.match(r"^(?:path\.)?(?:join|resolve)\(", expr)
+    if not m:
+        return None
+    args = _split_args(expr, m.end())
+    if not args:
+        return None
+    cur = _eval_path(args[0], here, known)
+    if cur is None or cur[0] == "prefix":
+        return cur
+    path = cur[1]
+    for arg in args[1:]:
+        lit = _LITERAL.match(arg)
+        if lit is None and arg.startswith("`") and arg.endswith("`") and "${" not in arg:
+            lit = re.match(r"^(`)(.*)`$", arg, re.S)
+        if lit is not None:
+            if lit.group(2).startswith("/"):
+                return None
+            path = posixpath.normpath(posixpath.join(path, lit.group(2)))
+            continue
+        if arg.startswith("`"):
+            head = arg[1:].split("${", 1)[0]
+            head = head.rsplit("/", 1)[0] if "/" in head else ""
+            return ("prefix", posixpath.normpath(posixpath.join(path, head)))
+        return ("prefix", path)
+    return ("path", path)
+
+
+def rooted_paths(root, package_dir, rel, text):
+    """The paths a file builds from its own location: `new URL("../../",
+    import.meta.url)`, `path.join(__dirname, "..", "fixtures")`, a name bound
+    to one of those, and a template hole on the end (`recipes/${name}.json`).
+    Returns (always, walked): directories it reads an unknown file from (a
+    template hole) and files it names, which count on any change under them;
+    and the literal directories, which count only for a file that walks.
+
+    A directory at or above the lane's package root is left out: a test that
+    builds every path from the repository root names the subdirectory it reads,
+    and that name is the reference and walker rules' business."""
+    here = posixpath.dirname(rel)
+    known = {}
+    assign = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*")
+    for _ in range(2):
+        for m in assign.finditer(text):
+            end = text.find(";", m.end())
+            nl = text.find("\n\n", m.end())
+            stop = min(x for x in (end, nl, len(text)) if x >= 0)
+            value = _eval_path(text[m.end():stop], here, known)
+            if value is not None:
+                known[m.group(1)] = value
+    found = list(known.values())
+    for m in re.finditer(r"(?:\bpath\.)?\b(?:join|resolve)\(|new URL\(", text):
+        if m.group(0).startswith("new URL"):
+            um = _URL.match(text, m.start())
+            if um:
+                found.append(("path", posixpath.normpath(posixpath.join(here, um.group(2) or "."))))
+            continue
+        args = _split_args(text, m.end())
+        if args:
+            value = _eval_path(text[m.start():m.end()] + ", ".join(args) + ")", here, known)
+            if value is not None:
+                found.append(value)
+    pkg = package_dir.rstrip("/")
+    always, walked = set(), set()
+    for kind, path in found:
+        if path in (".", "") or path.startswith("../") or path == ".." or pkg == path or pkg.startswith(path + "/"):
+            continue
+        if kind == "prefix":
+            always.add(path)
+        elif os.path.isdir(os.path.join(root, path)):
+            walked.add(path)
+        else:
+            always.add(path)
+    return sorted(always), sorted(walked)
+
+
+IMPORT_SPEC = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["'](\.{1,2}/[^"']+)["']""")
+
+
+def relative_imports(root, rel, text):
+    """The package files a module imports by a relative specifier."""
+    here = posixpath.dirname(rel)
+    out = []
+    for m in IMPORT_SPEC.finditer(text):
+        target = posixpath.normpath(posixpath.join(here, m.group(1)))
+        stem = re.sub(r"\.(?:[cm]?js|jsx)$", "", target)
+        for cand in (
+            target,
+            *(stem + e for e in (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx")),
+            *(target + "/index" + e for e in (".ts", ".tsx", ".js", ".mjs")),
+        ):
+            if os.path.isfile(os.path.join(root, cand)):
+                out.append(cand)
+                break
+    return out
 
 
 def without_ext(path):
@@ -587,10 +846,16 @@ def decide_roots(lane, roots, changed):
     return "skip:no-change-in-roots"
 
 
-def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits):
+def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits, deleted=frozenset()):
     reach = roots["reach"]
     candidate = ""
     member = []
+    # What a computed import() may load: anything in the reach, and, for a
+    # file that builds a path into one of the lane's read-only roots (the
+    # runtime's *.ui-parity tests load ui/src modules), anything under that
+    # root.
+    reach_change = any(not is_doc(p) and in_reach(p, reach) for p in changed)
+    read_changes = [g for g in roots["read"] for p in changed if not is_doc(p) and matches(p, g)]
 
     def collects(test_path):
         """Does this lane run that test file? Unknown counts as yes."""
@@ -625,6 +890,11 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
             # finds by its import name.
             if TEST_FILE_RE.search(p) and not collects(p):
                 continue
+            # A deleted module is in no test's graph: vitest drops a
+            # dependency that does not exist, so the tests still importing it
+            # would select nothing and read as unaffected while they fail.
+            if p in deleted and not TEST_FILE_RE.search(p):
+                return f"full:{token('deleted=' + p)}", None
             candidate = candidate or "candidate:in-reach"
             continue
         return f"full:{token('non-module=' + p)}", None
@@ -659,18 +929,48 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
             snaps.append(t)
     reference = pkg.grep(fixed=sorted(ref_pats))
     walker = pkg.grep(fixed=sorted(walk_pats), files=pkg.walkers) if walk_pats else []
+    # Paths a file builds from its own location: a template hole or a named
+    # file counts on any change under it, a literal directory only for a file
+    # that walks (itself, or through a module it imports, as the refusal
+    # guard walks runtime/src through tool-refusal.producers.ts).
+    rooted = []
+    for f, (always, walked, walks) in pkg.rooted.items():
+        if any(p == d or p.startswith(d + "/") for p in changed for d in always) or (
+            walks and any(p.startswith(d + "/") for p in changed for d in walked)
+        ):
+            rooted.append(f)
+
+    def loads_from_changed_read_root(f):
+        always, walked, _ = pkg.rooted.get(f, ([], [], False))
+        return any(matches(rp, g) or matches(rp + "/x", g) for g in read_changes for rp in (*always, *walked))
+
+    dynamic = [f for f in pkg.dynamic if reach_change or (read_changes and loads_from_changed_read_root(f))]
     if not candidate:
         # A hit that is a test file counts only if this lane runs it; a hit
         # that is a helper counts always, since any test may import it.
         def counts(f):
             return not TEST_FILE_RE.search(f) or collects(f)
 
+        def counts_dynamic(f):
+            # Every UI change reaches the runtime lanes' computed imports, so
+            # a helper that does one (test/helpers/import-fresh.ts) counts
+            # only through a file that imports it by name: a test this lane
+            # runs, or another helper. A lane none of whose tests can load it
+            # spends no runner on finding that out.
+            if TEST_FILE_RE.search(f):
+                return collects(f)
+            return any(g != f and counts(g) for g in pkg.grep(fixed=sorted(reference_patterns(f, directory))))
+
         if any(counts(f) for f in reference):
             candidate = "candidate:reference"
         elif any(counts(f) for f in walker):
             candidate = "candidate:walker"
+        elif any(counts(f) for f in rooted):
+            candidate = "candidate:rooted"
         elif any(counts(f) for f in snaps):
             candidate = "candidate:snapshot"
+        elif any(counts_dynamic(f) for f in dynamic):
+            candidate = "candidate:dynamic-import"
     if not candidate:
         return "skip:no-change-in-reach", None
     detail = None
@@ -678,14 +978,16 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
         detail = {
             "reference": reference,
             "walker": walker,
+            "rooted": sorted(rooted),
             "snapshotTests": sorted(set(snaps)),
             "opaqueSupport": pkg.opaque,
+            "dynamicImport": dynamic,
         }
     return candidate, detail
 
 
 def cmd_scope(args):
-    changed, force = read_changed(args.changed)
+    changed, force, deleted = read_changed(args.changed)
     packages = {"__root__": args.root}
     hits = {} if args.hits_out else None
     out = []
@@ -708,11 +1010,13 @@ def cmd_scope(args):
             scope = "full:undeclared"
         elif kind == "bad":
             scope = f"full:{token('bad-select=' + spec)}"
+        elif kind == "whole":
+            scope = f"full:{roots['reason']}"
         elif kind == "roots":
             scope = decide_roots(lane, roots["reach"], changed)
         else:
             is_tp = resolves_to_test_parallel(args.root, directory, command)
-            scope, detail = decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits)
+            scope, detail = decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits, deleted)
             if detail is not None:
                 hits[lane] = detail
         out.append(f"{lane}\t{scope}")
@@ -720,25 +1024,6 @@ def cmd_scope(args):
     if args.hits_out:
         with open(args.hits_out, "w", encoding="utf-8") as fh:
             json.dump(hits, fh, indent=1, sort_keys=True)
-    return 0
-
-
-def cmd_boot(args):
-    changed, force = read_changed(args.changed)
-    roots = []
-    with open(args.reach, encoding="utf-8") as fh:
-        for raw in fh:
-            line = raw.split("#", 1)[0].strip()
-            if line:
-                roots.append(line)
-    if force:
-        print(f"full:{token('force-all=' + force)}")
-    elif (hit := next((p for p in changed if matches_any(p, GLOBAL_TRIGGERS)), None)):
-        print(f"full:{token('global-trigger=' + hit)}")
-    elif not roots:
-        print("full:undeclared")
-    else:
-        print(decide_roots("boot-matrix", roots, changed))
     return 0
 
 
@@ -752,16 +1037,10 @@ def main():
     s.add_argument("--root", required=True)
     s.add_argument("--changed", required=True)
     s.add_argument("--hits-out")
-    b = sub.add_parser("boot")
-    b.add_argument("--root", required=True)
-    b.add_argument("--changed", required=True)
-    b.add_argument("--reach", required=True)
     args = ap.parse_args()
     if args.cmd == "changed":
         return cmd_changed(args)
-    if args.cmd == "scope":
-        return cmd_scope(args)
-    return cmd_boot(args)
+    return cmd_scope(args)
 
 
 if __name__ == "__main__":

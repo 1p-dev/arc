@@ -43,17 +43,22 @@
  *   decided "no change in reach" against that list, so a test outside it means
  *   the list is wrong, and a warning names the path.
  *
- *   BY NAME: tests and helpers whose text names a changed file, or walks a
- *   directory holding one (lane-scope.py's reference and walker rules), and
- *   the tests a changed snapshot belongs to -- with every test that imports
- *   such a helper.
+ *   BY NAME: tests and helpers whose text names a changed file, walks a
+ *   directory holding one, or builds a path to it from their own location
+ *   (lane-scope.py's reference, walker and rooted rules), and the tests a
+ *   changed snapshot belongs to -- with every test that imports such a
+ *   helper.
  *
  *   OPAQUE: a test whose graph reaches runtime/dist (the eight plugin-sdk
  *   aliases platform-tests resolves through the build) is selected on any
- *   runtime change; one that reaches a loader in scripts/ci/opaque-loader-
- *   sites.json on any change under what that loader loads; one that spawns a
- *   process, loads through jiti or starts a worker (or imports a helper that
- *   does) on any change in reach.
+ *   runtime change; one that reaches a loader in scripts/ci/opaque-edges.json
+ *   on any change under what that loader loads; one that spawns a process,
+ *   loads through jiti or starts a worker (or imports a helper that does) on
+ *   any change in reach; and one that imports a module by a computed path
+ *   (or imports a helper that does) on any change in reach, or under a
+ *   read-only root it builds a path into (the runtime's *.ui-parity tests
+ *   load ui/src modules), since nothing the loaded module imports is in its
+ *   graph.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -375,8 +380,14 @@ const isDoc = (rel) => matchesAny(rel, DOC_GLOBS) && !matchesAny(rel, NOT_DOC_GL
 export function selectTests({ root, specsWithDeps, changed, reach, hits, edges }) {
   const abs = (rel) => path.join(root, rel);
   const changedAbs = new Set(changed.map(abs));
-  const reference = new Set([...(hits.reference ?? []), ...(hits.walker ?? []), ...(hits.snapshotTests ?? [])].map(abs));
+  const reference = new Set(
+    [...(hits.reference ?? []), ...(hits.walker ?? []), ...(hits.rooted ?? []), ...(hits.snapshotTests ?? [])].map(abs),
+  );
   const opaqueSupport = new Set((hits.opaqueSupport ?? []).map(abs));
+  // lane-scope.py lists these only when something a computed import() may
+  // load changed: anything in the reach, or anything under a read-only root
+  // the file builds a path into.
+  const dynamicImport = new Set((hits.dynamicImport ?? []).map(abs));
   const nonDoc = changed.filter((rel) => !isDoc(rel));
   const inReachChange = nonDoc.some((rel) => matchesAny(rel, reach));
   const built = edges.built.map((b) => ({
@@ -418,6 +429,8 @@ export function selectTests({ root, specsWithDeps, changed, reach, hits, edges }
     } else if (all.some((f) => reference.has(f))) {
       why = "reference";
     } else if (inReachChange && all.some((f) => opaqueSupport.has(f))) {
+      why = "opaque";
+    } else if (all.some((f) => dynamicImport.has(f))) {
       why = "opaque";
     } else if (deps.some((f) => inBuilt(f)?.changed)) {
       why = "opaque";

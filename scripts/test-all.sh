@@ -95,6 +95,17 @@ fi
 # Announced on every run that uses it, so a log carrying fake exits cannot be
 # mistaken for evidence by someone reading only the table.
 [ -n "$FAKE_RC" ] && echo "test-all: FAKE LANE EXIT CODES ACTIVE (${FAKE_RC}) -- PIN RUN, NOT EVIDENCE"
+# PIN-ONLY GRAPH STAGE. TEST_ALL_FAKE_SELECTOR=<script> runs in place of
+# scripts/ci/affected-tests.mjs (with bash, and the same arguments), so the
+# changed-files fallbacks -- a selection that fails runs the lane whole, an
+# affected run that collects fewer files than it was handed is not clean --
+# are pinned by running this script. Behind the same allow flag, and announced.
+FAKE_SELECTOR="${TEST_ALL_FAKE_SELECTOR:-}"
+if [ -n "$FAKE_SELECTOR" ] && [ "${TEST_ALL_ALLOW_FAKE:-0}" != "1" ]; then
+  echo "REFUSING: TEST_ALL_FAKE_SELECTOR is set but TEST_ALL_ALLOW_FAKE=1 is not." >&2
+  exit 7
+fi
+[ -n "$FAKE_SELECTOR" ] && echo "test-all: FAKE GRAPH STAGE ACTIVE (${FAKE_SELECTOR}) -- PIN RUN, NOT EVIDENCE"
 fake_rc_for() {
   [ -n "$FAKE_RC" ] || return 1
   printf '%s' "$FAKE_RC" | tr ',' '\n' \
@@ -183,7 +194,7 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 # below). Its own table and not a sixth add_lane field: `IFS=$'\t' read` treats
 # a tab as whitespace and collapses empty fields, and most lanes leave the fifth
 # one empty, so a sixth would be read as the fifth and become the lane's shard
-# mechanism. Two kinds, decided by scripts/lane-scope.py:
+# mechanism. Three kinds, decided by scripts/lane-scope.py:
 #
 #   roots:<glob>,...  the lane builds or checks what it reads (type-checks,
 #                     linters, builds, boot probes): it runs whole when a
@@ -195,6 +206,8 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"$'\t'"${5:-}"); }
 #                     the lane a candidate only when a test names or walks the
 #                     changed file; `full:<glob>` makes the lane full whenever
 #                     it changes.
+#   whole:<reason>    the lane runs whole in every changed-files run, whatever
+#                     changed (runtime-e2e, below).
 #
 # A lane with no declaration runs whole in a changed-files run (full:undeclared),
 # and a pin (platform-tests/unit/ci-lane-scope.test.ts) requires every lane to
@@ -209,7 +222,10 @@ RUNTIME_REACH="runtime/**,services/search-indexer/contracts/**,read:ui/index.htm
 # ui/tsconfig.app.json and the vite/vitest aliases pull these runtime files in.
 UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/entry-point-schema.d.mts"
 # The UI's tests import the same, and flowdown's entry-point schema module.
-UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**"
+# They also READ the runtime's card recipes, several through a template
+# (`recipes/${name}.json`, the name a bare string), so a change to one makes
+# the lane full rather than leaving it to a match on the file's name.
+UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
 # platform-tests follows imports into runtime source, its extensions, test
 # helpers, scripts and assets, the UI, flowdown, plugin, the deploy scripts, the
 # web SDK, the search indexer and the repository's own scripts (tsconfig
@@ -359,7 +375,8 @@ fi
 # Type-aware, so it needs the type graph and is slower than a plain lint (16s on
 # the dev box over ~10k files). Still the cheapest lane in the table.
 add_lane runtime-lint       runtime "pnpm lint" no-counts
-set_select runtime-lint "roots:runtime/**"
+# The search indexer's contract module is part of its type program (below).
+set_select runtime-lint "roots:runtime/**,services/search-indexer/contracts/**"
 # THE REST OF `pnpm check`, which nothing here ran either. The linter above was
 # only the ninth of twenty-nine steps; the other twenty-seven are five generator
 # and pin checks, the formatter, the plugin-sdk export sync, and TWENTY bespoke
@@ -421,7 +438,11 @@ set_select web-sdk "graph:packages/web-sdk/**"
 # vitest.e2e.config.ts, because the two lanes above run through that config.
 if [ "$WITH_E2E" = "1" ]; then
   add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts" tests vitest
-  set_select runtime-e2e "roots:runtime/**,packages/web-sdk/**,planning/a2a-agent-sharing/sdk-proof/**"
+  # WHOLE in every changed-files run. The base a changed-files run names is
+  # usually one that ran without --with-e2e (the dispatch router-testing
+  # recommends sets with_e2e=no), so a skip here would cite as evidence a run
+  # that never ran this lane, and nothing can check what the base ran.
+  set_select runtime-e2e "whole:opt-in-lane-base-unchecked"
 fi
 
 # A lane whose fixtures install OUTSIDE its own package says so before it runs.
@@ -518,7 +539,11 @@ add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 # runner. UNSET, which is every local run, adds nothing: the command is exactly
 # `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
 add_tc tc-runtime     runtime             'pnpm tsgo ${PLAYER_ONE_TSGO_CHECKERS:+--checkers "$PLAYER_ONE_TSGO_CHECKERS"}'
-set_select tc-runtime "roots:runtime/**"
+# runtime/tsconfig.json's program reaches one module outside runtime/:
+# src/gateway/session-reader-contract.test.ts imports the search indexer's
+# check-shape.mjs, typed by its check-shape.d.mts (checked 2026-10-16 by
+# resolving every relative import in runtime/src and runtime/test).
+set_select tc-runtime "roots:runtime/**,services/search-indexer/contracts/**"
 add_tc tc-ui           ui                   "npm run typecheck"
 set_select tc-ui "roots:$UI_ROOTS"
 add_tc tc-tests        platform-tests       "npm run typecheck"
@@ -688,7 +713,9 @@ select_lane() {
   SEL_M=""
   SEL_BREAKDOWN=""
   SEL_CMD=""
-  out="$(node "$ROOT/scripts/ci/affected-tests.mjs" --root "$ROOT" --lane "$name" --dir "$dir" \
+  local -a selector=(node "$ROOT/scripts/ci/affected-tests.mjs")
+  [ -n "$FAKE_SELECTOR" ] && selector=(bash "$FAKE_SELECTOR")
+  out="$("${selector[@]}" --root "$ROOT" --lane "$name" --dir "$dir" \
     --command "$cmd" --shard "${SHARD:-1/1}" --changed "$OUT/changed.txt" \
     --reach "$reach" --hits "$OUT/lane-scope-hits.json" \
     --out "$OUT/$name.selection.json" --select-out "$OUT/$name.select-files.json" \

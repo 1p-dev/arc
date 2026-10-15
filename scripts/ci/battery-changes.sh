@@ -56,12 +56,33 @@ else
   base="$(git rev-parse --verify "FETCH_HEAD^{commit}")"
 fi
 
-git diff --name-only --no-renames "$base" "$SHA" > "$OUT/changed.txt"
-count="$(grep -c . "$OUT/changed.txt" || true)"
+# NUL-separated and unquoted (-z, core.quotePath=false): git C-quotes a path
+# holding a non-ASCII byte, a quote or a backslash, and a quoted path matches
+# no lane's globs, so the lane that owns it would read as unchanged. A path
+# with a newline cannot be one line of the list, so it runs every lane whole.
+# A deleted file is also named on a `#deleted:` line: vitest drops a
+# dependency that no longer exists, so no test's graph shows it, and
+# scripts/lane-scope.py runs a lane whole for a deleted module in its reach.
+git -c core.quotePath=false diff --name-status -z --no-renames "$base" "$SHA" > "$OUT/changed.z"
+force=""
+: > "$OUT/changed.txt"
+deleted=""
+while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+  case "$path" in
+    *$'\n'*)
+      force="a changed path holds a newline"
+      continue
+      ;;
+  esac
+  printf '%s\n' "$path" >> "$OUT/changed.txt"
+  [ "$status" = "D" ] && deleted="${deleted}#deleted: ${path}"$'\n'
+done < "$OUT/changed.z"
+rm -f "$OUT/changed.z"
+printf '%s' "$deleted" >> "$OUT/changed.txt"
+count="$(grep -cv '^#' "$OUT/changed.txt" || true)"
 echo "battery-changes: ${count:-0} file(s) differ between ${base} and ${SHA}"
 
-force=""
-if [ -n "$WORKFLOW_SHA" ]; then
+if [ -z "$force" ] && [ -n "$WORKFLOW_SHA" ]; then
   if ! have_or_fetch "$WORKFLOW_SHA"; then
     force="the workflow file's commit ${WORKFLOW_SHA} could not be read"
   else
