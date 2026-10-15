@@ -185,7 +185,7 @@ describe("agents registered by file", () => {
     writeAgent(fixture, "beta", {
       id: "beta",
       // Registration config that must never reach the full-text index.
-      sandbox: { docker: { env: { API_TOKEN: "do-not-index-7731" } } },
+      sandbox: { docker: { env: { API_TOKEN: "do-not-index-7731" } } }, // secret-scan-ok: fake token, the fixture proves it is never indexed
     });
     writeProfile(fixture, "beta", {
       agentId: "beta",
