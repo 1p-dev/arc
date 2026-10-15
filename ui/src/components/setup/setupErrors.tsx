@@ -2,6 +2,7 @@
 import { Info, TriangleAlert } from "lucide-react";
 import { PlayerOneAuthHttpError, PlayerOneAuthNetworkError } from "@/gateway/playerOneAuthApi";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import type { PlatformSignInErrorCode } from "@/lib/platform-sign-in";
 
 export interface ErrorInfo {
   title: string;
@@ -38,6 +39,81 @@ const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
   description:
     "Something went wrong. Try again, or contact support if the problem continues.",
 };
+
+// ---------------------------------------------------------------------------
+// Sign in with Player One (planning/platform-sign-in/PLAN.md, "UI")
+// ---------------------------------------------------------------------------
+
+/** The one button on a platform-backed installation's login page. */
+export const PLATFORM_SIGN_IN_BUTTON = "Sign in with Player One";
+
+/** The button offered when the account that came back has no access here. */
+export const PLATFORM_SIGN_IN_ANOTHER_ACCOUNT = "Sign in with another account";
+
+/** The line under the heading on a platform-backed installation's login page. */
+export const PLATFORM_SIGN_IN_INTRO = "Use your Player One account to open this installation.";
+
+/** The button while the one-time code is being exchanged for a session. */
+export const PLATFORM_SIGN_IN_COMPLETING = "Signing you in…";
+
+/**
+ * Inside the Sidekick panel the host signs the frame in; a redirect to the
+ * auth server from inside a frame would be blocked, and must never be tried.
+ */
+export const PLATFORM_SIGN_IN_FROM_PANEL = "Sign in from the Sidekick panel to use this installation here.";
+
+/**
+ * The installation is set up for platform sign-in but cannot reach the auth
+ * server yet. Calm, like INSTANCE_RECONNECTING: the form keeps checking, and
+ * there is no password to fall back to, so the honest thing is to say so.
+ */
+export const PLATFORM_SIGN_IN_UNAVAILABLE: ErrorInfo = {
+  title: "Sign-in is temporarily unavailable",
+  description:
+    "This installation cannot reach Player One right now. We'll keep checking and the button will work as soon as it can.",
+};
+
+/** The auth server signed the person in, but their account has no access to this installation. */
+export const PLATFORM_ACCESS_DENIED: ErrorInfo = {
+  title: "Your Player One account has no access to this instance",
+  description: "Sign in with another account, or ask whoever runs this installation to add you.",
+};
+
+/** The auth server wants a fresh sign-in; nothing is wrong. */
+export const PLATFORM_LOGIN_REQUIRED: ErrorInfo = {
+  title: "Please sign in again",
+  description: "Your Player One sign-in has ended. Sign in once more to carry on.",
+};
+
+/** The gateway did not recognise the state that came back: it expired or belongs to another browser. */
+export const PLATFORM_STATE_INVALID: ErrorInfo = {
+  title: "Sign-in did not complete",
+  description: "The sign-in took too long or was started in another browser. Try again.",
+};
+
+/** The gateway could not finish the exchange with the auth server, or the auth server refused. */
+export const PLATFORM_SIGN_IN_FAILED: ErrorInfo = {
+  title: "Sign-in could not be completed",
+  description: "Try again. If this keeps happening, contact support.",
+};
+
+/**
+ * The copy for each code the gateway puts on `/login?error=`. Only these
+ * codes are ever read off the query, so nothing from it reaches the page.
+ */
+export function getPlatformSignInErrorInfo(code: PlatformSignInErrorCode): ErrorInfo {
+  switch (code) {
+    case "access_denied":
+      return PLATFORM_ACCESS_DENIED;
+    case "login_required":
+      return PLATFORM_LOGIN_REQUIRED;
+    case "state_invalid":
+      return PLATFORM_STATE_INVALID;
+    case "exchange_failed":
+    case "sign_in_failed":
+      return PLATFORM_SIGN_IN_FAILED;
+  }
+}
 
 export function getErrorInfo(error: unknown): ErrorInfo {
   if (error instanceof PlayerOneAuthHttpError) {

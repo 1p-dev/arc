@@ -8,6 +8,10 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "PLAYER_ONE_GATEWAY_PASSWORD",
   "PLAYER_ONE_GATEWAY_TOKEN",
   "PLAYER_ONE_INTERNAL_SECRET",
+  // The confidential client's secret for sign in with Player One. Arrives
+  // through the environment only until the vault holds it (operator decision
+  // 3, 2026-10-15), and is scrubbed from agent children like the instance token.
+  "PLAYER_ONE_OIDC_CLIENT_SECRET",
   "PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY",
   "PLAYER_ONE_RUNTIME_GATEWAY_TOKEN",
   "PLAYER_ONE_SEED_PASSWORD",

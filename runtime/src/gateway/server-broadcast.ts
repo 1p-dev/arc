@@ -32,6 +32,11 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // `instance.overview`); node watchers receive updates via the explicit
   // per-watcher fan-out in `server-maintenance.ts`.
   "instance.overview.changed": [READ_SCOPE],
+  // The control plane's upgrade status for this instance moved. The READ scope
+  // matches the method: an operator who may call `platform.upgrade.status` may
+  // hear that its answer changed, and the role check keeps it off node-role
+  // companions, which have no upgrade banner to draw.
+  "platform.upgrade.changed": [READ_SCOPE],
 };
 
 export type GatewayBroadcastStateVersion = {

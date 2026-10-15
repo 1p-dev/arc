@@ -97,6 +97,7 @@ describe("agent protected path policy", () => {
     ["paired devices", () => path.join(stateDir, "devices", "paired.json")],
     ["pending device pairings", () => path.join(stateDir, "devices", "pending.json")],
     ["device sign-in sessions", () => path.join(stateDir, "devices", "auth-sessions.json")],
+    ["platform sign-in sessions", () => path.join(stateDir, "devices", "platform-sessions.json")],
     ["companion renewal keys", () => path.join(stateDir, "devices", "companion-keys.json")],
     ["device bootstrap tokens", () => path.join(stateDir, "devices", "bootstrap.json")],
     ["paired nodes", () => path.join(stateDir, "nodes", "paired.json")],

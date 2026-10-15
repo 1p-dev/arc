@@ -294,6 +294,10 @@ const ADVERTISED = [
   // (planning/exec-approvals/agent-permission-modes.md, section 9).
   "permission.request.list",
   "permission.request.resolve",
+  // The platform link (planning/platform-sign-in): the control plane's upgrade
+  // status for this instance, and the operator's button to start one.
+  "platform.upgrade.start",
+  "platform.upgrade.status",
   "poll",
   "project.avatar.icons.search",
   "project.avatar.set",
@@ -612,6 +616,14 @@ describe("the gateway hello frame", () => {
     // `ui.cards.changed` when the card moves (`server/ui-cards-events.ts`).
     expect(listGatewayMethods()).toEqual(expect.arrayContaining(["ui.cards.get", "ui.cards.list"]));
     expect(GATEWAY_EVENTS).toContain("ui.cards.changed");
+  });
+
+  it("advertises the platform upgrade pair beside their change event", () => {
+    // planning/platform-sign-in, "Platform link": a banner that reads
+    // `platform.upgrade.status` hears `platform.upgrade.changed` when the
+    // control plane's answer moves (`platform/platform-link.ts`).
+    expect(listGatewayMethods()).toEqual(expect.arrayContaining(["platform.upgrade.status", "platform.upgrade.start"]));
+    expect(GATEWAY_EVENTS).toContain("platform.upgrade.changed");
   });
 
   it("keeps the six ws-layer extraHandlers in the frame", () => {

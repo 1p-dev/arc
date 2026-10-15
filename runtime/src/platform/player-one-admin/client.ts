@@ -56,6 +56,43 @@ export interface VerifyDomainResponse {
   message?: string | null;
 }
 
+/** The release the control plane would roll this instance to. */
+export interface SidecarUpgradeTarget {
+  name: string;
+  gateway: string;
+  ui: string;
+}
+
+/**
+ * What the control plane says about an upgrade for this instance (camelCase,
+ * as it serializes its `SidecarUpgradeStatusResponse`). `current` is the control
+ * plane's own record of the running images, not read from the pod. `deadline`
+ * is set only while the instance waits in a rollout; `state` is its member
+ * state in that rollout, null outside one.
+ */
+export interface SidecarUpgradeStatus {
+  upgradeAvailable: boolean;
+  current: { gateway: string; ui: string };
+  target: SidecarUpgradeTarget | null;
+  deadline: string | null;
+  state: string | null;
+  operationId: string | null;
+}
+
+/**
+ * Who pressed Upgrade inside the instance. Audit attribution only: the control
+ * plane records it and never authorizes on it, and the instance vouches for it.
+ */
+export interface SidecarUpgradeRequest {
+  userId?: string;
+  userEmail?: string;
+}
+
+/** `202 Accepted`: the upgrade is queued, not done. Re-read the status later. */
+export interface SidecarUpgradeResponse {
+  operationId: string;
+}
+
 export type PlayerOneAdminFetch = typeof fetch;
 
 export class PlayerOneAdminApiError extends Error {
@@ -179,6 +216,22 @@ export class PlayerOneAdminClient {
 
   deleteBinding(bindingId: string): Promise<void> {
     return this.requestVoid("delete binding", "DELETE", `/api/sidecar/bindings/${encodeURIComponent(bindingId)}`);
+  }
+
+  getUpgradeStatus(): Promise<SidecarUpgradeStatus> {
+    return this.requestJson<SidecarUpgradeStatus>("get upgrade status", "GET", "/api/sidecar/upgrade");
+  }
+
+  /**
+   * Ask the control plane to upgrade this instance. A `202` answers with the
+   * operation id; the pod is replaced later, so the caller never observes the
+   * upgrade finish from inside. `409` (an operation is already active) and
+   * `400` (nothing published, a downgrade, already current, intent not active)
+   * surface as `PlayerOneAdminApiError` with the control plane's `{message}`
+   * body.
+   */
+  requestUpgrade(request: SidecarUpgradeRequest = {}): Promise<SidecarUpgradeResponse> {
+    return this.requestJson<SidecarUpgradeResponse>("request upgrade", "POST", "/api/sidecar/upgrade", request);
   }
 
   private async requestJson<T>(operation: string, method: string, path: string, body?: unknown): Promise<T> {

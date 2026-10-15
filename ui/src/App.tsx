@@ -298,6 +298,10 @@ const appRoutes = (
         gate above, so an unauthenticated visit gets the login
         form at this same URL and the query survives it. */}
     <Route path="/connect-device" element={<ConnectDevice />} />
+    {/* Where "Sign in with Player One" comes back to. Signed out, the gate
+        above shows the login form at this URL and the form finishes the
+        sign-in from the query; signed in, there is nothing to do here. */}
+    <Route path="/login" element={<Navigate to="/" replace />} />
     {/* Sidekick's desktop side panel. Outside <Layout> because
         it IS its own shell -- header, chat list, pickers and the
         ordinary chat inside them -- and reached nowhere else in

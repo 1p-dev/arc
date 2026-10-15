@@ -1,0 +1,429 @@
+import * as oidc from "openid-client";
+import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
+import { logInfo, logWarn } from "../logger.js";
+import {
+  PLAYER_ONE_OIDC_CLIENT_ID_ENV,
+  PLAYER_ONE_OIDC_ISSUER_ENV,
+  resolvePlayerOneOidcConfig,
+  type PlayerOneOidcConfig,
+  type PlayerOnePlatformClaims,
+} from "./player-one-auth-service.js";
+
+/**
+ * Sign in with Player One: the gateway as a confidential OpenID Connect client
+ * of the platform auth server (1p-platform ADR-013).
+ *
+ * The protocol itself is `openid-client`, certified and not reimplemented
+ * here: discovery, the authorize URL, the code exchange with PKCE, the
+ * expected state and nonce checks, ID token validation (signature, issuer,
+ * audience, expiry), the refresh grant, the end-session URL and revocation.
+ * This module puts that library behind the small interface the auth service
+ * and the HTTP handler call, so their tests run against a fake and the real
+ * adapter is tested once against a fake issuer.
+ *
+ * Discovery is lazy and retried with backoff. Nothing here runs at import time
+ * and nothing throws out of module scope: a wrong issuer must leave the login
+ * page saying sign-in is unavailable, never crash-loop the tenant.
+ */
+
+/**
+ * Why an OIDC call failed, in one word a log line can carry: one of this
+ * module's own codes, or the auth server's error code when it answered one.
+ */
+export type PlayerOneOidcErrorCode =
+  | "not_ready"
+  | "invalid_response"
+  | "exchange_failed"
+  | "end_session_unsupported"
+  | "revocation_unsupported";
+
+export class PlayerOneOidcError extends Error {
+  /** A `PlayerOneOidcErrorCode`, or the server's own `error` value. */
+  readonly code: string;
+
+  constructor(code: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PlayerOneOidcError";
+    this.code = code;
+  }
+}
+
+/**
+ * Why sign-in is unavailable, in words the login page may show. The page
+ * renders this to anyone, signed in or not, so the wire carries one of these
+ * fixed sentences and never the failure itself: that names addresses and
+ * library internals and goes to the gateway log only.
+ */
+export const PLAYER_ONE_OIDC_UNAVAILABLE_REASONS = {
+  issuer_unreachable: "The Player One auth server could not be reached.",
+  issuer_mismatch: "The Player One auth server does not answer for the configured issuer.",
+  discovery_failed: "The Player One auth server's configuration could not be read.",
+} as const;
+export type PlayerOneOidcUnavailableReason = keyof typeof PLAYER_ONE_OIDC_UNAVAILABLE_REASONS;
+export type PlayerOneOidcUnavailableMessage =
+  (typeof PLAYER_ONE_OIDC_UNAVAILABLE_REASONS)[PlayerOneOidcUnavailableReason];
+
+export type PlayerOneOidcStatus = { ready: true } | { ready: false; error: PlayerOneOidcUnavailableMessage };
+
+export type PlayerOneOidcExchangeResult = {
+  tokens: PlatformSessionTokens; // secret-scan-ok: type only
+  claims: PlayerOnePlatformClaims;
+};
+
+export interface PlayerOneOidcClient {
+  /** Where the auth server sends the browser back, as registered. */
+  readonly redirectUri: string;
+  /** The page the browser lands on afterwards: `<origin of the redirect URI>/login`, never from a request. */
+  readonly loginUrl: string;
+  randomCodeVerifier(): string;
+  codeChallenge(verifier: string): Promise<string>;
+  randomState(): string;
+  randomNonce(): string;
+  /** Runs discovery if it has not succeeded yet, and says whether sign-in is possible right now. */
+  probe(): Promise<PlayerOneOidcStatus>;
+  buildAuthorizationUrl(params: {
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+    prompt?: "login";
+  }): Promise<string>;
+  /**
+   * The code exchange, with every check the library offers: the verifier, the
+   * expected state and the expected nonce, and the ID token validated. The
+   * query is the callback's own; the redirect URI sent to the token endpoint
+   * is always the configured one.
+   */
+  exchangeCode(params: {
+    callbackQuery: string;
+    codeVerifier: string;
+    expectedState: string;
+    expectedNonce: string;
+  }): Promise<PlayerOneOidcExchangeResult>;
+  /** The refresh grant, answered as the auth service's loop reads it; never throws. */
+  refresh(refreshToken: string): Promise<PlatformRefreshOutcome>;
+  buildEndSessionUrl(params: { idToken: string; state: string }): Promise<string>;
+  /** Revocation of a refresh token, best effort by the caller's choice; rejects on failure. */
+  revoke(refreshToken: string): Promise<void>;
+}
+
+export type PlayerOneOidcClientOptions = {
+  now?: () => number;
+  /** Per-request timeout, seconds; discovery and every grant share it. */
+  requestTimeoutSeconds?: number;
+  /** First retry delay after a failed discovery; doubles up to `maxRetryDelayMs`. */
+  retryDelayMs?: number;
+  maxRetryDelayMs?: number;
+};
+
+const DEFAULT_REQUEST_TIMEOUT_SECONDS = 10;
+const DEFAULT_RETRY_DELAY_MS = 2_000;
+const DEFAULT_MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
+/** When the token endpoint does not say, assume the platform's documented access token lifetime. */
+const DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS = 300;
+const MAX_ERROR_DESCRIPTION_CHARS = 200;
+
+/** The platform's two refusals; anything else from the token endpoint is an outage. */
+const REFUSAL_CODES = new Set(["invalid_grant", "access_denied"]);
+
+/**
+ * One line about an error, safe for a log and for the login page. Library
+ * messages name the step that failed and the server's error code; neither
+ * names a secret. Control characters are stripped because a server's
+ * `error_description` is free text from another origin.
+ */
+export function describePlayerOneOidcError(error: unknown): string {
+  let text: string;
+  if (error instanceof oidc.ResponseBodyError) {
+    text = `${error.error} (HTTP ${error.status})`;
+  } else if (error instanceof oidc.AuthorizationResponseError) {
+    text = `authorization response error ${error.error}`;
+  } else if (error instanceof oidc.WWWAuthenticateChallengeError) {
+    text = `unauthorized (HTTP ${error.response.status})`;
+  } else if (error instanceof Error) {
+    text = error.message || error.name;
+    if (error.cause instanceof Error && error.cause.message) {
+      text = `${text}: ${error.cause.message}`;
+    } else if (error.cause instanceof Response) {
+      // The library's "unexpected HTTP response status code" carries the
+      // response as its cause; the status is the useful half of that.
+      text = `${text} (HTTP ${error.cause.status})`;
+    }
+  } else {
+    text = String(error);
+  }
+  const clean = stripControlCharacters(text).trim();
+  return clean.length > MAX_ERROR_DESCRIPTION_CHARS ? `${clean.slice(0, MAX_ERROR_DESCRIPTION_CHARS)}...` : clean;
+}
+
+/** The library's code for "the document names another issuer" (`oauth4webapi`'s `JSON_ATTRIBUTE_COMPARISON`). */
+const ISSUER_MISMATCH_CODE = "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED";
+/** `fetch` rejects with these names when the request was cut short rather than answered. */
+const REQUEST_CUT_SHORT_NAMES = new Set(["AbortError", "TimeoutError"]);
+
+/**
+ * Which fixed sentence a failed discovery maps to. Nothing listening, no such
+ * host, or the request timing out is "unreachable" (a `TypeError` from
+ * `fetch`, or an abort, anywhere down the cause chain); a document naming
+ * another issuer is the one misconfiguration worth naming; everything else,
+ * a 404 or 5xx, a body that is not the document, is "could not be read".
+ */
+export function unavailableReasonFor(error: unknown): PlayerOneOidcUnavailableReason {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth += 1) {
+    if (typeof current === "object" && (current as { code?: unknown }).code === ISSUER_MISMATCH_CODE) {
+      return "issuer_mismatch";
+    }
+    if (current instanceof TypeError) {
+      return "issuer_unreachable";
+    }
+    if (typeof current === "object" && REQUEST_CUT_SHORT_NAMES.has(String((current as { name?: unknown }).name))) {
+      return "issuer_unreachable";
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return "discovery_failed";
+}
+
+/** Free text from another origin, made safe for one log line: no control characters, no line breaks. */
+export function stripControlCharacters(text: string): string {
+  let out = "";
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    out += code < 0x20 || code === 0x7f ? " " : character;
+  }
+  return out;
+}
+
+function claimString(claims: oidc.IDToken, name: string): string | null {
+  const value = claims[name];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function tokensFrom(
+  response: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers,
+  nowMs: number,
+): PlatformSessionTokens & { idToken: string } {
+  const expiresIn = response.expiresIn();
+  const lifetimeSeconds = typeof expiresIn === "number" ? expiresIn : DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS;
+  return {
+    refreshToken: response.refresh_token ?? null, // secret-scan-ok: platform credential read off the token response
+    idToken: response.id_token ?? "", // secret-scan-ok: platform credential read off the token response
+    accessTokenExpiresAtMs: nowMs + lifetimeSeconds * 1000,
+  };
+}
+
+export function createPlayerOneOidcClient(
+  config: PlayerOneOidcConfig,
+  options: PlayerOneOidcClientOptions = {},
+): PlayerOneOidcClient {
+  const now = options.now ?? Date.now;
+  const requestTimeoutSeconds = options.requestTimeoutSeconds ?? DEFAULT_REQUEST_TIMEOUT_SECONDS;
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+  const issuerUrl = new URL(config.issuer);
+
+  let configuration: oidc.Configuration | null = null;
+  let discoveryInFlight: Promise<oidc.Configuration> | null = null;
+  let discoveryFailures = 0;
+  let nextDiscoveryAtMs = 0;
+  let lastDiscoveryError: string | null = null;
+  /** The fixed sentence for the last failure, which is all `probe` hands to the wire. */
+  let lastDiscoveryReason: PlayerOneOidcUnavailableReason = "discovery_failed";
+  let outageLogged = false;
+
+  const runDiscovery = async (): Promise<oidc.Configuration> => {
+    try {
+      const discovered = await oidc.discovery(issuerUrl, config.clientId, config.clientSecret, undefined, {
+        timeout: requestTimeoutSeconds,
+        // A plain-http issuer is a development auth server on this machine;
+        // the library refuses it otherwise, and so does a production issuer
+        // that is not https.
+        execute: issuerUrl.protocol === "http:" ? [oidc.allowInsecureRequests] : [],
+      });
+      configuration = discovered;
+      discoveryFailures = 0;
+      lastDiscoveryError = null;
+      if (outageLogged) {
+        outageLogged = false;
+        logInfo(`player-one-oidc: discovery succeeded for ${config.issuer}`);
+      }
+      return discovered;
+    } catch (error) {
+      discoveryFailures += 1;
+      const delay = Math.min(maxRetryDelayMs, retryDelayMs * 2 ** (discoveryFailures - 1));
+      nextDiscoveryAtMs = now() + delay;
+      lastDiscoveryError = describePlayerOneOidcError(error);
+      lastDiscoveryReason = unavailableReasonFor(error);
+      if (!outageLogged) {
+        outageLogged = true;
+        logWarn(
+          `player-one-oidc: discovery failed for ${config.issuer}, sign-in unavailable until it succeeds: ${lastDiscoveryError}`,
+        );
+      }
+      throw new PlayerOneOidcError("not_ready", `discovery failed: ${lastDiscoveryError}`, { cause: error });
+    }
+  };
+
+  /**
+   * The discovered configuration, running discovery now when it is due. Inside
+   * the backoff window the last failure is answered at once, so a login page
+   * polling `gateway-status` does not hammer a server that is down.
+   */
+  const ensureConfiguration = async (): Promise<oidc.Configuration> => {
+    if (configuration) {
+      return configuration;
+    }
+    if (discoveryInFlight) {
+      return await discoveryInFlight;
+    }
+    if (lastDiscoveryError !== null && now() < nextDiscoveryAtMs) {
+      throw new PlayerOneOidcError("not_ready", `discovery failed: ${lastDiscoveryError}`);
+    }
+    discoveryInFlight = runDiscovery().finally(() => {
+      discoveryInFlight = null;
+    });
+    return await discoveryInFlight;
+  };
+
+  return {
+    redirectUri: config.redirectUri,
+    loginUrl: config.loginUrl,
+    randomCodeVerifier: () => oidc.randomPKCECodeVerifier(),
+    codeChallenge: (verifier) => oidc.calculatePKCECodeChallenge(verifier),
+    randomState: () => oidc.randomState(),
+    randomNonce: () => oidc.randomNonce(),
+
+    async probe() {
+      try {
+        await ensureConfiguration();
+        return { ready: true };
+      } catch {
+        // The public gateway-status route forwards this to the login page, so
+        // it is the fixed sentence; the failure itself was logged above.
+        return { ready: false, error: PLAYER_ONE_OIDC_UNAVAILABLE_REASONS[lastDiscoveryReason] };
+      }
+    },
+
+    async buildAuthorizationUrl(params) {
+      const discovered = await ensureConfiguration();
+      const url = oidc.buildAuthorizationUrl(discovered, {
+        redirect_uri: config.redirectUri,
+        scope: config.scopes,
+        state: params.state,
+        nonce: params.nonce,
+        code_challenge: params.codeChallenge,
+        code_challenge_method: "S256",
+        ...(params.prompt ? { prompt: params.prompt } : {}),
+      });
+      return url.toString();
+    },
+
+    async exchangeCode(params) {
+      const discovered = await ensureConfiguration();
+      // The configured redirect URI with the callback's own query: the library
+      // strips the query to form the `redirect_uri` it sends to the token
+      // endpoint, and that must be the registered one whatever host header the
+      // request arrived with.
+      const currentUrl = new URL(config.redirectUri);
+      currentUrl.search = params.callbackQuery.startsWith("?") ? params.callbackQuery : `?${params.callbackQuery}`;
+      let response: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
+      try {
+        response = await oidc.authorizationCodeGrant(discovered, currentUrl, {
+          pkceCodeVerifier: params.codeVerifier,
+          expectedState: params.expectedState,
+          expectedNonce: params.expectedNonce,
+          idTokenExpected: true,
+        });
+      } catch (error) {
+        const code = error instanceof oidc.ResponseBodyError ? error.error : "exchange_failed";
+        throw new PlayerOneOidcError(code, `code exchange failed: ${describePlayerOneOidcError(error)}`, {
+          cause: error,
+        });
+      }
+      const claims = response.claims();
+      if (!claims || typeof claims.sub !== "string" || claims.sub.length === 0) {
+        throw new PlayerOneOidcError("invalid_response", "code exchange answered without an ID token subject");
+      }
+      const tokens = tokensFrom(response, now()); // secret-scan-ok: platform credentials read off the token response
+      return {
+        tokens,
+        claims: {
+          sub: claims.sub,
+          email: claimString(claims, "email"),
+          name: claimString(claims, "name"),
+          appRole: claimString(claims, "app_role"),
+        },
+      };
+    },
+
+    async refresh(refreshToken) {
+      let discovered: oidc.Configuration;
+      try {
+        discovered = await ensureConfiguration();
+      } catch (error) {
+        return { ok: false, refused: false, message: describePlayerOneOidcError(error) };
+      }
+      try {
+        const response = await oidc.refreshTokenGrant(discovered, refreshToken);
+        const tokens = tokensFrom(response, now()); // secret-scan-ok: platform credentials read off the token response
+        return {
+          ok: true,
+          tokens: {
+            refreshToken: tokens.refreshToken, // secret-scan-ok: rolled platform credential
+            idToken: tokens.idToken || null, // secret-scan-ok: rolled platform credential
+            accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs,
+          },
+        };
+      } catch (error) {
+        if (error instanceof oidc.ResponseBodyError && REFUSAL_CODES.has(error.error)) {
+          return { ok: false, refused: true, code: error.error };
+        }
+        return { ok: false, refused: false, message: describePlayerOneOidcError(error) };
+      }
+    },
+
+    async buildEndSessionUrl(params) {
+      const discovered = await ensureConfiguration();
+      if (!discovered.serverMetadata().end_session_endpoint) {
+        throw new PlayerOneOidcError("end_session_unsupported", "the auth server publishes no end-session endpoint");
+      }
+      const url = oidc.buildEndSessionUrl(discovered, {
+        id_token_hint: params.idToken,
+        post_logout_redirect_uri: config.loginUrl,
+        state: params.state,
+      });
+      return url.toString();
+    },
+
+    async revoke(refreshToken) {
+      const discovered = await ensureConfiguration();
+      if (!discovered.serverMetadata().revocation_endpoint) {
+        throw new PlayerOneOidcError("revocation_unsupported", "the auth server publishes no revocation endpoint");
+      }
+      await oidc.tokenRevocation(discovered, refreshToken, { token_type_hint: "refresh_token" });
+    },
+  };
+}
+
+/**
+ * The client for this process, or null when the environment does not
+ * configure sign-in with Player One. A half-set configuration (an issuer or a
+ * client id with no secret, or no public origin to build the callback from)
+ * is said once, because it is the one mistake that leaves an operator with
+ * the password form and no idea why.
+ */
+export function createPlayerOneOidcClientFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: PlayerOneOidcClientOptions,
+): PlayerOneOidcClient | null {
+  const config = resolvePlayerOneOidcConfig(env);
+  if (config) {
+    return createPlayerOneOidcClient(config, options);
+  }
+  if (env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim()) {
+    logWarn(
+      "player-one-oidc: sign in with Player One is partly configured and stays off: it needs the issuer, the client id, the client secret and a public origin (PLAYER_ONE_GATEWAY_PUBLIC_URL or PLAYER_ONE_PUBLIC_URL, never the listen URL or a bind address such as 0.0.0.0) or an explicit redirect URI",
+    );
+  }
+  return null;
+}

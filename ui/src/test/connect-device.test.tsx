@@ -20,6 +20,10 @@ const state = vi.hoisted(() => ({
   // leaves behind, since its sessions live in memory.
   sessionToken: "session-token",
   login: vi.fn(),
+  // How the instance signs people in, as /api/auth/gateway-status says.
+  gatewayStatus: vi.fn(),
+  // The top-level leave for the platform's sign-in; jsdom cannot navigate.
+  leaveForPlatform: vi.fn(),
 }));
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
@@ -32,12 +36,21 @@ vi.mock("@/gateway/settings", async (importOriginal) => ({
 
 vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/playerOneAuthApi")>()),
-  createPlayerOneAuthApi: () => ({ createDeviceCode: state.createDeviceCode, login: state.login }),
+  createPlayerOneAuthApi: () => ({
+    createDeviceCode: state.createDeviceCode,
+    login: state.login,
+    gatewayStatus: state.gatewayStatus,
+  }),
 }));
 
 vi.mock("@/lib/device-connect", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/device-connect")>()),
   navigateToRedirect: state.navigate,
+}));
+
+vi.mock("@/lib/platform-sign-in", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform-sign-in")>()),
+  navigateTopLevel: state.leaveForPlatform,
 }));
 
 import ConnectDevice from "@/pages/ConnectDevice";
@@ -92,6 +105,10 @@ beforeEach(() => {
   state.login.mockReset();
   state.createDeviceCode.mockReset();
   state.navigate.mockReset();
+  state.leaveForPlatform.mockReset();
+  state.gatewayStatus.mockReset();
+  state.gatewayStatus.mockResolvedValue({ gatewayReachable: true, signIn: { methods: ["password"] } });
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -376,5 +393,56 @@ describe("a session the instance no longer holds", () => {
     fireEvent.click(screen.getByRole("button", { name: /Sign in and approve/ }));
     await waitFor(() => expect(state.login).toHaveBeenCalledWith("frank", "pw", expect.any(String)));
     await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalled());
+  });
+});
+
+// A platform-backed installation has no password form to offer here. The
+// page starts the platform's own sign-in instead, with this exact URL as the
+// place to come back to, so the approval goes on where it left off.
+describe("a session the instance no longer holds, on a platform-backed installation", () => {
+  const PLATFORM = { gatewayReachable: true, signIn: { methods: ["platform"], platform: { ready: true } } };
+
+  it("leaves for the platform sign-in with this page, query and all, as the return address", async () => {
+    state.sessionToken = "";
+    state.gatewayStatus.mockResolvedValue(PLATFORM);
+    const url = extensionQuery();
+    renderPage(url);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(state.leaveForPlatform).toHaveBeenCalledTimes(1));
+    const start = new URL(state.leaveForPlatform.mock.calls[0][0] as string);
+    expect(start.origin + start.pathname).toBe("https://instance.example.test/api/auth/oidc/start");
+    expect(start.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const flow = JSON.parse(window.sessionStorage.getItem("player-one:oidc-flow") ?? "null");
+    expect(flow?.returnTo).toBe(url);
+    // No password form, and no code asked for.
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect(state.createDeviceCode).not.toHaveBeenCalled();
+    expect(state.login).not.toHaveBeenCalled();
+  });
+
+  it("does the same when the instance answers 401 to the approval", async () => {
+    state.gatewayStatus.mockResolvedValue(PLATFORM);
+    state.createDeviceCode.mockRejectedValue(new Error("401 Unauthorized"));
+    renderPage(connectQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(state.leaveForPlatform).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText("Username")).toBeNull();
+  });
+
+  it("says so, and offers no password form, when the flow cannot be kept in this tab", async () => {
+    state.sessionToken = "";
+    state.gatewayStatus.mockResolvedValue(PLATFORM);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    renderPage(connectQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/could not be started here/));
+    expect(state.leaveForPlatform).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    setItem.mockRestore();
   });
 });

@@ -124,6 +124,24 @@ describe("the password re-check", () => {
     ).resolves.toEqual({ ok: true, userId: member!.id });
   });
 
+  it("refuses a user the platform signed in, who has no password to check, without hashing anything", async () => {
+    const platformUser = service.upsertPlatformUser({ sub: "guid-1", email: "ann@example.com" });
+    expect(platformUser).toMatchObject({ id: "guid-1", role: "admin" });
+    service.generateToken(platformUser!, "browser-3", {
+      platform: { refreshToken: "rt-1", idToken: "id-1", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: inert fixture
+    });
+    const spy = vi.spyOn(service, "validateCredentials");
+    await expect(
+      verifyReauthProof({
+        proof: { password: PASSWORD },
+        client: { connect: { device: { id: "browser-3" } } },
+        service,
+      }),
+    ).resolves.toEqual({ ok: false, refusal: "reauth_unavailable" });
+    expect(spy).not.toHaveBeenCalled();
+    expect(signedInUserId({ connect: { device: { id: "browser-3" } } }, service)).toBe("guid-1");
+  });
+
   it("clears the count on success, so a slip does not add up across days", async () => {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       await verifyReauthProof({ proof: { password: "slip" }, client: signedIn, service });

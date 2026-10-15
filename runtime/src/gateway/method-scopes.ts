@@ -111,6 +111,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   ],
   [READ_SCOPE]: [
     "health",
+    // The platform link (planning/platform-sign-in): what the control plane
+    // says about an upgrade for this instance, from the poller's cache. A read
+    // like `status`; its sibling `platform.versions` sits in WRITE only because
+    // the flip kept every plugin-registered method where it resolved.
+    "platform.upgrade.status",
     "doctor.memory.status",
     "logs.tail",
     "channels.status",
@@ -873,6 +878,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // The platform link (planning/platform-sign-in): asks the control plane to
+    // upgrade this instance, which replaces the pod. A mutation of a customer
+    // instance is the operator's to start, like `update.run` (ADMIN by prefix),
+    // and the call is audited with the signed-in user.
+    "platform.upgrade.start",
     // Backup and restore writes. A backup can carry every secret this instance
     // holds and a restore replaces its stores, so both are the operator's
     // admin territory (planning/backup-restore/full-export-import.md, "Who may

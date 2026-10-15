@@ -107,6 +107,19 @@ describe("PlayerOneAdminClient operations", () => {
           isActive: false,
         });
       }
+      if (call.path === "/api/sidecar/upgrade" && call.method === "GET") {
+        return jsonResponse({
+          upgradeAvailable: true,
+          current: { gateway: "0.3.300", ui: "0.3.300" },
+          target: { name: "0.3.301", gateway: "0.3.301", ui: "0.3.301" },
+          deadline: null,
+          state: null,
+          operationId: null,
+        });
+      }
+      if (call.path === "/api/sidecar/upgrade" && call.method === "POST") {
+        return jsonResponse({ operationId: "22222222-2222-2222-2222-222222222222" }, 202);
+      }
       return jsonResponse(undefined);
     });
     const client = new PlayerOneAdminClient(
@@ -127,7 +140,12 @@ describe("PlayerOneAdminClient operations", () => {
     await client.createBinding(3000, "app.example");
     await client.updateBinding(bindingId, false);
     await client.deleteBinding(bindingId);
+    const upgradeStatus = await client.getUpgradeStatus();
+    const upgrade = await client.requestUpgrade({ userId: "user-1", userEmail: "person@example.test" });
+    await client.requestUpgrade();
 
+    expect(upgradeStatus.target?.name).toBe("0.3.301");
+    expect(upgrade).toEqual({ operationId: "22222222-2222-2222-2222-222222222222" });
     expect(fixture.calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
       { method: "GET", path: "/api/sidecar/config", body: undefined },
       { method: "GET", path: "/api/sidecar/bindings", body: undefined },
@@ -157,8 +175,59 @@ describe("PlayerOneAdminClient operations", () => {
         path: `/api/sidecar/bindings/${bindingId}`,
         body: undefined,
       },
+      { method: "GET", path: "/api/sidecar/upgrade", body: undefined },
+      {
+        method: "POST",
+        path: "/api/sidecar/upgrade",
+        body: { userId: "user-1", userEmail: "person@example.test" },
+      },
+      // No acting user: the body is an empty object, which the control plane
+      // reads as an optional request and records the caller as the instance.
+      { method: "POST", path: "/api/sidecar/upgrade", body: {} },
     ]);
     expect(fixture.calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
+  });
+
+  it("surfaces the control plane's upgrade refusals as PlayerOneAdminApiError", async () => {
+    const busy = recordingFetch(
+      () =>
+        ({
+          ok: false,
+          status: 409,
+          text: async () =>
+            JSON.stringify({ message: "Instance already has an active operation", operation: { id: "op-1" } }),
+        }) as Response,
+    );
+    const busyClient = new PlayerOneAdminClient(
+      { baseUrl: "https://admin.example", instanceToken: "instance-token" },
+      busy.fetchImpl,
+    );
+    const busyError = await busyClient.requestUpgrade({ userId: "user-1" }).catch((caught) => caught);
+    expect(busyError).toBeInstanceOf(PlayerOneAdminApiError);
+    expect(busyError).toMatchObject({ status: 409, method: "POST", path: "/api/sidecar/upgrade" });
+    expect(JSON.parse(busyError.body)).toMatchObject({ message: "Instance already has an active operation" });
+
+    const refused = recordingFetch(
+      () =>
+        ({
+          ok: false,
+          status: 400,
+          text: async () => JSON.stringify({ message: "Nothing is published to this channel" }),
+        }) as Response,
+    );
+    const refusedClient = new PlayerOneAdminClient(
+      { baseUrl: "https://admin.example", instanceToken: "instance-token" },
+      refused.fetchImpl,
+    );
+    const refusedError = await refusedClient.requestUpgrade().catch((caught) => caught);
+    expect(refusedError).toBeInstanceOf(PlayerOneAdminApiError);
+    expect(refusedError).toMatchObject({
+      status: 400,
+      message: 'Failed to request upgrade: {"message":"Nothing is published to this channel"}',
+    });
+    // The instance token rides the Authorization header only: never the error.
+    expect(String(refusedError.message)).not.toContain("instance-token");
+    expect(refusedError.body).not.toContain("instance-token");
   });
 
   it("preserves an upstream status and body in PlayerOneAdminApiError", async () => {

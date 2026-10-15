@@ -137,6 +137,8 @@ const SECRET_FILE_PATHS = [
   "devices/revoked.json",
   "devices/bootstrap.json",
   "devices/auth-sessions.json",
+  // The platform half of a session signed in with Player One: live refresh tokens.
+  "devices/platform-sessions.json",
   "devices/companion-keys.json",
   "devices/device-codes.json",
   "nodes/pending.json",

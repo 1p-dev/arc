@@ -92,6 +92,7 @@ import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agen
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
+import { startPlatformLink } from "../platform/platform-link.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -2395,6 +2396,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           broadcast(GATEWAY_EVENT_UPDATE_AVAILABLE, payload, { dropIfSlow: true });
         },
       });
+  // The platform link (planning/platform-sign-in): asks the control plane with
+  // the instance credential whether an upgrade is waiting, thirty seconds after
+  // boot and every five minutes with jitter, and broadcasts
+  // `platform.upgrade.changed` to operators when the answer moves. Null, and
+  // silent, on a self-hosted install: there is no control plane to ask.
+  const stopPlatformLink = minimalTestGateway ? null : startPlatformLink({ broadcast, logger: log });
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -2627,7 +2634,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resourceGovernor,
     engramCoordinatorStop: minimalTestGateway ? undefined : stopEngramCoordinator,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
-    updateCheckStop: stopGatewayUpdateCheck,
+    // The platform link stops with the update check it was started beside:
+    // both are the gateway's own pollers of "is a newer version waiting".
+    updateCheckStop: () => {
+      stopGatewayUpdateCheck();
+      stopPlatformLink?.();
+    },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
       sessionInputService?.stop();

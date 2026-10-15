@@ -59,6 +59,7 @@ import { observeHandlers } from "./server-methods/observe.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
 import { operatorHandlers } from "./server-methods/operator.js";
 import { platformStatusHandlers } from "./server-methods/platform-status.js";
+import { platformUpgradeHandlers } from "./server-methods/platform-upgrade.js";
 import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
@@ -207,6 +208,9 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...routingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,
+  // The platform link (planning/platform-sign-in): the control plane's upgrade
+  // status for this instance, and the operator's button to start one.
+  ...platformUpgradeHandlers,
   ...providersHandlers,
   ...providerHealthHandlers,
   ...observeHandlers,

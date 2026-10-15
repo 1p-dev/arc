@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Loader2, Monitor, Puzzle } from "lucide-react";
 import { LoginLogo, PLAYER_ONE_SURFACE, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
@@ -15,6 +15,7 @@ import {
   platformLabel,
   type DeviceConnectParse,
 } from "@/lib/device-connect";
+import { currentReturnTo, navigateTopLevel, preparePlatformSignIn, usesPlatformSignIn } from "@/lib/platform-sign-in";
 
 /**
  * The consent step of Sidekick's browser sign-in, for a computer running the
@@ -46,8 +47,17 @@ import {
 const SESSION_EXPIRED_HERE =
   "This tab's sign in is no longer valid, which usually means the instance restarted. Sign in again here and the connection carries on; nothing else on the page changes.";
 
+/**
+ * A platform-backed installation has no password form to offer, and this
+ * tab could not keep what the platform sign-in needs (storage refused, or an
+ * origin with no WebCrypto). Nothing to type: the person needs another tab.
+ */
+const PLATFORM_SIGN_IN_NOT_STARTED =
+  "This tab's sign in is no longer valid and the sign-in could not be started here. Open this link in a new browser window and try again.";
+
 export default function ConnectDevice() {
   const [search] = useSearchParams();
+  const location = useLocation();
   const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search), [search]);
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +113,27 @@ export default function ConnectDevice() {
     return true;
   }
 
+  /**
+   * Offer the sign-in here, this tab holding none the instance will take.
+   *
+   * On a platform-backed installation that is the platform's own flow, with
+   * this exact URL (query and all) as the place to come back to, so the
+   * approval goes on where it left off once the person is through. On every
+   * other installation it is the password form below.
+   */
+  async function offerSignIn(): Promise<void> {
+    const authBaseUrl = getPlayerOneAuthUrl();
+    const status = await createPlayerOneAuthApi(authBaseUrl, () => "").gatewayStatus();
+    if (usesPlatformSignIn(status.signIn)) {
+      const startUrl = await preparePlatformSignIn({ authBaseUrl, returnTo: currentReturnTo(location) });
+      if (startUrl) navigateTopLevel(startUrl);
+      else setError(PLATFORM_SIGN_IN_NOT_STARTED);
+      return;
+    }
+    setError(SESSION_EXPIRED_HERE);
+    setSignIn({ username: "", password: "" });
+  }
+
   async function approve() {
     setBusy("approve");
     setError(null);
@@ -114,8 +145,7 @@ export default function ConnectDevice() {
       // tab this approval opens in, and the instance answers the request 401
       // (operator, 2026-09-20). Say that, rather than the status code.
       if (!config.sidecarToken.trim()) {
-        setError(SESSION_EXPIRED_HERE);
-        setSignIn({ username: "", password: "" });
+        await offerSignIn();
         setBusy(null);
         return;
       }
@@ -133,8 +163,8 @@ export default function ConnectDevice() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       const stale = /\b401\b/.test(message);
-      if (stale) setSignIn({ username: "", password: "" });
-      setError(stale ? SESSION_EXPIRED_HERE : message || "Could not connect this computer.");
+      if (stale) await offerSignIn();
+      else setError(message || "Could not connect this computer.");
       setBusy(null);
     }
   }

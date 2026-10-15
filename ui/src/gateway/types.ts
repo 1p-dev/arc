@@ -32,6 +32,48 @@ export interface PlayerOneAuthLoginResponse {
   };
 }
 
+/** How this installation signs people in: its own password form, or the platform. */
+export type SignInMethod = "password" | "platform";
+
+/**
+ * The `signIn` field of `GET /api/auth/gateway-status`. `platform` is present
+ * only when the platform is one of the methods; `ready` is false until the
+ * runtime's discovery of the auth server has succeeded, and `error` then says
+ * why it has not.
+ */
+export interface SignInStatus {
+  methods: SignInMethod[];
+  platform?: { ready: boolean; error?: string };
+}
+
+export interface GatewayStatusResponse {
+  gatewayReachable: boolean;
+  gatewayUrl?: string;
+  /**
+   * How the installation signs people in. Absent only from the client's own
+   * fail-open answer when the runtime could not be reached (`gatewayStatus()`
+   * in playerOneAuthApi.ts), where the form keeps the method it last knew.
+   */
+  signIn?: SignInStatus;
+}
+
+/** What `POST /api/auth/oidc/complete` takes: the gateway's one-time code with this browser's verifier and device. */
+export interface OidcCompleteRequest {
+  code: string;
+  codeVerifier: string;
+  deviceId: string;
+}
+
+/**
+ * `POST /api/auth/logout`. A platform-backed session also gets the auth
+ * server's end-session URL, which the browser is sent to after its local
+ * clear so the platform session ends too.
+ */
+export interface PlayerOneAuthLogoutResponse {
+  message?: string;
+  endSessionUrl?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Connection lifecycle
 // ---------------------------------------------------------------------------

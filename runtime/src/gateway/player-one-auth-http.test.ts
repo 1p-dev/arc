@@ -13,9 +13,17 @@ import { createLoginThrottle, resolveLoginClient, type LoginThrottleMode } from 
 import {
   PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES,
   PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS,
+  PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
+  PLAYER_ONE_OIDC_PENDING_MAX,
   createPlayerOneAuthService,
   type PlayerOneAuthService,
 } from "./player-one-auth-service.js";
+import {
+  PLAYER_ONE_OIDC_UNAVAILABLE_REASONS,
+  PlayerOneOidcError,
+  type PlayerOneOidcClient,
+  type PlayerOneOidcStatus,
+} from "./player-one-oidc.js";
 
 type TestResponse = {
   claimed: boolean;
@@ -107,7 +115,11 @@ describe("Player One auth HTTP handler", () => {
 
     const probe = await dispatch(handler, { path: "/api/auth/gateway-status" });
     expect(probe.status).toBe(200);
-    expect(parseJson(probe)).toEqual({ gatewayReachable: false, gatewayUrl: service.gatewayUrl });
+    expect(parseJson(probe)).toEqual({
+      gatewayReachable: false,
+      gatewayUrl: service.gatewayUrl,
+      signIn: { methods: ["password"] },
+    });
     expect(typeof service.gatewayUrl).toBe("string");
 
     const emptyLogin = await dispatch(handler, {
@@ -1493,5 +1505,509 @@ describe("sign-in throttle", () => {
     }
     expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(200);
     expect(lines).toEqual([]);
+  });
+});
+
+/**
+ * Sign in with Player One, over a fake OIDC client: the three routes, the
+ * password refusal, the status the login page reads, and sign-out ending the
+ * auth server session too.
+ */
+describe("sign in with Player One", () => {
+  const LOGIN_URL = "https://instance.example.test/login";
+  const VERIFIER = "browser-verifier-that-is-long-enough-for-pkce-s256-1";
+  const CHALLENGE = deriveCodeChallenge(VERIFIER);
+
+  type FakeOidc = PlayerOneOidcClient & {
+    exchanges: Array<{ callbackQuery: string; codeVerifier: string; expectedState: string; expectedNonce: string }>;
+    revoked: string[];
+    endSessions: Array<{ idToken: string; state: string }>;
+    status: PlayerOneOidcStatus;
+    exchangeError: Error | null;
+    claims: { sub: string; email?: string | null; name?: string | null; appRole?: string | null };
+  };
+
+  function createFakeOidc(): FakeOidc {
+    let counter = 0;
+    const fake: FakeOidc = {
+      redirectUri: "https://instance.example.test/api/auth/oidc/callback",
+      loginUrl: LOGIN_URL,
+      exchanges: [],
+      revoked: [],
+      endSessions: [],
+      status: { ready: true },
+      exchangeError: null,
+      claims: { sub: "guid-1", email: "ann@example.com", name: "Ann", appRole: null },
+      // The handler draws the state first, then the nonce, then the verifier.
+      randomState: () => `state-${++counter}`,
+      randomNonce: () => `nonce-${counter}`,
+      randomCodeVerifier: () => `verifier-${counter}`,
+      codeChallenge: async (verifier) => deriveCodeChallenge(verifier),
+      probe: async () => fake.status,
+      buildAuthorizationUrl: async (params) =>
+        `https://auth.example.test/connect/authorize?${new URLSearchParams({
+          state: params.state,
+          nonce: params.nonce,
+          code_challenge: params.codeChallenge,
+          ...(params.prompt ? { prompt: params.prompt } : {}),
+        }).toString()}`,
+      exchangeCode: async (params) => {
+        fake.exchanges.push(params);
+        if (fake.exchangeError) {
+          throw fake.exchangeError;
+        }
+        return {
+          tokens: { refreshToken: "rt-1", idToken: "id-token-1", accessTokenExpiresAtMs: clock + 300_000 },
+          claims: fake.claims,
+        };
+      },
+      refresh: async () => ({
+        ok: true,
+        tokens: { refreshToken: "rt-2", idToken: null, accessTokenExpiresAtMs: clock + 300_000 },
+      }),
+      buildEndSessionUrl: async (params) => {
+        fake.endSessions.push(params);
+        return `https://auth.example.test/connect/logout?${new URLSearchParams({
+          id_token_hint: params.idToken,
+          post_logout_redirect_uri: LOGIN_URL,
+          state: params.state,
+        }).toString()}`;
+      },
+      revoke: async (token) => {
+        fake.revoked.push(token);
+      },
+    };
+    return fake;
+  }
+
+  let baseDir: string;
+  let clock = 0;
+  let oidc: FakeOidc;
+  let service: PlayerOneAuthService;
+  let handler: PlayerOneAuthHttpHandler;
+
+  beforeEach(async () => {
+    baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-http-oidc-"));
+    clock = 1_700_000_000_000;
+    oidc = createFakeOidc();
+    service = await createPlayerOneAuthService({
+      env: {},
+      platformSignIn: true,
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async ({ roles }) => `${roles.join("+")}-bootstrap`,
+    });
+    handler = createPlayerOneAuthHttpHandler({ service, oidc, now: () => new Date(clock) });
+  });
+
+  afterEach(async () => {
+    await service.whenSessionsPersisted();
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  async function start(
+    query = `code_challenge=${CHALLENGE}`,
+    from: { headers?: Record<string, string>; remoteAddress?: string } = {},
+    via: PlayerOneAuthHttpHandler = handler,
+  ): Promise<{ response: TestResponse; state: string }> {
+    const response = await dispatch(via, { path: `/api/auth/oidc/start?${query}`, ...from });
+    const state = response.headers.location ? (new URL(response.headers.location).searchParams.get("state") ?? "") : "";
+    return { response, state };
+  }
+
+  async function callback(query: string, headers: Record<string, string> = {}): Promise<TestResponse> {
+    return await dispatch(handler, { path: `/api/auth/oidc/callback?${query}`, headers });
+  }
+
+  function completionCode(response: TestResponse): string {
+    return new URL(response.headers.location).searchParams.get("code") ?? "";
+  }
+
+  async function complete(body: Record<string, unknown>): Promise<TestResponse> {
+    return await dispatch(handler, { method: "POST", path: "/api/auth/oidc/complete", body });
+  }
+
+  it("is absent, and the password form stays, when the platform is not configured", async () => {
+    const passwordService = await createService();
+    const passwordHandler = createPlayerOneAuthHttpHandler({ service: passwordService });
+    for (const [method, route] of [
+      ["GET", "/api/auth/oidc/start?code_challenge=x"],
+      ["GET", "/api/auth/oidc/callback?code=x&state=y"],
+      ["POST", "/api/auth/oidc/complete"],
+    ] as const) {
+      const response = await dispatch(passwordHandler, {
+        method,
+        path: route,
+        body: method === "POST" ? {} : undefined,
+      });
+      expect(response.claimed, route).toBe(true);
+      expect(response.status, route).toBe(404);
+    }
+    const login = await dispatch(passwordHandler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password" },
+    });
+    expect(login.status).toBe(200);
+  });
+
+  it("refuses the password route before reading a body, and reports platform sign-in on gateway-status", async () => {
+    const login = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      rawBody: "this is not json",
+      headers: { "content-type": "application/json" },
+    });
+    expect(login.status).toBe(403);
+    expect(parseJson(login)).toEqual({ error: "password_login_disabled" });
+
+    const ready = await dispatch(handler, { path: "/api/auth/gateway-status" });
+    expect(parseJson(ready)).toEqual({
+      gatewayReachable: true,
+      gatewayUrl: "wss://gateway.example.test",
+      signIn: { methods: ["platform"], platform: { ready: true } },
+    });
+
+    oidc.status = { ready: false, error: PLAYER_ONE_OIDC_UNAVAILABLE_REASONS.issuer_unreachable };
+    const unavailable = await dispatch(handler, { path: "/api/auth/gateway-status" });
+    expect(parseJson(unavailable)).toMatchObject({
+      signIn: {
+        methods: ["platform"],
+        platform: { ready: false, error: "The Player One auth server could not be reached." },
+      },
+    });
+  });
+
+  it("starts a flow with the page's challenge and sends the browser to the auth server", async () => {
+    const { response, state } = await start();
+    expect(response.status).toBe(302);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    const authorize = new URL(response.headers.location);
+    expect(authorize.origin).toBe("https://auth.example.test");
+    expect(state).toBe("state-1");
+    expect(authorize.searchParams.get("nonce")).toBe("nonce-1");
+    expect(authorize.searchParams.get("code_challenge")).toBe(deriveCodeChallenge("verifier-1"));
+    expect(authorize.searchParams.has("prompt")).toBe(false);
+
+    const another = await start(`code_challenge=${CHALLENGE}&prompt=login`);
+    expect(new URL(another.response.headers.location).searchParams.get("prompt")).toBe("login");
+  });
+
+  it("remembers who started a flow when that can be believed, so a flood from one address evicts only its own", async () => {
+    const direct = await start(undefined, { remoteAddress: "198.51.100.7" });
+    expect(service.takeOidcFlow(direct.state)).toMatchObject({ client: "198.51.100.7" });
+    const loopback = await start(undefined, { remoteAddress: "127.0.0.1" });
+    expect(service.takeOidcFlow(loopback.state)).toMatchObject({ client: null });
+    const behindUntrustedProxy = await start(undefined, {
+      remoteAddress: "203.0.113.9",
+      headers: { "x-forwarded-for": "198.51.100.7" },
+    });
+    expect(service.takeOidcFlow(behindUntrustedProxy.state)).toMatchObject({ client: null });
+    const trusting = createPlayerOneAuthHttpHandler({
+      service,
+      oidc,
+      now: () => new Date(clock),
+      resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+    });
+    const named = await start(
+      undefined,
+      { remoteAddress: "10.0.0.5", headers: { "x-forwarded-for": "198.51.100.7" } },
+      trusting,
+    );
+    expect(service.takeOidcFlow(named.state)).toMatchObject({ client: "198.51.100.7" });
+
+    // Ann starts, then one address starts a thousand flows inside her ten
+    // minutes. The flood evicts its own; her state still answers.
+    const ann = await start(undefined, { remoteAddress: "198.51.100.7" });
+    const flood: string[] = [];
+    for (let index = 0; index < PLAYER_ONE_OIDC_PENDING_MAX; index += 1) {
+      flood.push((await start(undefined, { remoteAddress: "203.0.113.9" })).state);
+    }
+    expect((await callback(`code=c&state=${flood[0]}`)).headers.location).toBe(`${LOGIN_URL}?error=state_invalid`);
+    const finished = await callback(`code=c&state=${ann.state}`);
+    expect(finished.status).toBe(302);
+    expect(new URL(finished.headers.location).searchParams.has("code")).toBe(true);
+  });
+
+  it("refuses a missing, malformed or oversized challenge and any other prompt", async () => {
+    for (const query of [
+      "",
+      "code_challenge=",
+      `code_challenge=${CHALLENGE.slice(0, 42)}`,
+      `code_challenge=${CHALLENGE}A`,
+      `code_challenge=${CHALLENGE.slice(0, 40)}%2B%2F%3D`,
+      `code_challenge=${"A".repeat(10_000)}`,
+      `code_challenge=${CHALLENGE}&prompt=none`,
+      `code_challenge=${CHALLENGE}&prompt=consent`,
+      `code_challenge=${CHALLENGE}&prompt=`,
+    ]) {
+      const { response } = await start(query);
+      expect(response.status, query).toBe(400);
+      expect(parseJson(response)).toEqual({ error: "Invalid request" });
+    }
+  });
+
+  it("sends the browser to the login page with sign_in_failed when the auth server cannot be reached", async () => {
+    oidc.buildAuthorizationUrl = async () => {
+      throw new PlayerOneOidcError("not_ready", "discovery failed");
+    };
+    const { response } = await start();
+    expect(response.status).toBe(302);
+    expect(response.headers.location).toBe(`${LOGIN_URL}?error=sign_in_failed`);
+  });
+
+  it("completes a sign-in: callback, one-time code, then the login shape bound to the browser's device", async () => {
+    const { state } = await start();
+    const answered = await callback(`code=auth-code-1&state=${state}`);
+    expect(answered.status).toBe(302);
+    expect(answered.headers["cache-control"]).toBe("no-store");
+    const location = new URL(answered.headers.location);
+    expect(location.origin + location.pathname).toBe(LOGIN_URL);
+    const code = completionCode(answered);
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(oidc.exchanges).toEqual([
+      {
+        callbackQuery: `?code=auth-code-1&state=${state}`,
+        codeVerifier: "verifier-1",
+        expectedState: state,
+        expectedNonce: "nonce-1",
+      },
+    ]);
+    expect(service.getUser("guid-1")).toMatchObject({ username: "ann@example.com", role: "admin", isSeedUser: false });
+
+    const completed = await complete({ code, codeVerifier: VERIFIER, deviceId: "browser-1" });
+    expect(completed.status).toBe(200);
+    const body = parseJson(completed) as Record<string, unknown>;
+    expect(body).toEqual({
+      token: expect.any(String),
+      bootstrapToken: "operator-bootstrap",
+      bootstrapRole: "operator",
+      gatewayUrl: "wss://gateway.example.test",
+      expiresInMs: service.sessionLifetimeMs,
+      user: { id: "guid-1", username: "ann@example.com", role: "admin" },
+    });
+    expect(JSON.stringify(body)).not.toContain("rt-1");
+    expect(JSON.stringify(body)).not.toContain("id-token-1");
+    const token = body.token as string;
+    expect(service.getUserByDeviceId("browser-1")?.id).toBe("guid-1");
+    expect(service.getPlatformSession(token)).toEqual({
+      refreshToken: "rt-1",
+      idToken: "id-token-1",
+      accessTokenExpiresAtMs: clock + 300_000,
+    });
+
+    const me = await dispatch(handler, { path: "/api/auth/me", headers: { authorization: `Bearer ${token}` } });
+    expect(parseJson(me)).toEqual({ id: "guid-1", username: "ann@example.com", role: "admin" });
+
+    // The code is spent.
+    const replay = await complete({ code, codeVerifier: VERIFIER, deviceId: "browser-2" });
+    expect(replay.status).toBe(400);
+    expect(parseJson(replay)).toEqual({ error: "Invalid or expired code" });
+    expect(service.getUserByDeviceId("browser-2")).toBeNull();
+  });
+
+  it("mints the node bootstrap on request, and maps app_role onto the runtime role", async () => {
+    oidc.claims = { sub: "guid-2", email: "bob@example.com", appRole: "member" };
+    const { state } = await start();
+    const code = completionCode(await callback(`code=c&state=${state}`));
+    const completed = await complete({ code, codeVerifier: VERIFIER, deviceId: "companion-1", role: "node" });
+    expect(parseJson(completed)).toMatchObject({
+      bootstrapRole: "node",
+      bootstrapToken: "node-bootstrap",
+      user: { role: "user" },
+    });
+  });
+
+  it("refuses a completion with the wrong verifier, and spends the code doing so", async () => {
+    const { state } = await start();
+    const code = completionCode(await callback(`code=c&state=${state}`));
+    const wrong = await complete({
+      code,
+      codeVerifier: "another-verifier-that-is-long-enough-for-pkce-s256",
+      deviceId: "browser-1",
+    });
+    expect(wrong.status).toBe(400);
+    expect(parseJson(wrong)).toEqual({ error: "Invalid or expired code" });
+    const right = await complete({ code, codeVerifier: VERIFIER, deviceId: "browser-1" });
+    expect(right.status).toBe(400);
+    expect(service.getUserByDeviceId("browser-1")).toBeNull();
+  });
+
+  it("refuses a completion code after two minutes, an unknown one, and a malformed request", async () => {
+    const { state } = await start();
+    const code = completionCode(await callback(`code=c&state=${state}`));
+    clock += PLAYER_ONE_OIDC_COMPLETION_TTL_MS + 1;
+    const late = await complete({ code, codeVerifier: VERIFIER, deviceId: "browser-1" });
+    expect(late.status).toBe(400);
+    expect(parseJson(late)).toEqual({ error: "Invalid or expired code" });
+
+    const unknown = await complete({ code: "never-issued", codeVerifier: VERIFIER, deviceId: "browser-1" });
+    expect(parseJson(unknown)).toEqual({ error: "Invalid or expired code" });
+
+    for (const body of [
+      {},
+      { code, codeVerifier: VERIFIER },
+      { code, codeVerifier: VERIFIER, deviceId: "" },
+      { code, codeVerifier: VERIFIER, deviceId: 42 },
+      { code, codeVerifier: VERIFIER, deviceId: "x".repeat(201) },
+      { code, codeVerifier: "short", deviceId: "browser-1" },
+      { code, codeVerifier: VERIFIER, deviceId: "browser-1", role: "admin" },
+      { code: "not base64url!", codeVerifier: VERIFIER, deviceId: "browser-1" },
+      { code: "a".repeat(257), codeVerifier: VERIFIER, deviceId: "browser-1" },
+      { code: 7, codeVerifier: VERIFIER, deviceId: "browser-1" },
+    ]) {
+      const response = await complete(body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(parseJson(response), JSON.stringify(body)).toEqual({ error: "Invalid request" });
+    }
+    const notJson = await dispatch(handler, { method: "POST", path: "/api/auth/oidc/complete", rawBody: "[1,2]" });
+    expect(notJson.status).toBe(400);
+  });
+
+  it("refuses a callback whose state is unknown, forged, replayed or missing", async () => {
+    const { state } = await start();
+    for (const query of [
+      "code=c",
+      "code=c&state=",
+      "code=c&state=forged-state",
+      `code=c&state=${state}x`,
+      "code=c&state=not%20base64url",
+    ]) {
+      const response = await callback(query);
+      expect(response.status, query).toBe(302);
+      expect(response.headers.location, query).toBe(`${LOGIN_URL}?error=state_invalid`);
+    }
+    expect(oidc.exchanges).toEqual([]);
+    // The real one still works once, then is spent.
+    expect(completionCode(await callback(`code=c&state=${state}`))).not.toBe("");
+    expect((await callback(`code=c&state=${state}`)).headers.location).toBe(`${LOGIN_URL}?error=state_invalid`);
+    expect(oidc.exchanges).toHaveLength(1);
+  });
+
+  it("maps the auth server's errors, never forwards its description, and never takes the target from the request", async () => {
+    const cases: Array<[string, string]> = [
+      ["access_denied", "access_denied"],
+      ["login_required", "login_required"],
+      ["server_error", "sign_in_failed"],
+      ["invalid_scope", "sign_in_failed"],
+      ["", "sign_in_failed"],
+    ];
+    for (const [error, expected] of cases) {
+      const { state } = await start();
+      const description = "Sign-in <script>alert(1)</script> to this application is switched off.";
+      const response = await callback(
+        `error=${encodeURIComponent(error)}&error_description=${encodeURIComponent(description)}&state=${state}`,
+        { host: "evil.example.test", origin: "https://evil.example.test", "x-forwarded-proto": "http" },
+      );
+      expect(response.status, error).toBe(302);
+      expect(response.headers.location, error).toBe(`${LOGIN_URL}?error=${expected}`);
+      expect(response.headers.location).not.toContain("switched");
+      expect(response.headers.location).not.toContain("evil");
+    }
+    expect(oidc.exchanges).toEqual([]);
+  });
+
+  it("sends the browser back with exchange_failed when the code exchange is refused", async () => {
+    oidc.exchangeError = new PlayerOneOidcError("invalid_grant", "code exchange failed: invalid_grant (HTTP 400)");
+    const { state } = await start();
+    const response = await callback(`code=c&state=${state}`, { host: "evil.example.test" });
+    expect(response.status).toBe(302);
+    expect(response.headers.location).toBe(`${LOGIN_URL}?error=exchange_failed`);
+    expect(service.listUsers()).toEqual([]);
+
+    // A subject that cannot join the roster is a failed sign-in, not an account taken over.
+    const other = await createPlayerOneAuthService({
+      env: {},
+      platformSignIn: false,
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async () => null,
+    });
+    const otherHandler = createPlayerOneAuthHttpHandler({ service: other, oidc, now: () => new Date(clock) });
+    oidc.exchangeError = null;
+    oidc.claims = { sub: "seed-user", email: "impostor@example.com" };
+    const started = await dispatch(otherHandler, { path: `/api/auth/oidc/start?code_challenge=${CHALLENGE}` });
+    const state2 = new URL(started.headers.location).searchParams.get("state") ?? "";
+    const refused = await dispatch(otherHandler, { path: `/api/auth/oidc/callback?code=c&state=${state2}` });
+    expect(refused.headers.location).toBe(`${LOGIN_URL}?error=sign_in_failed`);
+    expect(other.getUser("seed-user")?.username).toBe("admin");
+    await other.whenSessionsPersisted();
+  });
+
+  it("signs out of the auth server too: end-session URL with the ID token hint, refresh token revoked", async () => {
+    const { state } = await start();
+    const code = completionCode(await callback(`code=c&state=${state}`));
+    const token = (
+      parseJson(await complete({ code, codeVerifier: VERIFIER, deviceId: "browser-1" })) as { token: string }
+    ).token;
+
+    // The session rotates like any other, and the platform half rides along.
+    const refreshed = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(refreshed.status).toBe(200);
+    const rotated = (parseJson(refreshed) as { token: string }).token;
+
+    const logout = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { authorization: `Bearer ${rotated}` },
+    });
+    expect(logout.status).toBe(200);
+    const body = parseJson(logout) as { message: string; endSessionUrl?: string };
+    expect(body.message).toBe("Logged out");
+    const endSession = new URL(body.endSessionUrl ?? "");
+    expect(endSession.origin + endSession.pathname).toBe("https://auth.example.test/connect/logout");
+    expect(endSession.searchParams.get("id_token_hint")).toBe("id-token-1");
+    expect(endSession.searchParams.get("post_logout_redirect_uri")).toBe(LOGIN_URL);
+    expect(endSession.searchParams.get("state")).toBeTruthy();
+    expect(oidc.revoked).toEqual(["rt-1"]);
+    expect(service.validateToken(rotated)).toBeNull();
+
+    // Already gone: a plain answer, nothing to end at the auth server.
+    const again = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { authorization: `Bearer ${rotated}` },
+    });
+    expect(parseJson(again)).toEqual({ message: "Logged out" });
+    expect(oidc.endSessions).toHaveLength(1);
+
+    // The end-session URL failing to build still signs the person out locally.
+    const second = completionCode(await callback(`code=c&state=${(await start()).state}`));
+    const token2 = (
+      parseJson(await complete({ code: second, codeVerifier: VERIFIER, deviceId: "browser-2" })) as { token: string }
+    ).token;
+    oidc.buildEndSessionUrl = async () => {
+      throw new PlayerOneOidcError("end_session_unsupported", "no end-session endpoint");
+    };
+    oidc.revoke = async () => {
+      throw new Error("revocation down");
+    };
+    const degraded = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { authorization: `Bearer ${token2}` },
+    });
+    expect(parseJson(degraded)).toEqual({ message: "Logged out" });
+    expect(service.validateToken(token2)).toBeNull();
+  });
+
+  it("answers a password session's logout without an end-session URL", async () => {
+    const passwordService = await createService();
+    const passwordHandler = createPlayerOneAuthHttpHandler({ service: passwordService, oidc });
+    const session = await passwordService.login("admin", "admin-password", "browser-1");
+    const logout = await dispatch(passwordHandler, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { authorization: `Bearer ${session!.token}` },
+    });
+    expect(parseJson(logout)).toEqual({ message: "Logged out" });
+    expect(oidc.revoked).toEqual([]);
   });
 });

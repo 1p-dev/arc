@@ -333,4 +333,8 @@ export const GATEWAY_EVENTS = [
   "instance.overview.changed",
   "ui.prefs.updated",
   GATEWAY_EVENT_UPDATE_AVAILABLE,
+  // The control plane's upgrade status for this instance changed: the same
+  // `status` the `platform.upgrade.status` reply carries. To operators only
+  // (planning/platform-sign-in, "Platform link"; `platform/platform-link.ts`).
+  "platform.upgrade.changed",
 ];

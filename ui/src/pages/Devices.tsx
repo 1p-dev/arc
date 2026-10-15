@@ -29,6 +29,7 @@ import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMode } from "@/gateway/settings";
+import { endSessionUrlFrom, navigateTopLevel } from "@/lib/platform-sign-in";
 import {
   STALE_DEVICE_DAYS,
   isRevocableOtherDevice,
@@ -287,10 +288,13 @@ export default function Devices() {
         /* may already be gone */
       }
       clearAllDeviceTokens();
+      let endSessionUrl: string | null = null;
       try {
         if (!isDirectMode()) {
           const cfg = loadConfig();
-          await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => cfg.sidecarToken).logout();
+          endSessionUrl = endSessionUrlFrom(
+            await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => cfg.sidecarToken).logout(),
+          );
         }
       } catch {
         /* best-effort */
@@ -298,7 +302,10 @@ export default function Devices() {
       saveConfig({ ...defaultConfig });
       gateway.disconnect();
       // No per-page redirect: once disconnected + config wiped, SetupGate
-      // (which wraps the whole app) renders the login form on its own.
+      // (which wraps the whole app) renders the login form on its own. The
+      // one exception is a platform-backed session, which the runtime says
+      // to end at the auth server too; that is a top-level leave, not a route.
+      if (endSessionUrl) navigateTopLevel(endSessionUrl);
     },
     [gateway],
   );

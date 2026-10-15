@@ -3,6 +3,7 @@ import { WebSocketServer } from "ws";
 import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/server.js";
 import { CANVAS_HOST_PATH } from "../canvas-host/surface.js";
 import type { CliDeps } from "../cli/deps.js";
+import { rotateDeviceToken } from "../infra/device-pairing.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import {
@@ -27,6 +28,7 @@ import {
   resolveLoginClient,
 } from "./player-one-auth-login-throttle.js";
 import { getProcessPlayerOneAuthService } from "./player-one-auth-process.js";
+import { createPlayerOneOidcClientFromEnv } from "./player-one-oidc.js";
 import {
   createGatewayBroadcaster,
   type GatewayBroadcastFn,
@@ -75,6 +77,14 @@ function parseCompatibilityPort(...names: string[]): number | undefined {
   }
   return port;
 }
+
+/**
+ * The close reason a browser reads as "no credential left, go to the login
+ * page" (`forceLoginNoCredential` in `ui/src/gateway/client.ts`: code 1008 and
+ * a reason in the "token expired" family). Not the "device revoked" family,
+ * which would make the browser throw its identity away as well.
+ */
+export const PLATFORM_SESSION_ENDED_CLOSE_REASON = "token expired: platform sign-in ended";
 
 export async function createGatewayRuntimeState(params: {
   cfg: import("../config/config.js").PlayerOneConfig;
@@ -169,6 +179,45 @@ export async function createGatewayRuntimeState(params: {
       log: params.logPlugins,
     });
     const playerOneAuthService = await getProcessPlayerOneAuthService();
+    // Sign in with Player One, when the environment configures it. Null keeps
+    // the password form; the service made the same reading of the environment
+    // when it decided whether to create the seed user.
+    const playerOneOidc = createPlayerOneOidcClientFromEnv();
+    // A platform-backed session that ended without a sign-out leaves the
+    // browser holding a device token that still carries its connection. Rotate
+    // that token, so a reconnect with it fails without denylisting the
+    // identity, then cut the live sockets with the reason the page maps to its
+    // login screen; signing in again pairs the same device id afresh.
+    const unsubscribePlatformSessionEnded = playerOneAuthService.onPlatformSessionEnded(
+      async ({ deviceId, userId, reason }) => {
+        params.log.info(
+          `gateway: platform sign-in ended for user ${userId} on device ${deviceId ?? "(none)"} (${reason})`,
+        );
+        if (!deviceId) {
+          return;
+        }
+        try {
+          const rotated = await rotateDeviceToken({ deviceId, role: "operator" });
+          if (!rotated.ok) {
+            params.log.info(`gateway: no operator token to rotate for device ${deviceId} (${rotated.reason})`);
+          }
+        } catch (err) {
+          params.log.warn(`gateway: device token rotation failed for device ${deviceId}: ${String(err)}`);
+        }
+        for (const gatewayClient of clients) {
+          if (gatewayClient.connect.device?.id === deviceId) {
+            try {
+              gatewayClient.socket.close(1008, PLATFORM_SESSION_ENDED_CLOSE_REASON);
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      },
+    );
+    const platformSessionRefresh = playerOneOidc
+      ? playerOneAuthService.startPlatformSessionRefresh({ refresh: (token) => playerOneOidc.refresh(token) })
+      : null;
     const handlePlayerOnePublicRequest = createPlayerOneAuthHttpHandler({
       service: playerOneAuthService,
       // The sign-in throttle counts per visitor, so it reads the address the
@@ -177,9 +226,11 @@ export async function createGatewayRuntimeState(params: {
       loginThrottle: createLoginThrottle({
         mode: parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV)),
       }),
+      oidc: playerOneOidc,
     });
     const handlePlayerOneInternalRequest = createPlayerOneAuthHttpHandler({
       service: playerOneAuthService,
+      oidc: playerOneOidc,
       allowInternal: true,
       internalSecret:
         firstEnvironmentValue("PLAYER_ONE_INTERNAL_SECRET", "SIDECAR_INTERNAL_SECRET", "Sidecar__InternalSecret") ?? "",
@@ -247,6 +298,13 @@ export async function createGatewayRuntimeState(params: {
     if (!httpServer) {
       throw new Error("Gateway HTTP server failed to start");
     }
+    // Shutdown closes every listener (server-close.ts), and the primary one
+    // closing is the signal this state is being torn down: the refresh loop
+    // stops with it, and the ended hook stops cutting sockets nobody holds.
+    httpServer.once("close", () => {
+      platformSessionRefresh?.stop();
+      unsubscribePlatformSessionEnded();
+    });
 
     const wss = new WebSocketServer({
       noServer: true,

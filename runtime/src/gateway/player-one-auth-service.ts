@@ -18,7 +18,17 @@ import {
   type DeviceCodePlatform,
   type DeviceCodeRedeemResult,
 } from "../infra/device-code.js";
-import { logWarn } from "../logger.js";
+import {
+  loadPlatformSessions,
+  savePlatformSessions,
+  type LoadedPlatformSessions,
+  type PlatformRefreshOutcome,
+  type PlatformSessionState,
+  type PlatformSessionStateFile,
+  type PlatformSessionTokens,
+  type PlatformSessionUser,
+} from "../infra/platform-sessions.js";
+import { logInfo, logWarn } from "../logger.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRole } from "./role-policy.js";
@@ -56,6 +66,25 @@ export const PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES: Record<
 
 export const DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE: GatewayRole = "operator";
 
+/**
+ * How long a platform-backed session stands after the platform last confirmed
+ * it. The refresh loop confirms a session every few minutes while the platform
+ * keeps answering; once it refuses, or cannot be reached, the session ends by
+ * this rule rather than at the 24-hour cap (operator decision 2, 2026-10-15:
+ * at most one hour).
+ */
+export const PLAYER_ONE_PLATFORM_SESSION_GRACE_MS = 60 * 60 * 1000;
+/** How often the refresh loop ticks, and how far ahead of the access token's lapse it refreshes. */
+export const PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS = 60 * 1000;
+export const PLAYER_ONE_PLATFORM_REFRESH_AHEAD_MS = 90 * 1000;
+export const PLAYER_ONE_PLATFORM_REFRESH_CONCURRENCY = 4;
+/** A sign-in flow waits this long for the auth server to send the browser back. */
+export const PLAYER_ONE_OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
+/** A completion code waits this long for the page to spend it. */
+export const PLAYER_ONE_OIDC_COMPLETION_TTL_MS = 2 * 60 * 1000;
+/** Pending flows and completions each hold at most this many records; the oldest go first. */
+export const PLAYER_ONE_OIDC_PENDING_MAX = 1000;
+
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_KEY_BYTES = 32;
 const PASSWORD_SCRYPT_OPTIONS: ScryptOptions = {
@@ -73,7 +102,8 @@ type PasswordRecord = {
 type StoredUser = {
   id: string;
   username: string;
-  password: PasswordRecord; // secret-scan-ok: type only
+  /** Null for a user the platform signs in: there is no password to check, and `validateCredentials` says so. */
+  password: PasswordRecord | null; // secret-scan-ok: type only
   role: string;
   createdAt: string;
   isSeedUser: boolean;
@@ -83,6 +113,13 @@ type TokenRecord = {
   user: StoredUser;
   expiresAtMs: number;
   deviceId: string | null;
+  /**
+   * The platform half of a session signed in through Player One, or null for
+   * a password session. One object per sign-in, shared by reference with the
+   * record a refresh replaces this one with, so a platform refresh landing
+   * while the browser rotates its session token still updates the live record.
+   */
+  platform: PlatformSessionState | null;
 };
 
 export type PlayerOneAuthUser = {
@@ -102,6 +139,81 @@ export type PlayerOneAuthEnvironment = {
   seedUsername: string;
   seedPassword: string;
   gatewayUrl: string;
+  /** Sign in with Player One, when the environment configures it; null keeps the password form. */
+  oidc: PlayerOneOidcConfig | null;
+};
+
+/**
+ * The platform auth server registration this instance signs people in with.
+ * Resolved once from the environment by `resolvePlayerOneOidcConfig`; the
+ * OIDC client module (`player-one-oidc.ts`) consumes it.
+ */
+export type PlayerOneOidcConfig = {
+  /** The issuer exactly as the auth server states it, trailing slash included. */
+  issuer: string;
+  clientId: string;
+  clientSecret: string; // secret-scan-ok: type only
+  /** Where the auth server sends the browser back: `<public origin>/api/auth/oidc/callback` by default. */
+  redirectUri: string;
+  /** The space-separated scopes the authorize request asks for. */
+  scopes: string;
+  /** The page the browser lands on after the callback and after sign-out: `<origin of the redirect URI>/login`. */
+  loginUrl: string;
+};
+
+/** What the sign-in callback learned about the person, from the validated ID token. */
+export type PlayerOnePlatformClaims = {
+  sub: string;
+  email?: string | null;
+  name?: string | null;
+  appRole?: string | null;
+};
+
+/** A sign-in the browser started and the auth server has not answered yet. */
+export type PlayerOneOidcFlow = {
+  nonce: string;
+  verifier: string;
+  /** The page's own S256 challenge, which binds completion to the browser that started the flow. */
+  challenge: string;
+  createdAtMs: number;
+  /**
+   * The address the start request came from, when it can be believed: the
+   * socket's peer, or the visitor a trusted proxy named. Null from loopback or
+   * behind a proxy that is not trusted, where every visitor shares one
+   * address. Past the cap, the client holding the most pending flows loses its
+   * oldest, so a flood from one address evicts its own flows and not the
+   * flow of a person mid sign-in behind another.
+   */
+  client: string | null;
+};
+
+/** A sign-in the auth server answered, waiting for the page to spend its code. */
+export type PlayerOneOidcCompletion = {
+  userId: string;
+  challenge: string;
+  platform: PlatformSessionTokens;
+  createdAtMs: number;
+};
+
+/** Why a platform-backed session ended without the person signing out. */
+export type PlatformSessionEndReason = "expired" | "unconfirmed" | "user_deleted";
+
+export type PlatformSessionEndedEvent = {
+  deviceId: string | null;
+  userId: string;
+  reason: PlatformSessionEndReason;
+};
+
+export type PlatformSessionEndedListener = (event: PlatformSessionEndedEvent) => void | Promise<void>;
+
+/** One refresh grant against the platform, injected so the service never talks to it directly. */
+export type PlatformSessionRefresher = (refreshToken: string) => Promise<PlatformRefreshOutcome>;
+
+export type PlatformSessionRefreshLoop = {
+  /** Stops the timer; a tick in flight finishes. */
+  stop: () => void;
+  /** One pass, now, for tests and for callers that cannot wait for the timer. */
+  tick: () => Promise<void>;
 };
 
 export type PlayerOneAuthBootstrapIssuer = (params: {
@@ -133,17 +245,76 @@ export type PlayerOneAuthServiceOptions = {
   now?: () => number;
   deviceBootstrapBaseDir?: string;
   bootstrapIssuer?: PlayerOneAuthBootstrapIssuer;
+  /**
+   * Sign in with Player One instead of a password. Defaults to whether the
+   * environment configures the platform auth server. When true the seed user
+   * is not created, because password login is off.
+   */
+  platformSignIn?: boolean;
 };
 
 export interface PlayerOneAuthService {
   readonly gatewayUrl: string;
   /** How long a session token lives from issue; login and refresh report it. */
   readonly sessionLifetimeMs: number;
+  /** True when people sign in through the platform; the password route is then refused and no seed user exists. */
+  readonly platformSignIn: boolean;
 
   validateCredentials(username: string, password: string): Promise<PlayerOneAuthUser | null>;
+  /** False for a user with no password record, which is every platform user; the backup re-check refuses them. */
+  canVerifyPassword(userId: string): boolean;
   login(username: string, password: string, deviceId?: string | null): Promise<PlayerOneAuthSession | null>;
-  generateToken(user: PlayerOneAuthUser, deviceId?: string | null): string;
+  /**
+   * Mints a session for a user already in the roster. With `platform`, the
+   * session is platform-backed: it carries the tokens the sign-in yielded,
+   * counts as confirmed now, and stands only while the platform keeps
+   * confirming it (`PLAYER_ONE_PLATFORM_SESSION_GRACE_MS`).
+   */
+  generateToken(
+    user: PlayerOneAuthUser,
+    deviceId?: string | null,
+    options?: { platform?: PlatformSessionTokens },
+  ): string;
   refreshToken(token: string): PlayerOneAuthSession | null;
+  /** The platform tokens behind a live session, for sign-out; null for a password session or an unknown token. */
+  getPlatformSession(token: string): PlatformSessionTokens | null;
+  /**
+   * The person the platform just signed in, keyed on `sub`, which is the
+   * platform's stable user id and also what the sidecar upgrade request takes
+   * as `userId`. Re-run on every callback, because the email and the role can
+   * change. Null when the subject collides with a password user, which is a
+   * sign-in refused rather than an account taken over.
+   */
+  upsertPlatformUser(claims: PlayerOnePlatformClaims): PlayerOneAuthUser | null;
+  /**
+   * Called when a platform-backed session ends for any reason other than the
+   * person signing out: the validity rule, the 24-hour cap, the user deleted.
+   * The gateway uses it to cut the browser's device authority so the tab
+   * really is signed out. Returns the unsubscribe.
+   */
+  onPlatformSessionEnded(listener: PlatformSessionEndedListener): () => void;
+  /**
+   * The loop that keeps platform-backed sessions confirmed: every tick it
+   * refreshes each live session whose access token is about to lapse, or
+   * whose hour since the last confirmation is about to run out, with bounded
+   * concurrency. Started once by the gateway, stopped at shutdown.
+   */
+  startPlatformSessionRefresh(params: {
+    refresh: PlatformSessionRefresher;
+    intervalMs?: number;
+    concurrency?: number;
+    refreshAheadMs?: number;
+  }): PlatformSessionRefreshLoop;
+  /**
+   * A sign-in the browser started, keyed by its `state`; single use, ten
+   * minutes. Past the cap the client holding the most pending flows loses its
+   * oldest (`PlayerOneOidcFlow.client`).
+   */
+  storeOidcFlow(state: string, flow: PlayerOneOidcFlow): void;
+  takeOidcFlow(state: string): PlayerOneOidcFlow | null;
+  /** A sign-in the auth server answered, keyed by the one-time completion code; single use, two minutes. */
+  storeOidcCompletion(code: string, completion: PlayerOneOidcCompletion): void;
+  takeOidcCompletion(code: string): PlayerOneOidcCompletion | null;
   validateToken(token: string): PlayerOneAuthUser | null;
   revokeToken(token: string): boolean;
   revokeDevice(deviceId: string): boolean;
@@ -248,6 +419,112 @@ export const PUBLIC_GATEWAY_URL_ENV_NAMES = [
   "PLAYER_ONE_PUBLIC_URL",
 ] as const;
 
+/**
+ * The public names a browser can actually be sent to: the list above minus
+ * the listen URL. That one is where the process binds, which behind an
+ * ingress is no address a browser can use and on a default install is
+ * `http://0.0.0.0:18789`. This is the A2A ingress rule
+ * (`resolveA2aExpectedOrigin`, `runtime/src/a2a/http/request-url.ts`), which
+ * drops the same entry from the same list and refuses a bind address that
+ * arrives under a public name; the sign-in callback is built by it too, so a
+ * stray default never counts as configured and locks the password form off
+ * behind a callback nobody can reach.
+ */
+export const ROUTABLE_PUBLIC_URL_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
+  (name: string) => name !== "PLAYER_ONE_GATEWAY_LISTEN_URL",
+);
+
+/** Hosts a process binds to and no browser can dial, as `URL.hostname` spells them (`[::]` covers every long form). */
+const UNROUTABLE_BIND_HOSTS = new Set(["0.0.0.0", "[::]"]);
+
+/**
+ * Sign in with Player One. Canonical names only: this is new work, so no
+ * legacy spelling is read (canon rule, `runtime/src/canon/legacy-names.ts`).
+ */
+export const PLAYER_ONE_OIDC_ISSUER_ENV = "PLAYER_ONE_OIDC_ISSUER";
+export const PLAYER_ONE_OIDC_CLIENT_ID_ENV = "PLAYER_ONE_OIDC_CLIENT_ID";
+export const PLAYER_ONE_OIDC_CLIENT_SECRET_ENV = "PLAYER_ONE_OIDC_CLIENT_SECRET"; // secret-scan-ok: the variable's name, not its value
+export const PLAYER_ONE_OIDC_REDIRECT_URI_ENV = "PLAYER_ONE_OIDC_REDIRECT_URI";
+export const PLAYER_ONE_OIDC_SCOPES_ENV = "PLAYER_ONE_OIDC_SCOPES";
+export const DEFAULT_PLAYER_ONE_OIDC_SCOPES = "openid email profile offline_access";
+/** The callback the auth server registration names, under the public origin. */
+export const PLAYER_ONE_OIDC_CALLBACK_PATH = "/api/auth/oidc/callback";
+/** The page the browser is sent to after the callback and after sign-out. */
+export const PLAYER_ONE_OIDC_LOGIN_PATH = "/login";
+
+function parseHttpUrl(value: string | undefined): URL | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An http(s) URL a browser can be sent to: parsed, and not on a bind address. Loopback is fine, a developer's machine is one. */
+function parseRoutableHttpUrl(value: string | undefined): URL | null {
+  const url = parseHttpUrl(value);
+  return url && !UNROUTABLE_BIND_HOSTS.has(url.hostname) ? url : null;
+}
+
+/**
+ * The public origin the sign-in callback is built under, by the A2A rule: the
+ * first of `ROUTABLE_PUBLIC_URL_ENV_NAMES` that parses and is not a bind
+ * address. A name holding something unusable is skipped, not taken, so the
+ * next name can still answer.
+ */
+function resolvePublicOriginForSignIn(env: NodeJS.ProcessEnv): URL | null {
+  for (const name of ROUTABLE_PUBLIC_URL_ENV_NAMES) {
+    const origin = parseRoutableHttpUrl(env[name]?.trim());
+    if (origin) {
+      return origin;
+    }
+  }
+  return null;
+}
+
+/**
+ * Configured means issuer, client id and client secret are all set and a
+ * redirect URI can be resolved: explicitly, or as the callback path under the
+ * public origin the A2A rule resolves (`resolvePublicOriginForSignIn`).
+ * Anything less is not configured, and the password form stays. The issuer is
+ * kept exactly as given, trailing slash included, because discovery is
+ * `<issuer>.well-known/...` and the auth server compares the string.
+ */
+export function resolvePlayerOneOidcConfig(env: NodeJS.ProcessEnv = process.env): PlayerOneOidcConfig | null {
+  const issuer = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_ISSUER_ENV])?.trim();
+  const clientId = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_CLIENT_ID_ENV])?.trim();
+  const clientSecret = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]); // secret-scan-ok: env lookup
+  if (!issuer || !clientId || !clientSecret?.trim() || !parseHttpUrl(issuer)) {
+    return null;
+  }
+  const explicitRedirect = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_REDIRECT_URI_ENV])?.trim();
+  let redirect: URL | null;
+  if (explicitRedirect) {
+    // Given explicitly, still never a bind address: the auth server would
+    // send the browser to it, and nobody is listening at 0.0.0.0.
+    redirect = parseRoutableHttpUrl(explicitRedirect);
+  } else {
+    const publicOrigin = resolvePublicOriginForSignIn(env);
+    redirect = publicOrigin ? new URL(PLAYER_ONE_OIDC_CALLBACK_PATH, publicOrigin.origin) : null;
+  }
+  if (!redirect) {
+    return null;
+  }
+  const scopes = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_SCOPES_ENV])?.trim() || DEFAULT_PLAYER_ONE_OIDC_SCOPES;
+  return {
+    issuer,
+    clientId,
+    clientSecret, // secret-scan-ok: runtime config
+    redirectUri: redirect.toString(),
+    scopes,
+    loginUrl: new URL(PLAYER_ONE_OIDC_LOGIN_PATH, redirect.origin).toString(),
+  };
+}
+
 function readFirstEnvironmentValue(env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
   for (const name of names) {
     const value = env[name];
@@ -304,6 +581,7 @@ export function resolvePlayerOneAuthEnvironment(env: NodeJS.ProcessEnv = process
     seedUsername: readFirstEnvironmentValue(env, SEED_USERNAME_ENV_NAMES) ?? "",
     seedPassword: readFirstEnvironmentValue(env, SEED_PASSWORD_ENV_NAMES) ?? "", // secret-scan-ok: env lookup
     gatewayUrl: resolvePlayerOneGatewayUrl(env),
+    oidc: resolvePlayerOneOidcConfig(env),
   };
 }
 
@@ -363,8 +641,98 @@ function publicUser(user: StoredUser): PlayerOneAuthUser {
   };
 }
 
+/**
+ * `app_role` as the platform states it. Absent means admin: the platform has
+ * already admitted the person to this instance, and an instance with no role
+ * set has nobody else to run it (open point in the plan, to be confirmed when
+ * instances become applications at provisioning). Any role other than `admin`
+ * is an ordinary user here, whatever the platform called it.
+ */
+function platformRole(appRole: string | null | undefined): string {
+  const role = appRole?.trim();
+  if (!role) {
+    return "admin";
+  }
+  return role === "admin" ? "admin" : "user";
+}
+
+/**
+ * Pending sign-in records, oldest first, bounded in both time and number.
+ *
+ * Insertion order is the eviction order: a map keeps it, so capping the size
+ * means dropping from the front. Expired records go first, so a cap is only
+ * ever reached by live ones. Past it, when the records have owners, the owner
+ * holding the most loses its oldest: a flood of starts from one address then
+ * evicts that address's own flows, and the one flow of a person mid sign-in
+ * behind another address stays. Without owners it is the oldest overall.
+ * Expiry is checked on take as well as on put, because a record nobody
+ * touches for ten minutes must not answer later.
+ */
+function createExpiringStore<T extends { createdAtMs: number }>(params: {
+  ttlMs: number;
+  max: number;
+  now: () => number;
+  /** Who a record belongs to, for the eviction order past the cap; null is one shared owner. */
+  owner?: (record: T) => string | null;
+}) {
+  const records = new Map<string, T>();
+  const ownerOf = (record: T): string | null => params.owner?.(record) ?? null;
+  const evictOne = () => {
+    // The owner with the most records; ties go to whoever reached that count
+    // first in insertion order. One pass over at most `max` records, and only
+    // past the cap.
+    const counts = new Map<string | null, number>();
+    let biggest: string | null = null;
+    let biggestCount = 0;
+    for (const record of records.values()) {
+      const owner = ownerOf(record);
+      const count = (counts.get(owner) ?? 0) + 1;
+      counts.set(owner, count);
+      if (count > biggestCount) {
+        biggest = owner;
+        biggestCount = count;
+      }
+    }
+    for (const [key, record] of records) {
+      if (ownerOf(record) === biggest) {
+        records.delete(key);
+        return;
+      }
+    }
+  };
+  const sweep = (nowMs: number) => {
+    for (const [key, record] of records) {
+      if (nowMs - record.createdAtMs > params.ttlMs) {
+        records.delete(key);
+      }
+    }
+    while (records.size > params.max) {
+      evictOne();
+    }
+  };
+  return {
+    put(key: string, record: T): void {
+      records.delete(key);
+      records.set(key, record);
+      sweep(params.now());
+    },
+    take(key: string): T | null {
+      const record = records.get(key);
+      records.delete(key);
+      if (!record || params.now() - record.createdAtMs > params.ttlMs) {
+        return null;
+      }
+      return record;
+    },
+    get size(): number {
+      return records.size;
+    },
+  };
+}
+
 export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   readonly gatewayUrl: string;
+  readonly platformSignIn: boolean;
 
   private readonly users = new Map<string, StoredUser>();
   private readonly userIdsByUsername = new Map<string, string>();
@@ -387,6 +755,16 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   private sessionWrites: Promise<void> = Promise.resolve();
   private sessionWritePending = false;
   private sessionStoreBroken = false;
+  /**
+   * Whether the platform file is written beside the session mirror. Off until
+   * a platform-backed session exists or the file held one at boot, so a
+   * password-only installation never grows an empty file.
+   */
+  private platformStoreInUse = false;
+  private platformOutageLogged = false;
+  private readonly platformSessionEndedListeners = new Set<PlatformSessionEndedListener>();
+  private readonly oidcFlows;
+  private readonly oidcCompletions;
 
   private constructor(params: {
     gatewayUrl: string;
@@ -395,6 +773,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     deviceBootstrapBaseDir?: string;
     bootstrapIssuer: PlayerOneAuthBootstrapIssuer;
     dummyPassword: PasswordRecord; // secret-scan-ok: type only
+    platformSignIn: boolean;
   }) {
     this.gatewayUrl = params.gatewayUrl;
     this.tokenLifetimeMs = params.tokenLifetimeMs;
@@ -402,6 +781,18 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     this.deviceBootstrapBaseDir = params.deviceBootstrapBaseDir;
     this.bootstrapIssuer = params.bootstrapIssuer;
     this.dummyPassword = params.dummyPassword; // secret-scan-ok: generated comparison record
+    this.platformSignIn = params.platformSignIn;
+    this.oidcFlows = createExpiringStore<PlayerOneOidcFlow>({
+      ttlMs: PLAYER_ONE_OIDC_FLOW_TTL_MS,
+      max: PLAYER_ONE_OIDC_PENDING_MAX,
+      now: params.now,
+      owner: (flow) => flow.client,
+    });
+    this.oidcCompletions = createExpiringStore<PlayerOneOidcCompletion>({
+      ttlMs: PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
+      max: PLAYER_ONE_OIDC_PENDING_MAX,
+      now: params.now,
+    });
   }
 
   get sessionLifetimeMs(): number {
@@ -415,6 +806,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       typeof options.tokenLifetimeMs === "number" && options.tokenLifetimeMs > 0
         ? options.tokenLifetimeMs
         : PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS;
+    const platformSignIn = options.platformSignIn ?? environment.oidc !== null;
     const service = new InMemoryPlayerOneAuthService({
       gatewayUrl: gatewayUrl.trim(),
       tokenLifetimeMs,
@@ -425,11 +817,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         salt: randomBytes(PASSWORD_SALT_BYTES), // secret-scan-ok: generated dummy comparison salt
         hash: randomBytes(PASSWORD_KEY_BYTES), // secret-scan-ok: generated dummy comparison hash
       },
+      platformSignIn,
     });
 
     const seedUsername = options.seedUsername ?? environment.seedUsername;
     const seedPassword = options.seedPassword ?? environment.seedPassword; // secret-scan-ok: runtime config
-    if (seedUsername.length > 0 && seedPassword.length > 0) {
+    // No seed user when the platform signs people in: password login is off,
+    // and a seed account nobody can use would still be an account.
+    if (!platformSignIn && seedUsername.length > 0 && seedPassword.length > 0) {
       const seedUser: StoredUser = {
         id: "seed-user",
         username: seedUsername,
@@ -451,8 +846,69 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
 
   async validateCredentials(username: string, password: string): Promise<PlayerOneAuthUser | null> {
     const stored = this.findStoredUserByUsername(username);
+    // A platform user has no record to compare against and is answered null,
+    // after the same dummy comparison an unknown name gets: the timing says
+    // nothing about which of the two it was.
     const matches = await passwordMatches(password, stored?.password ?? this.dummyPassword); // secret-scan-ok: runtime comparison
-    return stored && matches ? publicUser(stored) : null;
+    return stored?.password && matches ? publicUser(stored) : null;
+  }
+
+  canVerifyPassword(userId: string): boolean {
+    return this.users.get(userId)?.password != null;
+  }
+
+  upsertPlatformUser(claims: PlayerOnePlatformClaims): PlayerOneAuthUser | null {
+    const id = typeof claims.sub === "string" ? claims.sub.trim() : "";
+    if (!id) {
+      return null;
+    }
+    const existing = this.users.get(id);
+    if (existing?.password) {
+      // The subject names a password account. The platform is trusted, but
+      // the roster is not rewritten under an account it did not create.
+      return null;
+    }
+    return publicUser(
+      this.rosterPlatformUser({
+        id,
+        username: claims.email?.trim() || claims.name?.trim() || id,
+        role: platformRole(claims.appRole),
+        createdAt: existing?.createdAt ?? new Date(this.now()).toISOString(),
+      }),
+    );
+  }
+
+  /**
+   * Put a platform user in the roster, or bring an entry up to date. The
+   * username is the person's email when the platform gave one; a name another
+   * account already holds falls back to the subject rather than taking the
+   * other account's name away.
+   */
+  private rosterPlatformUser(user: PlatformSessionUser): StoredUser {
+    const existing = this.users.get(user.id);
+    let username = user.username;
+    const holder = this.userIdsByUsername.get(normalizeUsername(username));
+    if (holder && holder !== user.id) {
+      username = user.id;
+    }
+    if (existing) {
+      this.userIdsByUsername.delete(normalizeUsername(existing.username));
+      existing.username = username;
+      existing.role = user.role;
+      this.userIdsByUsername.set(normalizeUsername(username), existing.id);
+      return existing;
+    }
+    const stored: StoredUser = {
+      id: user.id,
+      username,
+      password: null,
+      role: user.role,
+      createdAt: user.createdAt,
+      isSeedUser: false,
+    };
+    this.users.set(stored.id, stored);
+    this.userIdsByUsername.set(normalizeUsername(username), stored.id);
+    return stored;
   }
 
   async login(username: string, password: string, deviceId?: string | null): Promise<PlayerOneAuthSession | null> {
@@ -463,12 +919,32 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     return { token: this.generateToken(user, deviceId), user }; // secret-scan-ok: generated session token
   }
 
-  generateToken(user: PlayerOneAuthUser, deviceId?: string | null): string {
+  generateToken(
+    user: PlayerOneAuthUser,
+    deviceId?: string | null,
+    options?: { platform?: PlatformSessionTokens },
+  ): string {
     const stored = this.users.get(user.id);
     if (!stored) {
       throw new Error("Cannot issue a token for an unknown user");
     }
+    const platform: PlatformSessionState | null = options?.platform
+      ? {
+          refreshToken: options.platform.refreshToken, // secret-scan-ok: platform credential carried onto the session record
+          idToken: options.platform.idToken, // secret-scan-ok: platform credential carried onto the session record
+          accessTokenExpiresAtMs: options.platform.accessTokenExpiresAtMs,
+          confirmedAtMs: this.now(),
+          refusedAtMs: null,
+        }
+      : null;
+    return this.mintToken(stored, deviceId, platform);
+  }
 
+  private mintToken(
+    stored: StoredUser,
+    deviceId: string | null | undefined,
+    platform: PlatformSessionState | null,
+  ): string {
     this.cleanupExpiredTokens();
     let token = randomBytes(32).toString("base64"); // secret-scan-ok: generated session token
     let digest = hashSessionToken(token);
@@ -486,10 +962,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       this.deviceTokens.set(normalizedDeviceId, digest); // secret-scan-ok: in-memory session map
     }
 
+    if (platform) {
+      this.platformStoreInUse = true;
+    }
     this.tokens.set(digest, {
       user: stored,
       expiresAtMs: this.now() + this.tokenLifetimeMs,
       deviceId: normalizedDeviceId,
+      platform,
     });
     this.persistSessions();
     return token;
@@ -502,14 +982,188 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       return null;
     }
     const user = publicUser(record.user);
-    const deviceId = record.deviceId;
     this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
-    return { token: this.generateToken(user, deviceId), user }; // secret-scan-ok: generated session token
+    // The same platform object, not a copy: see TokenRecord.platform.
+    return { token: this.mintToken(record.user, record.deviceId, record.platform), user }; // secret-scan-ok: generated session token
   }
 
   validateToken(token: string): PlayerOneAuthUser | null {
     const record = this.validTokenRecord(hashSessionToken(token));
     return record ? publicUser(record.user) : null;
+  }
+
+  getPlatformSession(token: string): PlatformSessionTokens | null {
+    const record = this.validTokenRecord(hashSessionToken(token));
+    if (!record?.platform) {
+      return null;
+    }
+    return {
+      refreshToken: record.platform.refreshToken, // secret-scan-ok: platform credential handed to sign-out
+      idToken: record.platform.idToken, // secret-scan-ok: platform credential handed to sign-out
+      accessTokenExpiresAtMs: record.platform.accessTokenExpiresAtMs,
+    };
+  }
+
+  onPlatformSessionEnded(listener: PlatformSessionEndedListener): () => void {
+    this.platformSessionEndedListeners.add(listener);
+    return () => {
+      this.platformSessionEndedListeners.delete(listener);
+    };
+  }
+
+  startPlatformSessionRefresh(params: {
+    refresh: PlatformSessionRefresher;
+    intervalMs?: number;
+    concurrency?: number;
+    refreshAheadMs?: number;
+  }): PlatformSessionRefreshLoop {
+    const concurrency = Math.max(1, Math.floor(params.concurrency ?? PLAYER_ONE_PLATFORM_REFRESH_CONCURRENCY));
+    const refreshAheadMs = params.refreshAheadMs ?? PLAYER_ONE_PLATFORM_REFRESH_AHEAD_MS;
+    let inFlight: Promise<void> | null = null;
+    // One pass at a time: a tick that outlives the interval, because the
+    // platform is slow, must not be joined by the next one refreshing the
+    // same sessions with the same refresh tokens.
+    const tick = (): Promise<void> => {
+      if (!inFlight) {
+        inFlight = this.refreshPlatformSessions({ refresh: params.refresh, concurrency, refreshAheadMs })
+          .catch((error: unknown) => {
+            logWarn(`player-one-auth: platform session refresh pass failed: ${describeError(error)}`);
+          })
+          .finally(() => {
+            inFlight = null;
+          });
+      }
+      return inFlight;
+    };
+    const timer = setInterval(() => {
+      void tick();
+    }, params.intervalMs ?? PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS);
+    timer.unref?.();
+    return {
+      stop: () => {
+        clearInterval(timer);
+      },
+      tick,
+    };
+  }
+
+  storeOidcFlow(state: string, flow: PlayerOneOidcFlow): void {
+    this.oidcFlows.put(state, flow);
+  }
+
+  takeOidcFlow(state: string): PlayerOneOidcFlow | null {
+    return this.oidcFlows.take(state);
+  }
+
+  storeOidcCompletion(code: string, completion: PlayerOneOidcCompletion): void {
+    this.oidcCompletions.put(code, completion);
+  }
+
+  takeOidcCompletion(code: string): PlayerOneOidcCompletion | null {
+    return this.oidcCompletions.take(code);
+  }
+
+  /**
+   * One pass of the refresh loop. Every platform-backed session is first put
+   * through the validity rule, so a lapsed one ends now rather than when the
+   * browser next asks; the survivors that the platform has not refused are
+   * refreshed when due. Due is either the access token lapsing within
+   * `refreshAheadMs`, or the hour since the last confirmation running out
+   * within it: the platform decides how long its access tokens live, and a
+   * healthy session must not end by the hour rule for want of a refresh
+   * nobody asked for while an access token that outlives the hour still stood.
+   */
+  private async refreshPlatformSessions(params: {
+    refresh: PlatformSessionRefresher;
+    concurrency: number;
+    refreshAheadMs: number;
+  }): Promise<void> {
+    const now = this.now();
+    const due: Array<{ digest: string; record: TokenRecord }> = [];
+    // Deleting a lapsed entry mid-iteration is safe on a Map: entries not yet
+    // visited are still visited, and the deleted one is simply gone.
+    for (const [digest, record] of this.tokens) {
+      if (!record.platform || !this.validTokenRecord(digest)) {
+        continue;
+      }
+      if (record.platform.refusedAtMs !== null) {
+        continue;
+      }
+      const accessTokenDue = record.platform.accessTokenExpiresAtMs - now <= params.refreshAheadMs;
+      const confirmationDue =
+        record.platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - now <= params.refreshAheadMs;
+      if (!accessTokenDue && !confirmationDue) {
+        continue;
+      }
+      due.push({ digest, record });
+    }
+    if (due.length === 0) {
+      return;
+    }
+    let next = 0;
+    const workers = Array.from({ length: Math.min(params.concurrency, due.length) }, async () => {
+      while (next < due.length) {
+        const item = due[next];
+        next += 1;
+        await this.refreshPlatformSession(item.record, params.refresh);
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  private async refreshPlatformSession(record: TokenRecord, refresh: PlatformSessionRefresher): Promise<void> {
+    const platform = record.platform;
+    if (!platform) {
+      return;
+    }
+    if (!platform.refreshToken) {
+      // Nothing to present: the platform issued no refresh token, so this
+      // session cannot be confirmed again and ends by the validity rule.
+      platform.refusedAtMs = this.now();
+      logWarn(
+        `player-one-auth: platform session for user ${record.user.id} has no refresh token, it ends within the hour`,
+      );
+      this.persistSessions();
+      return;
+    }
+    let outcome: PlatformRefreshOutcome;
+    try {
+      outcome = await refresh(platform.refreshToken);
+    } catch (error) {
+      outcome = { ok: false, refused: false, message: describeError(error) };
+    }
+    if (outcome.ok) {
+      // Rolled on every refresh: the old token is dead at the platform the
+      // moment the new one is issued, so the new one replaces it at once. The
+      // record itself may have been rotated or ended meanwhile; the platform
+      // object is shared with any successor, and an ended session simply
+      // holds tokens nobody will present.
+      if (outcome.tokens.refreshToken) {
+        platform.refreshToken = outcome.tokens.refreshToken; // secret-scan-ok: rolled platform credential
+      }
+      if (outcome.tokens.idToken) {
+        platform.idToken = outcome.tokens.idToken; // secret-scan-ok: rolled platform credential
+      }
+      platform.accessTokenExpiresAtMs = outcome.tokens.accessTokenExpiresAtMs;
+      platform.confirmedAtMs = this.now();
+      this.platformOutageLogged = false;
+      this.persistSessions();
+      return;
+    }
+    if (outcome.refused) {
+      platform.refusedAtMs = this.now();
+      logInfo(
+        `player-one-auth: platform refused to confirm the session of user ${record.user.id} (${outcome.code}); it ends within the hour`,
+      );
+      this.persistSessions();
+      return;
+    }
+    // An outage, not an answer: the record is left as it is and the next tick
+    // tries again. Said once per outage, because the loop runs every minute.
+    if (!this.platformOutageLogged) {
+      this.platformOutageLogged = true;
+      logWarn(`player-one-auth: platform session refresh failed, will retry: ${outcome.message}`);
+    }
   }
 
   revokeToken(token: string): boolean {
@@ -620,7 +1274,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     // account.
     for (const [digest, record] of this.tokens) {
       if (record.user.id === id) {
-        this.removeTokenDigest(digest);
+        this.endSession(digest, record, "user_deleted");
       }
     }
     return true;
@@ -742,18 +1396,65 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     if (!record) {
       return null;
     }
-    if (this.now() > record.expiresAtMs) {
-      this.removeTokenDigest(digest);
+    const lapsed = this.lapseReason(record, this.now());
+    if (lapsed) {
+      this.endSession(digest, record, lapsed);
       return null;
     }
     return record;
   }
 
+  /**
+   * The validity rule. A session stands while its 24-hour cap has not passed
+   * and, when it is platform-backed, while the platform confirmed it within
+   * the last hour. The second clause is what makes a refused refresh, or a
+   * platform that cannot be reached, end the session without a restart.
+   */
+  private lapseReason(record: TokenRecord, nowMs: number): PlatformSessionEndReason | null {
+    if (nowMs > record.expiresAtMs) {
+      return "expired";
+    }
+    if (record.platform && nowMs > record.platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS) {
+      return "unconfirmed";
+    }
+    return null;
+  }
+
+  /**
+   * End a session the person did not end themselves. The record goes the way
+   * every other removal goes, and a platform-backed one also tells the
+   * listeners, because the browser behind it still holds a device token that
+   * would otherwise keep its connection alive. Sign-out and admin revocation
+   * do not come through here: the browser clears its own device token then.
+   */
+  private endSession(digest: string, record: TokenRecord, reason: PlatformSessionEndReason): void {
+    this.removeTokenDigest(digest);
+    if (!record.platform) {
+      return;
+    }
+    const event: PlatformSessionEndedEvent = { deviceId: record.deviceId, userId: record.user.id, reason };
+    for (const listener of this.platformSessionEndedListeners) {
+      // A listener runs inside a synchronous read (`validateToken`), so it is
+      // kept from throwing into it, and its promise from rejecting unheard.
+      try {
+        const result = listener(event);
+        if (result && typeof result.catch === "function") {
+          result.catch((error: unknown) => {
+            logWarn(`player-one-auth: platform session ended listener failed: ${describeError(error)}`);
+          });
+        }
+      } catch (error) {
+        logWarn(`player-one-auth: platform session ended listener failed: ${describeError(error)}`);
+      }
+    }
+  }
+
   private cleanupExpiredTokens(): void {
     const now = this.now();
     for (const [digest, record] of this.tokens) {
-      if (now > record.expiresAtMs) {
-        this.removeTokenDigest(digest);
+      const lapsed = this.lapseReason(record, now);
+      if (lapsed) {
+        this.endSession(digest, record, lapsed);
       }
     }
   }
@@ -793,11 +1494,46 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       );
       return;
     }
-
+    // The platform half, read before the sessions are honored: a platform
+    // user's roster entry is rebuilt from it, so the loop below finds the user
+    // a platform-backed session names. Unreadable means no platform sessions,
+    // which the loop then refuses one by one.
+    let platformLoaded: LoadedPlatformSessions = { sessions: {}, dropped: false };
     let refused = loaded.dropped;
+    try {
+      platformLoaded = await loadPlatformSessions(this.deviceBootstrapBaseDir);
+    } catch (error) {
+      logWarn(`player-one-auth: platform session store could not be read: ${describeError(error)}`);
+    }
+    const platformSessions: PlatformSessionStateFile = platformLoaded.sessions;
+    refused ||= platformLoaded.dropped;
+    // The file is in use from here on when it held anything, well formed or
+    // not: a file of nothing but malformed records is rewritten empty by the
+    // write below, rather than left holding whatever token-shaped text it had.
+    if (Object.keys(platformSessions).length > 0 || platformLoaded.dropped) {
+      this.platformStoreInUse = true;
+    }
+    const platformDigestsKept = new Set<string>();
+
     for (const [digest, record] of Object.entries(loaded.sessions)) {
+      const platformRecord = platformSessions[digest];
+      if (platformRecord && platformRecord.user.id === record.userId && !this.users.has(record.userId)) {
+        this.rosterPlatformUser(platformRecord.user);
+      }
       const user = this.users.get(record.userId);
       if (!user) {
+        refused = true;
+        continue;
+      }
+      // A platform-backed session is only as good as its platform half. One
+      // whose half is missing, names another user, or lapsed by the validity
+      // rule while the gateway was down is refused outright.
+      const platform = platformRecord && platformRecord.user.id === record.userId ? platformRecord.platform : null;
+      if (user.password === null && !platform) {
+        refused = true;
+        continue;
+      }
+      if (platform && nowMs > platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS) {
         refused = true;
         continue;
       }
@@ -814,6 +1550,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         }
         if (heldDigest) {
           this.tokens.delete(heldDigest);
+          platformDigestsKept.delete(heldDigest);
           refused = true;
         }
         this.deviceTokens.set(record.deviceId, digest);
@@ -822,7 +1559,20 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         user,
         expiresAtMs: record.expiresAtMs,
         deviceId: record.deviceId,
+        platform,
       });
+      if (platform) {
+        platformDigestsKept.add(digest);
+      }
+    }
+
+    // A platform record with no session behind it is a leftover, and the file
+    // is rewritten without it.
+    for (const digest of Object.keys(platformSessions)) {
+      if (!platformDigestsKept.has(digest)) {
+        refused = true;
+        break;
+      }
     }
 
     // Only when this process honours less than the file holds. A boot that
@@ -854,7 +1604,13 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         // so a change made after this state was read queues its own write.
         this.sessionWritePending = false;
         const snapshot = this.sessionSnapshot();
+        const platformSnapshot = this.platformStoreInUse ? this.platformSnapshot() : null;
         await saveAuthSessions(snapshot, this.deviceBootstrapBaseDir);
+        // Same chain, written after the mirror: a session the mirror does not
+        // hold has no platform half to be found at the next boot.
+        if (platformSnapshot) {
+          await savePlatformSessions(platformSnapshot, this.deviceBootstrapBaseDir);
+        }
         this.sessionStoreBroken = false;
       })
       .catch((error: unknown) => {
@@ -879,6 +1635,26 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         userId: record.user.id,
         deviceId: record.deviceId,
         expiresAtMs: record.expiresAtMs,
+      };
+    }
+    return snapshot;
+  }
+
+  /** The platform half of every platform-backed session, keyed by the same digest. */
+  private platformSnapshot(): PlatformSessionStateFile {
+    const snapshot: PlatformSessionStateFile = {};
+    for (const [digest, record] of this.tokens) {
+      if (!record.platform) {
+        continue;
+      }
+      snapshot[digest] = {
+        user: {
+          id: record.user.id,
+          username: record.user.username,
+          role: record.user.role,
+          createdAt: record.user.createdAt,
+        },
+        platform: { ...record.platform },
       };
     }
     return snapshot;

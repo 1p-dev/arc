@@ -1,12 +1,13 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { DEVICE_CODE_PLATFORMS, type DeviceCodePlatform } from "../infra/device-code.js";
+import { DEVICE_CODE_PLATFORMS, deriveCodeChallenge, type DeviceCodePlatform } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { logInfo, logWarn } from "../logger.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
+import { normalizeRateLimitClientIp } from "./auth-rate-limit.js";
 import {
   createLoginThrottle,
   resolveLoginClient,
@@ -19,6 +20,7 @@ import {
   type PlayerOneAuthService,
   type PlayerOneAuthUser,
 } from "./player-one-auth-service.js";
+import { PlayerOneOidcError, stripControlCharacters, type PlayerOneOidcClient } from "./player-one-oidc.js";
 import { parseGatewayRole, type GatewayRole } from "./role-policy.js";
 
 export const DEFAULT_PLAYER_ONE_AUTH_MAX_JSON_BYTES = 64 * 1024;
@@ -68,6 +70,12 @@ export type PlayerOneAuthHttpHandlerOptions = {
   resolveLoginClient?: (req: IncomingMessage) => LoginClient;
   /** Counts wrong passwords on `/api/auth/login`; one per handler, in the default mode, by default. */
   loginThrottle?: LoginThrottle;
+  /**
+   * Sign in with Player One. Null or absent means the installation keeps its
+   * password form; set, the `/api/auth/oidc/*` routes exist, `/api/auth/login`
+   * is refused, and sign-out ends the auth server session too.
+   */
+  oidc?: PlayerOneOidcClient | null;
 };
 
 type JsonObject = Record<string, unknown>;
@@ -82,6 +90,9 @@ type PlayerOneAuthRoute =
   | { kind: "device-exchange" }
   | { kind: "companion-bootstrap" }
   | { kind: "companion-logout" }
+  | { kind: "oidc-start" }
+  | { kind: "oidc-callback" }
+  | { kind: "oidc-complete" }
   | { kind: "gateway-status" }
   | { kind: "device-revoke"; id: string }
   | { kind: "users" }
@@ -106,6 +117,9 @@ const PUBLIC_METHODS: Record<Exclude<PlayerOneAuthRoute["kind"], `internal-${str
   "device-exchange": "POST",
   "companion-bootstrap": "POST",
   "companion-logout": "POST",
+  "oidc-start": "GET",
+  "oidc-callback": "GET",
+  "oidc-complete": "POST",
   "gateway-status": "GET",
   "device-revoke": "POST",
   users: "GET, POST",
@@ -194,6 +208,62 @@ function parsePath(req: IncomingMessage): string | null {
   }
 }
 
+/** The request's query string, with its leading `?`, or empty. `matchRoute` sees only the path. */
+function parseQuery(req: IncomingMessage): string {
+  try {
+    return new URL(req.url ?? "/", "http://localhost").search;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A top-level navigation's answer. `no-store`, because the Location carries a
+ * one-time code or a state nonce that a cache must never hand to a later
+ * visitor of the same URL.
+ */
+function sendRedirect(res: ServerResponse, location: string): void {
+  res.statusCode = 302;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Location", location);
+  res.end();
+}
+
+/** The `/login` page under the configured origin, never one taken from the request, with one query item. */
+function loginPageUrl(oidc: PlayerOneOidcClient, name: "code" | "error", value: string): string {
+  const target = new URL(oidc.loginUrl);
+  target.searchParams.set(name, value);
+  return target.toString();
+}
+
+/**
+ * The error codes the login page knows. `access_denied` and `login_required`
+ * are the auth server's own answers and pass through, because the page words
+ * each ("no access to this instance", "sign in again"); everything else is
+ * one failure the person can only retry.
+ */
+const PASSTHROUGH_SIGN_IN_ERRORS = new Set(["access_denied", "login_required"]);
+
+function mapSignInError(error: string): string {
+  return PASSTHROUGH_SIGN_IN_ERRORS.has(error) ? error : "sign_in_failed";
+}
+
+const OIDC_CODE_CHALLENGE_LENGTH = 43;
+const OIDC_STATE_MAX_LENGTH = 256;
+const OIDC_COMPLETION_CODE_MAX_LENGTH = 256;
+/** How much of the auth server's free-text `error_description` one log line keeps. */
+const OIDC_ERROR_DESCRIPTION_LOG_CHARS = 200;
+
+function describeForLog(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const clean = stripControlCharacters(value);
+  return clean.length > OIDC_ERROR_DESCRIPTION_LOG_CHARS
+    ? `${clean.slice(0, OIDC_ERROR_DESCRIPTION_LOG_CHARS)}...`
+    : clean;
+}
+
 function decodeRouteId(value: string): string | null {
   try {
     return decodeURIComponent(value);
@@ -223,6 +293,12 @@ function matchRoute(pathname: string): PlayerOneAuthRoute | null {
       return { kind: "companion-bootstrap" };
     case "/api/auth/companion/logout":
       return { kind: "companion-logout" };
+    case "/api/auth/oidc/start":
+      return { kind: "oidc-start" };
+    case "/api/auth/oidc/callback":
+      return { kind: "oidc-callback" };
+    case "/api/auth/oidc/complete":
+      return { kind: "oidc-complete" };
     case "/api/auth/gateway-status":
       return { kind: "gateway-status" };
     case "/api/users":
@@ -667,9 +743,18 @@ async function handleAuthRoute(params: {
   gatewayProbe: PlayerOneAuthGatewayProbe;
   resolveLoginClient: (req: IncomingMessage) => LoginClient;
   loginThrottle: LoginThrottle;
+  oidc: PlayerOneOidcClient | null;
+  now: () => Date;
 }): Promise<void> {
-  const { route, req, res, service } = params;
+  const { route, req, res, service, oidc } = params;
   if (route.kind === "login") {
+    if (oidc) {
+      // Before the body, the throttle and any hashing: with the platform
+      // signing people in there is no password here to check, and the page
+      // reads this code to say so.
+      sendJson(res, 403, { error: "password_login_disabled" });
+      return;
+    }
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
     if (body === READ_JSON_FAILED) {
       return;
@@ -914,15 +999,53 @@ async function handleAuthRoute(params: {
     return;
   }
 
+  if (route.kind === "oidc-start" || route.kind === "oidc-callback" || route.kind === "oidc-complete") {
+    if (!oidc) {
+      sendJson(res, 404, { error: "Not found" });
+      return;
+    }
+    await handleOidcRoute({
+      route,
+      req,
+      res,
+      service,
+      oidc,
+      maxJsonBodyBytes: params.maxJsonBodyBytes,
+      resolveLoginClient: params.resolveLoginClient,
+      now: params.now,
+    });
+    return;
+  }
+
   if (route.kind === "logout") {
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+    let endSessionUrl: string | undefined;
     if (token) {
+      // Read before the revocation takes the record away: sign-out needs the
+      // ID token for the auth server and the refresh token to revoke there.
+      const platform = oidc ? service.getPlatformSession(token) : null;
       service.revokeToken(token);
       // Durable before the answer. A restart between the two would bring back
       // the session the person just ended, and they would have no way to know.
       await service.whenSessionsPersisted();
+      if (platform && oidc) {
+        try {
+          endSessionUrl = await oidc.buildEndSessionUrl({ idToken: platform.idToken, state: oidc.randomState() }); // secret-scan-ok: ID token hint for the end-session request
+        } catch (error) {
+          // The local session is gone either way; the auth server session
+          // outlives it until it lapses, and the next sign-in is silent.
+          logWarn(`player-one-auth: end-session URL could not be built on sign-out: ${describeError(error)}`);
+        }
+        if (platform.refreshToken) {
+          // Best effort, and not awaited: the person is signing out now, not
+          // after the platform's timeout.
+          void oidc.revoke(platform.refreshToken).catch((error: unknown) => {
+            logWarn(`player-one-auth: platform refresh token revocation failed on sign-out: ${describeError(error)}`);
+          });
+        }
+      }
     }
-    sendJson(res, 200, { message: "Logged out" });
+    sendJson(res, 200, { message: "Logged out", ...(endSessionUrl ? { endSessionUrl } : {}) });
     return;
   }
 
@@ -950,7 +1073,13 @@ async function handleAuthRoute(params: {
     // seed (ui/src/lib/sidekick-frame.ts), because on a tenant the site and the
     // gateway are on different hosts and the page has no other way to know
     // which host is its own.
-    sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl });
+    //
+    // `signIn` is how the login page learns which form to show. With the
+    // platform signing people in, the probe runs discovery on first use and
+    // says whether sign-in is possible right now, so a broken registration
+    // reads "temporarily unavailable" rather than a button that goes nowhere.
+    const signIn = oidc ? { methods: ["platform"], platform: await oidc.probe() } : { methods: ["password"] };
+    sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
     return;
   }
 
@@ -969,6 +1098,183 @@ async function handleAuthRoute(params: {
     logInfo(`player-one-auth: device ${route.id} revoked, companion renewal keys removed: ${removedKeys}`);
     sendJson(res, 200, { revoked: true });
   }
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Sign in with Player One, the gateway's three legs of it.
+ *
+ * The browser starts here, is sent to the auth server, comes back to the
+ * callback with a code the gateway exchanges as a confidential client, and is
+ * then sent to the page with a one-time completion code of the gateway's own.
+ * The page spends that code together with the verifier it kept, which is what
+ * binds the completion to the browser that started the flow: a completion URL
+ * handed to another browser cannot be finished there, and a leaked code is
+ * useless on its own. Platform tokens never reach the browser.
+ */
+async function handleOidcRoute(params: {
+  route: Extract<PlayerOneAuthRoute, { kind: "oidc-start" | "oidc-callback" | "oidc-complete" }>;
+  req: IncomingMessage;
+  res: ServerResponse;
+  service: PlayerOneAuthService;
+  oidc: PlayerOneOidcClient;
+  maxJsonBodyBytes: number;
+  resolveLoginClient: (req: IncomingMessage) => LoginClient;
+  now: () => Date;
+}): Promise<void> {
+  const { route, req, res, service, oidc } = params;
+
+  if (route.kind === "oidc-start") {
+    const query = new URLSearchParams(parseQuery(req));
+    const challenge = query.get("code_challenge");
+    const prompt = query.get("prompt");
+    if (!isBase64UrlOfLength(challenge, OIDC_CODE_CHALLENGE_LENGTH, OIDC_CODE_CHALLENGE_LENGTH)) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    // `login` is the one prompt the page may ask for ("sign in with another
+    // account"); anything else would be this instance relaying an unknown
+    // instruction to the auth server on a stranger's say-so.
+    if (prompt !== null && prompt !== "login") {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const state = oidc.randomState();
+    const nonce = oidc.randomNonce();
+    const verifier = oidc.randomCodeVerifier();
+    let authorizeUrl: string;
+    try {
+      authorizeUrl = await oidc.buildAuthorizationUrl({
+        state,
+        nonce,
+        codeChallenge: await oidc.codeChallenge(verifier),
+        ...(prompt === "login" ? { prompt: "login" as const } : {}),
+      });
+    } catch (error) {
+      // Discovery has not succeeded. The page already shows that from
+      // gateway-status; this is the person clicking anyway.
+      logWarn(`player-one-auth: sign-in could not start: ${describeError(error)}`);
+      sendRedirect(res, loginPageUrl(oidc, "error", "sign_in_failed"));
+      return;
+    }
+    // Who started it, when that can be believed: the same reading the sign-in
+    // throttle makes, so a flood of starts from one address evicts its own
+    // pending flows past the cap and not another person's. Loopback and an
+    // untrusted proxy name nobody, and those flows share one owner.
+    const client = params.resolveLoginClient(req);
+    const flowClient =
+      client.via === "direct" || client.via === "trusted-proxy" ? normalizeRateLimitClientIp(client.address) : null;
+    service.storeOidcFlow(state, {
+      nonce,
+      verifier,
+      challenge,
+      createdAtMs: params.now().getTime(),
+      client: flowClient,
+    });
+    sendRedirect(res, authorizeUrl);
+    return;
+  }
+
+  if (route.kind === "oidc-callback") {
+    const rawQuery = parseQuery(req);
+    const query = new URLSearchParams(rawQuery);
+    const state = query.get("state");
+    // Single use: the flow is taken before anything else is looked at, so a
+    // callback replayed with the same state meets nothing.
+    const flow = isBase64UrlOfLength(state, 1, OIDC_STATE_MAX_LENGTH) ? service.takeOidcFlow(state) : null;
+    if (!flow) {
+      sendRedirect(res, loginPageUrl(oidc, "error", "state_invalid"));
+      return;
+    }
+    const error = query.get("error");
+    if (error !== null) {
+      // The description is free text from another origin: logged, never
+      // forwarded, because the login page must not render it.
+      logInfo(
+        `player-one-auth: platform sign-in refused: error=${describeForLog(error)} description=${describeForLog(query.get("error_description"))}`,
+      );
+      sendRedirect(res, loginPageUrl(oidc, "error", mapSignInError(error)));
+      return;
+    }
+    let exchanged: Awaited<ReturnType<PlayerOneOidcClient["exchangeCode"]>>;
+    try {
+      exchanged = await oidc.exchangeCode({
+        callbackQuery: rawQuery,
+        codeVerifier: flow.verifier,
+        expectedState: state ?? "",
+        expectedNonce: flow.nonce,
+      });
+    } catch (exchangeError) {
+      const code = exchangeError instanceof PlayerOneOidcError ? exchangeError.code : "exchange_failed";
+      logWarn(`player-one-auth: platform code exchange failed (${code}): ${describeError(exchangeError)}`);
+      sendRedirect(res, loginPageUrl(oidc, "error", "exchange_failed"));
+      return;
+    }
+    const user = service.upsertPlatformUser(exchanged.claims);
+    if (!user) {
+      logWarn(`player-one-auth: platform sign-in refused, subject ${exchanged.claims.sub} cannot join the roster`);
+      sendRedirect(res, loginPageUrl(oidc, "error", "sign_in_failed"));
+      return;
+    }
+    const completionCode = randomBytes(32).toString("base64url"); // secret-scan-ok: generated one-time completion code
+    service.storeOidcCompletion(completionCode, {
+      userId: user.id,
+      challenge: flow.challenge,
+      platform: exchanged.tokens,
+      createdAtMs: params.now().getTime(),
+    });
+    logInfo(`player-one-auth: platform sign-in completed for user ${user.username} (${user.id}), role ${user.role}`);
+    sendRedirect(res, loginPageUrl(oidc, "code", completionCode));
+    return;
+  }
+
+  // oidc-complete: the page spends its code. Public, no bearer: the code and
+  // the verifier are the proof, and the code is spent whatever the verifier.
+  const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+  if (body === READ_JSON_FAILED) {
+    return;
+  }
+  const code = getJsonValue(body, "code");
+  const codeVerifier = getJsonValue(body, "codeVerifier"); // secret-scan-ok: authenticated request input
+  const deviceId = getJsonValue(body, "deviceId");
+  const bootstrapRole = resolveBootstrapRole(body);
+  if (
+    !isBase64UrlOfLength(code, 1, OIDC_COMPLETION_CODE_MAX_LENGTH) ||
+    !isCodeVerifier(codeVerifier) ||
+    typeof deviceId !== "string" ||
+    deviceId.trim().length === 0 ||
+    deviceId.length > DEVICE_CODE_DEVICE_ID_MAX_LENGTH ||
+    bootstrapRole === INVALID_BOOTSTRAP_ROLE
+  ) {
+    sendJson(res, 400, { error: "Invalid request" });
+    return;
+  }
+  const completion = service.takeOidcCompletion(code);
+  // One answer for an unknown code, an expired one, a replay and a wrong
+  // verifier: the caller learns only that this attempt bought nothing.
+  if (!completion || !constantTimeStringEqual(deriveCodeChallenge(codeVerifier), completion.challenge)) {
+    logWarn(`player-one-auth: platform sign-in completion refused (${completion ? "wrong verifier" : "unknown code"})`);
+    sendJson(res, 400, { error: "Invalid or expired code" });
+    return;
+  }
+  const user = service.getUser(completion.userId);
+  if (!user) {
+    logWarn(`player-one-auth: platform sign-in completion found no user ${completion.userId}`);
+    sendJson(res, 400, { error: "Invalid or expired code" });
+    return;
+  }
+  const token = service.generateToken(user, deviceId, { platform: completion.platform }); // secret-scan-ok: generated session token
+  sendJson(res, 200, {
+    token, // secret-scan-ok: generated runtime session token
+    bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+    bootstrapRole,
+    gatewayUrl: service.gatewayUrl,
+    expiresInMs: service.sessionLifetimeMs,
+    user: basicUser(user),
+  });
 }
 
 async function handleUsersRoute(params: {
@@ -1118,6 +1424,7 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
     ((reason: string) => repairGatewayReadinessFiles(reason, { info: logInfo, warn: logWarn }));
   const resolveLoginClientFor = options.resolveLoginClient ?? ((req: IncomingMessage) => resolveLoginClient(req));
   const loginThrottle = options.loginThrottle ?? createLoginThrottle();
+  const oidc = options.oidc ?? null;
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
@@ -1225,6 +1532,8 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
           gatewayProbe,
           resolveLoginClient: resolveLoginClientFor,
           loginThrottle,
+          oidc,
+          now,
         });
       }
     } catch {

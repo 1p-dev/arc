@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -61,6 +62,16 @@ function unavailable() {
   return new PlayerOneAuthNetworkError("https://auth.example.test", "Failed to fetch");
 }
 
+// The form reads the router's location (it is `/login` that finishes a
+// platform sign-in), so it needs one above it, as the app's BrowserRouter is.
+function renderForm() {
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <SetupForm />
+    </MemoryRouter>,
+  );
+}
+
 /** Fill the form and press Sign in. */
 async function signIn() {
   fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
@@ -94,7 +105,7 @@ describe("signing in while the installation is unavailable", () => {
   it("keeps the button spinning and retries on a timer", async () => {
     state.login.mockRejectedValue(unavailable());
 
-    render(<SetupForm />);
+    renderForm();
     await signIn();
 
     expect(state.login).toHaveBeenCalledTimes(1);
@@ -120,7 +131,7 @@ describe("signing in while the installation is unavailable", () => {
       .mockRejectedValueOnce(unavailable())
       .mockResolvedValue({ gatewayUrl: "wss://gw.example.test", token: "t" });
 
-    render(<SetupForm />);
+    renderForm();
     await signIn();
     expect(state.connect).not.toHaveBeenCalled();
 
@@ -139,7 +150,7 @@ describe("signing in while the installation is unavailable", () => {
   it("holds the explanation back, then fades in the calm one rather than the alarm", async () => {
     state.login.mockRejectedValue(unavailable());
 
-    render(<SetupForm />);
+    renderForm();
     await signIn();
 
     // A couple of seconds of spinning is ordinary and explains itself.
@@ -160,7 +171,7 @@ describe("signing in while the installation is unavailable", () => {
     const { PlayerOneAuthHttpError } = await import("@/gateway/playerOneAuthApi");
     state.login.mockRejectedValue(new PlayerOneAuthHttpError(401, "Unauthorized", null, "Unauthorized"));
 
-    render(<SetupForm />);
+    renderForm();
     await signIn();
 
     expect(screen.getByText(/Invalid username or password/)).toBeInTheDocument();

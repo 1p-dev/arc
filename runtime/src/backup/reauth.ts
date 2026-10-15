@@ -15,7 +15,9 @@
 // refused with `reauth_unavailable` rather than let through; so is a signed-in
 // user who is not an administrator (`role` "admin", or the seed user the
 // instance was created with), since only an administrator may back up with
-// secrets, issue a move code or restore.
+// secrets, issue a move code or restore. So is a user with no password at all,
+// which is everyone the platform signs in (`canVerifyPassword`): a platform
+// re-authentication through `prompt=login` is a later layer.
 //
 // Wrong passwords are counted per user. Each attempt is counted before the
 // password is checked, in the same synchronous step as the limit check, so
@@ -88,7 +90,7 @@ export async function verifyReauthProof(params: {
   const deviceId = params.client?.connect?.device?.id?.trim();
   const service = params.service ?? peekProcessPlayerOneAuthService();
   const user = deviceId && service ? service.getUserByDeviceId(deviceId) : null;
-  if (!service || !user || !isAdministrator(user)) {
+  if (!service || !user || !isAdministrator(user) || !service.canVerifyPassword(user.id)) {
     return { ok: false, refusal: "reauth_unavailable" };
   }
   const subject = { identity: `user:${user.id}` };

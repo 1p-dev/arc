@@ -1,23 +1,122 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { PLAYER_ONE_SURFACE, PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getPlayerOneAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
-import type { GatewayConfig } from "@/gateway/types";
+import type { GatewayConfig, PlayerOneAuthLoginResponse, SignInStatus } from "@/gateway/types";
+import { usePresentation } from "@/contexts/PresentationContext";
+import { isFramedSidekickPanel } from "@/lib/sidekick-frame";
+import {
+  PLATFORM_SIGN_IN_ROUTE,
+  clearFlow,
+  currentReturnTo,
+  navigateTopLevel,
+  parsePlatformSignInCallback,
+  preparePlatformSignIn,
+  readFlow,
+  usesPlatformSignIn,
+  type PlatformSignInErrorCode,
+} from "@/lib/platform-sign-in";
 import { ConnectionStatus } from "./ConnectionStatus";
 import {
   ErrorDetail,
   ErrorInfoBox,
   getErrorInfo,
+  getPlatformSignInErrorInfo,
   INSTANCE_RECONNECTING,
   INSTANCE_UNAVAILABLE,
+  PLATFORM_SIGN_IN_ANOTHER_ACCOUNT,
+  PLATFORM_SIGN_IN_BUTTON,
+  PLATFORM_SIGN_IN_COMPLETING,
+  PLATFORM_SIGN_IN_FROM_PANEL,
+  PLATFORM_SIGN_IN_INTRO,
+  PLATFORM_SIGN_IN_UNAVAILABLE,
 } from "./setupErrors";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { Button } from "@/components/ui/button";
 
 interface SetupFormProps {
   initialError?: string | null;
+}
+
+/** What a runtime that does not say is taken to offer: its own password form. */
+const PASSWORD_SIGN_IN: SignInStatus = { methods: ["password"] };
+
+/**
+ * A per-viewer hint of how this installation signs people in, so the next
+ * page load draws the right form before the probe has answered. Wrong at
+ * worst for one paint after an installation changes method; the probe's
+ * answer always wins.
+ */
+const SIGN_IN_METHOD_HINT_KEY = "player-one:sign-in-method";
+
+function readSignInHint(): SignInStatus | null {
+  try {
+    return localStorage.getItem(SIGN_IN_METHOD_HINT_KEY) === "platform"
+      ? { methods: ["platform"], platform: { ready: true } }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSignInHint(signIn: SignInStatus): void {
+  try {
+    if (usesPlatformSignIn(signIn)) localStorage.setItem(SIGN_IN_METHOD_HINT_KEY, "platform");
+    else localStorage.removeItem(SIGN_IN_METHOD_HINT_KEY);
+  } catch {
+    /* a convenience only; the probe answers again on the next load */
+  }
+}
+
+/**
+ * The last sign-in status the probe answered, at module scope for the same
+ * reason as `lastGatewayReachable` below: the form is remounted around a
+ * submit, and a mount that forgot the method would draw the wrong form.
+ */
+let lastSignIn: SignInStatus | null = null;
+
+/**
+ * What finishing a platform sign-in came to. A failure still carries where
+ * the person was going when this tab kept a flow, so the retry lands there.
+ */
+type CompletionOutcome =
+  | { kind: "ok"; response: PlayerOneAuthLoginResponse; returnTo: string }
+  | { kind: "error"; code: PlatformSignInErrorCode; returnTo?: string };
+
+/**
+ * The one exchange of a `/login?code=` for a session, at module scope. The
+ * code is single use on the gateway, and the gate remounts this form on
+ * status flips, so a mount that merely asked "have I exchanged this?" of its
+ * own state could spend the code twice and fail the second time. A remount
+ * finds the exchange here and awaits the same answer.
+ */
+let completion: { code: string; promise: Promise<CompletionOutcome>; applied: boolean } | null = null;
+
+async function completePlatformSignIn(code: string, apiUrl: string): Promise<CompletionOutcome> {
+  // The verifier is spent by the attempt, whichever way it goes: a second
+  // completion with it would be refused anyway, and a stale one must not sit
+  // in storage for a later, unrelated code to be posted with.
+  const flow = readFlow();
+  clearFlow();
+  if (!flow) return { kind: "error", code: "state_invalid" };
+  try {
+    const { deviceId } = await loadOrCreateDeviceIdentity();
+    const response = await createPlayerOneAuthApi(apiUrl, () => "").oidcComplete({
+      code,
+      codeVerifier: flow.verifier,
+      deviceId,
+    });
+    return { kind: "ok", response, returnTo: flow.returnTo };
+  } catch {
+    // Whatever the reason (the code expired, was already spent, or the
+    // instance did not answer), the only thing to do is start again, from
+    // where the person was going.
+    return { kind: "error", code: "exchange_failed", returnTo: flow.returnTo };
+  }
 }
 
 /** How often to re-probe while the instance is still waking. */
@@ -51,6 +150,28 @@ let lastGatewayReachable = true;
 export function SetupForm({ initialError }: SetupFormProps) {
   const gateway = useGateway();
   const { status, error } = useGatewayStatus();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const framed = isFramedSidekickPanel(usePresentation());
+  // How this installation signs people in. Starts from what the last probe
+  // said (or the hint a previous load left), and the probe below corrects it.
+  const [signIn, setSignIn] = useState<SignInStatus>(() => lastSignIn ?? readSignInHint() ?? PASSWORD_SIGN_IN);
+  // The platform's answer, when this is `/login` coming back from the auth
+  // server. `/connect-device` has its own `?code=` (a companion's), so the
+  // path is checked, not only the query.
+  const callback = useMemo(
+    () => (location.pathname === PLATFORM_SIGN_IN_ROUTE ? parsePlatformSignInCallback(location.search) : null),
+    [location.pathname, location.search],
+  );
+  // The code exchange under way (initially: a code arrived), its failure, and
+  // where a retry should land. All form-local: a gateway error status would
+  // put the ConnectionManager's overlay over this form.
+  const [completing, setCompleting] = useState(() => callback?.kind === "code");
+  const [flowError, setFlowError] = useState<PlatformSignInErrorCode | null>(() =>
+    callback?.kind === "error" ? callback.code : null,
+  );
+  const [flowReturnTo, setFlowReturnTo] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [form, setForm] = useState<GatewayConfig>(() => {
     // loadConfig() auto-derives the URL from window.location.hostname when
     // no saved config exists, so a LAN device hitting :3248 gets
@@ -81,15 +202,18 @@ export function SetupForm({ initialError }: SetupFormProps) {
   }
 
   const direct = isDirectMode();
+  const platformSignIn = !direct && usesPlatformSignIn(signIn);
+  const platformReady = signIn.platform?.ready !== false;
 
   const displayError: unknown = loginError ?? error ?? initialError ?? null;
   const hasError = displayError != null && displayError !== "";
   // "Temporarily unavailable" is the one failure worth sitting through: the
   // instance is restarting or updating and will answer on its own. Everything
   // else (bad password, wrong address) needs a person, so it still stops and
-  // says so rather than hammering an answer that will not change.
+  // says so rather than hammering an answer that will not change. A platform
+  // sign-in has no credentials here to retry with, so it never retries.
   const errorInfo = hasError ? getErrorInfo(displayError) : null;
-  const retryingConnection = !direct && errorInfo === INSTANCE_UNAVAILABLE;
+  const retryingConnection = !direct && !platformSignIn && errorInfo === INSTANCE_UNAVAILABLE;
   // Spinning covers the whole wait: the request itself, the runtime handshake,
   // and the pauses between retries.
   const busy = isLoggingIn || isConnecting || retryingConnection;
@@ -109,8 +233,21 @@ export function SetupForm({ initialError }: SetupFormProps) {
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
         setGatewayReachable(s.gatewayReachable);
-        // Reachable is the end state for a login page: stop asking.
-        if (!s.gatewayReachable) timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
+        // A runtime that says how it signs people in is believed. The probe's
+        // own fail-open answer (the runtime could not be reached) says
+        // nothing, and leaves the last answer standing.
+        if (s.signIn) {
+          lastSignIn = s.signIn;
+          writeSignInHint(s.signIn);
+          setSignIn(s.signIn);
+        }
+        // Reachable is the end state for a login page: stop asking. Unless
+        // the platform sign-in is not ready yet, where the notice promises
+        // to keep checking, and there is no password to fall back to.
+        const platformWaiting = usesPlatformSignIn(s.signIn) && s.signIn?.platform?.ready === false;
+        if (!s.gatewayReachable || platformWaiting) {
+          timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
+        }
       } catch {
         if (cancelled) return;
         // A probe that did not come back says the platform did not answer, not
@@ -159,6 +296,96 @@ export function SetupForm({ initialError }: SetupFormProps) {
     // this fire again after an attempt that failed the same way as the last.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryingConnection, isLoggingIn, attempt]);
+
+  // Coming back from the auth server with an error: the flow this tab kept
+  // still knows where the person was going, which is where a retry should
+  // land. Read once and cleared; its verifier is of no further use.
+  useEffect(() => {
+    if (callback?.kind !== "error") return;
+    const flow = readFlow();
+    clearFlow();
+    if (flow) setFlowReturnTo(flow.returnTo);
+  }, [callback]);
+
+  // Coming back with a code: exchange it once (the module-scope latch keeps
+  // a remount from spending it twice), then do exactly what a password login
+  // does with the answer, and put the URL back where the person was going.
+  useEffect(() => {
+    if (callback?.kind !== "code") return;
+    const { code } = callback;
+    if (!completion || completion.code !== code) {
+      completion = { code, promise: completePlatformSignIn(code, apiUrl), applied: false };
+    }
+    const current = completion;
+    let cancelled = false;
+    void current.promise.then((outcome) => {
+      if (cancelled) return;
+      if (outcome.kind === "error") {
+        setFlowError(outcome.code);
+        if (outcome.returnTo) setFlowReturnTo(outcome.returnTo);
+        setCompleting(false);
+        return;
+      }
+      // A session is stored and connected once, however many times this
+      // effect subscribes to the settled answer.
+      if (current.applied) return;
+      current.applied = true;
+      const config: GatewayConfig = {
+        ...form,
+        url: resolveGatewayUrl(outcome.response.gatewayUrl),
+        token: "",
+        bootstrapToken: outcome.response.bootstrapToken ?? "", // secret-scan-ok: bootstrap token copied from the login answer, no literal
+        ...sessionFrom(outcome.response),
+      };
+      setForm(config);
+      saveConfig(config);
+      gateway.connect(config);
+      setLoginError(null);
+      // Through the router, not `history.replaceState` on its own: the
+      // routes read the router's location, and a bare replace would leave
+      // them thinking the page is still `/login`.
+      navigate(outcome.returnTo, { replace: true });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // `form` is the saved config the login overlays; the exchange runs once
+    // per code, not once per keystroke in fields this branch does not show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callback, apiUrl, gateway, navigate]);
+
+  // Pressing Back on the auth server can bring this page out of the
+  // back/forward cache exactly as it was left: the button still spinning for
+  // a departure that has since been undone. The restore announces itself as
+  // a persisted `pageshow`, which is where the latch lets go; a fresh load
+  // has nothing to let go of.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setStarting(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
+  // The button on a platform-backed installation. Where to come back to is
+  // this tab's current place, unless this is `/login` after a refusal or a
+  // failed exchange, where the flow that was spent still knows.
+  async function startPlatformFlow(prompt?: "login") {
+    setStarting(true);
+    const startUrl = await preparePlatformSignIn({
+      authBaseUrl: apiUrl,
+      returnTo: flowReturnTo ?? currentReturnTo(window.location),
+      ...(prompt ? { prompt } : {}),
+    });
+    if (!startUrl) {
+      // The browser refused to keep the verifier (private mode with storage
+      // off, say). Without it the code that comes back could not be used.
+      setFlowError("sign_in_failed");
+      setStarting(false);
+      return;
+    }
+    navigateTopLevel(startUrl);
+  }
 
   function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -243,8 +470,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const [tenantLogo, dropTenantLogo] = useTenantLogo();
 
+  // The platform button spins through the whole wait, as the password one
+  // does: leaving for the auth server, the exchange, and the handshake.
+  const platformBusy = starting || completing || isConnecting;
+  const anotherAccount = flowError === "access_denied";
+
   return (
-    <div className="auth-mobile-dark min-h-screen flex bg-background">
+    // `data-sign-in="required"` marks the document as needing a sign-in, for
+    // the Sidekick shells to probe instead of looking for password inputs
+    // that a platform-backed installation does not have.
+    <div className="auth-mobile-dark min-h-screen flex bg-background" data-sign-in="required">
       {/* Left decorative panel — sits on the dark slate brand surface */}
       <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: PLAYER_ONE_SURFACE }}>
         <div className="dot-grid-drift absolute opacity-[0.07]" style={{
@@ -300,10 +535,64 @@ export function SetupForm({ initialError }: SetupFormProps) {
             <p className="text-sm text-muted-foreground">
               {direct
                 ? "Enter your runtime URL and token."
-                : "Enter your installation URL and credentials to get started."}
+                : platformSignIn
+                  ? PLATFORM_SIGN_IN_INTRO
+                  : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
+          {platformSignIn ? (
+          /* Sign in with Player One: the branding, the notices and one
+             button. No credentials are typed here; the auth server takes
+             them, and the gateway exchanges what comes back for the same
+             session a password login mints. */
+          <div className="space-y-5" data-platform-sign-in>
+            {framed ? (
+              // Inside the Sidekick panel the host seeds the sign-in; a
+              // top-level redirect from inside a frame is never attempted.
+              <p className="text-sm text-muted-foreground">{PLATFORM_SIGN_IN_FROM_PANEL}</p>
+            ) : (<>
+              {!platformReady && !completing && (
+                <div className="space-y-2">
+                  <ErrorInfoBox info={PLATFORM_SIGN_IN_UNAVAILABLE} tone="info" />
+                  {signIn.platform?.error && (
+                    <p className="break-words text-xs text-muted-foreground">{signIn.platform.error}</p>
+                  )}
+                </div>
+              )}
+
+              {flowError && !completing ? (
+                <ErrorInfoBox
+                  info={getPlatformSignInErrorInfo(flowError)}
+                  tone={flowError === "login_required" ? "info" : "error"}
+                />
+              ) : !completing && hasError ? (
+                <ErrorDetail error={displayError} />
+              ) : null}
+
+              <Button
+                type="button"
+                size="lg"
+                className="w-full"
+                disabled={platformBusy || !platformReady}
+                onClick={() => void startPlatformFlow(anotherAccount ? "login" : undefined)}
+              >
+                {platformBusy && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {completing
+                  ? PLATFORM_SIGN_IN_COMPLETING
+                  : isConnecting
+                    ? "Connecting…"
+                    : anotherAccount
+                      ? PLATFORM_SIGN_IN_ANOTHER_ACCOUNT
+                      : PLATFORM_SIGN_IN_BUTTON}
+              </Button>
+
+              {!hasError && status !== "disconnected" && (
+                <ConnectionStatus status={status} error={null} />
+              )}
+            </>)}
+          </div>
+          ) : (
           <form onSubmit={handleLogin} className="space-y-5">
             {direct ? (<>
             {/* Direct mode: Runtime URL + Token */}
@@ -506,6 +795,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <ConnectionStatus status={status} error={null} />
             )}
           </form>
+          )}
         </div>
         </div>
       </div>

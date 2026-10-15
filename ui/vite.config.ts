@@ -146,10 +146,13 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: true,
       },
+      // The runtime's auth and admin HTTP API, including the platform
+      // sign-in's start and callback legs, which the browser follows as
+      // top-level navigations through this same proxy.
       "/api": {
-        target: "http://127.0.0.1:18080",
+        target: gatewayHttpTarget,
         changeOrigin: true,
-        secure: false,
+        secure: true,
       },
       "/oauth/callback": {
         target: "https://player-one.gateway",

@@ -1,4 +1,9 @@
-import type { PlayerOneAuthLoginResponse } from "./types";
+import type {
+  GatewayStatusResponse,
+  OidcCompleteRequest,
+  PlayerOneAuthLoginResponse,
+  PlayerOneAuthLogoutResponse,
+} from "./types";
 
 export class PlayerOneAuthHttpError extends Error {
   readonly name = "PlayerOneAuthHttpError";
@@ -49,13 +54,19 @@ export interface PlayerOneAuthApi {
   // The approval half of Sidekick's browser sign-in: this session says yes,
   // and the runtime hands back a one-time code the companion redeems itself.
   createDeviceCode(request: DeviceCodeRequest): Promise<{ code: string }>;
-  logout(): Promise<void>;
+  // The second half of "Sign in with Player One": the one-time code from
+  // /login?code= with the verifier this browser kept, answered in the login
+  // shape so what follows is exactly what follows a password login.
+  oidcComplete(request: OidcCompleteRequest): Promise<PlayerOneAuthLoginResponse>;
+  // Ends the session here; for a platform-backed one the answer also names
+  // where to send the browser so the platform session ends as well.
+  logout(): Promise<PlayerOneAuthLogoutResponse>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   // Throws rather than answering null, so a caller can tell a session the
   // server has ended (PlayerOneAuthHttpError 401) from a request that failed in
   // passing (a network error or a 5xx), which must not sign anybody out.
   refresh(): Promise<PlayerOneAuthLoginResponse>;
-  gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }>;
+  gatewayStatus(): Promise<GatewayStatusResponse>;
   // Operator-only: kill another device's Player One auth session (Devices page revoke).
   revokeDevice(deviceId: string): Promise<void>;
 }
@@ -135,8 +146,19 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       await request(`/api/devices/${encodeURIComponent(deviceId)}/revoke`, { method: "POST" });
     },
 
-    async logout(): Promise<void> {
-      await request("/api/auth/logout", { method: "POST" });
+    async oidcComplete(completion: OidcCompleteRequest): Promise<PlayerOneAuthLoginResponse> {
+      return request<PlayerOneAuthLoginResponse>("/api/auth/oidc/complete", {
+        method: "POST",
+        body: JSON.stringify(completion),
+      });
+    },
+
+    async logout(): Promise<PlayerOneAuthLogoutResponse> {
+      const answer = await request<unknown>("/api/auth/logout", { method: "POST" });
+      // The runtime answers an object. The check keeps a JSON scalar or null
+      // (a proxy's substituted body, say) from being read as one: a logout
+      // that got through is still a logout, with nowhere further to go.
+      return answer && typeof answer === "object" ? (answer as PlayerOneAuthLogoutResponse) : {};
     },
 
     async me(): Promise<{ id: string; username: string; role: string } | null> {
@@ -151,9 +173,9 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       return request<PlayerOneAuthLoginResponse>("/api/auth/refresh", { method: "POST" });
     },
 
-    async gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }> {
+    async gatewayStatus(): Promise<GatewayStatusResponse> {
       try {
-        return await request<{ gatewayReachable: boolean; gatewayUrl?: string }>("/api/auth/gateway-status");
+        return await request<GatewayStatusResponse>("/api/auth/gateway-status");
       } catch {
         // Fail open: an unavailable runtime surfaces its own error on login.
         return { gatewayReachable: true };
