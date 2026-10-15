@@ -395,6 +395,11 @@ export async function deleteProviderVaultCredentials(
   return removed;
 }
 
+/**
+ * Store server-supplied provider material in the vault, in the stable item for
+ * `<provider>:<label>`. `created` is false when that item already existed and
+ * its material was rotated.
+ */
 export async function storeProviderVaultCredential(
   input: {
     provider: string;
@@ -406,7 +411,7 @@ export async function storeProviderVaultCredential(
     service?: VaultService;
     context?: VaultAuthorizationContext;
   } = {},
-): Promise<StoredProviderVaultCredential> {
+): Promise<StoredProviderVaultCredential & { created: boolean }> {
   const provider = input.provider.trim().toLowerCase();
   const label = normalizeLabel(input.label);
   const value = input.value.trim();
@@ -439,5 +444,23 @@ export async function storeProviderVaultCredential(
     sourceId,
     ref: { source: "vault", provider: "player-one", id: item.id },
     item,
+    created: !existing,
   };
+}
+
+/**
+ * Remove an item `storeProviderVaultCredential` created when the connect that
+ * was to use it failed, so a failed connect leaves no stray copy behind. Never
+ * forced: deletion is binding-aware, so an item an auth profile or the config
+ * already references stays, and the call throws `VaultItemInUseError`.
+ */
+export async function discardProviderVaultCredential(
+  ref: VaultRef,
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<void> {
+  const service = dependencies.service ?? (await getVaultService());
+  await service.deleteItem(dependencies.context ?? operatorContext(), parseProviderVaultRef(ref).id);
 }

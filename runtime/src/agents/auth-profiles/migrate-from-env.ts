@@ -2,11 +2,14 @@
  * Move a provider's LEGACY env-var credential onto the modern store.
  *
  * Behind the `providers.migrateFromEnv` RPC and the Settings "MIGRATE" button.
- * The credential is stored through `providers.connect` -- the same locked,
- * credential-gated path the Settings "add provider" card uses -- and only then
- * is the `1p.json` env.vars entry cleaned up, best-effort. That order is
- * the safety property: a failed cleanup cannot lose a key, and a provider that
- * already has a stored profile is never overwritten.
+ * The key is written to the vault here, server-side, and the provider is then
+ * connected through `providers.connect` with the vault reference -- the same
+ * locked path the Settings "add provider" card uses, which accepts only a
+ * reference and refuses raw keys from every caller, this one included. Only
+ * then is the `1p.json` env.vars entry cleaned up, best-effort. That order is
+ * the safety property: a failed vault write or connect leaves the env key
+ * working, a failed cleanup cannot lose a key, and a provider that already has
+ * a stored profile is never overwritten.
  *
  * Moved out of `plugin/src/onboard-auth.ts` in plugin-migration chunk 11, unit
  * 2. Self-contained: nothing here was shared with the code left behind.
@@ -16,6 +19,7 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
+import { discardProviderVaultCredential, storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { AMAZON_BEDROCK_PROVIDER_ID, resolveAmazonBedrockRegion } from "../amazon-bedrock-region.js";
 import { resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { checkOnboardStatus, ENV_VAR_CANONICAL_PROVIDER } from "./onboard-status.js";
@@ -84,21 +88,37 @@ export type MigrateProviderResult =
     }
   | { ok: false; error: string };
 
+/** The account a migrated key becomes: the provider's default one. */
+const MIGRATED_ACCOUNT_LABEL = "default";
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Move a provider's LEGACY env-var credential onto the modern store:
- *   1. read the live key from process.env (the plugin shares the runtime's env),
- *   2. store it via the runtime's providers.connect over loopback (auth-profiles
- *      + providers.db -- the same locked, credential-gated path the Settings
- *      "add provider" card uses; base URL / api / discovery come from
- *      KNOWN_PROVIDERS), then
+ *   1. read the live key from process.env (the gateway's own env),
+ *   2. write it to the vault (storeProviderVaultCredential, the server-side
+ *      provider writer auth-profile writes use), then connect the provider
+ *      with the vault reference via providers.connect over loopback
+ *      (auth-profiles + providers.db -- the same locked path the Settings "add
+ *      provider" card uses; base URL / api / discovery come from
+ *      KNOWN_PROVIDERS). The connect marks the account cut over to the vault,
+ *      which turns the env fallback off for it. Then
  *   3. best-effort remove the 1p.json env.vars entry via the locked,
  *      no-restart mutateConfigFile writer (single-key delete).
  *
  * Hot, clobber-safe, no restart: the credential lands in auth-profiles, which
  * dispatch resolves BEFORE env, so the provider keeps serving across the whole
  * operation; the config write is a single-key delete under the cross-process
- * config lock. Idempotent: a provider that already has an auth-profile is left
- * untouched (never overwritten) and only its leftover env.vars key is cleaned up.
+ * config lock. A failed vault write or connect changes nothing the env key
+ * depends on, and a vault item this call created for a connect that then
+ * failed is removed again. Idempotent: a provider that already has an
+ * auth-profile is left untouched (never overwritten) and only its leftover
+ * env.vars key is cleaned up.
+ *
+ * The key itself never leaves this process except into the vault: it is not
+ * logged, not returned, and not put in any error message.
  */
 export async function handleMigrateProviderFromEnv(opts: {
   provider: string;
@@ -120,10 +140,12 @@ export async function handleMigrateProviderFromEnv(opts: {
 
   // 1. Read the live key (first non-empty candidate).
   let key = "";
+  let keyVar = "";
   for (const name of envVarNames) {
     const v = process.env[name]?.trim();
     if (v) {
       key = v;
+      keyVar = name;
       break;
     }
   }
@@ -134,7 +156,7 @@ export async function handleMigrateProviderFromEnv(opts: {
     (p) => p.source === "profile" && p.provider === canonical,
   );
   let migrated = false;
-  let profileId: string | undefined = alreadyHasProfile ? `${canonical}:default` : undefined;
+  let profileId: string | undefined = alreadyHasProfile ? `${canonical}:${MIGRATED_ACCOUNT_LABEL}` : undefined;
   if (!alreadyHasProfile) {
     if (!key) {
       // Nothing in the store and nothing in env -- nothing to migrate.
@@ -153,18 +175,53 @@ export async function handleMigrateProviderFromEnv(opts: {
     if (!endpoint.ok) {
       return { ok: false, error: endpoint.error };
     }
+    // 2a. Into the vault. providers.connect takes only a reference to an item
+    //     already there, so the server writes the item itself, as it does for
+    //     any provider key it is handed outside the browser's capture.
+    let stored: Awaited<ReturnType<typeof storeProviderVaultCredential>>;
+    try {
+      stored = await storeProviderVaultCredential({
+        provider: canonical,
+        label: MIGRATED_ACCOUNT_LABEL,
+        value: key,
+        credentialType: "api_key",
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        error: `The key in ${keyVar} could not be stored in the vault, so it stays in the environment, where it keeps working. ${errorMessage(error)}`,
+      };
+    }
+    // 2b. Connect with the reference.
     try {
       const res = await withLoopbackGateway((client) =>
         client.request<{ profileId?: string }>("providers.connect", {
           provider: { id: canonical, type: canonical, ...(endpoint.baseUrl ? { baseUrl: endpoint.baseUrl } : {}) },
-          apiKey: key,
+          credentialRef: stored.ref,
+          profileLabel: MIGRATED_ACCOUNT_LABEL,
         }),
       );
-      profileId = res?.profileId ?? `${canonical}:default`;
+      profileId = res?.profileId ?? `${canonical}:${MIGRATED_ACCOUNT_LABEL}`;
       migrated = true;
-      log.info(`[providers-migrate] stored ${canonical} credential from env into the store (${profileId})`);
+      log.info(
+        `[providers-migrate] stored ${canonical} credential from env in the vault and connected it (${profileId})`,
+      );
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      // Take back an item this call created; one that already existed keeps
+      // its place, and one an account already references is never deleted.
+      if (stored.created) {
+        try {
+          await discardProviderVaultCredential(stored.ref);
+        } catch (discardError) {
+          log.warn(
+            `[providers-migrate] ${canonical}: connect failed and its vault item ${stored.ref.id} could not be removed: ${errorMessage(discardError)}`,
+          );
+        }
+      }
+      return {
+        ok: false,
+        error: `${canonical} could not be connected with the key from ${keyVar}, so it stays in the environment, where it keeps working. ${errorMessage(error)}`,
+      };
     }
   }
 

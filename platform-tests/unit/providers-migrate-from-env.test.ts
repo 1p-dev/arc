@@ -8,6 +8,13 @@ import {
   resolveRequiredOperatorScopeForMethod,
 } from "../../runtime/src/gateway/method-scopes.js";
 import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
+import { providerVaultSourceId } from "../../runtime/src/vault/provider-credentials.js";
+import {
+  closeVaultRuntimeForTests,
+  getVaultService,
+  setVaultRuntimeOptionsForTests,
+} from "../../runtime/src/vault/runtime.js";
 
 /**
  * U2 pins for the onboard-auth cut: the env->store credential migration behind
@@ -24,10 +31,33 @@ import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-lis
  *   - `bakedEnvRemains` is how an operator learns a live env value survived,
  *     which is inert (auth-profiles wins at dispatch) but must still be said.
  *
- * It writes through `providers.connect` over loopback -- the same locked,
- * credential-gated path the Settings card uses -- so nothing here writes a
- * credential in a new place, which is the frozen contract for this chunk.
+ * The key goes into the vault through the server-side provider writer, and the
+ * provider is connected through `providers.connect` over loopback with the
+ * vault reference -- the same locked path the Settings card uses, which refuses
+ * raw keys. The loopback client is mocked here; the suite that drives the real
+ * `providers.connect` is runtime/src/gateway/server-methods/
+ * providers-migrate-from-env.test.ts. This one once pinned the raw key on the
+ * connect params, which is how every Migrate click came to fail unnoticed.
  */
+
+const operator = {
+  principalType: "operator",
+  principalId: "migrate-test",
+  operator: true,
+  consumer: "migrate-test",
+  purpose: "inspect migrated provider keys",
+} as const;
+
+async function migratedItem(provider: string) {
+  return await (await getVaultService()).findImportedItem(operator, providerVaultSourceId(provider, "default"));
+}
+
+async function migratedKey(provider: string): Promise<string | undefined> {
+  const item = await migratedItem(provider);
+  if (!item) return undefined;
+  const material = await (await getVaultService()).readManagedMaterialForValidation(operator, item.id);
+  return material.toString("utf8");
+}
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let connectResult: Record<string, unknown> = { profileId: "openai:default" };
@@ -106,9 +136,19 @@ beforeEach(() => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.GEMINI_API_KEY;
   delete process.env.GOOGLE_API_KEY;
+  setVaultRuntimeOptionsForTests({
+    dbPath: path.join(stateDir, "vault.db"),
+    keyProvider: new StaticVaultKeyProvider({
+      activeKeyId: "test-key",
+      keys: { "test-key": Buffer.alloc(32, 41) },
+      protection: "memory",
+    }),
+    env: {},
+  });
 });
 
 afterEach(() => {
+  closeVaultRuntimeForTests();
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -172,7 +212,8 @@ describe("handleMigrateProviderFromEnv refusals", () => {
     connectResult = { profileId: "google:default" };
     const result = await handleMigrateProviderFromEnv({ provider: "google", stateDir, log: makeLog() });
     expect(result).toMatchObject({ ok: true, migrated: true, profileId: "google:default" });
-    expect(requests.map((r) => r.params.apiKey)).toEqual(["fixture-operator-gemini-key"]);
+    expect(await migratedKey("google")).toBe("fixture-operator-gemini-key");
+    expect(JSON.stringify(requests)).not.toContain("fixture-platform-google-key");
   });
 
   it("NEVER overwrites a provider that already has a stored profile", async () => {
@@ -188,33 +229,38 @@ describe("handleMigrateProviderFromEnv refusals", () => {
     });
     expect(result).toMatchObject({ ok: true, migrated: false, profileId: "openai:default" });
     expect(requests.map((r) => r.method)).not.toContain("providers.connect");
+    expect(await migratedItem("openai")).toBeUndefined();
   });
 });
 
-describe("handleMigrateProviderFromEnv stores through providers.connect", () => {
-  it("sends the key on the gateway's own connect path, not to a new writer", async () => {
-    // The frozen contract for this chunk: nothing writes a credential in a new
-    // place. The migration reuses `providers.connect`, which is the locked,
-    // credential-gated path the Settings card uses.
+describe("handleMigrateProviderFromEnv stores in the vault and connects by reference", () => {
+  it("connects with the vault reference, never the key", async () => {
+    // `providers.connect` refuses raw keys from every caller, this one included,
+    // so the key goes into the vault first and only its reference crosses.
     process.env.OPENAI_API_KEY = "sk-live-not-a-real-key";
+    const log = makeLog();
     const result = await handleMigrateProviderFromEnv({
       provider: "openai",
       stateDir,
-      log: makeLog(),
+      log,
     });
 
     expect(result).toMatchObject({ ok: true, migrated: true, profileId: "openai:default" });
+    const item = await migratedItem("openai");
+    expect(await migratedKey("openai")).toBe("sk-live-not-a-real-key");
     expect(requests).toHaveLength(1);
     expect(requests[0]!.method).toBe("providers.connect");
-    expect(requests[0]!.params).toMatchObject({
+    expect(requests[0]!.params).toEqual({
       provider: { id: "openai", type: "openai" },
-      apiKey: "sk-live-not-a-real-key",
+      credentialRef: { source: "vault", provider: "player-one", id: item!.id },
+      profileLabel: "default",
     });
+    expect(JSON.stringify({ requests, result, lines: log.lines })).not.toContain("sk-live-not-a-real-key");
   });
 
-  it("reports the failure and writes no config when the connect call fails", async () => {
+  it("reports the failure, takes back its vault item and writes no config when the connect call fails", async () => {
     process.env.OPENAI_API_KEY = "sk-live-not-a-real-key";
-    connectThrows = new Error("vault unavailable");
+    connectThrows = new Error("gateway unavailable");
     const before = fs.readFileSync(configPath, "utf-8");
 
     const result = await handleMigrateProviderFromEnv({
@@ -222,7 +268,11 @@ describe("handleMigrateProviderFromEnv stores through providers.connect", () => 
       stateDir,
       log: makeLog(),
     });
-    expect(result).toEqual({ ok: false, error: "vault unavailable" });
+    expect(result.ok).toBe(false);
+    expect((result as { error: string }).error).toMatch(/stays in the environment, where it keeps working/);
+    expect((result as { error: string }).error).toContain("gateway unavailable");
+    expect((result as { error: string }).error).not.toContain("sk-live-not-a-real-key");
+    expect(await migratedItem("openai")).toBeUndefined();
     expect(fs.readFileSync(configPath, "utf-8")).toBe(before);
   });
 
