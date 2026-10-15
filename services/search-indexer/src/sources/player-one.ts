@@ -2,21 +2,38 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SearchDocument } from "../types.js";
 import { parseFrontmatter } from "../frontmatter.js";
+import { readAgentRoster, resolveAgentsDir, type AgentRoster, type RegisteredAgent } from "../agent-roster.js";
 import {
   loadPlayerOneConfig,
-  resolveAgentIds,
   resolveAgentWorkspaceDir,
   type PlayerOneConfigLite,
 } from "../player-one-config.js";
 
-/** Re-read agent documents only. */
+export type PlayerOneAgentDocuments = {
+  documents: SearchDocument[];
+  /** One line per agent file that was skipped, for the run's error summary. */
+  issues: string[];
+  /** Agents whose registration file is there but unusable: their last good document stays. */
+  failedIds: string[];
+};
+
+/**
+ * Re-read agent documents only: one per agent the runtime registers (see
+ * agent-roster.ts). Throws only when 1p.json or the agents directory cannot be
+ * read at all; one bad agent file is reported, never thrown.
+ */
 export function readPlayerOneAgentDocuments(params: {
   configPath: string;
   stateDir: string;
-}): SearchDocument[] {
+}): PlayerOneAgentDocuments {
   const config = loadPlayerOneConfig(params.configPath);
+  const roster = readAgentRoster({ stateDir: params.stateDir, list: config.agents?.list });
   const configUpdatedAt = safeFileMtimeIso(params.configPath);
-  return readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt });
+  return {
+    documents: roster.agents.map((agent) => buildAgentDocument({ agent, stateDir: params.stateDir, configUpdatedAt })),
+    issues: roster.issues,
+    failedIds: roster.failedIds,
+  };
 }
 
 /** Re-read skill documents only. */
@@ -29,50 +46,78 @@ export function readPlayerOneSkillDocuments(params: {
   const config = loadPlayerOneConfig(params.configPath);
   return readSkillDocuments({
     config,
+    roster: readAgentRoster({ stateDir: params.stateDir, list: config.agents?.list }),
     stateDir: params.stateDir,
     configHome: params.configHome,
     homeDir: params.homeDir,
   });
 }
 
-function readAgentDocuments(params: {
-  config: PlayerOneConfigLite;
+/**
+ * The searchable fields are picked by name. A registration entry also carries
+ * runtime config such as `sandbox.docker.env`, so it is never serialised whole.
+ */
+function buildAgentDocument(params: {
+  agent: RegisteredAgent;
   stateDir: string;
   configUpdatedAt?: string;
-}): SearchDocument[] {
-  const docs: SearchDocument[] = [];
-  for (const agentId of resolveAgentIds(params.config)) {
-    const entry = (params.config.agents?.list ?? []).find(
-      (item) => item.id?.trim().toLowerCase() === agentId,
-    );
-    const title = entry?.name?.trim() || entry?.identity?.name?.trim() || agentId;
-    const body = [
-      entry?.name,
-      entry?.identity?.name,
-      entry?.identity?.theme,
-      entry?.identity?.emoji,
-      entry?.workspace,
-      entry ? JSON.stringify(entry) : undefined,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    docs.push({
-      id: `agent:${agentId}`,
-      type: "agent",
-      source_id: agentId,
-      title,
-      body,
-      scope_key: `agent:${agentId}`,
-      updated_at: params.configUpdatedAt,
-      agent_id: agentId,
-      tags: ["agent"],
-    });
+}): SearchDocument {
+  const { id, entry, filePath } = params.agent;
+  const identity = isRecord(entry.identity) ? entry.identity : {};
+  const profilePath = path.join(resolveAgentsDir(params.stateDir), id, "profile.json");
+  const profile = readAgentProfile(profilePath);
+  const title = stringField(entry.name) || stringField(identity.name) || id;
+  const body = [
+    stringField(entry.name),
+    stringField(identity.name),
+    stringField(identity.theme),
+    stringField(identity.emoji),
+    stringField(entry.emoji),
+    stringField(entry.workspace),
+    stringField(profile.description),
+    stringField(profile.role),
+    stringField(profile.domain),
+    ...stringList(profile.capabilities),
+    stringField(profile.strengths),
+    ...stringList(profile.searchKeywords),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    id: `agent:${id}`,
+    type: "agent",
+    source_id: id,
+    title,
+    body,
+    scope_key: `agent:${id}`,
+    updated_at: latestIso(
+      filePath ? safeFileMtimeIso(filePath) : params.configUpdatedAt,
+      safeFileMtimeIso(profilePath),
+    ),
+    agent_id: id,
+    tags: ["agent"],
+  };
+}
+
+/**
+ * The capability card the runtime keeps beside the registration
+ * (runtime/src/agents/agent-registry.ts). Optional, and a bad one degrades to
+ * none, as it does in the runtime.
+ */
+function readAgentProfile(profilePath: string): Record<string, unknown> {
+  const raw = safeReadUtf8(profilePath);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
-  return docs;
 }
 
 function readSkillDocuments(params: {
   config: PlayerOneConfigLite;
+  roster: AgentRoster;
   stateDir: string;
   configHome: string;
   homeDir: string;
@@ -127,6 +172,7 @@ function readSkillDocuments(params: {
 
 function resolveSkillRoots(params: {
   config: PlayerOneConfigLite;
+  roster: AgentRoster;
   stateDir: string;
   configHome: string;
   homeDir: string;
@@ -140,11 +186,12 @@ function resolveSkillRoots(params: {
   // because they arrive through the `extraDirs` branch below.
   roots.add(path.join(params.configHome, "skills"));
 
-  for (const agentId of resolveAgentIds(params.config)) {
+  for (const agent of params.roster.agents) {
     const workspaceDir = resolveAgentWorkspaceDir({
       config: params.config,
       stateDir: params.stateDir,
-      agentId,
+      agent,
+      defaultAgentId: params.roster.defaultId,
     });
     roots.add(path.join(workspaceDir, "skills"));
     roots.add(path.join(workspaceDir, ".agents", "skills"));
@@ -233,6 +280,20 @@ function extractSearchableMarkdown(raw: string): string {
 
 function stringField(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.flatMap((item) => stringField(item) ?? []) : [];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The later of two ISO timestamps, or whichever one there is. */
+function latestIso(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a || !b) return a ?? b;
+  return a >= b ? a : b;
 }
 
 function sourceTagForSkillPath(root: string, filePath: string): string {

@@ -1,0 +1,365 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SearchIndexerConfig } from "../config.js";
+import { ensureSchema, openDatabase, type Database } from "../db.js";
+import type { GatewayHistoryReader } from "../gateway-client.js";
+import { createServer } from "../server.js";
+import { readPlayerOneSkillDocuments } from "../sources/player-one.js";
+
+/**
+ * Agents as the runtime has kept them since 2026-06-11: one file per agent,
+ * `<state>/agents/<id>/agent.json` shaped `{ schemaVersion: 1, agent }`, a
+ * `.deleted` tombstone where one was deleted, and a 1p.json that carries no
+ * `agents.list` at all. The indexer read only the list and always added
+ * `main`, so on mai (41 agents) and host.example.com (15) it indexed one empty
+ * `agent:main` and nothing else.
+ *
+ * The runtime side of the same rule is pinned by
+ * runtime/src/config/agent-files.search-indexer-contract.test.ts, which runs
+ * this service's reader over files the runtime's own writers made.
+ */
+
+type Fixture = {
+  root: string;
+  stateDir: string;
+  configPath: string;
+  configHome: string;
+  db: Database;
+  server: ReturnType<typeof createServer>;
+};
+
+const tempDirs = new Set<string>();
+const openServers = new Set<ReturnType<typeof createServer>>();
+const openDbs = new Set<Database>();
+
+afterEach(async () => {
+  for (const server of openServers) {
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+  }
+  openServers.clear();
+  for (const db of openDbs) db.close();
+  openDbs.clear();
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+  tempDirs.clear();
+});
+
+/** No sessions: these tests are about the agents and skills sources only. */
+const emptyGateway: GatewayHistoryReader = {
+  listCatalogPage: async () => ({ sessions: [] }),
+  getCatalogSession: async () => null,
+  readHistoryPage: async () => {
+    throw new Error("this fixture serves no sessions");
+  },
+  readReports: async () => {
+    throw new Error("this fixture serves no sessions");
+  },
+};
+
+/** A state dir in agent-files mode: 1p.json has `agents` but no `list`, as on both hosts. */
+function createFixture(playerOneConfig: unknown = { agents: { defaults: {} } }): Fixture {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-agents-"));
+  tempDirs.add(root);
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  const configHome = path.join(root, "config-home");
+  fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
+  const configPath = path.join(stateDir, "1p.json");
+  fs.writeFileSync(configPath, JSON.stringify(playerOneConfig));
+  const db = openDatabase(path.join(root, "search.db"));
+  ensureSchema(db);
+  openDbs.add(db);
+  const config: SearchIndexerConfig = {
+    port: 0,
+    apiKey: "",
+    dbPath: path.join(root, "search.db"),
+    gatewayUrl: "http://gateway:18789",
+    gatewayApiKeyFile: path.join(root, "history-read.token"),
+    gatewayRequestTimeoutMs: 1_000,
+    sessionPaceMs: 0,
+    playerOneConfigPath: configPath,
+    playerOneStateDir: stateDir,
+    playerOneConfigHome: configHome,
+    pluginDbPath: path.join(root, "missing-plugin.db"),
+    workspaceBasePath: path.join(root, "workspaces"),
+    homeDir: path.join(root, "home"),
+    logLevel: "error",
+    reindexIntervalMs: 0,
+    fullSweepRetryDelayMs: 0,
+  };
+  const server = createServer({ config, db, gatewayReader: emptyGateway });
+  openServers.add(server);
+  return { root, stateDir, configPath, configHome, db, server };
+}
+
+/** Write one registration file the way the runtime's serializeAgentFile does. */
+function writeAgent(fixture: Fixture, id: string, agent: Record<string, unknown> = { id }): void {
+  const dir = path.join(fixture.stateDir, "agents", id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "agent.json"), `${JSON.stringify({ schemaVersion: 1, agent }, null, 2)}\n`);
+}
+
+/** Delete one agent the way the runtime's deleteAgentEntryFile does: unlink, then tombstone. */
+function deleteAgent(fixture: Fixture, id: string): void {
+  const dir = path.join(fixture.stateDir, "agents", id);
+  fs.rmSync(path.join(dir, "agent.json"), { force: true });
+  fs.rmSync(path.join(dir, "profile.json"), { force: true });
+  fs.writeFileSync(path.join(dir, ".deleted"), `${new Date().toISOString()}\n`);
+}
+
+function writeRawAgentFile(fixture: Fixture, dirName: string, text: string): void {
+  const dir = path.join(fixture.stateDir, "agents", dirName);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "agent.json"), text);
+}
+
+function writeProfile(fixture: Fixture, id: string, profile: Record<string, unknown>): void {
+  fs.writeFileSync(path.join(fixture.stateDir, "agents", id, "profile.json"), JSON.stringify(profile));
+}
+
+function writeSkill(root: string, name: string): void {
+  fs.mkdirSync(path.join(root, name), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, name, "SKILL.md"),
+    ["---", `name: ${name}`, `description: ${name} fixture.`, "---", "", `Body of ${name}.`, ""].join("\n"),
+  );
+}
+
+/** Agent documents by scope key (the stored doc_id is a hash of `agent:<id>`). */
+function agentDocs(db: Database): Array<{ scope_key: string; title: string; body: string }> {
+  return db.prepare(
+    "SELECT scope_key, title, body FROM search_documents WHERE type = 'agent' ORDER BY scope_key",
+  ).all() as Array<{ scope_key: string; title: string; body: string }>;
+}
+
+function agentDocIds(db: Database): string[] {
+  return agentDocs(db).map((row) => row.scope_key);
+}
+
+function skillDocIds(db: Database): string[] {
+  return db.prepare("SELECT scope_key FROM search_documents WHERE type = 'skill' ORDER BY scope_key")
+    .all()
+    .map((row) => String(row.scope_key));
+}
+
+function latestRun(db: Database): { status: string; error_count: number; error_text: string | null } {
+  return db.prepare(
+    "SELECT status, error_count, error_text FROM search_sync_runs ORDER BY rowid DESC LIMIT 1",
+  ).get() as { status: string; error_count: number; error_text: string | null };
+}
+
+async function postScope(
+  server: ReturnType<typeof createServer>,
+  scope: string,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  if (!server.listening) await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  const response = await fetch(`http://127.0.0.1:${port}/ingest/reindex-scope`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scope }),
+  });
+  return { status: response.status, json: await response.json() as Record<string, unknown> };
+}
+
+describe("agents registered by file", () => {
+  it("indexes every agent the runtime registers, and no tombstoned or sessions-only dir", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha", {
+      id: "alpha",
+      name: "Alpha",
+      identity: { name: "Al", theme: "lighthouse keeper" },
+    });
+    writeAgent(fixture, "beta", {
+      id: "beta",
+      // Registration config that must never reach the full-text index.
+      sandbox: { docker: { env: { API_TOKEN: "do-not-index-7731" } } },
+    });
+    writeProfile(fixture, "beta", {
+      agentId: "beta",
+      description: "Reconciles harbour ledgers",
+      capabilities: ["bookkeeping"],
+      searchKeywords: ["ledger"],
+    });
+    writeAgent(fixture, "gamma");
+    deleteAgent(fixture, "gamma");
+    // An old agent dir that holds only sessions has no registration at all.
+    fs.mkdirSync(path.join(fixture.stateDir, "agents", "legacy", "sessions"), { recursive: true });
+
+    await fixture.server.runFullReindex();
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    const [alpha, beta] = agentDocs(fixture.db);
+    expect(alpha?.title).toBe("Alpha");
+    expect(alpha?.body).toContain("lighthouse keeper");
+    expect(beta?.title).toBe("beta");
+    expect(beta?.body).toContain("Reconciles harbour ledgers");
+    expect(beta?.body).toContain("bookkeeping");
+    expect(beta?.body).toContain("ledger");
+    expect(beta?.body).not.toContain("do-not-index-7731");
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0, error_text: null });
+  });
+
+  it("indexes the bootstrap main only while no agent is registered", async () => {
+    const fixture = createFixture();
+
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:main"]);
+
+    writeAgent(fixture, "alpha");
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
+  });
+
+  it("names each bad agent file in the run, indexes the rest, and still finishes", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    writeRawAgentFile(fixture, "broken", "{ half-written sentinel-5521");
+    writeRawAgentFile(fixture, "nowrapper", JSON.stringify({ schemaVersion: 1 }));
+    writeAgent(fixture, "mismatch", { id: "someone-else" });
+
+    await expect(fixture.server.runFullReindex()).resolves.toMatchObject({ ok: true });
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
+    const run = latestRun(fixture.db);
+    expect(run.status).toBe("done");
+    expect(run.error_count).toBe(3);
+    expect(run.error_text).toContain("agent_file_invalid:broken:invalid_json");
+    expect(run.error_text).toContain("agent_file_invalid:nowrapper:missing_agent");
+    expect(run.error_text).toContain("agent_file_invalid:mismatch:id_mismatch");
+    // The run row names the file, never what is in it.
+    expect(run.error_text).not.toContain("sentinel-5521");
+  });
+
+  it("does not follow a symlinked agent directory out of the state dir, as the runtime does not", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    const outside = path.join(fixture.root, "outside", "intruder");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(
+      path.join(outside, "agent.json"),
+      JSON.stringify({ schemaVersion: 1, agent: { id: "intruder", name: "Intruder" } }),
+    );
+    fs.symlinkSync(outside, path.join(fixture.stateDir, "agents", "intruder"), "dir");
+
+    await fixture.server.runFullReindex();
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0 });
+  });
+
+  it("keeps a failed agent's last good document, drops a deleted agent's, and clears on repair", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta" });
+    writeAgent(fixture, "gamma");
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta", "agent:gamma"]);
+
+    writeRawAgentFile(fixture, "beta", "{ half-written");
+    deleteAgent(fixture, "gamma");
+    await fixture.server.runDeltaReindex();
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(agentDocs(fixture.db)[1]?.title).toBe("Beta");
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+    expect(latestRun(fixture.db).error_text).toContain("agent_file_invalid:beta:invalid_json");
+
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta, repaired" });
+    await fixture.server.runDeltaReindex();
+
+    expect(agentDocs(fixture.db)[1]?.title).toBe("Beta, repaired");
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0, error_text: null });
+  });
+
+  it("fails nothing and deletes nothing when 1p.json or the agents dir cannot be read", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    writeAgent(fixture, "beta");
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-one");
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
+
+    const goodConfig = fs.readFileSync(fixture.configPath, "utf8");
+    fs.writeFileSync(fixture.configPath, "{ not: json5 at all");
+    await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+    expect(latestRun(fixture.db).status).toBe("done");
+    expect(latestRun(fixture.db).error_text).toContain("player_one_config_unreadable");
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
+
+    fs.writeFileSync(fixture.configPath, goodConfig);
+    const agentsDir = path.join(fixture.stateDir, "agents");
+    fs.renameSync(agentsDir, `${agentsDir}.moved`);
+    fs.writeFileSync(agentsDir, "not a directory");
+    await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+    expect(latestRun(fixture.db).status).toBe("done");
+    expect(latestRun(fixture.db).error_text).toContain("agents_dir_unreadable");
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
+  });
+
+  it("still indexes agents kept in 1p.json agents.list, the file winning by id", async () => {
+    const fixture = createFixture({
+      agents: {
+        list: [
+          { id: "main", default: true, name: "Main" },
+          { id: "listed", name: "From the list" },
+        ],
+      },
+    });
+    writeAgent(fixture, "listed", { id: "listed", name: "From the file" });
+    writeAgent(fixture, "zeta");
+
+    await fixture.server.runFullReindex();
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:listed", "agent:main", "agent:zeta"]);
+    expect(agentDocs(fixture.db).find((row) => row.scope_key === "agent:listed")?.title).toBe("From the file");
+  });
+
+  it("applies the same rules through the agents scope endpoint, never wiping the corpus", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha");
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta" });
+    writeAgent(fixture, "gamma");
+
+    const first = await postScope(fixture.server, "agents");
+    expect(first.json).toMatchObject({ ok: true, indexed: 3 });
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta", "agent:gamma"]);
+
+    writeRawAgentFile(fixture, "beta", "{ half-written");
+    deleteAgent(fixture, "gamma");
+    const second = await postScope(fixture.server, "agents");
+
+    expect(second.status).toBe(200);
+    expect(second.json).toMatchObject({ ok: true, deleted: 1 });
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(agentDocs(fixture.db)[1]?.title).toBe("Beta");
+    const run = latestRun(fixture.db);
+    expect(run).toMatchObject({ status: "done", error_count: 1 });
+    expect(run.error_text).toContain("agent_file_invalid:beta:invalid_json");
+  });
+});
+
+describe("skills of agents registered by file", () => {
+  it("reads the workspace skills of an agent that exists only as a file", () => {
+    const fixture = createFixture();
+    const workspace = path.join(fixture.root, "workspaces", "alpha");
+    writeSkill(path.join(workspace, "skills"), "alpha-only");
+    writeAgent(fixture, "alpha", { id: "alpha", workspace });
+
+    const ids = readPlayerOneSkillDocuments({
+      configPath: fixture.configPath,
+      stateDir: fixture.stateDir,
+      configHome: fixture.configHome,
+      homeDir: path.join(fixture.root, "home"),
+    }).map((doc) => doc.source_id);
+
+    expect(ids).toContain("alpha-only");
+  });
+});

@@ -16,6 +16,7 @@ import {
 import {
   readPlayerOneAgentDocuments,
   readPlayerOneSkillDocuments,
+  type PlayerOneAgentDocuments,
 } from "./sources/player-one.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
@@ -26,6 +27,7 @@ import {
   clearSessionScopeReindexCursor,
   finalizeFullSessionReindex,
   hasPendingFullSessionReindex,
+  recordSyncError,
   SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
   streamGatewaySessions,
   syncErrorSummary,
@@ -496,6 +498,39 @@ export function createServer(params: {
     }
   }
 
+  /** Mark every indexed scope under `prefix` live, so the orphan sweep leaves it as it is. */
+  function keepScopes(live: Set<string>, prefix: string): void {
+    for (const scopeKey of listDistinctScopeKeys(params.db)) {
+      if (scopeKey.startsWith(prefix)) live.add(scopeKey);
+    }
+  }
+
+  /**
+   * Apply one `agent:<id>` scope per registered agent, without ever throwing for the
+   * source. An agent whose file is there but unusable is named in the run summary and
+   * keeps its last good document; a roster that cannot be read at all is named and keeps
+   * every agent document. A deleted agent is simply not produced, and the caller's orphan
+   * sweep removes its document.
+   */
+  async function applyAgentScopes(counters: Counters, live: Set<string>, force: boolean, onProgress?: () => void): Promise<void> {
+    let agents: PlayerOneAgentDocuments;
+    try {
+      agents = readPlayerOneAgentDocuments({
+        configPath: params.config.playerOneConfigPath,
+        stateDir: params.config.playerOneStateDir,
+      });
+    } catch (error) {
+      recordSyncError(counters, `agents_read_failed:${error instanceof Error ? error.message : String(error)}`);
+      keepScopes(live, "agent:");
+      return;
+    }
+    for (const issue of agents.issues) recordSyncError(counters, issue);
+    for (const id of agents.failedIds) live.add(`agent:${id}`);
+    for (const [scopeKey, docs] of groupByScope(agents.documents)) {
+      await applyScope(scopeKey, docs, counters, live, force, onProgress);
+    }
+  }
+
   /**
    * Streaming reindex. Processes sources scope-by-scope so the whole corpus is never held
    * in memory at once. `full` reprocesses every scope; `delta` skips sessions whose `rev`
@@ -527,21 +562,22 @@ export function createServer(params: {
       for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
         await applyScope(scopeKey, documents, counters, live, force, reportProgress);
       }
-      // Agents + skills: bounded, grouped by scope_key.
-      const agentDocs = readPlayerOneAgentDocuments({
-        configPath: params.config.playerOneConfigPath,
-        stateDir: params.config.playerOneStateDir,
-      });
-      for (const [scopeKey, docs] of groupByScope(agentDocs)) {
-        await applyScope(scopeKey, docs, counters, live, force, reportProgress);
+      // Agents + skills: bounded, grouped by scope_key. Neither can fail the run.
+      await applyAgentScopes(counters, live, force, reportProgress);
+      let skillDocs: SearchDocument[] | undefined;
+      try {
+        skillDocs = readPlayerOneSkillDocuments({
+          configPath: params.config.playerOneConfigPath,
+          stateDir: params.config.playerOneStateDir,
+          configHome: params.config.playerOneConfigHome,
+          homeDir: params.config.homeDir,
+        });
+      } catch (error) {
+        // A source that cannot be read is named and deletes nothing.
+        recordSyncError(counters, `skills_read_failed:${error instanceof Error ? error.message : String(error)}`);
+        keepScopes(live, "skill:");
       }
-      const skillDocs = readPlayerOneSkillDocuments({
-        configPath: params.config.playerOneConfigPath,
-        stateDir: params.config.playerOneStateDir,
-        configHome: params.config.playerOneConfigHome,
-        homeDir: params.config.homeDir,
-      });
-      for (const [scopeKey, docs] of groupByScope(skillDocs)) {
+      for (const [scopeKey, docs] of groupByScope(skillDocs ?? [])) {
         await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
       // Sessions: streamed per session, delta-aware (the memory-critical source).
@@ -977,19 +1013,33 @@ export function createServer(params: {
             return;
           }
           case "agents": {
+            // The hourly sweep's rules, not delete-all-then-insert: a bad agent file
+            // keeps its document and an unreadable roster deletes none.
             beginRun({ db: params.db, runId, runType: "scope", source: "agents" });
-            documents = readPlayerOneAgentDocuments({
-              configPath: params.config.playerOneConfigPath,
-              stateDir: params.config.playerOneStateDir,
-            });
-            normalizeDocumentsInPlace(documents);
-            deleted = await deleteDocumentsByType({ db: params.db, types: ["agent"] });
-            if (documents.length > 0) {
-              await upsertDocumentRows({ db: params.db, documents });
+            const counters = newCounters();
+            const live = new Set<string>();
+            try {
+              await applyAgentScopes(counters, live, true);
+              await sweepOrphanScopes(live, counters, "agent:");
+              completeRun({
+                db: params.db,
+                runId,
+                status: "done",
+                stats: runStats(counters),
+                errorText: syncErrorSummary(counters),
+              });
+            } catch (error) {
+              completeRun({
+                db: params.db,
+                runId,
+                status: "failed",
+                stats: { ...runStats(counters), errors: counters.errors + 1 },
+                errorText: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
             }
-            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
+            res.end(JSON.stringify({ ok: true, scope, indexed: counters.upserted, deleted: counters.deleted, errors: counters.errors }));
             return;
           }
           case "skills": {
