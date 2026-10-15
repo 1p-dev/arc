@@ -57,6 +57,24 @@ const TAIL_MARGIN = 4;
  */
 const TAIL_READ_CEILING_BYTES = 1 * MB;
 
+/**
+ * tmpfs when the box has room on it: 48 MB on the disk dominates the measurement
+ * the fixture is here to make. The source and one case's copy need about three
+ * times the fixture, more than the 64 MB of /dev/shm a Docker container gets
+ * by default, as the self-hosted battery runners did at first (2026-10-15).
+ */
+function scratchBase(): string {
+  try {
+    const { bavail, bsize } = fs.statfsSync("/dev/shm");
+    if (bavail * bsize >= 3 * TRANSCRIPT_BYTES) {
+      return "/dev/shm";
+    }
+  } catch {
+    // no /dev/shm
+  }
+  return os.tmpdir();
+}
+
 function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => number; stop: () => void } {
   let worst = 0;
   let ticks = 0;
@@ -181,15 +199,15 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
   let sourceBytes: number;
   let fixture: { entryCount: number; lastEntryId: string };
   let root: string;
+  let scratch: string;
   let updates: SessionTranscriptUpdate[];
   let unsubscribe: () => void;
 
   beforeAll(() => {
-    // tmpfs when the box has it: 48 MB on the disk dominates the measurement the
-    // fixture is here to make. No case mutates the source -- every one works on
-    // its own copy -- so it is written once for the file, not once per case.
-    const base = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
-    fixtureRoot = fs.mkdtempSync(path.join(base, "system-entry-block-source-"));
+    // No case mutates the source -- every one works on its own copy -- so it is
+    // written once for the file, not once per case.
+    scratch = scratchBase();
+    fixtureRoot = fs.mkdtempSync(path.join(scratch, "system-entry-block-source-"));
     source = path.join(fixtureRoot, "source.jsonl");
     fixture = writeTranscript(source, TRANSCRIPT_BYTES);
     sourceBytes = fs.statSync(source).size;
@@ -204,8 +222,7 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
   });
 
   beforeEach(() => {
-    const base = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
-    root = fs.mkdtempSync(path.join(base, "system-entry-block-"));
+    root = fs.mkdtempSync(path.join(scratch, "system-entry-block-"));
     resetSessionTranscriptSeqSeedCacheForTest();
     updates = [];
     unsubscribe = onSessionTranscriptUpdate((update) => {
