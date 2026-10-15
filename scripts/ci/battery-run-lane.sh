@@ -117,9 +117,24 @@ if [ "${BATTERY_MEM_PROBE:-}" = "1" ]; then
   fi
 fi
 
+# Stream the lane's own log into the job output while it runs, so the Actions
+# page shows the tests as they finish rather than nothing until the lane ends.
+# The whole log is still uploaded as the lane's artifact. tail -F waits for
+# test-all.sh to create the file. BATTERY_STREAM=0 turns the stream off.
+follower=""
+if [ "${BATTERY_STREAM:-1}" = "1" ]; then
+  tail -n +1 -F "$OUT_DIR/${LANE}.log" 2>/dev/null </dev/null &
+  follower=$!
+fi
+
 TEST_ALL_OUT="$OUT_DIR" ${runner[@]+"${runner[@]}"} bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" \
   ${extra[@]+"${extra[@]}"} ${shard_args[@]+"${shard_args[@]}"} \
   > "$transcript" 2>&1 || rc=$?
+if [ -n "$follower" ]; then
+  # A moment for the last lines to be read, then stop following.
+  sleep 1
+  { kill "$follower" && wait "$follower"; } 2>/dev/null
+fi
 if [ -n "$sampler" ]; then
   { kill "$sampler" && wait "$sampler"; } 2>/dev/null
   sample_memory
