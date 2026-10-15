@@ -101,12 +101,15 @@ const RECLAIM_ON_FULL = process.env.SEARCH_INDEXER_RECLAIM_ON_FULL === "1";
 // the sweep reports after a unit of work, and this only throttles how many of those reports
 // reach SQLite.
 const PROGRESS_INTERVAL_MS = readPositiveIntEnv("SEARCH_INDEXER_PROGRESS_INTERVAL_MS", 2_000);
-// How many of a run's error samples (MAX_ERROR_SAMPLES, five) bad agent files may take.
-// They are read before the sessions, and the samples are first come, first kept, so the
-// sessions are left at least three. Derived from the sample count, so that changing it
-// cannot hand the agent files every sample.
-const SESSION_ERROR_SAMPLES_RESERVED = 3;
-const AGENT_FILE_ERROR_SAMPLES = Math.max(0, MAX_ERROR_SAMPLES - SESSION_ERROR_SAMPLES_RESERVED);
+// How many of a run's error samples (MAX_ERROR_SAMPLES, five) are kept for the sessions'
+// own, when they have that many. Everything else a run reads (jobs, workspaces, agents,
+// skills) comes first, and the samples are first come, first kept, so a few unreadable
+// workspaces and bad agent files would otherwise take every one, and each session that
+// failed to index would show only as "+N more". The hourly run sets the earlier samples
+// aside while the sessions run and fits them around the sessions' afterwards
+// (mergeEarlierErrorSamples). Capped at the sample count, so that lowering it cannot
+// leave the earlier sources a negative share.
+const SESSION_ERROR_SAMPLES_RESERVED = Math.min(3, MAX_ERROR_SAMPLES);
 
 // ---------------------------------------------------------------------------
 // FTS5 search helpers
@@ -572,18 +575,23 @@ export function createServer(params: {
     }
   }
 
-  /**
-   * Count one error per bad agent file, but give the lot at most
-   * AGENT_FILE_ERROR_SAMPLES of the run's few error samples. The agents are read
-   * before the sessions, so a host with a handful of persistently bad files would
-   * otherwise fill every hourly summary and leave each session that failed to
-   * index as an anonymous "+N more". The rest are still counted in that "+N more".
-   */
+  /** Count one error per bad agent file. The hourly run leaves the sessions their samples itself. */
   function recordAgentFileIssues(counters: Counters, issues: string[]): void {
-    for (const [index, issue] of issues.entries()) {
-      if (index < AGENT_FILE_ERROR_SAMPLES) recordSyncError(counters, issue);
-      else counters.errors += 1;
-    }
+    for (const issue of issues) recordSyncError(counters, issue);
+  }
+
+  /**
+   * Put back the error samples recorded before the sessions (`earlier`), set aside
+   * while the sessions ran, ahead of the sessions' own. The sessions keep up to
+   * SESSION_ERROR_SAMPLES_RESERVED places and the earlier samples take the rest, so a
+   * run whose sessions all indexed still names every earlier failure that fits. What
+   * does not fit is still counted, in the summary's "+N more".
+   */
+  function mergeEarlierErrorSamples(counters: Counters, earlier: string[]): void {
+    const sessions = counters.errorSamples;
+    const sessionPlaces = Math.min(sessions.length, SESSION_ERROR_SAMPLES_RESERVED);
+    const earlierKept = earlier.slice(0, MAX_ERROR_SAMPLES - sessionPlaces);
+    sessions.splice(0, sessions.length, ...[...earlierKept, ...sessions].slice(0, MAX_ERROR_SAMPLES));
   }
 
   /**
@@ -714,6 +722,7 @@ export function createServer(params: {
       // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
       await sweepOrphanScopes(live, counters, undefined, "session:", reportProgress);
       // Sessions: streamed per session, delta-aware (the memory-critical source).
+      const earlierErrorSamples = counters.errorSamples.splice(0);
       await serializeSessionCatalogueSweep(
         () => streamGatewaySessions({
           db: params.db,
@@ -725,6 +734,7 @@ export function createServer(params: {
           onProgress: reportProgress,
         }),
       );
+      mergeEarlierErrorSamples(counters, earlierErrorSamples);
 
       completeRun({
         db: params.db,

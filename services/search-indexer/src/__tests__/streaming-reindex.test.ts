@@ -1301,6 +1301,54 @@ describe("one failing item never aborts a run", () => {
     }
   });
 
+  it("leaves the sessions room in the run summary, however many other sources fail first", async () => {
+    // Every other source is read before the sessions, and a run keeps five error
+    // samples, first come first kept. Two unreadable workspaces and the three
+    // sources of a broken plugin DB and 1p.json took all five, so each session
+    // that failed to index showed only as "+N more".
+    const fixture = createFixture();
+    const sessions = ["session:a", "session:b", "session:c", "session:d"];
+    for (const key of sessions) fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", "first")]);
+    const { pluginDbPath, wsA, wsB } = createBrokenSourcesPluginDb(fixture.root);
+    const server = createServer({
+      config: { ...fixture.config, pluginDbPath },
+      db: fixture.db,
+      gatewayReader: fixture.reader,
+    });
+    try {
+      await server.runFullReindex();
+      for (const ws of [wsA, wsB]) {
+        fs.rmSync(ws, { recursive: true });
+        fs.writeFileSync(ws, "not a directory");
+      }
+      const broken = openDatabase(pluginDbPath);
+      broken.exec("DROP TABLE tasks");
+      broken.close();
+      fs.rmSync(fixture.config.playerOneConfigPath);
+      fixture.reader.append("session:a", historyItem(2, "session:a-2", "user", "again"));
+      const failing = ["session:b", "session:c", "session:d"];
+      for (const key of failing) {
+        fixture.reader.append(key, historyItem(2, `${key}-2`, "user", "again"));
+        failNextHistoryRead(fixture.reader, key, () =>
+          new GatewayReaderHttpError(500, `/sessions/${encodeURIComponent(key)}/history`));
+      }
+
+      await expect(server.runDeltaReindex()).resolves.toMatchObject({ ok: true, errors: 8 });
+
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      // The first two sources' failures, then three places for the sessions'.
+      expect(run.error_text).toContain("source_failed:jobs:");
+      expect(run.error_text).toContain("ENOTDIR:workspace_files:wsA");
+      expect(run.error_text).not.toContain("wsB");
+      for (const key of failing) expect(run.error_text).toContain(`gateway_reader_http_500:${key}`);
+      expect(run.error_text).toContain("+3 more");
+      expect(messageCount(fixture.db, "session:a")).toBe(2);
+    } finally {
+      fixture.close();
+    }
+  });
+
   // chmod cannot hide a directory from root, and does not on Windows.
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
     "a workspace with one unreadable directory fails only that workspace",

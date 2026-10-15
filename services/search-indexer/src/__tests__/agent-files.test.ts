@@ -235,11 +235,12 @@ describe("agents registered by file", () => {
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
     const run = latestRun(fixture.db);
     expect(run.status).toBe("done");
-    // Every bad file is counted; the first two by name take the run's samples.
+    // Every bad file is counted and, with no session to leave room for, named.
     expect(run.error_count).toBe(3);
     expect(run.error_text).toContain("agent_file_invalid:broken:invalid_json");
     expect(run.error_text).toContain("agent_file_invalid:mismatch:id_mismatch");
-    expect(run.error_text).toContain("+1 more");
+    expect(run.error_text).toContain("agent_file_invalid:nowrapper:missing_agent");
+    expect(run.error_text).not.toContain("more");
     // The run row names the file, never what is in it.
     expect(run.error_text).not.toContain("sentinel-5521");
     expect(readAgentRoster({ stateDir: fixture.stateDir }).issues).toEqual([
@@ -280,10 +281,11 @@ describe("agents registered by file", () => {
     const run = latestRun(fixture.db);
     expect(run.status).toBe("done");
     expect(run.error_count).toBe(7);
-    expect(run.error_text).toContain("agent_file_invalid:bad1:invalid_json");
-    expect(run.error_text).toContain("agent_file_invalid:bad2:invalid_json");
-    expect(run.error_text).not.toContain("agent_file_invalid:bad3");
+    // Four of the five samples are left to the bad files, and the session has the last.
+    expect(run.error_text).toContain("agent_file_invalid:bad4:invalid_json");
+    expect(run.error_text).not.toContain("agent_file_invalid:bad5");
     expect(run.error_text).toContain(goneSession);
+    expect(run.error_text).toContain("+2 more");
   });
 
   it("does not follow a symlinked agent directory out of the state dir, as the runtime does not", async () => {
