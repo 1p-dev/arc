@@ -55,6 +55,10 @@ export const CURATED_MODEL_APIS = [
   "anthropic-messages",
   "google-generative-ai",
   "ollama",
+  // Amazon Bedrock's Converse API (ConverseStream), which pi-ai signs with
+  // SigV4 or a Bedrock API key. Its request is shaped from the row by
+  // agents/pi-embedded-runner/bedrock-request-shape.ts.
+  "bedrock-converse-stream",
 ] as const;
 export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
 
@@ -367,6 +371,17 @@ export const OPENAI_PAYLOAD_NORMALIZATIONS = ["moonshot-thinking"] as const;
 export type OpenAiPayloadNormalization = (typeof OPENAI_PAYLOAD_NORMALIZATIONS)[number];
 
 /**
+ * How a non-Claude row on Bedrock's Converse API takes its reasoning control
+ * (`compat.bedrockReasoning`), as `additionalModelRequestFields` carries it:
+ *   - `reasoning-config`: Amazon Nova's `reasoningConfig: {type, maxReasoningEffort}`
+ *     (off is `{type: "disabled"}`; low, medium and high are the effort);
+ *   - `reasoning-effort`: a top-level `reasoning_effort: <level>` (GLM 5.3 on
+ *     Bedrock), with no off setting.
+ */
+export const BEDROCK_REASONING_MECHANISMS = ["reasoning-config", "reasoning-effort"] as const;
+export type BedrockReasoning = (typeof BEDROCK_REASONING_MECHANISMS)[number];
+
+/**
  * How an adaptive Anthropic row switches thinking off (`thinkingOff.type`), as
  * the `thinking` field carries it: `disabled` is `{type: "disabled"}`;
  * `between_tools` is the lowest setting on a model that refuses `disabled`, and
@@ -509,6 +524,14 @@ export interface CuratedModelCompat {
    * rewrites. pi ignores this field.
    */
   anthropicAdaptiveThinking?: boolean;
+  /**
+   * The reasoning field a non-Claude row on Bedrock's Converse API takes
+   * (BEDROCK_REASONING_MECHANISMS), which the Bedrock request shaper writes
+   * from the row's effort spec. Only on `api: "bedrock-converse-stream"`. A
+   * Converse row with no reasoning control of its own carries neither this nor
+   * `anthropicAdaptiveThinking`, and lists one level. OURS: pi reads nothing here.
+   */
+  bedrockReasoning?: BedrockReasoning;
   /**
    * OpenAI's current prompt-cache request fields: `prompt_cache_options`
    * (`mode`, `ttl`) and explicit `prompt_cache_breakpoint` markers, which
@@ -1393,7 +1416,7 @@ const COMPAT_FLAGS = [
   "anthropicAdaptiveThinking",
   "supportsExplicitPromptCacheMode",
 ] as const;
-const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
+const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization", "bedrockReasoning"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const THINKING_OFF_FIELDS = ["type", "maxEffort"] as const;
 const SIGN_IN_FIELDS = ["clientVersion"] as const;
@@ -1638,14 +1661,16 @@ function checkDistinctList(
 }
 
 /**
- * The fields that shape an Anthropic request from the row: how thinking is
- * switched off, the parameters and tool types the model refuses, what its
- * thinking blocks are bound to, and the client version its sign-in needs. Each
- * is read by the one Anthropic request shaper, so each is allowed only where
- * that shaper runs: a field no adapter reads would be a switch that does nothing.
+ * The fields that shape a request from the row: how thinking is switched off,
+ * the parameters and tool types the model refuses, what its thinking blocks are
+ * bound to, and the client version its sign-in needs. Each is read by a request
+ * shaper (the Anthropic one, and the Bedrock Converse one for the fields it
+ * renders), so each is allowed only where a shaper reads it: a field no adapter
+ * reads would be a switch that does nothing.
  */
 function checkRequestShape(value: Record<string, unknown>, label: string, errors: string[]): void {
   const anthropic = value.api === "anthropic-messages";
+  const converse = value.api === "bedrock-converse-stream";
   const adaptive = isObject(value.compat) && value.compat.anthropicAdaptiveThinking === true;
   const levels = isObject(value.effort) && Array.isArray(value.effort.levels) ? value.effort.levels : [];
   if (value.thinkingOff !== undefined) {
@@ -1679,8 +1704,8 @@ function checkRequestShape(value: Record<string, unknown>, label: string, errors
       `${label}.refusedParams`,
       errors,
     );
-    if (!anthropic) {
-      errors.push(`${label}.refusedParams needs api "anthropic-messages"`);
+    if (!anthropic && !converse) {
+      errors.push(`${label}.refusedParams needs api "anthropic-messages" or "bedrock-converse-stream"`);
     }
   }
   if (value.refusedToolTypes !== undefined) {
@@ -1708,6 +1733,48 @@ function checkRequestShape(value: Record<string, unknown>, label: string, errors
     if (!anthropic) {
       errors.push(`${label}.signInClientVersion needs api "anthropic-messages"`);
     }
+  }
+}
+
+/** The levels each Bedrock reasoning mechanism can send (BEDROCK_REASONING_MECHANISMS). */
+const BEDROCK_REASONING_LEVELS: Readonly<Record<BedrockReasoning, readonly EffortLevel[]>> = {
+  // reasoningConfig: disabled, or enabled with maxReasoningEffort low, medium or high.
+  "reasoning-config": ["off", "low", "medium", "high"],
+  // reasoning_effort: an effort only; no off setting, and no adaptive mode.
+  "reasoning-effort": ["low", "medium", "high", "xhigh", "max"],
+};
+
+/**
+ * A row on Bedrock's Converse API lists only levels its request shaper can
+ * send: a Claude row through Anthropic's fields (`anthropicAdaptiveThinking`),
+ * another through its `bedrockReasoning` mechanism, and a row with neither
+ * offers one level, since nothing on the wire would tell two apart.
+ */
+function checkBedrockReasoningLevels(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.api !== "bedrock-converse-stream") {
+    return;
+  }
+  const levels = isObject(value.effort) && Array.isArray(value.effort.levels) ? value.effort.levels : [];
+  const compat = isObject(value.compat) ? value.compat : {};
+  const mechanism = compat.bedrockReasoning;
+  if (compat.anthropicAdaptiveThinking === true) {
+    return;
+  }
+  if (typeof mechanism === "string" && mechanism in BEDROCK_REASONING_LEVELS) {
+    const allowed = BEDROCK_REASONING_LEVELS[mechanism as BedrockReasoning];
+    for (const level of levels) {
+      if (typeof level === "string" && !(allowed as readonly string[]).includes(level)) {
+        errors.push(
+          `${label}.effort.levels ${JSON.stringify(level)} cannot be sent by compat.bedrockReasoning ${JSON.stringify(mechanism)} (it sends ${allowed.join(", ")})`,
+        );
+      }
+    }
+    return;
+  }
+  if (levels.length > 1) {
+    errors.push(
+      `${label} lists ${levels.length} effort levels on api "bedrock-converse-stream" but declares no way to send them: set compat.anthropicAdaptiveThinking or compat.bedrockReasoning, or list one level`,
+    );
   }
 }
 
@@ -1806,8 +1873,28 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
           checkBoolean(value.compat[field], `${label}.compat.${field}`, errors);
         }
       }
-      if (value.compat.anthropicAdaptiveThinking === true && value.api !== "anthropic-messages") {
-        errors.push(`${label}.compat.anthropicAdaptiveThinking needs api "anthropic-messages"`);
+      if (
+        value.compat.anthropicAdaptiveThinking === true &&
+        value.api !== "anthropic-messages" &&
+        value.api !== "bedrock-converse-stream"
+      ) {
+        errors.push(
+          `${label}.compat.anthropicAdaptiveThinking needs api "anthropic-messages" or "bedrock-converse-stream"`,
+        );
+      }
+      if (value.compat.bedrockReasoning !== undefined) {
+        checkOneOf(
+          value.compat.bedrockReasoning,
+          BEDROCK_REASONING_MECHANISMS,
+          `${label}.compat.bedrockReasoning`,
+          errors,
+        );
+        if (value.api !== "bedrock-converse-stream") {
+          errors.push(`${label}.compat.bedrockReasoning needs api "bedrock-converse-stream"`);
+        }
+        if (value.compat.anthropicAdaptiveThinking === true) {
+          errors.push(`${label}.compat.bedrockReasoning and anthropicAdaptiveThinking cannot both be set`);
+        }
       }
       if (value.compat.openAiPayloadNormalization !== undefined) {
         checkOneOf(
@@ -1828,6 +1915,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     }
   }
   checkRequestShape(value, label, errors);
+  checkBedrockReasoningLevels(value, label, errors);
   if (value.releasedAt !== undefined) {
     if (!isCalendarDate(value.releasedAt)) {
       errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
@@ -3200,6 +3288,11 @@ function unknownValueIn(row: Json): string | undefined {
   }
   if (isObject(row.compat) && isUnknownValue(row.compat.openAiPayloadNormalization, OPENAI_PAYLOAD_NORMALIZATIONS)) {
     return `compat.openAiPayloadNormalization ${JSON.stringify(row.compat.openAiPayloadNormalization)}`;
+  }
+  // A runtime that kept a row whose reasoning mechanism it cannot send would
+  // dispatch every level the same, with no reasoning field at all.
+  if (isObject(row.compat) && isUnknownValue(row.compat.bedrockReasoning, BEDROCK_REASONING_MECHANISMS)) {
+    return `compat.bedrockReasoning ${JSON.stringify(row.compat.bedrockReasoning)}`;
   }
   return undefined;
 }

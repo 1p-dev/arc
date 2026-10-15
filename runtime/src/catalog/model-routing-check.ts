@@ -25,7 +25,10 @@
 //    row, read when the scan runs, so a provider the catalogue gains is covered
 //    with no code change. (Until 2026-09-24 this was a hard-coded anthropic /
 //    openai / openai-codex list, so a superseded Gemini or GLM pin never moved.)
-//  - Custom providers, openrouter, bare ids, aliases left alone.
+//  - Custom providers, openrouter, bare ids, aliases left alone, and an
+//    amazon-bedrock pin the catalogue neither carries nor supersedes (a Geo
+//    or In-Region id, which moving to a Global row would send elsewhere, or a
+//    Global id for a model the catalogue holds out).
 //  - Fallback arrays: a superseded entry is REPLACED in place by its
 //    successor (unless the successor is already listed); any other stale
 //    entry is DROPPED, not replaced (avoids duplicating the primary or
@@ -67,6 +70,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { AMAZON_BEDROCK_PROVIDER_ID } from "../agents/amazon-bedrock-region.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
@@ -130,6 +134,17 @@ function classify(modelRef: string): ReplacementDecision {
   const successor = curatedSuccessor(provider, id);
   if (successor) {
     return { kind: "stale", replacement: `${provider}/${successor}`, superseded: true };
+  }
+  // An Amazon Bedrock pin the catalogue neither carries nor supersedes is left
+  // as the operator's own; dispatch refuses it with a message naming the row to
+  // choose (player-one-models). Outside the Global profile (a Geo `us.`/`eu.`
+  // profile, or an In-Region id) the pin keeps its requests in one geography
+  // or region, and moving it to the flagship, a Global row, would move its
+  // data. A Global id is just as often another maker's model (AWS documents
+  // `global.openai.*` ids this catalogue holds out), so the flagship, Claude
+  // Opus at its price, would be a different model the operator never chose.
+  if (provider === AMAZON_BEDROCK_PROVIDER_ID) {
+    return { kind: "not-curated" };
   }
   return {
     kind: "stale",

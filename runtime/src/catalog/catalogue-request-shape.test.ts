@@ -124,7 +124,7 @@ describe("the request-shape fields in the strict read", () => {
       row.thinkingBinding = "prefix";
     });
     expect(strictErrors(moved)).toEqual([
-      `${at}.refusedParams needs api "anthropic-messages"`,
+      `${at}.refusedParams needs api "anthropic-messages" or "bedrock-converse-stream"`,
       `${at}.refusedToolTypes needs api "anthropic-messages"`,
       `${at}.thinkingBinding needs compat.anthropicAdaptiveThinking`,
       `${at}.signInClientVersion needs api "anthropic-messages"`,

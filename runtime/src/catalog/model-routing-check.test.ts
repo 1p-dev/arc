@@ -587,6 +587,69 @@ describe("checkAndFixModelRouting", () => {
     });
   });
 
+  describe("Amazon Bedrock pins the catalogue does not carry", () => {
+    it("leaves a Geo or In-Region pin where it is, never moving its data to a Global row", async () => {
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: "amazon-bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+              fallbacks: [
+                "amazon-bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+                "amazon-bedrock/mistral.mistral-large-2407-v1:0",
+                "amazon-bedrock/apac.amazon.nova-pro-v1:0",
+              ],
+            },
+            heartbeat: { model: "amazon-bedrock/jp.anthropic.claude-haiku-4-5-20251001-v1:0" },
+          },
+        },
+      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([]);
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.primary).toBe("amazon-bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0");
+      expect(cfg.agents.defaults.model.fallbacks).toHaveLength(3);
+      expect(cfg.agents.defaults.heartbeat.model).toBe("amazon-bedrock/jp.anthropic.claude-haiku-4-5-20251001-v1:0");
+    });
+
+    it("leaves a Global pin the catalogue neither carries nor supersedes, never moving it to the flagship", async () => {
+      // AWS documents Global ids for models this catalogue holds out (another
+      // maker's, at another price): Opus 5.5 would be a model nobody chose.
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: "amazon-bedrock/global.openai.gpt-5.6-sol",
+              fallbacks: ["amazon-bedrock/global.anthropic.claude-sonnet-4-20250514-v1:0"],
+            },
+          },
+        },
+      });
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.primary).toBe("amazon-bedrock/global.openai.gpt-5.6-sol");
+      // Sonnet 4's Global id is superseded, so it moves one step, to Sonnet 5.5.
+      expect(cfg.agents.defaults.model.fallbacks).toEqual(["amazon-bedrock/global.anthropic.claude-sonnet-5-5"]);
+    });
+
+    it("still moves a superseded Global pin to its same-tier successor, and keeps a current In-Region row", async () => {
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: "amazon-bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0",
+              fallbacks: ["amazon-bedrock/deepseek.v3.2"],
+            },
+          },
+        },
+      });
+      await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.primary).toBe("amazon-bedrock/global.anthropic.claude-haiku-5-5");
+      expect(cfg.agents.defaults.model.fallbacks).toEqual(["amazon-bedrock/deepseek.v3.2"]);
+    });
+  });
+
   describe("every curated provider", () => {
     // A copy of the shipped catalogue in which every provider also names one
     // superseded id, so each provider has all three cases. Swapped in the way
@@ -631,13 +694,22 @@ describe("checkAndFixModelRouting", () => {
         });
         const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
         const cfg = readConfig();
+        // Amazon Bedrock leaves a pin it neither carries nor supersedes where
+        // it is (tested above): only its superseded pin moves.
+        const bedrock = provider === "amazon-bedrock";
         expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(`${provider}/${flagshipOf(provider)}`);
-        expect(cfg.agents.defaults.heartbeat.model, `${provider} stale`).toBe(`${provider}/${flagshipOf(provider)}`);
+        expect(cfg.agents.defaults.heartbeat.model, `${provider} stale`).toBe(
+          bedrock ? `${provider}/${STALE}` : `${provider}/${flagshipOf(provider)}`,
+        );
         expect(cfg.agents.list[0].model.primary, `${provider} current`).toBe(current);
         expect(
           result.edits.map((edit) => edit.path),
           provider,
-        ).toEqual(["agents.defaults.model.primary", "agents.defaults.heartbeat.model"]);
+        ).toEqual(
+          bedrock
+            ? ["agents.defaults.model.primary"]
+            : ["agents.defaults.model.primary", "agents.defaults.heartbeat.model"],
+        );
       }
     });
 

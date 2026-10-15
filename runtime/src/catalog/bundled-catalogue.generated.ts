@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 182,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Haiku 5.5**, on Anthropic and Anthropic on Vertex.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic and Anthropic on Vertex.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 183,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all eight in US East (N. Virginia), US East (Ohio) and US West (Oregon); only the Claude models elsewhere, and Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -181,6 +181,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "url": "github-copilot.8d96f8529f76a636.json"
     },
     {
+      "id": "amazon-bedrock",
+      "sha256": "63fa93fb9e237adfdf20fb42b3c4acb58e381ba74663a773feb229caeaec4dfb",
+      "url": "amazon-bedrock.63fa93fb9e237adf.json"
+    },
+    {
       "id": "elevenlabs",
       "sha256": "a8139273fcb3b43e6a4743a078357c66b01d7180c12a1ddc7c89ab154fba78d3",
       "url": "elevenlabs.a8139273fcb3b43e.json"
@@ -230,6 +235,9 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     }
   ],
   "families": {
+    "amazon-nova-2-lite": {
+      "name": "Amazon Nova 2 Lite"
+    },
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": {
@@ -304,6 +312,9 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "codestral-25.08": {
       "name": "Codestral 25.08",
       "reference": "mistral/codestral-2508"
+    },
+    "deepseek-v3.2": {
+      "name": "DeepSeek V3.2"
     },
     "deepseek-v4-flash-0731": {
       "name": "DeepSeek V4 Flash 0731",
@@ -11782,6 +11793,562 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "grok-4.6": "grok-4.7",
     "grok-4.5": "grok-4.7",
     "kimi-k2.7-code": "kimi-k3"
+  },
+  "removed": [],
+  "disabled": []
+}
+`,
+  "amazon-bedrock": `{
+  "provider": "amazon-bedrock",
+  "links": {
+    "models": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html",
+    "pricing": "https://aws.amazon.com/bedrock/pricing/",
+    "deprecations": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html",
+    "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html",
+    "status": "https://health.aws.amazon.com/health/status",
+    "keys": "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+    "terms": "https://aws.amazon.com/service-terms/",
+    "dataUse": "https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html",
+    "modelsEndpoint": {
+      "url": "https://bedrock.us-east-1.amazonaws.com/foundation-models",
+      "auth": "sign-in"
+    }
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "Artificial Analysis publishes no Bedrock timing for these models except Nova 2 Lite, which only Amazon serves; the other rows take the model's own timing from its maker's API row, or say they are estimates"
+  },
+  "models": [
+    {
+      "id": "global.anthropic.claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
+      "recommended": true,
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 8
+      },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Bedrock's own default effort is medium."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "ttl": "1h"
+        }
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.5 (22 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's latest Opus, built for long-running agentic coding and knowledge work. 1M-token context, 128K output, adaptive thinking always on. Bedrock's Global price, $4/$20 per 1M tokens with $0.20 cache reads.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "global.anthropic.claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "family": "claude-fable-5.1",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 20
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "cost": 9
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off (thinking disabled returns 400)."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "ttl": "1h"
+        }
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-01",
+      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
+      "description": "Claude Fable 5.1 (1 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's most capable model, the Mythos-class tier above Opus. 1M-token context, 128K output, adaptive thinking always on. Bedrock requires the account to opt in to AWS review (data retention mode aws_review) before it serves this model. $10/$50 per 1M tokens with $0.25 cache reads.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-1.html",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "global.anthropic.claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 4
+      },
+      "grades": {
+        "power": 7,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; default effort high."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "ttl": "1h"
+        },
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-1",
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-2",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "me-central-1",
+          "me-south-1",
+          "af-south-1",
+          "sa-east-1",
+          "mx-central-1"
+        ]
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half the earlier $0.20 since 7 Oct 2026).",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "global.anthropic.claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "family": "claude-haiku-5.5",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.2
+      },
+      "grades": {
+        "power": 4,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 3
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native",
+        "passthrough": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Bedrock's own default effort is medium. Thinking off runs at high effort at most."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled",
+        "maxEffort": "high"
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "thinkingBinding": "prefix",
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-10-07",
+      "tagline": "Fastest, cheapest Claude, for high-volume and subagent work",
+      "description": "Claude Haiku 5.5 (7 Oct 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's cheapest, fastest small model, for classification, routing, extraction, summaries and subagent tasks. Adaptive thinking with effort, which can be switched off, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a longer prompt bills five times that.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "global.zai.glm-5.3",
+      "name": "GLM-5.3",
+      "family": "glm-5.3",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 1.68,
+        "output": 5.28,
+        "cacheRead": 0.312,
+        "cacheWrite": 2.1
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 7
+      },
+      "tokenizerFamily": "amazon-bedrock-glm-5.3",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always reasons; reasoning_effort low to max, default max."
+      },
+      "compat": {
+        "bedrockReasoning": "reasoning-effort"
+      },
+      "params": {
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-2"
+        ]
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-08-26",
+      "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
+      "description": "GLM-5.3 on Amazon Bedrock, through the Global cross-Region inference profile: Z.ai's open-weight flagship for complex software engineering and long-horizon agent tasks. 1M-token context, 128K output, reasoning always on with effort low to max. $1.68/$5.28 per 1M tokens. AWS limits access to eligible customers, so an account AWS has not enabled for it is refused.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-3.html"
+    },
+    {
+      "id": "global.amazon.nova-2-lite-v1:0",
+      "name": "Amazon Nova 2 Lite",
+      "family": "amazon-nova-2-lite",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 64000,
+      "cost": {
+        "input": 0.3,
+        "output": 2.5,
+        "cacheRead": 0.075,
+        "cacheWrite": 0.3
+      },
+      "grades": {
+        "power": 2,
+        "speed": 4,
+        "speedBasis": "measured",
+        "cost": 5
+      },
+      "tokenizerFamily": "amazon-bedrock-nova-2-lite",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "off",
+        "default": "high",
+        "note": "Bedrock's default is off; Player One starts it at high. At high, Bedrock refuses a token limit or sampling settings, so the request carries none and output is uncapped."
+      },
+      "compat": {
+        "bedrockReasoning": "reasoning-config"
+      },
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "fields": [
+            "system",
+            "messages"
+          ]
+        },
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-2"
+        ]
+      },
+      "releasedAt": "2025-12-02",
+      "tagline": "Amazon's low-cost multimodal model with optional reasoning",
+      "description": "Amazon Nova 2 Lite (2 Dec 2025) on Amazon Bedrock, through the Global cross-Region inference profile: Amazon's cost-efficient multimodal model for simple automation, document processing and customer support. 1M-token context, 64K output. Bedrock leaves reasoning off by default; Player One starts it at high effort, where the output has no cap, with off, low and medium to choose. $0.30/$2.50 per 1M tokens with $0.075 cache reads from the US regions; the Global price is higher from EU and Asia Pacific regions.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html",
+      "knowledgeCutoff": "2025-10"
+    },
+    {
+      "id": "mistral.mistral-large-3-675b-instruct",
+      "name": "Mistral Large 3",
+      "family": "mistral-large-3",
+      "api": "bedrock-converse-stream",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 32000,
+      "cost": {
+        "input": 0.5,
+        "output": 1.5,
+        "cacheRead": 0.5,
+        "cacheWrite": 0.5
+      },
+      "grades": {
+        "power": 2,
+        "speed": 5,
+        "cost": 6
+      },
+      "tokenizerFamily": "amazon-bedrock-mistral-large-3",
+      "capabilities": {
+        "agentic": "limited",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "params": {
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-2"
+        ]
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2025-12-02",
+      "tagline": "Mistral's open multimodal generalist",
+      "description": "Mistral Large 3 (2 Dec 2025) on Amazon Bedrock, In-Region: Mistral AI's 675B open-weight multimodal model with a 256K context and 32K output, and no reasoning mode. Served in us-east-1, us-east-2 and us-west-2, not in eu-central-1 or eu-west-1. $0.50/$1.50 per 1M tokens.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-mistral-ai-mistral-large-3.html"
+    },
+    {
+      "id": "deepseek.v3.2",
+      "name": "DeepSeek V3.2",
+      "family": "deepseek-v3.2",
+      "api": "bedrock-converse-stream",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 163840,
+      "maxTokens": 8000,
+      "cost": {
+        "input": 0.62,
+        "output": 1.85,
+        "cacheRead": 0.62,
+        "cacheWrite": 0.62
+      },
+      "grades": {
+        "power": 3,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 6
+      },
+      "tokenizerFamily": "amazon-bedrock-deepseek-v3.2",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "chat": "native"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off",
+        "note": "Bedrock documents no reasoning control; served as it answers by default."
+      },
+      "params": {
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-2"
+        ]
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2025-12-01",
+      "tagline": "DeepSeek's open-weight generalist, without reasoning",
+      "description": "DeepSeek V3.2 (1 Dec 2025) on Amazon Bedrock, In-Region: DeepSeek's mixture-of-experts model for reasoning, coding and instruction following, served with no reasoning control. 160K context, 8K output, text only. $0.62/$1.85 per 1M tokens in us-east-1, us-east-2 and us-west-2; other regions price it differently.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-deepseek-deepseek-v3-2.html",
+      "knowledgeCutoff": "2025-03"
+    }
+  ],
+  "superseded": {
+    "global.anthropic.claude-opus-4-5-20251101-v1:0": "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-opus-4-6-v1": "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-opus-4-7": "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-opus-4-8": "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-opus-5": "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-sonnet-4-20250514-v1:0": "global.anthropic.claude-sonnet-5-5",
+    "global.anthropic.claude-sonnet-4-5-20250929-v1:0": "global.anthropic.claude-sonnet-5-5",
+    "global.anthropic.claude-sonnet-4-6": "global.anthropic.claude-sonnet-5-5",
+    "global.anthropic.claude-sonnet-5": "global.anthropic.claude-sonnet-5-5",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0": "global.anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-1"
   },
   "removed": [],
   "disabled": []

@@ -193,11 +193,20 @@ describe("the thinking surface reads the shipped catalogue", () => {
     expect(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: `us.anthropic.${superseded.id}-v1:0` }),
     ).toBe(successorDefault);
-    // KNOWN GAP, found by this invariant on 2026-08-21 and still open: for an
-    // uncurated Bedrock Claude id the DEFAULT comes from the anthropic row, while
-    // effortSpecForModel advertises the derived ["off"], so the default is not a
-    // level that surface lists. The default now follows the rows; the level list
-    // does not yet (a Bedrock level list from the anthropic row is the fix).
+    // The gap found by this invariant on 2026-08-21 is closed for every Bedrock
+    // model the catalogue carries: an amazon-bedrock row's default is one of
+    // its own levels, like any row's.
+    const bedrockRows = realCatalogue.all().filter((model) => model.provider === "amazon-bedrock");
+    expect(bedrockRows.length).toBeGreaterThan(0);
+    for (const row of bedrockRows) {
+      expect(effortSpecForModel({ provider: row.provider, id: row.id }).levels, row.id).toContain(
+        resolveThinkingDefaultForModel({ provider: row.provider, model: row.id }),
+      );
+    }
+    // What remains: a Bedrock id the catalogue does NOT carry (an operator's own
+    // Geo pin, which the picker no longer lists) takes its DEFAULT from the
+    // anthropic row it names while effortSpecForModel advertises the derived
+    // ["off"]. Such an id is outside the catalogue by definition.
     const bedrockId = `us.anthropic.${superseded.successor.id}-v1:0`;
     expect(effortSpecForModel({ provider: "amazon-bedrock", id: bedrockId }).levels).not.toContain(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: bedrockId }),

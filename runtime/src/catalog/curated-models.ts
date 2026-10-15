@@ -108,6 +108,7 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { BillingFacts } from "../canon/account-kind.js";
 import {
+  type BedrockReasoning,
   type CapabilityGrade,
   copyLinks,
   costGrade,
@@ -155,6 +156,7 @@ import {
 
 export type {
   AuthoredModelGrades,
+  BedrockReasoning,
   CapabilityGrade,
   CuratedFastMode,
   CuratedImageGeometry,
@@ -1916,6 +1918,31 @@ export function curatedOpenAiPayloadNormalization(
  */
 export function curatedAnthropicAdaptiveThinking(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.compat?.anthropicAdaptiveThinking === true;
+}
+
+/**
+ * The reasoning field a curated row on Bedrock's Converse API takes
+ * (`compat.bedrockReasoning`; dated snapshot ids resolve to their row), or
+ * undefined when it declares none or is uncurated. Read by
+ * agents/pi-embedded-runner/bedrock-request-shape.ts.
+ */
+export function curatedBedrockReasoning(provider: string, id: string): BedrockReasoning | undefined {
+  return findCuratedRowFuzzy(provider, id)?.compat?.bedrockReasoning;
+}
+
+/**
+ * The AWS source regions a curated Bedrock row is served in at its stated
+ * price (`params.bedrockRegions`), or undefined when the row holds for every
+ * commercial region (or names no list, or is uncurated). Read defensively,
+ * since `params` is an opaque object: anything but a list of strings counts as
+ * no list. Read by extensions/amazon-bedrock/provider-catalog.ts.
+ */
+export function curatedBedrockRegions(provider: string, id: string): string[] | undefined {
+  const raw = findCuratedRowFuzzy(provider, id)?.params?.bedrockRegions;
+  if (!Array.isArray(raw) || raw.length === 0 || !raw.every((region) => typeof region === "string")) {
+    return undefined;
+  }
+  return raw.map((region: string) => region.trim().toLowerCase());
 }
 
 /**

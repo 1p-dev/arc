@@ -34,7 +34,7 @@ type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
 // (we never set `authHeader`). Real auth for anthropic / openai / openai-codex
 // flows through auth-profiles, unchanged -- exactly what the boot injector
 // relies on today (it deliberately writes no apiKey either).
-const INERT_REGISTRATION_API_KEY = "player-one-curated-registration"; // pragma: allowlist secret
+export const INERT_REGISTRATION_API_KEY = "player-one-curated-registration"; // pragma: allowlist secret -- secret-scan-ok: inert marker
 
 /** One curated provider's registry connection: its id and how pi reaches it. */
 export interface CuratedRegistryProvider {
@@ -146,10 +146,20 @@ const KIMI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   api: "anthropic-messages",
 };
 
-// Every provider wired by hand above. The generic path (`gatedProviders`)
-// never registers one of these, so each provider is registered by one rule.
-const HAND_WIRED_PROVIDER_IDS: ReadonlySet<string> = new Set(
-  [
+/**
+ * Curated providers registered as implicit models.json providers on their
+ * cloud's own credentials (agents/models-config.providers.ts), not here:
+ * Anthropic on Vertex and Amazon Bedrock. Neither is ever registered by the
+ * generic gate, whose inert registration key would reach Bedrock's adapter as
+ * a bearer token, and whose fixed base URL cannot carry a region.
+ */
+export const MODELS_JSON_CURATED_PROVIDER_IDS = ["anthropic-vertex", "amazon-bedrock"] as const;
+
+// Every provider wired by hand above, and those registered through models.json.
+// The generic path (`gatedProviders`) never registers one of these, so each
+// provider is registered by one rule.
+const HAND_WIRED_PROVIDER_IDS: ReadonlySet<string> = new Set([
+  ...[
     ...CURATED_REGISTRY_PROVIDERS,
     GOOGLE_REGISTRY_PROVIDER,
     CLOUD_OLLAMA_REGISTRY_PROVIDER,
@@ -158,7 +168,8 @@ const HAND_WIRED_PROVIDER_IDS: ReadonlySet<string> = new Set(
     MOONSHOT_REGISTRY_PROVIDER,
     KIMI_REGISTRY_PROVIDER,
   ].map((provider) => provider.id),
-);
+  ...MODELS_JSON_CURATED_PROVIDER_IDS,
+]);
 
 /** Whether a provider has its own registration rule here, outside the generic gate. */
 export function isHandWiredCuratedProvider(id: string): boolean {

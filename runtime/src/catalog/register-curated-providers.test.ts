@@ -24,7 +24,11 @@ import {
   toModelDefinition,
   toModelEntry,
 } from "./curated-models.js";
-import { isHandWiredCuratedProvider, registerCuratedProviders } from "./register-curated-providers.js";
+import {
+  isHandWiredCuratedProvider,
+  MODELS_JSON_CURATED_PROVIDER_IDS,
+  registerCuratedProviders,
+} from "./register-curated-providers.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
@@ -281,7 +285,34 @@ describe("registerCuratedProviders keeps each hand-wired provider on its own rul
     const ids = new Set([...realCatalogue.providers(), ...Object.keys(KNOWN_PROVIDERS)]);
     const handWired = [...ids].filter((id) => isHandWiredCuratedProvider(id));
     expect(handWired.length).toBeGreaterThan(0);
-    expect(handWired.filter((id) => !isCuratedKnownProvider(id))).toEqual([]);
+    // A provider registered through models.json may have no KNOWN_PROVIDERS
+    // entry at all (Anthropic on Vertex has no connect card, so no store
+    // record); one that has an entry must mark it curated.
+    const modelsJson = new Set<string>(MODELS_JSON_CURATED_PROVIDER_IDS);
+    expect(
+      handWired.filter((id) => !isCuratedKnownProvider(id) && !(modelsJson.has(id) && !KNOWN_PROVIDERS[id])),
+    ).toEqual([]);
+  });
+
+  it("never registers a models.json provider (Amazon Bedrock, Anthropic on Vertex) with the inert key", () => {
+    const calls: Array<{ id: string; apiKey?: string }> = [];
+    const registry = {
+      registerProvider(id: string, config: { apiKey?: string }) {
+        calls.push({ id, apiKey: config.apiKey }); // secret-scan-ok: captured fixture
+      },
+    };
+    for (const id of MODELS_JSON_CURATED_PROVIDER_IDS) {
+      expect(isHandWiredCuratedProvider(id), id).toBe(true);
+    }
+    registerCuratedProviders(registry as never, {
+      gatedProviders: MODELS_JSON_CURATED_PROVIDER_IDS.map((id) => ({
+        id,
+        baseUrl: "https://fixture.invalid",
+        api: "bedrock-converse-stream",
+      })),
+    });
+    expect(calls.map((entry) => entry.id)).not.toContain("amazon-bedrock");
+    expect(calls.map((entry) => entry.id)).not.toContain("anthropic-vertex");
   });
 
   it("never lets a gated entry stand in for a hand-wired provider or override its connection", () => {
