@@ -456,6 +456,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "generated_config_metadata",
   "header_mismatch",
   "invalid_credential_ref",
+  "invalid_region",
   "invalid_thinking_level",
   "invalid_time_range",
   "invalid_todos",
