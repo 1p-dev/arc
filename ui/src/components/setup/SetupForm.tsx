@@ -42,42 +42,30 @@ interface SetupFormProps {
   initialError?: string | null;
 }
 
-/** What a runtime that does not say is taken to offer: its own password form. */
+/** What a runtime that could not be asked is taken to offer: its own password form. */
 const PASSWORD_SIGN_IN: SignInStatus = { methods: ["password"] };
 
 /**
- * A per-viewer hint of how this installation signs people in, so the next
- * page load draws the right form before the probe has answered. Wrong at
- * worst for one paint after an installation changes method; the probe's
- * answer always wins.
+ * How long the form slot stays empty waiting for the probe's first answer
+ * before the password form is drawn anyway. The answer is one same-origin
+ * request and arrives in milliseconds; this only bounds a request that hangs.
  */
-const SIGN_IN_METHOD_HINT_KEY = "player-one:sign-in-method";
-
-function readSignInHint(): SignInStatus | null {
-  try {
-    return localStorage.getItem(SIGN_IN_METHOD_HINT_KEY) === "platform"
-      ? { methods: ["platform"], platform: { ready: true } }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSignInHint(signIn: SignInStatus): void {
-  try {
-    if (usesPlatformSignIn(signIn)) localStorage.setItem(SIGN_IN_METHOD_HINT_KEY, "platform");
-    else localStorage.removeItem(SIGN_IN_METHOD_HINT_KEY);
-  } catch {
-    /* a convenience only; the probe answers again on the next load */
-  }
-}
+const SIGN_IN_PROBE_HOLD_MS = 4_000;
 
 /**
  * The last sign-in status the probe answered, at module scope for the same
  * reason as `lastGatewayReachable` below: the form is remounted around a
- * submit, and a mount that forgot the method would draw the wrong form.
+ * submit, and a mount that forgot the method would draw the wrong form. Null
+ * until the first answer of this page load: the slot is held empty rather
+ * than drawn as a password form that a platform-backed installation then
+ * replaces a paint later.
  */
 let lastSignIn: SignInStatus | null = null;
+
+/** Forgets the probe's last answer, so a test starts from a fresh page load. */
+export function resetSignInMemoryForTests(): void {
+  lastSignIn = null;
+}
 
 /**
  * What finishing a platform sign-in came to. A failure still carries where
@@ -154,8 +142,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const navigate = useNavigate();
   const framed = isFramedSidekickPanel(usePresentation());
   // How this installation signs people in. Starts from what the last probe
-  // said (or the hint a previous load left), and the probe below corrects it.
-  const [signIn, setSignIn] = useState<SignInStatus>(() => lastSignIn ?? readSignInHint() ?? PASSWORD_SIGN_IN);
+  // said, null when nothing has answered yet this page load, and the probe
+  // below settles it.
+  const [signIn, setSignIn] = useState<SignInStatus | null>(() => lastSignIn);
   // The platform's answer, when this is `/login` coming back from the auth
   // server. `/connect-device` has its own `?code=` (a companion's), so the
   // path is checked, not only the query.
@@ -202,8 +191,14 @@ export function SetupForm({ initialError }: SetupFormProps) {
   }
 
   const direct = isDirectMode();
-  const platformSignIn = !direct && usesPlatformSignIn(signIn);
-  const platformReady = signIn.platform?.ready !== false;
+  // Nothing is drawn in the form slot until this is true: a platform-backed
+  // installation must never show password fields, not even for one paint.
+  // Coming back from the auth server (`/login?code=` or `?error=`) is itself
+  // the answer, so the exchange starts without waiting for the probe.
+  const presumedPlatform = signIn === null && callback !== null;
+  const signInKnown = direct || signIn !== null || presumedPlatform;
+  const platformSignIn = !direct && (signIn !== null ? usesPlatformSignIn(signIn) : presumedPlatform);
+  const platformReady = signIn?.platform?.ready !== false;
 
   const displayError: unknown = loginError ?? error ?? initialError ?? null;
   const hasError = displayError != null && displayError !== "";
@@ -235,17 +230,21 @@ export function SetupForm({ initialError }: SetupFormProps) {
         setGatewayReachable(s.gatewayReachable);
         // A runtime that says how it signs people in is believed. The probe's
         // own fail-open answer (the runtime could not be reached) says
-        // nothing, and leaves the last answer standing.
+        // nothing: the last answer stands, or the password form is drawn when
+        // there is none yet, and the probe keeps asking so a platform-backed
+        // installation that was away is drawn right once it answers.
         if (s.signIn) {
           lastSignIn = s.signIn;
-          writeSignInHint(s.signIn);
           setSignIn(s.signIn);
+        } else if (lastSignIn === null) {
+          lastSignIn = PASSWORD_SIGN_IN;
+          setSignIn(PASSWORD_SIGN_IN);
         }
         // Reachable is the end state for a login page: stop asking. Unless
         // the platform sign-in is not ready yet, where the notice promises
         // to keep checking, and there is no password to fall back to.
         const platformWaiting = usesPlatformSignIn(s.signIn) && s.signIn?.platform?.ready === false;
-        if (!s.gatewayReachable || platformWaiting) {
+        if (!s.gatewayReachable || !s.signIn || platformWaiting) {
           timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
         }
       } catch {
@@ -263,6 +262,20 @@ export function SetupForm({ initialError }: SetupFormProps) {
       if (timer) clearTimeout(timer);
     };
   }, [apiUrl, direct]);
+
+  // The slot is held empty only for the probe's first answer. A request that
+  // hangs would hold it for good, so past a few seconds the password form is
+  // drawn anyway; the probe's answer, when it comes, still corrects it.
+  useEffect(() => {
+    if (signInKnown) return;
+    const id = setTimeout(() => {
+      if (lastSignIn === null) {
+        lastSignIn = PASSWORD_SIGN_IN;
+        setSignIn(PASSWORD_SIGN_IN);
+      }
+    }, SIGN_IN_PROBE_HOLD_MS);
+    return () => clearTimeout(id);
+  }, [signInKnown]);
 
   // A short wait is ordinary and needs no explanation -- the spinning button
   // is the whole story. Past a few seconds it stops being obvious that
@@ -533,15 +546,24 @@ export function SetupForm({ initialError }: SetupFormProps) {
               {direct ? "Connect to runtime" : "Sign in"}
             </h1>
             <p className="text-sm text-muted-foreground">
+              {/* A blank line of the same height while the method is unknown, so the heading does not move. */}
               {direct
                 ? "Enter your runtime URL and token."
-                : platformSignIn
-                  ? PLATFORM_SIGN_IN_INTRO
-                  : "Enter your installation URL and credentials to get started."}
+                : !signInKnown
+                  ? " "
+                  : platformSignIn
+                    ? PLATFORM_SIGN_IN_INTRO
+                    : "Enter your installation URL and credentials to get started."}
             </p>
           </div>
 
-          {platformSignIn ? (
+          {!signInKnown ? (
+          /* Waiting for the instance to say how it signs people in: nothing
+             is drawn that the answer might take away. */
+          <div className="flex justify-center py-10" role="status" aria-label="Checking how this installation signs you in">
+            <Loader2 className="animate-spin text-muted-foreground" aria-hidden="true" />
+          </div>
+          ) : platformSignIn ? (
           /* Sign in with Player One: the branding, the notices and one
              button. No credentials are typed here; the auth server takes
              them, and the gateway exchanges what comes back for the same

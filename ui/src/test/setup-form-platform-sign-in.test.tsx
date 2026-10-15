@@ -63,7 +63,7 @@ vi.mock("@/lib/sidekick-frame", async (importOriginal) => ({
   isFramedSidekickPanel: () => state.framed,
 }));
 
-import { SetupForm } from "@/components/setup/SetupForm";
+import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
 import { PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, readFlow } from "@/lib/platform-sign-in";
 
@@ -112,6 +112,8 @@ function savedConfig(): Record<string, unknown> {
 }
 
 beforeEach(() => {
+  // Each case is a fresh page load: nothing remembered of the last probe.
+  resetSignInMemoryForTests();
   state.gatewayStatus.mockReset();
   state.gatewayStatus.mockResolvedValue(PLATFORM);
   state.oidcComplete.mockReset();
@@ -127,6 +129,56 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe("before the instance has said how it signs people in", () => {
+  it("draws no form at all, then the one the instance names", async () => {
+    let answer!: (value: typeof PLATFORM) => void;
+    state.gatewayStatus.mockReturnValue(
+      new Promise<typeof PLATFORM>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderAt("/");
+    // Nothing that the answer might take away: no fields, no button.
+    expect(screen.getByRole("status", { name: /Checking how this installation signs you in/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
+
+    await act(async () => {
+      answer(PLATFORM);
+    });
+    expect(await screen.findByRole("button", { name: BUTTON })).toBeEnabled();
+    expect(screen.queryByLabelText("Username")).toBeNull();
+  });
+
+  it("falls back to the password form when the instance could not be asked, and keeps asking", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The client's fail-open answer carries no `signIn`: the runtime did not answer.
+    state.gatewayStatus.mockResolvedValueOnce({ gatewayReachable: true }).mockResolvedValue(PLATFORM);
+    renderAt("/");
+    await screen.findByLabelText("Username");
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
+
+    // The next probe, ten seconds on, finds the instance back and platform-backed.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(await screen.findByRole("button", { name: BUTTON })).toBeEnabled();
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect(state.gatewayStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws the password form after a few seconds when the probe hangs, rather than nothing for good", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    state.gatewayStatus.mockReturnValue(new Promise(() => {}));
+    renderAt("/");
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+  });
 });
 
 describe("a platform-backed installation's login page", () => {

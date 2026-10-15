@@ -52,7 +52,7 @@ vi.mock("@/gateway/device-identity", () => ({
 }));
 
 import { PlayerOneAuthNetworkError } from "@/gateway/playerOneAuthApi";
-import { SetupForm } from "@/components/setup/SetupForm";
+import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 
 const RECONNECTING = /may be updating, or restarting/;
 // The instance-away notice (setupErrors INSTANCE_UNAVAILABLE), matched by its title.
@@ -72,9 +72,9 @@ function renderForm() {
   );
 }
 
-/** Fill the form and press Sign in. */
+/** Fill the form and press Sign in. The form is drawn once the probe has answered. */
 async function signIn() {
-  fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: /Sign in/ }));
@@ -91,6 +91,7 @@ function spinning(): boolean {
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  resetSignInMemoryForTests();
   state.login.mockReset();
   state.connect.mockReset();
   state.gatewayStatus.mockReset();
