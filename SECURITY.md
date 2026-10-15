@@ -87,7 +87,7 @@ Every way a caller outside the installation can dispatch work, resolve an approv
 - The OpenAI-compatible LLM endpoint under `/proxy/openai/v1`, behind scoped API keys.
 - Hosted pages under `/__files__/<id>`: the 128-bit identifier in the address is the only guard on a GET, and a leaked link opens the page until the mount ends. Posting back needs a second secret and a same-origin request.
 - The browser login route under `/v1/browser-login`, capability URLs valid for one handoff.
-- The internal API between services, authenticated with `PLAYER_ONE_INTERNAL_SECRET`, and the service secrets beside it (`PLAYER_ONE_GATEWAY_TOKEN`, `SEARCH_INDEXER_API_KEY`, `FOLD_TOKEN`, `VOICE_AUTH_SECRET`, `RELAY_SECRET`).
+- The internal API between services, authenticated with `PLAYER_ONE_INTERNAL_SECRET`, and the service secrets beside it (`PLAYER_ONE_GATEWAY_TOKEN`, `SEARCH_INDEXER_API_KEY`, `FOLD_TOKEN`, `RELAY_SECRET`).
 - The ACP command, which bridges a local process to a session over stdio.
 
 Uniform rules: every surface that crosses the network needs its credential; a code path that dispatches work, resolves an approval or relays output with no credential configured is a bug in scope; and within the authenticated set every caller is equally trusted.

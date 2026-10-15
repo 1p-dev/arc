@@ -324,7 +324,6 @@ How the runtime finds the search, voice, memory and flow components.
 | `SEARCH_INDEXER_URL` | Full-text search service endpoint. | from config | `runtime/src/search/search-indexer.ts` |
 | `SEARCH_INDEXER_WORKSPACE_DEBOUNCE_MS` | Debounce before a changed workspace is reindexed. | `10000` | `runtime/src/search/search-indexer.ts` |
 | `SEARCH_INDEXER_WRITE_TIMEOUT_MS` | Write timeout against the search service. | `60000` | `runtime/src/search/search-indexer.ts` |
-| `VOICE_AUTH_SECRET` | Shared secret for voice session authentication. The same value must be set on both sides. |  | `runtime/src/gateway/server-methods/voice.ts` |
 | `VOICE_BOT_PUBLIC_URL` | Browser-facing URL of the voice service, returned to the web UI, which opens only a call's audio WebSocket under it. The runtime starts and ends calls at `VOICE_BOT_URL`'s host over HTTP. |  | `runtime/src/voice/config.ts` |
 | `VOICE_BOT_URL` | Internal tunnel endpoint the runtime connects out to on start. Voice mode is hidden without it. |  | `runtime/src/voice/config.ts` |
 
@@ -584,8 +583,6 @@ The voice service is Python and reads its whole configuration from the environme
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `PLAYER_ONE_GATEWAY_TOKEN` | Runtime listener token, used as the chat API key when none is set. | unset |
-| `VOICE_AUTH_MODE` | What a failed caller check does: `off` skips the checks, `warn` logs a `voice-auth would refuse` line and refuses nothing, `enforce` refuses. See [Voice](../subsystems/voice.md). | `warn` |
-| `VOICE_AUTH_SECRET` | Shared secret for session authentication. Must match the runtime. | unset |
 | `VOICE_BOOT_MODE` | Boot mode. `live` starts the pipeline. | `live` |
 | `VOICE_BOT_HOST` | Bind address. | `0.0.0.0` |
 | `VOICE_BOT_LOG_LEVEL` | Log level. | `info` |
@@ -668,7 +665,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 `ops/deploy/docker-compose.yml` is the reference deployment and shows which variable each service is given. The keys it sets, by service:
 
 - **fold.** `ADMIN_API_KEY`, `ADMIN_BOOTSTRAP_TOKEN`, `DATABASE_PATH`, `FILE_WATCHER_ENABLED`, `LLM_PROVIDER_PLAYER_ONE_API_KEY`, `LLM_PROVIDER_PLAYER_ONE_BASE_URL`, `LLM_PROVIDER_PLAYER_ONE_MODEL`, `LLM_PROVIDER_PLAYER_ONE_PRIORITY`, `LLM_PROVIDER_PLAYER_ONE_TYPE`, `OPENROUTER_API_KEY`, `OPENROUTER_LLM_ENABLED`, `PORT`, `QDRANT_URL`.
-- **runtime.** `BRAVE_API_KEY`, `DISCORD_BOT_TOKEN`, `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET`, `PLAYER_ONE_ADMIN_API_URL`, `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`, `PLAYER_ONE_GATEWAY_TOKEN`, `PLAYER_ONE_GATEWAY_URL`, `PLAYER_ONE_INTERNAL_SECRET`, `PLAYER_ONE_PUBLIC_URL`, `PLAYER_ONE_SEED_PASSWORD`, `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_STATE_DIR`, `PLAYER_ONE_VAULT_AUTO_INIT`, `PLAYER_ONE_VAULT_KEY_FILE`, `ELEVENLABS_API_KEY`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `HOME`, `OPENAI_API_KEY`, `RELAY_CALLBACK_URL`, `RELAY_SECRET`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_AUTH_SECRET`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
+- **runtime.** `BRAVE_API_KEY`, `DISCORD_BOT_TOKEN`, `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET`, `PLAYER_ONE_ADMIN_API_URL`, `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`, `PLAYER_ONE_GATEWAY_TOKEN`, `PLAYER_ONE_GATEWAY_URL`, `PLAYER_ONE_INTERNAL_SECRET`, `PLAYER_ONE_PUBLIC_URL`, `PLAYER_ONE_SEED_PASSWORD`, `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_STATE_DIR`, `PLAYER_ONE_VAULT_AUTO_INIT`, `PLAYER_ONE_VAULT_KEY_FILE`, `ELEVENLABS_API_KEY`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `HOME`, `OPENAI_API_KEY`, `RELAY_CALLBACK_URL`, `RELAY_SECRET`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
 - **qdrant.** `QDRANT__TELEMETRY_DISABLED`.
 - **search-indexer.** `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH`, `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`.
 

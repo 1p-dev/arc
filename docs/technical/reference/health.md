@@ -218,9 +218,7 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
       "host": "string",
       "port": "integer",
       "log_level": "string",
-      "boot_mode": "string",
-      "has_auth_secret": "boolean",
-      "auth_mode": "off, warn or enforce"
+      "boot_mode": "string"
     },
     "chat": {
       "target": "string",
@@ -241,7 +239,7 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
 
 Secrets are reported as `has_*` booleans and never echoed.
 
-`/tunnel/status`, one entry per connected runtime. A gateway id names a tenant and addresses its calls, so the list leaves it out; the voice bot's log names a runtime when its tunnel opens (`tunnel authenticated: gateway=<id> verified=<true|false>`).
+`/tunnel/status`, one entry per connected runtime. Every tunnel listed has proved its gateway id, since the voice bot refuses one that does not. A gateway id names a tenant and addresses its calls, so the list leaves it out; the voice bot's log names a runtime when its tunnel opens (`tunnel authenticated: gateway=<id>`).
 
 ```json
 {
@@ -249,7 +247,6 @@ Secrets are reported as `has_*` booleans and never echoed.
   "tunnels": [
     {
       "connected": true,
-      "verified": "boolean: the runtime proved its gateway id",
       "connectedAt": "monotonic clock seconds",
       "lastPong": "monotonic clock seconds",
       "pendingRequests": "integer",
