@@ -9,10 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  PLATFORM_SIGNED_OUT_KEY,
   PLATFORM_SIGN_IN_FLOW_KEY,
-  markSignedOut,
-  takeSignedOutMark,
   buildPlatformSignInStartUrl,
   challengeFor,
   clearFlow,
@@ -245,17 +242,5 @@ describe("what the runtime says about sign-in", () => {
     expect(endSessionUrlFrom({ endSessionUrl: 42 })).toBeNull();
     expect(endSessionUrlFrom(undefined)).toBeNull();
     expect(endSessionUrlFrom("https://auth.example/")).toBeNull();
-  });
-});
-
-describe("the sign-out mark", () => {
-  it("is set by a sign-out, read once, and gone after", () => {
-    window.sessionStorage.clear();
-    expect(takeSignedOutMark()).toBe(false);
-    markSignedOut();
-    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBe("1");
-    expect(takeSignedOutMark()).toBe(true);
-    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBeNull();
-    expect(takeSignedOutMark()).toBe(false);
   });
 });

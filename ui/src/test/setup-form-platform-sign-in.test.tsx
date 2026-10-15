@@ -65,7 +65,7 @@ vi.mock("@/lib/sidekick-frame", async (importOriginal) => ({
 
 import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
-import { PLATFORM_SIGNED_OUT_KEY, PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, markSignedOut, readFlow } from "@/lib/platform-sign-in";
+import { PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, readFlow } from "@/lib/platform-sign-in";
 
 const PLATFORM = { gatewayReachable: true, signIn: { methods: ["platform"], platform: { ready: true } } };
 const PASSWORD = { gatewayReachable: true, signIn: { methods: ["password"] } };
@@ -212,26 +212,6 @@ describe("a platform-backed installation's login page", () => {
     expect(state.leave).toHaveBeenCalledTimes(1);
   });
 
-  it("stays on the page, with the button, right after a sign-out, and only that once", async () => {
-    markSignedOut();
-    renderAt("/login");
-    const button = await screen.findByRole("button", { name: BUTTON });
-    expect(button).toBeEnabled();
-    // A plain page: the notice and the button carry what the Sidekick shells
-    // probe for, and none of the password form's split layout.
-    expect(document.querySelector('[data-sign-in="required"]')).not.toBeNull();
-    expect(screen.queryByText(/Your AI operations/)).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(state.leave).not.toHaveBeenCalled();
-    // The mark is spent: the next document leaves at once again.
-    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBeNull();
-    // And the button still works from here.
-    fireEvent.click(button);
-    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
-    expect(readFlow()?.returnTo).toBe("/");
-  });
-
   it("keeps the password form, as it was, for an installation that signs in with one", async () => {
     state.gatewayStatus.mockResolvedValue(PASSWORD);
     renderAt("/");
@@ -282,6 +262,11 @@ describe("a platform-backed installation's login page", () => {
       window.dispatchEvent(pageShow(true));
     });
     expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+    // A plain page: the notice and the button carry what the Sidekick shells
+    // probe for, and none of the password form's split layout.
+    expect(document.querySelector('[data-sign-in="required"]')).not.toBeNull();
+    expect(screen.queryByText(/Your AI operations/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     // Restored, not bounced: Back must land here, not straight back on the auth server.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.leave).toHaveBeenCalledTimes(1);
@@ -416,12 +401,14 @@ describe("coming back to /login with a code", () => {
     expect(new URL(state.leave.mock.calls[0][0] as string).searchParams.get("prompt")).toBeNull();
   });
 
-  it("leaves a companion's code on /connect-device alone", async () => {
+  it("leaves a companion's code on /connect-device alone, and signs in first with that page as the return", async () => {
     seedFlow("/");
+    // The return is read off the real location, as the other tests set it.
+    window.history.replaceState(null, "", "/connect-device?code=device-code-for-sidekick-0005&state=xyz");
     renderAt("/connect-device?code=device-code-for-sidekick-0005&state=xyz");
-    await screen.findByRole("button", { name: BUTTON });
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     expect(state.oidcComplete).not.toHaveBeenCalled();
-    expect(readFlow()).not.toBeNull();
+    expect(readFlow()?.returnTo).toBe("/connect-device?code=device-code-for-sidekick-0005&state=xyz");
   });
 });
 

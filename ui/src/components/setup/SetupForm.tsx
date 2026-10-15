@@ -18,7 +18,6 @@ import {
   parsePlatformSignInCallback,
   preparePlatformSignIn,
   readFlow,
-  takeSignedOutMark,
   usesPlatformSignIn,
   type PlatformSignInErrorCode,
 } from "@/lib/platform-sign-in";
@@ -392,23 +391,27 @@ export function SetupForm({ initialError }: SetupFormProps) {
   }, []);
 
   // Straight to the auth server: a platform-backed installation shows no
-  // login page of its own on a plain unauthenticated visit. Not when the
-  // auth server has just answered (`/login?code=` is being exchanged,
+  // login page of its own on a plain unauthenticated visit, and the page a
+  // sign-out comes back to is one of those, so it leaves again (the auth
+  // server's own session ended too, so it asks for the password). Not when
+  // the auth server has just answered (`/login?code=` is being exchanged,
   // `?error=` must wait for a press, because the same request would get the
-  // same refusal), not right after a sign-out (the person asked to be signed
-  // out, not signed in again), not inside the Sidekick panel (the host signs
-  // the frame in), and not while the platform is not ready.
+  // same refusal), not inside the Sidekick panel (the host signs the frame
+  // in), and not while the platform is not ready.
+  const autoStartDue =
+    !autoStarted && platformSignIn && platformReady && !framed && callback === null && !completing && !starting;
   useEffect(() => {
-    if (autoStarted || !platformSignIn || !platformReady || framed || callback !== null || completing || starting) {
-      return;
-    }
+    if (!autoStartDue) return;
     autoStarted = true;
-    if (takeSignedOutMark()) return;
     void startPlatformFlow();
     // startPlatformFlow reads the current location and flow state when it runs;
     // the latch above makes this a once-per-document decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [platformSignIn, platformReady, framed, callback, completing, starting]);
+  }, [autoStartDue]);
+  // Known in the render itself, not only once the effect above has run: the
+  // frame between the probe's answer and the leave would otherwise draw the
+  // button for an instant.
+  const aboutToLeave = autoStartDue && !flowError;
 
   // The button on a platform-backed installation. Where to come back to is
   // this tab's current place, unless this is `/login` after a refusal or a
@@ -523,8 +526,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // sign-in is leaving for the auth server, and while a code that came back
   // is being exchanged. The heading, the text and the button are a login
   // page, and a platform-backed installation shows one only when a press is
-  // needed: an error came back, a sign-out just ended, a Back restored it.
-  const waiting = !signInKnown || (platformSignIn && !framed && (completing || (starting && !flowError)));
+  // needed: an error came back, or a Back restored it.
+  const waiting =
+    !signInKnown || (platformSignIn && !framed && (completing || (starting && !flowError) || aboutToLeave));
   const waitingLabel = !signInKnown ? "Checking how this installation signs you in" : "Signing you in";
 
   if (waiting) {
@@ -541,8 +545,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
   if (platformSignIn) {
     // A platform-backed installation has no login page: when it is not
     // leaving for the auth server it has something to say (no access, a
-    // failed exchange, the platform not ready, a sign-out just ended, a Back
-    // restored this) and one button, on a plain page. The split layout with
+    // failed exchange, the platform not ready, a Back restored this) and one
+    // button, on a plain page. The split layout with
     // the heading and the intro belongs to the password form alone.
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-6" data-sign-in="required">

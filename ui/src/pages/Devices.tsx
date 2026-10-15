@@ -29,7 +29,7 @@ import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMode } from "@/gateway/settings";
-import { endSessionUrlFrom, markSignedOut, navigateTopLevel } from "@/lib/platform-sign-in";
+import { endSessionUrlFrom, navigateTopLevel } from "@/lib/platform-sign-in";
 import {
   STALE_DEVICE_DAYS,
   isRevocableOtherDevice,
@@ -305,12 +305,7 @@ export default function Devices() {
       // (which wraps the whole app) renders the login form on its own. The
       // one exception is a platform-backed session, which the runtime says
       // to end at the auth server too; that is a top-level leave, not a route.
-      // The mark keeps the login page the auth server sends the tab back to
-      // from leaving for the auth server again at once.
-      if (endSessionUrl) {
-        markSignedOut();
-        navigateTopLevel(endSessionUrl);
-      }
+      if (endSessionUrl) navigateTopLevel(endSessionUrl);
     },
     [gateway],
   );
