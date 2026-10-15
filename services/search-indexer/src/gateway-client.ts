@@ -34,7 +34,19 @@ export type SessionCatalogEntry = {
 
 export type SessionCatalogPage = {
   sessions: SessionCatalogEntry[];
+  /**
+   * Rows the parser could not use. One malformed row used to fail the whole
+   * page, and with it every run that reached it; now the rest of the page is
+   * indexed and the sweep names these. `sessionKey` is null when the key itself
+   * was the unreadable part.
+   */
+  invalidRows?: InvalidCatalogRow[];
   nextCursor?: string;
+};
+
+export type InvalidCatalogRow = {
+  sessionKey: string | null;
+  reason: string;
 };
 
 export type SessionHistoryItem = Record<string, unknown>;
@@ -47,6 +59,14 @@ export type SessionHistoryPage = {
   lineage: string | null;
   totalCount: number;
   latestSeq: number;
+  /**
+   * The highest seq the gateway inspected for this forward page, counting rows
+   * it read but did not render (suppressed model and effort markers, hidden
+   * replies). The next page starts after it, so a whole window of rows that
+   * render nothing still moves the cursor. Absent from gateways built before
+   * the field existed; the sync then advances on item seqs alone.
+   */
+  throughSeq?: number;
 };
 
 /**
@@ -125,6 +145,10 @@ export function createGatewayHistoryReader(params: {
       const endpoint = endpointUrl(params.baseUrl, "/sessions/catalog");
       endpoint.searchParams.set("sessionKey", sessionKey);
       const page = parseCatalogPage(await request(endpoint));
+      // Never read a malformed row as "no such session": callers delete a
+      // session's documents on a null answer.
+      const invalid = page.invalidRows?.[0];
+      if (invalid) throw new Error(invalid.reason);
       const catalog = page.sessions[0] ?? null;
       if (catalog && catalog.sessionKey !== sessionKey) {
         throw new Error("gateway_catalog_session_mismatch");
@@ -166,25 +190,46 @@ function endpointUrl(baseUrl: string, pathname: string): URL {
 
 function parseCatalogPage(value: unknown): SessionCatalogPage {
   const payload = objectValue(value, "catalog_response_invalid");
-  const sessions = arrayValue(payload.sessions, "catalog_sessions_invalid").map((entry) => {
-    const row = objectValue(entry, "catalog_session_invalid");
-    return {
-      sessionKey: requiredText(row.sessionKey, "catalog_session_key_invalid"),
-      sessionId: requiredText(row.sessionId, "catalog_session_id_invalid"),
-      updatedAt: finiteNumber(row.updatedAt, "catalog_updated_at_invalid"),
-      rev: requiredText(row.rev, "catalog_rev_invalid"),
-      reportsRev: nullableText(row.reportsRev),
-      lineage: nullableText(row.lineage),
-      title: nullableText(row.title),
-      excluded: row.excluded === true,
-    } satisfies SessionCatalogEntry;
-  });
+  const sessions: SessionCatalogEntry[] = [];
+  const invalidRows: InvalidCatalogRow[] = [];
+  for (const entry of arrayValue(payload.sessions, "catalog_sessions_invalid")) {
+    try {
+      sessions.push(parseCatalogRow(entry));
+    } catch (error) {
+      const row = entry && typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>)
+        : {};
+      invalidRows.push({
+        sessionKey: nullableText(row.sessionKey),
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
   const nextCursor = nullableText(payload.nextCursor);
-  return { sessions, ...(nextCursor ? { nextCursor } : {}) };
+  return {
+    sessions,
+    ...(invalidRows.length > 0 ? { invalidRows } : {}),
+    ...(nextCursor ? { nextCursor } : {}),
+  };
+}
+
+function parseCatalogRow(entry: unknown): SessionCatalogEntry {
+  const row = objectValue(entry, "catalog_session_invalid");
+  return {
+    sessionKey: requiredText(row.sessionKey, "catalog_session_key_invalid"),
+    sessionId: requiredText(row.sessionId, "catalog_session_id_invalid"),
+    updatedAt: finiteNumber(row.updatedAt, "catalog_updated_at_invalid"),
+    rev: requiredText(row.rev, "catalog_rev_invalid"),
+    reportsRev: nullableText(row.reportsRev),
+    lineage: nullableText(row.lineage),
+    title: nullableText(row.title),
+    excluded: row.excluded === true,
+  };
 }
 
 function parseHistoryPage(value: unknown): SessionHistoryPage {
   const payload = objectValue(value, "history_response_invalid");
+  const throughSeq = optionalNonNegativeInteger(payload.throughSeq);
   return {
     sessionKey: requiredText(payload.sessionKey, "history_session_key_invalid"),
     items: arrayValue(payload.items, "history_items_invalid").map((item) =>
@@ -195,6 +240,7 @@ function parseHistoryPage(value: unknown): SessionHistoryPage {
     lineage: nullableText(payload.lineage),
     totalCount: nonNegativeInteger(payload.totalCount, "history_total_count_invalid"),
     latestSeq: nonNegativeInteger(payload.latestSeq, "history_latest_seq_invalid"),
+    ...(throughSeq === undefined ? {} : { throughSeq }),
   };
 }
 
@@ -389,6 +435,12 @@ function nonNegativeInteger(value: unknown, error: string): number {
     throw new Error(error);
   }
   return value;
+}
+
+function optionalNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
 }
 
 function optionalPositiveInteger(value: unknown): number | undefined {

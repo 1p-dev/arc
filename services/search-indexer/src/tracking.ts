@@ -207,6 +207,108 @@ export function deleteSyncCursor(db: Database, source: string): void {
   db.prepare("DELETE FROM search_sync_cursors WHERE source = ?").run(source);
 }
 
+/**
+ * Stamp a cursor row as seen by a catalogue sweep without touching its value,
+ * creating an empty row if there is none. A sweep stamps every session it
+ * visits; a session it held back or failed on must be stamped too, or the
+ * missing-scope sweep would visit it again in the same run.
+ */
+export function touchSyncCursorSeen(db: Database, source: string, seenRunId: string): void {
+  db.prepare(
+    `INSERT INTO search_sync_cursors (source, cursor_value, seen_run_id, updated_at)
+     VALUES (?, NULL, ?, ?)
+     ON CONFLICT(source) DO UPDATE SET seen_run_id = excluded.seen_run_id`,
+  ).run(source, seenRunId, new Date().toISOString());
+}
+
+/** An item a sweep could not index, from `search_index_failures`. */
+export type IndexFailure = {
+  scopeKey: string;
+  errorCode: string;
+  /** The item's revision when it last failed (a session's catalogue `rev`). */
+  itemRev: string | null;
+  /** Digest of everything that, if it changes, makes a retry worthwhile. */
+  itemFingerprint: string | null;
+  attempts: number;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  nextRetryAt: string;
+};
+
+const INDEX_FAILURE_COLUMNS =
+  "scope_key, error_code, item_rev, item_fingerprint, attempts, first_failed_at, last_failed_at, next_retry_at";
+
+function indexFailureFromRow(row: Record<string, unknown>): IndexFailure {
+  return {
+    scopeKey: String(row.scope_key),
+    errorCode: String(row.error_code),
+    itemRev: row.item_rev == null ? null : String(row.item_rev),
+    itemFingerprint: row.item_fingerprint == null ? null : String(row.item_fingerprint),
+    attempts: Number(row.attempts),
+    firstFailedAt: String(row.first_failed_at),
+    lastFailedAt: String(row.last_failed_at),
+    nextRetryAt: String(row.next_retry_at),
+  };
+}
+
+export function readIndexFailure(db: Database, scopeKey: string): IndexFailure | null {
+  const row = db
+    .prepare(`SELECT ${INDEX_FAILURE_COLUMNS} FROM search_index_failures WHERE scope_key = ?`)
+    .get(scopeKey);
+  return row ? indexFailureFromRow(row) : null;
+}
+
+export function writeIndexFailure(db: Database, failure: IndexFailure): void {
+  db.prepare(
+    `INSERT INTO search_index_failures (${INDEX_FAILURE_COLUMNS})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(scope_key) DO UPDATE SET
+       error_code = excluded.error_code,
+       item_rev = excluded.item_rev,
+       item_fingerprint = excluded.item_fingerprint,
+       attempts = excluded.attempts,
+       first_failed_at = excluded.first_failed_at,
+       last_failed_at = excluded.last_failed_at,
+       next_retry_at = excluded.next_retry_at`,
+  ).run(
+    failure.scopeKey,
+    failure.errorCode,
+    failure.itemRev,
+    failure.itemFingerprint,
+    failure.attempts,
+    failure.firstFailedAt,
+    failure.lastFailedAt,
+    failure.nextRetryAt,
+  );
+}
+
+export function clearIndexFailure(db: Database, scopeKey: string): void {
+  db.prepare("DELETE FROM search_index_failures WHERE scope_key = ?").run(scopeKey);
+}
+
+/** Forget every failure under a scope prefix, e.g. when a forced sweep starts. */
+export function clearIndexFailures(db: Database, scopePrefix: string): number {
+  return db
+    .prepare("DELETE FROM search_index_failures WHERE substr(scope_key, 1, ?) = ?")
+    .run(scopePrefix.length, scopePrefix).changes;
+}
+
+/** The most recent failures, newest first. */
+export function listIndexFailures(db: Database, limit: number): IndexFailure[] {
+  return db
+    .prepare(
+      `SELECT ${INDEX_FAILURE_COLUMNS} FROM search_index_failures
+       ORDER BY last_failed_at DESC, scope_key ASC LIMIT ?`,
+    )
+    .all(limit)
+    .map(indexFailureFromRow);
+}
+
+export function countIndexFailures(db: Database): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM search_index_failures").get();
+  return Number(row?.n ?? 0);
+}
+
 export function listSessionScopesNotSeen(params: {
   db: Database;
   seenRunId: string;

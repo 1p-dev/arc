@@ -189,6 +189,89 @@ describe("GatewayHistoryReader", () => {
     ]);
   });
 
+  it("reads throughSeq from a gateway that sends it and tolerates one that does not", async () => {
+    const root = makeTempDir();
+    const keyFile = path.join(root, "history-read.token");
+    fs.writeFileSync(keyFile, apiKey("h"));
+    const pages: Array<Record<string, unknown>> = [
+      { throughSeq: 1_000 },
+      {},
+      { throughSeq: -4 },
+      { throughSeq: "1000" },
+    ];
+    const server = await startServer((_request, response) => {
+      sendJson(response, {
+        sessionKey: "session:a",
+        items: [],
+        hasMore: true,
+        rev: "rev-a",
+        lineage: "lineage-a",
+        totalCount: 2_000,
+        latestSeq: 2_000,
+        ...pages.shift(),
+      });
+    });
+    const reader = createGatewayHistoryReader({
+      baseUrl: serverUrl(server),
+      apiKeyFile: keyFile,
+      timeoutMs: 1_000,
+    });
+
+    expect((await reader.readHistoryPage("session:a", 0)).throughSeq).toBe(1_000);
+    // An older gateway, or a value that is not a seq: absent, never a parse error.
+    expect(await reader.readHistoryPage("session:a", 0)).not.toHaveProperty("throughSeq");
+    expect(await reader.readHistoryPage("session:a", 0)).not.toHaveProperty("throughSeq");
+    expect(await reader.readHistoryPage("session:a", 0)).not.toHaveProperty("throughSeq");
+  });
+
+  it("keeps the valid rows of a catalogue page and names the malformed ones", async () => {
+    // One bad row failed the whole page, and with it every run.
+    const root = makeTempDir();
+    const keyFile = path.join(root, "history-read.token");
+    fs.writeFileSync(keyFile, apiKey("c"));
+    const goodRow = {
+      sessionKey: "session:good",
+      sessionId: "id-good",
+      updatedAt: 1_700_000_000_000,
+      rev: "rev-good",
+      reportsRev: "0",
+      lineage: null,
+      title: null,
+      excluded: false,
+    };
+    const server = await startServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const exact = url.searchParams.get("sessionKey");
+      const badRow = { ...goodRow, sessionKey: "session:bad", rev: "" };
+      if (exact) {
+        sendJson(response, { sessions: [exact === "session:bad" ? badRow : goodRow] });
+        return;
+      }
+      sendJson(response, {
+        sessions: [goodRow, badRow, { ...goodRow, sessionKey: 42 }],
+        nextCursor: "next",
+      });
+    });
+    const reader = createGatewayHistoryReader({
+      baseUrl: serverUrl(server),
+      apiKeyFile: keyFile,
+      timeoutMs: 1_000,
+    });
+
+    const page = await reader.listCatalogPage();
+
+    expect(page.sessions.map((row) => row.sessionKey)).toEqual(["session:good"]);
+    expect(page.invalidRows).toEqual([
+      { sessionKey: "session:bad", reason: "catalog_rev_invalid" },
+      { sessionKey: null, reason: "catalog_session_key_invalid" },
+    ]);
+    expect(page.nextCursor).toBe("next");
+    // An exact lookup must never read a malformed row as "no such session":
+    // the missing-scope sweep deletes a session's documents on that answer.
+    await expect(reader.getCatalogSession("session:bad")).rejects.toThrow("catalog_rev_invalid");
+    expect((await reader.getCatalogSession("session:good"))?.sessionKey).toBe("session:good");
+  });
+
   it("fails closed for missing, oversized and malformed credential files", () => {
     const root = makeTempDir();
     const missing = path.join(root, "missing.token");

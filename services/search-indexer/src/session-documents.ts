@@ -95,9 +95,24 @@ export function buildSessionMessageDocuments(params: {
 }
 
 export function readSessionHistoryItemSeq(item: SessionHistoryItem): number | undefined {
-  const raw = item.__playerOne;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  return positiveInteger((raw as Record<string, unknown>).seq);
+  const locator = readLocatorRecord(item);
+  return locator ? positiveInteger(locator.seq) : undefined;
+}
+
+/**
+ * The gateway's per-item locator. Gateways built before the rename to Player
+ * One send it as `__openclaw`; read that as a fallback, as operator ruling 45
+ * has every reader of another system's values do. The gateway and this
+ * service are deployed separately, and on mai (2026-10-15) a renamed gateway
+ * and an indexer reading only the old key ran side by side for fifteen hours.
+ */
+function readLocatorRecord(item: SessionHistoryItem): Record<string, unknown> | null {
+  for (const raw of [item.__playerOne, item.__openclaw]) {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      return raw as Record<string, unknown>;
+    }
+  }
+  return null;
 }
 
 export function buildCompactionReportDocuments(params: {
@@ -160,9 +175,8 @@ export function chunkText(text: string, maxChars: number): string[] {
 }
 
 function readLocatorMetadata(item: SessionHistoryItem): LocatorMetadata | null {
-  const raw = item.__playerOne;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const metadata = raw as Record<string, unknown>;
+  const metadata = readLocatorRecord(item);
+  if (!metadata) return null;
   const seq = positiveInteger(metadata.seq);
   if (seq === undefined) return null;
   return {

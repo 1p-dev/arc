@@ -95,6 +95,23 @@ export function ensureSchema(db: Database): void {
   `);
   ensureTableColumn(db, "search_sync_cursors", "seen_run_id", "TEXT");
 
+  // Items a sweep could not index, one row per scope, so the next run holds them
+  // back instead of failing on them again. A new table rather than new columns:
+  // an older build never reads it, so rolling back is safe, and it leaves the
+  // session cursor format (and with it every stored cursor) untouched.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS search_index_failures (
+      scope_key TEXT PRIMARY KEY,
+      error_code TEXT NOT NULL,
+      item_rev TEXT,
+      item_fingerprint TEXT,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      first_failed_at TEXT NOT NULL,
+      last_failed_at TEXT NOT NULL,
+      next_retry_at TEXT NOT NULL
+    )
+  `);
+
   // Check if schema needs migration (old schema had doc_id as PRIMARY KEY, no title column)
   const hasTitle = (db.pragma("table_info(search_documents)") as Array<{ name: string }>)
     .some((col) => col.name === "title");

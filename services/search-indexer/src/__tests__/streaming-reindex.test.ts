@@ -733,6 +733,623 @@ describe("gateway-backed streaming reindex", () => {
   });
 });
 
+describe("one failing item never aborts a run", () => {
+  // The operator's rule (2026-10-15): "make sure search index never aborts on a
+  // fail, it should just mark the session as failed to index, and move on ...
+  // and not repeat that failed session over and over". On mai one session made
+  // every hourly run fail from 08:18 to 15:18 UTC, and every session after it
+  // in catalogue order went unindexed for the whole day.
+
+  it("keeps sweeping past a session whose history stalls, and marks it failed", async () => {
+    const fixture = createStallFixture();
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain("gateway_history_cursor_did_not_advance:session:b");
+      // Sessions on later catalogue pages are still indexed.
+      expect(messageCount(fixture.db, "session:a")).toBe(5);
+      expect(messageCount(fixture.db, "session:c")).toBe(5);
+      // The failed session keeps what it did index, and its cursor never moves
+      // past what it could not read, nor claims to be complete.
+      expect(messageCount(fixture.db, "session:b")).toBe(2);
+      expect(sessionCursor(fixture.db, "session:b")).toEqual(
+        expect.objectContaining({ lastSeq: 2, complete: false }),
+      );
+      const marks = failureRows(fixture.db);
+      expect(marks).toEqual([
+        expect.objectContaining({
+          scope_key: "session:session:b",
+          error_code: "gateway_history_cursor_did_not_advance",
+          item_rev: "rev-1",
+          attempts: 1,
+        }),
+      ]);
+      expect(marks[0]?.first_failed_at).toBe(marks[0]?.last_failed_at);
+      expect(backoffMs(marks[0]!)).toBe(HOUR_MS);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("does not read a failed session again while it is unchanged", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      const callsAfterFailure = historyCallsFor(fixture.reader, "session:b").length;
+      fixture.reader.reportCalls.length = 0;
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      expect(historyCallsFor(fixture.reader, "session:b")).toHaveLength(callsAfterFailure);
+      expect(fixture.reader.reportCalls).not.toContain("session:b");
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(0);
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:b", attempts: 1 }),
+      ]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("retries a failed session as soon as it changes, and clears the mark once it indexes", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.hiddenSeqs.delete("session:b");
+      fixture.reader.append("session:b", historyItem(6, "session:b-6", "user", "session:b message 6"));
+
+      await fixture.server.runDeltaReindex();
+
+      // Resumed from the last page it fully indexed, not from the start.
+      expect(historyCallsFor(fixture.reader, "session:b")).toEqual([0, 2, 2, 4]);
+      expect(messageCount(fixture.db, "session:b")).toBe(6);
+      expect(sessionCursor(fixture.db, "session:b")).toEqual(
+        expect.objectContaining({ lastSeq: 6, complete: true }),
+      );
+      expect(failureRows(fixture.db)).toEqual([]);
+      expect(latestRun(fixture.db).error_count).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("backs off further each time a changed session fails again", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      const first = failureRows(fixture.db)[0]!;
+      fixture.reader.append("session:b", historyItem(6, "session:b-6", "user", "session:b message 6"));
+
+      await fixture.server.runDeltaReindex();
+
+      const second = failureRows(fixture.db)[0]!;
+      expect(second).toEqual(expect.objectContaining({ attempts: 2, item_rev: "rev-2" }));
+      expect(second.first_failed_at).toBe(first.first_failed_at);
+      expect(backoffMs(second)).toBe(2 * HOUR_MS);
+      expect(latestRun(fixture.db).status).toBe("done");
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("retries an unchanged failed session once its backoff has passed", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      const callsAfterFailure = historyCallsFor(fixture.reader, "session:b").length;
+
+      expireBackoff(fixture.db);
+      await fixture.server.runDeltaReindex();
+
+      expect(historyCallsFor(fixture.reader, "session:b").length).toBeGreaterThan(callsAfterFailure);
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ attempts: 2, item_rev: "rev-1" }),
+      ]);
+      expect(backoffMs(failureRows(fixture.db)[0]!)).toBe(2 * HOUR_MS);
+
+      fixture.reader.hiddenSeqs.delete("session:b");
+      expireBackoff(fixture.db);
+      await fixture.server.runDeltaReindex();
+
+      expect(messageCount(fixture.db, "session:b")).toBe(5);
+      expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("caps the backoff at a day", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      for (let attempt = 2; attempt <= 7; attempt += 1) {
+        expireBackoff(fixture.db);
+        await fixture.server.runDeltaReindex();
+      }
+
+      const mark = failureRows(fixture.db)[0]!;
+      expect(mark.attempts).toBe(7);
+      expect(backoffMs(mark)).toBe(24 * HOUR_MS);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("a forced full reindex clears every mark and retries the session", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      // Fixed without the session changing: only the forced sweep retries it now.
+      fixture.reader.hiddenSeqs.delete("session:b");
+
+      await fixture.server.runFullReindex();
+
+      expect(messageCount(fixture.db, "session:b")).toBe(5);
+      expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("a forced sessions sweep clears the marks too", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.hiddenSeqs.delete("session:b");
+
+      const response = await postJson(fixture.server, "/ingest/reindex-scope", { scope: "sessions" });
+
+      expect(response.status).toBe(200);
+      expect(messageCount(fixture.db, "session:b")).toBe(5);
+      expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("a gateway outage marks no session failed and ends the run with a run-level error", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "second")]);
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.append("session:a", historyItem(2, "a-2", "user", "first again"));
+      fixture.reader.append("session:b", historyItem(2, "b-2", "user", "second again"));
+      fixture.reader.downAfterCatalog = true;
+
+      await expect(fixture.server.runDeltaReindex()).rejects.toThrow("ECONNREFUSED");
+
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("failed");
+      expect(run.error_text).toContain("ECONNREFUSED");
+      expect(failureRows(fixture.db)).toEqual([]);
+
+      fixture.reader.downAfterCatalog = false;
+      const recovered = await fixture.server.runDeltaReindex();
+
+      expect(recovered.ok).toBe(true);
+      expect(messageCount(fixture.db, "session:a")).toBe(2);
+      expect(messageCount(fixture.db, "session:b")).toBe(2);
+      expect(latestRun(fixture.db)).toEqual(expect.objectContaining({ status: "done", error_count: 0 }));
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("a rejected gateway credential ends the run without marking the session", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.historyErrors.set(
+      "session:a",
+      () => new GatewayReaderHttpError(401, "/sessions/session%3Aa/history"),
+    );
+    try {
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("gateway_reader_http_401");
+
+      expect(latestRun(fixture.db).status).toBe("failed");
+      expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("marks only the session that timed out while the gateway still answers", async () => {
+    const fixture = createStallFixture();
+    fixture.reader.hiddenSeqs.delete("session:b");
+    fixture.reader.historyErrors.set(
+      "session:b",
+      () => new Error("gateway_reader_timeout:/sessions/session%3Ab/history"),
+    );
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      expect(fixture.reader.exactCalls).toContain("session:b");
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:b", error_code: "gateway_reader_timeout" }),
+      ]);
+      expect(messageCount(fixture.db, "session:c")).toBe(5);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("marks a session whose history is gone once, without the missing-scope sweep re-reading it", async () => {
+    // The exact catalogue lookup still lists the session, so the old missing-scope
+    // sweep read it again and the second 404 failed the run.
+    const fixture = createFixture();
+    for (const key of ["session:a", "session:b", "session:c"]) {
+      fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
+    }
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.append("session:b", historyItem(2, "session:b-2", "user", "more"));
+      fixture.reader.historyGoneFor = "session:b";
+      const callsBefore = historyCallsFor(fixture.reader, "session:b").length;
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain("session_history_gone:session:b");
+      expect(historyCallsFor(fixture.reader, "session:b")).toHaveLength(callsBefore + 1);
+      // Its documents stay until the catalogue stops listing it.
+      expect(messageCount(fixture.db, "session:b")).toBe(1);
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:b", error_code: "session_history_gone" }),
+      ]);
+
+      await fixture.server.runDeltaReindex();
+      expect(historyCallsFor(fixture.reader, "session:b")).toHaveLength(callsBefore + 1);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("the missing-scope sweep marks what it cannot read and still finishes", async () => {
+    // That sweep loops until every scope it lists is stamped seen or deleted,
+    // and it had no error handling at all: one failure there failed the run.
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:moved", "session:odd"]) {
+      fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
+    }
+    try {
+      await fixture.server.runFullReindex();
+      // Both drop out of the page walk, so only the exact lookups reach them.
+      fixture.reader.catalogKeys = ["session:a"];
+      fixture.reader.append("session:moved", historyItem(2, "session:moved-2", "user", "more"));
+      fixture.reader.historyErrors.set(
+        "session:moved",
+        () => new GatewayReaderHttpError(500, "/sessions/session%3Amoved/history"),
+      );
+      fixture.reader.malformedCatalogKeys.add("session:odd");
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_text).toContain("gateway_reader_http_500:session:moved");
+      expect(run.error_text).toContain("catalog_rev_invalid:session:odd");
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:moved", error_code: "gateway_reader_http_500" }),
+      ]);
+      // Neither is mistaken for a deleted session.
+      expect(messageCount(fixture.db, "session:moved")).toBe(1);
+      expect(messageCount(fixture.db, "session:odd")).toBe(1);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("the live session trigger honours the mark until the session changes", async () => {
+    const fixture = createStallFixture();
+    try {
+      await fixture.server.runFullReindex();
+      const callsAfterFailure = historyCallsFor(fixture.reader, "session:b").length;
+
+      const unchanged = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:b",
+      });
+      expect(unchanged.status).toBe(200);
+      expect(unchanged.body).toEqual(expect.objectContaining({ ok: true, outcome: "held_back" }));
+      expect(historyCallsFor(fixture.reader, "session:b")).toHaveLength(callsAfterFailure);
+
+      fixture.reader.hiddenSeqs.delete("session:b");
+      fixture.reader.append("session:b", historyItem(6, "session:b-6", "user", "session:b message 6"));
+      const changed = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:b",
+      });
+      expect(changed.status).toBe(200);
+      expect(changed.body).toEqual(expect.objectContaining({ ok: true, outcome: "indexed" }));
+      expect(messageCount(fixture.db, "session:b")).toBe(6);
+      expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("the live session trigger records a failure without failing its run", async () => {
+    const fixture = createStallFixture();
+    try {
+      const response = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:b",
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(expect.objectContaining({ ok: true, outcome: "failed" }));
+      expect(latestRun(fixture.db)).toEqual(expect.objectContaining({ status: "done", error_count: 1 }));
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({ scope_key: "session:session:b" }),
+      ]);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("lists failed sessions on the admin status page without their content", async () => {
+    const fixture = createStallFixture();
+    fixture.reader.rename("session:b", "Quarterly harbour plans");
+    try {
+      await fixture.server.runFullReindex();
+
+      const status = await getJson(fixture.server, "/admin/status");
+
+      const failures = status.failures as {
+        total: number;
+        items: Array<Record<string, unknown>>;
+      };
+      expect(failures.total).toBe(1);
+      expect(failures.items).toEqual([
+        {
+          kind: "session",
+          key: "session:b",
+          code: "gateway_history_cursor_did_not_advance",
+          rev: "rev-1",
+          attempts: 1,
+          firstFailedAt: expect.any(String),
+          lastFailedAt: expect.any(String),
+          nextRetryAt: expect.any(String),
+          retriesWhenChanged: true,
+        },
+      ]);
+      const text = JSON.stringify(status);
+      expect(text).not.toContain("Quarterly harbour plans");
+      expect(text).not.toContain("session:b message");
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("restarts the catalogue walk when a resumed cursor no longer matches an agent", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:b", "session:c"]) {
+      fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
+    }
+    fixture.reader.failCatalogCursorOnce = "1";
+    try {
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("catalog_interrupted");
+      // The agent the stored cursor names is deleted before the resume.
+      fixture.reader.rejectCatalogCursorOnce = "1";
+
+      const resumed = await fixture.server.runDeltaReindex();
+
+      expect(resumed.ok).toBe(true);
+      expect(fixture.reader.catalogCalls.slice(-4)).toEqual(["1", undefined, "1", "2"]);
+      expect(countRows(fixture.db, "type = 'session'")).toBe(3);
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("indexes the rest of a catalogue page past a malformed row and keeps that session's documents", async () => {
+    const fixture = createFixture();
+    for (const key of ["session:a", "session:b", "session:c"]) {
+      fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
+    }
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.append("session:c", historyItem(2, "session:c-2", "user", "later"));
+      fixture.reader.malformedCatalogKeys.add("session:b");
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_text).toContain("catalog_row_invalid:session:b:catalog_rev_invalid");
+      expect(messageCount(fixture.db, "session:b")).toBe(1);
+      expect(messageCount(fixture.db, "session:c")).toBe(2);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("a broken workspace, plugin DB or 1p.json fails only that source and keeps its documents", async () => {
+    // A workspace with one unreadable directory, a plugin DB without its tasks
+    // table, and a missing 1p.json each aborted the whole run before a single
+    // session was read.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    const pluginDbPath = path.join(fixture.root, "plugin.db");
+    const wsA = path.join(fixture.root, "wsA");
+    const wsB = path.join(fixture.root, "wsB");
+    fs.mkdirSync(path.join(wsA, "locked"), { recursive: true });
+    fs.writeFileSync(path.join(wsA, "a.md"), "a");
+    fs.writeFileSync(path.join(wsA, "locked", "inner.md"), "inner");
+    fs.mkdirSync(wsB, { recursive: true });
+    fs.writeFileSync(path.join(wsB, "b.md"), "b");
+    const plugin = openDatabase(pluginDbPath);
+    plugin.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, slug TEXT, name TEXT, description TEXT, localPath TEXT)");
+    plugin.exec("CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT, status TEXT, createdAt TEXT, updatedAt TEXT)");
+    plugin.exec("CREATE TABLE tasks (id TEXT PRIMARY KEY, jobId TEXT, runId TEXT, title TEXT)");
+    plugin.prepare("INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)").run("wsA", "a", "A", "", wsA);
+    plugin.prepare("INSERT INTO workspaces VALUES (?, ?, ?, ?, ?)").run("wsB", "b", "B", "", wsB);
+    plugin.prepare("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)").run("job-1", "A job", "open", null, null);
+    plugin.prepare("INSERT INTO tasks VALUES (?, ?, ?, ?)").run("task-1", "job-1", "run-1", "A task");
+    plugin.close();
+    const server = createServer({
+      config: { ...fixture.config, pluginDbPath },
+      db: fixture.db,
+      gatewayReader: fixture.reader,
+    });
+    try {
+      await server.runFullReindex();
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsA'")).toBe(2);
+      expect(countRows(fixture.db, "scope_key = 'job_tasks:job-1'")).toBe(1);
+      expect(countRows(fixture.db, "type = 'agent'")).toBe(1);
+
+      fs.chmodSync(path.join(wsA, "locked"), 0o000);
+      const broken = openDatabase(pluginDbPath);
+      broken.exec("DROP TABLE tasks");
+      broken.close();
+      fs.rmSync(fixture.config.playerOneConfigPath);
+      fs.writeFileSync(path.join(wsB, "b2.md"), "b2");
+      fixture.reader.append("session:a", historyItem(2, "a-2", "user", "again"));
+
+      const result = await server.runDeltaReindex();
+
+      expect(result.ok).toBe(true);
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(4);
+      expect(run.error_text).toContain("workspace_files:wsA");
+      // Everything the broken sources had indexed is kept, not orphan-swept.
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsA'")).toBe(2);
+      expect(countRows(fixture.db, "scope_key = 'job_tasks:job-1'")).toBe(1);
+      expect(countRows(fixture.db, "type = 'agent'")).toBe(1);
+      // ...and everything else carried on.
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsB'")).toBe(2);
+      expect(messageCount(fixture.db, "session:a")).toBe(2);
+    } finally {
+      fs.chmodSync(path.join(wsA, "locked"), 0o755);
+      fixture.close();
+    }
+  });
+
+  it("closes an agents scope run that fails instead of leaving it running", async () => {
+    const fixture = createFixture();
+    try {
+      // A missing 1p.json is the source's failure: named, nothing deleted, the run done.
+      fs.rmSync(fixture.config.playerOneConfigPath);
+      const unreadable = await postJson(fixture.server, "/ingest/reindex-scope", { scope: "agents" });
+      expect(unreadable.status).toBe(200);
+      expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+      expect(latestRun(fixture.db).error_text).toContain("source_failed:agents:player_one_config_unreadable");
+
+      // A failure of the index database itself ends the run, and closes its row.
+      fs.writeFileSync(fixture.config.playerOneConfigPath, "{}");
+      fixture.db.exec(`
+        CREATE TRIGGER fail_agent_documents BEFORE INSERT ON search_documents
+        WHEN NEW.scope_key LIKE 'agent:%'
+        BEGIN SELECT json('not json'); END
+      `);
+      const response = await postJson(fixture.server, "/ingest/reindex-scope", { scope: "agents" });
+
+      expect(response.status).toBe(500);
+      expect(latestRun(fixture.db).status).toBe("failed");
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+});
+
+describe("history locator and cursor across gateway builds", () => {
+  it("advances past a window that renders nothing when the gateway sends throughSeq", async () => {
+    const fixture = createStallFixture();
+    fixture.reader.emitThroughSeq = true;
+    try {
+      await fixture.server.runFullReindex();
+
+      expect(historyCallsFor(fixture.reader, "session:b")).toEqual([0, 2, 4]);
+      expect(fixture.db.prepare(
+        "SELECT seq FROM search_documents WHERE type = 'session_message' AND session_key = 'session:b' ORDER BY seq",
+      ).all()).toEqual([{ seq: 1 }, { seq: 2 }, { seq: 5 }]);
+      expect(sessionCursor(fixture.db, "session:b")).toEqual(
+        expect.objectContaining({ lastSeq: 5, complete: true }),
+      );
+      expect(failureRows(fixture.db)).toEqual([]);
+      expect(latestRun(fixture.db).error_count).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("reads the locator a pre-rename gateway sends as __openclaw", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:legacy", [
+      historyItem(1, "legacy-1", "user", "older gateway"),
+      historyItem(2, "legacy-2", "assistant", "still indexed"),
+    ]);
+    fixture.reader.servedItems.set("session:legacy", ({ __playerOne, ...item }) => ({
+      ...item,
+      __openclaw: __playerOne,
+    }));
+    try {
+      await fixture.server.runFullReindex();
+
+      expect(fixture.db.prepare(
+        "SELECT seq, entry_id FROM search_documents WHERE type = 'session_message' ORDER BY seq",
+      ).all()).toEqual([
+        { seq: 1, entry_id: "legacy-1" },
+        { seq: 2, entry_id: "legacy-2" },
+      ]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("never marks a session complete when its items carry no locator it can read", async () => {
+    // mai, 2026-10-15 00:13 to 15:24 UTC: the gateway sent __playerOne, the
+    // indexer read __openclaw, and every one-page session was stored complete
+    // with no message documents, never to be read again while its rev held.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "readable")]);
+    fixture.reader.addSession("session:b", [
+      historyItem(1, "b-1", "user", "unreadable"),
+      historyItem(2, "b-2", "assistant", "unreadable too"),
+    ]);
+    fixture.reader.servedItems.set("session:b", ({ __playerOne, ...item }) => ({
+      ...item,
+      __futureName: __playerOne,
+    }));
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      expect(messageCount(fixture.db, "session:a")).toBe(1);
+      expect(sessionCursor(fixture.db, "session:b")?.complete).not.toBe(true);
+      expect(failureRows(fixture.db)).toEqual([
+        expect.objectContaining({
+          scope_key: "session:session:b",
+          error_code: "gateway_history_locator_missing",
+        }),
+      ]);
+    } finally {
+      fixture.close();
+    }
+  });
+});
+
 describe("query tokenisation", () => {
   it("keeps a numeric trailing token exact", () => {
     expect(toFtsQuery("mission #1")).toBe('"mission" "1"');
@@ -763,6 +1380,23 @@ class FakeGatewayReader implements GatewayHistoryReader {
   /** Serve catalog rows with no `reportsRev`, as an older runtime would. */
   dropReportsRev = false;
   catalogKeys?: string[];
+  /**
+   * Seqs a session occupies that render nothing, like the gateway's suppressed
+   * model and effort markers: they use up a page window but are never served.
+   */
+  readonly hiddenSeqs = new Map<string, Set<number>>();
+  /** Send `throughSeq` on history pages, as a gateway with the forward-cursor field does. */
+  emitThroughSeq = false;
+  /** An error a session's history route throws instead of answering. */
+  readonly historyErrors = new Map<string, () => Error>();
+  /** Rewrites each served item, e.g. to the locator key another gateway build uses. */
+  readonly servedItems = new Map<string, (item: SessionHistoryItem) => SessionHistoryItem>();
+  /** The gateway went down after the catalogue page was served. */
+  downAfterCatalog = false;
+  /** A catalogue cursor answered once with a 400, as for an agent deleted mid-walk. */
+  rejectCatalogCursorOnce?: string;
+  /** Sessions whose catalogue row arrives malformed. */
+  readonly malformedCatalogKeys = new Set<string>();
   private catalogPause?: {
     cursor: string;
     entered: () => void;
@@ -859,6 +1493,10 @@ class FakeGatewayReader implements GatewayHistoryReader {
       this.failCatalogCursorOnce = undefined;
       throw new Error("catalog_interrupted");
     }
+    if (this.rejectCatalogCursorOnce !== undefined && this.rejectCatalogCursorOnce === cursor) {
+      this.rejectCatalogCursorOnce = undefined;
+      throw new GatewayReaderHttpError(400, "/sessions/catalog");
+    }
     const pause = this.catalogPause;
     if (pause && pause.cursor === cursor) {
       this.catalogPause = undefined;
@@ -875,42 +1513,61 @@ class FakeGatewayReader implements GatewayHistoryReader {
     const rows = source
       .map((session) => this.catalogRow(session))
       .sort((left, right) => left.sessionKey.localeCompare(right.sessionKey));
-    const sessions = rows.slice(offset, offset + this.catalogPageSize);
-    const next = offset + sessions.length;
+    const pageRows = rows.slice(offset, offset + this.catalogPageSize);
+    const next = offset + pageRows.length;
+    const sessions = pageRows.filter((row) => !this.malformedCatalogKeys.has(row.sessionKey));
+    const invalidRows = pageRows
+      .filter((row) => this.malformedCatalogKeys.has(row.sessionKey))
+      .map((row) => ({ sessionKey: row.sessionKey, reason: "catalog_rev_invalid" }));
     return {
       sessions,
+      ...(invalidRows.length > 0 ? { invalidRows } : {}),
       ...(next < rows.length ? { nextCursor: String(next) } : {}),
     };
   }
 
   async getCatalogSession(sessionKey: string) {
     this.exactCalls.push(sessionKey);
+    if (this.downAfterCatalog) throw connectionRefused();
+    if (this.malformedCatalogKeys.has(sessionKey)) throw new Error("catalog_rev_invalid");
     const session = this.sessions.get(sessionKey);
     return session ? this.catalogRow(session) : null;
   }
 
   async readHistoryPage(sessionKey: string, after: number): Promise<SessionHistoryPage> {
     this.historyCalls.push({ sessionKey, after });
+    if (this.downAfterCatalog) throw connectionRefused();
+    const failure = this.historyErrors.get(sessionKey);
+    if (failure) throw failure();
     if (this.historyGoneFor === sessionKey) {
       throw new GatewayReaderHttpError(404, `/sessions/${encodeURIComponent(sessionKey)}/history`);
     }
     const session = this.required(sessionKey);
     const remaining = session.items.filter((item) => itemSeq(item) > after);
-    const items = remaining.slice(0, this.historyPageSize);
+    // The page window is a run of seqs; rows that render nothing still use it up.
+    const window = remaining.slice(0, this.historyPageSize);
+    const hidden = this.hiddenSeqs.get(sessionKey);
+    const serve = this.servedItems.get(sessionKey) ?? ((item: SessionHistoryItem) => item);
+    const items = window.filter((item) => !hidden?.has(itemSeq(item))).map(serve);
     const latestSeq = session.items.reduce((maximum, item) => Math.max(maximum, itemSeq(item)), 0);
+    const lastInspected = window.at(-1);
     return {
       sessionKey,
       items,
-      hasMore: remaining.length > items.length,
+      hasMore: remaining.length > window.length,
       rev: session.catalog.rev,
       lineage: session.catalog.lineage,
       totalCount: session.items.length,
       latestSeq,
+      ...(this.emitThroughSeq
+        ? { throughSeq: lastInspected ? itemSeq(lastInspected) : after }
+        : {}),
     };
   }
 
   async readReports(sessionKey: string) {
     this.reportCalls.push(sessionKey);
+    if (this.downAfterCatalog) throw connectionRefused();
     if (this.failReportsFor === sessionKey) {
       throw new Error("gateway_reader_http_500:/sessions/reports");
     }
@@ -1090,6 +1747,92 @@ function countRows(db: Database, predicate: string): number {
   const row = db.prepare(`SELECT COUNT(*) AS n FROM search_documents WHERE ${predicate}`).get();
   return Number(row?.n ?? 0);
 }
+
+/** What the HTTP client rejects with when the gateway's port is closed. */
+function connectionRefused(): Error {
+  return Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:18789"), {
+    code: "ECONNREFUSED",
+  });
+}
+
+function latestRun(db: Database): {
+  status: string;
+  error_count: number;
+  error_text: string | null;
+} {
+  return db.prepare(
+    "SELECT status, error_count, error_text FROM search_sync_runs ORDER BY rowid DESC LIMIT 1",
+  ).get() as { status: string; error_count: number; error_text: string | null };
+}
+
+type FailureRow = {
+  scope_key: string;
+  error_code: string;
+  item_rev: string | null;
+  attempts: number;
+  first_failed_at: string;
+  last_failed_at: string;
+  next_retry_at: string;
+};
+
+function failureRows(db: Database): FailureRow[] {
+  return db.prepare(
+    `SELECT scope_key, error_code, item_rev, attempts, first_failed_at, last_failed_at, next_retry_at
+       FROM search_index_failures ORDER BY scope_key`,
+  ).all() as FailureRow[];
+}
+
+function backoffMs(row: FailureRow): number {
+  return Date.parse(row.next_retry_at) - Date.parse(row.last_failed_at);
+}
+
+/** Pretend the failure marks were written long enough ago that their backoff has run out. */
+function expireBackoff(db: Database): void {
+  db.prepare("UPDATE search_index_failures SET next_retry_at = ?").run(
+    new Date(Date.now() - 1_000).toISOString(),
+  );
+}
+
+function sessionCursor(db: Database, sessionKey: string): Record<string, unknown> | null {
+  const row = db.prepare(
+    "SELECT cursor_value FROM search_sync_cursors WHERE source = ?",
+  ).get(`session:${sessionKey}`);
+  return row?.cursor_value == null ? null : JSON.parse(String(row.cursor_value));
+}
+
+function historyCallsFor(reader: FakeGatewayReader, sessionKey: string): number[] {
+  return reader.historyCalls
+    .filter((call) => call.sessionKey === sessionKey)
+    .map((call) => call.after);
+}
+
+function messageCount(db: Database, sessionKey: string): number {
+  return countRows(db, `type = 'session_message' AND session_key = '${sessionKey}'`);
+}
+
+/** Five plain messages, seqs 1 to 5. */
+function fiveMessages(sessionKey: string): SessionHistoryItem[] {
+  return [1, 2, 3, 4, 5].map((seq) =>
+    historyItem(seq, `${sessionKey}-${seq}`, "user", `${sessionKey} message ${seq}`),
+  );
+}
+
+/**
+ * Three sessions, one catalogue row per page, two history rows per page. Seqs 3
+ * and 4 of session:b render nothing, so from a gateway that sends no
+ * `throughSeq` its window after seq 2 comes back empty with `hasMore`: the
+ * history-cursor stall, reached the way the gateway can really reach it.
+ */
+function createStallFixture() {
+  const fixture = createFixture({ catalogPageSize: 1, historyPageSize: 2 });
+  for (const key of ["session:a", "session:b", "session:c"]) {
+    fixture.reader.addSession(key, fiveMessages(key));
+  }
+  fixture.reader.hiddenSeqs.set("session:b", new Set([3, 4]));
+  return fixture;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
 
 async function getSearchHits(
   server: ReturnType<typeof createServer>,

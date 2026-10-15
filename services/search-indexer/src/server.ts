@@ -20,6 +20,7 @@ import {
   type PlayerOneSkillDocuments,
 } from "./sources/player-one.js";
 import type { SearchIndexerConfig } from "./config.js";
+import { classifyFailure, failureCode } from "./failure-policy.js";
 import {
   createGatewayHistoryReader,
   type GatewayHistoryReader,
@@ -38,7 +39,9 @@ import {
 import {
   beginRun,
   classifyDocumentsToUpsert,
+  clearIndexFailure,
   completeRun,
+  countIndexFailures,
   countScopeDocuments,
   createRunId,
   deleteScopeDocumentIds,
@@ -47,11 +50,13 @@ import {
   deleteSyncCursor,
   hashDocument,
   listDistinctScopeKeys,
+  listIndexFailures,
   loadDocumentStatesByIds,
   loadScopeDocumentStates,
   recordRunProgress,
   upsertDocumentRows,
   writeMetaCursorValue,
+  type IndexFailure,
 } from "./tracking.js";
 import type { SearchDocument, SearchRunStats } from "./types.js";
 
@@ -484,6 +489,47 @@ export function createServer(params: {
     await yieldEventLoop();
   }
 
+  /**
+   * {@link applyScope}, where a failure belongs to the scope: it is named in the
+   * run summary, stays live so the orphan sweep keeps its documents, and the
+   * run moves on. Only a failure of the index database itself ends the run.
+   */
+  async function applyScopeIsolated(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false, onProgress?: () => void): Promise<void> {
+    try {
+      await applyScope(scopeKey, docs, counters, live, force, onProgress);
+    } catch (error) {
+      if (classifyFailure(error) === "run") throw error;
+      live.add(scopeKey);
+      recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
+    }
+  }
+
+  /** Close a scope run that threw, so its row does not sit at 'running' until the next restart. */
+  function failScopeRun(runId: string, counters: Counters, error: unknown): void {
+    completeRun({
+      db: params.db,
+      runId,
+      status: "failed",
+      stats: { ...runStats(counters), errors: counters.errors + 1 },
+      errorText: error instanceof Error ? error.message : String(error),
+    });
+    invalidateAdminStatusCache();
+  }
+
+  /**
+   * Record that a whole source could not be read (a broken plugin DB, a missing
+   * 1p.json) and keep every scope it indexed before: the orphan sweep would
+   * otherwise read the silence as "all of these were deleted".
+   */
+  function keepFailedSource(source: string, scopePrefixes: string[], counters: Counters, live: Set<string>): (error: unknown) => void {
+    return (error) => {
+      recordSyncError(counters, `source_failed:${source}:${failureCode(error)}`);
+      for (const scopeKey of listDistinctScopeKeys(params.db)) {
+        if (scopePrefixes.some((prefix) => scopeKey.startsWith(prefix))) live.add(scopeKey);
+      }
+    };
+  }
+
   /** Delete whole scopes that are indexed but no longer produced by the crawl. */
   async function sweepOrphanScopes(
     live: Set<string>,
@@ -527,8 +573,9 @@ export function createServer(params: {
    * Apply one `agent:<id>` scope per registered agent, without ever throwing for the
    * source. An agent whose file is there but unusable is named in the run summary and
    * keeps its last good document; a roster that cannot be read at all is named and keeps
-   * every agent document. A deleted agent is simply not produced, and the caller's orphan
-   * sweep removes its document.
+   * every agent document; an agent whose document cannot be written is named and keeps
+   * what it had. A deleted agent is simply not produced, and the caller's orphan sweep
+   * removes its document. Only a failure of the index database itself is thrown.
    */
   async function applyAgentScopes(counters: Counters, live: Set<string>, force: boolean, onProgress?: () => void): Promise<void> {
     let agents: PlayerOneAgentDocuments;
@@ -538,14 +585,13 @@ export function createServer(params: {
         stateDir: params.config.playerOneStateDir,
       });
     } catch (error) {
-      recordSyncError(counters, `agents_read_failed:${error instanceof Error ? error.message : String(error)}`);
-      keepScopes(live, "agent:");
+      keepFailedSource("agents", ["agent:"], counters, live)(error);
       return;
     }
     recordAgentFileIssues(counters, agents.issues);
     for (const id of agents.keepIds) live.add(`agent:${id}`);
     for (const [scopeKey, docs] of groupByScope(agents.documents)) {
-      await applyScope(scopeKey, docs, counters, live, force, onProgress);
+      await applyScopeIsolated(scopeKey, docs, counters, live, force, onProgress);
     }
   }
 
@@ -554,7 +600,8 @@ export function createServer(params: {
    * source, and keep every skill document the caller's sweep could otherwise delete
    * while the set found is not the whole set: when the source cannot be read at all,
    * and while any agent's file is unusable, because that agent's workspace (and the
-   * skills only it holds) cannot be located. New and changed skills still apply.
+   * skills only it holds) cannot be located. New and changed skills still apply, and
+   * one that cannot be written is named and keeps what it had, as for agents.
    *
    * `reportAgentIssues` is for a caller that has not read the agents itself, so that
    * its run says why nothing was deleted; the hourly run has already named them.
@@ -574,14 +621,13 @@ export function createServer(params: {
         homeDir: params.config.homeDir,
       });
     } catch (error) {
-      recordSyncError(counters, `skills_read_failed:${error instanceof Error ? error.message : String(error)}`);
-      keepScopes(live, "skill:");
+      keepFailedSource("skills", ["skill:"], counters, live)(error);
       return;
     }
     if (options.reportAgentIssues) recordAgentFileIssues(counters, skills.agentIssues);
     if (skills.failedAgentIds.length > 0) keepScopes(live, "skill:");
     for (const [scopeKey, docs] of groupByScope(skills.documents)) {
-      await applyScope(scopeKey, docs, counters, live, force, options.onProgress);
+      await applyScopeIsolated(scopeKey, docs, counters, live, force, options.onProgress);
     }
   }
 
@@ -599,10 +645,18 @@ export function createServer(params: {
 
     const reportProgress = createProgressReporter(runId, counters);
 
+    // Every source and every scope fails on its own: it is named in the run
+    // summary, keeps what it indexed before, and the run moves on to the next.
+    // One unreadable directory or a plugin DB without its tasks table used to
+    // end the run before a single session was read.
+    let workspaceFailed = false;
     try {
       // Jobs + tasks: bounded metadata, grouped by scope_key.
-      for (const [scopeKey, docs] of groupByScope(readJobTaskDocuments(params.config.pluginDbPath))) {
-        await applyScope(scopeKey, docs, counters, live, force, reportProgress);
+      for (const [scopeKey, docs] of guardedSource(
+        () => groupByScope(readJobTaskDocuments(params.config.pluginDbPath)),
+        keepFailedSource("jobs", ["job:", "job_tasks:"], counters, live),
+      )) {
+        await applyScopeIsolated(scopeKey, docs, counters, live, force, reportProgress);
       }
       // Workspace files: streamed one workspace at a time.
       //
@@ -613,8 +667,21 @@ export function createServer(params: {
       // with stale delete and an orphan-scope sweep -- to heal whatever a patch
       // protocol can miss (a delete racing this very pass, a lost row). Nobody
       // lengthens the reconcile interval to save cost without replacing that net.
-      for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
-        await applyScope(scopeKey, documents, counters, live, force, reportProgress);
+      const keepWorkspaces = keepFailedSource("workspaces", ["workspace_files:"], counters, live);
+      for (const { scopeKey, documents, error } of guardedSource(
+        () => iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath),
+        (sourceError) => {
+          workspaceFailed = true;
+          keepWorkspaces(sourceError);
+        },
+      )) {
+        if (error !== undefined) {
+          workspaceFailed = true;
+          live.add(scopeKey);
+          recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
+          continue;
+        }
+        await applyScopeIsolated(scopeKey, documents, counters, live, force, reportProgress);
       }
       // Agents + skills: bounded, grouped by scope_key. Neither can fail the run, and a
       // source that cannot be read in full is named and deletes nothing it cannot see.
@@ -649,8 +716,9 @@ export function createServer(params: {
       });
       if (force) finalizeFullSessionReindex(params.db);
       // A forced sweep rewrote every workspace_file doc through enrichment, so the
-      // content-migration marker is satisfied without a separate workspaces sweep.
-      if (force) writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
+      // content-migration marker is satisfied without a separate workspaces sweep --
+      // unless a workspace could not be crawled, whose docs were not rewritten.
+      if (force && !workspaceFailed) writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
       // Disk reclaim (FTS optimize + VACUUM) is OFF by default: it briefly spikes and holds
       // memory (~+120MB) and memory is the priority here. SQLite reuses freed pages internally
       // so the file plateaus rather than growing unbounded. Opt in with SEARCH_INDEXER_RECLAIM_ON_FULL=1
@@ -752,12 +820,29 @@ export function createServer(params: {
     const reportProgress = createProgressReporter(runId, counters);
 
     try {
-      for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
-        await applyScope(scopeKey, documents, counters, live, true, reportProgress);
+      let workspaceFailed = false;
+      for (const { scopeKey, documents, error } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
+        if (error !== undefined) {
+          workspaceFailed = true;
+          live.add(scopeKey);
+          recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
+          continue;
+        }
+        await applyScopeIsolated(scopeKey, documents, counters, live, true, reportProgress);
       }
       await sweepOrphanScopes(live, counters, "workspace_files:", undefined, reportProgress);
-      completeRun({ db: params.db, runId, status: "done", stats: runStats(counters) });
-      writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
+      completeRun({
+        db: params.db,
+        runId,
+        status: "done",
+        stats: runStats(counters),
+        errorText: syncErrorSummary(counters),
+      });
+      // A workspace that could not be crawled still holds pre-content docs, so
+      // leave the marker unset and let the next boot run this sweep again.
+      if (!workspaceFailed) {
+        writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
+      }
       invalidateAdminStatusCache();
       return { ok: true, indexed: counters.upserted, deleted: counters.deleted };
     } catch (error) {
@@ -864,6 +949,9 @@ export function createServer(params: {
         }
         if (documents.length === 0 && scopeKey.startsWith("session:")) {
           deleteSyncCursor(params.db, scopeKey);
+          // A trashed session starts over: a same-rev restore is read in full,
+          // not held back by a failure from before the trash.
+          clearIndexFailure(params.db, scopeKey);
         }
 
         completeRun({
@@ -982,8 +1070,11 @@ export function createServer(params: {
             }
             beginRun({ db: params.db, runId, runType: "scope", source: "session" });
             const counters = newCounters();
+            let outcome: Awaited<ReturnType<typeof syncGatewaySessionByKey>>;
             try {
-              await syncGatewaySessionByKey({
+              // A session that fails to index is marked and this run is still
+              // done; one that failed before and has not changed is held back.
+              outcome = await syncGatewaySessionByKey({
                 db: params.db,
                 reader: gatewayReader,
                 sessionKey,
@@ -1011,6 +1102,7 @@ export function createServer(params: {
               ok: true,
               scope,
               scopeKey: `session:${sessionKey}`,
+              outcome,
               indexed: counters.upserted,
               deleted: counters.deleted,
             }));
@@ -1071,13 +1163,7 @@ export function createServer(params: {
                 errorText: syncErrorSummary(counters),
               });
             } catch (error) {
-              completeRun({
-                db: params.db,
-                runId,
-                status: "failed",
-                stats: { ...runStats(counters), errors: counters.errors + 1 },
-                errorText: error instanceof Error ? error.message : String(error),
-              });
+              failScopeRun(runId, counters, error);
               throw error;
             }
             res.writeHead(200, { "content-type": "application/json" });
@@ -1101,13 +1187,7 @@ export function createServer(params: {
                 errorText: syncErrorSummary(counters),
               });
             } catch (error) {
-              completeRun({
-                db: params.db,
-                runId,
-                status: "failed",
-                stats: { ...runStats(counters), errors: counters.errors + 1 },
-                errorText: error instanceof Error ? error.message : String(error),
-              });
+              failScopeRun(runId, counters, error);
               throw error;
             }
             res.writeHead(200, { "content-type": "application/json" });
@@ -1348,6 +1428,37 @@ function reclaimDiskAfterFullReindex(db: Database): void {
   }
 }
 
+/**
+ * Iterate a source, handing a failure to READ it to `onError` and ending
+ * there. A failure in the caller's loop body is not caught: it is the
+ * caller's to classify.
+ */
+function* guardedSource<T>(open: () => Iterable<T>, onError: (error: unknown) => void): Generator<T> {
+  let iterator: Iterator<T>;
+  try {
+    iterator = open()[Symbol.iterator]();
+  } catch (error) {
+    onError(error);
+    return;
+  }
+  try {
+    for (;;) {
+      let step: IteratorResult<T>;
+      try {
+        step = iterator.next();
+      } catch (error) {
+        onError(error);
+        return;
+      }
+      if (step.done) return;
+      yield step.value;
+    }
+  } finally {
+    // Close the source (the plugin DB handle) when the caller stops early.
+    iterator.return?.();
+  }
+}
+
 /** Group documents by their scope_key so each scope can be diffed and applied independently. */
 function groupByScope(docs: SearchDocument[]): Map<string, SearchDocument[]> {
   const groups = new Map<string, SearchDocument[]>();
@@ -1365,6 +1476,10 @@ function groupByScope(docs: SearchDocument[]): Map<string, SearchDocument[]> {
 // ---------------------------------------------------------------------------
 
 const ADMIN_STATUS_CACHE_MS = 5_000;
+const MAX_ADMIN_FAILURES = 100;
+const FAILURE_RETRY_POLICY =
+  "a failed session is not read again until its catalogue rev, lineage or title changes, or nextRetryAt passes "
+  + "(1h after the first failure, doubling to a day); a forced full or sessions reindex clears every mark";
 let adminStatusCache: { at: number; value: Record<string, unknown> } | null = null;
 
 function invalidateAdminStatusCache(): void {
@@ -1435,6 +1550,13 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
       latest: lastRunRow ? mapRunRow(lastRunRow) : null,
       recent: recentRunRows.map(mapRunRow),
     },
+    // Items the sweeps could not index. Keys, codes and times only: this page
+    // is unauthenticated, so no titles, message text or paths.
+    failures: {
+      total: countIndexFailures(db),
+      retryPolicy: FAILURE_RETRY_POLICY,
+      items: listIndexFailures(db, MAX_ADMIN_FAILURES).map(mapIndexFailure),
+    },
   };
 }
 
@@ -1458,6 +1580,22 @@ function mapRunRow(row: Record<string, unknown>) {
     deletedCount: numberValue(row.deleted_count),
     errorCount: numberValue(row.error_count),
     errorText: stringValue(row.error_text),
+  };
+}
+
+function mapIndexFailure(failure: IndexFailure) {
+  const separator = failure.scopeKey.indexOf(":");
+  return {
+    kind: separator > 0 ? failure.scopeKey.slice(0, separator) : "unknown",
+    key: separator > 0 ? failure.scopeKey.slice(separator + 1) : failure.scopeKey,
+    code: failure.errorCode,
+    rev: failure.itemRev,
+    attempts: failure.attempts,
+    firstFailedAt: failure.firstFailedAt,
+    lastFailedAt: failure.lastFailedAt,
+    nextRetryAt: failure.nextRetryAt,
+    // ...or sooner, as soon as the item changes.
+    retriesWhenChanged: true,
   };
 }
 

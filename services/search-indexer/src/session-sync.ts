@@ -1,11 +1,14 @@
 import { writeIndexVersion, type Database } from "./db.js";
+import { classifyFailure, failureBackoffMs, failureCode } from "./failure-policy.js";
 import {
   GatewayReaderHttpError,
   type GatewayHistoryReader,
   type SessionCatalogEntry,
+  type SessionCatalogPage,
   type SessionHistoryPage,
   type SessionReportsResponse,
 } from "./gateway-client.js";
+import { sha256 } from "./hash.js";
 import {
   buildCompactionReportDocuments,
   buildSessionDocument,
@@ -14,6 +17,8 @@ import {
 } from "./session-documents.js";
 import {
   classifyDocumentsToUpsert,
+  clearIndexFailure,
+  clearIndexFailures,
   deleteScopeRows,
   deleteScopeRowsByType,
   deleteSessionMessageRowsOutsideLineage,
@@ -21,8 +26,11 @@ import {
   deleteSyncCursor,
   listSessionScopesNotSeen,
   loadScopeTypeDocumentStates,
+  readIndexFailure,
   readSyncCursor,
+  touchSyncCursorSeen,
   upsertDocumentRows,
+  writeIndexFailure,
   writeSyncCursor,
 } from "./tracking.js";
 
@@ -30,6 +38,13 @@ const SESSION_CURSOR_VERSION = 1;
 const INDEX_VERSION = 4;
 const FULL_CATALOG_CURSOR_SOURCE = "reindex:v4:sessions";
 export const SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE = "reindex-scope:v4:sessions";
+const SESSION_SCOPE_PREFIX = "session:";
+
+/**
+ * What became of one session in a sync. `held_back`: it failed before, has not
+ * changed since, and its retry backoff has not run out, so it was not read.
+ */
+export type SessionSyncOutcome = "indexed" | "held_back" | "failed" | "gone";
 
 export type SessionSyncCounters = {
   processed: number;
@@ -123,6 +138,10 @@ export async function streamGatewaySessions(params: {
   let catalogComplete = storedFullCursor?.catalogComplete === true;
 
   if (params.mode === "full" && !storedFullCursor) {
+    // A new forced sweep is how an operator says "try everything again", so
+    // it forgets which sessions failed before and reads each of them once more.
+    // A resumed sweep keeps the marks it wrote itself.
+    clearIndexFailures(params.db, SESSION_SCOPE_PREFIX);
     writeFullCatalogCursor(params.db, fullCursorSource, {
       version: SESSION_CURSOR_VERSION,
       indexVersion: INDEX_VERSION,
@@ -131,35 +150,56 @@ export async function streamGatewaySessions(params: {
     });
   }
 
+  let catalogRestarted = false;
   while (!catalogComplete) {
     const pageCursor = catalogCursor;
-    const page = await params.reader.listCatalogPage(pageCursor);
+    let page: SessionCatalogPage;
+    try {
+      page = await params.reader.listCatalogPage(pageCursor);
+    } catch (error) {
+      // A catalogue cursor names the agent the walk had reached. Once that
+      // agent is deleted the gateway answers 400 for the cursor, and a full
+      // sweep resumes from its stored cursor on every run, so it would fail
+      // for good. Walk again from the first page instead, once per run: what
+      // this sweep already visited is stamped seen, so it costs a skip each.
+      // Any other catalogue failure leaves the whole catalogue unreadable,
+      // which ends the run without marking a single session.
+      if (
+        pageCursor &&
+        !catalogRestarted &&
+        error instanceof GatewayReaderHttpError &&
+        error.status === 400
+      ) {
+        catalogRestarted = true;
+        recordSyncError(params.counters, `catalog_cursor_rejected:${failureCode(error)}`);
+        catalogCursor = undefined;
+        continue;
+      }
+      throw error;
+    }
+    for (const invalid of page.invalidRows ?? []) {
+      // A row the catalogue sent but nobody can parse. Name it, and keep the
+      // session's documents: stamped seen, the missing-scope sweep does not
+      // mistake it for a session that has gone.
+      recordSyncError(
+        params.counters,
+        `catalog_row_invalid:${invalid.sessionKey ?? "unknown"}:${invalid.reason}`,
+      );
+      if (invalid.sessionKey) {
+        touchSyncCursorSeen(params.db, scopeKey(invalid.sessionKey), sweepId);
+      }
+    }
     for (const catalog of page.sessions) {
       const existing = readSyncCursor(params.db, scopeKey(catalog.sessionKey));
-      try {
-        await syncCatalogSession({
-          db: params.db,
-          reader: params.reader,
-          catalog,
-          catalogSweepId: sweepId,
-          counters: params.counters,
-          forceFull:
-            params.mode === "full" && existing?.seenRunId !== sweepId,
-        });
-      } catch (error) {
-        // A session the catalogue lists but the gateway cannot serve -- its
-        // history route answers 404 because the transcript behind the row is
-        // gone -- must not take the whole sweep down with it. host.example.com sat on one
-        // such row (`agent:team-miles`) for weeks, every full run dying at it
-        // and the index never converging. Name it in the run summary, leave
-        // its rows to the missing-scope sweep, and carry on; anything else is
-        // still the sweep's failure.
-        if (error instanceof GatewayReaderHttpError && error.status === 404) {
-          recordSyncError(params.counters, `session_history_gone:${catalog.sessionKey}`);
-        } else {
-          throw error;
-        }
-      }
+      await syncSessionIsolated({
+        db: params.db,
+        reader: params.reader,
+        catalog,
+        catalogSweepId: sweepId,
+        counters: params.counters,
+        forceFull:
+          params.mode === "full" && existing?.seenRunId !== sweepId,
+      });
       params.onProgress?.();
       await pace(params.paceMs);
     }
@@ -216,23 +256,137 @@ export async function syncGatewaySessionByKey(params: {
   reader: GatewayHistoryReader;
   sessionKey: string;
   counters: SessionSyncCounters;
-}): Promise<void> {
-  const catalog = await params.reader.getCatalogSession(params.sessionKey);
+}): Promise<SessionSyncOutcome> {
+  let catalog: SessionCatalogEntry | null;
+  try {
+    catalog = await params.reader.getCatalogSession(params.sessionKey);
+  } catch (error) {
+    // Only an answer about this one row is the session's failure; a gateway
+    // that does not answer at all fails the run.
+    if (classifyFailure(error) !== "item") throw error;
+    recordSyncError(params.counters, `${failureCode(error)}:${params.sessionKey}`);
+    return "failed";
+  }
   if (!catalog) {
     params.counters.deleted += await deleteScopeRows({
       db: params.db,
       scopeKey: scopeKey(params.sessionKey),
     });
     deleteSyncCursor(params.db, scopeKey(params.sessionKey));
-    return;
+    clearIndexFailure(params.db, scopeKey(params.sessionKey));
+    return "gone";
   }
-  await syncCatalogSession({
+  return syncSessionIsolated({
     db: params.db,
     reader: params.reader,
     catalog,
     counters: params.counters,
     forceFull: false,
   });
+}
+
+/**
+ * Sync one catalogue session so that its failure is its own (the operator's
+ * rule, 2026-10-15): the session is marked failed to index and the caller moves
+ * on. On mai one session failed every hourly run from 08:18 to 15:18 UTC, and
+ * every session after it in catalogue order went unindexed all day.
+ *
+ * A marked session is not read again while it is unchanged and its backoff
+ * (1h, doubling to a day) has not run out; it is retried as soon as its
+ * catalogue row changes, and a success clears the mark. Its documents and
+ * cursor stay as the failure left them: the cursor never moves past the last
+ * page that was fully indexed, and is never marked complete.
+ *
+ * A failure that belongs to the whole run (see failure-policy.ts) is rethrown
+ * and marks nothing.
+ */
+async function syncSessionIsolated(params: {
+  db: Database;
+  reader: GatewayHistoryReader;
+  catalog: SessionCatalogEntry;
+  catalogSweepId?: string;
+  counters: SessionSyncCounters;
+  forceFull: boolean;
+}): Promise<SessionSyncOutcome> {
+  const sessionScope = scopeKey(params.catalog.sessionKey);
+  const failure = readIndexFailure(params.db, sessionScope);
+  const fingerprint = catalogFingerprint(params.catalog);
+  if (
+    failure &&
+    !params.catalog.excluded &&
+    failure.itemFingerprint === fingerprint &&
+    Date.now() < Date.parse(failure.nextRetryAt)
+  ) {
+    // Stamped seen like any visited session, or the missing-scope sweep would
+    // read it again in this same run.
+    if (params.catalogSweepId) {
+      touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
+    }
+    return "held_back";
+  }
+
+  try {
+    await syncCatalogSession(params);
+  } catch (error) {
+    await rethrowUnlessSessionFailure(params.reader, params.catalog.sessionKey, error);
+    // A catalogued session whose history route answers 404 (host.example.com's
+    // `agent:team-miles`) keeps the name the run summaries have always used.
+    const code = error instanceof GatewayReaderHttpError && error.status === 404
+      ? "session_history_gone"
+      : failureCode(error);
+    const now = Date.now();
+    const previous = readIndexFailure(params.db, sessionScope);
+    const attempts = (previous?.attempts ?? 0) + 1;
+    writeIndexFailure(params.db, {
+      scopeKey: sessionScope,
+      errorCode: code,
+      itemRev: params.catalog.rev,
+      itemFingerprint: fingerprint,
+      attempts,
+      firstFailedAt: previous?.firstFailedAt ?? new Date(now).toISOString(),
+      lastFailedAt: new Date(now).toISOString(),
+      nextRetryAt: new Date(now + failureBackoffMs(attempts)).toISOString(),
+    });
+    recordSyncError(params.counters, `${code}:${params.catalog.sessionKey}`);
+    if (params.catalogSweepId) {
+      touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
+    }
+    return "failed";
+  }
+  // Read again rather than trusting `failure`: a live point sync of the same
+  // session can mark it while this sync is waiting on the gateway.
+  if (readIndexFailure(params.db, sessionScope)) clearIndexFailure(params.db, sessionScope);
+  return "indexed";
+}
+
+/**
+ * Rethrow `error` unless it is this session's own failure. A timeout or a
+ * dropped connection says nothing about the session by itself, so ask the
+ * gateway for the session's catalogue row: an answer means the gateway is up
+ * and the failure was the session's; no answer means the gateway is down, and
+ * marking every session after this one failed would be wrong.
+ */
+async function rethrowUnlessSessionFailure(
+  reader: GatewayHistoryReader,
+  sessionKey: string,
+  error: unknown,
+): Promise<void> {
+  const scope = classifyFailure(error);
+  if (scope === "item") return;
+  if (scope === "probe") {
+    try {
+      await reader.getCatalogSession(sessionKey);
+      return;
+    } catch (probeError) {
+      if (classifyFailure(probeError) === "item") return;
+    }
+  }
+  throw error;
+}
+
+/** What a failed session is compared on: when any of these move, read it again. */
+function catalogFingerprint(catalog: SessionCatalogEntry): string {
+  return sha256(JSON.stringify([catalog.rev, catalog.lineage, catalog.title]));
 }
 
 async function syncCatalogSession(params: {
@@ -341,6 +495,17 @@ async function syncCatalogSession(params: {
       continue;
     }
     lineage = pageLineage ?? lineage;
+    // Items arrived, but not one carries a locator this build can read: the
+    // gateway speaks another version of the wire. Building no documents and
+    // carrying on would store the session complete and empty, and nothing
+    // reads a complete session again while its rev holds. That is how mai lost
+    // fifteen hours of messages on 2026-10-15.
+    if (
+      page.items.length > 0 &&
+      !page.items.some((item) => readSessionHistoryItemSeq(item) !== undefined)
+    ) {
+      throw new Error(`gateway_history_locator_missing:${params.catalog.sessionKey}`);
+    }
 
     const documentLineage = lineage;
     const documents = documentLineage
@@ -358,7 +523,10 @@ async function syncCatalogSession(params: {
     params.counters.processed += page.items.length;
     params.counters.upserted += documents.length;
 
-    const pageLastSeq = maxItemSeq(page, after);
+    // `throughSeq` also covers rows the gateway read but did not render, so a
+    // window of suppressed markers still moves the cursor. Gateways that do
+    // not send it leave the item seqs as the only measure.
+    const pageLastSeq = Math.max(maxItemSeq(page, after), page.throughSeq ?? after);
     if (page.hasMore && pageLastSeq <= after) {
       throw new Error(`gateway_history_cursor_did_not_advance:${params.catalog.sessionKey}`);
     }
@@ -539,13 +707,26 @@ async function sweepMissingSessionScopes(params: {
       seenRunId: params.sweepId,
     });
     if (staleScopes.length === 0) return;
+    // Every scope listed here must end up stamped seen or deleted, or this
+    // loop lists it again forever. Each branch below does one or the other.
     for (const staleScope of staleScopes) {
-      const sessionKey = staleScope.slice("session:".length);
-      const catalog = sessionKey
-        ? await params.reader.getCatalogSession(sessionKey)
-        : null;
+      const sessionKey = staleScope.slice(SESSION_SCOPE_PREFIX.length);
+      let catalog: SessionCatalogEntry | null;
+      try {
+        catalog = sessionKey
+          ? await params.reader.getCatalogSession(sessionKey)
+          : null;
+      } catch (error) {
+        // The exact lookup is already the cheapest question the gateway takes,
+        // so only an answer about this row is the session's failure.
+        if (classifyFailure(error) !== "item") throw error;
+        recordSyncError(params.counters, `${failureCode(error)}:${sessionKey}`);
+        touchSyncCursorSeen(params.db, staleScope, params.sweepId);
+        await pace(params.paceMs);
+        continue;
+      }
       if (catalog) {
-        await syncCatalogSession({
+        await syncSessionIsolated({
           db: params.db,
           reader: params.reader,
           catalog,
@@ -559,6 +740,7 @@ async function sweepMissingSessionScopes(params: {
           scopeKey: staleScope,
         });
         deleteSyncCursor(params.db, staleScope);
+        clearIndexFailure(params.db, staleScope);
       }
       await pace(params.paceMs);
     }

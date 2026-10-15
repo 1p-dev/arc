@@ -387,7 +387,9 @@ describe("agents registered by file", () => {
     await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
 
     expect(latestRun(fixture.db).status).toBe("done");
-    expect(latestRun(fixture.db).error_text).toContain("player_one_config_unreadable");
+    // Named by its code alone: the parser's message can quote the file.
+    expect(latestRun(fixture.db).error_text).toContain("source_failed:agents:player_one_config_unreadable");
+    expect(latestRun(fixture.db).error_text).toContain("source_failed:skills:player_one_config_unreadable");
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
     expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
 
@@ -398,7 +400,7 @@ describe("agents registered by file", () => {
     await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
 
     expect(latestRun(fixture.db).status).toBe("done");
-    expect(latestRun(fixture.db).error_text).toContain("agents_dir_unreadable");
+    expect(latestRun(fixture.db).error_text).toContain("source_failed:agents:agents_dir_unreadable");
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
     expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
   });
@@ -475,6 +477,53 @@ describe("agents registered by file", () => {
 
     expect(await hourly).toMatchObject({ ok: true, deleted: 0 });
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:newcomer"]);
+  });
+
+  it("names an agent or skill whose document cannot be written, keeps what it had, and moves on", async () => {
+    // One scope's own write failing (a constraint, a row too big) is that scope's
+    // failure, as it is for a workspace or a session: it must not end the hourly
+    // run, nor the scope endpoint's.
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha", { id: "alpha", name: "Alpha" });
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta" });
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-one");
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-two");
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+
+    for (const [name, scopeKey] of [["agent", "agent:alpha"], ["skill", "skill:managed-one"]]) {
+      for (const event of ["INSERT", "UPDATE"]) {
+        fixture.db.exec(`
+          CREATE TRIGGER refuse_${name}_${event.toLowerCase()} BEFORE ${event} ON search_documents
+          WHEN NEW.scope_key = '${scopeKey}'
+          BEGIN SELECT RAISE(ABORT, 'refused'); END
+        `);
+      }
+    }
+    writeAgent(fixture, "alpha", { id: "alpha", name: "Alpha, renamed" });
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta, renamed" });
+    writeAgent(fixture, "gamma");
+
+    const hourly = await fixture.server.runFullReindex();
+
+    expect(hourly.ok).toBe(true);
+    const run = latestRun(fixture.db);
+    expect(run).toMatchObject({ status: "done", error_count: 2 });
+    expect(run.error_text).toContain("SQLITE_CONSTRAINT_TRIGGER:agent:alpha");
+    expect(run.error_text).toContain("SQLITE_CONSTRAINT_TRIGGER:skill:managed-one");
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta", "agent:gamma"]);
+    expect(agentDocs(fixture.db).map((row) => row.title)).toEqual(
+      expect.arrayContaining(["Alpha", "Beta, renamed"]),
+    );
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one", "skill:managed-two"]);
+
+    for (const scope of ["agents", "skills"]) {
+      const posted = await postScope(fixture.server, scope);
+      expect(posted).toMatchObject({ status: 200, json: { ok: true, deleted: 0, errors: 1 } });
+      expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+    }
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta", "agent:gamma"]);
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one", "skill:managed-two"]);
   });
 });
 
@@ -574,7 +623,7 @@ describe("skills of agents registered by file", () => {
     expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one"]);
     expect(skillDocs(fixture.db)[1]?.body).toBe(managedBody);
     expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
-    expect(latestRun(fixture.db).error_text).toContain("skills_read_failed:agents_dir_unreadable");
+    expect(latestRun(fixture.db).error_text).toContain("source_failed:skills:agents_dir_unreadable");
 
     // Readable again and the agent repaired: what is really gone is removed.
     fs.rmSync(agentsDir);

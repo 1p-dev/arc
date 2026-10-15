@@ -119,7 +119,13 @@ export function readJobTaskDocuments(pluginDbPath: string): SearchDocument[] {
   }
 }
 
-export type WorkspaceScope = { scopeKey: string; documents: SearchDocument[] };
+/**
+ * One workspace's documents, or `error` when its tree could not be crawled (an
+ * unreadable directory, say). A failed workspace carries no documents and its
+ * caller must keep what it indexed before: an empty set would read as "every
+ * file was deleted".
+ */
+export type WorkspaceScope = { scopeKey: string; documents: SearchDocument[]; error?: unknown };
 
 /**
  * Cached workspaceId -> filesystem root lookup for content enrichment. The replace path
@@ -184,8 +190,17 @@ export function* iterateWorkspaceScopes(
       const effectiveRoot = localPath || path.join(workspaceBasePath, String(row.slug ?? workspaceId));
       if (!effectiveRoot || !fs.existsSync(effectiveRoot)) continue;
 
+      let entries: ReturnType<typeof crawlWorkspaceFiles>;
+      try {
+        entries = crawlWorkspaceFiles(effectiveRoot);
+      } catch (error) {
+        // One workspace's tree must not end the generator, and with it every
+        // workspace after it and the rest of the run.
+        yield { scopeKey: `workspace_files:${workspaceId}`, documents: [], error };
+        continue;
+      }
       const documents: SearchDocument[] = [];
-      for (const entry of crawlWorkspaceFiles(effectiveRoot)) {
+      for (const entry of entries) {
         documents.push({
           id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
           type: "workspace_file",

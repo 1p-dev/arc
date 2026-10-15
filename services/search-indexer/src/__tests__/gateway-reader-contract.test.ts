@@ -111,6 +111,23 @@ describe("gateway session-reader wire contract", () => {
     const locator = page.items[0]?.__playerOne as Record<string, unknown>;
     expect(locator).toMatchObject({ id: "015393fd", seq: 1 });
     expect(typeof locator.ts).toBe("number");
+    // How far the forward page inspected, suppressed rows included.
+    expect(page.throughSeq).toBe(1);
+  });
+
+  it("parses a history page from a gateway built before throughSeq", async () => {
+    // Optional in the contract because the indexer and the gateway deploy
+    // separately: an indexer must keep paging an older gateway on item seqs.
+    const sample = JSON.parse(JSON.stringify(contract.endpoints.history.sample)) as Record<string, unknown>;
+    delete sample.throughSeq;
+
+    const page = await readThroughRealClient(
+      () => sample,
+      (reader) => reader.readHistoryPage(SESSION_KEY, 0),
+    );
+    expect(page).not.toHaveProperty("throughSeq");
+    expect(page.latestSeq).toBe(1);
+    expect(page.items).toHaveLength(1);
   });
 
   it("parses both a detailed and a detail-less report row", async () => {
