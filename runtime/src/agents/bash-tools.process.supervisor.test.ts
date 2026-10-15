@@ -15,8 +15,14 @@ const { supervisorMock } = vi.hoisted(() => ({
   },
 }));
 
-const { killProcessTreeMock } = vi.hoisted(() => ({
+// A fake process table behind both halves of the pid fallback: the kill takes a
+// pid out, and the liveness check reads it. The check used to probe the real
+// host, so the fallback test failed whenever an unrelated process on the runner
+// held the fixture's pid, after the tool waited out its 5 s exit confirmation.
+const livePids = new Set<number>();
+const { killProcessTreeMock, isProcessAliveMock } = vi.hoisted(() => ({
   killProcessTreeMock: vi.fn(),
+  isProcessAliveMock: vi.fn(),
 }));
 
 function createBackgroundSession(id: string, pid?: number) {
@@ -32,6 +38,7 @@ function createTestProcessTool() {
   return createProcessTool(undefined, {
     supervisor: supervisorMock as unknown as ProcessToolDeps["supervisor"],
     killProcessTree: killProcessTreeMock as ProcessToolDeps["killProcessTree"],
+    isProcessAlive: isProcessAliveMock as ProcessToolDeps["isProcessAlive"],
   });
 }
 
@@ -44,7 +51,11 @@ describe("process tool supervisor cancellation", () => {
     supervisorMock.reconcileOrphans.mockReset();
     supervisorMock.getRecord.mockReset();
     supervisorMock.listRecords.mockReset().mockReturnValue([]);
-    killProcessTreeMock.mockReset();
+    livePids.clear();
+    killProcessTreeMock.mockReset().mockImplementation((pid: number) => {
+      livePids.delete(pid);
+    });
+    isProcessAliveMock.mockReset().mockImplementation((pid: number) => livePids.has(pid));
   });
 
   afterEach(() => {
@@ -170,6 +181,7 @@ describe("process tool supervisor cancellation", () => {
 
   it("falls back to process-tree kill when supervisor record is missing", async () => {
     supervisorMock.getRecord.mockReturnValue(undefined);
+    livePids.add(4242);
     addSession(createBackgroundSession("sess-fallback", 4242));
     const processTool = createTestProcessTool();
 
@@ -179,12 +191,41 @@ describe("process tool supervisor cancellation", () => {
     });
 
     expect(killProcessTreeMock).toHaveBeenCalledWith(4242, { graceMs: 0 });
+    expect(isProcessAliveMock).toHaveBeenCalledWith(4242);
     expect(getSession("sess-fallback")).toBeUndefined();
     expect(getFinishedSession("sess-fallback")).toBeDefined();
     expect(result.content[0]).toMatchObject({
       type: "text",
       text: "Killed session sess-fallback.",
     });
+  });
+
+  it("keeps the session when its pid outlives the process-tree kill", async () => {
+    vi.useFakeTimers();
+    try {
+      supervisorMock.getRecord.mockReturnValue(undefined);
+      killProcessTreeMock.mockImplementation(() => {});
+      livePids.add(4242);
+      addSession(createBackgroundSession("sess-survivor", 4242));
+      const processTool = createTestProcessTool();
+
+      const resultPromise = processTool.execute("toolcall", {
+        action: "kill",
+        sessionId: "sess-survivor",
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await resultPromise;
+
+      expect(killProcessTreeMock).toHaveBeenCalledWith(4242, { graceMs: 0 });
+      expect(getSession("sess-survivor")?.exited).toBe(false);
+      expect(result.details).toMatchObject({ status: "failed" });
+      expect(result.content[0]).toMatchObject({
+        type: "text",
+        text: "Termination did not complete for session sess-survivor; the process remains registered.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails remove when no supervisor record and no pid is available", async () => {

@@ -35,7 +35,24 @@ export type ProcessToolDefaults = {
 export type ProcessToolDeps = {
   supervisor?: Pick<ReturnType<typeof getProcessSupervisor>, "cancel" | "getRecord" | "listRecords">;
   killProcessTree?: typeof killProcessTree;
+  /**
+   * Whether a pid still names a live process. The pid fallback kills a tree
+   * and then waits on this, so it pairs with `killProcessTree`: a caller that
+   * fakes the kill must fake this too, or the wait asks the real host about
+   * a pid that some unrelated process may hold.
+   */
+  isProcessAlive?: (pid: number) => boolean;
 };
+
+/** Signal 0 checks without sending anything; EPERM means alive but not ours. */
+function isHostProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
 
 type WritableStdin = {
   write: (data: string, cb?: (err?: Error | null) => void) => void;
@@ -193,6 +210,7 @@ export function createProcessTool(
   const scopeKey = defaults?.scopeKey;
   const supervisor = deps.supervisor ?? getProcessSupervisor();
   const terminateProcessTree = deps.killProcessTree ?? killProcessTree;
+  const isProcessAlive = deps.isProcessAlive ?? isHostProcessAlive;
   const isInScope = (session?: { scopeKey?: string } | null) => !scopeKey || session?.scopeKey === scopeKey;
 
   const cancelManagedSession = async (sessionId: string): Promise<"not-managed" | "confirmed" | "pending"> => {
@@ -240,15 +258,6 @@ export function createProcessTool(
       return { ok: true as const, message: outcome.message };
     } catch (error) {
       return { ok: false as const, message: String(error) };
-    }
-  };
-
-  const isProcessAlive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === "EPERM";
     }
   };
 
