@@ -9,6 +9,8 @@
 //   - the served index.json.sig is the one this run signed, and it verifies
 //     against src/catalog/public-key.pem (the key the runtime ships);
 //   - every provider file the index names is served and matches its sha256;
+//   - the single-file /models.json and its signature are the ones this run
+//     built, and the landing page (/) shows this revision;
 //   - the index carries an ETag, and a request sending it as If-None-Match gets
 //     304, so an instance's 30-minute check costs a 304 and nothing more.
 // The index is retried for up to a minute, in case a cache in between still
@@ -66,6 +68,22 @@ for (const provider of providers) {
     problems.push(`${url} does not match its sha256 in the index`);
   }
   await pause(100);
+}
+
+// The single-file catalogue and the landing page, from the site root this run
+// built. Cloudflare adds a script to HTML, so the page is checked for its
+// revision line, not byte for byte.
+const siteRoot = join(siteDir, "..");
+for (const name of ["models.json", "models.json.sig"]) {
+  const url = new URL(`/${name}`, indexUrl).toString();
+  const file = await get(url);
+  if (file.response.status !== 200 || !file.bytes.equals(readFileSync(join(siteRoot, name)))) {
+    problems.push(`${url} is not the ${name} this run published (HTTP ${file.response.status})`);
+  }
+}
+const landing = await get(new URL("/", indexUrl).toString());
+if (landing.response.status !== 200 || !landing.bytes.toString("utf8").includes(`<p>Revision ${revision}:`)) {
+  problems.push(`${new URL("/", indexUrl)} does not show revision ${revision} (HTTP ${landing.response.status})`);
 }
 
 const etag = index.response.headers.get("etag");
