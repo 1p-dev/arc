@@ -146,11 +146,16 @@ describe("recordUsageEvent", () => {
 });
 
 describe("listUsageEvents", () => {
+  // The calls are stamped from ONE clock reading, and the range case filters
+  // from the same one. Reading the clock again in the case moved the window by
+  // however long the three writes took: past 500 ms the middle call fell out of
+  // it, which a slow disk did (the battery's ZFS volume on mai, 2026-10-15).
+  let seededAt = 0;
   beforeEach(() => {
-    const now = Date.now();
-    record({ now: now - 2000, subjectId: "ak_one", model: "openai/gpt-5" });
-    record({ now: now - 1000, subjectId: "ak_two", model: "anthropic/claude" });
-    record({ now, subjectId: "ak_one", model: "anthropic/claude", outcome: "error" });
+    seededAt = Date.now();
+    record({ now: seededAt - 2000, subjectId: "ak_one", model: "openai/gpt-5" });
+    record({ now: seededAt - 1000, subjectId: "ak_two", model: "anthropic/claude" });
+    record({ now: seededAt, subjectId: "ak_one", model: "anthropic/claude", outcome: "error" });
   });
 
   it("returns newest first", () => {
@@ -180,9 +185,8 @@ describe("listUsageEvents", () => {
   });
 
   it("filters by time range", () => {
-    const now = Date.now();
-    expect(listUsageEvents({ startMs: now - 1500 }).total).toBe(2);
-    expect(listUsageEvents({ endMs: now - 1500 }).total).toBe(1);
+    expect(listUsageEvents({ startMs: seededAt - 1500 }).total).toBe(2);
+    expect(listUsageEvents({ endMs: seededAt - 1500 }).total).toBe(1);
   });
 });
 

@@ -12,7 +12,7 @@ const { sweepLog } = vi.hoisted(() => ({ sweepLog: { info: vi.fn(), warn: vi.fn(
 // deterministic way to produce the second is to make stat fail: a chmod-based
 // fixture does nothing when the suite runs as root.
 const { statOverride } = vi.hoisted(() => ({
-  statOverride: { impl: null as null | (() => Promise<never>) },
+  statOverride: { impl: null as null | (() => Promise<unknown>) },
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -37,7 +37,13 @@ vi.mock("../logging/subsystem.js", () => ({
   }),
 }));
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { dropIndex, pruneMissingChatHistoryIndexesForTests, readHistoryPage } from "./chat-history-index.js";
+import {
+  dropIndex,
+  pruneMissingChatHistoryIndexesForTests,
+  readHistoryPage,
+  runOrphanIndexSweep,
+  settleOrphanIndexSweepForTests,
+} from "./chat-history-index.js";
 import { archiveFileOnDisk as archiveSessionFile } from "./session-archive.fs.js";
 import { archiveFileOnDisk as archiveGatewaySessionFile } from "./session-utils.fs.js";
 
@@ -65,13 +71,23 @@ function indexedRowCount(table: "chat_history_index" | "chat_history_offsets", s
   return row.count;
 }
 
+/** What a process restart does to the sweep's memory: its schedule goes, the database stays. */
+function forgetRuntimeCache(): void {
+  delete (globalThis as { __playerOneGatewayMessageOffsetRuntimeCache?: unknown })
+    .__playerOneGatewayMessageOffsetRuntimeCache;
+}
+
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "chat-history-guards-"));
   transcriptPath = path.join(tmpDir, "transcript.jsonl");
   setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A history read starts a pass of its own once the sweep interval has gone by
+  // since the last one, which a slow disk makes happen inside this file. Let it
+  // finish against the database it started on, not the next case's.
+  await settleOrphanIndexSweepForTests();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -163,6 +179,41 @@ describe("chat history index guards", () => {
     expect(meta).toMatchObject({ dropped: 1 });
   });
 
+  it("waits for a pass already walking, rather than returning without looking", async () => {
+    // The forced entry used to skip its turn when it found a pass in flight, as
+    // the timer does. A history read starts such a pass once the sweep interval
+    // has gone by since the last one, so a file that ran past the interval had
+    // its forced sweeps do nothing: on the battery's ZFS volume on mai
+    // (2026-10-15) this file took 131 to 185 s and the two cases above failed.
+    // The parked pass is built here with no clock in it: it saw the transcript
+    // present, the transcript then goes, and the forced pass must remove the row.
+    writeTranscript(2);
+    readHistoryPage("parked-pass", transcriptPath, { limit: 50 });
+    expect(indexedRowCount("chat_history_index", "parked-pass")).toBe(1);
+
+    // A process with no sweep behind it, so the timer's pass is due now.
+    forgetRuntimeCache();
+    let releaseStat!: () => void;
+    const statGate = new Promise<void>((resolve) => {
+      releaseStat = resolve;
+    });
+    statOverride.impl = () => statGate.then(() => ({}));
+    try {
+      // The pass reaches its stat synchronously and parks there.
+      runOrphanIndexSweep();
+    } finally {
+      statOverride.impl = null;
+    }
+
+    fs.rmSync(transcriptPath);
+    const forced = pruneMissingChatHistoryIndexesForTests();
+    releaseStat();
+    await forced;
+
+    expect(indexedRowCount("chat_history_index", "parked-pass")).toBe(0);
+    expect(indexedRowCount("chat_history_offsets", "parked-pass")).toBe(0);
+  });
+
   it("resumes the walk after a restart, instead of re-sweeping the head and never the tail", async () => {
     // #554. The sweep walks 16 rows a pass by `sessionId` cursor, so crossing a
     // tenant-sized table takes hours. The cursor used to live only in the
@@ -192,14 +243,9 @@ describe("chat history index guards", () => {
       );
     }
 
-    const restart = () => {
-      delete (globalThis as { __playerOneGatewayMessageOffsetRuntimeCache?: unknown })
-        .__playerOneGatewayMessageOffsetRuntimeCache;
-    };
-
     // Three passes covers 40 rows at 16 a pass, with a restart before each.
     for (let pass = 0; pass < 3; pass += 1) {
-      restart();
+      forgetRuntimeCache();
       await pruneMissingChatHistoryIndexesForTests();
     }
 

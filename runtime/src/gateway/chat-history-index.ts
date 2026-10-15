@@ -234,8 +234,11 @@ interface MessageOffsetRuntimeCache {
   certifiedAppendHits: number;
   fallbackPrefixBytesHashed: number;
   nextOrphanSweepAt?: number;
-  /** Guards against a timer firing while a slow async sweep is still walking. */
-  orphanSweepInFlight?: boolean;
+  /**
+   * The pass still walking, if any. A timer or a history read that finds one
+   * skips its turn; the forced test entry waits for it instead.
+   */
+  orphanSweepInFlight?: Promise<void>;
 }
 
 export type SessionLocatorState = "unindexed" | "indexing" | "ready" | "stale" | "failed";
@@ -1657,7 +1660,10 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
   if (state.orphanSweepInFlight) {
     return;
   }
-  state.orphanSweepInFlight = true;
+  let passDone!: () => void;
+  state.orphanSweepInFlight = new Promise<void>((resolve) => {
+    passDone = resolve;
+  });
   state.nextOrphanSweepAt = now + ORPHAN_SWEEP_INTERVAL_MS;
 
   try {
@@ -1729,7 +1735,8 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
   } catch {
     // This is maintenance for disposable rows; history reads remain authoritative.
   } finally {
-    state.orphanSweepInFlight = false;
+    state.orphanSweepInFlight = undefined;
+    passDone();
   }
 }
 
@@ -1745,8 +1752,28 @@ export function runOrphanIndexSweep(): void {
   void pruneMissingIndexesBestEffort();
 }
 
-/** Test-only deterministic entry point for the bounded orphan sweep. */
+/**
+ * Test-only: wait for the pass still walking, if there is one. A read-triggered
+ * pass parks on its `stat`, and nothing resumes it until the event loop next
+ * polls for I/O, which a run of synchronous tests may not do for a long time.
+ */
+export async function settleOrphanIndexSweepForTests(): Promise<void> {
+  const state = runtimeCache();
+  while (state.orphanSweepInFlight) {
+    await state.orphanSweepInFlight;
+  }
+}
+
+/**
+ * Test-only deterministic entry point for the bounded orphan sweep. It waits
+ * for a pass already walking and then makes its own. Skipping, as the timer
+ * does, made it a silent no-op whenever the read-path trigger had fired first:
+ * once a test file runs past `ORPHAN_SWEEP_INTERVAL_MS`, which it does on a slow
+ * disk (the battery's ZFS volume on mai, 2026-10-15), a history read starts a
+ * pass and the forced one returned without looking.
+ */
 export async function pruneMissingChatHistoryIndexesForTests(): Promise<void> {
+  await settleOrphanIndexSweepForTests();
   await pruneMissingIndexesBestEffort(true);
 }
 
