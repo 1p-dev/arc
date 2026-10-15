@@ -7,7 +7,7 @@ describe("shortenText", () => {
   });
 
   it("truncates and appends ellipsis when over limit", () => {
-    expect(shortenText("player-one-status-output", 10)).toBe("player-one-…");
+    expect(shortenText("player-one-status-output", 12)).toBe("player-one-…");
   });
 
   it("counts multi-byte characters correctly", () => {

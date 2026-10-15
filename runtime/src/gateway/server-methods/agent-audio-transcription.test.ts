@@ -13,9 +13,13 @@ import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../..
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
-// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider.
+// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider, with an account,
+// because a choice naming a provider that holds no key is skipped (recording-transcriber.ts, local-ai #2).
 const TRANSCRIBER = "player-one-fixture-l6";
-const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } } } as PlayerOneConfig;
+const RECORDER_CFG = {
+  tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } },
+  auth: { profiles: { [`${TRANSCRIBER}:default`]: { provider: TRANSCRIBER, mode: "api_key" } } },
+} as PlayerOneConfig;
 
 describe("transcribeAudioAttachments: the operator's language", () => {
   afterEach(() => {
