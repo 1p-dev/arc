@@ -92,7 +92,7 @@ describe("Player One Provider is refused by every chat surface", () => {
 
   it("is voice-only under any spelling", () => {
     expect(isVoiceOnlyProvider("player-one-voice")).toBe(true);
-    expect(isVoiceOnlyProvider(" PlayerOne_Voice ")).toBe(true);
+    expect(isVoiceOnlyProvider(" Player_One_Voice ")).toBe(true);
     expect(isVoiceOnlyProvider("groq")).toBe(false);
     expect(isVoiceOnlyProvider(undefined)).toBe(false);
   });
@@ -104,14 +104,14 @@ describe("Player One Provider is refused by every chat surface", () => {
       authStorage: {} as never,
     });
     expect(sync.model).toBeUndefined();
-    expect(sync.error).toMatch(/PlayerOne Provider, which only transcribes voice/);
+    expect(sync.error).toMatch(/Player One Provider, which only transcribes voice/);
 
     const async = await resolveModelAsync(PLAYER_ONE_VOICE_PROVIDER_ID, "whisper-large-v3-turbo", "/tmp/unused", undefined, {
       modelRegistry: registry,
       authStorage: {} as never,
     });
     expect(async.model).toBeUndefined();
-    expect(async.error).toMatch(/PlayerOne Provider/);
+    expect(async.error).toMatch(/Player One Provider/);
   });
 
   it("the raw protocol proxy (passthrough agents) never forwards to it", async () => {
@@ -120,7 +120,7 @@ describe("Player One Provider is refused by every chat surface", () => {
 
   it("a pick refuses it (session model, the models tool, cron)", () => {
     const result = resolveAllowedModelRef({ cfg: {}, catalog: [], raw: ref });
-    expect(result).toEqual({ error: expect.stringMatching(/PlayerOne Provider, which only transcribes voice/) });
+    expect(result).toEqual({ error: expect.stringMatching(/Player One Provider, which only transcribes voice/) });
   });
 
   it("no routing chain, per-chat route, need pick or provider order may name it", () => {

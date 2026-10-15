@@ -18,7 +18,7 @@ describe("toRelativeWorkspacePath (windows semantics)", () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     try {
       const root = "C:\\Users\\User\\PlayerOne";
-      const candidate = "c:/users/user/player-one/memory/log.txt";
+      const candidate = "c:/users/user/playerone/memory/log.txt";
       expect(toRelativeWorkspacePath(root, candidate)).toBe("memory\\log.txt");
     } finally {
       platformSpy.mockRestore();

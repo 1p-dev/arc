@@ -24,6 +24,7 @@ function applyAndCapture(params: {
 }
 
 describe("extra-params: OpenAI attribution", () => {
+  // The originator and the User-Agent product are held third-party names (canon/legacy-names.ts).
   const envSnapshot = captureEnv(["PLAYER_ONE_VERSION"]);
 
   afterEach(() => {
@@ -41,7 +42,7 @@ describe("extra-params: OpenAI attribution", () => {
 
     expect(headers).toEqual({
       originator: "openclaw",
-      "User-Agent": "player-one/2026.3.22",
+      "User-Agent": "openclaw/2026.3.22",
     });
   });
 
@@ -61,7 +62,7 @@ describe("extra-params: OpenAI attribution", () => {
 
     expect(headers).toEqual({
       originator: "openclaw",
-      "User-Agent": "player-one/2026.3.22",
+      "User-Agent": "openclaw/2026.3.22",
       "X-Custom": "1",
     });
   });
@@ -89,7 +90,7 @@ describe("extra-params: OpenAI attribution", () => {
 
     expect(headers).toEqual({
       originator: "openclaw",
-      "User-Agent": "player-one/2026.3.22",
+      "User-Agent": "openclaw/2026.3.22",
     });
   });
 });
