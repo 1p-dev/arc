@@ -17,6 +17,7 @@ import {
   parsePlatformSignInCallback,
   preparePlatformSignIn,
   readFlow,
+  takeSignedOutMark,
   usesPlatformSignIn,
   type PlatformSignInErrorCode,
 } from "@/lib/platform-sign-in";
@@ -62,9 +63,19 @@ const SIGN_IN_PROBE_HOLD_MS = 4_000;
  */
 let lastSignIn: SignInStatus | null = null;
 
-/** Forgets the probe's last answer, so a test starts from a fresh page load. */
+/**
+ * Whether this document has already left for the auth server on its own. A
+ * platform-backed installation has no login page to stop at, so an
+ * unauthenticated visit leaves at once; once per document, because the gate
+ * remounts this form on status flips and a Back from the auth server restores
+ * the page from the cache, and neither may bounce the person again.
+ */
+let autoStarted = false;
+
+/** Forgets the probe's last answer and the automatic start, so a test starts from a fresh page load. */
 export function resetSignInMemoryForTests(): void {
   lastSignIn = null;
+  autoStarted = false;
 }
 
 /**
@@ -379,6 +390,25 @@ export function SetupForm({ initialError }: SetupFormProps) {
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
+
+  // Straight to the auth server: a platform-backed installation shows no
+  // login page of its own on a plain unauthenticated visit. Not when the
+  // auth server has just answered (`/login?code=` is being exchanged,
+  // `?error=` must wait for a press, because the same request would get the
+  // same refusal), not right after a sign-out (the person asked to be signed
+  // out, not signed in again), not inside the Sidekick panel (the host signs
+  // the frame in), and not while the platform is not ready.
+  useEffect(() => {
+    if (autoStarted || !platformSignIn || !platformReady || framed || callback !== null || completing || starting) {
+      return;
+    }
+    autoStarted = true;
+    if (takeSignedOutMark()) return;
+    void startPlatformFlow();
+    // startPlatformFlow reads the current location and flow state when it runs;
+    // the latch above makes this a once-per-document decision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platformSignIn, platformReady, framed, callback, completing, starting]);
 
   // The button on a platform-backed installation. Where to come back to is
   // this tab's current place, unless this is `/login` after a refusal or a

@@ -65,7 +65,7 @@ vi.mock("@/lib/sidekick-frame", async (importOriginal) => ({
 
 import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
-import { PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, readFlow } from "@/lib/platform-sign-in";
+import { PLATFORM_SIGNED_OUT_KEY, PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, markSignedOut, readFlow } from "@/lib/platform-sign-in";
 
 const PLATFORM = { gatewayReachable: true, signIn: { methods: ["platform"], platform: { ready: true } } };
 const PASSWORD = { gatewayReachable: true, signIn: { methods: ["password"] } };
@@ -148,7 +148,9 @@ describe("before the instance has said how it signs people in", () => {
     await act(async () => {
       answer(PLATFORM);
     });
-    expect(await screen.findByRole("button", { name: BUTTON })).toBeEnabled();
+    // Platform-backed: the page leaves for the auth server on its own.
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
     expect(screen.queryByLabelText("Username")).toBeNull();
   });
 
@@ -164,7 +166,7 @@ describe("before the instance has said how it signs people in", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(await screen.findByRole("button", { name: BUTTON })).toBeEnabled();
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText("Username")).toBeNull();
     expect(state.gatewayStatus).toHaveBeenCalledTimes(2);
   });
@@ -182,15 +184,43 @@ describe("before the instance has said how it signs people in", () => {
 });
 
 describe("a platform-backed installation's login page", () => {
-  it("shows the branding and one button, and no credentials", async () => {
+  it("leaves for the auth server at once on a plain visit: no login page, no credentials", async () => {
     renderAt("/");
-    const button = await screen.findByRole("button", { name: BUTTON });
-    expect(button).toBeEnabled();
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+    // While the departure is under way the button is the status, spinning and disabled.
+    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
     expect(screen.getByText("Use your Player One account to open this installation.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Username")).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
     // What the Sidekick shells probe for, in place of password inputs.
     expect(document.querySelector('[data-sign-in="required"]')).not.toBeNull();
+    expect(readFlow()?.returnTo).toBe("/");
+  });
+
+  it("leaves once per document, however many times the gate mounts the form", async () => {
+    const first = renderAt("/");
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+    first.unmount();
+    renderAt("/");
+    await screen.findByRole("button", { name: BUTTON });
+    // A remount (the gate flips status around a connect) must not bounce again.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays on the page, with the button, right after a sign-out, and only that once", async () => {
+    markSignedOut();
+    renderAt("/login");
+    const button = await screen.findByRole("button", { name: BUTTON });
+    expect(button).toBeEnabled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.leave).not.toHaveBeenCalled();
+    // The mark is spent: the next document leaves at once again.
+    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBeNull();
+    // And the button still works from here.
+    fireEvent.click(button);
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+    expect(readFlow()?.returnTo).toBe("/");
   });
 
   it("keeps the password form, as it was, for an installation that signs in with one", async () => {
@@ -209,7 +239,6 @@ describe("a platform-backed installation's login page", () => {
   it("leaves for the gateway's start route with a challenge over the verifier it kept, and remembers where it was", async () => {
     window.history.replaceState(null, "", "/connect-device?state=abc&device=Frank#top");
     renderAt("/connect-device?state=abc&device=Frank");
-    fireEvent.click(await screen.findByRole("button", { name: BUTTON }));
 
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     const flow = readFlow();
@@ -225,10 +254,8 @@ describe("a platform-backed installation's login page", () => {
     expect(state.login).not.toHaveBeenCalled();
   });
 
-  it("lets the button go again when the page comes back from the back/forward cache", async () => {
+  it("lets the button go again when the page comes back from the back/forward cache, and does not leave on its own again", async () => {
     renderAt("/");
-    const button = await screen.findByRole("button", { name: BUTTON });
-    fireEvent.click(button);
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     // Left for the auth server: the button spins for the departure.
     expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
@@ -245,6 +272,9 @@ describe("a platform-backed installation's login page", () => {
       window.dispatchEvent(pageShow(true));
     });
     expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+    // Restored, not bounced: Back must land here, not straight back on the auth server.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.leave).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: BUTTON }));
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(2));
@@ -258,7 +288,7 @@ describe("a platform-backed installation's login page", () => {
     expect(state.leave).not.toHaveBeenCalled();
   });
 
-  it("says sign-in is temporarily unavailable, keeps checking, and opens the button once the platform is ready", async () => {
+  it("says sign-in is temporarily unavailable, keeps checking, and leaves on its own once the platform is ready", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     state.gatewayStatus
       .mockResolvedValueOnce({
@@ -277,7 +307,8 @@ describe("a platform-backed installation's login page", () => {
       vi.advanceTimersByTime(10_000);
     });
     await waitFor(() => expect(state.gatewayStatus).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled());
+    // Ready at last: the person was waiting to sign in, so the page leaves for the auth server itself.
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Sign-in is temporarily unavailable")).toBeNull();
   });
 });
@@ -433,9 +464,8 @@ describe("coming back to /login with an error", () => {
     expect(words).not.toContain("<script>");
   });
 
-  it("goes home when a signed-out visit to /login carries nothing", async () => {
+  it("goes home when a visit to /login carries nothing", async () => {
     renderAt("/login");
-    fireEvent.click(await screen.findByRole("button", { name: BUTTON }));
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     // Never back to the login page itself.
     expect(readFlow()?.returnTo).toBe("/");

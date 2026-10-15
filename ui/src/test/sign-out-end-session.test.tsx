@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PLATFORM_SIGNED_OUT_KEY } from "@/lib/platform-sign-in";
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
@@ -100,6 +101,7 @@ async function renderDevices() {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   state.logout.mockReset();
   state.leave.mockReset();
   state.saveConfig.mockReset();
@@ -143,6 +145,8 @@ describe("Log out from the account menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 
     await waitFor(() => expect(state.leave).toHaveBeenCalledWith(END_SESSION));
+    // The login page the auth server sends the tab back to must not leave again at once.
+    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBe("1");
     expect(state.logout).toHaveBeenCalledTimes(1);
     expect(state.saveConfig).toHaveBeenCalledTimes(1);
     expect(state.clearAllDeviceTokens).toHaveBeenCalledTimes(1);
@@ -187,6 +191,7 @@ describe("Sign out this browser on the Devices page", () => {
     fireEvent.click(await screen.findByTitle("Sign out this browser"));
 
     await waitFor(() => expect(state.leave).toHaveBeenCalledWith(END_SESSION));
+    expect(window.sessionStorage.getItem(PLATFORM_SIGNED_OUT_KEY)).toBe("1");
     expect(state.request).toHaveBeenCalledWith("device.pair.forget", { deviceId: "this-browser" });
     expect(state.clearAllDeviceTokens).toHaveBeenCalled();
     expect(state.saveConfig).toHaveBeenCalled();

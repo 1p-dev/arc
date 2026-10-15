@@ -7,7 +7,7 @@ import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMod
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import type { GatewayClient } from "@/gateway/client";
-import { endSessionUrlFrom, navigateTopLevel } from "@/lib/platform-sign-in";
+import { endSessionUrlFrom, markSignedOut, navigateTopLevel } from "@/lib/platform-sign-in";
 import { cn } from "@/lib/utils";
 import { AccountMenuContent } from "./AccountMenuContent";
 
@@ -116,7 +116,12 @@ export function SidebarUserCard({
             // A platform-backed session ends at the auth server too, once
             // the local clear is done, so the next sign-in asks for the
             // password again rather than silently signing the person back in.
-            if (endSessionUrl) navigateTopLevel(endSessionUrl);
+            // The mark keeps the login page the auth server sends the tab
+            // back to from leaving for the auth server again at once.
+            if (endSessionUrl) {
+              markSignedOut();
+              navigateTopLevel(endSessionUrl);
+            }
           }}
         />
       </DropdownMenu>

@@ -147,6 +147,39 @@ export function clearFlow(): void {
   }
 }
 
+/**
+ * The `sessionStorage` key set just before a sign-out leaves for the auth
+ * server's end-session page. The post-logout address is the login page,
+ * which on a platform-backed installation would otherwise leave for the auth
+ * server at once: the person asked to be signed out, not signed in again, so
+ * the page shows its button that once and the mark is spent.
+ */
+export const PLATFORM_SIGNED_OUT_KEY = "player-one:signed-out";
+
+/** Remember, for this tab only, that a sign-out is under way. */
+export function markSignedOut(): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(PLATFORM_SIGNED_OUT_KEY, "1");
+  } catch {
+    /* without storage the login page starts a sign-in at once, which is still a sign-out */
+  }
+}
+
+/** Whether a sign-out just brought the tab here; reading it spends it. */
+export function takeSignedOutMark(): boolean {
+  const store = storage();
+  if (!store) return false;
+  try {
+    const marked = store.getItem(PLATFORM_SIGNED_OUT_KEY) !== null;
+    if (marked) store.removeItem(PLATFORM_SIGNED_OUT_KEY);
+    return marked;
+  } catch {
+    return false;
+  }
+}
+
 export interface PlatformSignInStartOptions {
   /** Ask the auth server for the password again: "sign in with another account". */
   prompt?: "login";
