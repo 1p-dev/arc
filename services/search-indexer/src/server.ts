@@ -503,14 +503,18 @@ export function createServer(params: {
    * {@link applyScope}, where a failure belongs to the scope: it is named in the
    * run summary, stays live so the orphan sweep keeps its documents, and the
    * run moves on. Only a failure of the index database itself ends the run.
+   * Returns false when the scope failed, so a caller that vouches for every
+   * scope it wrote (the workspace content marker) can hold back.
    */
-  async function applyScopeIsolated(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false, onProgress?: () => void): Promise<void> {
+  async function applyScopeIsolated(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false, onProgress?: () => void): Promise<boolean> {
     try {
       await applyScope(scopeKey, docs, counters, live, force, onProgress);
+      return true;
     } catch (error) {
       if (classifyFailure(error) === "run") throw error;
       live.add(scopeKey);
       recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
+      return false;
     }
   }
 
@@ -691,7 +695,9 @@ export function createServer(params: {
           recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
           continue;
         }
-        await applyScopeIsolated(scopeKey, documents, counters, live, force, reportProgress);
+        if (!(await applyScopeIsolated(scopeKey, documents, counters, live, force, reportProgress))) {
+          workspaceFailed = true;
+        }
       }
       // Agents + skills: bounded, grouped by scope_key. Neither can fail the run, and a
       // source that cannot be read in full is named and deletes nothing it cannot see.
@@ -843,7 +849,9 @@ export function createServer(params: {
           recordSyncError(counters, `${failureCode(error)}:${scopeKey}`);
           continue;
         }
-        await applyScopeIsolated(scopeKey, documents, counters, live, true, reportProgress);
+        if (!(await applyScopeIsolated(scopeKey, documents, counters, live, true, reportProgress))) {
+          workspaceFailed = true;
+        }
       }
       await sweepOrphanScopes(live, counters, "workspace_files:", undefined, reportProgress);
       completeRun({

@@ -1718,6 +1718,49 @@ describe("failure marks: forced reads, outages and housekeeping", () => {
     }
   });
 
+  it.each([
+    ["a forced full reindex", "full"],
+    ["the workspace content sweep", "workspaces"],
+  ] as const)(
+    "%s leaves the workspace content marker unset when one workspace's documents cannot be written",
+    async (_label, how) => {
+      const fixture = createFixture();
+      const { pluginDbPath } = createBrokenSourcesPluginDb(fixture.root);
+      const server = createServer({
+        config: { ...fixture.config, pluginDbPath },
+        db: fixture.db,
+        gatewayReader: fixture.reader,
+      });
+      try {
+        await server.runFullReindex();
+        expect(readMetaCursorValue(fixture.db, WORKSPACE_CONTENT_VERSION_CURSOR)).toBe(String(WORKSPACE_CONTENT_VERSION));
+        fixture.db.prepare("DELETE FROM search_sync_cursors WHERE source = ?").run(WORKSPACE_CONTENT_VERSION_CURSOR);
+        // A constraint on wsA's rows: that scope's own failure, not the database's.
+        fixture.db.exec(`
+          CREATE TRIGGER refuse_wsA BEFORE INSERT ON search_documents
+          WHEN NEW.scope_key = 'workspace_files:wsA'
+          BEGIN SELECT RAISE(ABORT, 'refused'); END
+        `);
+        fixture.db.exec(`
+          CREATE TRIGGER refuse_wsA_update BEFORE UPDATE ON search_documents
+          WHEN NEW.scope_key = 'workspace_files:wsA'
+          BEGIN SELECT RAISE(ABORT, 'refused'); END
+        `);
+
+        const result = how === "full" ? await server.runFullReindex() : await server.runWorkspacesReindex();
+
+        expect(result.ok).toBe(true);
+        const run = latestRun(fixture.db);
+        expect(run.status).toBe("done");
+        expect(run.error_text).toContain("SQLITE_CONSTRAINT_TRIGGER:workspace_files:wsA");
+        expect(countRows(fixture.db, "scope_key = 'workspace_files:wsA'")).toBe(2);
+        expect(readMetaCursorValue(fixture.db, WORKSPACE_CONTENT_VERSION_CURSOR)).toBeNull();
+      } finally {
+        fixture.close();
+      }
+    },
+  );
+
   it("the live trigger: a catalogue row the gateway cannot serve fails the session, no answer fails the run", async () => {
     const fixture = createFixture();
     fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
