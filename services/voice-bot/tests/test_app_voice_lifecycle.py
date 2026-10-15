@@ -75,6 +75,11 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         app_module.active_sessions.clear()
         app_module._session_tasks.clear()
         app_module._pending_session_expiry_tasks.clear()
+        # These tests are about the call's lifecycle once a start is let in;
+        # who may start one is tests/test_voice_auth.py's.
+        authorise = patch.object(app_module, "_authorise_start")
+        authorise.start()
+        self.addCleanup(authorise.stop)
 
     async def asyncTearDown(self):
         app_module.active_sessions.clear()
@@ -91,7 +96,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
             runtime=replace(
                 app_module.config.runtime,
                 boot_mode="live",
-                auth_secret=None,
             ),
             providers=replace(
                 app_module.config.providers,
@@ -148,7 +152,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -191,7 +194,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -238,7 +240,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -281,7 +282,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -323,7 +323,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
             runtime=replace(
                 app_module.config.runtime,
                 boot_mode="live",
-                auth_secret=None,
             ),
             chat=replace(app_module.config.chat, target="player-one"),
         )
@@ -365,7 +364,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
             runtime=replace(
                 app_module.config.runtime,
                 boot_mode="live",
-                auth_secret=None,
             ),
             chat=replace(app_module.config.chat, target="player-one"),
         )
@@ -433,7 +431,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -462,18 +459,8 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(old_task.cancelled())
 
     async def test_delayed_old_start_cannot_evict_newer_local_call(self):
-        current = make_session().model_copy(
-            update={
-                "instance_id": "new-instance",
-                "instance_id_required": True,
-            }
-        )
-        delayed = make_session().model_copy(
-            update={
-                "instance_id": "old-instance",
-                "instance_id_required": True,
-            }
-        )
+        current = make_session().model_copy(update={"instance_id": "new-instance"})
+        delayed = make_session().model_copy(update={"instance_id": "old-instance"})
         current_id = "current-local-attempt"
         current_record = {
             **current.model_dump(exclude_none=True),
@@ -497,7 +484,6 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                     runtime=replace(
                         app_module.config.runtime,
                         boot_mode="live",
-                        auth_secret=None,
                     ),
                 ),
             ),
@@ -627,13 +613,10 @@ class VoiceEndEndpointTests(unittest.IsolatedAsyncioTestCase):
         end_gateway.assert_not_awaited()
         self.assertIn(self.session_id, app_module.active_sessions)
 
-    async def test_stable_locators_cannot_end_a_newer_strict_local_session(self):
-        strict_session = self.session.model_copy(
-            update={"instance_id_required": True}
-        )
-        app_module.active_sessions[self.session_id] = strict_session.model_dump(
-            exclude_none=True
-        )
+    async def test_stable_locators_alone_cannot_end_a_call(self):
+        # The chat's session key and the call id are predictable: only the
+        # call's own ids end it (voice_bot/auth.py).
+        self._seed_session()
         end_gateway = AsyncMock()
 
         with (
@@ -644,8 +627,8 @@ class VoiceEndEndpointTests(unittest.IsolatedAsyncioTestCase):
             await app_module.end_session(
                 FakeRequest(
                     {
-                        "sessionKey": strict_session.session_key,
-                        "callId": strict_session.call_id,
+                        "sessionKey": self.session.session_key,
+                        "callId": self.session.call_id,
                     }
                 )
             )

@@ -70,10 +70,8 @@ class GatewayDecidesTheModeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(browser.realtime_mode)
 
-        async def tunnel(_session, action, _payload, *, in_progress=True):
+        async def tunnel(_session, action, _payload):
             self.assertEqual(action, "start")
-            # A start goes to the tunnel under the id itself, never a call's alias.
-            self.assertFalse(in_progress)
             return {"session": GATEWAY_SESSION, "runtime": {"sttApiKey": "k", "ttsApiKey": "k"}}  # pragma: allowlist secret
 
         with patch.object(control, "_tunnel_request", tunnel):

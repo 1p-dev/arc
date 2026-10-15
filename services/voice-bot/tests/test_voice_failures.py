@@ -33,7 +33,6 @@ def make_config(
             log_level="info",
             log_path=None,
             boot_mode="live",
-            auth_secret=None,
         ),
         chat=ChatConfig(
             target="player-one",

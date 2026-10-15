@@ -173,10 +173,11 @@ describe("what each held name protects still reads", () => {
 });
 
 describe("copies outside the runtime's import graph agree", () => {
-  it("the voice-bot derives with the same labels (services/voice-bot auth.py)", () => {
+  it("the voice-bot checks starts with the same label, and its tests derive credentials with ours", () => {
     const source = readSource(repoRoot, "services/voice-bot/src/voice_bot/auth.py");
-    expect(source).toContain(`TUNNEL_CREDENTIAL_LABEL = "${VOICE_BOT_CREDENTIAL_LABEL}"`);
     expect(source).toContain(`START_PROOF_LABEL = "${VOICE_START_PROOF_LABEL}"`);
+    const tests = readSource(repoRoot, "services/voice-bot/tests/test_voice_auth.py");
+    expect(tests).toContain(`RUNTIME_CREDENTIAL_LABEL = "${VOICE_BOT_CREDENTIAL_LABEL}"`);
   });
 
   it("the Matrix extension opens its crypto stores under the held prefix, and uses it", () => {

@@ -4,7 +4,6 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from voice_bot.auth import DEFAULT_AUTH_MODE, parse_auth_mode
 from voice_bot.speech_models import ELEVENLABS_REPLY_TTS, ELEVENLABS_STT
 from voice_bot.wire import PLAYER_ONE_CHAT_TARGET, gateway_token, normalise_chat_target
 
@@ -52,9 +51,6 @@ class RuntimeConfig:
     log_level: str
     log_path: str | None
     boot_mode: str
-    auth_secret: str | None
-    # off | warn | enforce: what a failed caller check does (voice_bot/auth.py).
-    auth_mode: str = DEFAULT_AUTH_MODE
 
 
 @dataclass(frozen=True)
@@ -107,8 +103,6 @@ def load_config() -> AppConfig:
         log_level=os.getenv("VOICE_BOT_LOG_LEVEL", "info"),
         log_path=(os.getenv("VOICE_BOT_LOG_PATH") or "").strip() or None,
         boot_mode=os.getenv("VOICE_BOOT_MODE", "live").strip().lower(),
-        auth_secret=(os.getenv("VOICE_AUTH_SECRET") or "").strip() or None,
-        auth_mode=parse_auth_mode(os.getenv("VOICE_AUTH_MODE")),
     )
 
     chat = ChatConfig(
@@ -153,8 +147,6 @@ def build_config_summary(config: AppConfig) -> dict[str, object]:
             "port": config.runtime.port,
             "log_level": config.runtime.log_level,
             "boot_mode": config.runtime.boot_mode,
-            "has_auth_secret": bool(config.runtime.auth_secret),
-            "auth_mode": config.runtime.auth_mode,
         },
         "chat": {
             "target": config.chat.target,

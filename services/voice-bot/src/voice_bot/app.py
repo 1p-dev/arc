@@ -14,15 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import (
-    AUTH_MODE_ENFORCE,
-    START_PROOF_CAPABILITY,
-    log_safe,
-    parse_voice_expires,
-    refuse,
-    verify_start_proof,
-    verify_voice_token,
-)
+from voice_bot.auth import log_refusal, parse_voice_expires, verify_start_proof
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.player_one import (
     PlayerOneControlError,
@@ -227,85 +219,36 @@ def _now_iso() -> str:
 def _authorise_start(session: SessionDescriptor, body: dict[str, Any]) -> None:
     """Decide whether this `/start` may act for the gateway it names.
 
-    A runtime that announced `start-proof-v1` on a verified tunnel signs the
-    start with its own tunnel credential, over the gateway id, the agent and
-    the chat (`voiceTokenV2`); nobody else can. Older runtimes send the
-    shared-secret token (`voiceToken`), which is checked exactly as before, in
-    every mode. Without either, `enforce` refuses rather than starting calls
-    for anyone, and it starts a runtime's call only while that runtime's
-    verified tunnel is connected, since the call cannot run without it and the
-    tunnel is what says whether the runtime signs its starts
-    (voice_bot/auth.py).
+    Only the runtime itself may. It signs each start with the credential its
+    tunnel proved, over the gateway id, the agent, the chat and an expiry
+    (`voiceTokenV2`, voice_bot/auth.py), so the gateway's tunnel must be
+    connected for the signature to be checked; the call could not run without
+    it either.
     """
-    mode = config.runtime.auth_mode
     gateway_id = session.gateway_id
-    raw_expires = body.get("voiceExpires") or body.get("voice_expires")
-    expires = parse_voice_expires(raw_expires)
-    voice_token = body.get("voiceToken") or body.get("voice_token")
-    gateway_token = body.get("voiceTokenV2") or body.get("voice_token_v2")
-
-    registry = get_registry()
-    tunnel = registry.get(gateway_id) if gateway_id else None
-    if gateway_id and tunnel is None and registry.get_for_call(gateway_id) is not None:
-        # The id is a runtime's earlier one: calls in progress under it still
-        # reach the runtime, but a new call is started only under the id the
-        # runtime is connected with now. Refused in every mode.
-        logger.warning(
-            "voice-auth refused: check=start reason=earlier_gateway_id gateway=%s",
-            log_safe(gateway_id),
-        )
+    tunnel = get_registry().get(gateway_id) if gateway_id else None
+    if tunnel is None:
+        log_refusal("start", "gateway_not_connected", gateway_id)
         raise HTTPException(
             status_code=503,
             detail="The runtime's voice tunnel is not connected to the voice bot; try again in a moment.",
         )
-    verified_tunnel = tunnel if tunnel is not None and tunnel.verified else None
-    if (
-        verified_tunnel is not None
-        and verified_tunnel.credential
-        and gateway_token
-        and expires is not None
-        and verify_start_proof(
-            verified_tunnel.credential,
-            gateway_id=gateway_id or "",
-            agent_id=session.agent_id,
-            session_key=session.session_key,
-            token=str(gateway_token),  # secret-scan-ok: the request's own field
-            expires=expires,
-        )
+
+    expires = parse_voice_expires(body.get("voiceExpires"))
+    gateway_token = body.get("voiceTokenV2")
+    if not gateway_token or expires is None:
+        log_refusal("start", "gateway_token_missing", gateway_id)
+        raise HTTPException(status_code=401, detail="Voice token required")
+    if not verify_start_proof(
+        tunnel.credential,
+        gateway_id=gateway_id,
+        agent_id=session.agent_id,
+        session_key=session.session_key,
+        token=str(gateway_token),  # secret-scan-ok: the request's own field
+        expires=expires,
     ):
-        return
-
-    if verified_tunnel is None and is_player_one_target(config.chat.target):
-        if refuse(mode, "start", "gateway_not_connected", gateway_id):
-            raise HTTPException(
-                status_code=503,
-                detail="The runtime's voice tunnel is not connected to the voice bot; try again in a moment.",
-            )
-
-    if verified_tunnel is not None and START_PROOF_CAPABILITY in verified_tunnel.capabilities:
-        # This gateway signs its own starts, so the shared-secret token does
-        # not start calls on it.
-        if refuse(mode, "start", "gateway_token_invalid" if gateway_token else "gateway_token_missing", gateway_id):
-            raise HTTPException(status_code=401, detail="Invalid or expired voice token")
-
-    auth_secret = config.runtime.auth_secret  # secret-scan-ok: read from the environment
-    if auth_secret:
-        if not voice_token or not raw_expires:
-            raise HTTPException(status_code=401, detail="Voice token required")
-        if expires is None:
-            raise HTTPException(status_code=401, detail="Invalid voice token expiry")
-        if not verify_voice_token(auth_secret, session.session_key, str(voice_token), expires):
-            raise HTTPException(status_code=401, detail="Invalid or expired voice token")
-        return
-
-    if refuse(mode, "start", "no_auth_configured", gateway_id):
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The voice bot has no VOICE_AUTH_SECRET and this runtime does not sign its "
-                "calls, so the voice bot refuses the call (VOICE_AUTH_MODE=enforce)."
-            ),
-        )
+        log_refusal("start", "gateway_token_invalid", gateway_id)
+        raise HTTPException(status_code=401, detail="Invalid or expired voice token")
 
 
 def _record_session_event(
@@ -346,7 +289,6 @@ def _match_session(
     session_key: str | None = None,
     call_id: str | None = None,
     instance_id: str | None = None,
-    require_safe_end_locator: bool = False,
 ) -> tuple[str, dict[str, Any]] | tuple[None, None]:
     candidates = (
         [(session_id, active_sessions.get(session_id))]
@@ -361,16 +303,6 @@ def _match_session(
         if call_id and session.get("call_id") != call_id:
             continue
         if instance_id and session.get("instance_id") != instance_id:
-            continue
-        if (
-            require_safe_end_locator
-            and session.get("instance_id_required") is True
-            and not session_id
-            and not instance_id
-        ):
-            # Stable chat/call locators are reused by later attempts. A
-            # delayed legacy cleanup must not select the newest strict record
-            # and then borrow its instance token for the runtime end request.
             continue
         if session_id or session_key or call_id or instance_id:
             return existing_session_id, session
@@ -423,12 +355,6 @@ async def _rollback_unacknowledged_gateway_session(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
-    if config.runtime.auth_mode == AUTH_MODE_ENFORCE and not config.runtime.auth_secret:
-        logger.warning(
-            "VOICE_AUTH_MODE=enforce without VOICE_AUTH_SECRET: a runtime that does not sign "
-            "its own calls (no start-proof-v1, which includes every runtime released before "
-            "it) cannot start one"
-        )
 
     # Eagerly warm up heavy imports and cached resources in a thread so the
     # event loop stays responsive while PyTorch/Silero/ffmpeg load.
@@ -496,7 +422,7 @@ async def root() -> Response:
 
 @app.websocket("/tunnel")
 async def tunnel_ws(ws: WebSocket):
-    await tunnel_endpoint(ws, auth_mode=config.runtime.auth_mode)
+    await tunnel_endpoint(ws)
 
 
 @app.get("/tunnel/status")
@@ -546,10 +472,8 @@ async def start_session(request: Request) -> dict[str, object]:
         except PlayerOneControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    # Browser-prepared callers carry credential IDs, never provider keys.
-    # Resolve those IDs over the authenticated runtime tunnel before validating
-    # or opening the audio socket. Legacy trusted callers that already carry
-    # runtime keys continue to work during rollout.
+    # The runtime's start carries credential IDs, never provider keys. Resolve
+    # those IDs over its tunnel before validating or opening the audio socket.
     try:
         validate_voice_session_configuration(session, config)
     except VoiceConfigurationError as exc:
@@ -656,33 +580,27 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     try:
         from voice_bot.bot import run_voice_session
 
-        # Both browser-prepared calls and direct calls now receive a runtime
+        # Both browser-prepared calls and direct calls receive a runtime
         # preparation lease. Confirm either one only after the audio socket is
-        # genuinely connected. Older runtimes reject control.ack with the
-        # explicitly tolerated legacy 400 below.
+        # genuinely connected.
         if is_player_one_target(config.chat.target):
             try:
                 await acknowledge_voice_session(session)
-            except PlayerOneControlError as exc:
-                legacy_unknown_ack = (
-                    exc.status_code == 400
-                    and "unknown control action: ack" in str(exc).lower()
+            except PlayerOneControlError:
+                await _rollback_unacknowledged_gateway_session(session)
+                failure = VoiceFailure(
+                    code="voice_session_expired",
+                    message="The voice call expired before audio connected.",
+                    guidance="Close voice mode and start the call again.",
                 )
-                if not legacy_unknown_ack:
-                    await _rollback_unacknowledged_gateway_session(session)
-                    failure = VoiceFailure(
-                        code="voice_session_expired",
-                        message="The voice call expired before audio connected.",
-                        guidance="Close voice mode and start the call again.",
-                    )
-                    report_phase(
-                        "pipeline_error",
-                        message=failure.message,
-                        data=failure.client_data(),
-                        status="error",
-                    )
-                    await _send_terminal_failure(ws, failure)
-                    return
+                report_phase(
+                    "pipeline_error",
+                    message=failure.message,
+                    data=failure.client_data(),
+                    status="error",
+                )
+                await _send_terminal_failure(ws, failure)
+                return
             except asyncio.CancelledError:
                 if active_session.get("_end_gateway_session", True) is not False:
                     await _rollback_unacknowledged_gateway_session(session)
@@ -771,24 +689,20 @@ async def end_session(request: Request) -> dict[str, object]:
     session_id = str(session_id).strip() if session_id else None
     instance_id = str(instance_id).strip() if instance_id else None
 
+    # The call's own unguessable ids authorise ending it, not the session key
+    # or call id (voice_bot/auth.py). Answered as not found, the same as an
+    # unknown call.
+    if not (session_id or instance_id):
+        log_refusal("end", "missing_call_capability", None)
+        raise HTTPException(status_code=404, detail="Voice session not found")
+
     matched_session_id, active_session = _match_session(
         session_id=session_id,
         session_key=str(session_key).strip() if session_key else None,
         call_id=str(call_id).strip() if call_id else None,
         instance_id=instance_id,
-        require_safe_end_locator=True,
     )
     if not matched_session_id or not active_session:
-        raise HTTPException(status_code=404, detail="Voice session not found")
-    # The call's own unguessable ids authorise ending it, not the session key
-    # or call id. A match made with either id shows the caller holds it
-    # (voice_bot/auth.py). Answered as not found, the same as an unknown call.
-    if not (session_id or instance_id) and refuse(
-        config.runtime.auth_mode,
-        "end",
-        "missing_call_capability",
-        active_session.get("gateway_id"),
-    ):
         raise HTTPException(status_code=404, detail="Voice session not found")
 
     session = SessionDescriptor.from_payload(active_session, config)
@@ -842,22 +756,16 @@ async def get_call(
     # caller names one of the call's own unguessable ids (voice_bot/auth.py).
     session_id = (session_id or "").strip() or None
     instance_id = (instance_id or "").strip() or None
-    matched_session_id, active_session = None, None
-    if session_id or instance_id:
-        matched_session_id, active_session = _match_session(
-            session_id=session_id,
-            call_id=call_id,
-            instance_id=instance_id,
-        )
-        reason = "call_capability_mismatch"
-    else:
-        reason = "missing_call_capability"
-    if not active_session:
-        matched_session_id, active_session = _match_session(call_id=call_id)
-        if not matched_session_id or not active_session:
-            raise HTTPException(status_code=404, detail="Voice session not found")
-        if refuse(config.runtime.auth_mode, "calls", reason, active_session.get("gateway_id")):
-            raise HTTPException(status_code=404, detail="Voice session not found")
+    if not (session_id or instance_id):
+        log_refusal("calls", "missing_call_capability", None)
+        raise HTTPException(status_code=404, detail="Voice session not found")
+    matched_session_id, active_session = _match_session(
+        session_id=session_id,
+        call_id=call_id,
+        instance_id=instance_id,
+    )
+    if not matched_session_id or not active_session:
+        raise HTTPException(status_code=404, detail="Voice session not found")
 
     session = SessionDescriptor.from_payload(active_session, config)
     return {

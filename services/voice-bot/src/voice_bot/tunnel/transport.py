@@ -51,9 +51,9 @@ class TunnelTransport(httpx.AsyncBaseTransport):
         self._registry = registry
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        # A call in progress: it follows its runtime across a restart under its
-        # other id (TunnelRegistry.get_for_call).
-        tunnel = self._registry.get_for_call(self._gateway_id)
+        # Looked up on every request, so a call in progress follows its runtime
+        # across a reconnect.
+        tunnel = self._registry.get(self._gateway_id)
         if tunnel is None:
             raise httpx.ConnectError(f"no tunnel for gateway {self._gateway_id}")
 
@@ -67,10 +67,9 @@ class TunnelTransport(httpx.AsyncBaseTransport):
 
         is_streaming = body.get("stream", False) if isinstance(body, dict) else False
 
+        # Only the model endpoint is reached this way; control requests go
+        # through TunnelConnection.request (voice_bot/control/player_one.py).
         method = "llm.completions"
-        path = str(request.url.raw_path, "utf-8") if isinstance(request.url.raw_path, bytes) else str(request.url.raw_path)
-        if "voice-session" in path:
-            method = "control." + path.rsplit("/", 1)[-1]
 
         if is_streaming:
             correlation_id, queue = await tunnel.request_stream(

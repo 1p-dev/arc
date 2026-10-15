@@ -8,7 +8,7 @@ import time
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import DEFAULT_AUTH_MODE, log_safe, refuse, verify_tunnel_auth
+from voice_bot.auth import log_refusal, log_safe, tunnel_refusal
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
@@ -19,7 +19,7 @@ PING_INTERVAL = 30.0
 PONG_TIMEOUT = 10.0
 
 
-async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) -> None:
+async def tunnel_endpoint(ws: WebSocket) -> None:
     """WebSocket handler for /tunnel -- accepts persistent gateway connections."""
     await ws.accept()
 
@@ -38,23 +38,21 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
     gateway_id = str(msg["gatewayId"]).strip()
     log_id = log_safe(gateway_id)
 
-    # A gateway id is accepted with the secret it is derived from (voice_bot/auth.py).
-    auth = verify_tunnel_auth(msg, gateway_id)
-    if not auth.verified and refuse(auth_mode, "tunnel", auth.reason or "unverified", gateway_id):
+    # A gateway id is accepted only with the credential it is a hash of
+    # (voice_bot/auth.py).
+    refusal = tunnel_refusal(msg, gateway_id)
+    if refusal:
+        log_refusal("tunnel", refusal, gateway_id)
         await ws.close(code=4001, reason="tunnel authentication failed")
         return
 
     conn = TunnelConnection(
         gateway_id,
         ws,
-        verified=auth.verified,
-        credential=auth.credential,  # secret-scan-ok: derived at runtime
-        capabilities=auth.capabilities,
+        credential=msg["credential"],  # secret-scan-ok: checked against the id above
     )
     registry = get_registry()
-    if not registry.register(gateway_id, conn, auth_mode=auth_mode):
-        await ws.close(code=4001, reason="tunnel authentication failed")
-        return
+    registry.register(gateway_id, conn)
 
     # ---- Heartbeat task ----
     async def _heartbeat() -> None:
@@ -83,7 +81,7 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
             "version": get_version(),
             "capabilities": ["preparation-ack-v1"],
         }))
-        logger.info("tunnel authenticated: gateway=%s verified=%s", log_id, auth.verified)
+        logger.info("tunnel authenticated: gateway=%s", log_id)
 
         heartbeat_task = asyncio.create_task(_heartbeat())
 

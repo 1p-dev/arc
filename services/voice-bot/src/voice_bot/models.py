@@ -19,7 +19,6 @@ class SessionDescriptor(BaseModel):
     agent_id: str
     call_id: str | None = None
     instance_id: str | None = None
-    instance_id_required: bool = False
     session_key: str
     llm_provider: str
     llm_model: str | None = None
@@ -66,11 +65,6 @@ class SessionDescriptor(BaseModel):
         ).strip()
         call_id = _pick(data, "call_id", "callId")
         instance_id = _pick(data, "instance_id", "instanceId")
-        instance_id_required = _pick(
-            data,
-            "instance_id_required",
-            "instanceIdRequired",
-        )
 
         llm_model = _pick(data, "llm_model", "llmModel", "voice_model", "voiceModel")
         voice_model = _pick(data, "voice_model", "voiceModel", "llm_model", "llmModel")
@@ -92,7 +86,6 @@ class SessionDescriptor(BaseModel):
             agent_id=agent_id,
             call_id=(str(call_id).strip() if call_id else None),
             instance_id=(str(instance_id).strip() if instance_id else None),
-            instance_id_required=bool(instance_id_required),
             session_key=session_key,
             llm_provider=str(
                 _pick(data, "llm_provider", "llmProvider") or config.defaults.llm_provider

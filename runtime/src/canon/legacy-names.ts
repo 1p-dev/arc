@@ -1179,7 +1179,7 @@ export const A2A_PAIRING_PROOF_TRANSCRIPT_LABEL = "easy-a2a-pair-proof-transcrip
 /** The A2A request signature tag (`a2a/request-auth.ts`): inside every peer's signature base. */
 export const A2A_SIGNATURE_TAG = "easy-a2a-v1";
 
-/** HMAC message of the voice-bot credential (`voice/gateway-identity.ts`; the voice-bot's `auth.py` derives it too). */
+/** HMAC message of the voice-bot credential (`voice/gateway-identity.ts`; the voice-bot's `tests/test_voice_auth.py` derives it too). */
 export const VOICE_BOT_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1";
 
 /** First line of a signed voice call start (`voice/gateway-identity.ts`; `auth.py` `START_PROOF_LABEL`). */
