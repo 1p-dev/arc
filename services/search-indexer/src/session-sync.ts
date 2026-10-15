@@ -50,9 +50,20 @@ const OUTAGE_SUSPECT_CURSOR = "session-outage-suspect";
 
 /**
  * What became of one session in a sync. `held_back`: it failed before and its
- * retry backoff has not run out, so it was not read.
+ * retry backoff has not run out, so it was not read. `still_failing`: its
+ * catalogue row failed the same way as the last time it was asked about, or
+ * it is held back for a failed history read; nothing was read and its mark
+ * already says so. `superseded`: a forced read restarted the session while
+ * this sync was reading it, so this sync left the session's cursor and mark
+ * to the forced read.
  */
-export type SessionSyncOutcome = "indexed" | "held_back" | "failed" | "gone";
+export type SessionSyncOutcome =
+  | "indexed"
+  | "held_back"
+  | "still_failing"
+  | "superseded"
+  | "failed"
+  | "gone";
 
 export type SessionSyncCounters = {
   processed: number;
@@ -184,7 +195,7 @@ export async function streamGatewaySessions(params: {
       // agent is deleted the gateway answers 400 for the cursor, and a full
       // sweep resumes from its stored cursor on every run, so it would fail
       // for good. Walk again from the first page instead, once per run: what
-      // this sweep already visited is stamped seen, so it costs a skip each.
+      // this sweep already visited is stamped seen, and the walk skips it.
       // Any other catalogue failure leaves the whole catalogue unreadable,
       // which ends the run without marking a single session.
       if (
@@ -205,25 +216,37 @@ export async function streamGatewaySessions(params: {
       // A row the catalogue sent but nobody can parse. Name it, and keep the
       // session's documents: stamped seen, the missing-scope sweep does not
       // mistake it for a session that has gone.
+      const invalidScope = invalid.sessionKey ? scopeKey(invalid.sessionKey) : undefined;
+      const visited = invalidScope !== undefined &&
+        readSyncCursor(params.db, invalidScope)?.seenRunId === sweepId;
+      // A walk restarted in this run has already counted it.
+      if (catalogRestarted && visited) continue;
       recordSyncError(
         params.counters,
         `catalog_row_invalid:${invalid.sessionKey ?? "unknown"}:${invalid.reason}`,
       );
-      if (invalid.sessionKey) {
-        noteSessionFailure(params.db, scopeKey(invalid.sessionKey), "catalog_row_invalid");
-        touchSyncCursorSeen(params.db, scopeKey(invalid.sessionKey), sweepId);
+      if (invalidScope) {
+        noteSessionFailure(params.db, invalidScope, "catalog_row_invalid");
+        // The forced read this sweep owes the session cannot happen, and it is
+        // about to be stamped seen, so a resume will not force it either. Its
+        // next ordinary read must start from seq 0 in its place.
+        if (params.mode === "full" && !visited) restartSessionCursor(params.db, invalidScope);
+        touchSyncCursorSeen(params.db, invalidScope, sweepId);
       }
     }
     for (const catalog of page.sessions) {
       const existing = readSyncCursor(params.db, scopeKey(catalog.sessionKey));
+      const visited = existing?.seenRunId === sweepId;
+      // After a catalogue restart the walk passes again over sessions this run
+      // has already synced, failed or held back: they are not counted twice.
+      if (catalogRestarted && visited) continue;
       await syncSessionIsolated({
         db: params.db,
         reader: params.reader,
         catalog,
         catalogSweepId: sweepId,
         counters: params.counters,
-        forceFull:
-          params.mode === "full" && existing?.seenRunId !== sweepId,
+        forceFull: params.mode === "full" && !visited,
       });
       params.onProgress?.();
       await pace(params.paceMs);
@@ -292,9 +315,9 @@ export async function syncGatewaySessionByKey(params: {
     // Only an answer about this one row is the session's failure; a gateway
     // that does not answer at all fails the run.
     if (classifyFailure(error) !== "item") throw error;
-    noteSessionFailure(params.db, scopeKey(params.sessionKey), failureCode(error));
+    const noted = noteSessionFailure(params.db, scopeKey(params.sessionKey), failureCode(error));
     recordSyncError(params.counters, `${failureCode(error)}:${params.sessionKey}`);
-    return "failed";
+    return noted === "new" ? "failed" : "still_failing";
   }
   if (!catalog) {
     params.counters.deleted += await deleteScopeRows({
@@ -329,10 +352,17 @@ export async function syncGatewaySessionByKey(params: {
  * them: the cursor never moves past the last page that was fully indexed, and
  * is never marked complete.
  *
- * Two kinds of read ignore the mark: a forced read (a full reindex or a
- * sessions sweep), which is how an operator says "read everything again", and
- * an excluded session, whose documents must go now rather than after the
- * backoff.
+ * A forced read (a full reindex or a sessions sweep) is how an operator says
+ * "read everything again", so a new forced sweep forgets every mark when it
+ * starts. A mark written after that, by the sweep itself, an hourly run or the
+ * live trigger, is a failure since the operator asked, and it holds the
+ * session back from the sweep too: otherwise every resume of the sweep would
+ * read a session that takes the gateway down. The sweep then restarts the
+ * session's cursor, so the retry after the backoff reads it from seq 0 as the
+ * forced read would have.
+ *
+ * An excluded session ignores the mark: its documents must go now rather than
+ * after the backoff.
  *
  * A failure that belongs to the whole run (see failure-policy.ts) is rethrown
  * and marks nothing, with one exception described in recordSessionFailure.
@@ -349,11 +379,11 @@ async function syncSessionIsolated(params: {
   const failure = readIndexFailure(params.db, sessionScope);
   if (
     failure &&
-    !params.forceFull &&
     !params.catalog.excluded &&
     Date.now() < Date.parse(failure.nextRetryAt)
   ) {
     params.counters.heldBack += 1;
+    if (params.forceFull) restartSessionCursor(params.db, sessionScope);
     // Stamped seen like any visited session, or the missing-scope sweep would
     // read it again in this same run.
     if (params.catalogSweepId) {
@@ -365,6 +395,12 @@ async function syncSessionIsolated(params: {
   try {
     await syncCatalogSession(params);
   } catch (error) {
+    if (error instanceof SessionReadSuperseded) {
+      if (params.catalogSweepId) {
+        touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
+      }
+      return "superseded";
+    }
     return recordSessionFailure(params, error);
   }
   // Read again rather than trusting `failure`: a live point sync of the same
@@ -390,7 +426,8 @@ async function syncSessionIsolated(params: {
  * past the probe, looks exactly the same, and would end every run. So the
  * session an outage happened on is remembered, and a second outage in a row on
  * the same session marks it like any other failure. The run still ends, since
- * the gateway is down right now, but the next run holds that session back.
+ * the gateway is down right now, but the next run holds that session back,
+ * a resumed forced sweep included (see syncSessionIsolated).
  */
 async function recordSessionFailure(
   params: {
@@ -411,11 +448,6 @@ async function recordSessionFailure(
       throw error;
     }
     writeSessionFailure(params.db, params.catalog, failureCode(error));
-    // A resumed forced sweep must count it as visited, or it would force the
-    // read that takes the gateway down once more.
-    if (params.catalogSweepId) {
-      touchSyncCursorSeen(params.db, sessionScope, params.catalogSweepId);
-    }
     throw error;
   }
   // A catalogued session whose history route answers 404 (host.example.com's
@@ -454,7 +486,10 @@ async function failureOwner(
   }
 }
 
-/** Mark a session failed: one more attempt, and a backoff that doubles with each. */
+/**
+ * Mark a session failed: one more attempt, and a backoff that doubles with
+ * each. `attempts` counts failed history reads only (see noteSessionFailure).
+ */
 function writeSessionFailure(db: Database, catalog: SessionCatalogEntry, code: string): void {
   const sessionScope = scopeKey(catalog.sessionKey);
   const now = Date.now();
@@ -476,21 +511,77 @@ function writeSessionFailure(db: Database, catalog: SessionCatalogEntry, code: s
  * exact lookup the gateway answered with an error. Its history was never
  * asked for, so there is nothing to hold back: the row is read again on the
  * next walk either way. The mark is there so the status page names the
- * session rather than a run summary that keeps only the first few errors, and
- * it leaves the backoff of an earlier history failure as it was.
+ * session rather than a run summary that keeps only the first few errors.
+ *
+ * It is not a failed read, so `attempts` stays as it was (0 for a new mark):
+ * a history failure after it starts its backoff at an hour, not at a day. A
+ * session held back for a failed history read keeps that mark untouched, its
+ * backoff and its reason with it.
+ *
+ * Returns `repeat` when the mark already said this, so the live trigger, which
+ * asks on every turn, need not write a run row each time.
  */
-function noteSessionFailure(db: Database, sessionScope: string, code: string): void {
+function noteSessionFailure(db: Database, sessionScope: string, code: string): "new" | "repeat" {
   const now = new Date().toISOString();
   const previous = readIndexFailure(db, sessionScope);
+  if (previous && previous.nextRetryAt > now) return "repeat";
   writeIndexFailure(db, {
     scopeKey: sessionScope,
     errorCode: code,
     itemRev: previous?.itemRev ?? null,
-    attempts: (previous?.attempts ?? 0) + 1,
+    attempts: previous?.attempts ?? 0,
     firstFailedAt: previous?.firstFailedAt ?? now,
     lastFailedAt: now,
-    nextRetryAt: previous && previous.nextRetryAt > now ? previous.nextRetryAt : now,
+    nextRetryAt: now,
   });
+  return previous?.errorCode === code ? "repeat" : "new";
+}
+
+/**
+ * Make a session's next read start from seq 0, as a forced read does: for a
+ * forced sweep that owes the session a read it cannot make now (its row is
+ * unreadable, or it is held back). The sweep stamps it seen, so a resume will
+ * not force it either; without this the next ordinary read would find the old
+ * complete cursor and skip it. Its documents stay until that read replaces them.
+ */
+function restartSessionCursor(db: Database, sessionScope: string): void {
+  const stored = parseSessionCursor(readSyncCursor(db, sessionScope)?.value);
+  if (!stored || (!stored.complete && stored.lastSeq === 0)) return;
+  writeSessionCursor({ db, scopeKey: sessionScope, value: { ...stored, lastSeq: 0, complete: false } });
+}
+
+/**
+ * Thrown when a forced read restarted a session's cursor while another sync of
+ * the same session was reading it. The live trigger is not serialised with the
+ * sweeps, so it can start from the old cursor, finish after the forced read
+ * failed, and write the session back to complete: the seqs before its start
+ * would never be read again, and its success would clear the forced read's mark.
+ */
+class SessionReadSuperseded extends Error {
+  constructor(sessionKey: string) {
+    super(`session_read_superseded:${sessionKey}`);
+    this.name = "SessionReadSuperseded";
+  }
+}
+
+/**
+ * Throw SessionReadSuperseded when the session's cursor has moved back since
+ * this sync last read or wrote it (`known`). Only a forced read's restart or a
+ * lineage restart moves a cursor back, and either way somebody else is now
+ * reading the session from the start.
+ */
+function assertCursorNotRestarted(
+  db: Database,
+  sessionScope: string,
+  sessionKey: string,
+  known: SessionCursorValue | null,
+): void {
+  if (!known) return;
+  const current = parseSessionCursor(readSyncCursor(db, sessionScope)?.value);
+  if (!current) return;
+  if (current.lastSeq < known.lastSeq || (known.complete && !current.complete)) {
+    throw new SessionReadSuperseded(sessionKey);
+  }
 }
 
 /**
@@ -572,6 +663,7 @@ async function syncCatalogSession(params: {
         lineage: stored.lineage,
         counters: params.counters,
       }));
+    assertCursorNotRestarted(params.db, sessionScope, params.catalog.sessionKey, stored);
     writeSessionCursor({
       db: params.db,
       scopeKey: sessionScope,
@@ -599,17 +691,15 @@ async function syncCatalogSession(params: {
     after = stored.lastSeq;
     lineage = stored.lineage ?? params.catalog.lineage;
   }
-  if (params.forceFull && stored && (stored.complete || stored.lastSeq > 0)) {
+  let known = stored;
+  if (params.forceFull) {
     // A forced read starts the session over, so say so in its cursor before
     // the first page. If this read fails, the retry is an ordinary one, and it
     // must read from seq 0 too rather than find the old complete cursor and
     // skip: that is how the backfill after the locator skew would have left a
     // session empty for good while clearing its mark.
-    writeSessionCursor({
-      db: params.db,
-      scopeKey: sessionScope,
-      value: { ...stored, lastSeq: 0, complete: false },
-    });
+    restartSessionCursor(params.db, sessionScope);
+    known = parseSessionCursor(readSyncCursor(params.db, sessionScope)?.value);
   }
 
   let latestSeq = after;
@@ -669,20 +759,18 @@ async function syncCatalogSession(params: {
     }
     latestSeq = Math.max(latestSeq, pageLastSeq, page.hasMore ? 0 : page.latestSeq);
     finalRev = page.rev;
-    writeSessionCursor({
-      db: params.db,
-      scopeKey: sessionScope,
-      value: {
-        version: SESSION_CURSOR_VERSION,
-        indexVersion: INDEX_VERSION,
-        lineage,
-        rev: finalRev,
-        lastSeq: latestSeq,
-        complete: false,
-        excluded: false,
-        title: params.catalog.title,
-      },
-    });
+    assertCursorNotRestarted(params.db, sessionScope, params.catalog.sessionKey, known);
+    known = {
+      version: SESSION_CURSOR_VERSION,
+      indexVersion: INDEX_VERSION,
+      lineage,
+      rev: finalRev,
+      lastSeq: latestSeq,
+      complete: false,
+      excluded: false,
+      title: params.catalog.title,
+    };
+    writeSessionCursor({ db: params.db, scopeKey: sessionScope, value: known });
 
     if (!page.hasMore) break;
     after = pageLastSeq;
@@ -719,6 +807,7 @@ async function syncCatalogSession(params: {
     counters: params.counters,
   });
 
+  assertCursorNotRestarted(params.db, sessionScope, params.catalog.sessionKey, known);
   writeSessionCursor({
     db: params.db,
     scopeKey: sessionScope,
@@ -859,6 +948,9 @@ async function sweepMissingSessionScopes(params: {
         if (classifyFailure(error) !== "item") throw error;
         noteSessionFailure(params.db, staleScope, failureCode(error));
         recordSyncError(params.counters, `${failureCode(error)}:${sessionKey}`);
+        // As for a malformed catalogue row: the forced read it is owed starts
+        // from seq 0 whenever it can next be read.
+        if (params.forceFull) restartSessionCursor(params.db, staleScope);
         touchSyncCursorSeen(params.db, staleScope, params.sweepId);
         await pace(params.paceMs);
         continue;

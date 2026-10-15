@@ -1103,10 +1103,12 @@ export function createServer(params: {
                 sessionKey,
                 counters,
               });
-              if (outcome === "held_back") {
+              if (outcome === "held_back" || outcome === "still_failing") {
                 // The runtime asks after every turn of an active chat. A held
-                // back session did nothing, and a run row for each ask would
-                // push the hourly runs out of the run history.
+                // back session did nothing, nor did one whose catalogue row
+                // fails as it did last time (its mark already says so), and a
+                // run row for each ask would push the hourly runs out of the
+                // run history.
                 discardRun(params.db, runId);
               } else {
                 completeRun({
@@ -1543,7 +1545,7 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
 
   const lastRunRow = db.prepare(`
     SELECT id, run_type, source, status, started_at, finished_at, progress_at,
-      processed_count, upserted_count, deleted_count, error_count, error_text
+      processed_count, upserted_count, deleted_count, error_count, held_back_count, error_text
     FROM search_sync_runs ORDER BY started_at DESC LIMIT 1
   `).get();
 
@@ -1556,7 +1558,7 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
   // of them.
   const recentRunRows = db.prepare(`
     SELECT id, run_type, source, status, started_at, finished_at, progress_at,
-      processed_count, upserted_count, deleted_count, error_count, error_text
+      processed_count, upserted_count, deleted_count, error_count, held_back_count, error_text
     FROM search_sync_runs ORDER BY started_at DESC LIMIT 50
   `).all();
 
