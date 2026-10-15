@@ -23,6 +23,7 @@ The platform runs on 30+ providers. The ones most commonly used:
 | **Google (AI Studio)** | Token or CLI | Gemini 3.x / 2.5 |
 | **Google Vertex** | CLI or service account | Enterprise Gemini |
 | **xAI** | Token | Grok family |
+| **Amazon Bedrock** | Bedrock API key (with its region), or the server's own AWS credentials | Claude 5.5, GLM 5.3, Nova 2 Lite, Mistral Large 3, DeepSeek V3.2 at Bedrock's prices |
 | **Custom OpenAI-compatible** | API key + base URL | For self-hosted or niche endpoints |
 
 The operator connects providers through **Admin → Providers**. Freshness filtering hides superseded / old models so the picker only shows models the operator is likely to actually run today.

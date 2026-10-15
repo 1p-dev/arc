@@ -813,13 +813,13 @@ The provider catalogue and model definitions still expressed in config. Connecti
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `models.bedrockDiscovery` | object |  | Automatic AWS Bedrock model discovery settings used to synthesize provider model entries from account visibility. | hot |
-| `models.bedrockDiscovery.defaultContextWindow` | integer |  | Fallback context-window value applied to discovered models when provider metadata lacks explicit limits. | hot |
-| `models.bedrockDiscovery.defaultMaxTokens` | integer |  | Fallback max-token value applied to discovered models without explicit output token limits. | hot |
-| `models.bedrockDiscovery.enabled` | boolean |  | Enables periodic Bedrock model discovery and catalog refresh for Bedrock-backed providers. | hot |
-| `models.bedrockDiscovery.providerFilter` | string[] |  | Optional provider allowlist filter for Bedrock discovery so only selected providers are refreshed. | hot |
-| `models.bedrockDiscovery.refreshInterval` | integer |  | Refresh cadence for Bedrock discovery polling in seconds to detect newly available models over time. | hot |
-| `models.bedrockDiscovery.region` | string |  | AWS region used for Bedrock discovery calls when discovery is enabled for your deployment. | hot |
+| `models.bedrockDiscovery` | object |  | How Amazon Bedrock uses the host's own AWS credentials. Bedrock's models are the curated catalogue's `amazon-bedrock` rows; nothing is discovered live. A Bedrock API key connected under Providers needs none of these settings. | hot |
+| `models.bedrockDiscovery.defaultContextWindow` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
+| `models.bedrockDiscovery.defaultMaxTokens` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
+| `models.bedrockDiscovery.enabled` | boolean |  | `true` lists Amazon Bedrock on the host's own AWS credentials even when the environment names none (an EC2 instance role, a default profile in `~/.aws`); `false` turns host credentials off, `AWS_BEARER_TOKEN_BEDROCK` included, and leaves a connected Bedrock API key working. Unset, Bedrock is listed when the environment carries an AWS credential. | hot |
+| `models.bedrockDiscovery.providerFilter` | string[] |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
+| `models.bedrockDiscovery.refreshInterval` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
+| `models.bedrockDiscovery.region` | string |  | The AWS region Amazon Bedrock lists its models for on the host's own credentials, and sends every request to (`AWS_BEARER_TOKEN_BEDROCK` or SigV4). It comes ahead of `AWS_REGION`, `AWS_DEFAULT_REGION` and the region of the profile `AWS_PROFILE` names; us-east-1 when none is set. A connected Bedrock API key uses the region it was connected in instead. | hot |
 | `models.mode` | `merge` \| `replace` |  | Controls provider catalog behavior: "merge" keeps built-ins and overlays your custom providers, while "replace" uses only your configured providers. | hot |
 | `models.providers` | record of object |  | Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. | hot |
 | `models.providers.*` | object |  |  | hot |

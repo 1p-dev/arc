@@ -143,7 +143,12 @@ external adapters and legacy migration inputs. See `config-secrets`.
 
 ## `bedrockDiscovery`
 
-Only set when the operator actually uses AWS Bedrock. Fields: `enabled`, `region`, `providerFilter[]`, `refreshInterval` (seconds, non-negative), `defaultContextWindow` (positive int), `defaultMaxTokens` (positive int). Strict object.
+How Amazon Bedrock uses the host's own AWS credentials. Bedrock's models are the curated catalogue's `amazon-bedrock` rows; nothing is discovered any more. Only two fields do anything:
+
+- `enabled`: `true` lists Bedrock on an instance role or a default profile read from `~/.aws`, which the environment does not show; `false` turns host credentials off. Unset, Bedrock is listed when the environment carries an AWS credential.
+- `region`: the region for host credentials, ahead of `AWS_REGION`, `AWS_DEFAULT_REGION` and the region of the profile `AWS_PROFILE` names (us-east-1 when none is set). The models are listed for it and every request goes to it. A Bedrock API key connected under Providers uses the region it was connected in instead.
+
+`providerFilter[]`, `refreshInterval`, `defaultContextWindow` and `defaultMaxTokens` are accepted and ignored. A Bedrock API key never goes here: connect it with the `providers` tool (`provider: "amazon-bedrock"`, `region` one of `us-east-1`, `us-east-2`, `us-west-2`).
 
 ## Common writes -- now the `providers` tool, not this section
 
