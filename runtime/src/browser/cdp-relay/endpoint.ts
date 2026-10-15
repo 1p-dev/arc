@@ -156,6 +156,23 @@ function frameSizeBytes(raw: string): number {
 }
 
 /**
+ * One CDP client's connection, and the commands it is still waiting on.
+ *
+ * A command's id means something only on the socket it came in on, because
+ * Playwright numbers each connection's commands from 1. So an answer goes back
+ * on the connection that asked, or nowhere. A client that dials again after a
+ * failed connect must never be handed the answer to a command its last
+ * connection sent: Playwright cannot match it and `CRSession._onMessage`
+ * throws "Assertion error" as an unhandled rejection, or it matches a command
+ * of its own with the same id and resolves that with the wrong answer.
+ */
+type CdpRelayClient = {
+  readonly socket: WebSocket;
+  /** Id to the session its answer goes back under. */
+  readonly outstanding: Map<number, string | undefined>;
+};
+
+/**
  * The CDP endpoint the runtime serves for one attached browser.
  *
  * Attaching happens BEFORE the socket exists, on purpose. Attaching is what
@@ -182,12 +199,10 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     announced: false,
   };
 
-  let client: WebSocket | null = null;
+  let client: CdpRelayClient | null = null;
   let closed = false;
   let closedReason: string | null = null;
   const closedListeners: Array<(reason: string) => void> = [];
-  /** Playwright ids still waiting on the node, so a close can settle them. */
-  const outstanding = new Set<number>();
 
   const server = http.createServer();
   const wss = new WebSocketServer({
@@ -202,8 +217,9 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
   const basePath = `/${token}`;
   const wsPath = `${basePath}/devtools/browser/${browserTargetId}`;
 
-  const writeFrame = (frame: CdpServerFrame): void => {
-    const socket = client;
+  /** Write to that connection, and to nothing once it has gone. */
+  const writeTo = (to: CdpRelayClient | null, frame: CdpServerFrame): void => {
+    const socket = to?.socket;
     if (!socket || socket.readyState !== socket.OPEN) {
       return;
     }
@@ -214,8 +230,19 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     }
   };
 
-  const writeError = (id: number, sessionId: string | undefined, code: number, message: string): void => {
-    writeFrame({ id, ...(sessionId ? { sessionId } : {}), error: { code, message } });
+  /** An event or announcement, which is for whoever is connected now. */
+  const writeFrame = (frame: CdpServerFrame): void => {
+    writeTo(client, frame);
+  };
+
+  const writeError = (
+    to: CdpRelayClient,
+    id: number,
+    sessionId: string | undefined,
+    code: number,
+    message: string,
+  ): void => {
+    writeTo(to, { id, ...(sessionId ? { sessionId } : {}), error: { code, message } });
   };
 
   const announceAttachedTarget = (): void => {
@@ -232,7 +259,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
    * promise for ever, and a reply nobody can match is worse than a wrong-looking
    * log line.
    */
-  const writeReply = (id: number, sessionId: string | undefined, reply: CdpServerFrame): void => {
+  const writeReply = (to: CdpRelayClient, id: number, sessionId: string | undefined, reply: CdpServerFrame): void => {
     if (typeof reply.id === "number" && reply.id !== id) {
       log.warn(`evt=cdp-relay.reply_id_mismatch node=${transport.label} sent=${id} got=${reply.id}`);
     }
@@ -240,7 +267,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     if (sessionId && frame.sessionId === undefined) {
       frame.sessionId = sessionId;
     }
-    writeFrame(frame);
+    writeTo(to, frame);
   };
 
   const finish = async (reason: string, detach: boolean): Promise<void> => {
@@ -250,12 +277,18 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     closed = true;
     closedReason = reason;
 
-    // Settle every command still waiting on the node before the socket goes,
-    // so the caller reads the reason instead of waiting out its own timeout.
-    for (const id of outstanding) {
-      writeError(id, undefined, CDP_SERVER_ERROR, `Sidekick browser relay closed: ${reason}`);
+    // Settle every command the connected client is still waiting on before the
+    // socket goes, so the caller reads the reason instead of waiting out its
+    // own timeout. Each goes back under its session, as its reply would have:
+    // Playwright routes a frame by session before id, so an error with no
+    // session lands on the root session, which never sent that id, and throws.
+    const stranded = client;
+    if (stranded) {
+      for (const [id, sessionId] of stranded.outstanding) {
+        writeError(stranded, id, sessionId, CDP_SERVER_ERROR, `Sidekick browser relay closed: ${reason}`);
+      }
+      stranded.outstanding.clear();
     }
-    outstanding.clear();
 
     // Tell Playwright the page went, so it closes it rather than holding a page
     // object over a browser that is no longer there.
@@ -263,7 +296,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
       writeFrame(detachedFromTargetFrame(shimState));
     }
 
-    const socket = client;
+    const socket = client?.socket;
     client = null;
     if (socket) {
       try {
@@ -305,7 +338,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     void finish(reason, false);
   };
 
-  const forwardToNode = (frame: CdpClientFrame, sessionId: string | undefined): void => {
+  const forwardToNode = (from: CdpRelayClient, frame: CdpClientFrame, sessionId: string | undefined): void => {
     const rewritten = rewriteFrameForAttachment(frame, shimState);
     const outbound: CdpClientFrame = {
       id: rewritten.id,
@@ -313,25 +346,32 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
       ...(rewritten.params ? { params: rewritten.params } : {}),
       ...(sessionId ? { sessionId } : {}),
     };
-    outstanding.add(frame.id);
+    from.outstanding.set(frame.id, sessionId);
     // No await before this call: `node.invoke` writes to the node's socket as
     // it is called, so issuing invokes in the order Playwright sent them is
     // what keeps the browser seeing them in that order. Anything awaited here
     // would let two commands swap places.
     transport.send(outbound).then(
       (reply) => {
-        if (!outstanding.delete(frame.id) || closed) {
+        // Not waited on any more: the relay closed and settled it, or the
+        // connection that sent it has gone and the answer is nobody's.
+        if (!from.outstanding.delete(frame.id) || closed) {
           return;
         }
-        writeReply(frame.id, sessionId, reply);
+        writeReply(from, frame.id, sessionId, reply);
       },
       (err: unknown) => {
-        if (!outstanding.delete(frame.id) || closed) {
+        const awaited = from.outstanding.delete(frame.id);
+        if (closed) {
           return;
         }
         const code = err instanceof CdpRelayNodeError ? err.code : "";
         const message = err instanceof Error ? err.message : String(err);
-        writeError(frame.id, sessionId, CDP_SERVER_ERROR, code ? `${code}: ${message}` : message);
+        if (awaited) {
+          writeError(from, frame.id, sessionId, CDP_SERVER_ERROR, code ? `${code}: ${message}` : message);
+        }
+        // A refusal or a lost browser ends the relay even when the connection
+        // that asked has gone, because the next one would meet it too.
         if (isSidekickRefusalCode(code)) {
           // The gates were passed at attach, so a refusal now means they moved
           // underneath the connection: the person pressed Stop, took control,
@@ -348,7 +388,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     );
   };
 
-  const onClientFrame = (raw: string): void => {
+  const onClientFrame = (from: CdpRelayClient, raw: string): void => {
     if (closed) {
       return;
     }
@@ -368,6 +408,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     const bytes = frameSizeBytes(raw);
     if (bytes > CDP_RELAY_MAX_COMMAND_BYTES) {
       writeError(
+        from,
         frame.id,
         frame.sessionId,
         CDP_SERVER_ERROR,
@@ -380,7 +421,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
       // It belongs to a session the extension owns -- the attached tab, or a
       // child of it that the tab's own auto-attach produced -- so it goes
       // through untouched.
-      forwardToNode(frame, frame.sessionId);
+      forwardToNode(from, frame, frame.sessionId);
       return;
     }
 
@@ -390,16 +431,16 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
         if (outcome.announceAttachedTarget) {
           announceAttachedTarget();
         }
-        writeFrame({ id: frame.id, result: outcome.result });
+        writeTo(from, { id: frame.id, result: outcome.result });
         return;
       case "error":
-        writeFrame({ id: frame.id, error: outcome.error });
+        writeTo(from, { id: frame.id, error: outcome.error });
         return;
       case "forward-to-attached-session":
-        forwardToNode(frame, attach.sessionId);
+        forwardToNode(from, frame, attach.sessionId);
         return;
       case "detach":
-        writeFrame({ id: frame.id, result: {} });
+        writeTo(from, { id: frame.id, result: {} });
         void finish("the caller detached the tab", true);
         return;
     }
@@ -475,15 +516,20 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      client = ws;
+      const connection: CdpRelayClient = { socket: ws, outstanding: new Map() };
+      client = connection;
       // A reconnecting client has never been told about the tab.
       shimState.announced = false;
       log.info(`evt=cdp-relay.client_connected node=${transport.label} target=${attach.targetId}`);
-      ws.on("message", (data) => onClientFrame(rawDataToString(data)));
+      ws.on("message", (data) => onClientFrame(connection, rawDataToString(data)));
       ws.on("close", () => {
-        if (client === ws) {
+        if (client === connection) {
           client = null;
         }
+        // What it was still waiting on is nobody's now. The browser may yet
+        // answer, and that answer is dropped rather than handed to whoever
+        // connects next.
+        connection.outstanding.clear();
         // The client leaving is not the browser leaving: the endpoint stays up
         // with the tab attached, so a reconnect finds it. Whoever asked for the
         // browser is the one that ends it.

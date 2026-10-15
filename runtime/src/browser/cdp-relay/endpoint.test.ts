@@ -405,6 +405,36 @@ describe("the CDP relay endpoint's pump", () => {
     expect(reply.result, "the answer is the browser's, untouched").toEqual({ root: { nodeId: 1 } });
   });
 
+  it("answers a command only on the connection that sent it", async () => {
+    // Playwright numbers each connection's commands from 1, so an id means
+    // nothing outside the socket it came in on. A client that dials again (a
+    // `connectOverCDP` that failed, then the next call) must not be handed the
+    // answer to a command its last connection sent: Playwright cannot match it
+    // and `CRSession._onMessage` throws "Assertion error" as an unhandled
+    // rejection, or it matches a command of its own with that id and resolves
+    // it with the wrong answer.
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const first = await connectClient(endpoint);
+    first.send({ id: 12, method: "Page.setFontFamilies", sessionId: "TAB-SESSION-1" });
+    await settle();
+    first.socket.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    const second = await connectClient(endpoint);
+    second.send({ id: 3, method: "Page.enable", sessionId: "TAB-SESSION-1" });
+    await settle();
+    expect(node.pendingIds()).toEqual([12, 3]);
+
+    // The browser answers the first connection's command after the second
+    // has connected, which is what a busy browser does.
+    node.reply(12, { id: 12, sessionId: "TAB-SESSION-1", result: {} });
+    node.reply(3, { id: 3, sessionId: "TAB-SESSION-1", result: {} });
+    await second.waitFor((frame) => frame.id === 3, "its own reply");
+    await settle();
+    expect(second.frames.map((frame) => frame.id)).toEqual([3]);
+  });
+
   it("writes an event that arrives while a reply is outstanding before that reply", async () => {
     const node = createScriptedNode();
     const endpoint = await startRelay(node);
@@ -552,6 +582,31 @@ describe("the CDP relay endpoint's lifetime", () => {
     expect((await client.closeInfo()).reason).toContain("the browser disconnected");
     expect(node.detachCount, "there is nothing left to send a detach to").toBe(0);
     await expect(fetch(`${cdpUrl}/json/version`), "no socket is left listening").rejects.toThrow();
+  });
+
+  it("settles a stranded command on its own session, and only for the connection waiting on it", async () => {
+    // Playwright routes a frame by its session before its id, so an error with
+    // no session lands on the root session, which never sent that id, and
+    // throws. A command an earlier connection left behind is nobody's to
+    // settle: the client connected now never sent it.
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const first = await connectClient(endpoint);
+    first.send({ id: 9, method: "Runtime.evaluate", sessionId: "TAB-SESSION-1" });
+    await settle();
+    first.socket.close();
+    await expect.poll(() => endpoint.clientConnected).toBe(false);
+
+    const second = await connectClient(endpoint);
+    second.send({ id: 2, method: "Page.captureScreenshot", sessionId: "TAB-SESSION-1" });
+    await settle();
+    await endpoint.fail("the browser disconnected");
+
+    const stranded = await second.waitFor((frame) => frame.id === 2, "the stranded command");
+    expect(stranded).toMatchObject({ id: 2, sessionId: "TAB-SESSION-1" });
+    expect(stranded.error?.message).toContain("the browser disconnected");
+    await second.closeInfo();
+    expect(second.frames.map((frame) => frame.id)).toEqual([2]);
   });
 
   it("detaches the browser when the caller is finished, and leaves no port behind", async () => {
