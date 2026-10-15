@@ -24,6 +24,7 @@ import {
   parseAgentSessionKey,
   toAgentStoreSessionKey,
 } from "../routing/session-key.js";
+import { settleOffPathEntryWrites } from "../sessions/off-path-entry-writes.js";
 import { captureEnv } from "../test-utils/env.js";
 import { getDeterministicFreePortBlock } from "../test-utils/ports.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
@@ -216,6 +217,21 @@ export async function writeSessionStore(params: {
   // Publish the path last, so that by the time the config names this store it
   // already holds the entries.
   await persistTestSessionConfig();
+}
+
+/**
+ * Remove session-store fixture directories (the ones `testState.sessionStorePath`
+ * pointed into). Reading or running a chat whose entry needs a correction (a
+ * legacy entry with no session version, a superseded or per-token model pin)
+ * answers first and writes the entry shortly after, under the store lock, which
+ * creates `sessions.json.lock` in the fixture. Removing the fixture under that
+ * write failed with ENOTEMPTY, so wait for those writes first
+ * (sessions/off-path-entry-writes.ts). The retries cover the remaining
+ * transient case of a writer this module does not own.
+ */
+export async function removeSessionStoreFixtures(dirs: readonly string[]): Promise<void> {
+  await settleOffPathEntryWrites();
+  await Promise.all(dirs.map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 })));
 }
 
 async function setupGatewayTestHome() {

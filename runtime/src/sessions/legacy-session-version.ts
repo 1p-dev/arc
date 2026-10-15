@@ -20,6 +20,7 @@
 
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, type SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
 
 const log = createSubsystemLogger("sessions");
 
@@ -61,7 +62,7 @@ export function upgradeLegacySessionVersion(params: {
   }
   inFlight.add(flightKey);
   let stamped = false;
-  void loadStoreRuntime()
+  const write = loadStoreRuntime()
     .then(({ mutateSessionStoreEntry }) =>
       mutateSessionStoreEntry({
         storePath: storePath!,
@@ -89,5 +90,7 @@ export function upgradeLegacySessionVersion(params: {
     .finally(() => {
       inFlight.delete(flightKey);
     });
+  // Off the caller's path but owned: code removing the store waits for it (off-path-entry-writes.ts).
+  trackOffPathEntryWrite(write);
   return true;
 }

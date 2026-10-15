@@ -19,6 +19,7 @@ import {
   installGatewayTestHooks,
   mockGetReplyFromConfigOnce,
   onceMessage,
+  removeSessionStoreFixtures,
   rpcReq,
   startServerWithClient,
   testState,
@@ -63,11 +64,10 @@ async function withGatewayChatHarness(
     testState.sessionStorePath = undefined;
     ws.close();
     await server.close();
-    // A session writer can still be flushing while the walk removes its
-    // directory (ENOTEMPTY on the hosted 0.3.218 battery); let rm retry.
-    await Promise.all(
-      tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
-    );
+    // A writer can still be landing while the walk removes the directory
+    // (ENOTEMPTY on the hosted 0.3.218 battery): the helper waits for a chat
+    // read's entry stamp and retries for the rest.
+    await removeSessionStoreFixtures(tempDirs);
   }
 }
 

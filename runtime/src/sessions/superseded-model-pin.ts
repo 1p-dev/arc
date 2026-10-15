@@ -13,6 +13,7 @@
 import { curatedSuccessor } from "../catalog/curated-models.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -74,7 +75,7 @@ export function supersedeSessionModelPin(params: {
     return true;
   }
   inFlight.add(flightKey);
-  void loadStoreRuntime()
+  const write = loadStoreRuntime()
     .then(({ updateSessionStoreEntry }) =>
       updateSessionStoreEntry({
         storePath: storePath!,
@@ -96,5 +97,7 @@ export function supersedeSessionModelPin(params: {
     .finally(() => {
       inFlight.delete(flightKey);
     });
+  // Off the caller's path but owned: code removing the store waits for it (off-path-entry-writes.ts).
+  trackOffPathEntryWrite(write);
   return true;
 }

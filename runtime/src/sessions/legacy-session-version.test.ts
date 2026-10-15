@@ -31,6 +31,7 @@ vi.mock("../config/sessions/store.runtime.js", () => ({
 }));
 
 const { hasPlayerOneSessionVersion, upgradeLegacySessionVersion } = await import("./legacy-session-version.js");
+const { settleOffPathEntryWrites } = await import("./off-path-entry-writes.js");
 
 const STORE = "/tmp/legacy-session-version/sessions.json";
 
@@ -133,6 +134,31 @@ describe("upgrading a legacy chat to the current Player One session version", ()
     await settle();
     expect(state.writes).toBe(0);
     expect(state.stored[key].playerOneSessionVersion).toBeUndefined();
+  });
+
+  it("leaves a store write that code removing the store can wait for", async () => {
+    // The gateway chat test removed its history fixture while this write was
+    // still to come, and the write's store lock failed the removal with
+    // ENOTEMPTY (v4.0.1 tag battery).
+    const key = "agent:main:aa:owned";
+    state.stored[key] = legacy();
+    let release!: () => void;
+    state.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    upgradeLegacySessionVersion({ entry: structuredClone(state.stored[key]), storePath: STORE, sessionKey: key });
+
+    let settled = false;
+    const settling = settleOffPathEntryWrites().then(() => {
+      settled = true;
+    });
+    await settle();
+    expect(settled).toBe(false);
+    release();
+    await settling;
+    // Nothing is left to land once the wait is over.
+    expect(state.writes).toBe(1);
+    expect(state.stored[key].playerOneSessionVersion).toBe(CURRENT_PLAYER_ONE_SESSION_VERSION);
   });
 
   it("does not create an entry the store no longer holds", async () => {

@@ -11,6 +11,7 @@ import {
   installGatewayTestHooks,
   mockGetReplyFromConfigOnce,
   onceMessage,
+  removeSessionStoreFixtures,
   rpcReq,
   testState,
   trackConnectChallengeNonce,
@@ -102,7 +103,7 @@ describe("gateway server chat", () => {
       return await run(dir);
     } finally {
       testState.sessionStorePath = undefined;
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeSessionStoreFixtures([dir]);
     }
   };
 
@@ -232,7 +233,7 @@ describe("gateway server chat", () => {
       await settleSessionRun("idem-sessions-send-1");
     } finally {
       testState.sessionStorePath = undefined;
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeSessionStoreFixtures([dir]);
     }
   });
 
@@ -262,7 +263,7 @@ describe("gateway server chat", () => {
       await settleSessionRun("idem-sessions-steer-1");
     } finally {
       testState.sessionStorePath = undefined;
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeSessionStoreFixtures([dir]);
     }
   });
 
@@ -301,7 +302,7 @@ describe("gateway server chat", () => {
       await settleSessionRun("idem-sessions-abort-1");
     } finally {
       testState.sessionStorePath = undefined;
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeSessionStoreFixtures([dir]);
     }
   });
 
@@ -346,7 +347,7 @@ describe("gateway server chat", () => {
         message: "hello",
         idempotencyKey: "idem-webchat-1",
       });
-      expect(webchatRes.ok).toBe(true);
+      expect(webchatRes.ok, JSON.stringify(webchatRes.error)).toBe(true);
 
       webchatWs.close();
       webchatWs = undefined;
@@ -357,7 +358,7 @@ describe("gateway server chat", () => {
         message: "hello",
         idempotencyKey: "idem-timeout-1",
       });
-      expect(timeoutRes.ok).toBe(true);
+      expect(timeoutRes.ok, JSON.stringify(timeoutRes.error)).toBe(true);
       expect(timeoutRes.payload?.runId).toBe("idem-timeout-1");
       testState.agentConfig = undefined;
 
@@ -366,7 +367,7 @@ describe("gateway server chat", () => {
         message: "hello",
         idempotencyKey: "idem-session-key-1",
       });
-      expect(sessionRes.ok).toBe(true);
+      expect(sessionRes.ok, JSON.stringify(sessionRes.error)).toBe(true);
       expect(sessionRes.payload?.runId).toBe("idem-session-key-1");
       // Each run's tail resolves its paths from LIVE config: settled before the
       // config points at a fixture this test removes (see settleSessionRun).
@@ -541,7 +542,7 @@ describe("gateway server chat", () => {
       if (webchatWs) {
         webchatWs.close();
       }
-      await Promise.all(tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+      await removeSessionStoreFixtures(tempDirs);
     }
   });
 
@@ -766,7 +767,7 @@ describe("gateway server chat", () => {
     } finally {
       resolveAgentRun?.();
       testState.sessionStorePath = undefined;
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeSessionStoreFixtures([dir]);
     }
   });
 
@@ -1005,8 +1006,8 @@ describe("gateway server chat", () => {
       }
     } finally {
       webchatWs.close();
-      await fs.rm(dir, { recursive: true, force: true });
       testState.sessionStorePath = undefined;
+      await removeSessionStoreFixtures([dir]);
     }
   });
 });

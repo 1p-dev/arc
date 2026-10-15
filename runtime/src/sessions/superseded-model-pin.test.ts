@@ -13,6 +13,8 @@ vi.mock("../config/sessions/store.runtime.js", () => ({
 }));
 
 const { supersedeSessionModelPin } = await import("./superseded-model-pin.js");
+const { settleOffPathEntryWrites } = await import("./off-path-entry-writes.js");
+const { updateSessionStoreEntry } = await import("../config/sessions/store.runtime.js");
 
 // The successor is read from the catalogue so a later move changes the map, not this file.
 const OPUS_NEXT = curatedSuccessor("anthropic", "claude-opus-5")!;
@@ -63,5 +65,29 @@ describe("supersedeSessionModelPin", () => {
     });
     // The operator picked something else in between: that pick wins.
     expect(await update(entry({ providerOverride: "anthropic", modelOverride: "claude-sonnet-5" }))).toBeNull();
+  });
+
+  it("leaves a store write that code removing the store can wait for", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(updateSessionStoreEntry).mockImplementationOnce(async (params) => {
+      calls.push(params as (typeof calls)[number]);
+      await held;
+      return null;
+    });
+    const e = entry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" });
+    supersedeSessionModelPin({ entry: e, storePath: "/store", sessionKey: "agent:main:owned" });
+
+    let settled = false;
+    const settling = settleOffPathEntryWrites().then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(settled).toBe(false);
+    release();
+    await settling;
+    expect(settled).toBe(true);
   });
 });
