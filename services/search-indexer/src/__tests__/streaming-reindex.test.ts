@@ -1349,6 +1349,41 @@ describe("one failing item never aborts a run", () => {
     }
   });
 
+  it("a plugin DB whose workspaces cannot be listed fails only the workspaces and keeps their documents", async () => {
+    // The workspace source opens the plugin DB and lists the workspaces on its
+    // first step, not when it is created, so this is a failure to read the
+    // source rather than to open it.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    const { pluginDbPath } = createBrokenSourcesPluginDb(fixture.root);
+    const server = createServer({
+      config: { ...fixture.config, pluginDbPath },
+      db: fixture.db,
+      gatewayReader: fixture.reader,
+    });
+    try {
+      await server.runFullReindex();
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsA'")).toBe(2);
+      const broken = openDatabase(pluginDbPath);
+      broken.exec("DROP TABLE workspaces");
+      broken.close();
+      fixture.reader.append("session:a", historyItem(2, "a-2", "user", "again"));
+
+      await expect(server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+      const run = latestRun(fixture.db);
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain("source_failed:workspaces:");
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsA'")).toBe(2);
+      expect(countRows(fixture.db, "scope_key = 'workspace_files:wsB'")).toBe(1);
+      expect(countRows(fixture.db, "scope_key = 'job_tasks:job-1'")).toBe(1);
+      expect(messageCount(fixture.db, "session:a")).toBe(2);
+    } finally {
+      fixture.close();
+    }
+  });
+
   // chmod cannot hide a directory from root, and does not on Windows.
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
     "a workspace with one unreadable directory fails only that workspace",
