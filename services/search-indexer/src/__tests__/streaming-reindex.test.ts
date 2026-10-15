@@ -1736,6 +1736,50 @@ describe("failure marks: forced reads, outages and housekeeping", () => {
     }
   });
 
+  it("names a catalogue whose cursor does not advance on the status page, and ends the run", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:b", "session:c"]) fixture.reader.addSession(key, fiveMessages(key));
+    fixture.reader.stuckCatalogCursor = "1";
+    try {
+      await expect(fixture.server.runDeltaReindex()).rejects.toThrow("gateway_catalog_cursor_did_not_advance");
+
+      const status = await getJson(fixture.server, "/admin/status");
+      const failures = status.failures as { total: number; items: Array<Record<string, unknown>> };
+      expect(failures.items).toEqual([
+        expect.objectContaining({
+          kind: "catalog",
+          key: "sessions",
+          code: "gateway_catalog_cursor_did_not_advance",
+          attempts: 1,
+        }),
+      ]);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("names a malformed catalogue row once when the walk restarts past it", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:b", "session:c"]) fixture.reader.addSession(key, fiveMessages(key));
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.malformedCatalogKeys.add("session:b");
+      fixture.reader.rejectCatalogCursorOnce = "2";
+      fixture.reader.catalogCalls.length = 0;
+
+      const result = await fixture.server.runDeltaReindex();
+
+      // b's page is walked twice: before the cursor after it is rejected, and again after the restart.
+      expect(fixture.reader.catalogCalls).toEqual([undefined, "1", "2", undefined, "1", "2"]);
+      expect(result).toEqual(expect.objectContaining({ ok: true, errors: 2 }));
+      const text = latestRun(fixture.db).error_text ?? "";
+      expect(text.split("catalog_row_invalid:session:b")).toHaveLength(2);
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("a catalogue cursor the gateway keeps rejecting ends the run instead of walking forever", async () => {
     const fixture = createFixture({ catalogPageSize: 1 });
     for (const key of ["session:a", "session:b", "session:c"]) {
@@ -1983,6 +2027,35 @@ describe("failure marks: forced reads, outages and housekeeping", () => {
       expect(historyCallsFor(fixture.reader, "session:b").slice(readsBefore)).toEqual([0]);
       expect(messageCount(fixture.db, "session:b")).toBe(6);
       expect(failureRows(fixture.db)).toEqual([]);
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("a sweep whose read of a session is superseded does not read it again as a missing session", async () => {
+    // The live trigger restarts the session on a new lineage while the sweep is
+    // reading it. The sweep leaves the session to that read, and stamps it seen,
+    // or its own missing-scope pass would look it up and read it a second time.
+    const fixture = createFixture({ catalogPageSize: 1, historyPageSize: 10 });
+    for (const key of ["session:a", "session:b", "session:c"]) fixture.reader.addSession(key, fiveMessages(key));
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.append("session:b", historyItem(6, "session:b-6", "user", "six"));
+      const pause = fixture.reader.pauseHistoryOnce("session:b", 5);
+      const sweep = fixture.server.runDeltaReindex();
+      await pause.entered;
+
+      fixture.reader.rewrite("session:b", "lineage-2", [historyItem(1, "session:b-new", "user", "new")]);
+      const live = await postJson(fixture.server, "/ingest/reindex-scope", { scope: "session", sessionKey: "session:b" });
+      expect(live.status).toBe(200);
+      fixture.reader.exactCalls.length = 0;
+
+      pause.release();
+      await expect(sweep).resolves.toMatchObject({ ok: true });
+
+      expect(fixture.reader.exactCalls).not.toContain("session:b");
+      expect(messageCount(fixture.db, "session:b")).toBe(1);
     } finally {
       await closeServer(fixture.server);
       fixture.close();
@@ -2333,6 +2406,8 @@ class FakeGatewayReader implements GatewayHistoryReader {
   rejectCatalogCursorAlways?: string;
   /** Sessions whose catalogue row arrives malformed. */
   readonly malformedCatalogKeys = new Set<string>();
+  /** A catalogue cursor whose page names itself as the next cursor, so the walk cannot move on. */
+  stuckCatalogCursor?: string;
   private catalogPause?: {
     cursor: string;
     entered: () => void;
@@ -2480,7 +2555,9 @@ class FakeGatewayReader implements GatewayHistoryReader {
     return {
       sessions,
       ...(invalidRows.length > 0 ? { invalidRows } : {}),
-      ...(next < rows.length ? { nextCursor: String(next) } : {}),
+      ...(this.stuckCatalogCursor !== undefined && this.stuckCatalogCursor === cursor
+        ? { nextCursor: cursor }
+        : next < rows.length ? { nextCursor: String(next) } : {}),
     };
   }
 

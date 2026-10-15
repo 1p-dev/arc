@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
-import { beginRun, completeRun, markInterruptedRuns } from "../tracking.js";
+import { beginRun, completeRun, markInterruptedRuns, recordRunProgress } from "../tracking.js";
 
 const tempDirs = new Set<string>();
 
@@ -114,6 +114,19 @@ describe("run visibility", () => {
       "SELECT id FROM search_sync_runs WHERE status = 'running' ORDER BY id",
     ).all().map((row) => String(row.id));
     expect(running).toEqual(["sweep-a", "sweep-b"]);
+  });
+
+  it("publishes how many sessions a running sweep has held back, not only when it finishes", () => {
+    const db = makeDb();
+    beginRun({ db, runId: "sweep", runType: "full", source: "all" });
+
+    recordRunProgress({ db, runId: "sweep", stats: { ...stats, heldBack: 2 } });
+
+    const row = db.prepare(
+      "SELECT status, processed_count, held_back_count, progress_at FROM search_sync_runs WHERE id = 'sweep'",
+    ).get();
+    expect(row).toMatchObject({ status: "running", processed_count: 1, held_back_count: 2 });
+    expect(row?.progress_at).toEqual(expect.any(String));
   });
 
   it("re-creates the run row on completion if it is somehow gone", () => {
