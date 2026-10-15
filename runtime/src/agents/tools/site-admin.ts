@@ -82,8 +82,11 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
   try {
     const { readConfigFileSnapshotForWrite } = await import("../../config/io.js");
 
-    // Write candidate config to a temp file
-    await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    // Write candidate config to a temp file, owner-only like the config it
+    // copies. A stale one from a crashed run may be open, and writeFile's
+    // mode applies only to a new file, so remove it first.
+    await fs.rm(tmpPath, { force: true });
+    await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", { encoding: "utf-8", mode: 0o600 });
 
     // Point the config reader at our temp file, and restore it after.
     const origConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
@@ -237,10 +240,17 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
   if (current === null) {
     return null;
   } // nothing to back up (first write)
-  await fs.mkdir(backupDir(), { recursive: true });
+  // Every copy is a whole config, so the folder and each copy are owner-only.
+  // Runtime principals can traverse the state dir, and a 0775 folder of 0664
+  // copies let them read old configs. mkdir's mode applies only to a new
+  // folder, so the chmod closes one an older build left open.
+  await fs.mkdir(backupDir(), { recursive: true, mode: 0o700 });
+  await fs.chmod(backupDir(), 0o700).catch(() => {
+    // best-effort: a folder this user does not own keeps its mode
+  });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dest = path.join(backupDir(), `player-one.${stamp}.bak.json`);
-  await fs.writeFile(dest, current, "utf-8");
+  await fs.writeFile(dest, current, { encoding: "utf-8", mode: 0o600 });
   // Keep the ring bounded; ISO names sort chronologically.
   try {
     const entries = (await fs.readdir(backupDir()))
