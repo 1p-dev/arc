@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isDefaultSiteName, updateAppIcons } from "@/lib/generate-icon";
+import {
+  PRODUCT_APPLE_TOUCH_ICON_URL,
+  PRODUCT_FAVICON_URL,
+  isDefaultSiteName,
+  updateAppIcons,
+} from "@/lib/generate-icon";
 
 // Every Branding save on an older build stored the old product name as the
 // site name (operator ruling 45). Such a site never chose a name, so it keeps
@@ -47,6 +52,42 @@ describe("updateAppIcons independent branding assets", () => {
       .toBe("https://gateway.test/__branding__/apple-touch-icon.png?v=42");
     expect(document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content)
       .toBe("https://gateway.test/__branding__/og.svg?v=42");
+  });
+
+  it("gives a default-named site with no icon of its own the product's PNG icons, on every icon link", async () => {
+    // index.html links two icons; both must move, or the browser may keep the old one.
+    document.head.insertAdjacentHTML(
+      "beforeend",
+      '<link rel="icon" href="/__branding__/favicon.ico" sizes="any"><link rel="icon" href="/__branding__/favicon.png" type="image/png">',
+    );
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+
+    for (const siteName of ["Player One", "", "Easy"]) {
+      await updateAppIcons(siteName, "Description", false, "https://gateway.test/__branding__", "44", true);
+
+      const icons = [...document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')];
+      expect(icons, siteName).toHaveLength(2);
+      for (const icon of icons) {
+        expect(icon.getAttribute("href"), siteName).toBe(PRODUCT_FAVICON_URL);
+        expect(icon.type, siteName).toBe("image/png");
+      }
+      expect(document.querySelector<HTMLLinkElement>('link[rel="shortcut icon"]')?.getAttribute("href")).toBe(PRODUCT_FAVICON_URL);
+      expect(document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')?.getAttribute("href"))
+        .toBe(PRODUCT_APPLE_TOUCH_ICON_URL);
+    }
+    // The product's icons are files, so nothing is drawn on a canvas for them.
+    expect(getContext).not.toHaveBeenCalled();
+    expect(PRODUCT_FAVICON_URL).toBe("/favicon.png");
+    expect(PRODUCT_APPLE_TOUCH_ICON_URL).toBe("/apple-touch-icon.png");
+  });
+
+  it("keeps a default-named site's own uploaded icon ahead of the product's", async () => {
+    await updateAppIcons("Player One", "Description", true, "https://gateway.test/__branding__", "45", true);
+
+    expect(document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href)
+      .toBe("https://gateway.test/__branding__/favicon.png?v=45");
+    expect(document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')?.href)
+      .toBe("https://gateway.test/__branding__/apple-touch-icon.png?v=45");
   });
 
   it("keeps the hosted display logo for sharing when no custom app icon exists", async () => {

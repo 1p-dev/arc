@@ -18,10 +18,13 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
-import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
+import { LOGOMARK_LIGHT } from "@/lib/brand-assets";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
+
+/** The head's logomark: unstretched in the square icon slot, a size up from the row icons. */
+const HEAD_MARK = "h-6 w-6 -m-0.5 shrink-0 object-contain select-none";
 
 export interface AdminSidebarProps {
   presentation?: "desktop" | "drawer";
@@ -167,10 +170,11 @@ export default function AdminSidebar({
             title={railed ? "Back to site" : undefined}
             className={`${railed ? RAIL_ROW : `${TOP_ROW} min-w-0 flex-1`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
           >
-            {/* The three swooshes alone, no bracket (operator ruling). Drawn a
+            {/* The approved 1P logomark in its light colourway, in both
+                themes: the admin menu's ground is dark slate in both. Drawn a
                 size up from the row icons and pulled in by the difference, so
                 it centres on the icon column without widening it. */}
-            <PlayerOneSwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+            <img src={LOGOMARK_LIGHT} alt="" draggable={false} className={HEAD_MARK} />
             {!railed && (
               <span className="flex flex-1 items-center gap-1">
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -194,10 +198,8 @@ export default function AdminSidebar({
               title={railed ? "Back to site" : undefined}
               className={`${railed ? RAIL_ROW : `${TOP_ROW} w-full`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
             >
-              {/* The three swooshes alone, no bracket (operator ruling). Drawn a
-                  size up from the row icons and pulled in by the difference, so
-                  it centres on the icon column without widening it. */}
-              <PlayerOneSwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+              {/* The approved 1P logomark, as in the expanded head above. */}
+              <img src={LOGOMARK_LIGHT} alt="" draggable={false} className={HEAD_MARK} />
               {!railed && (
                 <span className="flex flex-1 items-center gap-1">
                   <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />

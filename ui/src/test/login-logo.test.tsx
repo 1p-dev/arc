@@ -47,21 +47,21 @@ describe("LoginLogo", () => {
     expect(tenant).toHaveAttribute("src", "/__branding__/logo.png?v=42");
     expect(tenant).toHaveClass("h-7");
 
-    // At 16px the wordmark's 1P.DEV line cannot be read, so this slot is the icon, drawn inline.
+    // At 16px the wordmark's 1P.DEV line cannot be read, so this slot is the
+    // approved logomark, in the light colourway that reads on the navy surface.
     const mark = screen.getByRole("img", { name: "Player One" });
-    expect(mark.tagName.toLowerCase()).toBe("svg");
-    expect(mark).toHaveAttribute("viewBox", "0 0 512 512");
+    expect(mark).toHaveAttribute("src", "/1p-logomark-light.png");
     expect(mark).toHaveClass("h-4");
     expect(fetch).toHaveBeenCalledWith("/__branding__/settings.json", { cache: "no-store" });
   });
 
-  it("shows only the white Player One wordmark when no logo is set", async () => {
+  it("shows only the light Player One wordmark when no logo is set", async () => {
     // logo.png serves generated initials when absent, so the flag is the truth.
     stubSettings({ hasSiteLogo: false, siteName: "Acme" });
     render(<Harness />);
 
     const wordmark = await screen.findByRole("img", { name: "Player One" });
-    expect(wordmark).toHaveAttribute("src", "/wordmark-white.svg");
+    expect(wordmark).toHaveAttribute("src", "/1p-wordmark-light.png");
     expect(wordmark).toHaveClass("h-7");
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });

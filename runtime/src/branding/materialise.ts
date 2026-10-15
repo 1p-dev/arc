@@ -21,6 +21,7 @@ import {
   INDEX_FILE,
   LEGACY_TOPBAR_LOGO_FILE,
   MANIFEST_FILE,
+  MANIFEST_LAYOUT_VERSION,
   MASTER_FILE,
   MASTER_MAX_EDGE,
 } from "./spec.js";
@@ -56,6 +57,10 @@ export function brandSourceHash(src: BrandSource): string {
   // (planning/ui-shell B69, 2026-10-13). Dropping it changes every stored hash
   // once more, so each instance re-materialises on its next boot reconcile,
   // and that pass is what deletes an older build's `topbar-logo.png`.
+  // The manifest's layout is hashed so that a change to what buildWebManifest
+  // writes reaches a manifest already on disk: bumping it changes every
+  // stored hash once, and the next boot reconcile re-materialises.
+  h.update("\0manifest\0").update(String(MANIFEST_LAYOUT_VERSION));
   return h.digest("hex");
 }
 

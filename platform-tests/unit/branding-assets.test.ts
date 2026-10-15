@@ -1,6 +1,8 @@
+import * as crypto from "crypto";
 import { promises as fs } from "fs";
 import * as os from "os";
 import * as path from "path";
+import { fileURLToPath } from "url";
 /**
  * Unit tests for the branding asset pipeline (runtime/src/branding/).
  *
@@ -66,7 +68,9 @@ import {
   LEGACY_USER_AVATAR_FILE,
   LEGACY_TOPBAR_LOGO_FILE,
   DEFAULT_THEME_COLOR,
+  PRODUCT_MANIFEST_ICONS,
 } from "../../runtime/src/branding/spec.js";
+import { LEGACY_DEFAULT_SITE_NAMES } from "../../runtime/src/canon/legacy-names.js";
 import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
@@ -101,21 +105,55 @@ describe("branding/manifest", () => {
     expect(icons.every((i) => i.src.includes("?v=42"))).toBe(true);
   });
 
-  it("falls back to the SVG initial + default theme when there are no icon assets", () => {
+  it("falls back to the SVG initial + default theme for a named site with no icon assets", () => {
     const m = buildWebManifest({
-      siteName: "Player One",
+      siteName: "Acme",
       siteDescription: "d",
       version: 0,
       hasIconAssets: false,
     });
-    const icons = m.icons as Array<{ type: string }>;
+    const icons = m.icons as Array<{ src: string; type: string }>;
     expect(icons).toHaveLength(1);
     expect(icons[0].type).toBe("image/svg+xml");
+    expect(icons[0].src).toBe("/__branding__/icon.svg?v=0");
     // The light page neutral (#873, B66), for the launch screen as well. The
     // header's navy this used to expect was retired with the header.
     expect(DEFAULT_THEME_COLOR).toBe("#fcfcfa");
     expect(m.theme_color).toBe(DEFAULT_THEME_COLOR);
     expect(m.background_color).toBe(DEFAULT_THEME_COLOR);
+  });
+
+  it("lists the product's PNG icons from the UI for a default-named site with no icon of its own", () => {
+    // The operator's approved red logomark, built into ui/public: the installed
+    // app wears it, not the drawn /__branding__/icon.svg.
+    for (const siteName of ["", "Player One", "  Player One  ", ...LEGACY_DEFAULT_SITE_NAMES]) {
+      const m = buildWebManifest({ siteName, siteDescription: "d", version: 7, hasIconAssets: false });
+      expect(m.icons, siteName).toEqual([
+        { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      ]);
+    }
+  });
+
+  it("keeps a default-named site's own uploaded icon ahead of the product's", () => {
+    const m = buildWebManifest({ siteName: "Player One", siteDescription: "d", version: 8, hasIconAssets: true });
+    const icons = m.icons as Array<{ src: string }>;
+    expect(icons.map((i) => i.src)).toEqual(
+      ICONS.filter((i) => i.purpose).map((i) => `/__branding__/${i.file}?v=8`),
+    );
+  });
+
+  it("names product icons the UI ships, at the sizes it states", async () => {
+    // A PNG's IHDR: width and height at bytes 16 and 20, colour type at 25
+    // (6 carries alpha, 2 does not).
+    for (const icon of PRODUCT_MANIFEST_ICONS) {
+      const png = await fs.readFile(fileURLToPath(new URL(`../../ui/public${icon.src}`, import.meta.url)));
+      expect(png.subarray(1, 4).toString("ascii"), icon.src).toBe("PNG");
+      expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.src).toBe(icon.sizes);
+      // A maskable icon fills its square; the others are padded with transparency.
+      expect(png[25], icon.src).toBe(icon.purpose === "maskable" ? 2 : 6);
+    }
   });
 });
 
@@ -615,6 +653,33 @@ describe("branding/reconcile", () => {
 
     const second = await reconcileBranding(dir, src);
     expect(second.regenerated).toBe(false);
+  });
+
+  it("rewrites, once, the drawn-icon manifest an older build left for a default-named site", async () => {
+    const src = brandSourceFromSettings({ siteName: "Player One", siteDescription: "desc", updatedAt: 4 });
+    // What a build before the product's PNG icons left on disk: a manifest
+    // naming the drawn icon, under the hash that build computed, which covered
+    // the brand alone.
+    const older = crypto.createHash("sha256");
+    older.update("Player One").update("\0").update("desc").update("\0");
+    older.update(Buffer.from("nologo")).update("\0icon\0").update(Buffer.from("noicon"));
+    await fs.mkdir(path.join(dir, BRANDING_DIRNAME), { recursive: true });
+    await fs.writeFile(
+      brandingFile(dir, MANIFEST_FILE),
+      JSON.stringify({ name: "Player One", icons: [{ src: "/__branding__/icon.svg?v=4", sizes: "any", type: "image/svg+xml" }] }),
+    );
+    await fs.writeFile(
+      brandingFile(dir, INDEX_FILE),
+      JSON.stringify({ version: 4, hasLogo: false, hasIconAssets: false, sourceHash: older.digest("hex"), generatedAt: 1 }),
+    );
+
+    const result = await reconcileBranding(dir, src);
+    expect(result.regenerated).toBe(true);
+    const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
+    expect(manifest.icons).toEqual(PRODUCT_MANIFEST_ICONS);
+
+    // Once rewritten, the next boot is the usual no-op.
+    expect((await reconcileBranding(dir, src)).regenerated).toBe(false);
   });
 });
 

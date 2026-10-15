@@ -1,14 +1,19 @@
 /**
- * The product's app icon is one artwork in three places: the runtime's
- * fallback for a site on the default name (runtime/src/branding/defaults.ts),
- * the UI's copy for the same fallback and the brand mark (ui/src/lib/player-one-mark.ts),
- * and the static file (ui/public/icon.svg). The UI is served across the wire
+ * The drawn product icon is one artwork in two places: the runtime's fallback
+ * for a site on the default name (runtime/src/branding/defaults.ts) and the
+ * UI's in-app mark for the avatars, the reconnect modal and the assistant
+ * panels (ui/src/lib/player-one-mark.ts). The UI is served across the wire
  * from a separate build, so it cannot import the runtime's copy; this pins the
- * three together, the way the canon pins any copy it cannot import.
+ * two together, the way the canon pins any copy it cannot import.
  *
- * Each comes in two forms. The full icon keeps its TM, for 32px and up (the app
- * icons, the link preview, icon.svg). The favicon form and the in-app marks
- * render under 32px, where the TM is a smudge, so they leave it out.
+ * The favicon, the app icons, the admin sidebar's head and the sign-in screen
+ * show the operator's approved PNGs instead (ui/public/1p-logomark-*.png and
+ * the icons built from the red mark), so the UI's own copies of the full icon
+ * and ui/public/icon.svg went with them (2026-10-15).
+ *
+ * The runtime's icon comes in two forms. The full icon keeps its TM, for 32px
+ * and up. The favicon form and the in-app mark render under 32px, where the TM
+ * is a smudge, so they leave it out.
  */
 
 import { readFileSync } from "node:fs";
@@ -20,12 +25,7 @@ import {
   fallbackIconSvg,
   isDefaultSiteName,
 } from "../../runtime/src/branding/defaults.ts";
-import {
-  PLAYER_ONE_MARK_DATA_URI,
-  PLAYER_ONE_MARK_SVG,
-  PRODUCT_FAVICON_SVG as UI_FAVICON,
-  PRODUCT_ICON_SVG as UI_ICON,
-} from "../../ui/src/lib/player-one-mark.ts";
+import { PLAYER_ONE_MARK_DATA_URI, PLAYER_ONE_MARK_SVG } from "../../ui/src/lib/player-one-mark.ts";
 
 const repo = (relative: string) => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
 /** The TM's two paths, top right of the "P". */
@@ -43,12 +43,6 @@ const artwork = (svg: string) =>
     .replace(/\s+/g, "");
 
 describe("the product icon", () => {
-  it("is the same artwork in the runtime, the UI and ui/public/icon.svg", () => {
-    expect(UI_ICON).toBe(RUNTIME_ICON);
-    expect(UI_FAVICON).toBe(RUNTIME_FAVICON);
-    expect(artwork(readFileSync(repo("ui/public/icon.svg"), "utf8"))).toBe(artwork(RUNTIME_ICON));
-  });
-
   it("keeps its TM at 32px and up and leaves it out of the favicon and the in-app marks", () => {
     for (const path of TM) {
       expect(RUNTIME_ICON).toContain(path);

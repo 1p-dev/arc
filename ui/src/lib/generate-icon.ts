@@ -1,5 +1,14 @@
-import { PRODUCT_FAVICON_SVG, PRODUCT_ICON_SVG } from "@/lib/player-one-mark";
 import { LEGACY_DEFAULT_SITE_NAMES } from "../../../runtime/src/canon/legacy-names.js";
+
+/**
+ * The product's own tab and home-screen icons, built from the approved red
+ * logomark (ui/scripts/generate-icons.mjs) and served from ui/public. A site
+ * with no icon of its own that keeps the default name is the product itself,
+ * so it gets these; the runtime's manifest lists the matching PWA icons for
+ * the same site (runtime/src/branding/manifest.ts).
+ */
+export const PRODUCT_FAVICON_URL = "/favicon.png";
+export const PRODUCT_APPLE_TOUCH_ICON_URL = "/apple-touch-icon.png";
 
 /* The light theme's primary and its foreground (--primary and
  * --primary-foreground in index.css, planning/ui-shell ruling 7). Written as
@@ -143,15 +152,23 @@ function roundRect(
 // DOM helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Point every link of this rel at the href, or add one if there is none.
+ * index.html links two icons (the .ico and the .png); updating only the first
+ * left the second on the old asset, and a browser may pick either.
+ */
 function setLinkHref(rel: string, href: string, type?: string): void {
-  let el = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
-  if (!el) {
-    el = document.createElement("link");
+  const links = [...document.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`)];
+  if (links.length === 0) {
+    const el = document.createElement("link");
     el.rel = rel;
     document.head.appendChild(el);
+    links.push(el);
   }
-  if (type) el.type = type;
-  el.href = href;
+  for (const el of links) {
+    if (type) el.type = type;
+    el.href = href;
+  }
 }
 
 function setMeta(selector: string, content: string): void {
@@ -177,24 +194,23 @@ export async function updateAppIcons(
   hasDisplayLogo = hasIcon,
 ): Promise<void> {
   const letter = (siteName || "A").charAt(0).toUpperCase();
-  // The product's own icon while the site keeps the default name, as the runtime's fallback does:
-  // without its TM for the favicon, which is drawn at tab size, and with it at apple-touch size.
-  const isDefault = isDefaultSiteName(siteName);
-  const svg = isDefault ? PRODUCT_ICON_SVG : generateIconSvg(letter);
-  const svgUrl = svgToDataUrl(isDefault ? PRODUCT_FAVICON_SVG : svg);
+  const svg = generateIconSvg(letter);
+  const svgUrl = svgToDataUrl(svg);
   const assetUrl = (name: string) =>
     `${assetBaseUrl?.replace(/\/$/, "")}/${name}?v=${encodeURIComponent(assetVersion)}`;
-  // Use the server-generated hosted assets when an app icon exists; otherwise
-  // fall back to a client-generated initial. The icon bytes are never sent to the
+  // Use the server-generated hosted assets when an app icon exists. Otherwise
+  // a site that keeps the default name gets the product's own icons, and any
+  // other site a client-generated initial. The icon bytes are never sent to the
   // client, so all branded icons come from /__branding__ (resized, compressed,
   // transparency/opacity handled per-platform server-side).
   const useHostedIcon = hasIcon && Boolean(assetBaseUrl);
+  const useProductIcon = !useHostedIcon && isDefaultSiteName(siteName);
   const useHostedLogo = hasDisplayLogo && Boolean(assetBaseUrl);
 
   setLinkHref(
     "icon",
-    useHostedIcon ? assetUrl("favicon.png") : svgUrl,
-    useHostedIcon ? "image/png" : "image/svg+xml",
+    useHostedIcon ? assetUrl("favicon.png") : useProductIcon ? PRODUCT_FAVICON_URL : svgUrl,
+    useHostedIcon || useProductIcon ? "image/png" : "image/svg+xml",
   );
 
   // Classic multi-resolution favicon.ico (generated server-side in the branding
@@ -203,14 +219,18 @@ export async function updateAppIcons(
   // with the ?v= cache-buster so a brand change refreshes the cached icon.
   setLinkHref(
     "shortcut icon",
-    useHostedIcon ? assetUrl("favicon.ico") : svgUrl,
-    useHostedIcon ? "image/x-icon" : "image/svg+xml",
+    useHostedIcon ? assetUrl("favicon.ico") : useProductIcon ? PRODUCT_FAVICON_URL : svgUrl,
+    useHostedIcon ? "image/x-icon" : useProductIcon ? "image/png" : "image/svg+xml",
   );
 
   try {
     setLinkHref(
       "apple-touch-icon",
-      useHostedIcon ? assetUrl("apple-touch-icon.png") : await svgToPngDataUrl(svg, 180),
+      useHostedIcon
+        ? assetUrl("apple-touch-icon.png")
+        : useProductIcon
+          ? PRODUCT_APPLE_TOUCH_ICON_URL
+          : await svgToPngDataUrl(svg, 180),
     );
 
     // Update iOS PWA title meta

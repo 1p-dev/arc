@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
-import { PlayerOneSwoosh } from "@/components/PlayerOneSwoosh";
+import { LOGOMARK_LIGHT, WORDMARK_LIGHT } from "@/lib/brand-assets";
+
+/** The brand navy, the surface the sign-in screen and the device consent page sit on. */
+export const PLAYER_ONE_SURFACE = "#121A2D";
 
 /*
  * LoginLogo — the sign-in screen's brand marks.
  *
  * With no tenant logo the sign-in screen shows the Player One wordmark in its
- * WHITE colourway: it renders on the brand navy surface (PLAYER_ONE_SURFACE), and the
- * navy wordmark's letterforms are #121A2D, the exact value of that surface.
+ * light colourway: it renders on the brand navy surface (PLAYER_ONE_SURFACE),
+ * where the navy wordmark would vanish.
  *
  * When the tenant has uploaded a display logo, that logo takes the top slot,
- * as is, and the 1P app icon sits small below the panel description
+ * as is, and the light 1P logomark sits small below the panel description
  * (PlayerOneLoginMark): at 16px the wordmark cannot be read. Nothing guarantees a
  * display logo reads on dark chrome (on 2026-08-14 a slate wordmark vanished
  * into the slate panel and tenant branding was taken off this screen); on
@@ -99,11 +102,11 @@ export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: Log
   );
 }
 
-/** The Player One wordmark in the white colourway, for the navy sign-in surface. */
+/** The Player One wordmark in the light colourway, for the navy sign-in surface. */
 export function PlayerOneLoginWordmark({ className = "" }: { className?: string }) {
   return (
     <img
-      src="/wordmark-white.svg"
+      src={WORDMARK_LIGHT}
       alt="Player One"
       // block + self-start stop the flex parent stretching the image; w-auto
       // + max-w-full preserve the wordmark's intrinsic ratio.
@@ -114,11 +117,19 @@ export function PlayerOneLoginWordmark({ className = "" }: { className?: string 
 }
 
 /**
- * The small mark under a tenant's own logo: the 1P app icon. The two-line
- * wordmark and its 1P.DEV line cannot be read at this size (h-4, 16px).
+ * The small mark under a tenant's own logo: the light 1P logomark, which reads
+ * on the navy surface. The two-line wordmark and its 1P.DEV line cannot be
+ * read at this size (h-4, 16px).
  */
 export function PlayerOneLoginMark({ className = "" }: { className?: string }) {
-  return <PlayerOneSwoosh label="Player One" className={`block self-start aspect-square w-auto shrink-0 select-none ${className}`} />;
+  return (
+    <img
+      src={LOGOMARK_LIGHT}
+      alt="Player One"
+      className={`block self-start w-auto shrink-0 object-contain select-none ${className}`}
+      draggable={false}
+    />
+  );
 }
 
 export default LoginLogo;

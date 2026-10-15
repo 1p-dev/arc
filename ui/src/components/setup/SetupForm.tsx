@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
-import { PLAYER_ONE_SURFACE } from "@/components/PlayerOneLogo";
-import { PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
+import { PLAYER_ONE_SURFACE, PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getPlayerOneAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";

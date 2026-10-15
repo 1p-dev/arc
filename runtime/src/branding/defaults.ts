@@ -20,9 +20,11 @@ const TM_ARTWORK = `<g fill="#F4F3EE"><path d="M436 82H462V89H453V110H445V89H436
 /**
  * The product's app icon: the Player One "1P" on its navy rounded square, with
  * its TM. A site that has set no icon and keeps the default name is the
- * product itself, so it gets this rather than an initial. The same artwork as
- * ui/public/icon.svg and PRODUCT_ICON_SVG in ui/src/lib/player-one-mark.ts, pinned by
- * platform-tests/unit/product-icon-parity.test.ts.
+ * product itself, so it gets this rather than an initial. The UI's in-app mark
+ * (PLAYER_ONE_MARK_SVG in ui/src/lib/player-one-mark.ts) is the same artwork,
+ * pinned by platform-tests/unit/product-icon-parity.test.ts. Its manifest
+ * lists the UI's PNG icons instead (PRODUCT_MANIFEST_ICONS in spec.ts), and
+ * the UI links its PNG favicon and apple-touch icon once it has loaded.
  */
 export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}${TM_ARTWORK}</svg>`;
 

@@ -58,6 +58,28 @@ export const ICONS: readonly IconSpec[] = [
   { file: "icon-maskable-512.png", size: 512, opaque: true, padding: 0.1, purpose: "maskable" },
 ] as const;
 
+/**
+ * The product's own app icons, which the UI ships in ui/public (built by
+ * ui/scripts/generate-icons.mjs from the approved red logomark). A site that
+ * keeps the default name and has no icon of its own is the product itself, so
+ * its manifest lists these. They are served by the UI at the root, from the
+ * same commit as this runtime. platform-tests/unit/branding-assets.test.ts
+ * checks each file is there at its stated size.
+ */
+export const PRODUCT_MANIFEST_ICONS: readonly { src: string; sizes: string; type: "image/png"; purpose: "any" | "maskable" }[] = [
+  { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+  { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+  { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+];
+
+/**
+ * Bumped whenever buildWebManifest's output changes for the same brand. It is
+ * part of the brand source hash, so the next boot reconcile rewrites the
+ * manifest a materialise left on disk. 2: a default-named site with no icon
+ * lists PRODUCT_MANIFEST_ICONS rather than the drawn /__branding__/icon.svg.
+ */
+export const MANIFEST_LAYOUT_VERSION = 2;
+
 /** Square icon derivatives owned by the site-icon source. */
 export const ICON_RASTER_FILES: readonly string[] = [...ICONS.map((i) => i.file), ICO_FILE];
 

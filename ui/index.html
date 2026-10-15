@@ -18,8 +18,10 @@
     <meta name="theme-color" content="#242422" media="(prefers-color-scheme: dark)" />
     <!-- Favicon points at the server's per-instance branded assets (same-origin,
          resolved per tenant at request time). generate-icon.ts rewrites these at
-         runtime with a ?v= cache-buster when the brand changes; the server falls
-         back to a generated initial when no logo is set, so these never 404. -->
+         runtime with a ?v= cache-buster when the brand changes, and points a
+         site with no icon that keeps the default name at the product's own
+         PNGs in public/; the server falls back to a generated icon when no icon
+         is set, so these never 404. -->
     <link rel="icon" href="/__branding__/favicon.ico" sizes="any" />
     <link rel="icon" href="/__branding__/favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/__branding__/apple-touch-icon.png" />
@@ -35,7 +37,8 @@
          too light for white text (the light theme). -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Player One" />
-    <!-- apple-touch-icon injected at runtime by generate-icon.ts (data: URL) -->
+    <!-- apple-touch-icon re-pointed at runtime by generate-icon.ts: the site's
+         hosted icon, the product's PNG, or a generated initial (data: URL) -->
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

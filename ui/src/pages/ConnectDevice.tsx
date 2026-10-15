@@ -1,8 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Monitor, Puzzle } from "lucide-react";
-import { PLAYER_ONE_SURFACE } from "@/components/PlayerOneLogo";
-import { LoginLogo, useTenantLogo } from "@/components/setup/LoginLogo";
+import { LoginLogo, PLAYER_ONE_SURFACE, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
