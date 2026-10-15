@@ -2,7 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SearchDocument } from "../types.js";
 import { parseFrontmatter } from "../frontmatter.js";
-import { readAgentRoster, resolveAgentsDir, type AgentRoster, type RegisteredAgent } from "../agent-roster.js";
+import {
+  BOOTSTRAP_AGENT_ID,
+  readAgentRoster,
+  resolveAgentsDir,
+  type AgentRoster,
+  type RegisteredAgent,
+} from "../agent-roster.js";
 import {
   loadPlayerOneConfig,
   resolveAgentWorkspaceDir,
@@ -13,8 +19,12 @@ export type PlayerOneAgentDocuments = {
   documents: SearchDocument[];
   /** One line per agent file that was skipped, for the run's error summary. */
   issues: string[];
-  /** Agents whose registration file is there but unusable: their last good document stays. */
-  failedIds: string[];
+  /**
+   * Agents whose indexed document must stay exactly as it is this run: each
+   * one whose registration file is there but unusable, and the bootstrap
+   * `main` when that is the only answer left (see readPlayerOneAgentDocuments).
+   */
+  keepIds: string[];
 };
 
 /**
@@ -28,13 +38,33 @@ export function readPlayerOneAgentDocuments(params: {
 }): PlayerOneAgentDocuments {
   const config = loadPlayerOneConfig(params.configPath);
   const roster = readAgentRoster({ stateDir: params.stateDir, list: config.agents?.list });
+  // Files are there but none could be used, so the runtime falls back to the
+  // bootstrap `main` with no entry. Indexing that would overwrite main's last
+  // good document with an empty one, on a single-agent host whose only file
+  // is half-written. A broken registration is not proof that nothing is
+  // registered, so the index changes no agent at all until the files read.
+  if (roster.bootstrap && roster.failedIds.length > 0) {
+    return { documents: [], issues: roster.issues, keepIds: [...roster.failedIds, BOOTSTRAP_AGENT_ID] };
+  }
   const configUpdatedAt = safeFileMtimeIso(params.configPath);
   return {
     documents: roster.agents.map((agent) => buildAgentDocument({ agent, stateDir: params.stateDir, configUpdatedAt })),
     issues: roster.issues,
-    failedIds: roster.failedIds,
+    keepIds: roster.failedIds,
   };
 }
+
+export type PlayerOneSkillDocuments = {
+  documents: SearchDocument[];
+  /**
+   * Agents whose registration file is there but unusable. Where their
+   * workspaces are is unknown, so while any is named the skills found are not
+   * the whole set, and no skill may be deleted for having gone missing.
+   */
+  failedAgentIds: string[];
+  /** The roster's issue lines, for a caller that has not reported them already. */
+  agentIssues: string[];
+};
 
 /** Re-read skill documents only. */
 export function readPlayerOneSkillDocuments(params: {
@@ -42,15 +72,20 @@ export function readPlayerOneSkillDocuments(params: {
   stateDir: string;
   configHome: string;
   homeDir: string;
-}): SearchDocument[] {
+}): PlayerOneSkillDocuments {
   const config = loadPlayerOneConfig(params.configPath);
-  return readSkillDocuments({
-    config,
-    roster: readAgentRoster({ stateDir: params.stateDir, list: config.agents?.list }),
-    stateDir: params.stateDir,
-    configHome: params.configHome,
-    homeDir: params.homeDir,
-  });
+  const roster = readAgentRoster({ stateDir: params.stateDir, list: config.agents?.list });
+  return {
+    documents: readSkillDocuments({
+      config,
+      roster,
+      stateDir: params.stateDir,
+      configHome: params.configHome,
+      homeDir: params.homeDir,
+    }),
+    failedAgentIds: roster.failedIds,
+    agentIssues: roster.issues,
+  };
 }
 
 /**

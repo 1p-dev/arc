@@ -74,7 +74,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.configHome, "skills"), "tenant-managed");
 
-    const docs = readPlayerOneSkillDocuments({
+    const { documents: docs } = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -91,7 +91,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.stateDir, "skills"), "state-dir-only");
 
-    const docs = readPlayerOneSkillDocuments({
+    const { documents: docs } = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -105,7 +105,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.configHome, "skills"), "shared-root");
 
-    const docs = readPlayerOneSkillDocuments({
+    const { documents: docs } = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.configHome,
       configHome: tenant.configHome,
@@ -123,7 +123,7 @@ describe("skill roots on a container tenant", () => {
     const tenant = makeTenant();
     writeSkill(path.join(tenant.homeDir, ".agents", "skills"), "personal-agents");
 
-    const docs = readPlayerOneSkillDocuments({
+    const { documents: docs } = readPlayerOneSkillDocuments({
       configPath: tenant.configPath,
       stateDir: tenant.stateDir,
       configHome: tenant.configHome,
@@ -152,7 +152,7 @@ describe("skill roots on a container tenant", () => {
         stateDir: tenant.stateDir,
         configHome: tenant.configHome,
         homeDir: tenant.homeDir,
-      }).map((doc) => doc.source_id);
+      }).documents.map((doc) => doc.source_id);
 
       expect(ids).toContain("told-agents");
       expect(ids).not.toContain("ambient-agents");

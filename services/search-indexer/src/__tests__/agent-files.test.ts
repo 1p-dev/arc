@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
-import type { GatewayHistoryReader } from "../gateway-client.js";
+import { GatewayReaderHttpError, type GatewayHistoryReader } from "../gateway-client.js";
+import { readAgentRoster } from "../agent-roster.js";
 import { createServer } from "../server.js";
 import { readPlayerOneSkillDocuments } from "../sources/player-one.js";
 
@@ -59,7 +60,10 @@ const emptyGateway: GatewayHistoryReader = {
 };
 
 /** A state dir in agent-files mode: 1p.json has `agents` but no `list`, as on both hosts. */
-function createFixture(playerOneConfig: unknown = { agents: { defaults: {} } }): Fixture {
+function createFixture(
+  playerOneConfig: unknown = { agents: { defaults: {} } },
+  gatewayReader: GatewayHistoryReader = emptyGateway,
+): Fixture {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-agents-"));
   tempDirs.add(root);
   const stateDir = path.join(root, "state");
@@ -89,7 +93,7 @@ function createFixture(playerOneConfig: unknown = { agents: { defaults: {} } }):
     reindexIntervalMs: 0,
     fullSweepRetryDelayMs: 0,
   };
-  const server = createServer({ config, db, gatewayReader: emptyGateway });
+  const server = createServer({ config, db, gatewayReader });
   openServers.add(server);
   return { root, stateDir, configPath, configHome, db, server };
 }
@@ -136,6 +140,12 @@ function agentDocs(db: Database): Array<{ scope_key: string; title: string; body
 
 function agentDocIds(db: Database): string[] {
   return agentDocs(db).map((row) => row.scope_key);
+}
+
+function skillDocs(db: Database): Array<{ scope_key: string; title: string; body: string }> {
+  return db.prepare(
+    "SELECT scope_key, title, body FROM search_documents WHERE type = 'skill' ORDER BY scope_key",
+  ).all() as Array<{ scope_key: string; title: string; body: string }>;
 }
 
 function skillDocIds(db: Database): string[] {
@@ -225,12 +235,55 @@ describe("agents registered by file", () => {
     expect(agentDocIds(fixture.db)).toEqual(["agent:alpha"]);
     const run = latestRun(fixture.db);
     expect(run.status).toBe("done");
+    // Every bad file is counted; the first two by name take the run's samples.
     expect(run.error_count).toBe(3);
     expect(run.error_text).toContain("agent_file_invalid:broken:invalid_json");
-    expect(run.error_text).toContain("agent_file_invalid:nowrapper:missing_agent");
     expect(run.error_text).toContain("agent_file_invalid:mismatch:id_mismatch");
+    expect(run.error_text).toContain("+1 more");
     // The run row names the file, never what is in it.
     expect(run.error_text).not.toContain("sentinel-5521");
+    expect(readAgentRoster({ stateDir: fixture.stateDir }).issues).toEqual([
+      "agent_file_invalid:broken:invalid_json",
+      "agent_file_invalid:mismatch:id_mismatch",
+      "agent_file_invalid:nowrapper:missing_agent",
+    ]);
+  });
+
+  it("leaves the sessions room in the run summary, however many agent files are bad", async () => {
+    // Agents are read before sessions and a run keeps five error samples, first
+    // come first kept. Six bad files used to take all five, so the session that
+    // failed to index showed only as "+N more".
+    const goneSession = "agent:alpha:gone-session";
+    const fixture = createFixture(undefined, {
+      ...emptyGateway,
+      listCatalogPage: async () => ({
+        sessions: [{
+          sessionKey: goneSession,
+          sessionId: "gone-session",
+          updatedAt: 1,
+          rev: "1",
+          reportsRev: "1",
+          lineage: null,
+          title: null,
+          excluded: false,
+        }],
+      }),
+      readHistoryPage: async (sessionKey) => {
+        throw new GatewayReaderHttpError(404, `/sessions/${encodeURIComponent(sessionKey)}/history`);
+      },
+    });
+    writeAgent(fixture, "alpha");
+    for (const n of [1, 2, 3, 4, 5, 6]) writeRawAgentFile(fixture, `bad${n}`, "{ half-written");
+
+    await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+    const run = latestRun(fixture.db);
+    expect(run.status).toBe("done");
+    expect(run.error_count).toBe(7);
+    expect(run.error_text).toContain("agent_file_invalid:bad1:invalid_json");
+    expect(run.error_text).toContain("agent_file_invalid:bad2:invalid_json");
+    expect(run.error_text).not.toContain("agent_file_invalid:bad3");
+    expect(run.error_text).toContain(goneSession);
   });
 
   it("does not follow a symlinked agent directory out of the state dir, as the runtime does not", async () => {
@@ -272,6 +325,52 @@ describe("agents registered by file", () => {
 
     expect(agentDocs(fixture.db)[1]?.title).toBe("Beta, repaired");
     expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0, error_text: null });
+  });
+
+  it("keeps every last good document when no agent file can be used, rather than indexing a bare main", async () => {
+    // With every agent.json broken the runtime falls back to its bootstrap
+    // `main`, which has no entry. Indexing that replaced main's real document
+    // with an empty one titled "main".
+    const fixture = createFixture();
+    writeAgent(fixture, "main", { id: "main", name: "Main Real", identity: { theme: "harbour pilot" } });
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta" });
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:beta", "agent:main"]);
+
+    writeRawAgentFile(fixture, "main", "{ half-written");
+    writeRawAgentFile(fixture, "beta", "{ half-written");
+    await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:beta", "agent:main"]);
+    const main = agentDocs(fixture.db).find((row) => row.scope_key === "agent:main");
+    expect(main?.title).toBe("Main Real");
+    expect(main?.body).toContain("harbour pilot");
+    expect(agentDocs(fixture.db).find((row) => row.scope_key === "agent:beta")?.title).toBe("Beta");
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 2 });
+    expect(latestRun(fixture.db).error_text).toContain("agent_file_invalid:main:invalid_json");
+  });
+
+  // Root reads a file whatever its mode, so there is nothing to test as root.
+  it.skipIf(process.getuid?.() === 0)("keeps the last good document of an agent whose file cannot be read", async () => {
+    const fixture = createFixture();
+    writeAgent(fixture, "alpha", { id: "alpha", name: "Alpha" });
+    writeAgent(fixture, "beta");
+    await fixture.server.runDeltaReindex();
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+
+    const alphaFile = path.join(fixture.stateDir, "agents", "alpha", "agent.json");
+    fs.chmodSync(alphaFile, 0o000);
+    try {
+      await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+    } finally {
+      fs.chmodSync(alphaFile, 0o644);
+    }
+
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    expect(agentDocs(fixture.db)[0]?.title).toBe("Alpha");
+    const run = latestRun(fixture.db);
+    expect(run).toMatchObject({ status: "done", error_count: 1 });
+    expect(run.error_text).toContain("agent_file_invalid:alpha:unreadable_EACCES");
   });
 
   it("fails nothing and deletes nothing when 1p.json or the agents dir cannot be read", async () => {
@@ -346,6 +445,15 @@ describe("agents registered by file", () => {
   });
 });
 
+function readSkillIds(fixture: Fixture): string[] {
+  return readPlayerOneSkillDocuments({
+    configPath: fixture.configPath,
+    stateDir: fixture.stateDir,
+    configHome: fixture.configHome,
+    homeDir: path.join(fixture.root, "home"),
+  }).documents.map((doc) => doc.source_id);
+}
+
 describe("skills of agents registered by file", () => {
   it("reads the workspace skills of an agent that exists only as a file", () => {
     const fixture = createFixture();
@@ -353,13 +461,96 @@ describe("skills of agents registered by file", () => {
     writeSkill(path.join(workspace, "skills"), "alpha-only");
     writeAgent(fixture, "alpha", { id: "alpha", workspace });
 
-    const ids = readPlayerOneSkillDocuments({
-      configPath: fixture.configPath,
-      stateDir: fixture.stateDir,
-      configHome: fixture.configHome,
-      homeDir: path.join(fixture.root, "home"),
-    }).map((doc) => doc.source_id);
+    expect(readSkillIds(fixture)).toContain("alpha-only");
+  });
 
-    expect(ids).toContain("alpha-only");
+  it("gives agents.defaults.workspace to the default agent, which is not always main", () => {
+    // The runtime's rule (agent-scope.ts resolveAgentWorkspaceDir). Every other
+    // agent with no workspace of its own, main included, gets <state>/workspace-<id>.
+    const fixture = createFixture();
+    const sharedWorkspace = path.join(fixture.root, "defaults-workspace");
+    fs.writeFileSync(fixture.configPath, JSON.stringify({ agents: { defaults: { workspace: sharedWorkspace } } }));
+    writeAgent(fixture, "alpha", { id: "alpha", default: true });
+    writeAgent(fixture, "main", { id: "main" });
+    writeSkill(path.join(sharedWorkspace, "skills"), "defaults-workspace-skill");
+    writeSkill(path.join(fixture.stateDir, "workspace-main", "skills"), "main-own-skill");
+    writeSkill(path.join(fixture.stateDir, "workspace-alpha", "skills"), "alpha-fallback-skill");
+
+    const ids = readSkillIds(fixture);
+
+    expect(ids).toContain("defaults-workspace-skill");
+    expect(ids).toContain("main-own-skill");
+    expect(ids).not.toContain("alpha-fallback-skill");
+  });
+
+  it("deletes no skill while an agent's file is bad, since its workspace cannot be found", async () => {
+    const fixture = createFixture();
+    const betaWorkspace = path.join(fixture.root, "workspaces", "beta");
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-one");
+    writeSkill(path.join(betaWorkspace, "skills"), "beta-only");
+    writeAgent(fixture, "alpha");
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta", workspace: betaWorkspace });
+    await fixture.server.runDeltaReindex();
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one"]);
+
+    writeRawAgentFile(fixture, "beta", "{ half-written");
+    // New skills still arrive while deletions wait.
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-two");
+    await expect(fixture.server.runDeltaReindex()).resolves.toMatchObject({ ok: true });
+
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one", "skill:managed-two"]);
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:beta"]);
+    // The agent's file is the one error; holding back the skill sweep is not another.
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+
+    // Repaired, the sweep runs again and removes what is really gone.
+    writeAgent(fixture, "beta", { id: "beta", name: "Beta", workspace: betaWorkspace });
+    fs.rmSync(path.join(fixture.configHome, "skills", "managed-one"), { recursive: true });
+    await fixture.server.runDeltaReindex();
+
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-two"]);
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0, error_text: null });
+  });
+
+  it("applies the same rules through the skills scope endpoint, never wiping the skills", async () => {
+    const fixture = createFixture();
+    const betaWorkspace = path.join(fixture.root, "workspaces", "beta");
+    writeSkill(path.join(fixture.configHome, "skills"), "managed-one");
+    writeSkill(path.join(betaWorkspace, "skills"), "beta-only");
+    writeAgent(fixture, "beta", { id: "beta", workspace: betaWorkspace });
+
+    const first = await postScope(fixture.server, "skills");
+    expect(first.json).toMatchObject({ ok: true, indexed: 2, deleted: 0, errors: 0 });
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one"]);
+    const managedBody = skillDocs(fixture.db)[1]?.body;
+
+    // A bad agent file: its workspace's skills stay, and the run says why.
+    writeRawAgentFile(fixture, "beta", "{ half-written");
+    const held = await postScope(fixture.server, "skills");
+    expect(held).toMatchObject({ status: 200, json: { ok: true, deleted: 0, errors: 1 } });
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one"]);
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+    expect(latestRun(fixture.db).error_text).toContain("agent_file_invalid:beta:invalid_json");
+
+    // An agents path that cannot be listed: the run finishes and deletes nothing.
+    const agentsDir = path.join(fixture.stateDir, "agents");
+    fs.renameSync(agentsDir, `${agentsDir}.moved`);
+    fs.writeFileSync(agentsDir, "not a directory");
+    const unreadable = await postScope(fixture.server, "skills");
+    expect(unreadable).toMatchObject({ status: 200, json: { ok: true, deleted: 0, errors: 1 } });
+    expect(skillDocIds(fixture.db)).toEqual(["skill:beta-only", "skill:managed-one"]);
+    expect(skillDocs(fixture.db)[1]?.body).toBe(managedBody);
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 1 });
+    expect(latestRun(fixture.db).error_text).toContain("skills_read_failed:agents_dir_unreadable");
+
+    // Readable again and the agent repaired: what is really gone is removed.
+    fs.rmSync(agentsDir);
+    fs.renameSync(`${agentsDir}.moved`, agentsDir);
+    writeAgent(fixture, "beta", { id: "beta", workspace: betaWorkspace });
+    fs.rmSync(path.join(betaWorkspace, "skills", "beta-only"), { recursive: true });
+    const swept = await postScope(fixture.server, "skills");
+    expect(swept.json).toMatchObject({ ok: true, deleted: 1, errors: 0 });
+    expect(skillDocIds(fixture.db)).toEqual(["skill:managed-one"]);
+    expect(latestRun(fixture.db)).toMatchObject({ status: "done", error_count: 0, error_text: null });
   });
 });

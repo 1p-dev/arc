@@ -28,6 +28,11 @@ import path from "node:path";
 // so the caller can keep that agent's last good document and move on. Only an
 // agents directory that cannot be listed at all throws, and the caller then
 // keeps every agent document it has.
+//
+// The roster itself stays a faithful copy, so it answers the bootstrap `main`
+// whenever the runtime would, including when files exist but none of them
+// could be used. `bootstrap` says when that happened, and what the index does
+// about it is the caller's policy (sources/player-one.ts).
 
 /** The fields of an agents.list entry this service reads. Everything is optional: files are not schema-checked here. */
 export type AgentRosterEntry = {
@@ -56,6 +61,13 @@ export type AgentRoster = {
   /** In the runtime's composed order: list entries first, then file-only agents by id. */
   agents: RegisteredAgent[];
   defaultId: string;
+  /**
+   * True when nothing usable is registered, so `agents` is the runtime's
+   * bootstrap `main` with no entry behind it. That includes a state dir whose
+   * every agent.json is broken: `failedIds` then says the bootstrap answer is
+   * a guess, not a fact.
+   */
+  bootstrap: boolean;
   /** One line per agent file that was skipped, for the run's error summary. */
   issues: string[];
   /** Agent directories whose agent.json exists but could not be used. */
@@ -87,7 +99,13 @@ export function readAgentRoster(params: { stateDir: string; list?: unknown }): A
 
   // listAgentIds: the bootstrap id answers only when nothing at all is registered.
   if (composed.length === 0) {
-    return { agents: [{ id: BOOTSTRAP_AGENT_ID, entry: {} }], defaultId: BOOTSTRAP_AGENT_ID, issues, failedIds };
+    return {
+      agents: [{ id: BOOTSTRAP_AGENT_ID, entry: {} }],
+      defaultId: BOOTSTRAP_AGENT_ID,
+      bootstrap: true,
+      issues,
+      failedIds,
+    };
   }
   const agents: RegisteredAgent[] = [];
   const seen = new Set<string>();
@@ -100,7 +118,7 @@ export function readAgentRoster(params: { stateDir: string; list?: unknown }): A
   // resolveDefaultAgentId, less its filter on imported (a2a) agents, which lives
   // in a runtime registry this service cannot see.
   const defaultId = (agents.find((agent) => agent.entry.default === true) ?? agents[0])?.id ?? BOOTSTRAP_AGENT_ID;
-  return { agents, defaultId, issues, failedIds };
+  return { agents, defaultId, bootstrap: false, issues, failedIds };
 }
 
 /** listAgentEntryFiles: one bad file never blocks the rest. */
