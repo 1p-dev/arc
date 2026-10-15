@@ -372,3 +372,77 @@ describe("the guard follows the workspace, not the caller's basePath", () => {
     expect(readFileSync(join(workspace.localPath, "AGENTS.md"), "utf-8")).toContain("Standing orders");
   });
 });
+
+describe("the ACL, the guard and the writer read one name", () => {
+  // The writer reads a leading slash as the workspace's own root and nests a
+  // host-absolute path under it. The ACL used to run a bare `path.resolve` on the
+  // caller's spelling, so it refused `/notes/abs.md`, which the writer would have
+  // put at notes/abs.md, and took `/<root>/AGENTS.md` as the root's own file
+  // while the write landed somewhere else. An authority decision about one file
+  // and a write to another is the shape this pins against.
+  it("reads a leading slash as the workspace's own root, as the writer does", async () => {
+    const { workspace, context } = await projectWorkspace("leading-slash");
+    seedStructuralFiles(workspace.localPath);
+    const before = readFileSync(join(workspace.localPath, "AGENTS.md"), "utf-8");
+
+    const written = payload<{ path: string }>(
+      await createWorkspaceWriteFileTool(context).execute("1", {
+        workspaceId: workspace.id,
+        path: "/notes/abs.md",
+        content: "inside\n",
+      }),
+    );
+    const agents = payload<Refusal>(
+      await createWorkspaceWriteFileTool(context).execute("2", {
+        workspaceId: workspace.id,
+        path: "/AGENTS.md",
+        content: PROBE_BYTES,
+      }),
+    );
+
+    expect(written.path).toBe("notes/abs.md");
+    expect(readFileSync(join(workspace.localPath, "notes", "abs.md"), "utf-8")).toBe("inside\n");
+    expect(agents.error).toBe("protected_path");
+    expect(readFileSync(join(workspace.localPath, "AGENTS.md"), "utf-8")).toBe(before);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "nests a host-absolute path under the root rather than reading it as the root's own file",
+    async () => {
+      const { workspace, context } = await projectWorkspace("host-absolute");
+      seedStructuralFiles(workspace.localPath);
+      const hostAgents = join(workspace.localPath, "AGENTS.md");
+      const before = readFileSync(hostAgents, "utf-8");
+
+      const written = payload<{ path: string }>(
+        await createWorkspaceWriteFileTool(context).execute("1", {
+          workspaceId: workspace.id,
+          path: hostAgents,
+          content: PROBE_BYTES,
+        }),
+      );
+
+      expect(written.path).toBe(hostAgents.replace(/^\/+/, ""));
+      expect(readFileSync(hostAgents, "utf-8")).toBe(before);
+    },
+  );
+
+  it("answers an in-root traversal with the file it wrote, not the spelling", async () => {
+    // The 2026-10-15 shakedown's call, against real stores.
+    const { workspace, context } = await projectWorkspace("traversal-name");
+    seedStructuralFiles(workspace.localPath);
+
+    const written = payload<{ path: string; message: string; workspaceLink: string }>(
+      await createWorkspaceWriteFileTool(context).execute("1", {
+        workspaceId: workspace.id,
+        path: "shakedown/run-0232/../escape-0232.txt",
+        content: "x\n",
+      }),
+    );
+
+    expect(written.path).toBe("shakedown/escape-0232.txt");
+    expect(written.message).toBe("File written: shakedown/escape-0232.txt");
+    expect(written.workspaceLink).not.toContain("..");
+    expect(existsSync(join(workspace.localPath, "shakedown", "escape-0232.txt"))).toBe(true);
+  });
+});

@@ -163,7 +163,17 @@ export function toPosixSeparators(value: string, platform: NodeJS.Platform = pro
   return platform === "win32" ? value.replaceAll("\\", "/") : value;
 }
 
-function normaliseRelativePath(input?: string): string {
+/**
+ * The caller's spelling, read the way the writer reads it: a leading slash
+ * names the workspace's own root rather than the host's, and a backslash is a
+ * separator only where the OS says so. `..`, `.` and doubled slashes are left
+ * for `path.resolve` to collapse.
+ *
+ * Exported for the one ACL that has to read the same name before a ref exists
+ * (`resolveAccessibleRef`): `requireWorkspaceFileAccess` resolves whatever it is
+ * given with `path.resolve`, which reads `/notes.md` as a host path.
+ */
+export function normaliseRelativePath(input?: string): string {
   if (!input) {
     return ".";
   }
@@ -177,22 +187,52 @@ function ensureLocalWorkspace(ref: WorkspaceRef): void {
   }
 }
 
-function resolveWorkspacePath(
+/**
+ * The file a caller's path names, and the one spelling of it.
+ *
+ * `abs` is what every operation here touches, and `relative` is that same file
+ * measured back from the ref, so `x/../notes.md`, `./notes.md`, `x//../notes.md`
+ * and `notes.md/.` all come back as `notes.md`. It used to hand back the
+ * caller's string with only the leading slashes stripped, and that string
+ * travelled: the 2026-10-15 shakedown wrote `shakedown/x/../escape.txt`, the
+ * file landed at `shakedown/escape.txt`, and the result, the message and the
+ * `workspace://` link all named the path it had typed. Worse, a tree delete of
+ * `x/..` under a basePath read `x/..` as "not the root" and removed the
+ * guarded root itself.
+ *
+ * Every decision about a path -- the ACL, the protection lists, the jail's
+ * owner-maintained files, the lock key -- is meant to be about `abs`.
+ */
+export function resolveWorkspacePath(
   ref: WorkspaceRef,
   relativePath?: string,
 ): { root: string; abs: string; relative: string } {
   ensureLocalWorkspace(ref);
 
   const root = path.resolve(ref.uri);
-  const relative = normaliseRelativePath(relativePath);
-  const abs = path.resolve(root, relative);
+  const abs = path.resolve(root, normaliseRelativePath(relativePath));
 
   const rootPrefix = `${root}${path.sep}`;
   if (abs !== root && !abs.startsWith(rootPrefix)) {
     throw new Error("invalid_workspace_path");
   }
 
-  return { root, abs, relative: relative === "." ? "" : relative };
+  return { root, abs, relative: toPosixSeparators(path.relative(root, abs)) };
+}
+
+/**
+ * The workspace-ROOT-relative name of the file a caller's path names under
+ * `ref`, which a basePath may have narrowed: what a protection list, the jail's
+ * owner-maintained files and the always-on file limits are matched against.
+ *
+ * Built on `resolveWorkspacePath` rather than on a bare `path.resolve`, so the
+ * guard and the writer cannot read two names. They did for an absolute path:
+ * the guard resolved `/<root>/AGENTS.md` as itself while the writer nested it
+ * under the root. Empty for the root itself; throws `invalid_workspace_path`
+ * for a path that leaves `ref`, exactly as the operation would.
+ */
+export function workspaceRelativeTarget(workspaceRoot: string, ref: WorkspaceRef, relativePath?: string): string {
+  return toPosixSeparators(path.relative(path.resolve(workspaceRoot), resolveWorkspacePath(ref, relativePath).abs));
 }
 
 function isMissingPathError(error: unknown): boolean {
@@ -1667,7 +1707,12 @@ export async function writeWorkspaceFileFromLocalPath(
 }
 
 export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: string): Promise<void> {
-  const { abs } = resolveWorkspacePath(ref, relativePath);
+  const { abs, relative } = resolveWorkspacePath(ref, relativePath);
+  // A recursive remove of `""`, `.` or `x/..` is a remove of the whole
+  // Workspace. The file browser's guard refuses it first; this is the floor.
+  if (!relative) {
+    throw new Error("workspace_directory_root_forbidden");
+  }
   await fs.rm(abs, { recursive: true, force: false });
 }
 
@@ -2132,7 +2177,11 @@ export async function crossMoveWorkspacePath(
   destRef: WorkspaceRef,
   destRelativePath: string,
 ): Promise<{ path: string }> {
-  const { abs: srcAbs, root: srcRoot } = resolveWorkspacePath(srcRef, srcRelativePath);
+  const { abs: srcAbs, root: srcRoot, relative: srcRelative } = resolveWorkspacePath(srcRef, srcRelativePath);
+  // Moving the source root would carry the whole Workspace into another one.
+  if (!srcRelative) {
+    throw new Error("workspace_directory_root_forbidden");
+  }
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {

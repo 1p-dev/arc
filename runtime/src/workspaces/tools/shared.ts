@@ -6,7 +6,9 @@
 
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
+import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
+import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
@@ -21,7 +23,14 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
-import { getWorkspaceProtection, matchProtectedEntry, protectedEntryFor, toPosixSeparators } from "../files.js";
+import {
+  getWorkspaceProtection,
+  matchProtectedEntry,
+  normaliseRelativePath,
+  protectedEntryFor,
+  resolveWorkspacePath,
+  workspaceRelativeTarget,
+} from "../files.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -78,9 +87,14 @@ export type ResolvedToolWorkspaceId =
     }
   | { ok: false; code: typeof WORKSPACE_ID_REQUIRED_CODE; message: string };
 
+/** The calling agent: the call's own id, else the one its session key names. */
+function callerAgentId(context: WorkspaceCallerContext): string {
+  return context.agentId?.trim() || /^agent:([^:]+):/.exec(context.sessionKey ?? "")?.[1] || "";
+}
+
 /** The calling agent's own workspace (`kind = 'agent'`), or null. The agent comes from the call, else from its session key. */
 function ownAgentWorkspace(context: WorkspaceCallerContext): { id: string; name: string } | null {
-  const agentId = context.agentId?.trim() || /^agent:([^:]+):/.exec(context.sessionKey ?? "")?.[1] || "";
+  const agentId = callerAgentId(context);
   if (!agentId) {
     return null;
   }
@@ -143,9 +157,19 @@ export async function resolveAccessibleRef(
   workspace: Workspace;
   ref: WorkspaceRef;
 }> {
+  // The ACL reads the name the writer will: `requireWorkspaceFileAccess` runs a
+  // bare `path.resolve`, which takes `/<root>/engram/x.md` as itself (Memory
+  // rights) while `resolveWorkspacePath` nests it under the root (Workspace
+  // rights), and refuses `/notes.md` that the writer reads as the root's own.
   const access =
     relativePath !== undefined
-      ? await requireWorkspaceFileAccess(workspaceId, basePath, relativePath, context, requirement)
+      ? await requireWorkspaceFileAccess(
+          workspaceId,
+          basePath,
+          normaliseRelativePath(relativePath),
+          context,
+          requirement,
+        )
       : await requireWorkspaceBasePathAccess(workspaceId, basePath, context, requirement);
   const uri = access.basePath ? path.join(access.workspace.localPath, access.basePath) : access.workspace.localPath;
   if (access.basePath) {
@@ -228,10 +252,12 @@ export async function withWorkspaceFileLocks<T>(keys: string[], fn: () => Promis
 
 // Canonical lock key for a workspace file. resolveAccessibleRef has already folded the
 // basePath into ref.uri and the access guard resolves slug/UUID aliases to one
-// localPath, so path.resolve collapses every basePath/path split that points
-// at the same physical file onto a single key.
+// localPath, so the resolver collapses every basePath/path split that points
+// at the same physical file onto a single key. It is the writer's resolver and
+// not a bare path.resolve, which keyed `/<root>/a.md` on one file while the
+// write landed on another.
 export function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
-  return path.resolve(ref.uri, relPath);
+  return resolveWorkspacePath(ref, relPath).abs;
 }
 
 export async function flowdownCompilePlanLockMessage(
@@ -264,7 +290,7 @@ export async function flowdownCompilePlanLockMessage(
   }
   const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
   const hitsPlan = targets.some((target) => {
-    const resolved = path.resolve(target.ref.uri, target.relPath);
+    const resolved = resolveWorkspacePath(target.ref, target.relPath).abs;
     // Two routes to one file. The job's workspace uri and the caller's ref can
     // be different spellings of the same directory -- `~/.1p` is a
     // symlink onto `~/.1p` on every migrated host -- and a `===` plus a
@@ -328,6 +354,10 @@ const VERB_WORDING: Record<WorkspaceMutationVerb, string> = {
  * deletes, renames and moves are not, because nothing hands an ordinary agent
  * a reason to remove memory files, and Engram maintains its own tree through
  * its own tools. `AGENTS.md` is never exempt.
+ *
+ * The jail's arm: when `caller` is a jailed agent, the owner-maintained files
+ * (`jailOwnerMaintainedRefusal`) are refused too, on every verb and with no
+ * memory exemption. It lives here so it reads the same name as the rest.
  */
 export function structuralPathRefusal(args: {
   resolved: {
@@ -340,22 +370,35 @@ export function structuralPathRefusal(args: {
   relPath: string;
   verb: WorkspaceMutationVerb;
   toolName: string;
+  /**
+   * The calling agent, for the jail's arm. An agent tool passes its context; a
+   * caller with no agent behind it (an A2A landing) leaves it out.
+   */
+  caller?: WorkspaceCallerContext;
 }): { code: string; message: string } | null {
-  const { resolved, relPath, verb, toolName } = args;
-  const absolute = path.resolve(resolved.ref.uri, relPath);
-  // Folded only where the OS says a backslash is a separator. `299847619` gave
-  // the write resolver `toPosixSeparators` and left this one folding on every
-  // platform, so on POSIX the guard read a name the writer never would: the
-  // 0.3.212 shakedown (abnormality 1) watched it refuse `engram\x.txt` and say
-  // `engram/x.txt`, a file that was never in play -- the write would have put it
-  // at the workspace root, outside the protected tree. Fails closed, so it was
-  // never a hole, but the two resolvers have to read ONE name for the refusal to
-  // be about the path the caller actually gave.
-  const workspaceRelative = toPosixSeparators(path.relative(resolved.workspaceRoot, absolute));
+  const { resolved, relPath, verb, toolName, caller } = args;
+  // The name the operation will touch, from the writer's own resolver, measured
+  // from the WORKSPACE root. Two earlier versions of this line each read a name
+  // the writer never would. Folding a backslash on every platform refused
+  // `engram\x.txt` as `engram/x.txt` on POSIX, where the write puts that one
+  // file at the root (0.3.212 shakedown, abnormality 1). A bare `path.resolve`
+  // read `/<root>/AGENTS.md` as the root's AGENTS.md while the writer nested
+  // it. Both failed closed. The jail's gate, which used to sit in each tool and
+  // read the raw string, failed open (2026-10-15).
+  const workspaceRelative = workspaceRelativeTarget(resolved.workspaceRoot, resolved.ref, relPath);
   if (!workspaceRelative) {
     // The root is refused by each tool in its own words; this guard is about
     // what is inside it.
     return null;
+  }
+  if (caller && callerIsJailed(caller)) {
+    const jailed = jailOwnerMaintainedRefusal(workspaceRelative, verb);
+    if (jailed) {
+      console.warn(
+        `[workspace-guard] ${toolName} refused: owner-maintained path "${workspaceRelative}" for jailed agent ${callerAgentId(caller)} in workspace ${resolved.workspaceId}`,
+      );
+      return jailed;
+    }
   }
   const protection = getWorkspaceProtection(resolved.workspace);
   const mutatesContent = verb === "write" || verb === "edit";
@@ -383,6 +426,57 @@ export function structuralPathRefusal(args: {
 
 function normaliseEntry(entry: string): string {
   return entry.trim().toLowerCase();
+}
+
+/**
+ * Whether the caller is a jailed agent. Fails CLOSED: the gate this replaces
+ * caught an error from the check and let the write through, which left the
+ * owner-maintained files guarded only when nothing went wrong.
+ */
+function callerIsJailed(caller: WorkspaceCallerContext): boolean {
+  const agentId = callerAgentId(caller);
+  if (!agentId) {
+    return false;
+  }
+  try {
+    return isAgentJailed(agentId);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * What a JAILED agent may not change in a workspace, whatever the verb:
+ * `AGENTS.md` and `ROLE.md` at the root and the `KNOWLEDGE/` tree, which its
+ * owner maintains (with `sandbox_agent_edit`), and the canon's agent-write-only
+ * files, which only `suggestion_record` writes.
+ *
+ * Decided on the workspace-root-relative name the operation touches. The gate
+ * this replaces read the caller's string with one `./` stripped, so
+ * `x/../ROLE.md`, `.//ROLE.md`, `ROLE.md/.`, `x/../KNOWLEDGE/a.md`,
+ * `SUGGESTIONS.md/.` and `{basePath: "KNOWLEDGE", path: "a.md"}` all wrote the
+ * file it existed to protect. It also ran on write and edit only, so a jailed
+ * agent could delete or move the same files. Case-insensitive, because a
+ * case-insensitive mount opens `role.md` as `ROLE.md`.
+ */
+function jailOwnerMaintainedRefusal(
+  workspaceRelative: string,
+  verb: WorkspaceMutationVerb,
+): { code: string; message: string } | null {
+  const name = workspaceRelative.toLowerCase();
+  if (isAgentWriteOnlyWorkspaceFile(workspaceRelative)) {
+    return {
+      code: "protected_path",
+      message: `"${workspaceRelative}" is the notebook suggestion_record keeps for your owner and cannot be ${VERB_WORDING[verb]} here. Add to it with suggestion_record.`,
+    };
+  }
+  if (name === "agents.md" || name === "role.md" || name === "knowledge" || name.startsWith("knowledge/")) {
+    return {
+      code: "protected_path",
+      message: `"${workspaceRelative}" is owner-maintained and cannot be ${VERB_WORDING[verb]}. Use suggestion_record to note what you would like changed; your owner maintains AGENTS.md, ROLE.md and KNOWLEDGE/.`,
+    };
+  }
+  return null;
 }
 
 /** What the caller should do instead, per entry. */

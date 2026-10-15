@@ -26,7 +26,6 @@ import {
   WorkspaceSearchInput,
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
-import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
@@ -49,8 +48,9 @@ import {
   moveWorkspaceFile,
   protectedPathsWithin,
   readWorkspaceFileBounded,
+  resolveWorkspacePath,
   searchWorkspace,
-  toPosixSeparators,
+  workspaceRelativeTarget,
   writeWorkspaceFileFromPath,
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
@@ -254,28 +254,6 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
 // workspace_write_file — write/overwrite a file
 // ---------------------------------------------------------------------------
 
-/**
- * Protected paths a sandboxed agent cannot write to its own workspace.
- * KNOWLEDGE/ is owner-maintained; SUGGESTIONS.md is append-only via the
- * suggestion_record tool. Enforced in workspace_write_file below.
- */
-function isProtectedSandboxPath(relPath: string): boolean {
-  const normalised = relPath.replace(/^\.?\//, "").toLowerCase();
-  // The name is the canon's, not this file's: the same fact gates the fs
-  // bridge's read side, and two spellings is how one of them ends up covering
-  // a path the other does not.
-  if (isAgentWriteOnlyWorkspaceFile(normalised)) {
-    return true;
-  }
-  if (normalised === "agents.md" || normalised === "role.md") {
-    return true;
-  }
-  if (normalised.startsWith("knowledge/")) {
-    return true;
-  }
-  return false;
-}
-
 export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_write_file",
@@ -330,28 +308,6 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         }
       }
 
-      // Protected paths: a sandboxed agent writing into its OWN workspace is
-      // blocked from touching identity / knowledge / suggestions files.
-      // AGENTS.md / ROLE.md / KNOWLEDGE/ are owner-maintained; SUGGESTIONS.md
-      // is append-only via suggestion_record (not workspace_write_file).
-      // The owner (main) writing into a sandboxed agent's workspace goes
-      // through sandbox_agent_edit, not this tool directly.
-      if (context.agentId && relPath) {
-        try {
-          const { isAgentJailed } = await import("../../agents/policy/local-resource-principal.js");
-          if (isAgentJailed(context.agentId) && isProtectedSandboxPath(relPath)) {
-            return refuse(
-              "protected_path",
-              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
-            );
-          }
-        } catch {
-          // Fail open: if the sandbox check errors, allow the write. The
-          // owner-only edit path is the real security boundary; this is
-          // an ergonomic guardrail for sandboxed agents.
-        }
-      }
-
       try {
         let effectiveWsId: string;
         let effectiveBasePath: string | undefined;
@@ -380,11 +336,14 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         effectiveWsId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
         const ref = resolved.ref;
+        // Every guard below, the jail's owner-maintained files included, reads
+        // the name the write will land on rather than the caller's spelling.
         const structural = structuralPathRefusal({
           resolved,
           relPath,
           verb: "write",
           toolName: "workspace_write_file",
+          caller: context,
         });
         if (structural) {
           return refuse(structural.code, structural.message);
@@ -393,18 +352,21 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         if (planLockMessage) {
           return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
+        // The file the write lands on, relative to the ref: `x/../notes.md` is
+        // `notes.md` to every check that matches a name.
+        const target = resolveWorkspacePath(ref, relPath).relative;
 
         // A job-scoped write whose path names a mounted folder would land beside
         // the mount rather than in it, and nothing downstream would say so: the
         // sync keeps reporting success for the empty folder it watches. Refuse
         // it before anything is written, and name the call that works.
-        if (effectiveBasePath && relPath.includes("/")) {
+        if (effectiveBasePath && target.includes("/")) {
           let conflict: string | undefined;
           try {
             conflict = mountShadowConflict({
               workspaceRoot: resolved.workspaceRoot,
               basePath: effectiveBasePath,
-              relativePath: relPath,
+              relativePath: target,
               mounts: await workspaceMountList(effectiveWsId),
             });
           } catch {
@@ -420,7 +382,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         // anything is written, with what to cut (operator decision of
         // 2026-09-25). The content is read only for those names.
         if (!effectiveBasePath) {
-          const tooLarge = workspaceFileSaveRefusal(relPath, () => {
+          const tooLarge = workspaceFileSaveRefusal(target, () => {
             if (content !== undefined) {
               return content;
             }
@@ -460,23 +422,25 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         }
 
         // Update planUpdatedAt when plan.md is written. Two shapes accepted:
-        //   relPath === "plan.md"            -> workspace-root plan.md (legacy)
-        //   relPath ends with "/plan.md"    -> job-scoped plan.md
+        //   result.path === "plan.md"          -> workspace-root plan.md (legacy)
+        //   result.path ends with "/plan.md"  -> job-scoped plan.md
         // The matching basePath is the directory portion before /plan.md
         // (empty string for the legacy case). The base workspace URI is
         // resolved without effectiveBasePath since that's what the job's
-        // workspaces[0].uri stores.
-        if (!temp && (relPath === "plan.md" || relPath.endsWith("/plan.md"))) {
+        // workspaces[0].uri stores. Read from the path written, not the one
+        // asked for: `x/../plan.md` gave a basePath of `x/..`.
+        const writtenPath = result.path;
+        if (!temp && (writtenPath === "plan.md" || writtenPath.endsWith("/plan.md"))) {
           const baseRef: WorkspaceRef = {
             provider: "local",
             uri: resolved.workspaceRoot,
           };
           const planBasePath =
-            relPath === "plan.md"
+            writtenPath === "plan.md"
               ? (effectiveBasePath ?? "")
               : effectiveBasePath
-                ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}`
-                : relPath.slice(0, -"/plan.md".length);
+                ? `${effectiveBasePath}/${writtenPath.slice(0, -"/plan.md".length)}`
+                : writtenPath.slice(0, -"/plan.md".length);
           updatePlanTimestampForWorkspace(baseRef.uri, planBasePath).catch(() => {});
         }
 
@@ -570,23 +534,6 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         return err("empty_old_string", "old_string cannot be empty. Use workspace_write_file to create a new file.");
       }
 
-      // Protected paths: same rule as workspace_write_file. Sandboxed agents
-      // can't touch their own identity/knowledge/suggestions files via edit
-      // either.
-      if (context.agentId) {
-        try {
-          const { isAgentJailed } = await import("../../agents/policy/local-resource-principal.js");
-          if (isAgentJailed(context.agentId) && isProtectedSandboxPath(relPath)) {
-            return refuse(
-              "protected_path",
-              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
-            );
-          }
-        } catch {
-          /* fail open, same as write */
-        }
-      }
-
       // Resolve the ref BEFORE taking the lock so the key is the canonical
       // absolute path (folds away basePath/path-split aliases of one file).
       let ref: WorkspaceRef;
@@ -597,11 +544,13 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
+        // The same guard as workspace_write_file, the jail's arm included.
         const structural = structuralPathRefusal({
           resolved,
           relPath,
           verb: "edit",
           toolName: "workspace_edit_file",
+          caller: context,
         });
         if (structural) {
           return refuse(structural.code, structural.message);
@@ -677,16 +626,19 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           // The same refusal as a whole-file write: an edit that leaves an
           // always-on file over the limit is not saved (operator decision of
           // 2026-09-25).
-          const tooLarge = effectiveBasePath ? null : workspaceFileSaveRefusal(relPath, () => updated);
+          const tooLarge = effectiveBasePath
+            ? null
+            : workspaceFileSaveRefusal(resolveWorkspacePath(ref, relPath).relative, () => updated);
           if (tooLarge) {
             return refuse(INSTRUCTION_FILE_TOO_LARGE, tooLarge);
           }
 
           const result = await writeWorkspaceFileFromText(ref, relPath, updated, true, revalidateWorkspaceCommit);
 
-          const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+          // Spelt from the path written, as the write tool's link is.
+          const linkPath = effectiveBasePath ? `${effectiveBasePath}/${result.path}` : result.path;
           emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
-          const workspaceLink = workspaceMarkdownLink(path.basename(relPath), effectiveWorkspaceId, linkPath);
+          const workspaceLink = workspaceMarkdownLink(path.basename(result.path), effectiveWorkspaceId, linkPath);
           // A surgical edit is the behaviour the rewrite warning asks for, so
           // it resets the streak rather than counting toward it.
           clearFullRewrites(rewriteScope(context), linkPath);
@@ -751,12 +703,19 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         // ordinary file ONTO one creates it, which is a write by another name
         // and is answered as one.
         const structural =
-          structuralPathRefusal({ resolved: source, relPath, verb: "move", toolName: "workspace_move_file" }) ??
+          structuralPathRefusal({
+            resolved: source,
+            relPath,
+            verb: "move",
+            toolName: "workspace_move_file",
+            caller: context,
+          }) ??
           structuralPathRefusal({
             resolved: destination,
             relPath: destinationPath,
             verb: "write",
             toolName: "workspace_move_file",
+            caller: context,
           });
         if (structural) {
           return refuse(structural.code, structural.message);
@@ -831,7 +790,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
         if (recursive === true) {
-          return await deleteTree({ resolved, relPath, confirm });
+          return await deleteTree({ resolved, relPath, confirm, context });
         }
         // The branch the 0.3.198 shakedown walked through: the recursive form
         // asked the protection list, the single-file form never did.
@@ -840,6 +799,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           relPath,
           verb: "delete",
           toolName: "workspace_delete_file",
+          caller: context,
         });
         if (structural) {
           return refuse(structural.code, structural.message);
@@ -908,8 +868,9 @@ async function deleteTree(args: {
   resolved: Awaited<ReturnType<typeof resolveAccessibleRef>>;
   relPath: string;
   confirm?: string;
+  context: WorkspaceCallerContext;
 }) {
-  const { resolved, relPath, confirm } = args;
+  const { resolved, relPath, confirm, context } = args;
   if (typeof confirm !== "string" || confirm.trim() !== relPath.trim()) {
     return refuse(
       "workspace_delete_confirm_required",
@@ -917,12 +878,10 @@ async function deleteTree(args: {
     );
   }
   // The workspace-root-relative path, resolved rather than string-joined: a
-  // protection list is matched by name, and "flows/../engram" is engram.
-  const absolute = path.resolve(resolved.ref.uri, relPath);
-  // Platform-conditional, for the reason `structuralPathRefusal` gives: the
-  // recursive delete decides protection on the same name the single-file guard
-  // does, and neither may invent a separator the OS does not have.
-  const workspaceRelative = toPosixSeparators(path.relative(resolved.workspaceRoot, absolute));
+  // protection list is matched by name, and "flows/../engram" is engram. The
+  // one resolver `structuralPathRefusal` uses too, so the recursive delete
+  // decides on the name the single-file guard does and the delete removes.
+  const workspaceRelative = workspaceRelativeTarget(resolved.workspaceRoot, resolved.ref, relPath);
   if (!workspaceRelative) {
     // Answered here rather than by the files layer's own root refusal, so the
     // message names the thing the caller did instead of an error code.
@@ -936,6 +895,7 @@ async function deleteTree(args: {
     relPath,
     verb: "delete",
     toolName: "workspace_delete_file",
+    caller: context,
   });
   if (structural) {
     return refuse(structural.code, structural.message);

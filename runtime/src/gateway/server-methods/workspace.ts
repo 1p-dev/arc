@@ -33,7 +33,7 @@ import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
 import { isOAuthProvider } from "../../orchestration/types.js";
-import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestration/types.js";
+import type { FormProvider, OAuthProvider, SyncDirection, Workspace } from "../../orchestration/types.js";
 import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
@@ -47,9 +47,11 @@ import {
   listWorkspaceDirectory,
   mkdirWorkspace,
   moveWorkspacePath,
+  protectedPathsWithin,
   readWorkspaceFileForDownload,
   renameWorkspacePath,
   searchWorkspace,
+  workspaceRelativeTarget,
   writeWorkspaceFileFromBase64,
 } from "../../workspaces/files.js";
 import { workspaceFormProvidersList, workspaceRemoteConnectForm } from "../../workspaces/form-providers.js";
@@ -106,6 +108,40 @@ function refuseEngramWorkspaceMutation(workspace: { agentId?: string | null }, r
     message: "Engram's agent workspace is fixed. Configure only its Model Router rule.",
   });
   return true;
+}
+
+/**
+ * The protected-path refusal for a file-browser call that removes or relocates
+ * what `rawPath` names, or null.
+ *
+ * Decided on the entry the operation will touch, not on the string the caller
+ * sent. The guard used to match the raw string, so `x/../AGENTS.md` and
+ * `x/../engram` were "not protected" until the files layer resolved them and
+ * removed them (recursively, for a delete), and `x/..` or an empty path named
+ * the Workspace root, which no list names and every list is inside. Both kinds
+ * of entry count: the path itself is protected, sits in a protected tree, or
+ * contains a protected entry. A path that leaves the root is left to the
+ * operation, which refuses it in its own words.
+ */
+function destructiveProtectionRefusal(
+  workspace: Workspace,
+  rawPath: string,
+  verb: "deleted" | "renamed" | "moved",
+): { code: "protected_path"; message: string } | null {
+  let target: string;
+  try {
+    target = workspaceRelativeTarget(workspace.localPath, { provider: "local", uri: workspace.localPath }, rawPath);
+  } catch {
+    return null;
+  }
+  if (!target) {
+    return { code: "protected_path", message: `The Workspace root itself cannot be ${verb}. Name a path inside it.` };
+  }
+  const protection = getWorkspaceProtection(workspace);
+  if (isProtectedPath(protection, target) || protectedPathsWithin(protection, target).length > 0) {
+    return { code: "protected_path", message: `"${target}" is protected and cannot be ${verb}.` };
+  }
+  return null;
 }
 
 export const workspaceHandlers: GatewayRequestHandlers = {
@@ -621,9 +657,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     if (refuseEngramWorkspaceMutation(ws, respond)) {
       return;
     }
-    const protection = getWorkspaceProtection(ws);
-    if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` });
+    const protectedRefusal = destructiveProtectionRefusal(ws, path, "deleted");
+    if (protectedRefusal) {
+      respond(false, undefined, protectedRefusal);
       return;
     }
     try {
@@ -645,9 +681,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     if (refuseEngramWorkspaceMutation(ws, respond)) {
       return;
     }
-    const protection = getWorkspaceProtection(ws);
-    if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` });
+    const protectedRefusal = destructiveProtectionRefusal(ws, path, "renamed");
+    if (protectedRefusal) {
+      respond(false, undefined, protectedRefusal);
       return;
     }
     try {
@@ -669,9 +705,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     if (refuseEngramWorkspaceMutation(ws, respond)) {
       return;
     }
-    const protection = getWorkspaceProtection(ws);
-    if (isProtectedPath(protection, path)) {
-      respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` });
+    const protectedRefusal = destructiveProtectionRefusal(ws, path, "moved");
+    if (protectedRefusal) {
+      respond(false, undefined, protectedRefusal);
       return;
     }
     try {
@@ -733,12 +769,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) {
       return;
     }
-    const protection = getWorkspaceProtection(srcWs);
-    if (isProtectedPath(protection, sourcePath)) {
-      respond(false, undefined, {
-        code: "protected_path",
-        message: `"${sourcePath}" is protected and cannot be moved.`,
-      });
+    const protectedRefusal = destructiveProtectionRefusal(srcWs, sourcePath, "moved");
+    if (protectedRefusal) {
+      respond(false, undefined, protectedRefusal);
       return;
     }
     try {

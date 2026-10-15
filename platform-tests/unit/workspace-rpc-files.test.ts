@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -370,5 +370,155 @@ describe("Engram's agent workspace is fixed", () => {
     writeFileSync(join(ws.localPath, "a.md"), "hello\n");
     await ok("workspace.files.rename", { workspaceId: ws.id, path: "a.md", newName: "b.md" });
     await ok("workspace.files.delete", { workspaceId: ws.id, path: "b.md" });
+  });
+});
+
+describe("a destructive call is guarded on the entry it touches, not on the string it was sent", () => {
+  // The guard used to match the raw string, so `x/../AGENTS.md` was "not
+  // protected" until deleteWorkspacePath resolved it and removed it, and `x/..`
+  // named the Workspace root itself, which fs.rm then removed recursively. The
+  // same reading made `engram/../docs/c.md` look protected when it is not.
+  async function seeded(): Promise<{ id: string; localPath: string }> {
+    const ws = await makeWorkspace("Guarded");
+    writeFileSync(join(ws.localPath, "AGENTS.md"), "structure\n");
+    mkdirSync(join(ws.localPath, "engram", "inbox"), { recursive: true });
+    writeFileSync(join(ws.localPath, "engram", "inbox", "note.md"), "memory\n");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "a.md"), "hello\n");
+    return ws;
+  }
+
+  function expectIntact(ws: { localPath: string }): void {
+    expect(readFileSync(join(ws.localPath, "AGENTS.md"), "utf8")).toBe("structure\n");
+    expect(readFileSync(join(ws.localPath, "engram", "inbox", "note.md"), "utf8")).toBe("memory\n");
+    expect(readFileSync(join(ws.localPath, "docs", "a.md"), "utf8")).toBe("hello\n");
+  }
+
+  it.each([
+    ["x/../AGENTS.md", "AGENTS.md"],
+    ["./docs/../AGENTS.md", "AGENTS.md"],
+    ["docs//../AGENTS.md", "AGENTS.md"],
+    ["AGENTS.md/.", "AGENTS.md"],
+    ["x/../engram", "engram"],
+    ["x/../engram/inbox/note.md", "engram/inbox/note.md"],
+    ["x/../Engram/", "Engram"],
+  ])("delete refuses %s as the protected entry it names", async (spelling, resolved) => {
+    const ws = await seeded();
+
+    const [success, payload, error] = await call("workspace.files.delete", { workspaceId: ws.id, path: spelling });
+
+    expect(success).toBe(false);
+    expect(payload).toBeUndefined();
+    expect(error).toEqual({ code: "protected_path", message: `"${resolved}" is protected and cannot be deleted.` });
+    expectIntact(ws);
+  });
+
+  it.each(["", ".", "./", "x/..", "docs/.."])("delete refuses the Workspace root spelt %j", async (spelling) => {
+    const ws = await seeded();
+
+    const [success, , error] = await call("workspace.files.delete", { workspaceId: ws.id, path: spelling });
+
+    expect(success).toBe(false);
+    expect(error).toEqual({
+      code: "protected_path",
+      message: "The Workspace root itself cannot be deleted. Name a path inside it.",
+    });
+    expectIntact(ws);
+  });
+
+  it("rename, move and crossMove read the same name", async () => {
+    const ws = await seeded();
+    const other = await makeWorkspace("Elsewhere");
+    const attempts: Array<[string, Record<string, unknown>]> = [
+      ["workspace.files.rename", { workspaceId: ws.id, path: "x/../AGENTS.md", newName: "old.md" }],
+      ["workspace.files.rename", { workspaceId: ws.id, path: "docs/../engram", newName: "gone" }],
+      ["workspace.files.move", { workspaceId: ws.id, path: "x/../AGENTS.md", destPath: "docs" }],
+      ["workspace.files.move", { workspaceId: ws.id, path: "./x/../engram/", destPath: "docs" }],
+      ["workspace.files.crossMove", {
+        sourceWorkspaceId: ws.id, sourcePath: "x/../AGENTS.md", destWorkspaceId: other.id, destPath: "",
+      }],
+      // The root of one workspace carried, whole, into another.
+      ["workspace.files.crossMove", {
+        sourceWorkspaceId: ws.id, sourcePath: "x/..", destWorkspaceId: other.id, destPath: "",
+      }],
+    ];
+
+    for (const [method, params] of attempts) {
+      const [success, , error] = await call(method, params);
+      expect(success, `${method} ${JSON.stringify(params)}`).toBe(false);
+      expect(error, `${method} ${JSON.stringify(params)}`).toMatchObject({ code: "protected_path" });
+    }
+    expectIntact(ws);
+    expect(existsSync(join(other.localPath, "AGENTS.md"))).toBe(false);
+    expect(existsSync(join(other.localPath, basename(ws.localPath)))).toBe(false);
+  });
+
+  it("still renames, moves and deletes an ordinary entry named through ..", async () => {
+    const ws = await seeded();
+    writeFileSync(join(ws.localPath, "b.md"), "b\n");
+
+    expect(await ok("workspace.files.rename", { workspaceId: ws.id, path: "x/../b.md", newName: "c.md" }))
+      .toMatchObject({ path: "c.md" });
+    expect(await ok("workspace.files.move", { workspaceId: ws.id, path: "docs/../c.md", destPath: "x/../docs" }))
+      .toMatchObject({ path: "docs/c.md" });
+    // `engram/` is only the spelling here: the entry is docs/c.md.
+    expect(await ok("workspace.files.delete", { workspaceId: ws.id, path: "engram/../docs/c.md" }))
+      .toMatchObject({ deleted: true });
+
+    expect(existsSync(join(ws.localPath, "docs", "c.md"))).toBe(false);
+    expectIntact(ws);
+  });
+
+  it("refuses a path that leaves the root, and reads an absolute path as a name inside it", async () => {
+    const ws = await seeded();
+    const sibling = join(directory, "sibling.txt");
+    writeFileSync(sibling, "outside\n");
+
+    const [escaped, escapedPayload] = await call("workspace.files.delete", {
+      workspaceId: ws.id,
+      path: relative(ws.localPath, sibling),
+    });
+    // `/<host path>/AGENTS.md` names a file nested under the root, which does
+    // not exist, never the root's own AGENTS.md or the host's sibling.
+    const [absoluteAgents] = await call("workspace.files.delete", {
+      workspaceId: ws.id,
+      path: join(ws.localPath, "AGENTS.md"),
+    });
+    const [absoluteSibling] = await call("workspace.files.delete", { workspaceId: ws.id, path: sibling });
+
+    expect(escaped).toBe(false);
+    expect(escapedPayload).toEqual({ error: "workspace_error", message: "Invalid workspace path." });
+    expect(absoluteAgents).toBe(false);
+    expect(absoluteSibling).toBe(false);
+    expect(readFileSync(sibling, "utf8")).toBe("outside\n");
+    expectIntact(ws);
+  });
+
+  it("copies by resolved names, and refuses a copy whose either end leaves the root", async () => {
+    const source = await seeded();
+    const dest = await makeWorkspace("Copy target");
+    const outside = join(directory, "outside.md");
+    writeFileSync(outside, "outside\n");
+
+    const copied = await ok<{ path: string }>("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: "x/../docs/a.md",
+      destWorkspaceId: dest.id, destPath: "inbox/../",
+    });
+    const [fromOutside] = await call("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: relative(source.localPath, outside),
+      destWorkspaceId: dest.id, destPath: "",
+    });
+    const [toOutside] = await call("workspace.files.copy", {
+      sourceWorkspaceId: source.id, sourcePath: "docs/a.md",
+      destWorkspaceId: dest.id, destPath: relative(dest.localPath, directory),
+    });
+
+    expect(copied.path).toBe("a.md");
+    expect(readFileSync(join(dest.localPath, "a.md"), "utf8")).toBe("hello\n");
+    expect(fromOutside).toBe(false);
+    expect(existsSync(join(dest.localPath, "outside.md"))).toBe(false);
+    expect(toOutside).toBe(false);
+    expect(existsSync(join(directory, "a.md"))).toBe(false);
+    expectIntact(source);
   });
 });

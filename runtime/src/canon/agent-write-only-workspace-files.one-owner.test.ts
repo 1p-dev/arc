@@ -39,7 +39,7 @@ const runtimeSrc = path.resolve(here, "..");
 const CONSUMERS = [
   "agents/sandbox/write-only-files.ts",
   "agents/tools/suggestion-record.ts",
-  "workspaces/tools/files.ts",
+  "workspaces/tools/shared.ts",
   "knowledge/sandbox-memory-search.ts",
 ] as const;
 
