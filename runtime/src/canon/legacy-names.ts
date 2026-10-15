@@ -1354,7 +1354,9 @@ function legacyEnvNameWinners(records: readonly PlainRecord[]): Map<string, stri
     const rank = (name: string) =>
       (names.get(name) ? 0 : LEGACY_ENV_NAME_PREFIXES.length) +
       LEGACY_ENV_NAME_PREFIXES.findIndex((prefix) => name.startsWith(prefix));
-    const [winner] = [...names.keys()].toSorted((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+    // The UI compiles this file against ES2022, which has no toSorted; sorting
+    // the fresh copy in place is the same thing.
+    const [winner] = [...names.keys()].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
     winners.set(next, winner);
   }
   return winners;
