@@ -10,6 +10,7 @@ import {
   LEGACY_UI_STORAGE_KEY_PREFIXES,
 } from "../../../runtime/src/canon/legacy-names.js";
 import { CHAT_QUEUE_STORAGE_PREFIX, chatQueueStorageKey, normaliseStoredChatQueueState } from "@/lib/chat-queue-storage";
+import { UPLOAD_CHECKPOINTS_STORAGE_KEY } from "@/lib/chat-upload-checkpoints";
 import { COMPOSER_DRAFT_STORAGE_PREFIX, composerDraftStorageKey, readComposerDraft } from "@/lib/composer-drafts";
 import { migrateLegacyBrowserStorage } from "@/lib/legacy-browser-storage";
 import {
@@ -22,6 +23,7 @@ import {
 
 const OLD_DRAFT_PREFIX = "agency-agent:composer-draft:";
 const OLD_QUEUE_PREFIX = "agency-agent:chat-queue:";
+const OLD_CHECKPOINTS_KEY = "agency-agent:upload-checkpoints";
 const SESSION = "agent:main:aa:11111111-2222-3333-4444-555555555555";
 
 function keys(): string[] {
@@ -39,6 +41,7 @@ describe("the old names", () => {
     expect(LEGACY_UI_STORAGE_KEY_PREFIXES).toEqual({
       [OLD_DRAFT_PREFIX]: COMPOSER_DRAFT_STORAGE_PREFIX,
       [OLD_QUEUE_PREFIX]: CHAT_QUEUE_STORAGE_PREFIX,
+      [OLD_CHECKPOINTS_KEY]: UPLOAD_CHECKPOINTS_STORAGE_KEY,
     });
     expect(LEGACY_UI_DEVICE_AUTH_STORAGE_KEY).toBe("easy-device-auth");
     expect(TOKEN_STORAGE_KEY).toBe("player-one-device-auth");
@@ -110,6 +113,18 @@ describe("drafts and the outbox", () => {
       },
     } as unknown as Storage;
     expect(() => migrateLegacyBrowserStorage(blocked)).not.toThrow();
+  });
+});
+
+describe("the upload checkpoints", () => {
+  it("move from the old key to the new one, byte for byte, and the old key goes", () => {
+    const value = JSON.stringify({ "upload-1": { offset: 4096 } });
+    localStorage.setItem(OLD_CHECKPOINTS_KEY, value);
+
+    migrateLegacyBrowserStorage();
+
+    expect(localStorage.getItem(UPLOAD_CHECKPOINTS_STORAGE_KEY)).toBe(value);
+    expect(localStorage.getItem(OLD_CHECKPOINTS_KEY)).toBeNull();
   });
 });
 

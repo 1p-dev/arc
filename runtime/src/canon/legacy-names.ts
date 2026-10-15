@@ -959,10 +959,14 @@ export const LEGACY_DEFAULT_SITE_NAMES: readonly string[] = ["Easy"];
 // does the transcript keys, moves each value to its new name when it first
 // loads, and deletes the old one.
 
-/** localStorage key prefixes: a chat's unsent draft, and its durable outbox. */
+/**
+ * localStorage key prefixes: a chat's unsent draft, its durable outbox, and the
+ * upload checkpoints, a single key that matches as its own prefix.
+ */
 export const LEGACY_UI_STORAGE_KEY_PREFIXES: Readonly<Record<string, string>> = {
   "agency-agent:composer-draft:": "player-one:composer-draft:",
   "agency-agent:chat-queue:": "player-one:chat-queue:",
+  "agency-agent:upload-checkpoints": "player-one:upload-checkpoints",
 };
 
 /** The localStorage key of the device token the gateway issued at pairing. */

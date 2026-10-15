@@ -4,7 +4,7 @@
  * runtime/src/canon/legacy-names.ts, which imports nothing, so the UI image
  * copies that one file (Dockerfile.ui).
  *
- * The drafts and the outbox are moved here, once, before the first render
+ * The drafts, the outbox and the upload checkpoints are moved here, once, before the first render
  * (main.tsx): the outbox is found by listing its prefix, and a listing that
  * ran first would miss what is still under the old one. Each value is copied
  * byte for byte, so an outbox entry keeps its idempotency id and a retry after
