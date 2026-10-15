@@ -65,8 +65,9 @@ async function withGatewayChatHarness(
     ws.close();
     await server.close();
     // A writer can still be landing while the walk removes the directory
-    // (ENOTEMPTY on the hosted 0.3.218 battery): the helper waits for a chat
-    // read's entry stamp and retries for the rest.
+    // (ENOTEMPTY on the hosted 0.3.218 battery). A turn a test starts is that
+    // test's to settle (agent.wait); the helper waits for a chat read's entry
+    // stamp and retries for the rest.
     await removeSessionStoreFixtures(tempDirs);
   }
 }
@@ -146,6 +147,13 @@ describe("gateway server chat", () => {
         idempotencyKey: "idem-route",
       });
       expect(sendRes.ok).toBe(true);
+      // The turn this send started writes its transcript into the fixture after
+      // the send is answered. Unsettled, that write landed after the harness had
+      // removed the fixture and recreated it (most runs), or under the removal,
+      // failing it with ENOTEMPTY (the 0.3.218 battery).
+      const settled = await rpcReq(ws, "agent.wait", { runId: "idem-route", timeoutMs: 5_000 });
+      expect(settled.ok, JSON.stringify(settled.error)).toBe(true);
+      expect(settled.payload?.waitExpired ?? false).toBe(false);
 
       const sessionStorePath = testState.sessionStorePath;
       if (!sessionStorePath) {
