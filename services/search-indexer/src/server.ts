@@ -620,6 +620,13 @@ export function createServer(params: {
       // source that cannot be read in full is named and deletes nothing it cannot see.
       await applyAgentScopes(counters, live, force, reportProgress);
       await applySkillScopes(counters, live, force, { onProgress: reportProgress });
+      // Whole non-session scopes that vanished entirely, swept now, while `live` is still
+      // what the sources say. After the sessions it would be minutes old (about three on
+      // mai), and a scope the runtime pushed in the meantime -- an agent created during
+      // the run, indexed by its own scope=agents post -- would be deleted as an orphan and
+      // stay out of search until the next hourly run. Session orphan convergence is
+      // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
+      await sweepOrphanScopes(live, counters, undefined, "session:", reportProgress);
       // Sessions: streamed per session, delta-aware (the memory-critical source).
       await serializeSessionCatalogueSweep(
         () => streamGatewaySessions({
@@ -632,9 +639,6 @@ export function createServer(params: {
           onProgress: reportProgress,
         }),
       );
-      // Whole non-session scopes that vanished entirely. Session orphan convergence is
-      // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
-      await sweepOrphanScopes(live, counters, undefined, "session:", reportProgress);
 
       completeRun({
         db: params.db,

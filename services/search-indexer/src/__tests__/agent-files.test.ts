@@ -443,6 +443,39 @@ describe("agents registered by file", () => {
     expect(run).toMatchObject({ status: "done", error_count: 1 });
     expect(run.error_text).toContain("agent_file_invalid:beta:invalid_json");
   });
+
+  it("keeps an agent created while an hourly run reads its sessions", async () => {
+    // The hourly run reads the roster first and then spends minutes on the
+    // sessions. An agent created in that time is indexed by the runtime's own
+    // scope=agents post, and the run's orphan sweep must not then delete it.
+    let atSessions!: () => void;
+    const reachedSessions = new Promise<void>((resolve) => {
+      atSessions = resolve;
+    });
+    let releaseSessions!: () => void;
+    const sessionsReleased = new Promise<void>((resolve) => {
+      releaseSessions = resolve;
+    });
+    const fixture = createFixture(undefined, {
+      ...emptyGateway,
+      listCatalogPage: async () => {
+        atSessions();
+        await sessionsReleased;
+        return { sessions: [] };
+      },
+    });
+    writeAgent(fixture, "alpha");
+
+    const hourly = fixture.server.runDeltaReindex();
+    await reachedSessions;
+    writeAgent(fixture, "newcomer");
+    const posted = await postScope(fixture.server, "agents");
+    expect(posted.json).toMatchObject({ ok: true, indexed: 2 });
+    releaseSessions();
+
+    expect(await hourly).toMatchObject({ ok: true, deleted: 0 });
+    expect(agentDocIds(fixture.db)).toEqual(["agent:alpha", "agent:newcomer"]);
+  });
 });
 
 function readSkillIds(fixture: Fixture): string[] {
