@@ -29,6 +29,7 @@ import {
   clearSessionScopeReindexCursor,
   finalizeFullSessionReindex,
   hasPendingFullSessionReindex,
+  MAX_ERROR_SAMPLES,
   recordSyncError,
   SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
   streamGatewaySessions,
@@ -100,10 +101,12 @@ const RECLAIM_ON_FULL = process.env.SEARCH_INDEXER_RECLAIM_ON_FULL === "1";
 // the sweep reports after a unit of work, and this only throttles how many of those reports
 // reach SQLite.
 const PROGRESS_INTERVAL_MS = readPositiveIntEnv("SEARCH_INDEXER_PROGRESS_INTERVAL_MS", 2_000);
-// How many of a run's five error samples (session-sync.ts MAX_ERROR_SAMPLES) bad agent
-// files may take. They are read before the sessions, and the samples are first come,
-// first kept, so the sessions are left at least three.
-const AGENT_FILE_ERROR_SAMPLES = 2;
+// How many of a run's error samples (MAX_ERROR_SAMPLES, five) bad agent files may take.
+// They are read before the sessions, and the samples are first come, first kept, so the
+// sessions are left at least three. Derived from the sample count, so that changing it
+// cannot hand the agent files every sample.
+const SESSION_ERROR_SAMPLES_RESERVED = 3;
+const AGENT_FILE_ERROR_SAMPLES = Math.max(0, MAX_ERROR_SAMPLES - SESSION_ERROR_SAMPLES_RESERVED);
 
 // ---------------------------------------------------------------------------
 // FTS5 search helpers

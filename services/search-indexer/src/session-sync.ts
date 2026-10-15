@@ -85,7 +85,8 @@ export type SessionSyncCounters = {
   reportsRevMissing?: boolean;
 };
 
-const MAX_ERROR_SAMPLES = 5;
+/** How many errors a run's summary names; the rest are counted as "+N more". */
+export const MAX_ERROR_SAMPLES = 5;
 
 export function recordSyncError(counters: SessionSyncCounters, text: string): void {
   counters.errors += 1;
