@@ -36,6 +36,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { normalizeLegacySkillId } from "../../../canon/legacy-names.js";
+import { logDebug } from "../../../logger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
@@ -468,6 +470,27 @@ export function createSkillsLoadTool(
           { sessionKey, workspaceDir, agentId },
           { workspaceRescue: discoverWorkspaceSkills },
         );
+  /**
+   * A shipped skill named by its id from before the rename (`easy-workspaces`,
+   * `rider-router`) is loaded under the id it ships under now, when nothing
+   * answers to the old one: task text, notes and skills written before the
+   * rename name it so. A skill that still exists under the old id (an
+   * operator's own copy) wins, so the old id is read as the new one only on a
+   * miss.
+   */
+  const resolveRequested = async (requested: string, sessionKey: string) => {
+    const hit = await resolveOne(requested, sessionKey);
+    const current = normalizeLegacySkillId(requested);
+    if (hit || current === requested) {
+      return { name: requested, hit };
+    }
+    const currentHit = await resolveOne(current, sessionKey);
+    if (!currentHit) {
+      return { name: requested, hit };
+    }
+    logDebug("skills: skills_load named a shipped skill by its pre-rename id; read as the current id");
+    return { name: current, hit: currentHit };
+  };
   const lookedIn = (name: string, sessionKey: string) =>
     describeSkillLookup(name, { sessionKey, workspaceDir, agentId, sandbox });
   const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
@@ -544,8 +567,8 @@ export function createSkillsLoadTool(
           : { allowlist: null, policyAvailable: true };
       const toolAllowlist = policy.allowlist;
       const resolved = await Promise.all(
-        names.map(async (name) => {
-          const hit = await resolveOne(name, sessionKey);
+        names.map(async (requested) => {
+          const { name, hit } = await resolveRequested(requested, sessionKey);
           if (!hit) return { name, hit: null as null };
           // Notes attach by skill NAME from the two notes homes, regardless of
           // which directory the SKILL.md resolved from. Jailed agents get only
