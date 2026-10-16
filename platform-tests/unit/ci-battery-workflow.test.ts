@@ -34,6 +34,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { batteryFreeEnv } from "../helpers/battery-env.js";
 
 // vitest runs this suite with platform-tests/ as the working directory, the
 // same way legacy-memory-style-skills.test.ts reaches runtime/assets.
@@ -76,7 +77,7 @@ const sh = (script: string, args: string[], cwd = ROOT, env?: Record<string, str
   execFileSync("bash", [script, ...args], {
     cwd,
     encoding: "utf8",
-    env: env ? { ...process.env, ...env } : process.env,
+    env: batteryFreeEnv(env),
   });
 
 /**
@@ -93,7 +94,7 @@ const shAny = (script: string, args: string[], cwd = ROOT, env?: Record<string, 
     cwd,
     encoding: "utf8" as const,
     stdio: "pipe" as const,
-    env: env ? { ...process.env, ...env } : process.env,
+    env: batteryFreeEnv(env),
   };
   try {
     return { status: 0, out: execFileSync("bash", [script, ...args], opts) };
@@ -110,7 +111,7 @@ const shFails = (script: string, args: string[], cwd = ROOT, env?: Record<string
       cwd,
       encoding: "utf8",
       stdio: "pipe",
-      env: env ? { ...process.env, ...env } : process.env,
+      env: batteryFreeEnv(env),
     });
   } catch (error) {
     const e = error as { status?: number; stdout?: string; stderr?: string };
@@ -685,7 +686,7 @@ function lockForward(args: string[], env?: Record<string, string>): string {
     return execFileSync("bash", [join(ROOT, "scripts/test-all.sh"), ...args], {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, ...env, TEST_ALL_LOCK: fake, TEST_ALL_OUT: join(dir, "out") },
+      env: batteryFreeEnv({ ...env, TEST_ALL_LOCK: fake, TEST_ALL_OUT: join(dir, "out") }),
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -717,11 +718,11 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
     );
     return dir;
   };
-  const laneEnv = (dir: string) => ({
-    ...process.env,
-    TEST_ALL_OUT: join(dir, "logs"),
-    BATTERY_ROWS: join(dir, "rows"),
-  });
+  const laneEnv = (dir: string) =>
+    batteryFreeEnv({
+      TEST_ALL_OUT: join(dir, "logs"),
+      BATTERY_ROWS: join(dir, "rows"),
+    });
   const runLane = (dir: string, lane: string) =>
     execFileSync("bash", [join(dir, "scripts/ci/battery-run-lane.sh"), lane], {
       cwd: dir,

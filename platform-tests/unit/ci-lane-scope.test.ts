@@ -14,7 +14,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { batteryFreeEnv } from "../helpers/battery-env.js";
 
 // Asynchronous: a scope listing reads the tree and test-parallel's plan for a
 // few seconds, and a synchronous call that long starves the vitest worker's RPC.
@@ -40,7 +41,7 @@ const listed = async (args: string[], env: Record<string, string> = {}) =>
     await run("bash", [TEST_ALL, "--list", ...args], {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: batteryFreeEnv(env),
       maxBuffer: 16 * 1024 * 1024,
     })
   ).stdout;
@@ -108,9 +109,36 @@ describe("the listing", () => {
     const r = spawnSync("bash", [TEST_ALL, "--list", "--changed-since=0123456789abcdef0123456789abcdef01234567"], {
       cwd: ROOT,
       encoding: "utf8",
+      env: batteryFreeEnv(),
     });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("names no commit this checkout has");
+  });
+
+  it("hands the script under test none of the battery's own inputs", () => {
+    // What a changed-files battery leaves in the tests-unit step's environment:
+    // its own change list, which test-all.sh would take in place of reading the
+    // base, and then answer 0 for a base that does not exist.
+    const changed = join(tmp("battery-inputs-"), "changed.txt");
+    writeFileSync(changed, "runtime/src/index.ts\n");
+    vi.stubEnv("TEST_ALL_CHANGED_FILES", changed);
+    vi.stubEnv("BATTERY_CHANGED_SINCE", "HEAD");
+    try {
+      const env = batteryFreeEnv({ TEST_ALL_OUT: "/dev/null" });
+      expect(env.TEST_ALL_CHANGED_FILES).toBeUndefined();
+      expect(env.BATTERY_CHANGED_SINCE).toBeUndefined();
+      expect(env.TEST_ALL_OUT).toBe("/dev/null");
+      expect(env.PATH).toBe(process.env.PATH);
+      const r = spawnSync("bash", [TEST_ALL, "--list", "--changed-since=0123456789abcdef0123456789abcdef01234567"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: batteryFreeEnv(),
+      });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("names no commit this checkout has");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("carries --changed-since through the lock, which re-runs the script with every flag it lists", async () => {
@@ -120,7 +148,7 @@ describe("the listing", () => {
     const out = execFileSync("bash", [TEST_ALL, "--lanes=runtime-unit:2/4", "--changed-since=HEAD"], {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, TEST_ALL_LOCK: fake, TEST_ALL_OUT: join(dir, "out") },
+      env: batteryFreeEnv({ TEST_ALL_LOCK: fake, TEST_ALL_OUT: join(dir, "out") }),
     });
     expect(out.split("\n")).toEqual(
       expect.arrayContaining(["--lanes=runtime-unit", "--shard=2/4", "--changed-since=HEAD"]),
@@ -358,15 +386,14 @@ describe("the graph stage's fallbacks", () => {
         cwd: ROOT,
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
-        env: {
-          ...process.env,
+        env: batteryFreeEnv({
           TEST_ALL_CHANGED_FILES: changed,
           TEST_ALL_ALLOW_FAKE: "1",
           TEST_ALL_FAKE_SELECTOR: selector,
           TEST_ALL_OUT: join(dir, "out"),
           FAKE_SELECTION: selection,
           FAKE_SELECTION_RC: String(rc),
-        },
+        }),
       });
       return { status: 0, out: `${r.stdout}${r.stderr}` };
     } catch (error) {
@@ -381,7 +408,7 @@ describe("the graph stage's fallbacks", () => {
     const r = spawnSync("bash", [TEST_ALL, "--list"], {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, TEST_ALL_FAKE_SELECTOR: "/dev/null", TEST_ALL_ALLOW_FAKE: "" },
+      env: batteryFreeEnv({ TEST_ALL_FAKE_SELECTOR: "/dev/null", TEST_ALL_ALLOW_FAKE: "" }),
     });
     expect(r.status).toBe(7);
   });

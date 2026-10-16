@@ -32,6 +32,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { batteryFreeEnv } from "../helpers/battery-env.js";
 
 const ROOT = resolve(process.cwd(), "..");
 const FIXTURE = join(ROOT, "platform-tests/fixtures/affected-tests/pkg");
@@ -116,7 +117,7 @@ function select(
     join(work, "selection.json"),
     ...(opts.shard ? ["--shard", opts.shard] : []),
   ];
-  const r = spawnSync(process.execPath, args, { encoding: "utf8", cwd: root });
+  const r = spawnSync(process.execPath, args, { encoding: "utf8", cwd: root, env: batteryFreeEnv() });
   const out = Object.fromEntries(
     (r.stdout ?? "")
       .split("\n")
@@ -278,7 +279,7 @@ describe("test-all.sh --changed-since runs only what the change affects", () => 
     const r = spawnSync("bash", [join(repo.root, "scripts/test-all.sh"), "--no-lock", ...args], {
       cwd: repo.root,
       encoding: "utf8",
-      env: { ...process.env, TEST_ALL_OUT: out },
+      env: batteryFreeEnv({ TEST_ALL_OUT: out }),
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}`, dir: out };
   };
