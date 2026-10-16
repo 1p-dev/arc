@@ -59,7 +59,7 @@ vi.mock("@/components/chat/TeamChatMessageCard", () => ({
 vi.mock("@/components/chat/AudioMessagePart", () => ({ AudioMessagePart: () => null }));
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ClawConsole: () => null,
+  CliConsole: () => null,
   UserPromptCardWrapper: () => null,
   ToolCallDetail: () => null,
   ReasoningDetail: () => null,

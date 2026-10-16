@@ -78,7 +78,7 @@ export type ProgressToolRef = {
   args?: Record<string, unknown>;
   result?: unknown;
   isError?: boolean;
-  /** The tool renders its own panel in the message body (a claw console), so
+  /** The tool renders its own panel in the message body (a CLI console), so
    *  the log shows the row without a second copy of the detail. */
   inlineDetail?: boolean;
 };
@@ -126,17 +126,9 @@ export type ProgressSourcePart = {
 /** Tools that render as their own card in the message body, not as a step. */
 const INLINE_CARD_TOOLS = new Set(["user_prompt", "todo"]);
 
-/** Heuristic shared with the claw console: is this exec call running claw? */
-export function isClawExec(toolName: string, command: string): boolean {
-  if (!command) return false;
-  const isExec = toolName === "exec" || toolName === "oc_exec" || toolName.endsWith("exec");
-  if (!isExec) return false;
-  return command.includes("claw-stream") || /\bclaw\b[^\n|&;]*--model/.test(command);
-}
-
-export function isConsoleTool(toolName: string, args: Record<string, unknown> | undefined): boolean {
-  const command = typeof args?.command === "string" ? args.command : "";
-  return toolName === "cli_mirror" || toolName.endsWith("cli_mirror") || isClawExec(toolName, command);
+/** Whether the call renders as the console panel in the message body. */
+export function isConsoleTool(toolName: string): boolean {
+  return toolName === "cli_mirror" || toolName.endsWith("cli_mirror");
 }
 
 function firstList(args: Record<string, unknown> | undefined, keys: string[]): string[] {
@@ -390,7 +382,7 @@ export function buildProgressEntries(
         args,
         result: part.result,
         isError: part.isError,
-        inlineDetail: isConsoleTool(toolName, args),
+        inlineDetail: isConsoleTool(toolName),
       };
       const items = expandToolListSteps(toolName, args);
       // What the call actually attached, once it has returned: a toolset

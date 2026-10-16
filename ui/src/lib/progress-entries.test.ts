@@ -233,13 +233,21 @@ describe("buildProgressEntries", () => {
     expect(entries[0].tool?.toolName).toBe("tools_load");
   });
 
-  it("flags a claw console tool so the log does not repeat its panel", () => {
+  it("flags a CLI console tool so the log does not repeat its panel", () => {
     const entries = buildProgressEntries(
-      [{ type: "tool-call", toolCallId: "c", toolName: "cli_mirror", args: { command: "claw-stream ..." }, result: "" }],
+      [{ type: "tool-call", toolCallId: "c", toolName: "cli_mirror", args: { command: "codex exec ..." }, result: "" }],
       { isRunning: false },
     );
     expect(entries[0].tool?.inlineDetail).toBe(true);
-    expect(entries[0].label).toBe("Running claw · claw-stream ...");
+    expect(entries[0].label).toBe("Running CLI · codex exec ...");
+  });
+
+  it("keeps an exec call in the log, whatever command it runs", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "e", toolName: "exec", args: { command: "codex exec --model x ..." }, result: "" }],
+      { isRunning: false },
+    );
+    expect(entries[0].tool?.inlineDetail).toBe(false);
   });
 });
 

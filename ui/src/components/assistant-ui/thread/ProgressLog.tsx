@@ -4,7 +4,7 @@
 // much"): one line per step, notes as the agent's own words, thoughts as the
 // thinking itself, the thing each step names in its kind's colour, and each
 // tool step opening to labelled Args and Result boxes, which alone keep the
-// mono face since they are code. The claw console keeps its panel in the
+// mono face since they are code. The CLI console keeps its panel in the
 // message body, so its row here carries no second copy.
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -129,7 +129,7 @@ function ThoughtRow({ entry }: { entry: ProgressEntry }) {
   );
 }
 
-/** A claw console run: its panel is in the message body. */
+/** A CLI console run: its panel is in the message body. */
 function ConsoleRow({ entry }: { entry: ProgressEntry }) {
   return (
     <div className={cn(ROW, "text-foreground/80")}>

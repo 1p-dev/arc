@@ -1,4 +1,4 @@
-// The carbon console palette: the claw console and the progress log share it,
+// The carbon console palette: the CLI console and the progress log share it,
 // so the dark panels in a reply read as one family and retint in one place.
 
 /** Carbon charcoal, the operator's requested console colour. */

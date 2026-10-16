@@ -49,7 +49,7 @@ import {
   LatestTodoCallContext,
   OutboardAvatarsContext,
 } from "./contexts";
-import { ClawConsole, UserPromptCardWrapper } from "./activity";
+import { CliConsole, UserPromptCardWrapper } from "./activity";
 import { UiCardEntry, readUiId } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import {
@@ -241,9 +241,9 @@ function useMessageSegments(message: MessageState) {
       const args = (part.args ?? {}) as Record<string, unknown>;
       const toolRunning = part.result === undefined && !part.isError && isRunning;
       const key = part.toolCallId ?? `tool:${segments.length}`;
-      // claw / cli_mirror runs keep their always-open carbon console in the
-      // body, where the operator can watch it, rather than behind the log.
-      if (isConsoleTool(part.toolName, args)) {
+      // cli_mirror runs keep their always-open carbon console in the body,
+      // where the operator can watch it, rather than behind the log.
+      if (isConsoleTool(part.toolName)) {
         push({
           kind: "console",
           key: `console:${key}`,
@@ -551,7 +551,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       return <hr className="my-3 border-0 border-t border-border/60" />;
     }
     if (seg.kind === "console") {
-      return <ClawConsole command={seg.command} result={seg.result} isRunning={seg.isRunning} />;
+      return <CliConsole command={seg.command} result={seg.result} isRunning={seg.isRunning} />;
     }
     if (seg.kind === "team-reply") {
       return <TeamChatMessageCard embedded sourceSessionKey={seg.sessionKey} text={seg.reply} />;

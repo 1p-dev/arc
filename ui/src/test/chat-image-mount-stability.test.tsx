@@ -94,7 +94,7 @@ vi.mock("@/contexts/SubagentInlineContext", () => ({
 }));
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ClawConsole: () => <div data-testid="claw-console" />,
+  CliConsole: () => <div data-testid="cli-console" />,
   UserPromptCardWrapper: () => null,
   ToolCallDetail: () => null,
   ReasoningDetail: () => null,

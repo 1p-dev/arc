@@ -45,7 +45,7 @@ vi.mock("@/components/chat/TeamChatMessageCard", () => ({
 vi.mock("@/contexts/SubagentInlineContext", () => ({ useSubagentInline: () => ({ showInline: false }) }));
 vi.mock("@/components/chat/SubagentInline", () => ({ SubagentInlineTranscript: () => null }));
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ClawConsole: () => null,
+  CliConsole: () => null,
   UserPromptCardWrapper: (props: Record<string, unknown>) => {
     captured.prompt.push(props);
     return null;

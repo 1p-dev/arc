@@ -152,7 +152,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   bash: "Running command",
   oc_exec: "Running command",
   process: "Checking a process",
-  cli_mirror: "Running claw",
+  cli_mirror: "Running CLI",
   timer: "Setting a timer",
   cron: "Scheduling",
   oc_cron: "Scheduling",

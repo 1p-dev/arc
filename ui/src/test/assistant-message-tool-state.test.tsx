@@ -103,7 +103,7 @@ vi.mock("@/components/chat/TodoCard", async () => {
 });
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ClawConsole: () => <div data-testid="claw-console" />,
+  CliConsole: () => <div data-testid="cli-console" />,
   UserPromptCardWrapper: () => null,
   ToolCallDetail: ({ label }: { label?: string }) => <div data-testid="tool-detail">{label}</div>,
   ReasoningDetail: ({ text }: { text: string }) => <div data-testid="reasoning-detail">{text}</div>,

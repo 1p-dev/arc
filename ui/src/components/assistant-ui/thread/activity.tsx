@@ -1,5 +1,5 @@
 // Rich assistant content: the tool and reasoning detail panels the progress
-// log opens to, the carbon-style claw/cli_mirror console, and the wrapper that
+// log opens to, the carbon-style cli_mirror console, and the wrapper that
 // draws an old user_prompt call from history. Which step is on now, and the order they happened in,
 // live in ProgressLine and ProgressLog; this module renders one step's detail.
 
@@ -30,38 +30,21 @@ import {
 } from "@/components/chat/UserPromptCard";
 import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { friendlyToolName } from "@/lib/tool-names";
-import { isClawExec } from "@/lib/progress-entries";
+import { isConsoleTool } from "@/lib/progress-entries";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
 import { CopyablePre } from "./disclosure";
 import { ActivityDetail } from "./ActivityDetail";
 import { maskSecrets } from "./utils";
 
 /**
- * Carbon-style console panel for claw-code (clawcode) runs. Rendered in place
- * of the generic tool result when an `exec` call runs `claw-stream` / `claw`
- * via the proxy model. Shows the milestone lines the wrapper emits
- * (`claw → <tool>`, `claw ✓ <tool>`, `claw: ...`) and the final envelope,
- * colour-coded, in a scrolling console that sticks to the bottom (smart-scroll)
- * unless the operator scrolls up. Populates as the tool result arrives.
+ * Carbon-style console panel for cli_mirror runs. Rendered in place of the
+ * generic tool result, it shows the mirrored output in a scrolling console
+ * that sticks to the bottom (smart-scroll) unless the operator scrolls up.
+ * Populates as the tool result arrives.
  */
-import { CONSOLE_BG as CLAW_CONSOLE_BG, CONSOLE_HEADER_BG as CLAW_CONSOLE_HEADER_BG } from "./console-theme";
+import { CONSOLE_BG, CONSOLE_HEADER_BG } from "./console-theme";
 
-function extractClawPrompt(command: string): string {
-  const m = command.match(/prompt\s+(['"])([\s\S]*?)\1/);
-  return m ? m[2] : "";
-}
-
-function clawLineClass(line: string): string {
-  if (line.startsWith("claw →")) return "text-cyan-300";
-  if (line.startsWith("claw ✓")) return "text-emerald-400";
-  if (line.startsWith("claw ✗")) return "text-red-400";
-  if (line.startsWith("=== claw exited")) return "text-amber-300";
-  if (line.startsWith("claw:")) return "text-gray-100";
-  if (line.startsWith("===")) return "text-gray-500";
-  return "text-gray-400";
-}
-
-export const ClawConsole = ({
+export const CliConsole = ({
   command,
   result,
   isRunning,
@@ -70,12 +53,8 @@ export const ClawConsole = ({
   result?: unknown;
   isRunning?: boolean;
 }) => {
-  const prompt = extractClawPrompt(command);
-  // claw runs read as "clawcode on <prompt>"; any other cli_mirror command
-  // reads as "cli_mirror · <command head>".
-  const isClaw = /\bclaw(-stream)?\b/.test(command);
-  const label = isClaw ? "clawcode" : "cli_mirror";
-  const detail = prompt || (command ? command.replace(/\s+/g, " ").slice(0, 80) : "");
+  // Reads as "cli_mirror · <command head>".
+  const detail = command ? command.replace(/\s+/g, " ").slice(0, 80) : "";
   const text =
     result == null ? "" : typeof result === "string" ? result : JSON.stringify(result, null, 2);
   const lines = useMemo(() => maskSecrets(text).split(/\r?\n/), [text]);
@@ -97,17 +76,17 @@ export const ClawConsole = ({
   return (
     <div
       className="my-2 rounded-lg overflow-hidden border border-black/40 shadow-sm"
-      style={{ background: CLAW_CONSOLE_BG }}
+      style={{ background: CONSOLE_BG }}
     >
       <div
         className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border-b border-white/10"
-        style={{ background: CLAW_CONSOLE_HEADER_BG }}
+        style={{ background: CONSOLE_HEADER_BG }}
       >
         <Terminal className="w-3.5 h-3.5 text-gray-300 shrink-0" />
-        <span className="text-gray-100">{label}</span>
+        <span className="text-gray-100">cli_mirror</span>
         {detail && (
           <>
-            <span className="text-gray-500 shrink-0">{isClaw ? "on" : "·"}</span>
+            <span className="text-gray-500 shrink-0">·</span>
             <span className="text-gray-300 truncate" title={detail}>
               {detail}
             </span>
@@ -122,11 +101,11 @@ export const ClawConsole = ({
         style={{ maxHeight: 400 }}
       >
         {lines.map((line, i) => (
-          <div key={i} className={`whitespace-pre-wrap break-words ${clawLineClass(line)}`}>
+          <div key={i} className="whitespace-pre-wrap break-words text-gray-400">
             {line || " "}
           </div>
         ))}
-        {isRunning && lines.length === 0 && <div className="text-gray-500">claw starting…</div>}
+        {isRunning && lines.length === 0 && <div className="text-gray-500">starting…</div>}
       </div>
     </div>
   );
@@ -154,13 +133,12 @@ export const ToolCallDetail = ({
     toolName === "tools_load" && !isError && !omission ? parseToolsLoadResult(result) : null;
   if (loadedTools) return <ToolsLoadedCard {...loadedTools} />;
 
-  // cli_mirror runs (and claw via exec) get the carbon console panel instead
-  // of the generic args/result disclosure.
-  const command = typeof args?.command === "string" ? args.command : "";
-  const tailFile = typeof args?.tailFile === "string" ? args.tailFile : "";
-  const isCliMirror = toolName === "cli_mirror" || toolName.endsWith("cli_mirror");
-  if (!omission && (isCliMirror || isClawExec(toolName, command))) {
-    return <ClawConsole command={command || tailFile} result={result} isRunning={isRunning} />;
+  // cli_mirror runs get the carbon console panel instead of the generic
+  // args/result disclosure.
+  if (!omission && isConsoleTool(toolName)) {
+    const command = typeof args?.command === "string" ? args.command : "";
+    const tailFile = typeof args?.tailFile === "string" ? args.tailFile : "";
+    return <CliConsole command={command || tailFile} result={result} isRunning={isRunning} />;
   }
 
   const argsText =
