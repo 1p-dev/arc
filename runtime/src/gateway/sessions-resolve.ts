@@ -154,6 +154,15 @@ export async function resolveSessionKeyFromResolveParams(params: {
   }
 
   if (hasSessionId) {
+    // A link can never be a sessionId or a stored key, and the agent session
+    // tools land here with one: they try a value that does not look like a key
+    // as a key first, drop that arm's link refusal, then retry it as a
+    // sessionId. Answering "No session found" here lost the one sentence that
+    // says what to pass (2026-10-16 shakedown on mai, a `/chat/...` link).
+    const linkRefusal = linkPassedAsSessionKey(sessionId);
+    if (linkRefusal) {
+      return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, linkRefusal) };
+    }
     // Indexed, not scanned (#727). The pre-filter this replaces already knew the
     // answer was the exact-equality subset -- it just had to read and JSON-parse
     // every row of the store to find it (12.7s for ~4.5k sessions on a live

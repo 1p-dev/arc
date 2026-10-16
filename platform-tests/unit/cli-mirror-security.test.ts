@@ -10,6 +10,7 @@ const runtimeMocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   issueCapability: vi.fn(),
   revokeCapability: vi.fn(),
+  resolveSessionProjectWorkspace: vi.fn(),
 }));
 
 // The tool moved into the runtime and now imports these three modules
@@ -31,6 +32,12 @@ vi.mock("../../runtime/src/gateway/local-runtime-capability.js", async (importOr
   ...(await importOriginal<Record<string, unknown>>()),
   issueLocalRuntimeGatewayCapability: runtimeMocks.issueCapability,
   revokeLocalRuntimeGatewayCapability: runtimeMocks.revokeCapability,
+}));
+
+// The session's project workspace comes from the orchestration database; the
+// double answers it per test, and with no project for the suites that predate it.
+vi.mock("../../runtime/src/agents/session-project-workspace.js", () => ({
+  resolveSessionProjectWorkspace: runtimeMocks.resolveSessionProjectWorkspace,
 }));
 
 import { createCliMirrorTool } from "../../runtime/src/agents/tools/cli-mirror.js";
@@ -78,6 +85,7 @@ describe("cli_mirror runtime boundary", () => {
       capability: { capabilityId: "capability-1" },
     });
     runtimeMocks.revokeCapability.mockReset().mockReturnValue(true);
+    runtimeMocks.resolveSessionProjectWorkspace.mockReset().mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -217,9 +225,157 @@ describe("cli_mirror runtime boundary", () => {
   it("rejects a working directory outside the current workspace", async () => {
     const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
 
-    await expect(
-      tool.execute("call-2", { command: "true", cwd: path.dirname(workspace) }),
-    ).rejects.toThrow(/inside the current workspace/i);
+    await expect(tool.execute("call-2", { command: "true", cwd: path.dirname(workspace) })).rejects.toThrow(
+      /inside the current workspace/i,
+    );
     expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+});
+
+/** A runtime that spawns as a fixed uid, so a call reaches spawn and its cwd can be read off it. */
+function spawningRuntime() {
+  return async (input: {
+    command: string;
+    workdir: string;
+    augmentEnvironment: (args: Record<string, unknown>) => Promise<Record<string, string>>;
+  }) => ({
+    command: input.command,
+    argv: ["/bin/bash", "-lc", input.command],
+    workdir: input.workdir,
+    env: await input.augmentEnvironment({ env: {}, runtimeIdentity: "uid:1000", runtimeUid: 1000 }),
+    usePty: false,
+    runtimeIdentity: "uid:1000",
+    runtimeUid: 1000,
+  });
+}
+
+function spawnedCwd(): string | undefined {
+  return (runtimeMocks.spawn.mock.calls[0]?.[2] as { cwd?: string } | undefined)?.cwd;
+}
+
+// 2026-10-16 shakedown on mai: in a chat bound to the Testing project, cli_mirror
+// resolved cwd against the agent's own workspace only. The project-relative
+// directory "did not exist in this workspace", and the project directory's
+// absolute path was refused as outside it, while workspace_write_file in the
+// same chat wrote into the project. The root is now the one the file tools use.
+describe("cli_mirror in a chat bound to a project", () => {
+  const sessionKey = "agent:main:project-chat";
+  let scratch: string;
+  let agentWorkspace: string;
+  let projectWorkspace: string;
+  let outside: string;
+
+  beforeEach(() => {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "cli-mirror-project-"));
+    agentWorkspace = path.join(scratch, "workspaces", "main");
+    projectWorkspace = path.join(scratch, "workspaces", "projects", "testing");
+    outside = path.join(scratch, "outside");
+    for (const dir of [agentWorkspace, path.join(projectWorkspace, "app"), outside]) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    runtimeMocks.buildAgentRuntimeBaseEnv.mockReset().mockReturnValue({ PATH: "/usr/bin" });
+    runtimeMocks.prepareAgentExecRuntime.mockReset().mockImplementation(spawningRuntime());
+    runtimeMocks.spawn.mockReset().mockImplementation(fakeChild);
+    runtimeMocks.issueCapability.mockReset().mockReturnValue({
+      token: "elrc_test_runtime_token", // secret-scan-ok: synthetic fixture
+      capability: { capabilityId: "capability-1" },
+    });
+    runtimeMocks.revokeCapability.mockReset().mockReturnValue(true);
+    runtimeMocks.resolveSessionProjectWorkspace
+      .mockReset()
+      .mockImplementation((key: string | undefined) =>
+        key === sessionKey
+          ? { workspaceDir: projectWorkspace, workspaceId: "ws-testing", workspaceName: "Testing" }
+          : null,
+      );
+  });
+
+  afterEach(() => {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  function projectTool() {
+    return createCliMirrorTool({ agentId: "main", workspaceDir: agentWorkspace, sessionKey });
+  }
+
+  it("runs a project-relative cwd inside the project workspace", async () => {
+    await projectTool().execute("call-relative", { command: "claw --help", cwd: "app" });
+
+    expect(runtimeMocks.resolveSessionProjectWorkspace).toHaveBeenCalledWith(sessionKey);
+    expect(spawnedCwd()).toBe(path.join(projectWorkspace, "app"));
+  });
+
+  it("accepts the project directory's absolute path", async () => {
+    await projectTool().execute("call-absolute", { command: "claw --help", cwd: path.join(projectWorkspace, "app") });
+
+    expect(spawnedCwd()).toBe(path.join(projectWorkspace, "app"));
+  });
+
+  it("defaults to the project workspace's root, not the agent's", async () => {
+    await projectTool().execute("call-default", { command: "pwd" });
+
+    expect(spawnedCwd()).toBe(projectWorkspace);
+  });
+
+  it("names the project workspace when a project-relative cwd is missing", async () => {
+    await expect(projectTool().execute("call-missing", { command: "pwd", cwd: "nope" })).rejects.toThrow(
+      'cli_mirror: the working directory "nope" does not exist in this chat\'s project workspace "Testing", so nothing was run.',
+    );
+    expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a cwd that climbs out of the project workspace", async () => {
+    for (const cwd of ["..", "../..", "app/../../..", "../main"]) {
+      runtimeMocks.spawn.mockClear();
+      await expect(projectTool().execute(`call-escape-${cwd}`, { command: "pwd", cwd })).rejects.toThrow(
+        /must stay inside the current workspace, which for this chat is its project workspace "Testing"/u,
+      );
+      expect(runtimeMocks.spawn, cwd).not.toHaveBeenCalled();
+    }
+    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
+    expect(runtimeMocks.issueCapability).not.toHaveBeenCalled();
+  });
+
+  it("refuses absolute paths outside the project workspace, the agent's own workspace among them", async () => {
+    for (const cwd of [outside, agentWorkspace, "/", path.dirname(projectWorkspace)]) {
+      await expect(projectTool().execute("call-abs-escape", { command: "pwd", cwd })).rejects.toThrow(
+        /must stay inside the current workspace/u,
+      );
+    }
+    expect(runtimeMocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("tails a file in the project workspace, and nothing outside it, a symlink out included", async () => {
+    fs.writeFileSync(path.join(projectWorkspace, "app", "build.log"), "project-log-line\n");
+    fs.writeFileSync(path.join(outside, "secret.txt"), "outside-secret\n");
+    fs.writeFileSync(path.join(agentWorkspace, "private.txt"), "agent-private\n");
+    fs.symlinkSync(path.join(outside, "secret.txt"), path.join(projectWorkspace, "app", "leak.log"));
+
+    const inside = await projectTool().execute("call-tail", { tailFile: "build.log", cwd: "app", timeoutMs: 400 });
+    expect(inside.content[0]?.text).toContain("project-log-line");
+
+    for (const tailFile of [
+      "../../../outside/secret.txt",
+      path.join(outside, "secret.txt"),
+      path.join(agentWorkspace, "private.txt"),
+      "app/leak.log",
+      "app/*.log",
+    ]) {
+      const result = await projectTool().execute("call-tail-escape", { tailFile, timeoutMs: 400 });
+      const text = result.content[0]?.text ?? "";
+      expect(text, tailFile).not.toContain("outside-secret");
+      expect(text, tailFile).not.toContain("agent-private");
+    }
+  });
+
+  it("keeps the agent's own workspace for a chat with no project", async () => {
+    const tool = createCliMirrorTool({ agentId: "main", workspaceDir: agentWorkspace, sessionKey: "agent:main:main" });
+
+    await tool.execute("call-no-project", { command: "pwd" });
+    expect(spawnedCwd()).toBe(agentWorkspace);
+
+    await expect(tool.execute("call-no-project-escape", { command: "pwd", cwd: projectWorkspace })).rejects.toThrow(
+      "cli_mirror: cwd and tail paths must stay inside the current workspace.",
+    );
   });
 });

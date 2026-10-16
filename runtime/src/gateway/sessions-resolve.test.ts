@@ -155,6 +155,27 @@ describe("sessions.resolve with a link where the key belongs", () => {
     }
   });
 
+  // The agent session tools retry a value that does not look like a key as a
+  // sessionId, after dropping the key arm's refusal, so the sessionId arm must
+  // give the same answer (2026-10-16 shakedown: "No session found: /chat/...").
+  it("answers a link in the sessionId slot with the key shape, not 'No session found'", async () => {
+    seed("main", { "agent:main:aa:abc": { sessionId: "s-abc", updatedAt: 1 } as SessionEntry });
+    const chat = await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "/chat/agent/main/aa/abc" } });
+    const chatMessage = chat.ok ? "" : chat.error.message;
+    expect(chatMessage).toContain("The session key it points at is agent:main:aa:abc; pass that.");
+    expect(chatMessage).not.toContain("No session found");
+
+    const other = await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "/chat" } });
+    const otherMessage = other.ok ? "" : other.error.message;
+    expect(otherMessage).toContain("A session key reads agent:<agentId>:<name>, for example agent:main:main");
+    expect(otherMessage).not.toContain("No session found");
+  });
+
+  it("still answers a sessionId that matches nothing as not found", async () => {
+    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "nothing-here" } });
+    expect(result.ok ? "" : result.error.message).toBe("No session found: nothing-here");
+  });
+
   it("still answers a well-formed key that matches nothing as not found", async () => {
     const result = await resolveSessionKeyFromResolveParams({ cfg, p: { key: "agent:main:nothing-here" } });
     expect(result.ok ? "" : result.error.message).toBe("No session found: agent:main:nothing-here");

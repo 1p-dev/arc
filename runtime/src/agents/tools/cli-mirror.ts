@@ -8,6 +8,7 @@ import {
 } from "../../gateway/local-runtime-capability.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { prepareAgentExecRuntime } from "../../infra/exec-runtime.js";
+import { resolveSessionProjectWorkspace } from "../session-project-workspace.js";
 import { CliMirrorInput } from "./registry/tool-schemas.js";
 
 /**
@@ -84,10 +85,50 @@ function isWithin(root: string, candidate: string): boolean {
   );
 }
 
-function resolveWorkspacePath(value: string | undefined, workspaceRoot: string): string {
-  const candidate = nodePath.resolve(workspaceRoot, value || ".");
-  if (!isWithin(workspaceRoot, candidate)) {
-    throw new Error("cli_mirror: cwd and tail paths must stay inside the current workspace.");
+/** The workspace a call's cwd and tail paths resolve against, and are confined to. */
+type CliMirrorWorkspace = {
+  root: string;
+  /** Set when the root is the chat's project workspace, so a refusal can name it. */
+  projectWorkspaceName?: string;
+};
+
+/**
+ * The same root every other workspace tool in this chat uses: the session's
+ * project workspace when the chat belongs to a project, otherwise the agent's
+ * own workspace. workspace_write_file and its siblings pick it this way
+ * (workspaces/tools/shared.ts, resolveToolWorkspaceId), and so does exec's
+ * default directory (#615).
+ *
+ * cli_mirror used to resolve against the agent's own workspace alone, so an
+ * agent in a project chat could not run a CLI in the project it was working
+ * in (2026-10-16 shakedown on mai): a project-relative cwd "did not exist in
+ * this workspace", and the project directory's absolute path was refused as
+ * outside it. Resolved per call, like the file tools, so a chat moved into a
+ * project uses the project from its next call.
+ */
+function resolveCliMirrorWorkspace(context: CliMirrorContext, sessionKey: string | undefined): CliMirrorWorkspace {
+  const project = resolveSessionProjectWorkspace(sessionKey);
+  if (project) {
+    return { root: nodePath.resolve(project.workspaceDir), projectWorkspaceName: project.workspaceName };
+  }
+  return { root: nodePath.resolve(requiredContextString(context.workspaceDir, "workspace")) };
+}
+
+/** How a refusal names the workspace, by name and never by host path. */
+function describeWorkspace(workspace: CliMirrorWorkspace): string {
+  return workspace.projectWorkspaceName === undefined
+    ? "this workspace"
+    : `this chat's project workspace "${workspace.projectWorkspaceName}"`;
+}
+
+function resolveWorkspacePath(value: string | undefined, workspace: CliMirrorWorkspace): string {
+  const candidate = nodePath.resolve(workspace.root, value || ".");
+  if (!isWithin(workspace.root, candidate)) {
+    throw new Error(
+      workspace.projectWorkspaceName === undefined
+        ? "cli_mirror: cwd and tail paths must stay inside the current workspace."
+        : `cli_mirror: cwd and tail paths must stay inside the current workspace, which for this chat is its project workspace "${workspace.projectWorkspaceName}".`,
+    );
   }
   return candidate;
 }
@@ -103,7 +144,7 @@ function resolveWorkspacePath(value: string | undefined, workspaceRoot: string):
  * exists. Nothing is prepared and no capability is issued for a command that
  * cannot start.
  */
-function assertWorkingDirectory(cwd: string, workspaceRoot: string): void {
+function assertWorkingDirectory(cwd: string, workspace: CliMirrorWorkspace): void {
   let isDirectory = false;
   try {
     isDirectory = fs.statSync(cwd).isDirectory();
@@ -113,11 +154,16 @@ function assertWorkingDirectory(cwd: string, workspaceRoot: string): void {
   if (isDirectory) {
     return;
   }
-  const relative = nodePath.relative(workspaceRoot, cwd).split(nodePath.sep).join("/");
+  const relative = nodePath.relative(workspace.root, cwd).split(nodePath.sep).join("/");
+  if (relative) {
+    throw new Error(
+      `cli_mirror: the working directory "${relative}" does not exist in ${describeWorkspace(workspace)}, so nothing was run. Create it first, or pass a cwd that exists.`,
+    );
+  }
   throw new Error(
-    relative
-      ? `cli_mirror: the working directory "${relative}" does not exist in this workspace, so nothing was run. Create it first, or pass a cwd that exists.`
-      : "cli_mirror: this agent's workspace directory does not exist on disk, so nothing was run. The workspace needs repairing before a command can start in it.",
+    workspace.projectWorkspaceName === undefined
+      ? "cli_mirror: this agent's workspace directory does not exist on disk, so nothing was run. The workspace needs repairing before a command can start in it."
+      : `cli_mirror: ${describeWorkspace(workspace)} does not exist on disk, so nothing was run. The workspace needs repairing before a command can start in it.`,
   );
 }
 
@@ -236,7 +282,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
     name: "cli_mirror",
     label: "CLI Mirror",
     description:
-      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The command runs under this agent's isolated runtime identity. Vault-native installations use a clean environment; legacy installations retain their compatibility environment until conversion. Returns captured output and exit code when done.",
+      "Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. The workspace is this chat's project workspace when the chat belongs to a project, otherwise this agent's own. The command runs under this agent's isolated runtime identity. Vault-native installations use a clean environment; legacy installations retain their compatibility environment until conversion. Returns captured output and exit code when done.",
     parameters: CliMirrorInput,
     async execute(
       _id: string,
@@ -249,10 +295,11 @@ export function createCliMirrorTool(context: CliMirrorContext) {
       const agentId = requiredContextString(context.agentId, "agent identity");
       const sessionKey = optionalContextString(context.sessionKey);
       const projectId = optionalContextString(context.projectId);
-      const workspaceRoot = nodePath.resolve(requiredContextString(context.workspaceDir, "workspace"));
+      const workspace = resolveCliMirrorWorkspace(context, sessionKey);
+      const workspaceRoot = workspace.root;
       const cwd = resolveWorkspacePath(
         typeof params.cwd === "string" && params.cwd ? params.cwd : undefined,
-        workspaceRoot,
+        workspace,
       );
       const timeoutMs =
         typeof params.timeoutMs === "number" && params.timeoutMs > 0 ? Math.min(params.timeoutMs, 1_800_000) : 600_000;
@@ -261,7 +308,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
         return { content: [{ type: "text", text: "cli_mirror: provide `command` and/or `tailFile`." }] };
       }
       if (command.trim()) {
-        assertWorkingDirectory(cwd, workspaceRoot);
+        assertWorkingDirectory(cwd, workspace);
       }
 
       let buf = "";

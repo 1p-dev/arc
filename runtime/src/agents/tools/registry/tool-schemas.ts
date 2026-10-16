@@ -30,7 +30,7 @@ export const CliMirrorInput = {
     cwd: {
       type: "string",
       description:
-        "Workspace-relative working directory for the command or tail pattern. Defaults to the current agent workspace.",
+        "Working directory for the command or tail pattern, relative to this chat's workspace (its project workspace when the chat belongs to a project, otherwise the agent's own); an absolute path must lie inside it. Defaults to that workspace's root.",
     },
     timeoutMs: { type: "number", description: "Hard cap in ms (default 600000, max 1800000)." },
   },
