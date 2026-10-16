@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { migrationMarkerKey } from "../../config/sessions/sessions-db.js";
 import {
   type ConversionLogger,
   EASY_CONVERSION_MARKER_FILENAME,
@@ -21,7 +22,7 @@ import {
 } from "./context.js";
 import { detectEasyInstance } from "./detect.js";
 import { runEasyInstanceConversion, runEasyInstanceConversionAtBoot } from "./index.js";
-import { planJunk, protectedReason } from "./junk.js";
+import { planJunk, protectedReason, sessionIndexImportMarkerKey } from "./junk.js";
 
 type Tree = {
   root: string;
@@ -85,6 +86,14 @@ function sqliteWithWal(target: string, build: (db: DatabaseSync) => void): void 
   db.close();
 }
 
+/** main's copies of its session index, as the Easy 0.3.286 export carries them (state-relative). */
+const SESSION_INDEX_COPIES = [
+  "agents/main/sessions/sessions.json.premigration.bak",
+  "agents/main/sessions/sessions.json.pre-fix-bak",
+  "agents/main/sessions/sessions.json.pre-data-fix-bak",
+  "agents/main/sessions/sessions.json.pre-sessionFile-fix-bak",
+];
+
 const OLD = (tree: Tree, rest: string) => path.join(tree.home, ".openclaw", rest);
 const NEW = (tree: Tree, rest: string) => path.join(tree.configHome, rest);
 
@@ -141,6 +150,12 @@ function easyTree(name = "t"): Tree {
   sqliteWithWal(path.join(s, "sessions.db"), (db) => {
     db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY)");
     db.prepare("INSERT INTO sessions VALUES (?)").run("s1");
+    // main's session index was imported, as the session store records it; bay's never was.
+    db.exec("CREATE TABLE sessions_meta (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)");
+    db.prepare("INSERT INTO sessions_meta VALUES (?, ?)").run(
+      "migrated_from_json:main",
+      JSON.stringify("2026-06-17T12:46:09.882Z"),
+    );
   });
   write(path.join(s, "vault.db"), "vault-bytes");
   write(path.join(s, "gateway.db"), "");
@@ -192,8 +207,19 @@ function easyTree(name = "t"): Tree {
   write(path.join(s, "flowdown-builds", "flow_build_b1", "plan.md.bak-20260801"), "a");
   write(path.join(s, "claude", "backups", ".claude.json.backup.1789260173956"), "c");
   write(path.join(h, "custom-skills", "ai-overviews", ".backups", "2026-08-01", "SKILL.md"), "s");
+  for (const copy of SESSION_INDEX_COPIES) {
+    write(path.join(s, copy), `{"copy":"${path.basename(copy)}"}`);
+  }
+  write(path.join(s, "agents", "bay", "profile.json.bak-20260612-012820"), '{"name":"Bay"}');
+  write(path.join(s, "plugin-state.json.bak-20260612-012820"), '{"v":1}');
+  write(path.join(s, "plugin-state.json.bak-20260625-132422"), '{"v":2}');
+  write(path.join(s, "cron", "jobs.json.bak"), '{"version":1,"jobs":[]}');
 
   // What must stay.
+  write(path.join(s, "agents", "main", "sessions", "sessions.json"), '{"live":"sessions"}');
+  write(path.join(s, "agents", "bay", "profile.json"), '{"live":"profile"}');
+  write(path.join(s, "plugin-state.json"), '{"live":"plugin-state"}');
+  write(path.join(s, "cron", "jobs.json"), '{"live":"jobs"}');
   write(path.join(s, "vault-installation.json"), '{"version":1}', 0o600);
   write(path.join(h, "vault-keys", "keyring.json"), "{}", 0o600);
   for (const marker of [
@@ -206,7 +232,6 @@ function easyTree(name = "t"): Tree {
   }
   write(path.join(s, "flowdown-app-data", "38de78b5", "lead_backups._1_delete_lead.json"), "{}");
   write(path.join(s, "quarantined-attachments", "a.bin"), "q");
-  write(path.join(s, "plugin-state.json.bak-20260612-012820"), "{}");
   write(path.join(s, "config-backups", "agent-files-before-config-home-paths-2026-10-15.json"), "{}");
   write(path.join(s, "flowdown-builds", "flow_build_b1", "artifact.mjs"), "live");
   write(path.join(h, "custom-skills", "ai-overviews", "SKILL.md"), "live");
@@ -447,6 +472,11 @@ describe("a full conversion", () => {
       path.join(s, "update-backups"),
       path.join(s, "claude", "backups"),
       path.join(h, "custom-skills", "ai-overviews", ".backups"),
+      ...SESSION_INDEX_COPIES.map((copy) => path.join(s, copy)),
+      path.join(s, "agents", "bay", "profile.json.bak-20260612-012820"),
+      path.join(s, "plugin-state.json.bak-20260612-012820"),
+      path.join(s, "plugin-state.json.bak-20260625-132422"),
+      path.join(s, "cron", "jobs.json.bak"),
     ]) {
       expect(lexists(gone), gone).toBe(false);
     }
@@ -463,7 +493,10 @@ describe("a full conversion", () => {
       path.join(s, "agents", "main", "sessions", "abc.jsonl.deleted.2026-10-01T00-00-00Z"),
       path.join(s, "flowdown-app-data", "38de78b5", "lead_backups._1_delete_lead.json"),
       path.join(s, "quarantined-attachments", "a.bin"),
-      path.join(s, "plugin-state.json.bak-20260612-012820"),
+      path.join(s, "agents", "main", "sessions", "sessions.json"),
+      path.join(s, "agents", "bay", "profile.json"),
+      path.join(s, "plugin-state.json"),
+      path.join(s, "cron", "jobs.json"),
       path.join(s, "config-backups", "agent-files-before-config-home-paths-2026-10-15.json"),
       path.join(s, "flowdown-builds", "flow_build_b1", "artifact.mjs"),
       // A sealed build's integrity hash covers every file in it, backups included.
@@ -796,6 +829,196 @@ describe("the junk allowlist's fence", () => {
     expect(fs.readFileSync(path.join(tree.outside, "backups", "x.txt"), "utf8")).toBe("keep");
     expect(fs.lstatSync(path.join(s, "jobs", "backups", "exports", "live-link")).isSymbolicLink()).toBe(true);
     expect(fs.lstatSync(path.join(s, "jobs", "orchestration.db")).isFile()).toBe(true);
+  });
+});
+
+describe("the small copies beside live state files (operator decision, 2026-10-17)", () => {
+  it.each([
+    { pattern: "session-index-copies", copies: SESSION_INDEX_COPIES, live: "agents/main/sessions/sessions.json" },
+    {
+      pattern: "agent-profile-copies",
+      copies: ["agents/bay/profile.json.bak-20260612-012820"],
+      live: "agents/bay/profile.json",
+    },
+    {
+      pattern: "plugin-state-copies",
+      copies: ["plugin-state.json.bak-20260612-012820", "plugin-state.json.bak-20260625-132422"],
+      live: "plugin-state.json",
+    },
+    { pattern: "cron-store-copy", copies: ["cron/jobs.json.bak"], live: "cron/jobs.json" },
+  ])("$pattern: every copy goes, the live $live stays byte for byte and fenced", ({ pattern, copies, live }) => {
+    const tree = easyTree();
+    const s = tree.stateDir;
+    const roots = resolveConversionRoots(tree.env);
+    const liveBytes = fs.readFileSync(path.join(s, live));
+    const copyBytes = copies.reduce((total, copy) => total + fs.statSync(path.join(s, copy)).size, 0);
+    expect(protectedReason(roots, path.join(s, live))).not.toBeNull();
+
+    const outcome = runEasyInstanceConversion({ env: tree.env, log: quietLog() });
+    for (const copy of copies) {
+      expect(lexists(path.join(s, copy)), copy).toBe(false);
+    }
+    expect(fs.readFileSync(path.join(s, live))).toEqual(liveBytes);
+    expect(outcome).toMatchObject({ report: { junk: { byPattern: { [pattern]: copyBytes }, failed: [] } } });
+  });
+
+  it("keeps a .premigration.bak the session store would still import: no marker, or one it would not accept", () => {
+    const tree = easyTree();
+    const s = tree.stateDir;
+    const db = new DatabaseSync(path.join(s, "sessions.db"));
+    db.prepare("INSERT INTO sessions_meta VALUES (?, ?)").run("migrated_from_json:serv", JSON.stringify("yesterday"));
+    db.prepare("INSERT INTO sessions_meta VALUES (?, ?)").run("migrated_from_json:mika", "{not json");
+    db.prepare("INSERT INTO sessions_meta VALUES (?, ?)").run("migrated_from_json:cloud", JSON.stringify(1789));
+    db.close();
+    for (const agent of ["bay", "serv", "mika", "cloud"]) {
+      write(path.join(s, "agents", agent, "sessions", "sessions.json.premigration.bak"), `{"only":"${agent}"}`);
+    }
+    write(path.join(s, "agents", "bay", "sessions", "sessions.json.pre-fix-bak"), "{}");
+    const lines: string[] = [];
+
+    runEasyInstanceConversion({ env: tree.env, log: quietLog(lines) });
+    for (const agent of ["bay", "serv", "mika", "cloud"]) {
+      const copy = path.join(s, "agents", agent, "sessions", "sessions.json.premigration.bak");
+      expect(fs.readFileSync(copy, "utf8"), agent).toBe(`{"only":"${agent}"}`);
+      expect(
+        lines.some((line) =>
+          line.startsWith(
+            `warn: junk: matched but kept, state/agents/${agent}/sessions/sessions.json.premigration.bak`,
+          ),
+        ),
+        agent,
+      ).toBe(true);
+    }
+    // Only the store's own copy is held back: a copy taken by hand is no import source.
+    expect(lexists(path.join(s, "agents", "bay", "sessions", "sessions.json.pre-fix-bak"))).toBe(false);
+    expect(lexists(path.join(s, "agents", "main", "sessions", "sessions.json.premigration.bak"))).toBe(false);
+  });
+
+  it("keeps every .premigration.bak when sessions.db is missing, not a database, a link, or predates its meta table", () => {
+    const premigration = (tree: Tree) => path.join(tree.stateDir, SESSION_INDEX_COPIES[0]);
+    const sessionsDb = (tree: Tree, suffix = "") => path.join(tree.stateDir, `sessions.db${suffix}`);
+    const missing = easyTree("missing");
+    for (const suffix of ["", "-wal"]) {
+      fs.rmSync(sessionsDb(missing, suffix), { force: true });
+    }
+    const garbage = easyTree("garbage");
+    fs.rmSync(sessionsDb(garbage, "-wal"), { force: true });
+    fs.writeFileSync(sessionsDb(garbage), "not a database");
+    // A marked store elsewhere, linked in: the fence reads only the state dir's own file.
+    const linked = easyTree("linked");
+    for (const suffix of ["", "-wal"]) {
+      if (lexists(sessionsDb(linked, suffix))) {
+        fs.renameSync(sessionsDb(linked, suffix), path.join(linked.outside, `sessions.db${suffix}`));
+      }
+    }
+    fs.symlinkSync(path.join(linked.outside, "sessions.db"), sessionsDb(linked));
+    const older = easyTree("older");
+    const db = new DatabaseSync(sessionsDb(older));
+    db.exec("DROP TABLE sessions_meta");
+    db.close();
+    for (const tree of [missing, garbage, linked, older]) {
+      const { candidates, refused } = planJunk(resolveConversionRoots(tree.env));
+      const planned = candidates.map((candidate) => candidate.path);
+      expect(planned).not.toContain(premigration(tree));
+      expect(planned).toContain(path.join(tree.stateDir, SESSION_INDEX_COPIES[1]));
+      expect(refused.some((line) => line.startsWith(`state/${SESSION_INDEX_COPIES[0]} (`))).toBe(true);
+    }
+  });
+
+  it("opens the agents' tree for those two shapes only, as regular files under real directories", () => {
+    const tree = easyTree();
+    const s = tree.stateDir;
+    const roots = resolveConversionRoots(tree.env);
+    const agents = (rest: string) => path.join(s, "agents", rest);
+    // Lookalikes at the wrong depth, under the wrong name, or in another protected tree.
+    for (const lookalike of [
+      agents("main/sessions/sessions.json"),
+      agents("main/sessions/sessions.json.lock"),
+      agents("main/sessions/sessions.json.bak.1"),
+      agents("main/sessions/abc.jsonl.pre-fix-bak"),
+      agents("main/sessions/nested/sessions.json.pre-fix-bak"),
+      agents("main/agent/sessions.json.pre-fix-bak"),
+      agents("main/sessions.json.pre-fix-bak"),
+      agents("bay/profile.json"),
+      agents("bay/agent/profile.json.bak-20260612"),
+      agents("profile.json.bak-20260612"),
+      path.join(s, "flowdown-builds", "flow_build_b1", "sessions", "sessions.json.pre-fix-bak"),
+      path.join(s, "flowdown-builds", "flow_build_b1", "profile.json.bak-20260612"),
+    ]) {
+      write(lookalike, "{}");
+      expect(protectedReason(roots, lookalike), lookalike).toMatch(/^inside state\/(agents|flowdown-builds)$/u);
+    }
+    expect(protectedReason(roots, path.join(s, "plugin-state.json"))).toBe("holds state/plugin-state.json");
+    expect(protectedReason(roots, path.join(s, "cron", "jobs.json"))).toBe("holds state/cron/jobs.json");
+    expect(protectedReason(roots, path.join(s, "cron"))).toBe("holds state/cron/jobs.json");
+    expect(protectedReason(roots, agents("bay/profile.json.bak-20260612-012820"))).toBeNull();
+
+    // Links: an agent directory, a sessions directory and a copy itself, each pointing out of the tree.
+    write(path.join(tree.outside, "agent-x", "profile.json.bak-1"), "outside");
+    write(path.join(tree.outside, "agent-x", "sessions", "sessions.json.pre-fix-bak"), "outside");
+    write(path.join(tree.outside, "sessions-y", "sessions.json.pre-fix-bak"), "outside");
+    write(path.join(tree.outside, "copy-z"), "outside");
+    fs.symlinkSync(path.join(tree.outside, "agent-x"), agents("linked-agent"));
+    fs.mkdirSync(agents("linked-sessions"), { recursive: true });
+    fs.symlinkSync(path.join(tree.outside, "sessions-y"), agents("linked-sessions/sessions"));
+    fs.symlinkSync(path.join(tree.outside, "copy-z"), agents("main/sessions/sessions.json.linked-bak"));
+    fs.mkdirSync(agents("linked-copy/sessions"), { recursive: true });
+    fs.symlinkSync(path.join(tree.outside, "copy-z"), agents("linked-copy/sessions/sessions.json.premigration.bak"));
+    fs.symlinkSync(path.join(tree.outside, "copy-z"), agents("bay/profile.json.bak-linked"));
+    for (const linked of [
+      agents("linked-agent/profile.json.bak-1"),
+      agents("linked-agent/sessions/sessions.json.pre-fix-bak"),
+      agents("linked-sessions/sessions/sessions.json.pre-fix-bak"),
+      agents("main/sessions/sessions.json.linked-bak"),
+      agents("linked-copy/sessions/sessions.json.premigration.bak"),
+      agents("bay/profile.json.bak-linked"),
+    ]) {
+      expect(protectedReason(roots, linked), linked).toBe("inside state/agents");
+    }
+    // A directory named like a copy is not a copy.
+    write(agents("main/sessions/sessions.json.dir-bak/inside.json"), "{}");
+    write(agents("bay/profile.json.bak-dir/inside.json"), "{}");
+    expect(protectedReason(roots, agents("main/sessions/sessions.json.dir-bak"))).toBe("inside state/agents");
+    expect(protectedReason(roots, agents("bay/profile.json.bak-dir"))).toBe("inside state/agents");
+    const planned = planJunk(roots).candidates.map((candidate) => candidate.path);
+    expect(planned.some((candidate) => candidate.includes("linked"))).toBe(false);
+    expect(planned.some((candidate) => candidate.includes("-dir"))).toBe(false);
+    expect(planned.some((candidate) => candidate.includes(`${path.sep}flowdown-builds${path.sep}`))).toBe(false);
+
+    runEasyInstanceConversion({ env: tree.env, log: quietLog() });
+    for (const file of [
+      "agent-x/profile.json.bak-1",
+      "agent-x/sessions/sessions.json.pre-fix-bak",
+      "sessions-y/sessions.json.pre-fix-bak",
+      "copy-z",
+    ]) {
+      expect(fs.readFileSync(path.join(tree.outside, file), "utf8"), file).toBe("outside");
+    }
+    expect(fs.lstatSync(agents("main/sessions/sessions.json.linked-bak")).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(agents("linked-copy/sessions/sessions.json.premigration.bak")).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(agents("bay/profile.json.bak-linked")).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(agents("main/sessions/sessions.json.dir-bak/inside.json"), "utf8")).toBe("{}");
+    expect(fs.readFileSync(path.join(s, "flowdown-builds", "flow_build_b1", "profile.json.bak-20260612"), "utf8")).toBe(
+      "{}",
+    );
+  });
+
+  it("takes nothing from an agents' tree that is itself a link", () => {
+    const tree = easyTree();
+    const s = tree.stateDir;
+    fs.renameSync(path.join(s, "agents"), path.join(tree.outside, "agents"));
+    fs.symlinkSync(path.join(tree.outside, "agents"), path.join(s, "agents"));
+    const roots = resolveConversionRoots(tree.env);
+    const planned = planJunk(roots).candidates.map((candidate) => candidate.path);
+    expect(planned.filter((candidate) => candidate.startsWith(`${path.join(s, "agents")}${path.sep}`))).toEqual([]);
+    for (const copy of [SESSION_INDEX_COPIES[1], "agents/bay/profile.json.bak-20260612-012820"]) {
+      expect(protectedReason(roots, path.join(s, copy)), copy).toBe("inside state/agents");
+    }
+  });
+
+  it("reads the session store's import marker under the store's own key", () => {
+    const storePath = path.join(tmp, "state", "agents", "main", "sessions", "sessions.json");
+    expect(sessionIndexImportMarkerKey("main")).toBe(migrationMarkerKey(storePath));
   });
 });
 

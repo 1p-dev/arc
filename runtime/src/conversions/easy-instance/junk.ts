@@ -12,11 +12,14 @@
  *
  * A SECOND FENCE. Whatever a pattern matches, `protectedReason` refuses the
  * live databases and their WAL and shared-memory files, the vault key ring and
- * installation marker, the boot markers, the config, and anything inside the
- * agents' transcripts (including the `*.jsonl.{deleted,reset}.*` archives,
- * which are live format), the sealed flow builds, the flow app data, the
- * quarantined attachments or the workspaces. A candidate that is one of them,
- * holds one, or sits inside a protected tree is reported and left.
+ * installation marker, the boot markers, the config, the plugin state and cron
+ * stores, and anything inside the agents' tree (transcripts, including the
+ * `*.jsonl.{deleted,reset}.*` archives, which are live format), the sealed
+ * flow builds, the flow app data, the quarantined attachments or the
+ * workspaces. A candidate that is one of them, holds one, or sits inside a
+ * protected tree is reported and left. The agents' tree has exactly two gaps,
+ * both regular files under real directories: an agent's copies of its session
+ * index and of its profile (`agentTreeReason`).
  *
  * Runs only inside the conversion window (marker absent or in-progress), never
  * on a converted instance: `jobs/backups/exports` is where Player One's own
@@ -27,7 +30,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { LEGACY_CONFIG_FILENAMES } from "../../canon/legacy-names.js";
-import { isWithin } from "../../canon/paths.js";
+import { AGENTS_DIRNAME, isSamePath, isWithin } from "../../canon/paths.js";
 import { LEGACY_DB_FILENAME, PLAYER_ONE_DB_FILENAME } from "../../player-one-db/database.js";
 import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
 import {
@@ -37,9 +40,12 @@ import {
   displayPath,
   EASY_CONVERSION_MARKER_FILENAME,
   formatBytes,
+  isRealDir,
+  isRealFile,
   lstatOrNull,
   readDirEntries,
 } from "./context.js";
+import { withSqlite } from "./steps.js";
 
 export type JunkPattern = {
   id: string;
@@ -51,6 +57,23 @@ export type JunkPattern = {
 };
 
 const OLD_CONFIG = "(?:openclaw|easy)";
+
+/**
+ * Copies of an agent's session index, `state/agents/<id>/sessions/sessions.json`:
+ * the store's `.premigration.bak` and the ones repairs took by hand
+ * (`.pre-fix-bak`, `.pre-data-fix-bak`, `.pre-sessionFile-fix-bak`). Never the
+ * index itself, whose name has no suffix.
+ */
+const SESSION_INDEX_COPY = /^sessions\.json\.(?:[\w-]+[.-])?bak$/u;
+/**
+ * The copy the session store's one-time JSON import leaves
+ * (config/sessions/store.ts). While the store holds no import marker the
+ * runtime still reads it as the agent's only session index, so it goes only
+ * once `sessions.db` marks that agent imported.
+ */
+const SESSION_INDEX_PREMIGRATION_COPY = "sessions.json.premigration.bak";
+/** Dated copies of an agent's `state/agents/<id>/profile.json`. */
+const AGENT_PROFILE_COPY = /^profile\.json\.bak-[\w.-]+$/u;
 
 export const EASY_JUNK_PATTERNS: readonly JunkPattern[] = [
   // A: backup export parts the old instance kept (age-encrypted zips, manifest, info).
@@ -115,6 +138,18 @@ export const EASY_JUNK_PATTERNS: readonly JunkPattern[] = [
   // so removing one makes the flow refuse to run until it is recompiled.
   { id: "claude-backups", root: "state", parent: ["claude"], name: /^backups$/u, kind: "dir" },
   { id: "custom-skill-backups", root: "home", parent: ["custom-skills", "*"], name: /^\.backups$/u, kind: "dir" },
+  // I: small copies beside live state files (operator decision, 2026-10-17).
+  // The two under state/agents/ pass the fence only through its agent-tree gaps.
+  {
+    id: "session-index-copies",
+    root: "state",
+    parent: [AGENTS_DIRNAME, "*", "sessions"],
+    name: SESSION_INDEX_COPY,
+    kind: "file",
+  },
+  { id: "agent-profile-copies", root: "state", parent: [AGENTS_DIRNAME, "*"], name: AGENT_PROFILE_COPY, kind: "file" },
+  { id: "plugin-state-copies", root: "state", parent: [], name: /^plugin-state\.json\.bak-[\w.-]+$/u, kind: "file" },
+  { id: "cron-store-copy", root: "state", parent: ["cron"], name: /^jobs\.json\.bak$/u, kind: "file" },
 ];
 
 const SQLITE_SIDECAR = /-(?:wal|shm|journal)$/u;
@@ -124,7 +159,7 @@ const TRANSCRIPT_ARCHIVE = /\.jsonl\.(?:deleted|reset)\./u;
 function protectedTrees(roots: ConversionRoots): string[] {
   const { stateDir, configHome } = roots;
   return [
-    path.join(stateDir, "agents"),
+    path.join(stateDir, AGENTS_DIRNAME),
     path.join(stateDir, "flowdown-builds"),
     path.join(stateDir, "flowdown-app-data"),
     path.join(stateDir, "quarantined-attachments"),
@@ -160,15 +195,113 @@ function protectedPaths(roots: ConversionRoots): string[] {
     path.join(stateDir, EASY_CONVERSION_MARKER_FILENAME),
     path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME),
     ...LEGACY_CONFIG_FILENAMES.map((name) => path.join(stateDir, name)),
+    path.join(stateDir, "plugin-state.json"),
+    path.join(stateDir, "cron", "jobs.json"),
     ...protectedTrees(roots),
   ];
+}
+
+/**
+ * The session store's import marker key for an agent, `migrated_from_json:<id>`.
+ * Restated from `migrationMarkerKey` in config/sessions/sessions-db.ts, whose
+ * module brings the runtime's logger into a pre-flight that runs before any
+ * config exists; the conversion's tests pin the two together.
+ */
+export function sessionIndexImportMarkerKey(agentId: string): string {
+  return `migrated_from_json:${agentId}`;
+}
+
+/** The marker's value is the ISO time of the import, as the session store checks it. */
+function isImportMarkerValue(valueJson: string): boolean {
+  try {
+    const value: unknown = JSON.parse(valueJson);
+    return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The import markers `sessions.db` holds. Absent, unreadable or older than its
+ * `sessions_meta` table, it holds none, and every `.premigration.bak` stays.
+ */
+function sessionIndexImportMarkers(roots: ConversionRoots): Set<string> {
+  const markers = new Set<string>();
+  const file = path.join(roots.stateDir, "sessions.db");
+  if (!isRealFile(file)) {
+    return markers;
+  }
+  try {
+    withSqlite(file, true, (db) => {
+      for (const row of db.prepare("SELECT key, value_json FROM sessions_meta").all()) {
+        const { key, value_json: valueJson } = row as { key: unknown; value_json: unknown };
+        if (typeof key === "string" && typeof valueJson === "string" && isImportMarkerValue(valueJson)) {
+          markers.add(key);
+        }
+      }
+    });
+  } catch {
+    markers.clear();
+  }
+  return markers;
+}
+
+/** What the fence checks against, read once per plan. */
+export type JunkFence = { kept: readonly string[]; importMarkers: ReadonlySet<string> };
+
+export function buildJunkFence(roots: ConversionRoots): JunkFence {
+  return { kept: protectedPaths(roots), importMarkers: sessionIndexImportMarkers(roots) };
+}
+
+/**
+ * Why an entry inside `state/agents` must stay, or null for one of the tree's
+ * two gaps: `<id>/sessions/<session index copy>` and `<id>/<profile copy>`,
+ * each a regular file under real directories all the way down from
+ * `state/agents`, so no link can carry a removal anywhere else.
+ */
+function agentTreeReason(roots: ConversionRoots, candidate: string, fence: JunkFence): string | null {
+  const agentsDir = path.join(roots.stateDir, AGENTS_DIRNAME);
+  const inside = `inside ${displayPath(roots, agentsDir)}`;
+  const name = path.basename(candidate);
+  const parent = path.dirname(candidate);
+  const sameAsAgents = (dir: string) => isSamePath(dir, agentsDir, { realpath: false });
+  let agentDir: string;
+  if (AGENT_PROFILE_COPY.test(name) && sameAsAgents(path.dirname(parent))) {
+    agentDir = parent;
+  } else if (
+    SESSION_INDEX_COPY.test(name) &&
+    path.basename(parent) === "sessions" &&
+    sameAsAgents(path.dirname(path.dirname(parent)))
+  ) {
+    agentDir = path.dirname(parent);
+  } else {
+    return inside;
+  }
+  if (!isRealFile(candidate)) {
+    return inside;
+  }
+  for (let dir = parent; ; dir = path.dirname(dir)) {
+    if (!isRealDir(dir)) {
+      return inside;
+    }
+    if (sameAsAgents(dir)) {
+      break;
+    }
+  }
+  if (
+    name === SESSION_INDEX_PREMIGRATION_COPY &&
+    !fence.importMarkers.has(sessionIndexImportMarkerKey(path.basename(agentDir)))
+  ) {
+    return "the agent's only session index: sessions.db holds no import marker for it";
+  }
+  return null;
 }
 
 /** Why `candidate` must stay, or null when the allowlist may take it. */
 export function protectedReason(
   roots: ConversionRoots,
   candidate: string,
-  kept: readonly string[] = protectedPaths(roots),
+  fence: JunkFence = buildJunkFence(roots),
 ): string | null {
   const name = path.basename(candidate);
   if (SQLITE_SIDECAR.test(name)) {
@@ -177,14 +310,15 @@ export function protectedReason(
   if (TRANSCRIPT_ARCHIVE.test(name)) {
     return "a transcript archive";
   }
-  for (const keptPath of kept) {
+  for (const keptPath of fence.kept) {
     if (isWithin(candidate, keptPath, { realpath: false })) {
       return `holds ${displayPath(roots, keptPath)}`;
     }
   }
+  const agentsDir = path.join(roots.stateDir, AGENTS_DIRNAME);
   for (const tree of protectedTrees(roots)) {
     if (isWithin(tree, candidate, { realpath: false })) {
-      return `inside ${displayPath(roots, tree)}`;
+      return tree === agentsDir ? agentTreeReason(roots, candidate, fence) : `inside ${displayPath(roots, tree)}`;
     }
   }
   return null;
@@ -217,7 +351,7 @@ export function planJunk(roots: ConversionRoots): { candidates: JunkCandidate[];
   const candidates: JunkCandidate[] = [];
   const refused: string[] = [];
   const seen = new Set<string>();
-  const kept = protectedPaths(roots);
+  const fence = buildJunkFence(roots);
   for (const pattern of EASY_JUNK_PATTERNS) {
     const base = pattern.root === "state" ? roots.stateDir : roots.configHome;
     for (const parent of expandParents(base, pattern.parent)) {
@@ -234,7 +368,7 @@ export function planJunk(roots: ConversionRoots): { candidates: JunkCandidate[];
           continue;
         }
         seen.add(target);
-        const why = protectedReason(roots, target, kept);
+        const why = protectedReason(roots, target, fence);
         if (why) {
           refused.push(`${displayPath(roots, target)} (${why})`);
           continue;

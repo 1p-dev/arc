@@ -51,7 +51,7 @@ type SqliteModule = typeof import("node:sqlite");
  * database creates `-wal` and `-shm` files it cannot remove on close; the ones
  * it created are removed here, so a dry run leaves no trace.
  */
-function withSqlite<T>(file: string, readOnly: boolean, use: (db: DatabaseSync) => T): T {
+export function withSqlite<T>(file: string, readOnly: boolean, use: (db: DatabaseSync) => T): T {
   const sqlite: SqliteModule = requireNodeSqlite();
   const sidecars = [`${file}-wal`, `${file}-shm`];
   const existed = sidecars.map((sidecar) => lstatOrNull(sidecar) !== null);
