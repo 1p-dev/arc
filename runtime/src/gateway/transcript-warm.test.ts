@@ -30,12 +30,16 @@ const MB = 1024 * 1024;
  * asynchronous arm's worst gap was 2-17 ms, and 22 ms was the worst a standalone
  * probe saw under sixteen. Scheduler noise on a loaded runner does not reach it.
  *
- * It is four times stricter than production's own alarm
- * (`EVENT_LOOP_BLOCKED_THRESHOLD_MS`, 200 ms), so there is room to relax it
- * towards that number if a future runner ever grazes it. What must not be
- * relaxed is the shape: a bound on the worst gap, over a window set by the clock.
+ * It was four times stricter than production's own alarm
+ * (`EVENT_LOOP_BLOCKED_THRESHOLD_MS`, 200 ms), with room to relax it towards
+ * that number if a runner ever grazed it. One did: the 2-CPU self-hosted
+ * battery runner, shared with three other lanes, saw 55 ms (v4.0.2 tag battery,
+ * run 38821956769). At 100 ms it is still half the alarm, and the synchronous
+ * control, which holds the loop for its whole 250 ms window, must still exceed
+ * it. What must not be relaxed is the shape: a bound on the worst gap, over a
+ * window set by the clock.
  */
-const MAX_LOOP_BLOCK_MS = 50;
+const MAX_LOOP_BLOCK_MS = 100;
 
 /**
  * How long each arm reads for. Five times the bound, so the synchronous control

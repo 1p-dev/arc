@@ -333,12 +333,18 @@ describe("runPlayerOneBootSequence", () => {
       "core-memory",
       "recall-backfill",
       "context-sources",
-      "wait-for-fold",
       "update-gate-seed",
       "gateway-warmup",
     ]) {
       expect(once(name), `${name} must fire exactly once`).toBe(1);
     }
+    // Two passes wait for Fold by design: the fold-heal sweep at 10 s and the
+    // capture-exclude sweep at 30 s. bootAndSettle advances the fake clock until
+    // the fs-backed steps land, which on a loaded runner can carry it past 30 s,
+    // so the second call is the 30 s pass, not a repeat (v4.0.2 tag battery,
+    // run 38821956769, runtime-gateway).
+    expect(once("wait-for-fold")).toBeGreaterThanOrEqual(1);
+    expect(once("wait-for-fold")).toBeLessThanOrEqual(2);
     // The fold container never answered, so the sweep stayed untouched.
     expect(once("fold-heal-sweep")).toBe(0);
     // The routing freshness check runs before this sequence, not in it.
