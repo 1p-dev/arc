@@ -207,7 +207,7 @@ describe("registerPreActionHooks", () => {
     // value stays "node"), so assert the rename only where the runtime honours
     // it rather than inventing a lane-dependent failure.
     if (PROCESS_TITLE_WRITABLE) {
-      expect(process.title).toBe("player-one-status");
+      expect(process.title).toBe("1p-status");
     }
 
     vi.clearAllMocks();
