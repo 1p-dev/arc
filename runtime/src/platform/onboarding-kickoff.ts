@@ -19,8 +19,19 @@ import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 
 export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
 export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
-export const ONBOARDING_KICKOFF_TEXT =
-  "The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md.";
+
+/**
+ * The main agent's first words to a new operator, right after the kickoff
+ * card (operator ruling, 2026-10-16): it has no name yet, and naming it is the
+ * first thing onboarding asks. The model sends it, not the runtime, because
+ * the first-run playbook (`ops/deploy/templates/BOOTSTRAP.md`, pinned to this
+ * text by `platform-tests/unit/onboarding-kickoff.test.ts`) quietly loads its
+ * tools before it, and renders it in the browser's language when that is not
+ * English.
+ */
+export const ONBOARDING_OPENING_LINE = "Hey, I've got no name right now. What would you like to call me?";
+
+export const ONBOARDING_KICKOFF_TEXT = `The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md. If you have not said anything in this chat yet, your first message is its opening line: "${ONBOARDING_OPENING_LINE}"`;
 
 const TERMINAL_ONBOARDING_TYPES = new Set([
   "api-error",

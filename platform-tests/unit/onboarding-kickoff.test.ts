@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
   ensureOnboardingKickoff,
   ONBOARDING_KICKOFF_TEXT,
+  ONBOARDING_OPENING_LINE,
   ONBOARDING_SESSION_KEY,
   resolveOnboardingKickoffDecision,
   type OnboardingTranscriptEntry,
@@ -130,5 +134,38 @@ describe("onboarding kickoff recovery", () => {
       },
       steerMode: "defer",
     });
+  });
+});
+
+describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
+  it("is the operator's wording, punctuated as given", () => {
+    expect(ONBOARDING_OPENING_LINE).toBe("Hey, I've got no name right now. What would you like to call me?");
+  });
+
+  it("is the playbook's whole first message, sent after the silent preflight and before the language question", () => {
+    const bootstrap = readFileSync(join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
+    const stage1 = bootstrap.split("## Stage 1: basic questions")[1]?.split("## Save what you learned")[0] ?? "";
+    const preflight = stage1.indexOf("silently load what this flow needs");
+    const opening = stage1.indexOf(`> "${ONBOARDING_OPENING_LINE}"`);
+    const naming = stage1.indexOf("1. **Your name** (the question you just opened with)");
+    const language = stage1.indexOf("2. **Language.**");
+
+    expect(preflight).toBeGreaterThan(-1);
+    expect(opening).toBeGreaterThan(preflight);
+    expect(naming).toBeGreaterThan(opening);
+    expect(language).toBeGreaterThan(naming);
+    expect(stage1).toContain("exactly this and nothing else");
+    // The answer renames the agent through the same writer the rename always used.
+    expect(stage1.slice(naming, language)).toContain(
+      "`site_admin` `update_agent` on `main`: set `name`, `identity.name` and `identity.emoji`",
+    );
+    // The old greeting, which named the agent Player One, is gone.
+    expect(bootstrap).not.toContain("Hey, I'm Player One");
+  });
+
+  it("travels in the kickoff turn itself, as the first message of a chat the agent has not spoken in", () => {
+    expect(ONBOARDING_KICKOFF_TEXT).toContain("following BOOTSTRAP.md");
+    expect(ONBOARDING_KICKOFF_TEXT).toContain("If you have not said anything in this chat yet");
+    expect(ONBOARDING_KICKOFF_TEXT).toContain(`"${ONBOARDING_OPENING_LINE}"`);
   });
 });
