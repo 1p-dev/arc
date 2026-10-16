@@ -43,7 +43,7 @@ node scripts/secret-scan.mjs --range main..HEAD   # the lines each commit in a r
 node scripts/secret-scan.mjs --all                # audit every tracked file
 ```
 
-CI runs the `--range` form on every push to main and every pull request ([`secret-scan.yml`](../../.github/workflows/secret-scan.yml)), with the same allowlist, so a commit made with the hook off is still read.
+The scan runs only here, on commit: a commit that fails it is blocked. There is no CI copy (operator, 2026-10-16), so install the hooks in every clone (`sh scripts/install-git-hooks.sh`). The `--range` form audits a span of history by hand.
 
 ## Whitelisting a false positive
 
@@ -65,7 +65,7 @@ set `scanEmails` to `false` to turn off email detection entirely.
 
 ## Bypass in an emergency
 
-Hooks are advisory and can be skipped, which is why the same scan also runs in CI (above):
+The hook is the only place the scan runs, so a skipped scan is not caught later. Bypass only in an emergency, and run `--range` over the commits afterwards:
 
 ```sh
 SECRET_SCAN_DISABLE=1 git commit ...

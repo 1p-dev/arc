@@ -330,9 +330,10 @@ describe("the image is wired to use it", () => {
 });
 
 describe("a running nginx is the gate before publishing", () => {
-  it("runs on a push to main and not only on a release tag", () => {
+  it("runs on a release tag or by hand, never on a push to main (operator, 2026-10-16)", () => {
     const triggers = WORKFLOW.slice(WORKFLOW.indexOf("on:"), WORKFLOW.indexOf("concurrency:"));
-    expect(triggers).toMatch(/branches:\s*\n\s*- 'main'/u);
+    expect(triggers).not.toMatch(/branches:/u);
+    expect(triggers).not.toContain("pull_request");
     expect(triggers).toContain("- 'v*'");
     expect(triggers).toContain("workflow_dispatch:");
     expect(triggers).toContain("ref:");

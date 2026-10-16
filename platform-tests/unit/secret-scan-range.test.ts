@@ -1,6 +1,6 @@
 /**
- * `scripts/secret-scan.mjs --range`: what CI runs on a push to main and on a
- * pull request (`.github/workflows/secret-scan.yml`).
+ * `scripts/secret-scan.mjs --range`: the hand audit of a span of history. The
+ * scan itself runs only in the pre-commit hook; there is no CI copy.
  *
  * The contract: the lines each commit in the range ADDS are scanned, one commit
  * at a time, so a secret added and removed inside the range is still found (it

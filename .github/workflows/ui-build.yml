@@ -1,28 +1,13 @@
 name: UI (Build)
 
-# Runs on every push to main, not only on a release tag. The image carries the
-# tenant's framing policy (ui/nginx/), and a policy that is only exercised when
-# somebody cuts a tag is a policy nobody finds out about until it ships to every
-# k8s tenant's UI pod (easy-32).
+# Runs on a release tag or by hand, never on a push to main: CI does not test
+# every commit (operator, 2026-10-16). UI changes are verified locally before
+# they land (AGENTS.md "Test runs"), and the image, with the tenant's framing
+# policy (ui/nginx/), is built and smoke-tested on every release tag. To check
+# the image between releases, dispatch this with no `tag` (build and verify
+# without publishing).
 on:
   push:
-    branches:
-      - 'main'
-    # A push to main builds only when something the image is made from
-    # changed (Actions minutes are rationed on the Team plan). Tags always build:
-    # GitHub does not apply path filters to tag pushes.
-    paths:
-      - 'ui/**'
-      - 'Dockerfile.ui'
-      - 'runtime/src/flowdown/lib/**'
-      - 'runtime/src/canon/a2ui-chat-catalogue.*'
-      - 'flowdown/runtime/js/entry-point-schema.mjs'
-      - 'runtime/src/gateway/control-ui-*.ts'
-      - 'runtime/src/gateway/sidekick-extension-origins.ts'
-      - 'runtime/src/infra/sidekick-extension-ids.ts'
-      - 'runtime/scripts/generate-ui-nginx-policy.ts'
-      - 'scripts/ci/ui-image-framing-smoke.sh'
-      - '.github/workflows/ui-build.yml'
     tags:
       - 'v*'
       - 'ui-v*'

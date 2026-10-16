@@ -7,7 +7,7 @@
 // codebase never triggers it, so there is no baseline file to maintain.
 //
 // --range does the same for the lines ADDED by each commit in a range, which is
-// what CI runs on a push and a pull request (.github/workflows/secret-scan.yml).
+// how to audit a span of history by hand (there is no CI copy of the scan).
 // Each commit is read on its own, so a secret added in one commit and removed in
 // the next is still found: it is in the history either way. Merge commits are
 // skipped (their parents' commits are in the range) and so are lines a rename
