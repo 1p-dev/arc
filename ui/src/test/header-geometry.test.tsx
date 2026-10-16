@@ -400,13 +400,12 @@ describe("the floating row's one surface (B34)", () => {
   // What .shell-float owns; a host restating any of it would be a second copy of the surface.
   const OWNED = ["shell-backed", "h-8", "rounded-full", "bg-card", "shadow-raised"];
 
-  it("is one class in index.css: h-8, a full radius with round ends, opaque card on the raised tier, with the square backing", () => {
+  it("is one class in index.css: h-8, a full radius with the regular squircle edges, opaque card on the raised tier, with the square backing", () => {
     const css = read("index.css");
-    // Round ends, as the demo draws its pills: the global squircle would
-    // square them off beside the round bell and chevron. An alert's ring is
-    // its own span now (B50), a circle with them.
-    expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*corner-shape: round;\s*\}/);
-    expect(css).toMatch(/\.alert-bell-ripple \{[^}]*border-radius: inherit;\s*corner-shape: round;/);
+    // The global squircle, like every other button (operator, 2026-10-16,
+    // replacing B32's round ends). An alert's ring follows the bell's shape.
+    expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*\}/);
+    expect(css).toMatch(/\.alert-bell-ripple \{[^}]*border-radius: inherit;\s*border:/);
     expect(css).toMatch(/\.shell-float::before \{[^}]*inset: 10px;[^}]*background-color: inherit;/);
   });
 

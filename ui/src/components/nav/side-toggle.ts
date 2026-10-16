@@ -8,4 +8,4 @@
  * seam halfway down, over the page, and moved with the panel.
  */
 export const SIDE_TOGGLE_CLASS =
-  "shell-float relative hidden md:flex w-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [corner-shape:round]";
+  "shell-float relative hidden md:flex w-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";

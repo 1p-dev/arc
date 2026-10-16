@@ -156,7 +156,7 @@ export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
       // The round widgets and the chevron are circles, so they opt out of the
       // global squircle as the mock's .round does (dev-skills/ui-surfaces);
       // .shell-float rounds the surfaced ones, and this the bare chevron.
-      className="pointer-events-auto flex items-center gap-2 overflow-visible [&>button]:[corner-shape:round]"
+      className="pointer-events-auto flex items-center gap-2 overflow-visible"
     >
       {readouts.length > 0 ? (
         // One pill for every readout; hidden while none of them has a figure

@@ -58,7 +58,7 @@ export const CORNER_SEGMENT_CLASS =
  * squircle's, and a badge or dot stays a circle.
  */
 export const CORNER_PILL_CLASS =
-  "shell-float flex items-stretch text-xs font-medium tabular-nums text-foreground empty:hidden [&>*+*]:border-l [&>*+*]:border-input [&>:first-child]:rounded-l-full [&>:last-child]:rounded-r-full [&>:first-child]:[--seg-pl:13px] [&>:last-child]:[--seg-pr:13px] [&_*]:[corner-shape:round]";
+  "shell-float flex items-stretch text-xs font-medium tabular-nums text-foreground empty:hidden [&>*+*]:border-l [&>*+*]:border-input [&>:first-child]:rounded-l-full [&>:last-child]:rounded-r-full [&>:first-child]:[--seg-pl:13px] [&>:last-child]:[--seg-pr:13px]";
 
 /**
  * Where every popup that opens from the corner hangs (B45): the provider

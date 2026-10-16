@@ -578,12 +578,13 @@ describe("ShellCorner", () => {
       // The Hairline (--input, the mock's --hair), not the lighter --border.
       "[&>*+*]:border-l", "[&>*+*]:border-input", "[&>:first-child]:rounded-l-full", "[&>:last-child]:rounded-r-full",
       "[&>:first-child]:[--seg-pl:13px]", "[&>:last-child]:[--seg-pr:13px]",
-      // Round inside as the pill is round, so an end segment's hover fill
-      // follows the pill's curve and a badge stays a circle.
-      "[&_*]:[corner-shape:round]",
     ]) {
       expect(CORNER_PILL_CLASS, cls).toContain(cls);
     }
+    // The pill and its end segments wear the global squircle, like every other
+    // button (operator, 2026-10-16); the dot and the count badge keep their own
+    // round class.
+    expect(CORNER_PILL_CLASS).not.toContain("corner-shape:round");
     expect(CORNER_PILL_CLASS).not.toContain("border-border");
     expect(CORNER_PILL_CLASS).not.toMatch(/#[0-9a-f]{3}/i);
 
@@ -629,8 +630,8 @@ describe("ShellCorner", () => {
     expect(corner.className).toContain("gap-2");
     expect(corner.className).toContain("pointer-events-auto");
     expect(corner.className).toContain("overflow-visible");
-    // The round controls and the chevron are circles under the global squircle.
-    expect(corner.className).toContain("[&>button]:[corner-shape:round]");
+    // The round controls and the chevron wear the regular squircle edges.
+    expect(corner.className).not.toContain("corner-shape:round");
 
     // The chevron is last: 24px, muted, no surface, a menu trigger that takes
     // the active tone while open.

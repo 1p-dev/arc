@@ -96,7 +96,7 @@ function LauncherPill() {
           aria-label="Search"
           aria-keyshortcuts="Control+K Meta+K"
           // A circle, so it opts out of the global squircle (the mock's .round).
-          className="shell-float pointer-events-auto flex w-8 shrink-0 items-center justify-center text-muted-foreground [corner-shape:round] hover:shadow-floating"
+          className="shell-float pointer-events-auto flex w-8 shrink-0 items-center justify-center text-muted-foreground hover:shadow-floating"
         >
           <Search className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
         </button>

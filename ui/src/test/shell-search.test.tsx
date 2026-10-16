@@ -410,13 +410,13 @@ describe("the pill's geometry and paint", () => {
     expect(rule![1]).toContain("background-color: inherit");
     expect(rule![1]).toContain("z-index: -1");
     expect(css).toMatch(/\.shell-backed \{\s*isolation: isolate;/);
-    // The floating row's one surface (B34): h-8, a full radius with round
-    // ends (the demo's, not the global squircle), opaque card on the raised
+    // The floating row's one surface (B34): h-8, a full radius with the
+    // regular squircle edges (operator, 2026-10-16), opaque card on the raised
     // tier, isolated for the same square backing, in the components layer so
     // a control's own utilities still win.
     const layer = css.slice(css.indexOf(".shell-float {") - 400, css.indexOf(".shell-float {"));
     expect(layer).toContain("@layer components {");
-    expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*corner-shape: round;\s*\}/);
+    expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*\}/);
     const floatBacking = css.match(/\.shell-float::before \{([^}]*)\}/);
     expect(floatBacking).not.toBeNull();
     for (const decl of ["inset: 10px", "z-index: -1", "background-color: inherit", "pointer-events: none"]) {

@@ -1202,7 +1202,6 @@
   position: absolute;
   inset: -2px;
   border-radius: inherit;
-  corner-shape: round;
   border: 3px solid hsl(var(--destructive) / 0.4);
   opacity: 0;
   transform: scale(0.85);
@@ -1804,14 +1803,13 @@
    In the components layer, so a control's own utilities still win: a round
    item's w-8, an alert's destructive fill and lighter shadow, a hover tier,
    `absolute`. Widths, padding and the gap are the host's.
-   Its ends are round, as the demo draws them (B32): the global squircle would
-   square a pill's ends off beside the round bell and chevron. An alert's ring
-   (.alert-bell-ripple, border-radius: inherit) is round with it. Every other
-   corner keeps the squircle (ruling 3). */
+   Its corners are the global squircle, like every other button (operator,
+   2026-10-16: the header's pills and round buttons wear the regular squircle
+   edges; this replaces B32's round ends). An alert's ring (.alert-bell-ripple,
+   border-radius: inherit) follows the bell's shape. */
 @layer components {
   .shell-float {
     @apply relative isolate h-8 rounded-full bg-card shadow-raised;
-    corner-shape: round;
   }
   .shell-float::before {
     content: "";

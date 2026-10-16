@@ -369,7 +369,7 @@ function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
  *  the popover's own colour; disabled changes colour, never opacity. 32px for
  *  a finger. */
 const STRIP_EDGE_BUTTON_CLASS =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors [corner-shape:round] "
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors "
   + "hover:bg-accent hover:text-foreground dark:hover:bg-sidebar-primary disabled:pointer-events-none disabled:text-input "
   + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover";
 
@@ -513,7 +513,7 @@ function ProviderAlertMuteControl({
       type="button"
       onClick={permanentlyMuted ? onUnmute : onMuteForever}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full pl-2 pr-2.5 text-xs font-medium transition-colors [corner-shape:round]",
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full pl-2 pr-2.5 text-xs font-medium transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover",
         permanentlyMuted
           ? "bg-sidebar-primary text-foreground"

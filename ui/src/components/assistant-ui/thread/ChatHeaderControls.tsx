@@ -371,7 +371,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   // Sidekick panel's chat bar, they keep that bar's sizes.
   const triggerClass = flat
     ? "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
-    : "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
+    : "relative h-[26px] w-[26px] rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
   const iconStroke = flat ? undefined : SEGMENT_ICON_STROKE;
   const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
 

@@ -359,11 +359,13 @@ describe("ChatHeaderControls", () => {
     ]);
     for (const button of buttons) {
       for (const cls of [
-        "relative", "h-[26px]", "w-[26px]", "rounded-full", "[corner-shape:round]",
+        "relative", "h-[26px]", "w-[26px]", "rounded-full",
         "text-muted-foreground", "hover:bg-accent", "hover:text-foreground", "data-[state=open]:bg-accent",
       ]) {
         expect(button, cls).toHaveClass(cls);
       }
+      // The regular squircle edges, like every other button (operator, 2026-10-16).
+      expect(button).not.toHaveClass("[corner-shape:round]");
       expect(button).not.toHaveClass("h-9");
       const glyph = button.querySelector("svg");
       expect(glyph).toHaveClass("h-4", "w-4");
