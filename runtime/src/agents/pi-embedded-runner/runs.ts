@@ -27,6 +27,19 @@ export type EmbeddedRunOrigin = {
 
 export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch";
 
+/**
+ * Why a run takes no mid-turn message (`EmbeddedPiQueueHandle.closedToSteering`).
+ *
+ * - `owner-turn`: the run holds the owner's authority for its one turn in a
+ *   chat another instance opened (`agents/session-owner-authority.ts`), and a
+ *   guest's words must never reach a model holding the owner's tools.
+ * - `scheduled-task`: a scheduled task fired into an existing chat
+ *   (`sessionTarget` `current` or `session:<key>`). Its run is the job's run,
+ *   timed and judged by the job, so a message that joined it would keep it
+ *   going past its own answer and be cut off with it at the job's timeout.
+ */
+export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task";
+
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
   /** Canonical session key supplied by an already-authorized session-scoped caller. */
@@ -52,13 +65,11 @@ type EmbeddedPiQueueHandle = {
   /** Canonical source identity captured when the run starts. */
   sourceId?: string;
   /**
-   * The run holds the owner's authority for its one turn in a chat another
-   * instance opened (`owner-turn`, `agents/session-owner-authority.ts`), so no
-   * other message joins it mid-turn: a guest's words must never reach a model
-   * holding the owner's tools. Refused as an authority refusal, so a steer is
-   * not armed for it and becomes a turn of its own behind it.
+   * No other message joins this run mid-turn, for the reason named
+   * (`EmbeddedRunSteeringClosure`). Refused as an authority refusal, so a steer
+   * is not armed for it and becomes a turn of its own behind it.
    */
-  closedToSteering?: true;
+  closedToSteering?: EmbeddedRunSteeringClosure;
 };
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -154,7 +165,7 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
   }
   if (handle.closedToSteering) {
     diag.debug(
-      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=owner_turn`,
+      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=${handle.closedToSteering.replaceAll("-", "_")}`,
     );
     return false;
   }
@@ -225,7 +236,7 @@ export function steerEmbeddedPiMessages(
   }
   if (handle.closedToSteering) {
     diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch (owner turn)`,
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch (${handle.closedToSteering.replaceAll("-", " ")})`,
     );
     opts?.onRejected?.("origin_mismatch");
     return null;

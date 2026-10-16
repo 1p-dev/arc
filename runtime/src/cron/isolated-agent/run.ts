@@ -759,6 +759,14 @@ export async function runCronIsolatedAgentTurn(params: {
             bootstrapContextMode: agentPayload?.lightContext ? "lightweight" : undefined,
             bootstrapContextRunKind: "cron",
             runId,
+            // A job bound to an existing chat (`current`, `session:<key>`) runs
+            // on that chat's lane, where every message to the chat would steer
+            // into it: the run then answers the job, carries on with whatever
+            // the chat sent meanwhile, and is cut off with those messages at the
+            // job's timeout, which records the job as failed although it had
+            // answered (shakedown 2026-10-16). Closed, the run ends at its own
+            // answer and the messages take their own turn after it.
+            ...(params.job.sessionTarget.startsWith("session:") ? { closedToSteering: "scheduled-task" as const } : {}),
             deferAttemptTimeoutLifecycle: true,
             requireExplicitMessageTarget: toolPolicy.requireExplicitMessageTarget,
             disableMessageTool: toolPolicy.disableMessageTool,

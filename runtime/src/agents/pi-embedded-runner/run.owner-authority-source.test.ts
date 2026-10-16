@@ -67,6 +67,19 @@ describe("runEmbeddedPiAgent carries the owner-authority source to tool registra
     expect(mockedRunEmbeddedAttempt).toHaveBeenCalledWith(expect.objectContaining({ ownerAuthoritySource: undefined }));
   });
 
+  it("hands the attempt a scheduled task's steering closure", async () => {
+    // A cron job bound to an existing chat closes its run to mid-turn
+    // messages (cron/isolated-agent/run.ts). The attempt builds the handle that
+    // enforces it, and this runner's explicit field list must not drop it.
+    mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult());
+
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, closedToSteering: "scheduled-task" });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ closedToSteering: "scheduled-task" }),
+    );
+  });
+
   it("carries it into the compaction run's runtime context too", async () => {
     mockOverflowRetrySuccess({
       runEmbeddedAttempt: mockedRunEmbeddedAttempt,

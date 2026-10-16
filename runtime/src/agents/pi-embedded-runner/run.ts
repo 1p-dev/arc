@@ -1574,6 +1574,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   senderE164: params.senderE164,
                   senderIsOwner: params.senderIsOwner,
                   ownerAuthoritySource: params.ownerAuthoritySource,
+                  closedToSteering: params.closedToSteering,
                   telephonyTurn: params.telephonyTurn,
                   isFallbackRetry: params.isFallbackRetry,
                   resumeFailedTurn: turnPersisted,

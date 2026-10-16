@@ -3562,8 +3562,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           threadId: params.messageThreadId,
         },
         // The owner's one turn in a chat another instance opened holds the
-        // owner's tools, so no other message joins it mid-turn (`runs.ts`).
-        ...(params.ownerAuthoritySource === "owner-turn" ? { closedToSteering: true as const } : {}),
+        // owner's tools, and a scheduled task's run in an existing chat is the
+        // job's run, so no other message joins either mid-turn (`runs.ts`).
+        ...(params.ownerAuthoritySource === "owner-turn"
+          ? { closedToSteering: "owner-turn" as const }
+          : params.closedToSteering
+            ? { closedToSteering: params.closedToSteering }
+            : {}),
       };
       queueHandle.sourceId = createEmbeddedRunSourceId(queueHandle.origin);
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);

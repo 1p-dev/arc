@@ -15,7 +15,7 @@ import type { BlockReplyPayload } from "../../pi-embedded-payloads.js";
 import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-subscribe.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
-import type { EmbeddedRunOrigin } from "../runs.js";
+import type { EmbeddedRunOrigin, EmbeddedRunSteeringClosure } from "../runs.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {
@@ -69,6 +69,12 @@ export type RunEmbeddedPiAgentParams = {
    * authority solely because the session carries the stamp.
    */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /**
+   * Close this run to mid-turn messages (`runs.ts` `closedToSteering`): what
+   * arrives in the chat meanwhile waits and takes a turn of its own after it.
+   * An `owner-turn` run is closed whatever this says.
+   */
+  closedToSteering?: EmbeddedRunSteeringClosure;
   /**
    * True when this attempt is a non-primary candidate of the model-fallback
    * chain. Hook-supplied provider/model overrides (before_model_resolve) are

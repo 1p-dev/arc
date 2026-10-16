@@ -25,7 +25,7 @@ function createRunHandle(
     isStreaming?: boolean;
     abort?: () => void;
     origin?: RunHandle["origin"];
-    closedToSteering?: true;
+    closedToSteering?: RunHandle["closedToSteering"];
   } = {},
 ): RunHandle {
   const abort = overrides.abort ?? (() => {});
@@ -234,7 +234,11 @@ describe("pi-embedded runner run registry", () => {
     // That run holds the owner's tools for its one turn (`owner-turn`), so a
     // guest's words must never reach it mid-turn. Refused as an authority
     // refusal, so the steer is not armed for it and becomes a turn of its own.
-    setActiveEmbeddedRun("session-owner-turn", createRunHandle({ closedToSteering: true }), "agent:general:a2a:0123");
+    setActiveEmbeddedRun(
+      "session-owner-turn",
+      createRunHandle({ closedToSteering: "owner-turn" }),
+      "agent:general:a2a:0123",
+    );
     const onRejected = vi.fn();
     expect(
       steerCustomEmbeddedPiMessage(
@@ -255,6 +259,24 @@ describe("pi-embedded runner run registry", () => {
         { sessionKey: "agent:general:a2a:0123" },
       ),
     ).not.toBeNull();
+  });
+
+  it("lets no message join a scheduled task's run in an existing chat", () => {
+    // The 2026-10-16 shakedown: a teammate's reply steered into a current-chat
+    // cron run, which answered the job and then worked on the reply until the
+    // job's 60 s timeout cut it off and recorded the job as failed.
+    const chatKey = "agent:main:aa:43a9ee85-a7f2-4a0b-bb1d-f10007a2db21";
+    setActiveEmbeddedRun("session-scheduled", createRunHandle({ closedToSteering: "scheduled-task" }), chatKey);
+    const onRejected = vi.fn();
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-scheduled",
+        { customType: "test", content: "a teammate's reply" },
+        { sessionKey: chatKey, onRejected },
+      ),
+    ).toBeNull();
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+    expect(queueEmbeddedPiMessage("session-scheduled", "the operator's message")).toBe(false);
   });
 
   it("allows an authorized browser RPC to steer the exact canonical session", () => {
