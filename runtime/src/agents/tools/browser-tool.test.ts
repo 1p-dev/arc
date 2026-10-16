@@ -814,6 +814,40 @@ describe("browser tool snapshot maxChars", () => {
     );
   });
 
+  // A skill, note or scheduled task written before the rename names the
+  // default profile `openclaw` or `easy`; this instance's config reads those
+  // profiles as `player-one`, so the call must too.
+  it.each(["openclaw", "easy", " Easy "])("reads the pre-rename default profile name %j as player-one", async (old) => {
+    setResolvedBrowserProfiles({
+      "player-one": { driver: "player-one", cdpPort: 18800, color: "#FF4500" },
+    });
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    await tool.execute?.("call-1", { action: "open", profile: old, url: "https://example.test/shared" });
+
+    expect(browserClientMocks.browserOpenTab).toHaveBeenCalledWith(
+      undefined,
+      "https://example.test/shared",
+      expect.objectContaining({ profile: "player-one" }),
+    );
+  });
+
+  it("leaves a profile name bound for a node as it was given, since a node keeps its own names", async () => {
+    mockSingleBrowserProxyNode();
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", { action: "status", target: "node", profile: "openclaw" });
+
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+    const sent = calls
+      .map((call) => call[2] as { command?: string; params?: Record<string, unknown> } | undefined)
+      .find((body) => body?.command === "browser.proxy");
+    expect(sent?.params?.profile).toBe("openclaw");
+  });
+
   it("uses a Project-linked profile from a sandboxed session", async () => {
     setResolvedBrowserProfiles({
       shared: { driver: "player-one", cdpPort: 18801, color: "#123456" },

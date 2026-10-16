@@ -62,7 +62,7 @@ import {
   noteChatWorkedInPersonsBrowser,
 } from "../../browser/sidekick-browser-choice.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
-import { normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
+import { normalizeLegacyBrowserProfileName, normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
 import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
@@ -986,6 +986,28 @@ function resolveBrowserBaseUrl(params: {
   return undefined;
 }
 
+/**
+ * The profile a call names, with the default profile's pre-rename names
+ * (`openclaw`, `easy`) read as `player-one`: a skill, note or scheduled task
+ * written before the rename names it so, and this instance's config already
+ * reads those profiles under the new name. A node keeps its own profile
+ * names and may run an older build, so a call bound for one is left alone.
+ */
+function readProfileParam(
+  profile: string | undefined,
+  node: string | undefined,
+  target: string | undefined,
+): string | undefined {
+  if (!profile || node || target === "node") {
+    return profile;
+  }
+  const current = normalizeLegacyBrowserProfileName(profile);
+  if (current !== profile) {
+    createSubsystemLogger("browser").debug("a call named the default profile by a pre-rename name; read as player-one");
+  }
+  return current;
+}
+
 function resolveConfiguredHostProfileRoute(profileName: string | undefined) {
   if (!profileName) {
     return null;
@@ -1086,9 +1108,9 @@ export function createBrowserTool(opts?: {
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
-      const explicitProfile = readStringParam(params, "profile");
       const requestedNode = readStringParam(params, "node");
       let target = readStringParam(params, "target") as "sandbox" | "host" | "node" | undefined;
+      const explicitProfile = readProfileParam(readStringParam(params, "profile"), requestedNode, target);
       const projectId = browserToolDeps.getSessionProjectId(opts?.agentSessionKey ?? "");
       const projectDefaultProfile = browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
       const projectProfileBindings = browserToolDeps.listProjectBrowserProfiles(projectId);
