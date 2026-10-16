@@ -13,7 +13,6 @@ import {
   X,
   RefreshCw,
 } from "lucide-react";
-import mime from "mime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
@@ -24,7 +23,15 @@ import { useGateway } from "@/gateway/hooks";
 import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { isPowerPointMime } from "@/lib/file-mime";
+import {
+  base64ToBytes,
+  decodeDownloadedFile,
+  encodeTextFile,
+  inferMimeType,
+  isPowerPointMime,
+  isTextMime,
+  type TextFileFormat,
+} from "@/lib/file-mime";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
@@ -33,59 +40,12 @@ import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { ViewerLoading } from "@/components/workspace/viewers/ViewerLoading";
-import { encodeTextToBase64 } from "@/lib/file-edit";
 import { cn } from "@/lib/utils";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
 // MIME helpers
 // ---------------------------------------------------------------------------
-
-const CODE_EXT_OVERRIDES: Record<string, string> = {
-  js: "application/javascript",
-  mjs: "application/javascript",
-  cjs: "application/javascript",
-  jsx: "application/javascript",
-  ts: "text/x-typescript",
-  tsx: "text/x-typescript",
-  jsonc: "application/json",
-  yml: "application/yaml",
-  yaml: "application/yaml",
-  py: "text/x-python",
-  rs: "text/x-rustsrc",
-  go: "text/x-go",
-  rb: "text/x-ruby",
-  cs: "text/x-csharp",
-  kt: "text/x-kotlin",
-  swift: "text/x-swift",
-  vue: "text/x-vue",
-  svelte: "text/x-svelte",
-  sh: "text/x-shellscript",
-  bash: "text/x-shellscript",
-  toml: "text/x-toml",
-  env: "text/x-dotenv",
-};
-
-function inferMimeType(fileName: string): string {
-  const ext = fileName.split(".").pop()?.toLowerCase();
-  if (ext && CODE_EXT_OVERRIDES[ext]) return CODE_EXT_OVERRIDES[ext];
-  return mime.getType(fileName) ?? "application/octet-stream";
-}
-
-function isTextMime(mimeType: string): boolean {
-  const m = mimeType.split(";")[0].trim().toLowerCase();
-  return (
-    m.startsWith("text/") ||
-    m === "application/json" ||
-    m === "application/javascript" ||
-    m === "application/typescript" ||
-    m === "application/xml" ||
-    m === "application/x-sh" ||
-    m === "application/sql" ||
-    m === "application/yaml" ||
-    m === "application/x-yaml"
-  );
-}
 
 function canStreamDirect(mimeType: string): boolean {
   const m = mimeType.split(";")[0].trim().toLowerCase();
@@ -95,24 +55,6 @@ function canStreamDirect(mimeType: string): boolean {
     m.startsWith("video/") ||
     m === "application/pdf"
   );
-}
-
-function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
-  const text = atob(base64);
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
-  return bytes;
-}
-
-function decodeText(base64: string): string {
-  const bytes = decodeBase64ToBytes(base64);
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe)
-    return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff)
-    return new TextDecoder("utf-16be").decode(bytes);
-  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
-    return new TextDecoder("utf-8").decode(bytes.slice(3));
-  return new TextDecoder().decode(bytes);
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +98,9 @@ export default function FilePreviewPane({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState("");
+  // Set when the file's bytes are text that can be edited, judged by the bytes and not the name, with how they were
+  // written (encoding, byte-order mark, line ends) so a save writes them back the same way (decodeDownloadedFile).
+  const [textFormat, setTextFormat] = useState<TextFileFormat | null>(null);
   // Editing in the tab (operator, 2026-10-13): a draft of the text, saved through the workspace write. While it is
   // open the tab does not reload under the person; a change on disk meanwhile is remembered and asked about on save.
   const [editing, setEditing] = useState(false);
@@ -192,6 +137,24 @@ export default function FilePreviewPane({
   }, []);
   const [mimeType, setMimeType] = useState("application/octet-stream");
   const [signedUrl, setSignedUrl] = useState<string | undefined>(undefined);
+
+  // Another file in the same pane (a Files tab stepping to the next file) starts from nothing, in the same render:
+  // the last file's text, editability and draft must never be offered, or saved, under the new file's name.
+  const targetKey = `${target.workspaceId}\n${target.path}`;
+  const targetKeyRef = useRef(targetKey);
+  targetKeyRef.current = targetKey;
+  const [shownTargetKey, setShownTargetKey] = useState(targetKey);
+  if (shownTargetKey !== targetKey) {
+    setShownTargetKey(targetKey);
+    setLoading(true);
+    setError(null);
+    setContent("");
+    setTextFormat(null);
+    setSignedUrl(undefined);
+    setEditing(false);
+    setDraft("");
+    setChangedOnDisk(false);
+  }
 
   // Revision counter -- bumped by FS change events to trigger reload.
   const [revision, setRevision] = useState(0);
@@ -292,13 +255,11 @@ export default function FilePreviewPane({
       .then((result) => {
         if (loadIdRef.current !== id) return;
         const serverMime = result.mimeType || "application/octet-stream";
-        const mime = serverMime === "application/octet-stream" ? inferredMime : serverMime;
-        setMimeType(mime);
-        if (isTextMime(mime)) {
-          setContent(decodeText(result.contentBase64));
-        } else {
-          setContent(result.contentBase64);
-        }
+        // Any text file is text, whatever its name: a Dockerfile shows and edits as text, a binary keeps its viewer.
+        const file = decodeDownloadedFile(result.contentBase64, serverMime === "application/octet-stream" ? inferredMime : serverMime);
+        setMimeType(file.mimeType);
+        setContent(file.content);
+        setTextFormat(file.format);
         hasLoadedOnce.current = true;
         setLoading(false);
       })
@@ -307,6 +268,10 @@ export default function FilePreviewPane({
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
       });
+    // A download still in flight when the file changes (to one that streams, too) must not land on the next file.
+    return () => {
+      loadIdRef.current += 1;
+    };
   }, [target.workspaceId, target.path, api, useDirectStream, inferredMime, revision]);
 
   // Reset loaded state when target changes
@@ -340,8 +305,7 @@ export default function FilePreviewPane({
 
   useOrchestrationEvents(handleEvent);
 
-  // Manual refresh
-  const canEdit = inBand && !useDirectStream && !loading && !error && isTextMime(mimeType);
+  const canEdit = inBand && !useDirectStream && !loading && !error && textFormat !== null;
   const startEditing = useCallback(() => {
     setDraft(content);
     setEditorMode("rich");
@@ -378,21 +342,25 @@ export default function FilePreviewPane({
     ) {
       return;
     }
+    if (!textFormat) return;
+    const savedKey = targetKey;
     setSaving(true);
     try {
-      await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextToBase64(draft));
+      await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextFile(draft, textFormat));
+      toast.success(`Saved ${fileName}`);
+      onSaved?.(target.path);
+      // The pane moved on to another file while this one saved: nothing of this draft belongs on it.
+      if (targetKeyRef.current !== savedKey) return;
       setContent(draft);
       setEditing(false);
       setHtmlView("view");
       setChangedOnDisk(false);
-      onSaved?.(target.path);
-      toast.success(`Saved ${fileName}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The file could not be saved.");
     } finally {
       setSaving(false);
     }
-  }, [saving, changedOnDisk, api, target.workspaceId, target.path, draft, onSaved, fileName]);
+  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName]);
   // Ctrl or Cmd + S saves while editing, inside this tab only.
   const onEditKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -450,7 +418,7 @@ export default function FilePreviewPane({
     setDownloading(true);
     try {
       const result = await api.downloadNamedWorkspaceFile(target.workspaceId, target.path);
-      const bytes = decodeBase64ToBytes(result.contentBase64);
+      const bytes = base64ToBytes(result.contentBase64);
       const blob = new Blob([bytes], { type: result.mimeType || "application/octet-stream" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");

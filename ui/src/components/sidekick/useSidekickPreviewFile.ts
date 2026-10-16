@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
-import { isTextMime } from "@/lib/file-mime";
+import { base64ToBytes, decodeTextLossy, isTextMime } from "@/lib/file-mime";
 import {
   sidekickPreviewFileName,
   sidekickPreviewKind,
@@ -136,7 +136,7 @@ export function useSidekickPreviewFile(source: SidekickPreviewSource | null): Si
         const served = result.mimeType || "application/octet-stream";
         const effective = served === "application/octet-stream" ? mimeType : served;
         setBytes({
-          content: isTextMime(effective) ? decodeText(result.contentBase64) : result.contentBase64,
+          content: isTextMime(effective) ? decodeTextLossy(base64ToBytes(result.contentBase64)) : result.contentBase64,
           mimeType: effective,
         });
       })
@@ -169,25 +169,4 @@ export function useSidekickPreviewFile(source: SidekickPreviewSource | null): Si
     loading: loading || downloading,
     error,
   };
-}
-
-/**
- * BOM-aware decode, as the fullscreen file modal does it: Excel and the Windows
- * editors write UTF-16 with a byte-order mark, and decoding those as UTF-8
- * shows a file of interleaved nulls.
- */
-function decodeText(base64: string): string {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return new TextDecoder("utf-16le").decode(bytes);
-  }
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return new TextDecoder("utf-16be").decode(bytes);
-  }
-  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    return new TextDecoder("utf-8").decode(bytes.slice(3));
-  }
-  return new TextDecoder().decode(bytes);
 }

@@ -6,6 +6,7 @@ import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/co
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/lib/bytes";
+import { isTextMime } from "@/lib/file-mime";
 import { canShowPdfInFrame, pdfDownloadName } from "@/lib/inline-pdf";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -172,22 +173,6 @@ function parseCsvRows(input: string, maxRows = 200): string[][] {
   return rows
     .filter((row) => row.length > 0)
     .map((row) => row.split(",").map((cell) => cell.trim()));
-}
-
-function isTextLikeMime(mime: string): boolean {
-  return (
-    mime.startsWith("text/") ||
-    mime === "application/json" ||
-    mime === "application/javascript" ||
-    mime === "application/typescript" ||
-    mime === "application/xml" ||
-    mime === "application/x-sh" ||
-    mime === "application/x-httpd-php" ||
-    mime === "application/sql" ||
-    mime === "application/x-perl" ||
-    mime === "application/toml" ||
-    mime === "application/x-tex"
-  );
 }
 
 // Code-like mimes get the syntax-highlighted CodeViewer. Markdown, plain text,
@@ -944,7 +929,7 @@ export default function FileViewer({
     );
   }
 
-  if (isTextLikeMime(mime)) {
+  if (isTextMime(mime)) {
     if (editable) {
       return (
         <Textarea
@@ -961,16 +946,6 @@ export default function FileViewer({
           {content}
         </pre>
       </div>
-    );
-  }
-
-  if (editable && isTextLikeMime(mime)) {
-    return (
-      <Textarea
-        value={content}
-        onChange={(event) => onChange?.(event.target.value)}
-        className={cn("h-full min-h-[320px] resize-none font-mono text-xs", className)}
-      />
     );
   }
 

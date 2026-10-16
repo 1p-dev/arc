@@ -1,7 +1,8 @@
 /**
  * What the file editors share (the workspace file pop-up and the file tabs
- * beside the chat): which files open in the code editor, and the text to the
- * base64 the workspace write takes.
+ * beside the chat): which files open in the code editor. Turning the edited
+ * text back into the file's bytes is `encodeTextFile` in file-mime.ts, which
+ * keeps the file's encoding and line ends.
  */
 
 const CODE_EDITOR_EXTS = new Set([
@@ -31,13 +32,4 @@ export function isCodeFile(fileName: string, mimeType: string): boolean {
 
 export function isMarkdownFile(fileName: string, mimeType: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(fileName) || mimeType.split(";")[0].trim().toLowerCase() === "text/markdown";
-}
-
-export function encodeTextToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
 }
