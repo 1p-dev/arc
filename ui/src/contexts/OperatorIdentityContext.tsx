@@ -46,7 +46,7 @@ type WireOperatorIdentity = {
 export type OperatorIdentity = {
   /** The card's id, for the Contacts page link; undefined until read. */
   contactId?: string;
-  /** What to show for the operator: the card's name, "You" until it is read. */
+  /** What to show for the operator: the card's name, "Player One" until it is read. */
   displayName: string;
   /** The line under the name, when the card has one. */
   description?: string;
@@ -61,7 +61,8 @@ export type OperatorIdentity = {
   ready: boolean;
 };
 
-const FALLBACK_NAME = "You";
+/** The operator's default name (runtime `canon/default-names.ts`), shown while the card loads. */
+const FALLBACK_NAME = "Player One";
 
 /** Contacts, opened on the operator's card (`?list=&contact=`, the page's deep link). */
 export function operatorCardPath(contactId: string | undefined): string {
@@ -206,7 +207,7 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
 
 /**
  * The operator's identity. Outside the provider (a test rendering one
- * component) it is the unread identity, "You" with no picture, rather than a
+ * component) it is the unread identity, "Player One" with no picture, rather than a
  * throw.
  */
 export function useOperatorIdentity(): OperatorIdentity {

@@ -149,14 +149,14 @@ describe("an operator with no name is Player One (operator ruling, 2026-10-16)",
     expect(readOperatorCardFactsFromStore()).toEqual({});
   });
 
-  it("shows a card still holding the old placeholder as Player One, and leaves the stored value alone", () => {
+  it("renames a card still holding the old placeholder to Player One, still as no name given", () => {
     createContact({ id: "me", displayName: LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME, kind: "operator", isPrimary: true });
     expect(operatorCardName({ displayName: "Operator" })).toBeUndefined();
     expect(getOperatorIdentity()).toMatchObject({ contactId: "me", displayName: "Player One" });
     expect(getOperatorIdentity().name).toBeUndefined();
     expect(readOperatorCardFactsFromStore()?.name).toBeUndefined();
-    // A default, never a migration: the card itself still says what it said.
-    expect(getContact("me")?.displayName).toBe("Operator");
+    // The stored card now says Player One too, so the Contacts page matches.
+    expect(getContact("me")?.displayName).toBe("Player One");
   });
 
   it("keeps a name the operator gave", () => {

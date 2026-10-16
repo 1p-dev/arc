@@ -47,9 +47,10 @@ import type { Contact } from "./types.js";
 export const OPERATOR_CARD_PLACEHOLDER_NAME = DEFAULT_OPERATOR_NAME;
 
 /**
- * The placeholder a card was created with before 2026-10-16. Still read as "no
- * name given" and never rewritten: a card that holds it shows the default
- * like a new one.
+ * The placeholder a card was created with before 2026-10-16. A card still
+ * holding it is renamed to the current placeholder the next time it is read
+ * (`ensureOperatorCard`), so the Contacts page shows Player One too (operator,
+ * 2026-10-16). It stays in the placeholder set for any copy read elsewhere.
  */
 export const LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME = "Operator";
 
@@ -67,6 +68,9 @@ const OPERATOR_CARD_PLACEHOLDER_NAMES: ReadonlySet<string> = new Set([
 export function ensureOperatorCard(): Contact {
   const existing = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
   if (existing) {
+    if (existing.displayName.trim() === LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME) {
+      return updateContact(existing.id, { displayName: OPERATOR_CARD_PLACEHOLDER_NAME }) ?? existing;
+    }
     return existing;
   }
   const operators = listContacts({ listId: MAIN_LIST_ID, kind: "operator", limit: 2 });
