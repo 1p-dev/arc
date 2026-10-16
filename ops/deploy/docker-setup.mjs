@@ -884,6 +884,17 @@ export async function migrateOrchestrationDbOnce(options = {}) {
 // ── Main ───────────────────────────────────────────────────────────
 
 async function main() {
+  // easy-instance-conversion: a restored old Easy instance is converted before
+  // anything below reads or seeds a config (runtime/src/conversions/README.md).
+  // Temporary; an image without it answers ERR_PACKAGE_PATH_NOT_EXPORTED, and
+  // only that is tolerated: a missing build output or a refusal fails the boot.
+  await import("player-one/conversions/easy-instance").then(
+    (conversion) => conversion.runEasyInstanceConversionAtBoot(),
+    (error) => {
+      if (error?.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
+    },
+  );
+
   const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
   const isFirstRun = !fs.existsSync(SETUP_MARKER);
 

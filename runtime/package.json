@@ -649,7 +649,8 @@
       "default": "./dist/plugin-sdk/zalouser.js"
     },
     "./extension-api": "./dist/extensionAPI.js",
-    "./cli-entry": "./1p.mjs"
+    "./cli-entry": "./1p.mjs",
+    "./conversions/easy-instance": "./dist/conversions/easy-instance.js"
   },
   "scripts": {
     "audit:seams": "node scripts/audit-seams.mjs",

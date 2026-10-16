@@ -129,6 +129,9 @@ function buildCoreDistEntries(): Record<string, string> {
     "plugins/build-smoke-entry": "src/plugins/build-smoke-entry.ts",
     "plugins/runtime/index": "src/plugins/runtime/index.ts",
     "llm-slug-generator": "src/hooks/llm-slug-generator.ts",
+    // easy-instance-conversion: the container pre-flight imports it by the
+    // package export of the same name. Removed with src/conversions/ (README there).
+    "conversions/easy-instance": "src/conversions/easy-instance/index.ts",
   };
 }
 
