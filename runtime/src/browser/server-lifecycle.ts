@@ -1,5 +1,4 @@
-import path from "node:path";
-import { CONFIG_DIR } from "../utils.js";
+import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
 import { reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import { listLiveChromeMcpFootprint } from "./chrome-mcp.js";
 import { stopPlayerOneChrome, stopUntrackedPlayerOneChrome } from "./chrome.js";
@@ -42,7 +41,7 @@ export async function reapUntrackedBrowserProfiles(params: {
   try {
     const live = listLiveChromeMcpFootprint();
     const result = await reapOrphanedBrowserProcesses({
-      managedRoot: path.join(CONFIG_DIR, "browser"),
+      managedRoots: resolvePlayerOneManagedBrowserRoots(),
       excludePids: live.pids,
       excludeUserDataDirs: live.userDataDirs,
       onWarn: params.onWarn,

@@ -1,4 +1,5 @@
-import { playerOneConfigHomePath } from "../canon/paths.js";
+import path from "node:path";
+import { resolvePlayerOneDefaultBrowserRoot } from "../canon/paths.js";
 import type { BrowserConfig, BrowserProfileConfig, PlayerOneConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
@@ -207,8 +208,13 @@ function ensureDefaultProfile(
       color: defaultColor,
       // DERIVED at call time, not frozen from the import-time `CONFIG_DIR`.
       // This line is what mints the value every later comparison is made
-      // against.
-      userDataDir: playerOneConfigHomePath("browser", DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME, "user-data"),
+      // against, so it comes from the same canon root the ownership checks
+      // accept (`resolvePlayerOneManagedBrowserRoots`).
+      userDataDir: path.join(
+        resolvePlayerOneDefaultBrowserRoot(),
+        DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
+        "user-data",
+      ),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).

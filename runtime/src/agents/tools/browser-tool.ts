@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
-import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
 import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
@@ -10,7 +9,7 @@ import {
   stopCdpRelayEndpointForNode,
   type CdpRelayNodeInvoke,
 } from "../../browser/cdp-relay/registry.js";
-import { isInsideDirectory } from "../../browser/chrome-mcp-orphans.js";
+import { isInsideManagedBrowserRoots } from "../../browser/chrome-mcp-orphans.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "../../browser/chrome-mcp.js";
 import {
   browserAct,
@@ -64,6 +63,7 @@ import {
 } from "../../browser/sidekick-browser-choice.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
+import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
 import { sidekickChatToken } from "../../infra/sidekick-chat-token.js";
@@ -78,7 +78,6 @@ import {
   unlinkProjectBrowserProfile,
 } from "../../projects/browser-profiles.js";
 import { getSessionProjectId } from "../../projects/store.js";
-import { CONFIG_DIR } from "../../utils.js";
 import {
   executeActAction,
   executeConsoleAction,
@@ -144,12 +143,12 @@ const browserToolDeps = {
   fetchBrowserJson,
 };
 
-const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
-
 const log = createSubsystemLogger("browser").child("claim");
 
 function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
-  const owned = typeof session.userDataDir === "string" && isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir);
+  const owned =
+    typeof session.userDataDir === "string" &&
+    isInsideManagedBrowserRoots(resolvePlayerOneManagedBrowserRoots(), session.userDataDir);
   return {
     kind: "chrome-mcp-session" as const,
     profile: session.profile,
@@ -173,7 +172,7 @@ function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
  * stop while an idle managed Chrome held the memory.
  */
 function toPublicManagedBrowser(runtime: NativeBrowserRuntimeInfo, loginActive: boolean) {
-  const owned = isInsideDirectory(MANAGED_BROWSER_ROOT, runtime.userDataDir);
+  const owned = isInsideManagedBrowserRoots(resolvePlayerOneManagedBrowserRoots(), runtime.userDataDir);
   const held = runtime.visualBackend ? "visible-browser" : loginActive ? "human-login" : null;
   return {
     kind: "managed-browser" as const,

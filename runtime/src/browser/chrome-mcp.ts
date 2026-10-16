@@ -3,12 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { CONFIG_DIR } from "../utils.js";
 import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
-import { isInsideDirectory, terminateOwnedBrowserProcesses } from "./chrome-mcp-orphans.js";
+import { isInsideManagedBrowserRoots, terminateOwnedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import type { ChromeMcpSnapshotNode } from "./chrome-mcp.snapshot.js";
 import type { BrowserTab } from "./client.js";
 import { BrowserProfileUnavailableError, BrowserTabNotFoundError, describeTabNotFound } from "./errors.js";
@@ -83,7 +83,6 @@ const DEFAULT_CHROME_MCP_ARGS = [
   "--experimentalStructuredContent",
   "--experimental-page-id-routing",
 ];
-const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
 
 /**
  * Browser actions and agent tools can be emitted into separate runtime chunks.
@@ -274,7 +273,8 @@ function assertChromeMcpSessionsAccepting(): void {
 async function closeChromeMcpSessionHandle(session: ChromeMcpSession): Promise<CloseChromeMcpSessionResult> {
   await session.client.close().catch(() => {});
   const userDataDir = session.userDataDir;
-  if (!userDataDir || !isInsideDirectory(MANAGED_BROWSER_ROOT, userDataDir)) {
+  const managedRoots = resolvePlayerOneManagedBrowserRoots();
+  if (!userDataDir || !isInsideManagedBrowserRoots(managedRoots, userDataDir)) {
     return {
       closed: true,
       ownershipProved: false,
@@ -285,7 +285,7 @@ async function closeChromeMcpSessionHandle(session: ChromeMcpSession): Promise<C
 
   try {
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED_BROWSER_ROOT,
+      managedRoots,
       includeUserDataDirs: [userDataDir],
     });
     if (result.remaining.length > 0) {
@@ -350,7 +350,10 @@ async function closeChromeMcpSessionByKey(
       } catch {
         return {
           closed: true,
-          ownershipProved: Boolean(pending.userDataDir && isInsideDirectory(MANAGED_BROWSER_ROOT, pending.userDataDir)),
+          ownershipProved: Boolean(
+            pending.userDataDir &&
+            isInsideManagedBrowserRoots(resolvePlayerOneManagedBrowserRoots(), pending.userDataDir),
+          ),
           terminatedPids: [],
           remainingPids: [],
         };

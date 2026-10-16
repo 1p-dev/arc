@@ -48,6 +48,8 @@ export const MANAGED_SKILLS_DIRNAME = "skills";
 /** `<workspace>/.1p/workspace-state.json` -- the setup-complete marker. */
 export const WORKSPACE_STATE_DIRNAME = ".1p";
 export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
+/** `<root>/browser/<profile>/user-data` -- managed Chromium profiles. */
+export const BROWSER_DIRNAME = "browser";
 
 /**
  * The state dir: `PLAYER_ONE_STATE_DIR` (trimmed, `~`-expanded, resolved), else
@@ -176,6 +178,46 @@ export function resolvePlayerOneCustomSkillsDir(env: Env = process.env): string 
  */
 export function resolvePlayerOneManagedSkillsDir(env: Env = process.env): string {
   return path.join(resolvePlayerOneConfigHome(env), MANAGED_SKILLS_DIRNAME);
+}
+
+/**
+ * `<configHome>/browser`: where the DEFAULT browser profile's data is minted
+ * (`browser/config.ts` `ensureDefaultProfile`), and has been since 2026-09-02.
+ */
+export function resolvePlayerOneDefaultBrowserRoot(env: Env = process.env): string {
+  return path.join(resolvePlayerOneConfigHome(env), BROWSER_DIRNAME);
+}
+
+/**
+ * `<stateDir>/browser`: where every other managed profile's data goes when its
+ * config row names no directory (`browser/chrome.ts`
+ * `resolvePlayerOneUserDataDir`).
+ */
+export function resolvePlayerOneBrowserProfilesRoot(env: Env = process.env): string {
+  return path.join(resolvePlayerOneStateDir(env), BROWSER_DIRNAME);
+}
+
+/**
+ * The managed browser roots: every directory a managed Chromium profile is
+ * minted under, and so the one answer to "is this Chromium ours". The idle
+ * sweeper, the orphan reaper, the verified Chrome-MCP close, resource
+ * diagnostics and the agent's `sessions` view all ask it.
+ *
+ * ONE root on bare metal, where the two coincide; TWO on a k8s tenant
+ * (`/home/node/.1p/browser` for the default profile, `/data/state/browser` for
+ * the rest). The split is the reason this exists: on 2026-09-02 the default
+ * profile moved to the config home while every ownership check kept joining
+ * `"browser"` onto the runtime's `CONFIG_DIR` (the state dir on a tenant). The
+ * default profile's idle Chromium was then never proved ours on a pod, so the
+ * sweeper never released it, while mai, where the roots coincide, stayed green.
+ *
+ * Never collapse this to one root by moving a profile: its directory holds the
+ * profile's logins. Call it; never hold it.
+ */
+export function resolvePlayerOneManagedBrowserRoots(env: Env = process.env): string[] {
+  const defaultRoot = resolvePlayerOneDefaultBrowserRoot(env);
+  const profilesRoot = resolvePlayerOneBrowserProfilesRoot(env);
+  return isSamePath(defaultRoot, profilesRoot, { realpath: false }) ? [defaultRoot] : [defaultRoot, profilesRoot];
 }
 
 /**

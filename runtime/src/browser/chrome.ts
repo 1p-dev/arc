@@ -2,11 +2,11 @@ import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "n
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { resolvePlayerOneBrowserProfilesRoot } from "../canon/paths.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { ensurePortAvailable } from "../infra/ports.js";
 import { rawDataToString } from "../infra/ws.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { CONFIG_DIR } from "../utils.js";
 import {
   CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS,
   CHROME_BOOTSTRAP_PREFS_TIMEOUT_MS,
@@ -192,7 +192,9 @@ export function resolvePlayerOneUserDataDir(
   profileName = DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
   configuredUserDataDir?: string,
 ) {
-  return configuredUserDataDir || path.join(CONFIG_DIR, "browser", profileName, "user-data");
+  // The state-dir root, resolved at call time; one of the managed browser
+  // roots, so the sweeper and the orphan reaper prove this browser ours.
+  return configuredUserDataDir || path.join(resolvePlayerOneBrowserProfilesRoot(), profileName, "user-data");
 }
 
 function cdpUrlForPort(cdpPort: number) {

@@ -1,7 +1,6 @@
-import path from "node:path";
-import { CONFIG_DIR } from "../utils.js";
+import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
-import { isInsideDirectory } from "./chrome-mcp-orphans.js";
+import { isInsideManagedBrowserRoots } from "./chrome-mcp-orphans.js";
 import { createBrowserControlContext, getBrowserControlState } from "./control-service.js";
 import { readBrowserResourceDiagnostics, type BrowserResourceDiagnostics } from "./resource-diagnostics.js";
 import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.js";
@@ -165,14 +164,18 @@ export function mergeBrowserRuntimeProfileStatuses(
   // The managed player-one-driver browser's own idle reading (#621). The process
   // rows cannot know it, and an inactive owned browser here is as releasable as
   // an inactive chrome-mcp session: the release hint has to say so.
-  const managedRoot = path.join(CONFIG_DIR, "browser");
+  const managedRoots = resolvePlayerOneManagedBrowserRoots();
   let hasInactiveOwnedSession = diagnostics.hasInactiveOwnedSession;
   for (const runtime of nativeRuntimes) {
     const row = profiles.find((profile) => profile.transport === "cdp" && profile.profile === runtime.profile);
     if (row) {
       row.idleMs = row.idleMs === null ? runtime.idleMs : Math.min(row.idleMs, runtime.idleMs);
     }
-    if (runtime.activeCalls === 0 && !runtime.visualBackend && isInsideDirectory(managedRoot, runtime.userDataDir)) {
+    if (
+      runtime.activeCalls === 0 &&
+      !runtime.visualBackend &&
+      isInsideManagedBrowserRoots(managedRoots, runtime.userDataDir)
+    ) {
       hasInactiveOwnedSession = true;
     }
   }

@@ -1,9 +1,9 @@
 import path from "node:path";
+import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
-import { CONFIG_DIR } from "../utils.js";
 import {
   extractBrowserUserDataDir,
-  isInsideDirectory,
+  isInsideManagedBrowserRoots,
   readBrowserProcessSnapshot,
   readBrowserProcessTable,
   selectBrowserProcessDescendants,
@@ -160,7 +160,7 @@ export function readBrowserResourceDiagnostics(
   ) {
     return browserResourceCache.diagnostics;
   }
-  const managedRoot = path.join(CONFIG_DIR, "browser");
+  const managedRoots = resolvePlayerOneManagedBrowserRoots();
   let sessions: ChromeMcpSessionInfo[] = [];
   let recentReleases: BrowserSessionRelease[] = [];
   try {
@@ -181,14 +181,14 @@ export function readBrowserResourceDiagnostics(
     idleMs: session.idleMs,
     ready: session.ready,
     activeCalls: session.activeCalls,
-    owned: typeof session.userDataDir === "string" && isInsideDirectory(managedRoot, session.userDataDir),
+    owned: typeof session.userDataDir === "string" && isInsideManagedBrowserRoots(managedRoots, session.userDataDir),
   }));
   const processNotes = new Map<number, string>();
   const liveByTransportPid = new Map<number, ChromeMcpSessionInfo>();
   const liveByUserDataDir = new Map<string, ChromeMcpSessionInfo>();
   for (const session of sessions) {
     const userDataDir = session.userDataDir;
-    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+    if (!userDataDir || !isInsideManagedBrowserRoots(managedRoots, userDataDir)) {
       continue;
     }
     if (typeof session.transportPid === "number" && session.transportPid > 0) {
@@ -214,7 +214,7 @@ export function readBrowserResourceDiagnostics(
       if (
         profile?.driver === "existing-session" &&
         profile.userDataDir &&
-        isInsideDirectory(managedRoot, profile.userDataDir)
+        isInsideManagedBrowserRoots(managedRoots, profile.userDataDir)
       ) {
         configuredExistingSessions.add(path.resolve(profile.userDataDir));
       }
@@ -225,7 +225,7 @@ export function readBrowserResourceDiagnostics(
 
   const processByPid = new Map(processSnapshot.processes.map((entry) => [entry.pid, entry]));
   const ownershipProvedPids = new Set(
-    selectOwnedBrowserProcesses({ processes: processSnapshot.processes, managedRoot }).reap,
+    selectOwnedBrowserProcesses({ processes: processSnapshot.processes, managedRoots }).reap,
   );
   const ownedProcessCountsByUserDataDir = new Map<string, Set<number>>();
   const ownedUserDataDirByPid = new Map<number, string>();
@@ -237,7 +237,7 @@ export function readBrowserResourceDiagnostics(
     // Visual runtime evidence is optional and must fail closed.
   }
   for (const { profile, owner } of visualProcessOwners) {
-    if (!isInsideDirectory(managedRoot, owner.userDataDir)) {
+    if (!isInsideManagedBrowserRoots(managedRoots, owner.userDataDir)) {
       continue;
     }
     const matchedPids = selectBrowserProcessDescendants({
@@ -280,7 +280,7 @@ export function readBrowserResourceDiagnostics(
       owner = parent;
       userDataDir = extractBrowserUserDataDir(owner.cmdline);
     }
-    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+    if (!userDataDir || !isInsideManagedBrowserRoots(managedRoots, userDataDir)) {
       continue;
     }
     const resolvedUserDataDir = path.resolve(userDataDir);
@@ -297,7 +297,7 @@ export function readBrowserResourceDiagnostics(
   }
   for (const session of sessions) {
     const userDataDir = session.userDataDir;
-    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+    if (!userDataDir || !isInsideManagedBrowserRoots(managedRoots, userDataDir)) {
       continue;
     }
     const resolvedUserDataDir = path.resolve(userDataDir);
@@ -345,7 +345,7 @@ export function readBrowserResourceDiagnostics(
         continue;
       }
       const resolvedUserDataDir = path.resolve(resolvePlayerOneUserDataDir(profile.name, profile.userDataDir));
-      if (!isInsideDirectory(managedRoot, resolvedUserDataDir)) {
+      if (!isInsideManagedBrowserRoots(managedRoots, resolvedUserDataDir)) {
         continue;
       }
       const existingProfileName = nativeProfileNamesByUserDataDir.get(resolvedUserDataDir);

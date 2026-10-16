@@ -1,9 +1,8 @@
-import path from "node:path";
+import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { recordResourceEvent } from "../infra/resource-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { CONFIG_DIR } from "../utils.js";
-import { isInsideDirectory, reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
+import { isInsideManagedBrowserRoots, reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import {
   closeChromeMcpSessionVerified,
   listChromeMcpSessions,
@@ -111,12 +110,12 @@ function sessionKey(session: ChromeMcpSessionInfo): string {
   return JSON.stringify([session.profile, session.userDataDir ?? ""]);
 }
 
-function isOwnedInactiveSession(session: ChromeMcpSessionInfo, managedRoot: string): boolean {
+function isOwnedInactiveSession(session: ChromeMcpSessionInfo, managedRoots: readonly string[]): boolean {
   return (
     session.ready &&
     session.activeCalls === 0 &&
     typeof session.userDataDir === "string" &&
-    isInsideDirectory(managedRoot, session.userDataDir)
+    isInsideManagedBrowserRoots(managedRoots, session.userDataDir)
   );
 }
 
@@ -163,19 +162,23 @@ function selectIdleTiers<T extends { idleMs: number }>(
 
 export function selectChromeMcpSweepCandidates(params: {
   sessions: ChromeMcpSessionInfo[];
-  managedRoot: string;
+  managedRoots: readonly string[];
   idleFailsafe: ResolvedBrowserConfig["idleFailsafe"];
   governor: BrowserSweepGovernorStatus;
 }): ChromeMcpSweepCandidates {
   return selectIdleTiers(
-    params.sessions.filter((session) => isOwnedInactiveSession(session, params.managedRoot)),
+    params.sessions.filter((session) => isOwnedInactiveSession(session, params.managedRoots)),
     sessionKey,
     params,
   );
 }
 
-function isReleasableNativeRuntime(runtime: NativeBrowserRuntimeInfo, managedRoot: string): boolean {
-  return runtime.activeCalls === 0 && !runtime.visualBackend && isInsideDirectory(managedRoot, runtime.userDataDir);
+function isReleasableNativeRuntime(runtime: NativeBrowserRuntimeInfo, managedRoots: readonly string[]): boolean {
+  return (
+    runtime.activeCalls === 0 &&
+    !runtime.visualBackend &&
+    isInsideManagedBrowserRoots(managedRoots, runtime.userDataDir)
+  );
 }
 
 /**
@@ -185,12 +188,12 @@ function isReleasableNativeRuntime(runtime: NativeBrowserRuntimeInfo, managedRoo
  */
 export function selectNativeBrowserSweepCandidates(params: {
   runtimes: NativeBrowserRuntimeInfo[];
-  managedRoot: string;
+  managedRoots: readonly string[];
   idleFailsafe: ResolvedBrowserConfig["idleFailsafe"];
   governor: BrowserSweepGovernorStatus;
 }): NativeBrowserSweepCandidates {
   return selectIdleTiers(
-    params.runtimes.filter((runtime) => isReleasableNativeRuntime(runtime, params.managedRoot)),
+    params.runtimes.filter((runtime) => isReleasableNativeRuntime(runtime, params.managedRoots)),
     (runtime) => runtime.profile,
     params,
   );
@@ -326,7 +329,9 @@ export async function runChromeMcpSweep(
   operations: ChromeMcpSweepOperations = defaultSweepOperations(),
 ): Promise<ChromeMcpSweepResult> {
   const nowMs = params.nowMs ?? Date.now();
-  const managedRoot = path.join(CONFIG_DIR, "browser");
+  // Both roots on a k8s tenant: the default profile's browser sits under the
+  // config home and every other managed profile's under the state dir.
+  const managedRoots = resolvePlayerOneManagedBrowserRoots();
   const releases: BrowserSessionRelease[] = [];
   let reapedPids: number[] = [];
   let resolved = params.resolved;
@@ -344,7 +349,7 @@ export async function runChromeMcpSweep(
       .filter(([, profile]) => profile.driver !== "existing-session")
       .map(([profileName, profile]) => resolvePlayerOneUserDataDir(profileName, profile.userDataDir));
     const reaped = await operations.reapOrphans({
-      managedRoot,
+      managedRoots,
       excludePids: live.pids,
       excludeUserDataDirs: [...new Set([...live.userDataDirs, ...configuredPlayerOneUserDataDirs])],
       onWarn: params.onWarn,
@@ -374,14 +379,14 @@ export async function runChromeMcpSweep(
     const governor = operations.getGovernorStatus();
     candidates = selectChromeMcpSweepCandidates({
       sessions: operations.listSessions(nowMs),
-      managedRoot,
+      managedRoots,
       idleFailsafe: resolved.idleFailsafe,
       governor,
     });
     if (nativeRuntimes) {
       nativeCandidates = selectNativeBrowserSweepCandidates({
         runtimes: nativeRuntimes.listRuntimes(nowMs),
-        managedRoot,
+        managedRoots,
         idleFailsafe: resolved.idleFailsafe,
         governor,
       });

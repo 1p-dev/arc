@@ -142,7 +142,7 @@ describe("Chrome MCP sweep policy", () => {
         session({ profile: "unproved", idleMs, userDataDir: undefined }),
         session({ profile: "foreign", idleMs, userDataDir: path.join(CONFIG_DIR, "foreign") }),
       ],
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       idleFailsafe: { enabled: true, idleMs },
       governor: governor(),
     });
@@ -154,7 +154,7 @@ describe("Chrome MCP sweep policy", () => {
   it("disables idle tiers without disabling orphan recovery", () => {
     const candidates = selectChromeMcpSweepCandidates({
       sessions: [session({ idleMs: 24 * HOUR_MS })],
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       idleFailsafe: { enabled: false, idleMs: HOUR_MS },
       governor: governor({ posture: "halt" }),
     });
@@ -172,7 +172,7 @@ describe("Chrome MCP sweep policy", () => {
   ] as const)("gates Tier 2 on effective enforced pressure", (status, expected) => {
     const candidates = selectChromeMcpSweepCandidates({
       sessions: [session({ idleMs: CHROME_MCP_PRESSURE_IDLE_MS })],
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       idleFailsafe: { enabled: true, idleMs: 6 * HOUR_MS },
       governor: status,
     });
@@ -189,7 +189,7 @@ describe("Chrome MCP sweep policy", () => {
         longest,
         session({ profile: "below-floor", idleMs: CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS - 1 }),
       ],
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       idleFailsafe: { enabled: true, idleMs: 6 * HOUR_MS },
       governor: governor({ posture: "shed" }),
     });
@@ -218,7 +218,7 @@ describe("Chrome MCP sweep execution", () => {
     });
 
     expect(sweeperMocks.reapOrphans).toHaveBeenCalledWith({
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       excludePids: [40],
       excludeUserDataDirs: ["managed-live", configuredPlayerOneDir],
       onWarn: expect.any(Function),
@@ -413,7 +413,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
         runtime({ profile: "foreign", idleMs, userDataDir: path.join(CONFIG_DIR, "foreign") }),
         runtime({ profile: "fresh", idleMs: idleMs - 1 }),
       ],
-      managedRoot: MANAGED_ROOT,
+      managedRoots: [MANAGED_ROOT],
       idleFailsafe: { enabled: true, idleMs },
       governor: governor(),
     });

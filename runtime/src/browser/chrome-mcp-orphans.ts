@@ -11,10 +11,11 @@ import { isWithin } from "../canon/paths.js";
  * ones with `driver === "existing-session"`, so that reaper has never touched
  * them: their Chromium is never cleaned up, at boot or otherwise (#273, #335).
  *
- * Ownership starts with an exact user-data directory inside Player One's managed
- * browser root. Browser subprocesses that omit the flag inherit ownership only
- * through their live /proc parent chain in the same snapshot. A browser the user
- * launched themselves can therefore never seed an owned tree.
+ * Ownership starts with an exact user-data directory inside one of Player One's
+ * managed browser roots (`resolvePlayerOneManagedBrowserRoots`: one on bare
+ * metal, two on a k8s tenant). Browser subprocesses that omit the flag inherit
+ * ownership only through their live /proc parent chain in the same snapshot. A
+ * browser the user launched themselves can therefore never seed an owned tree.
  */
 
 export interface BrowserProcessEntry {
@@ -152,6 +153,16 @@ export function isInsideDirectory(root: string, candidate: string): boolean {
   return isWithin(root, candidate);
 }
 
+/**
+ * Is `candidate` inside any of the managed browser roots? Every ownership check
+ * asks this rather than `isInsideDirectory` against one root, because the
+ * default profile and the other managed profiles live under different roots on
+ * a k8s tenant (`resolvePlayerOneManagedBrowserRoots`).
+ */
+export function isInsideManagedBrowserRoots(managedRoots: readonly string[], candidate: string): boolean {
+  return managedRoots.some((root) => isInsideDirectory(root, candidate));
+}
+
 const BROWSER_EXECUTABLE_PATTERN =
   /^(?:chrome|chrome_crashpad_handler|chrome-headless-shell|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
 
@@ -273,7 +284,8 @@ export function selectBrowserProcessDescendants(params: {
  */
 export function selectOwnedBrowserProcesses(params: {
   processes: BrowserProcessEntry[];
-  managedRoot: string;
+  /** `resolvePlayerOneManagedBrowserRoots()` in production. */
+  managedRoots: readonly string[];
   /** When set, select only processes using one of these exact directories. */
   includeUserDataDirs?: Iterable<string>;
   /** Transports backing live sessions, which must survive. */
@@ -312,7 +324,7 @@ export function selectOwnedBrowserProcesses(params: {
       ownership.set(entry.pid, "unknown");
       continue;
     }
-    if (!isInsideDirectory(params.managedRoot, userDataDir)) {
+    if (!isInsideManagedBrowserRoots(params.managedRoots, userDataDir)) {
       ownership.set(entry.pid, "foreign");
       continue;
     }
@@ -461,7 +473,7 @@ export interface TerminateOwnedBrowserProcessesResult {
  * never signalled merely because it appeared in the first scan.
  */
 export async function terminateOwnedBrowserProcesses(params: {
-  managedRoot: string;
+  managedRoots: readonly string[];
   includeUserDataDirs?: Iterable<string>;
   excludePids?: Iterable<number>;
   excludeUserDataDirs?: Iterable<string>;
@@ -479,7 +491,7 @@ export async function terminateOwnedBrowserProcesses(params: {
       processes,
       selection: selectOwnedBrowserProcesses({
         processes,
-        managedRoot: params.managedRoot,
+        managedRoots: params.managedRoots,
         includeUserDataDirs: params.includeUserDataDirs,
         excludePids: params.excludePids,
         excludeUserDataDirs: params.excludeUserDataDirs,
@@ -555,7 +567,7 @@ export async function terminateOwnedBrowserProcesses(params: {
  * a process that exits between selection and signal is a success, not an error.
  */
 export async function reapOrphanedBrowserProcesses(params: {
-  managedRoot: string;
+  managedRoots: readonly string[];
   excludePids?: Iterable<number>;
   excludeUserDataDirs?: Iterable<string>;
   processes?: BrowserProcessEntry[];

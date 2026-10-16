@@ -73,11 +73,11 @@ describe("browser orphan ownership", () => {
         rootStartTimeTicks: "stale-identity",
       }),
     ).toEqual([]);
-    expect(selectOwnedBrowserProcesses({ processes, managedRoot: MANAGED }).reap).toEqual([]);
+    expect(selectOwnedBrowserProcesses({ processes, managedRoots: [MANAGED] }).reap).toEqual([]);
   });
 
   it("reaps our own chrome-mcp tree", () => {
-    const { reap } = selectOwnedBrowserProcesses({ processes: ORPHANS, managedRoot: MANAGED });
+    const { reap } = selectOwnedBrowserProcesses({ processes: ORPHANS, managedRoots: [MANAGED] });
 
     expect(reap).toEqual([900, 901, 902]);
   });
@@ -98,7 +98,7 @@ describe("browser orphan ownership", () => {
 
     const { reap } = selectOwnedBrowserProcesses({
       processes: packed,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [userDataDir],
     });
 
@@ -114,7 +114,7 @@ describe("browser orphan ownership", () => {
 
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([925]);
@@ -159,7 +159,7 @@ describe("browser orphan ownership", () => {
 
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([930, 931, 932, 933]);
@@ -177,7 +177,7 @@ describe("browser orphan ownership", () => {
       proc(915, "chrome --headless=new", `--user-data-dir=${userDataDir}`),
     ];
 
-    const { reap } = selectOwnedBrowserProcesses({ processes: bait, managedRoot: MANAGED });
+    const { reap } = selectOwnedBrowserProcesses({ processes: bait, managedRoots: [MANAGED] });
 
     expect(reap).toEqual([]);
   });
@@ -185,7 +185,7 @@ describe("browser orphan ownership", () => {
   it("declines a packed browser whose data directory is outside the managed root", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: [proc(916, "/snap/chromium/current/chrome --user-data-dir=/tmp/foreign-profile")],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -196,7 +196,7 @@ describe("browser orphan ownership", () => {
     const userDataDir = `${MANAGED}/live-packed/user-data`;
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: [proc(917, `chrome --headless=new --user-data-dir=${userDataDir}`)],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       excludeUserDataDirs: [userDataDir],
     });
 
@@ -212,7 +212,7 @@ describe("browser orphan ownership", () => {
         proc(918, "chrome", `--user-data-dir=${first}`, `--userDataDir=${second}`),
         proc(919, `chrome --user-data-dir=${first} --userDataDir=${second}`),
       ],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -229,7 +229,7 @@ describe("browser orphan ownership", () => {
         proc(920, "chrome", `--user-data-dir=${userDataDir}`, `--userDataDir=${userDataDir}`),
         proc(921, `chrome --user-data-dir=${userDataDir} --userDataDir='${userDataDir}'`),
       ],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([920, 921]);
@@ -239,7 +239,7 @@ describe("browser orphan ownership", () => {
     const userDataDir = `${MANAGED}/quoted/user-data`;
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: [proc(922, `chrome --user-data-dir="${userDataDir}"suffix`)],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -253,7 +253,7 @@ describe("browser orphan ownership", () => {
         proc(923, `chrome --user-data-dir =${userDataDir}`),
         proc(924, `chrome --userDataDir= ${userDataDir}`),
       ],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -269,7 +269,7 @@ describe("browser orphan ownership", () => {
 
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: foreign,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -281,7 +281,7 @@ describe("browser orphan ownership", () => {
   it("spares the processes backing a live session", () => {
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: ORPHANS,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       excludePids: [900],
     });
 
@@ -295,7 +295,7 @@ describe("browser orphan ownership", () => {
     // what must protect them.
     const { reap, declined } = selectOwnedBrowserProcesses({
       processes: ORPHANS,
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       excludePids: [900],
       excludeUserDataDirs: [`${MANAGED}/default/user-data`],
     });
@@ -313,7 +313,7 @@ describe("browser orphan ownership", () => {
         proc(1, "chrome", `--user-data-dir=${MANAGED}/default/user-data`),
         proc(4242, "chrome", `--user-data-dir=${MANAGED}/default/user-data`),
       ],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       selfPid: 4242,
     });
 
@@ -327,7 +327,7 @@ describe("browser orphan ownership", () => {
         proc(501, "node", "helper.js", "--user-data-dir", `${MANAGED}/chrome-live/user-data`),
         proc(502, `rclone --user-data-dir=${MANAGED}/default/user-data`),
       ],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
     });
 
     expect(reap).toEqual([]);
@@ -337,7 +337,7 @@ describe("browser orphan ownership", () => {
     const sibling = proc(903, "chrome", `--user-data-dir=${MANAGED}/another-profile/user-data`);
     const { reap } = selectOwnedBrowserProcesses({
       processes: [...ORPHANS, sibling],
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
     });
 
@@ -402,7 +402,7 @@ describe("reaping", () => {
     const live = new Map(ORPHANS.map((entry) => [entry.pid, entry]));
 
     const result = await reapOrphanedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       readProcesses: () => [...live.values()],
       killGraceMs: 0,
       verifyGraceMs: 0,
@@ -423,7 +423,7 @@ describe("reaping", () => {
   it("treats a process that exits mid-reap as success", async () => {
     let firstScan = true;
     const result = await reapOrphanedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       readProcesses: () => {
         if (firstScan) {
           firstScan = false;
@@ -445,7 +445,7 @@ describe("reaping", () => {
     let calls = 0;
 
     const result = await reapOrphanedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       processes: [proc(100, "chrome", "--user-data-dir=/home/node/.config/google-chrome")],
       wait: async () => {},
       signal: () => {
@@ -461,7 +461,7 @@ describe("reaping", () => {
     const live = new Map(ORPHANS.map((entry) => [entry.pid, entry]));
     const sent: Array<[number, string]> = [];
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
       readProcesses: () => [...live.values()],
       killGraceMs: 0,
@@ -488,7 +488,7 @@ describe("reaping", () => {
     let scan = 0;
     const sent: Array<[number, string]> = [];
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
       readProcesses: () => {
         scan += 1;
@@ -507,7 +507,7 @@ describe("reaping", () => {
     let scan = 0;
     const sent: Array<[number, string]> = [];
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
       readProcesses: () => {
         scan += 1;
@@ -530,7 +530,7 @@ describe("reaping", () => {
     const sent: Array<[number, string]> = [];
     const cmdline = ["chrome", `--user-data-dir=${MANAGED}/default/user-data`];
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       includeUserDataDirs: [`${MANAGED}/default/user-data`],
       readProcesses: () => {
         scan += 1;
@@ -548,7 +548,7 @@ describe("reaping", () => {
 
   it("reports ownership-proved processes that survive SIGKILL", async () => {
     const result = await terminateOwnedBrowserProcesses({
-      managedRoot: MANAGED,
+      managedRoots: [MANAGED],
       processes: ORPHANS,
       killGraceMs: 0,
       verifyGraceMs: 0,
