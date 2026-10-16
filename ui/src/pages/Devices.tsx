@@ -29,7 +29,7 @@ import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMode } from "@/gateway/settings";
-import { endSessionUrlFrom, navigateTopLevel } from "@/lib/platform-sign-in";
+import { endSessionUrlFrom, leaveForEndSession } from "@/lib/platform-sign-in";
 import {
   STALE_DEVICE_DAYS,
   isRevocableOtherDevice,
@@ -299,13 +299,15 @@ export default function Devices() {
       } catch {
         /* best-effort */
       }
-      saveConfig({ ...defaultConfig });
-      gateway.disconnect();
       // No per-page redirect: once disconnected + config wiped, SetupGate
       // (which wraps the whole app) renders the login form on its own. The
       // one exception is a platform-backed session, which the runtime says
-      // to end at the auth server too; that is a top-level leave, not a route.
-      if (endSessionUrl) navigateTopLevel(endSessionUrl);
+      // to end at the auth server too; that is a top-level leave, not a route,
+      // and it starts before the clear, so the login page the clear brings up
+      // finds it under way and does not leave for a sign-in over it (#68).
+      if (endSessionUrl) leaveForEndSession(endSessionUrl);
+      saveConfig({ ...defaultConfig });
+      gateway.disconnect();
     },
     [gateway],
   );

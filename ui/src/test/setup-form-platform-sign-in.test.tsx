@@ -65,12 +65,21 @@ vi.mock("@/lib/sidekick-frame", async (importOriginal) => ({
 
 import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { PlayerOneAuthHttpError } from "@/gateway/playerOneAuthApi";
-import { PLATFORM_SIGN_IN_FLOW_KEY, challengeFor, readFlow } from "@/lib/platform-sign-in";
+import {
+  PLATFORM_SIGN_IN_FLOW_KEY,
+  challengeFor,
+  forgetEndSessionLeave,
+  isLeavingForEndSession,
+  leaveForEndSession,
+  readFlow,
+} from "@/lib/platform-sign-in";
+import { watchTopLevelNavigation } from "./helpers/top-level-navigation";
 
 const PLATFORM = { gatewayReachable: true, signIn: { methods: ["platform"], platform: { ready: true } } };
 const PASSWORD = { gatewayReachable: true, signIn: { methods: ["password"] } };
 const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const BUTTON = "Sign in with Player One";
+const END_SESSION = "https://auth.example.test/connect/logout?id_token_hint=x&post_logout_redirect_uri=https%3A%2F%2Finstance.example.test%2Flogin&state=s"; // secret-scan-ok: test fixture URL
 
 function loginAnswer() {
   return {
@@ -112,8 +121,10 @@ function savedConfig(): Record<string, unknown> {
 }
 
 beforeEach(() => {
-  // Each case is a fresh page load: nothing remembered of the last probe.
+  // Each case is a fresh page load: nothing remembered of the last probe,
+  // and no logout leaving for the end-session page.
   resetSignInMemoryForTests();
+  forgetEndSessionLeave();
   state.gatewayStatus.mockReset();
   state.gatewayStatus.mockResolvedValue(PLATFORM);
   state.oidcComplete.mockReset();
@@ -129,6 +140,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("before the instance has said how it signs people in", () => {
@@ -305,6 +317,59 @@ describe("a platform-backed installation's login page", () => {
     // Ready at last: the person was waiting to sign in, so the page leaves for the auth server itself.
     await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Sign-in is temporarily unavailable")).toBeNull();
+  });
+});
+
+describe("while a logout in this page is leaving for the end-session page (#68)", () => {
+  it("waits with the bars, and neither leaves for a sign-in nor offers a button", async () => {
+    const assign = watchTopLevelNavigation();
+    // The logout left first; its local clear then brought this form up.
+    leaveForEndSession(END_SESSION);
+    renderAt("/chat/main");
+    expect(screen.getByRole("status", { name: "Signing you out" })).toBeInTheDocument();
+
+    // The instance answers that it is platform-backed, which on a plain visit
+    // is a leave for the auth server's sign-in. That leave would cancel the
+    // end-session one and keep the auth server's session alive.
+    await waitFor(() => expect(state.gatewayStatus).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(state.leave).not.toHaveBeenCalled();
+    expect(assign.mock.calls).toEqual([[END_SESSION]]);
+    expect(readFlow()).toBeNull();
+    expect(screen.getByRole("status", { name: "Signing you out" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
+    expect(screen.queryByLabelText("Username")).toBeNull();
+  });
+
+  it("lets go when Back restores the page: the button, and no bounce to the auth server", async () => {
+    watchTopLevelNavigation();
+    leaveForEndSession(END_SESSION);
+    renderAt("/chat/main");
+    await waitFor(() => expect(state.gatewayStatus).toHaveBeenCalled());
+    expect(screen.getByRole("status", { name: "Signing you out" })).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(pageShow(true));
+    });
+    expect(await screen.findByRole("button", { name: BUTTON })).toBeEnabled();
+    expect(isLeavingForEndSession()).toBe(false);
+    // Restored, not bounced: Back must land here, not straight on the auth server.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.leave).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+  });
+
+  it("is over once the auth server sends the browser back: that /login is an ordinary visit and leaves again", async () => {
+    // A new page load: nothing of the logout's leave survives it, and the
+    // auth server, whose own session ended, asks for the password.
+    renderAt("/login?state=s");
+    await waitFor(() => expect(state.leave).toHaveBeenCalledTimes(1));
+    expect(new URL(state.leave.mock.calls[0][0] as string).pathname).toBe("/api/auth/oidc/start");
+    expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
   });
 });
 

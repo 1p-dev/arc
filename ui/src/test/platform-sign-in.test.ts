@@ -15,7 +15,11 @@ import {
   clearFlow,
   currentReturnTo,
   endSessionUrlFrom,
+  forgetEndSessionLeave,
   generateVerifier,
+  isLeavingForEndSession,
+  leaveForEndSession,
+  navigateTopLevel,
   parsePlatformSignInCallback,
   parsePlatformSignInError,
   preparePlatformSignIn,
@@ -24,6 +28,7 @@ import {
   storeFlow,
   usesPlatformSignIn,
 } from "@/lib/platform-sign-in";
+import { watchTopLevelNavigation } from "./helpers/top-level-navigation";
 
 // RFC 7636 appendix B: the verifier and the S256 challenge it gives.
 const RFC_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
@@ -35,6 +40,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  forgetEndSessionLeave();
 });
 
 describe("the PKCE pair", () => {
@@ -242,5 +249,32 @@ describe("what the runtime says about sign-in", () => {
     expect(endSessionUrlFrom({ endSessionUrl: 42 })).toBeNull();
     expect(endSessionUrlFrom(undefined)).toBeNull();
     expect(endSessionUrlFrom("https://auth.example/")).toBeNull();
+  });
+});
+
+describe("leaving for the auth server's end-session page (#68)", () => {
+  const START = "https://instance.example.test/api/auth/oidc/start?code_challenge=c";
+  const END_SESSION = "https://auth.example.test/connect/logout?state=s";
+
+  it("is the page's last top-level navigation: any later leave does nothing", () => {
+    const assign = watchTopLevelNavigation();
+    expect(isLeavingForEndSession()).toBe(false);
+    navigateTopLevel(START);
+    leaveForEndSession(END_SESSION);
+    expect(isLeavingForEndSession()).toBe(true);
+    // The login page's sign-in, and a second logout, both arrive too late.
+    navigateTopLevel(START);
+    leaveForEndSession("https://auth.example.test/connect/logout?state=other");
+    expect(assign.mock.calls).toEqual([[START], [END_SESSION]]);
+  });
+
+  it("lets go only when forgotten, as a back/forward cache restore does", () => {
+    const assign = watchTopLevelNavigation();
+    expect(forgetEndSessionLeave()).toBe(false);
+    leaveForEndSession(END_SESSION);
+    expect(forgetEndSessionLeave()).toBe(true);
+    expect(isLeavingForEndSession()).toBe(false);
+    navigateTopLevel(START);
+    expect(assign.mock.calls).toEqual([[END_SESSION], [START]]);
   });
 });

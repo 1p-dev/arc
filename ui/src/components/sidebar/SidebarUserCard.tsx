@@ -7,7 +7,7 @@ import { saveConfig, defaultConfig, loadConfig, getPlayerOneAuthUrl, isDirectMod
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import type { GatewayClient } from "@/gateway/client";
-import { endSessionUrlFrom, navigateTopLevel } from "@/lib/platform-sign-in";
+import { endSessionUrlFrom, leaveForEndSession } from "@/lib/platform-sign-in";
 import { cn } from "@/lib/utils";
 import { AccountMenuContent } from "./AccountMenuContent";
 
@@ -109,14 +109,17 @@ export function SidebarUserCard({
                 endSessionUrl = endSessionUrlFrom(await api.logout());
               } catch { /* best-effort */ }
             }
+            // A platform-backed session ends at the auth server too, so the
+            // next sign-in asks for the password again rather than silently
+            // signing the person back in. The leave starts before the local
+            // clear: the clear brings up the login page, which would otherwise
+            // leave for the auth server's sign-in and cancel this (#68). The
+            // page stays until the auth server answers, so the clear still runs.
+            if (endSessionUrl) leaveForEndSession(endSessionUrl);
             saveConfig({ ...defaultConfig });
             clearAllDeviceTokens();
             gateway.disconnect();
             onNavigate?.();
-            // A platform-backed session ends at the auth server too, once
-            // the local clear is done, so the next sign-in asks for the
-            // password again rather than silently signing the person back in.
-            if (endSessionUrl) navigateTopLevel(endSessionUrl);
           }}
         />
       </DropdownMenu>

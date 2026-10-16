@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useReducer } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { PLAYER_ONE_SURFACE, PlayerOneLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
@@ -14,6 +14,8 @@ import {
   PLATFORM_SIGN_IN_ROUTE,
   clearFlow,
   currentReturnTo,
+  forgetEndSessionLeave,
+  isLeavingForEndSession,
   navigateTopLevel,
   parsePlatformSignInCallback,
   preparePlatformSignIn,
@@ -171,6 +173,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
   );
   const [flowReturnTo, setFlowReturnTo] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // Draws the page again when a back/forward cache restore lets go of a
+  // logout's leave, which lives at module scope with the leave itself.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [form, setForm] = useState<GatewayConfig>(() => {
     // loadConfig() auto-derives the URL from window.location.hostname when
     // no saved config exists, so a LAN device hitting :3248 gets
@@ -381,10 +386,17 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // back/forward cache exactly as it was left: the button still spinning for
   // a departure that has since been undone. The restore announces itself as
   // a persisted `pageshow`, which is where the latch lets go; a fresh load
-  // has nothing to let go of.
+  // has nothing to let go of. A page that was leaving for the end-session
+  // page after a logout is let go of the same way, and shows its button
+  // rather than leaving for a sign-in at once: Back lands here, not forward.
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setStarting(false);
+      if (!event.persisted) return;
+      setStarting(false);
+      if (forgetEndSessionLeave()) {
+        autoStarted = true;
+        rerender();
+      }
     };
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
@@ -397,9 +409,19 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // the auth server has just answered (`/login?code=` is being exchanged,
   // `?error=` must wait for a press, because the same request would get the
   // same refusal), not inside the Sidekick panel (the host signs the frame
-  // in), and not while the platform is not ready.
+  // in), and not while the platform is not ready. Nor while a logout in this
+  // page is leaving for the end-session page: that leave must be the last
+  // navigation, or the auth server's session survives it (#68).
+  const leavingForEndSession = isLeavingForEndSession();
   const autoStartDue =
-    !autoStarted && platformSignIn && platformReady && !framed && callback === null && !completing && !starting;
+    !autoStarted &&
+    !leavingForEndSession &&
+    platformSignIn &&
+    platformReady &&
+    !framed &&
+    callback === null &&
+    !completing &&
+    !starting;
   useEffect(() => {
     if (!autoStartDue) return;
     autoStarted = true;
@@ -523,13 +545,20 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   // Nothing but the waiting icon while there is nothing for the person to
   // do: before the instance has said how it signs people in, while a platform
-  // sign-in is leaving for the auth server, and while a code that came back
-  // is being exchanged. The heading, the text and the button are a login
-  // page, and a platform-backed installation shows one only when a press is
-  // needed: an error came back, or a Back restored it.
+  // sign-in is leaving for the auth server, while a code that came back is
+  // being exchanged, and while a logout is leaving for the end-session page.
+  // The heading, the text and the button are a login page, and a
+  // platform-backed installation shows one only when a press is needed: an
+  // error came back, or a Back restored it.
   const waiting =
-    !signInKnown || (platformSignIn && !framed && (completing || (starting && !flowError) || aboutToLeave));
-  const waitingLabel = !signInKnown ? "Checking how this installation signs you in" : "Signing you in";
+    leavingForEndSession ||
+    !signInKnown ||
+    (platformSignIn && !framed && (completing || (starting && !flowError) || aboutToLeave));
+  const waitingLabel = leavingForEndSession
+    ? "Signing you out"
+    : !signInKnown
+      ? "Checking how this installation signs you in"
+      : "Signing you in";
 
   if (waiting) {
     // The same picture as the boot splash in index.html: the logo's three

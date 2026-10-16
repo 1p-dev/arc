@@ -184,13 +184,53 @@ export function buildPlatformSignInStartUrl(
 }
 
 /**
- * Leave the page for a URL: the start of a platform sign-in, or the auth
- * server's end-session page after a logout. A caller imports and calls this
- * itself, rather than having the preparation below do it, so a test can stand
- * in for it through the caller's import; jsdom cannot navigate.
+ * Whether this page has started leaving for the auth server's end-session
+ * page. A later top-level navigation would cancel that one, and the auth
+ * server's session would outlive the logout (issue #68: the login page the
+ * local clear brings up left for authorize about 200 ms later, and the person
+ * was signed straight back in). So once it is set, nothing else leaves.
+ */
+let leavingForEndSession = false;
+
+/**
+ * Leave the page for a URL: the start of a platform sign-in. Nothing happens
+ * once a logout has left for the end-session page, which must stay the last
+ * navigation. A caller imports and calls this itself, rather than having the
+ * preparation below do it, so a test can stand in for it through the caller's
+ * import; jsdom cannot navigate.
  */
 export function navigateTopLevel(url: string): void {
+  if (leavingForEndSession) return;
   window.location.assign(url);
+}
+
+/**
+ * Leave for the auth server's end-session page after a logout: the last
+ * top-level navigation this page makes. A logout calls this before its local
+ * clear, so the re-render that clear causes already finds the page leaving
+ * and starts no sign-in of its own; the clear itself still runs, because the
+ * page stays until the auth server answers.
+ */
+export function leaveForEndSession(url: string): void {
+  if (leavingForEndSession) return;
+  leavingForEndSession = true;
+  window.location.assign(url);
+}
+
+/** Whether a logout has left for the end-session page, so the login page waits rather than signing in. */
+export function isLeavingForEndSession(): boolean {
+  return leavingForEndSession;
+}
+
+/**
+ * Forget a leave for the end-session page. Only a page the back/forward
+ * cache restores calls this: the leave it was making has finished, the person
+ * came back, and the page is theirs again. Answers whether one was under way.
+ */
+export function forgetEndSessionLeave(): boolean {
+  const was = leavingForEndSession;
+  leavingForEndSession = false;
+  return was;
 }
 
 export interface PlatformSignInRequest extends PlatformSignInStartOptions {
