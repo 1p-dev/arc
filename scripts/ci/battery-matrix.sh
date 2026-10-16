@@ -284,7 +284,12 @@ while read -r lane; do
     runtime-turn-path) t=20 ;;
     runtime-commands) t=30 ;;
     runtime-browser) t=25 ;;
-    ui | ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;
+    # The ui lane grew to 756 files, and on a 2-CPU runner vitest runs one
+    # worker: 1210 s of tests in 1303 s on a hosted runner (run 38802382351),
+    # and on mai the job ran past 25 minutes and was cancelled (v4.0.2 tag
+    # battery, run 38821956769). 45 leaves room for install and build.
+    ui) t=45 ;;
+    ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;
     runtime-line | tc-ui | tc-searchidx) t=20 ;;
     # oxlint --type-aware: 16s on the dev box, and it installs nothing beyond
     # the runtime tree it lints.
