@@ -357,7 +357,10 @@ describe("browser chrome helpers", () => {
         });
       },
       run: async (baseUrl) => {
-        await expect(isChromeCdpReady(baseUrl, 300, 400)).resolves.toBe(true);
+        // The positive case resolves as soon as the mock answers, so generous
+        // limits cost nothing; 300/400 ms failed under load on a busy CI runner
+        // (v4.0.2 tag battery, run 38821956769, runtime-channels 2/2).
+        await expect(isChromeCdpReady(baseUrl, 5_000, 5_000)).resolves.toBe(true);
       },
     });
   });
