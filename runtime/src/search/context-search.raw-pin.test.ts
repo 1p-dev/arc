@@ -84,6 +84,17 @@ vi.mock("../projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/store.js")>()),
   getSessionProjectId: () => undefined,
 }));
+// The full-text skill rows below name skills this caller loads. Which rows a
+// caller may see is context-search-skill-loadable.test.ts's question.
+vi.mock("../agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/skills/resolution.js")>()),
+  resolveSkillWithContext: async (name: string) => ({
+    dir: `/skills/${name}`,
+    skillFile: `/skills/${name}/SKILL.md`,
+    content: "",
+    source: "global",
+  }),
+}));
 vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGetDefault: async () => ({ id: "ws-global", localPath: "/ws/global" }),

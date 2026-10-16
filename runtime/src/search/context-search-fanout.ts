@@ -401,6 +401,8 @@ export async function runContextSearchFanOut(
           { timeoutMs: fts5TimeoutMs, admitWithinMs },
           projectScope,
           projectSkillNames,
+          // The context skills_load resolves in, so a skill row is one it loads.
+          { agentId, workspaceDir, projectId },
         ),
       });
     }

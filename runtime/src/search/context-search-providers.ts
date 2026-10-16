@@ -18,6 +18,7 @@ import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { getAllAgentProfiles } from "../agents/registry/profiles.js";
 import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
 import { formatSearchableSkillLocation } from "../agents/skills/output.js";
+import { resolveSkillWithContext, type SkillResolutionContext } from "../agents/skills/resolution.js";
 import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
 import { searchTools } from "../agents/tools/registry/catalog.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
@@ -70,6 +71,8 @@ export async function searchFts5(
   gateOpts?: GateRunOptions,
   projectScope?: ProjectContextSearchScope,
   projectSkillNames?: ReadonlySet<string>,
+  /** The caller, as its `skills_load` resolves: which skill rows it may see. */
+  skillCaller: SkillResolutionContext = {},
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -110,8 +113,9 @@ export async function searchFts5(
 
   const projectHits = projectScope ? filterSearchHitsForProject(result.hits, projectScope) : result.hits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
+  const loadableHits = await filterLoadableSkillHits(unshadowedHits, skillCaller);
 
-  const mappedHits = unshadowedHits
+  const mappedHits = loadableHits
     .map((hit) => {
       const docType = (hit.type as string) ?? "";
       const path = buildFts5Path(hit, docType);
@@ -135,6 +139,42 @@ export async function searchFts5(
     .filter((r): r is UnifiedResult => r !== null);
 
   return allocateGroupedSessionResults(mappedHits, limit);
+}
+
+/**
+ * The full-text skill rows this caller's `skills_load` accepts, with every
+ * other row untouched.
+ *
+ * The index is the instance's, not the caller's: the search indexer files
+ * every registered agent's workspace skills in one table
+ * (`services/search-indexer/src/sources/player-one.ts`), and a row outlives
+ * its folder until the next pass. `skills_load` resolves for one caller only:
+ * its project, its own workspace, its role tree and the shared trees. So a row
+ * could name a skill the agent cannot load, such as another agent's workspace
+ * skill (`writing-style` from main's workspace, offered to pip on mai,
+ * 2026-10-16, and refused by the load that followed).
+ *
+ * Each name is asked of the loader's own resolver, so the two cannot drift.
+ * The explicit-load rescue is not used (`resolution.ts` keeps it off every
+ * path but `skills_load`), so a skill written since the catalog's last sweep
+ * may be missing from this strand for a few minutes. The skills catalogue
+ * strand walks the workspace live and still lists it, and a missing row is
+ * the safe way round: a listed name that will not load is the defect.
+ */
+async function filterLoadableSkillHits(
+  hits: Array<Record<string, unknown>>,
+  caller: SkillResolutionContext,
+): Promise<Array<Record<string, unknown>>> {
+  const skillName = (hit: Record<string, unknown>) => nonEmptyHitString(hit.skill_key) ?? "";
+  const names = [...new Set(hits.filter((hit) => hit.type === "skill").map(skillName))];
+  if (names.length === 0) {
+    return hits;
+  }
+  const resolved = await Promise.all(
+    names.map(async (name) => ((await resolveSkillWithContext(name, caller).catch(() => null)) ? name : null)),
+  );
+  const loadable = new Set(resolved.filter((name): name is string => name !== null));
+  return hits.filter((hit) => hit.type !== "skill" || loadable.has(skillName(hit)));
 }
 
 export async function searchSkillsProvider(
