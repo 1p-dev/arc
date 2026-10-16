@@ -35,6 +35,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { defaultAgentName } from "../canon/default-names.js";
 import { resolvePlayerOneAgentDir, resolvePlayerOneAgentsDir } from "../canon/paths.js";
 // Type-only import: erased at compile time, so it cannot reintroduce the
 // runtime cycle that agent-files' invalidation call would otherwise create.
@@ -343,7 +344,7 @@ function buildRecord(cfg: PlayerOneConfig, agentId: string, env: NodeJS.ProcessE
     agentId,
     entry,
     profile,
-    name: entry.name?.trim() || profile?.name?.trim() || agentId,
+    name: entry.name?.trim() || profile?.name?.trim() || defaultAgentName(agentId) || agentId,
     role: RESERVED_AGENT_ROLES[agentId] ?? profile?.role,
     domain: profile?.domain,
     // The block's VALUE, never its presence: `sandbox: {mode: "off"}` is the

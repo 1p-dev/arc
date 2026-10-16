@@ -310,6 +310,21 @@ describe("onboarding_complete fills the operator's card", () => {
     expect(readOperatorCardNotes(existing.id)?.agentNotes).toBe(facts.notes);
   });
 
+  it("reads Player One and the old Operator placeholder as no name, so their real name fills either", async () => {
+    for (const placeholder of [OPERATOR_CARD_PLACEHOLDER_NAME, "Operator"]) {
+      closeOrchestrationDb();
+      setOrchestrationDbPathForTests(":memory:");
+      updateContact(ensureOperatorCard().id, { displayName: placeholder });
+      firstRunWorkspace();
+      fs.rmSync(stateFile(), { force: true });
+
+      const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+      const out = payload(await t.execute("t", { operator: facts }));
+      expect(out.operatorCard.set).toContain("name");
+      expect(card()!.displayName).toBe("Ada Lovelace");
+    }
+  });
+
   it("finishes the first-run chat on a card that already has a language, with nothing to add", async () => {
     updateContact(ensureOperatorCard().id, { language: "mt" });
     firstRunWorkspace();

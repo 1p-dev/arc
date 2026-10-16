@@ -316,8 +316,14 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
         if (persistedIds.has(builtin.agentId)) {
           continue;
         }
+        // The built-in name is a default: an agent its registration already
+        // names keeps that name (an older install's main is not renamed Ready).
+        const configuredName = configAgents
+          .find((entry: { id?: string }) => entry.id === builtin.agentId)
+          ?.name?.trim();
         const profile = {
           ...builtin,
+          ...(configuredName ? { name: configuredName } : {}),
           preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [],
         };
         await writeAgentProfile(profile);

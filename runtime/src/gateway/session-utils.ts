@@ -36,6 +36,7 @@ import {
   DEFAULT_AGENT_EXECUTION_KIND,
   resolveAgentExecutionKind,
 } from "../canon/agent-execution-kind.js";
+import { defaultAgentName } from "../canon/default-names.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
 import { type PlayerOneConfig, loadConfig } from "../config/config.js";
@@ -579,7 +580,9 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
     const meta = configuredById.get(id);
     return {
       id,
-      name: meta?.name,
+      // The main agent nobody has named yet shows as Ready (operator ruling,
+      // 2026-10-16); a name in either field is kept.
+      name: meta?.name ?? (meta?.identity?.name ? undefined : defaultAgentName(id)),
       identity: meta?.identity,
       executionKind: meta ? meta.executionKind : bootstrapOnly ? DEFAULT_AGENT_EXECUTION_KIND : undefined,
     };

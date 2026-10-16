@@ -22,12 +22,15 @@
  *
  * Both are read through `infra/operator-card-facts.ts` and
  * `infra/operator-time-zone.ts`, which the gateway primes at boot, so a
- * process that never did renders nothing here and opens no store. Nothing is
- * rendered for an empty card, so an instance with no notes and no name pays
- * no tokens for it.
+ * process that never did renders nothing here and opens no store. An operator
+ * who has not given a name goes by Player One in their own chats (operator
+ * ruling, 2026-10-16), so their card is never silent there; the name-only
+ * block says nothing for them, because, like the A2A wire, it never passes a
+ * made-up name to somebody else.
  */
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
+import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import { readOperatorCardFacts } from "../../infra/operator-card-facts.js";
 import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
@@ -79,6 +82,17 @@ function operatorLanguageSentence(language: string | undefined): string {
     : "The operator's language is not on their card yet: once you know which language you speak together, set it with `operator_notes` (`set_language`) so their voice notes are transcribed in it.";
 }
 
+/**
+ * Who the operator is, in the operator's own chats: their name, or Player One
+ * while their card has none (operator ruling, 2026-10-16). Said as a default,
+ * so an agent knows the name is still theirs to give.
+ */
+function operatorNameSentence(name: string | undefined): string {
+  return name
+    ? `The operator is ${name}.`
+    : `The operator has not given their name yet, so they go by ${DEFAULT_OPERATOR_NAME} until they do.`;
+}
+
 /** The heading the card's notes sit under in a non-sandboxed agent's prompt. */
 export const OPERATOR_NOTES_BLOCK_LABEL = "About the operator";
 
@@ -94,19 +108,19 @@ export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
   if (scope === "name-only") {
     return name ? renderPromptFileBlock(OPERATOR_NAME_BLOCK_LABEL, `The operator of this instance is ${name}.`) : "";
   }
-  const notes = facts?.agentNotes?.trim();
-  const language = operatorLanguageSentence(facts?.language);
-  if (!notes) {
-    if (name) {
-      return renderPromptFileBlock(
-        OPERATOR_NOTES_BLOCK_LABEL,
-        `The operator is ${name}. Keep what they tell you about themselves with \`operator_notes\`. ${language}`,
-      );
-    }
-    // An empty card still pays nothing; a language alone is still worth saying.
-    return facts?.language ? renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, language) : "";
+  if (!facts) {
+    return "";
   }
-  const lead = `${name ? `The operator is ${name}. ` : ""}These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}`;
+  const notes = facts.agentNotes?.trim();
+  const who = operatorNameSentence(name);
+  const language = operatorLanguageSentence(facts.language);
+  if (!notes) {
+    return renderPromptFileBlock(
+      OPERATOR_NOTES_BLOCK_LABEL,
+      `${who} Keep what they tell you about themselves with \`operator_notes\`. ${language}`,
+    );
+  }
+  const lead = `${who} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}`;
   return renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, `${lead}\n\n${notes}`);
 }
 

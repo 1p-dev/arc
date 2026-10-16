@@ -1526,7 +1526,9 @@ describe("a sandboxed agent", () => {
         "Prepend text.",
         agentWorkspaceSection("/workspaces/main"),
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
-        runtimeFooter({ name: "main", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
+        // A main agent nobody has named calls itself Ready (operator ruling,
+        // 2026-10-16); any other unnamed agent keeps its id, as jailbot does below.
+        runtimeFooter({ name: "Ready", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
         "Append text.",
       ].join("\n\n"),
     );
@@ -1584,7 +1586,7 @@ describe("a sandboxed agent", () => {
       [
         "Prepend text.",
         agentWorkspaceSection("/workspaces/main"),
-        runtimeFooter({ name: "main", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
+        runtimeFooter({ name: "Ready", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
         "Append text.",
       ].join("\n\n"),
     );

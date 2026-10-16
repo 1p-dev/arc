@@ -1,5 +1,6 @@
 import * as nodePath from "path";
 import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
+import { defaultAgentName } from "../../canon/default-names.js";
 import {
   resolvePlayerOneConfigPath,
   resolvePlayerOneManagedSkillsDir,
@@ -534,7 +535,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // One line. Full status is available via oc_session_status / /status.
     // Includes the agent's friendly name so the LLM knows what to call
     // itself even when ROLE.md is empty or doesn't carry an identity anchor.
-    const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? agentId;
+    // The main agent nobody has named yet is Ready (operator ruling, 2026-10-16).
+    const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? defaultAgentName(agentId) ?? agentId;
     const runtimeFooter = (() => {
       // `promptSource` is the coarse bucket (webchat / voice / subagent / channel / unknown).
       // `channel` is the specific transport when we can derive it (telegram, slack,

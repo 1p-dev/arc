@@ -1838,6 +1838,28 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
   });
 });
 
+describe("listAgentsForGateway names an unnamed main agent Ready (operator ruling, 2026-10-16)", () => {
+  test("a bootstrap main, and a main entry with no name, show as Ready", () => {
+    expect(listAgentsForGateway({} as PlayerOneConfig).agents[0]).toMatchObject({ id: "main", name: "Ready" });
+    const cfg = { agents: { list: [{ id: "main", default: true }, { id: "helper" }] } } as PlayerOneConfig;
+    const [main, helper] = listAgentsForGateway(cfg).agents;
+    expect(main).toMatchObject({ id: "main", name: "Ready" });
+    // Only the main agent has a default; any other keeps no name.
+    expect(helper?.name).toBeUndefined();
+  });
+
+  test("keeps a name the main agent already has, in either field", () => {
+    const olderInstall = { agents: { list: [{ id: "main", default: true, name: "Player One" }] } } as PlayerOneConfig;
+    expect(listAgentsForGateway(olderInstall).agents[0]?.name).toBe("Player One");
+    const identityOnly = {
+      agents: { list: [{ id: "main", default: true, identity: { name: "Nova" } }] },
+    } as PlayerOneConfig;
+    const [row] = listAgentsForGateway(identityOnly).agents;
+    expect(row?.name).toBeUndefined();
+    expect(row?.identity?.name).toBe("Nova");
+  });
+});
+
 /**
  * What `agents.list` says about WHERE each agent runs.
  *

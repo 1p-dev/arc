@@ -1,5 +1,5 @@
-import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { resolveAgentIdentity } from "../agents/identity.js";
+import { resolveAgentConfig, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { defaultAgentName } from "../canon/default-names.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { coerceIdentityValue } from "../shared/assistant-identity-values.js";
@@ -80,11 +80,17 @@ export function resolveAssistantIdentity(params: {
 }): AssistantIdentity {
   const agentId = normalizeAgentId(params.agentId ?? resolveDefaultAgentId(params.cfg));
   const configAssistant = params.cfg.ui?.assistant;
-  const agentIdentity = resolveAgentIdentity(params.cfg, agentId);
+  const agentConfig = resolveAgentConfig(params.cfg, agentId);
+  const agentIdentity = agentConfig?.identity;
 
+  // The agent's own name in either field, else the default an unnamed agent
+  // shows: Ready for the main agent (operator ruling, 2026-10-16), else the
+  // generic fallback.
   const name =
     coerceIdentityValue(configAssistant?.name, MAX_ASSISTANT_NAME) ??
     coerceIdentityValue(agentIdentity?.name, MAX_ASSISTANT_NAME) ??
+    coerceIdentityValue(agentConfig?.name, MAX_ASSISTANT_NAME) ??
+    defaultAgentName(agentId) ??
     DEFAULT_ASSISTANT_IDENTITY.name;
 
   const avatarCandidates = [

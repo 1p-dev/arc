@@ -58,12 +58,20 @@ afterEach(() => {
   }
 });
 
+const UNNAMED = "The operator has not given their name yet, so they go by Player One until they do.";
+
 describe("buildOperatorPromptBlock", () => {
-  it("renders nothing before the gateway registered the card, or for an empty card", () => {
+  it("renders nothing before the gateway registered the card", () => {
     expect(buildOperatorPromptBlock("notes")).toBe("");
     expect(buildOperatorPromptBlock("name-only")).toBe("");
+  });
+
+  it("calls an operator with no name Player One in their own chats, and names nobody elsewhere", () => {
     registerOperatorCardFacts(() => ({}));
-    expect(buildOperatorPromptBlock("notes")).toBe("");
+    expect(buildOperatorPromptBlock("notes")).toBe(
+      `## About the operator\n\n${UNNAMED} Keep what they tell you about themselves with \`operator_notes\`. ${UNSET_LANGUAGE}`,
+    );
+    // Like the A2A wire, a sandboxed or hosted turn is never handed a made-up name.
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
 
@@ -83,7 +91,9 @@ describe("buildOperatorPromptBlock", () => {
       `## About the operator\n\nThe operator is Ada Example. Keep what they tell you about themselves with \`operator_notes\`. ${UNSET_LANGUAGE}`,
     );
     registerOperatorCardFacts(() => ({ agentNotes: "- Short answers." }));
-    expect(buildOperatorPromptBlock("notes")).toContain("\n\n- Short answers.");
+    expect(buildOperatorPromptBlock("notes")).toBe(
+      `## About the operator\n\n${UNNAMED} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${UNSET_LANGUAGE}\n\n- Short answers.`,
+    );
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
 
@@ -93,9 +103,11 @@ describe("buildOperatorPromptBlock", () => {
     expect(notes).toContain(MALTESE);
     expect(notes).not.toContain(UNSET_LANGUAGE);
     expect(buildOperatorPromptBlock("name-only")).toBe("## Operator\n\nThe operator of this instance is Ada Example.");
-    // A card with only a language still says it; an empty card still says nothing.
+    // A card with only a language says it, beside the default name.
     registerOperatorCardFacts(() => ({ language: "mt" }));
-    expect(buildOperatorPromptBlock("notes")).toBe(`## About the operator\n\n${MALTESE}`);
+    expect(buildOperatorPromptBlock("notes")).toBe(
+      `## About the operator\n\n${UNNAMED} Keep what they tell you about themselves with \`operator_notes\`. ${MALTESE}`,
+    );
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
 });

@@ -38,8 +38,10 @@ import {
 import {
   ensureOperatorCard,
   getOperatorIdentity,
+  LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME,
   OPERATOR_CARD_PLACEHOLDER_NAME,
   operatorCardName,
+  readOperatorCardFactsFromStore,
 } from "./operator-card.js";
 
 type Handler = (ctx: {
@@ -135,6 +137,33 @@ describe("the operator's card always exists, once", () => {
   it("reads the placeholder as no name, and a real one as the name", () => {
     expect(operatorCardName({ displayName: OPERATOR_CARD_PLACEHOLDER_NAME })).toBeUndefined();
     expect(operatorCardName({ displayName: "  Ada Example " })).toBe("Ada Example");
+  });
+});
+
+describe("an operator with no name is Player One (operator ruling, 2026-10-16)", () => {
+  it("starts a new card as Player One, shown as Player One with no name to tell anyone", () => {
+    expect(OPERATOR_CARD_PLACEHOLDER_NAME).toBe("Player One");
+    const card = ensureOperatorCard();
+    expect(card.displayName).toBe("Player One");
+    expect(getOperatorIdentity()).toEqual({ contactId: card.id, handle: card.handle, displayName: "Player One" });
+    expect(readOperatorCardFactsFromStore()).toEqual({});
+  });
+
+  it("shows a card still holding the old placeholder as Player One, and leaves the stored value alone", () => {
+    createContact({ id: "me", displayName: LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME, kind: "operator", isPrimary: true });
+    expect(operatorCardName({ displayName: "Operator" })).toBeUndefined();
+    expect(getOperatorIdentity()).toMatchObject({ contactId: "me", displayName: "Player One" });
+    expect(getOperatorIdentity().name).toBeUndefined();
+    expect(readOperatorCardFactsFromStore()?.name).toBeUndefined();
+    // A default, never a migration: the card itself still says what it said.
+    expect(getContact("me")?.displayName).toBe("Operator");
+  });
+
+  it("keeps a name the operator gave", () => {
+    createContact({ id: "me", displayName: "Ada Example", kind: "operator", isPrimary: true });
+    expect(getOperatorIdentity()).toMatchObject({ displayName: "Ada Example", name: "Ada Example" });
+    expect(readOperatorCardFactsFromStore()?.name).toBe("Ada Example");
+    expect(getContact("me")?.displayName).toBe("Ada Example");
   });
 });
 

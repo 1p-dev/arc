@@ -8,6 +8,8 @@
  * agent's card on disk.
  */
 
+import { DEFAULT_MAIN_AGENT_NAME } from "../../canon/default-names.js";
+
 export type AgentProfile = {
   agentId: string;
   name: string;
@@ -56,7 +58,10 @@ export type AgentProfile = {
 export const BUILTIN_PROFILES: AgentProfile[] = [
   {
     agentId: "main",
-    name: "Player One",
+    // The name a fresh install's main agent has until the operator names it,
+    // the first thing onboarding asks. Seeded once into its profile.json, so
+    // an install that already has one keeps the name it holds.
+    name: DEFAULT_MAIN_AGENT_NAME,
     domain: "general",
     role: "worker",
     capabilities: ["conversation", "triage", "task-routing", "general-purpose", "multi-domain"],

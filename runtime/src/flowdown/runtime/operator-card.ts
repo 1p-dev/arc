@@ -24,6 +24,7 @@
  * `contacts_manage`, the Contacts page) goes through the store.
  */
 
+import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
 import { DEFAULT_TEAM_CHAT_DISPLAY, type TeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import {
@@ -37,11 +38,25 @@ import {
 import type { Contact } from "./types.js";
 
 /**
- * The name a card starts with before the operator has given one. A placeholder
- * rather than a person: the A2A wire does not send it as a name
- * (`operatorCardName`), so a peer never learns a made-up one.
+ * The name a card starts with before the operator has given one: the default
+ * operator name, Player One, which is also what every surface shows for them
+ * until they give their own. A placeholder rather than a person: the A2A wire
+ * does not send it as a name (`operatorCardName`), so a peer never learns a
+ * made-up one.
  */
-export const OPERATOR_CARD_PLACEHOLDER_NAME = "Operator";
+export const OPERATOR_CARD_PLACEHOLDER_NAME = DEFAULT_OPERATOR_NAME;
+
+/**
+ * The placeholder a card was created with before 2026-10-16. Still read as "no
+ * name given" and never rewritten: a card that holds it shows the default
+ * like a new one.
+ */
+export const LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME = "Operator";
+
+const OPERATOR_CARD_PLACEHOLDER_NAMES: ReadonlySet<string> = new Set([
+  OPERATOR_CARD_PLACEHOLDER_NAME,
+  LEGACY_OPERATOR_CARD_PLACEHOLDER_NAME,
+]);
 
 /**
  * The operator's card, created or adopted when there is none.
@@ -79,10 +94,10 @@ export function ensureOperatorCard(): Contact {
   }
 }
 
-/** The operator's name as a person would be named, or undefined while it is the placeholder. */
+/** The operator's name as a person would be named, or undefined while it is a placeholder. */
 export function operatorCardName(card: Pick<Contact, "displayName">): string | undefined {
   const name = card.displayName.trim();
-  return name && name !== OPERATOR_CARD_PLACEHOLDER_NAME ? name : undefined;
+  return name && !OPERATOR_CARD_PLACEHOLDER_NAMES.has(name) ? name : undefined;
 }
 
 /**
@@ -101,7 +116,7 @@ export type OperatorIdentity = {
   contactId: string;
   /** The card's short handle (`c-7kq2`). */
   handle: string;
-  /** What to show for the operator here: the card's name, the placeholder included. */
+  /** What to show for the operator here: the card's name, or Player One while it has none. */
   displayName: string;
   /** The name to tell someone else, or undefined while the card still has the placeholder. */
   name?: string;
@@ -123,7 +138,7 @@ export function getOperatorIdentity(): OperatorIdentity {
   return {
     contactId: card.id,
     handle: card.handle,
-    displayName: card.displayName,
+    displayName: name ?? DEFAULT_OPERATOR_NAME,
     ...(name ? { name } : {}),
     ...(card.description ? { description: card.description } : {}),
     ...(card.avatarRef ? { avatarRef: card.avatarRef } : {}),
