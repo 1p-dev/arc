@@ -1547,6 +1547,15 @@
   .fade-in-soft { animation: none; }
 }
 
+/* A file viewer's loader appears only after the load has lasted 300ms
+   (`DelayedViewerLoader`), and then fades in quickly rather than popping. */
+.viewer-loader-reveal {
+  animation: fade-in-soft 120ms ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer-loader-reveal { animation: none; }
+}
+
 /* Entrance bounce for genuinely-new chat elements (a fresh send / streamed
    reply, the thinking element). Transform-only (translateY) + opacity so it
    animates paint, never layout -- it cannot reflow or shove neighbours, which

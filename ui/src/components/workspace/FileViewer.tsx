@@ -13,8 +13,7 @@ import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
-import { PlayerOneLoader } from "@/components/PlayerOneLoader";
-import { ViewerLoading } from "./viewers/ViewerLoading";
+import { DelayedViewerLoader, ViewerLoading } from "./viewers/ViewerLoading";
 
 // Heavy format viewers are lazy-loaded so their dependencies (wavesurfer.js,
 // plyr, react-zoom-pan-pinch) only download when a matching file is actually
@@ -109,7 +108,7 @@ function WorkspaceAssetImage({
   if (!src) {
     return (
       <span className="not-prose my-2 inline-flex items-center">
-        <PlayerOneLoader size="1rem" label="Loading image" />
+        <DelayedViewerLoader size="1rem" label="Loading image" />
       </span>
     );
   }
