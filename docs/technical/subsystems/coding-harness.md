@@ -2,7 +2,7 @@
 
 This page explains the coding-agent half of [Build with it](https://docs.1p.dev/can-do/build-with-it/).
 
-Player One runs code work in one of three places. An ordinary agent turn runs in process on the embedded Pi runtime. A specialised external coding CLI runs as its own operating-system process, spoken to over the Agent Client Protocol (ACP). The bundled `claw` binary runs as a mirrored child process with no protocol at all. The word harness covers the second and third: a coding agent Player One drives rather than one it is.
+Player One runs code work in one of two places. An ordinary agent turn runs in process on the embedded Pi runtime. A specialised external coding CLI runs as its own operating-system process, spoken to over the Agent Client Protocol (ACP). The word harness covers the second: a coding agent Player One drives rather than one it is.
 
 ## The default runner is embedded
 
@@ -15,8 +15,6 @@ That runner is the baseline a harness has to beat. The `coding-router` skill dra
 An external harness is reached through one interface, `AcpRuntime` in `runtime/src/acp/runtime/types.ts`: `ensureSession`, `runTurn` (an async iterable of text, tool, status, done and error events), `cancel` and `close`, plus optional `getCapabilities`, `getStatus`, `setMode`, `setConfigOption` and `doctor`. Backends register by id in `runtime/src/acp/runtime/registry.ts`, and `acp.backend` names the one to use.
 
 One backend ships: the `acpx` plugin under `runtime/extensions/acpx/`, which drives the `acpx` CLI. The runtime owns a plugin-local copy pinned to an exact version (`ACPX_PINNED_VERSION`, 0.12.1 at this commit) rather than trusting whatever `acpx` is on the path. A session is created with `acpx sessions ensure` and a turn becomes `acpx prompt --session <key> --file -` with JSON output.
-
-Not every coding CLI can be driven this way. `runtime/src/agents/harness-acp-support.ts` registers those that ship no ACP mode, so both entry points refuse them by name with `ACP_AGENT_NOT_ACP_CAPABLE` rather than letting acpx run the id as a bare command, which fails at exec and reads like a missing binary.
 
 ## Which harnesses are supported
 
@@ -63,11 +61,9 @@ The harness is allowed to work. The acpx permission mode defaults to `approve-al
 
 A harness runs on its own provider's models and bypasses Player One's dispatch for its own turns, so the model is resolved beforehand and injected as an acpx config option. `resolveHarnessModel` in `runtime/src/agents/harness-model.ts` takes an operator routing rule on the scope `harness:<name>` first (set on Admin > Agent Models: Advanced Routing, `/admin/models/routing`), then, for subscription-billed harnesses only, the catalogue's recommended coding model for that harness's own provider. A per-token harness gets no silent default. `harnessModelIdFor` maps the result into the CLI's own namespace, and a rejected id falls back to the harness default rather than killing the turn. `taskType` is deliberately not honoured for `runtime="acp"`.
 
-## The claw-code service
+## Running a CLI directly
 
-`services/claw-code` is a git submodule pointing at the upstream `claw-code` project. CI builds it into a binary image; the runtime image copies the binary to `/usr/local/bin/claw` and installs `scripts/claw-stream.sh` as `claw-stream`, a wrapper that tails claw's session log so its steps scroll live.
-
-`claw` ships no ACP daemon, so it is driven only through the `cli_mirror` tool. That boundary runs it under an isolated identity, points `OPENAI_BASE_URL` at the loopback endpoint, hands it a short-lived capability token as `OPENAI_API_KEY` scoped to chat completions alone, and strips the runtime's own token from the child environment. The model is `openai/proxy`, where `proxy` is the pass-through model of the LLM endpoint, so claw's calls use the installation's own providers and appear in its usage. Unattended runs need the skip-permissions flag, because a prompt nobody can answer hangs, and claw cascades agent memory files such as `AGENTS.md` and `CLAW.md` from the working directory upwards, the usual cause of it doing the wrong task.
+Outside ACP, an agent can run any CLI in its workspace through the `cli_mirror` tool, which streams the output into the chat as it is produced; the Claude Code and Codex setup skills use it for a one-off `claude --print` or `codex exec` run. That boundary runs the command under the agent's isolated identity, points `OPENAI_BASE_URL` at the loopback endpoint, hands it a short-lived capability token as `OPENAI_API_KEY` scoped to chat completions alone, and strips the runtime's own token from the child environment, so an OpenAI-compatible CLI can use the installation's own providers and its calls appear in the installation's usage. The model `openai/proxy` is the pass-through model of the LLM endpoint: it forwards the caller's tool definitions to the model and returns the tool calls unexecuted, for a CLI that runs its own tool loop.
 
 ## The other direction, and the limits
 

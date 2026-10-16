@@ -11,18 +11,16 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 | `runtime/` | The runtime: server, agent runtime, CLI, tools, bundled extensions and all shipped content. Builds the runtime image from the root `Dockerfile`. | `runtime/README.md`, then `runtime/AGENTS.md` |
 | `ui/` | The web front end: React 18 and TypeScript on Vite, Tailwind CSS and shadcn/ui. Builds from `Dockerfile.ui` into an nginx image. | `ui/AGENTS.md` |
 | `flowdown/` | The Flowdown library shared by both images: the linter, the capability check, the visual graph dump, and the JavaScript runtime and entry-point schema under `flowdown/runtime/js/`. | `flowdown/lint.ts` |
-| `services/` | Five small deployables and one submodule, each with its own build and none of them part of the runtime's compile. | the table below |
+| `services/` | Five small deployables, each with its own build and none of them part of the runtime's compile. | the table below |
 | `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/player-one-test/`. | `platform-tests/README.md` |
 | `evals/` | Model-facing evaluation suites and the hand-run scenario drivers behind them. Every one talks to a live runtime with a real model, so none of them belongs in a battery. | `evals/README.md` |
 | `ops/` | `ops/deploy/` holds the compose files, `start.sh`, the systemd units, the seeded configuration and the bootstrap templates. `ops/docs/` holds operator notes and the licence audit. | `ops/deploy/start.sh` |
 | `scripts/` | Repository tooling: the shared-resource lock `scripts/lock.sh`, install scripts, git hooks, the per-lane worktree helper, the secret scanner, the rename tool and the diagnostic probes under `scripts/probes/`. | `scripts/README.md` |
 | `dev-skills/` | Conventions for working on this repository, one folder per skill. Developer-only, never shipped. | `dev-skills/repo-orientation/SKILL.md` |
-| `.github/workflows/` | Seven workflows: one shared checks workflow and one image build each for the runtime, the UI, the voice bot, the search indexer, the vault and the `claw` CLI. | `.github/workflows/checks.yml` |
+| `.github/workflows/` | Nine workflows: the release battery, a manual checks workflow, one image build each for the runtime, the UI, the voice bot, the search indexer and the vault, and the publishers for the model catalogue and the web SDK. | `.github/workflows/checks.yml` |
 | `Dockerfile`, `Dockerfile.ui` | The two images, both built with the repository root as their context. | `Dockerfile` |
 | `AGENTS.md` | The router every agent reads first. A companion file beside it only points here. | `AGENTS.md` |
-| `.mcp.json`, `.nvmrc`, `.gitmodules`, `player-one.code-workspace` | Toolchain, editor and agent-tool configuration, alongside one dot-directory per coding agent. | `.gitmodules` |
-
-`services/claw-code/` is the repository's one git submodule, so a fresh clone needs `git submodule update --init --recursive`.
+| `.mcp.json`, `.nvmrc`, `player-one.code-workspace` | Toolchain, editor and agent-tool configuration, alongside one dot-directory per coding agent. | `.nvmrc` |
 
 ## What ships in the container images
 
@@ -36,11 +34,11 @@ The runtime image copies in:
 - `flowdown/runtime/` as `/app/flowdown/runtime`
 - `ops/deploy/` as `/app/deploy`
 - `services/player-one-docs/` as `/opt/player-one-docs`
-- three shell wrappers into `/usr/local/bin/`: `scripts/claw-stream.sh`, `runtime/scripts/sandbox-agent.sh` and `runtime/scripts/runtime-principal.sh`
+- two shell wrappers into `/usr/local/bin/`: `runtime/scripts/sandbox-agent.sh` and `runtime/scripts/runtime-principal.sh`
 
 The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
 
-Everything else is developer-only. `platform-tests/`, `evals/`, `dev-skills/`, `ops/docs/`, `.github/` and the rest of `scripts/` are never copied into an image, and the root `.dockerignore` keeps `platform-tests/` and every `*.test.ts` out of the build context entirely. `services/voice-bot/` and `services/search-indexer/` are excluded here because they build from their own subdirectory contexts with their own Dockerfiles, and `services/claw-code/` is excluded because the image takes a prebuilt binary rather than building the CLI from source.
+Everything else is developer-only. `platform-tests/`, `evals/`, `dev-skills/`, `ops/docs/`, `.github/` and the rest of `scripts/` are never copied into an image, and the root `.dockerignore` keeps `platform-tests/` and every `*.test.ts` out of the build context entirely. `services/voice-bot/` and `services/search-indexer/` are excluded here because they build from their own subdirectory contexts with their own Dockerfiles.
 
 ## The runtime source, `runtime/src/`
 
@@ -102,7 +100,7 @@ In this table and the two after it, the third column is a path inside the direct
 | `orchestration/` | Sandbox constraints and shared orchestration types. | `types.ts` |
 | `pairing/` | Device pairing: challenges, setup codes, labels and the pairing store. | `pairing-store.ts` |
 | `platform/` | Build information, component versions, the dist path, warmup and site settings. | `build-info.ts` |
-| `plugin-sdk/` | The public seam surface extensions import. One file per subpath, 154 of them, each declared in `runtime/package.json`. | `index.ts` |
+| `plugin-sdk/` | The public seam surface extensions import. One file per subpath, 153 of them, each declared in `runtime/package.json`. | `index.ts` |
 | `plugins/` | The plugin loader and bundler: manifests, bundled metadata, commands and MCP wiring. | `bundle-manifest.ts` |
 | `process/` | Child processes: execution, queueing, lanes, process trees and restart recovery. | `exec.ts` |
 | `projects/` | Projects: the store, presence, entity links, memory and resource access, and the project skills store. | `store.ts` |
@@ -169,7 +167,6 @@ Two more trees sit beside `src/` inside `runtime/`.
 | `voice-bot/` | The voice bot. Python with its own Dockerfile and workflow. | `src/` |
 | `vault/` | The vault binary. Go, with its own workflow. | `cmd/` |
 | `relay/` | The OAuth relay for workspace sync. A Cloudflare Worker deployed separately with wrangler. | `wrangler.toml` |
-| `claw-code/` | A git submodule holding the `claw` CLI. The image takes a prebuilt binary rather than building it here. | the submodule's own README |
 
 ## Rules that shape the layout
 

@@ -617,7 +617,6 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 
 | Name | Kind | Value in the image |
 | --- | --- | --- |
-| `CLAW_SHA` | ARG | pinned in the Dockerfile |
 | `PLAYER_ONE_VAULT_SHA` | ARG | `latest` |
 | `BUILD_COMMIT` | ARG | `unknown` |
 | `BUILD_VERSION` | ARG | `0.0.0` |

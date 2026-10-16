@@ -18,7 +18,6 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
 | Voice bot | `services/voice-bot/` | None | Python service with `requirements.txt` only, and no manifest that declares a licence |
-| The `claw` coding CLI | `services/claw-code/` | None in this repository | A git submodule recorded in `.gitmodules`, pointing at `https://github.com/ultraworkers/claw-code.git`. Its licence is declared in that repository, not this one, and the licence audit does not cover it |
 | Test harness and repository tooling | `tests/`, `scripts/`, `plugin/` | None | No `LICENSE` file, and the manifests carry no `license` field |
 
 The repository root carries `LICENSE`, the MIT licence for Player One itself (copyright 2026 Player One), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
@@ -95,7 +94,7 @@ Open an issue on the repository. No file in the tree names another route for lic
 
 - [Heritage](heritage.md), where the runtime came from and what that means for compatibility.
 - [Repository layout](architecture/repository.md), for what each directory in the table above holds.
-- [Services](services/README.md), for the five deployables and the `claw` submodule.
+- [Services](services/README.md), for the five deployables.
 - [Plugin SDK and extensions](runtime/plugins-and-extensions.md), for how a bundled extension such as the WhatsApp channel is packaged and loaded.
 - [Conventions and contributing](develop/contributing.md), for how changes reach this repository.
 - [Self-hosting](operate/self-hosting.md), for what a published image contains.

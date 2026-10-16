@@ -17,8 +17,6 @@ git clone https://github.com/1p-dev/1p.git
 cd 1p/ops/deploy
 ```
 
-The coding CLI is a git submodule; the container build takes a prebuilt binary and does not need it initialised.
-
 ## 2. Write the environment file
 
 ```bash
@@ -52,7 +50,7 @@ The first run builds the runtime and UI images from the checkout and pulls the r
 |---|---|
 | `traefik` | The front door on `HTTP_PORT`, routing by path to the UI and the runtime |
 | `ui` | The web app, built from `Dockerfile.ui` |
-| `gateway` | The runtime, built from the root `Dockerfile`, with the vault broker, the document toolchain and the coding CLI inside the image |
+| `gateway` | The runtime, built from the root `Dockerfile`, with the vault broker and the document toolchain inside the image |
 | `search-indexer` | The full-text index over chats, jobs, agents, skills and workspace files |
 | `fold` | The memory store behind search by meaning, using the runtime's own model accounts through its endpoint |
 | `qdrant` | Fold's vector store |

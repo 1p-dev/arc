@@ -62,7 +62,7 @@ Player One is provider-agnostic. An installation connects the AI accounts it is 
 | [OAuth relay](docs/technical/services/README.md) | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
 | [Sandbox images](docs/technical/subsystems/sandbox.md) | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
-A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker, the document toolchain and the coding CLI travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers; the relay is deployed once.
+A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker and the document toolchain travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers; the relay is deployed once.
 
 ## Documentation
 

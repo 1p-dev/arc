@@ -26,8 +26,6 @@ git clone https://github.com/1p-dev/1p.git
 cd 1p
 ```
 
-`services/claw-code` is the repository's only submodule and is needed only for the coding harness CLI. Fetch it with `git submodule update --init --recursive` if you want it.
-
 Expected result: a tree with `runtime/`, `ui/`, `services/`, `ops/`, `plugin/` and `scripts/` at the top. There is no `package.json` at the root, so the two installs below are separate and neither is run from here.
 
 ## 2. Select the pinned Node version

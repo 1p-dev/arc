@@ -2,7 +2,7 @@
 
 Player One runs as one main process, the runtime, plus a small set of separate programs. Each has its own directory under `services/` in the repository. This page says what each one is, why it is separate, how the runtime reaches it, what it stores and what it needs to run.
 
-They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. Two are binaries baked into the runtime image that agents run as child processes, `player-one-docs` and `claw`. The relay is a Cloudflare Worker the runtime never connects to.
+They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. One is a binary baked into the runtime image that agents run as a child process, `player-one-docs`. The relay is a Cloudflare Worker the runtime never connects to.
 
 | Directory | Kind | Language | Reached by | Deployed as |
 |---|---|---|---|---|
@@ -10,7 +10,6 @@ They are not all the same kind of thing. Three are long-running services with an
 | `services/search-indexer/` | Service | TypeScript on Node | HTTP, both directions | Its own container |
 | `services/vault/` | Service | Go | Two unix sockets | Included in the runtime image |
 | `services/player-one-docs/` | CLI | Node plus Python | Child process | Included in the runtime image |
-| `services/claw-code/` | CLI | Rust (git submodule) | Child process | Included in the runtime image |
 | `services/relay/` | Worker | TypeScript | Browser redirect only | A Cloudflare Worker, deployed once |
 
 ## Voice bot
@@ -91,20 +90,6 @@ It stores nothing beyond the files it is asked to write, and refuses to overwrit
 
 State: shipped, part of the standard runtime image. A bare-metal host installs the same toolchain with `scripts/install-player-one-docs.sh`.
 
-## claw-code
-
-`claw` is a coding-agent CLI that edits, compiles and tests code inside a workspace. It is the one component here not built from this repository: `services/claw-code` is a git submodule pointing at `ultraworkers/claw-code`, and this repository consumes it as pinned vendor code.
-
-It is written in Rust. CI compiles the binary and publishes it as a thin image; the runtime image copies `/claw` out of that image, pinned by the `CLAW_SHA` build argument. Agents run it as a child process through `cli_mirror`, normally via the `claw-stream` wrapper, which tails the per-run session JSONL so the work appears live. Its model calls route back through the runtime's own OpenAI-compatible endpoint, so they use the installation's provider configuration and appear in its usage. It is not an ACP harness and has no agent id; the ACP entry points refuse it by name with `ACP_AGENT_NOT_ACP_CAPABLE`.
-
-| Needs | Value |
-|---|---|
-| Ports | None |
-| Environment | None of its own; the skill sets the model routing per invocation |
-| State on disk | A `.claw/` directory inside the workspace it runs in |
-
-State: shipped and vendored. It is one of several coding harnesses the platform can drive; see [Coding harness](../subsystems/coding-harness.md).
-
 ## Relay
 
 A single fixed HTTPS callback address for OAuth flows, so a provider application can be registered once against one URL while many installations, each on its own hostname, use it.
@@ -127,7 +112,7 @@ State: shipped. It is used by workspace cloud sync, whose OAuth start path fails
 
 ## What a complete installation runs
 
-All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker, `player-one-docs` and `claw` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
+All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker and `player-one-docs` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
 
 The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Player One.
 

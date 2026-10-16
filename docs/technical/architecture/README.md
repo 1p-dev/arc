@@ -25,7 +25,7 @@ Two more pieces come from outside the repository: Fold, the memory store that gi
 
 ## How the pieces ship
 
-The repository builds two images from the same source tree: the root `Dockerfile` builds the runtime image, and `Dockerfile.ui` builds the UI image. The runtime image carries the compiled runtime and its extensions, the bundled content under `/app/assets` (skills, templates, flow backbones, release notes), the document CLI, the `player-one-vault` binary and the `claw` coding CLI. The search indexer and the voice bot build their own images from `services/`, each with its own CI workflow.
+The repository builds two images from the same source tree: the root `Dockerfile` builds the runtime image, and `Dockerfile.ui` builds the UI image. The runtime image carries the compiled runtime and its extensions, the bundled content under `/app/assets` (skills, templates, flow backbones, release notes), the document CLI and the `player-one-vault` binary. The search indexer and the voice bot build their own images from `services/`, each with its own CI workflow.
 
 Every installation receives the runtime and the UI from the same commit, and they deploy as one unit. Nothing negotiates a version with anything else, and a mixed-version installation is a broken deploy to fix rather than a state the code supports.
 
