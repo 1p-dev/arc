@@ -157,7 +157,14 @@ describe("seedSessionTranscriptSeqAsync", () => {
     // The control proves the file is big enough for the measurement to mean
     // something: the same counting on the loop is plainly visible.
     expect(syncProbe.worst()).toBeGreaterThan(30);
-    expect(asyncProbe.worst()).toBeLessThan(30);
+    // The asynchronous seed must stay a small fraction of the synchronous one.
+    // A fixed 30 ms bound read scheduler noise as a block on the 2-CPU battery
+    // runner: sync 578 ms, async 35 ms (run 38848258070, runtime-unit 2/4). The
+    // bound now scales with the control: at least 30 ms, at most 100 ms (half
+    // production's 200 ms alarm), and never above a fifth of the synchronous
+    // gap, so a seed that went synchronous still fails.
+    const asyncCeiling = Math.max(30, Math.min(100, syncProbe.worst() / 5));
+    expect(asyncProbe.worst()).toBeLessThan(asyncCeiling);
   }, 120_000);
 
   it("does not read the file again once the seed is current", async () => {

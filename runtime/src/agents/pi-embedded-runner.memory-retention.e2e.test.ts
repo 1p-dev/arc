@@ -30,7 +30,11 @@ import {
 // settle-coupled abort-listener release (the dominant retainer). This file is
 // the class guard that catches whatever nobody thought to unit-test.
 
-const E2E_TIMEOUT_MS = 180_000;
+// A ceiling against a hang, not a speed bound: the test asserts memory, not
+// time. Five runs plus a full heap snapshot take about 68 s and 2 GB on the dev
+// box, and ran past 180 s on a 2-CPU battery runner shared with other lanes
+// (run 38848258070, runtime-e2e 5/6).
+const E2E_TIMEOUT_MS = 360_000;
 const RUN_COUNT = 5;
 // Interned world: one pooled copy, plus at most a couple of transient holders
 // (an in-flight structure the final GC could not collect). The pre-fix
