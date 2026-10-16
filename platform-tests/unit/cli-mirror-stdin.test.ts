@@ -3,14 +3,15 @@ import { describe, expect, it } from "vitest";
 import { CLI_MIRROR_STDIO } from "../../runtime/src/agents/tools/cli-mirror.js";
 
 /**
- * Regression cover for the 2026-08-16 "claw is stuck" report on tenant-1a2b3c4e.
+ * Regression cover for the 2026-08-16 "coding CLI is stuck" report on
+ * tenant-1a2b3c4e.
  *
  * cli_mirror spawned with Node's default stdio, so the child got an stdin pipe
  * that cli_mirror never wrote to and never closed. A CLI that drains stdin
- * before starting work blocks there until the turn's timeout kills it. claw
- * does precisely that -- it reads stdin to EOF before even checking
- * credentials -- so a hello world produced nothing for ten minutes and the
- * agent gave up and did the work itself.
+ * before starting work blocks there until the turn's timeout kills it. The CLI
+ * in that report did precisely that -- it read stdin to EOF before even
+ * checking credentials -- so a hello world produced nothing for ten minutes
+ * and the agent gave up and did the work itself.
  *
  * Measured on mai against the real binary: stdin=/dev/null exits in 12ms,
  * stdin=open-pipe takes 25,021ms (exactly the pipe's lifetime), then emits
@@ -31,7 +32,7 @@ function runWithMirrorStdio(
   });
 }
 
-// A child that does what claw does: drain stdin to EOF, then do its work.
+// A child that drains stdin to EOF, then does its work.
 const DRAINS_STDIN = [
   process.execPath,
   "-e",

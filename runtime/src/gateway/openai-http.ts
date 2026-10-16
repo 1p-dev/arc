@@ -351,11 +351,11 @@ function buildAgentCommandInput(params: {
 // Proxy mode: model id that triggers raw tool-forwarding. `proxy` routes through
 // the passthrough agent (same provider/auth resolution) but forwards the
 // request's `tools` to the model and returns the raw `tool_calls` for the
-// caller (e.g. the claw CLI) to execute locally.
+// caller (e.g. a coding CLI with its own tool loop) to execute locally.
 const PROXY_MODEL = "proxy";
 
 function isProxyModel(model: string): boolean {
-  // OpenAI-compatible clients (e.g. the claw CLI) prefix the model with the
+  // Some OpenAI-compatible clients prefix the model with the
   // provider, sending `openai/proxy` on the wire. Strip a leading `openai/`
   // before matching so both `proxy` and `openai/proxy` (and `proxy/<x>`) work.
   const normalized = model.startsWith("openai/") ? model.slice("openai/".length) : model;
@@ -416,7 +416,7 @@ function extractAgentUsage(result: unknown): { input: number; output: number; to
 // Identify the calling client for usage attribution. Fold is collapsed to a
 // stable `fold` tag (it sets `X-Fold-Client: fold-indexer` today and a
 // `User-Agent: fold/<version>` in newer releases) so the UI can give it a
-// bespoke label + description. Every other caller (claw CLI, voice bot, ad-hoc
+// bespoke label + description. Every other caller (coding CLIs, voice bot, ad-hoc
 // API clients) is keyed by its raw User-Agent so the dropdown can just show it;
 // length is capped to bound the per-client store. Callers with no identifying
 // header record under `unknown` rather than going untracked.
@@ -993,7 +993,7 @@ export async function handleOpenAiHttpRequest(
   // pins non-proxy requests to its issued agent below.
   const requestedModel = typeof payload.model === "string" && payload.model.trim() ? payload.model : undefined;
   const user = typeof payload.user === "string" ? payload.user : undefined;
-  // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
+  // Tag for per-client usage attribution (Fold's memory indexer, coding CLIs, etc).
   const clientTag = resolveClientUsageTag(req);
   const {
     model,

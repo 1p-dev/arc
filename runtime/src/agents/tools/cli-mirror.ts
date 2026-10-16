@@ -18,13 +18,14 @@ import { CliMirrorInput } from "./registry/tool-schemas.js";
  * finishes.
  *
  * Primary use: long-running CLIs whose progress should be visible in the
- * conversation — e.g. clawcode through the claw-stream wrapper:
- *   cli_mirror({ command: "...claw-stream --model openai/proxy ... prompt '...'" })
+ * conversation, such as a build, a test run or a coding CLI. An
+ * OpenAI-compatible CLI finds the gateway through the OPENAI_BASE_URL and
+ * OPENAI_API_KEY the child is given (a short-lived chat-completions capability).
  *
  * The child runs as the current agent's runtime identity. Vault-native
  * installations use a clean allowlisted environment; legacy installations
  * retain their previous environment until their consumers are converted.
- * The UI renders cli_mirror output in the carbon "clawcode" console panel.
+ * The UI renders cli_mirror output in the carbon console panel.
  */
 
 type ToolTextResult = {
@@ -42,11 +43,11 @@ const EMIT_THROTTLE_MS = 250;
  * Mirrored commands are non-interactive by contract: nothing here ever writes
  * to the child's stdin. Node's default `pipe` would hand the child an stdin
  * that stays open forever, and a CLI that reads stdin to EOF before starting
- * work then blocks until the turn's timeout tears it down. claw does exactly
- * that -- it drains stdin before even validating credentials, so on 2026-08-16
- * a hello world sat silent for ten minutes and the agent abandoned it as
- * "stuck or unavailable", having produced nothing. With `ignore` the child
- * reads EOF immediately and starts at once (measured: 25,021ms -> 12ms).
+ * work then blocks until the turn's timeout tears it down. On 2026-08-16 a
+ * coding CLI that drains stdin before even validating credentials sat silent
+ * for ten minutes on a hello world, and the agent abandoned it as "stuck or
+ * unavailable", having produced nothing. With `ignore` the child reads EOF
+ * immediately and starts at once (measured: 25,021ms -> 12ms).
  */
 export const CLI_MIRROR_STDIO = ["ignore", "pipe", "pipe"] as const;
 

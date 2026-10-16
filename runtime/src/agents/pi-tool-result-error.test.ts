@@ -65,18 +65,16 @@ describe("tool result error alignment", () => {
   });
 
   // A tool that declines to run reports `status: "skip"`. It must not read as a
-  // failure: oc_acp_test returns one for a harness with no ACP mode (claw), and
-  // classifying it as an error wraps it in a "the tool call below failed"
-  // notice -- re-creating the very looks-broken symptom the skip removes.
+  // failure: classifying it as an error wraps it in a "the tool call below
+  // failed" notice, which makes a deliberate decline look like a broken tool.
   it("does not treat a skip as an error", () => {
     expect(isToolResultError({ details: { status: "skip" } })).toBe(false);
     expect(
       isToolResultError({
         details: {
           status: "skip",
-          reason: "not-an-acp-agent",
-          agent: "claw",
-          route: "cli_mirror",
+          reason: "not-applicable",
+          agent: "codex",
         },
       }),
     ).toBe(false);

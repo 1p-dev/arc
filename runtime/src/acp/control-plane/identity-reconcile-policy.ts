@@ -22,8 +22,6 @@ export const ACP_IDENTITY_RECONCILE_REASONS = [
   "isolation_unavailable",
   /** The harness credential could not be projected into the runtime. */
   "credential_unavailable",
-  /** The session's agent is gone, or is no longer ACP-capable. */
-  "agent_unavailable",
   /** The ACP metadata vanished between listing the session and reading it. */
   "session_meta_missing",
   /** acpx could not start or resume a runtime for this session. */
@@ -67,9 +65,6 @@ export function classifyAcpIdentityReconcileFailure(error: unknown): AcpIdentity
   }
   if (code === "ACP_BACKEND_UNAVAILABLE") {
     return "backend_unavailable";
-  }
-  if (code === "ACP_AGENT_NOT_ACP_CAPABLE") {
-    return "agent_unavailable";
   }
   // Message probes come before the generic code fallbacks: the concurrency
   // guard and the missing-workspace throw both carry ACP_SESSION_INIT_FAILED

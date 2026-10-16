@@ -95,11 +95,6 @@ describe("classifyAcpIdentityReconcileFailure", () => {
         ),
       ),
     ).toBe("session_meta_missing");
-    expect(
-      classifyAcpIdentityReconcileFailure(
-        new AcpRuntimeError("ACP_AGENT_NOT_ACP_CAPABLE", "Agent is not ACP capable."),
-      ),
-    ).toBe("agent_unavailable");
   });
 
   it("falls back to a named reason for anything else", () => {

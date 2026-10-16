@@ -1,9 +1,6 @@
 import { type AcpRuntimeErrorCode, AcpRuntimeError, toAcpRuntimeError } from "./errors.js";
 
 function resolveAcpRuntimeErrorNextStep(error: AcpRuntimeError): string | undefined {
-  if (error.code === "ACP_AGENT_NOT_ACP_CAPABLE") {
-    return "This harness has no ACP mode; drive it through cli_mirror instead of an ACP session.";
-  }
   if (error.code === "ACP_BACKEND_MISSING" || error.code === "ACP_BACKEND_UNAVAILABLE") {
     return "Run `/acp doctor`, install/enable the backend plugin, then retry.";
   }

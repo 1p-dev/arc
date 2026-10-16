@@ -116,7 +116,7 @@ describe("cli_mirror runtime boundary", () => {
   });
 
   it("gives the CLI only a short-lived chat-completions capability, bound to the gateway's uid", async () => {
-    const command = "claw --model openai/proxy prompt test";
+    const command = "mycli --model openai/proxy prompt test";
     runtimeMocks.prepareAgentExecRuntime.mockImplementationOnce(async (input) => {
       const env = await input.augmentEnvironment({
         env: { PATH: "/usr/bin", PLAYER_ONE_GATEWAY_TOKEN: "must-not-pass" },
@@ -299,14 +299,14 @@ describe("cli_mirror in a chat bound to a project", () => {
   }
 
   it("runs a project-relative cwd inside the project workspace", async () => {
-    await projectTool().execute("call-relative", { command: "claw --help", cwd: "app" });
+    await projectTool().execute("call-relative", { command: "mycli --help", cwd: "app" });
 
     expect(runtimeMocks.resolveSessionProjectWorkspace).toHaveBeenCalledWith(sessionKey);
     expect(spawnedCwd()).toBe(path.join(projectWorkspace, "app"));
   });
 
   it("accepts the project directory's absolute path", async () => {
-    await projectTool().execute("call-absolute", { command: "claw --help", cwd: path.join(projectWorkspace, "app") });
+    await projectTool().execute("call-absolute", { command: "mycli --help", cwd: path.join(projectWorkspace, "app") });
 
     expect(spawnedCwd()).toBe(path.join(projectWorkspace, "app"));
   });

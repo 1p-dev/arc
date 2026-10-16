@@ -224,10 +224,6 @@
       "types": "./dist/plugin-sdk/group-access.d.ts",
       "default": "./dist/plugin-sdk/group-access.js"
     },
-    "./plugin-sdk/harness-acp-support": {
-      "types": "./dist/plugin-sdk/harness-acp-support.d.ts",
-      "default": "./dist/plugin-sdk/harness-acp-support.js"
-    },
     "./plugin-sdk/harness-model": {
       "types": "./dist/plugin-sdk/harness-model.d.ts",
       "default": "./dist/plugin-sdk/harness-model.js"

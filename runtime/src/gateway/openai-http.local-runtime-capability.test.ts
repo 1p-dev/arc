@@ -61,7 +61,7 @@ describe("OpenAI HTTP local runtime capability identity", () => {
     expect(JSON.stringify({ context, capability: issued.capability })).not.toContain(issued.token);
   });
 
-  it("keeps claw proxy mode on passthrough and ignores attacker-selected identity headers", () => {
+  it("keeps proxy mode on passthrough and ignores attacker-selected identity headers", () => {
     const issued = issueLocalRuntimeGatewayCapability({
       agentId: "worker-1",
       projectId: "project-1",
