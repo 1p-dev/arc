@@ -63,12 +63,45 @@ jobs:
             type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
             type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
 
+      # Build only when the service changed (operator, 2026-10-16). Every image
+      # is also tagged `tree-<git tree hash of services/voice-bot/>`. A release
+      # whose tree already has an image adds its version tags to that image (a
+      # manifest copy, seconds) instead of building again. A reused image keeps
+      # the BUILD_VERSION of the release that last changed the service.
+      - name: Find an image already built from this tree
+        id: reuse
+        run: |
+          TREE=$(git rev-parse HEAD:services/voice-bot)
+          SRC="${REGISTRY}/${IMAGE_NAME}:tree-${TREE}"
+          echo "tree=${TREE}" >> "$GITHUB_OUTPUT"
+          if docker buildx imagetools inspect "$SRC" >/dev/null 2>&1; then
+            echo "source=${SRC}" >> "$GITHUB_OUTPUT"
+            echo "services/voice-bot is unchanged since ${SRC} was built: tagging it, not building."
+          else
+            echo "No image for this tree of services/voice-bot: building."
+          fi
+
+      - name: Tag the existing image with this release
+        if: steps.reuse.outputs.source != ''
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          SOURCE: ${{ steps.reuse.outputs.source }}
+        run: |
+          args=()
+          while IFS= read -r t; do
+            [ -n "$t" ] && args+=(-t "$t")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$SOURCE"
+
       - name: Build and push Docker image
+        if: steps.reuse.outputs.source == ''
         uses: docker/build-push-action@v5
         with:
           context: ./services/voice-bot
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: |
+            ${{ steps.meta.outputs.tags }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:tree-${{ steps.reuse.outputs.tree }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
