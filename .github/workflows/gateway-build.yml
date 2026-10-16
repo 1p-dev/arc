@@ -25,8 +25,17 @@ jobs:
     uses: ./.github/workflows/player-one-vault-build.yml
     secrets: inherit
 
+  claw_bin:
+    # The claw-bin image this build's Dockerfile pulls by the submodule's sha.
+    # Built here only when it does not exist yet (claw-code-build.yml).
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/claw-code-build.yml
+    secrets: inherit
+
   build-and-push:
-    needs: player_one_vault
+    needs: [player_one_vault, claw_bin]
     runs-on: ubuntu-latest
     permissions:
       contents: read
