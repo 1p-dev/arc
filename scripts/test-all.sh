@@ -227,11 +227,12 @@ UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtim
 # the lane full rather than leaving it to a match on the file's name.
 UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
 # platform-tests follows imports into runtime source, its extensions, test
-# helpers, scripts and assets, the UI, flowdown, plugin, the deploy scripts, the
-# web SDK, the search indexer and the repository's own scripts (tsconfig
-# allowJs, the aliases in vitest.config.ts, and ~1,970 relative imports counted
-# on 2026-10-15).
-TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,flowdown/**,plugin/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
+# helpers, scripts and assets, the UI, flowdown, the deploy scripts, the web
+# SDK, the search indexer and the repository's own scripts (tsconfig allowJs,
+# the aliases in vitest.config.ts, and ~1,970 relative imports counted on
+# 2026-10-15). Not plugin/: that directory is retired, and naming it here fails
+# platform-tests/unit/plugin-directory-retired.test.ts.
+TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,flowdown/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
 
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is
