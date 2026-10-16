@@ -1658,7 +1658,7 @@ const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "err
 const OnboardingKickoffCard = () => (
   <Notice thread tone="info" accent data-onboarding-kickoff="true">
     <Sparkles aria-hidden="true" />
-    <NoticeTitle>Welcome to Player One onboarding</NoticeTitle>
+    <NoticeTitle>Welcome Player One!</NoticeTitle>
   </Notice>
 );
 

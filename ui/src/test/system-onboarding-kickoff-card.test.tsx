@@ -16,7 +16,7 @@ describe("SystemNoticeCard onboarding kickoff", () => {
       />,
     );
 
-    expect(screen.getByText("Welcome to Player One onboarding")).toBeInTheDocument();
+    expect(screen.getByText("Welcome Player One!")).toBeInTheDocument();
     expect(container.querySelector('[data-onboarding-kickoff="true"]')).toBeInTheDocument();
     expect(screen.queryByText(/BOOTSTRAP\.md/)).not.toBeInTheDocument();
   });
