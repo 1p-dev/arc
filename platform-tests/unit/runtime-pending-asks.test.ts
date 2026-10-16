@@ -406,7 +406,7 @@ describe("runtime pendingAsks", () => {
         events: [],
       }));
 
-      expect(clearRetainedAskEventsOfEndedRuns()).toBe(2);
+      expect(await clearRetainedAskEventsOfEndedRuns()).toBe(2);
       expect(takeRetainedAskEvent("cor_ended", ended)).toBeNull();
       expect(takeRetainedAskEvent("cor_gone", "run_missing")).toBeNull();
       expect(takeRetainedAskEvent("cor_live", live)).toMatchObject({ correlationId: "cor_live" });
