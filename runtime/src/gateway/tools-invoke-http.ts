@@ -19,6 +19,7 @@ import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "..
 import { collectExplicitAllowlist, mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
+import { readLegacyRefsInToolArguments } from "../agents/tools/tool-arguments.js";
 import {
   ACCOUNT_ID_HEADER,
   MESSAGE_CHANNEL_HEADER,
@@ -570,12 +571,18 @@ export async function handleToolsInvokeHttpRequest(
 
   try {
     const toolCallId = `http-${Date.now()}`;
-    const toolArgs = mergeActionIntoArgsIfSupported({
-      // oxlint-disable-next-line typescript/no-explicit-any
-      toolSchema: (tool as any).parameters,
-      action,
-      args,
-    });
+    // A caller's stored body (a script, a scheduled job) may carry a vault or
+    // connection ref under a pre-rename provider; it is read as the agent
+    // path reads it (`readLegacyRefsInToolArguments`).
+    const toolArgs = readLegacyRefsInToolArguments(
+      toolName,
+      mergeActionIntoArgsIfSupported({
+        // oxlint-disable-next-line typescript/no-explicit-any
+        toolSchema: (tool as any).parameters,
+        action,
+        args,
+      }),
+    ) as Record<string, unknown>;
     // Enforce the schema's own contract before the handler can see a hole in it.
     const missingRequired = missingRequiredToolArgs(
       // oxlint-disable-next-line typescript/no-explicit-any

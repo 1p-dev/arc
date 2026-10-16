@@ -41,9 +41,22 @@
  * The schema check is the runner's own (`validateToolArguments`), run here
  * first so its answer is coded too. When it passes here it passes again in the
  * runner, on the same arguments, with the same coercions.
+ *
+ * A REF WRITTEN BEFORE THE RENAME WAS REFUSED. Task text, skills and notes
+ * written before Player One carry vault and connection refs under the old
+ * provider (`{ source: "connection", provider: "easy", adapter, id }`), and an
+ * agent copies them into a call as written. Every schema and parser now wants
+ * `player-one`, so a scheduled job that had run for months failed at its
+ * first exec on mai (2026-10-16, the morning briefing's calendar call). The
+ * stored text is the user's and is never rewritten; the call is read through
+ * `normalizeLegacyRefsDeep` (operator ruling 45: read old spellings, write
+ * new ones) before anything else sees it, so every tool takes the old
+ * spelling, and an unknown provider is still refused by the tool's own check.
  */
 
 import { validateToolArguments } from "@earendil-works/pi-ai";
+import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
+import { logDebug } from "../../logger.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -338,16 +351,35 @@ export function assertToolArguments(tool: CheckableTool, args: unknown): void {
 }
 
 /**
- * The `prepareArguments` every tool is given: the tool's own preparation
- * (aliases, legacy shapes), then the declared spelling of each parameter, then
- * the check. The check sees what the tool would see, so an alias the tool maps
- * is never refused.
+ * The call with every native vault and connection ref in it, at any depth,
+ * read as this build writes it: a ref under an old provider (`easy`,
+ * `openclaw`) comes back under `player-one`. The same value comes back when
+ * there was nothing to read, and a ref under any other provider is left for
+ * the tool to refuse.
+ */
+export function readLegacyRefsInToolArguments(toolName: string, args: unknown): unknown {
+  const read = normalizeLegacyRefsDeep(args);
+  if (read !== args) {
+    logDebug(
+      `tools: ${toolName} was called with a vault or connection ref under a pre-rename provider; read as player-one`,
+    );
+  }
+  return read;
+}
+
+/**
+ * The `prepareArguments` every tool is given: refs under a pre-rename
+ * provider read as current ones, the tool's own preparation (aliases, legacy
+ * shapes), then the declared spelling of each parameter, then the check. The
+ * check sees what the tool would see, so an alias the tool maps is never
+ * refused.
  */
 export function prepareCheckedToolArguments(
   tool: CheckableTool & { prepareArguments?: (args: unknown) => unknown },
   args: unknown,
 ): unknown {
-  const prepared = tool.prepareArguments ? tool.prepareArguments(args) : args;
+  const current = readLegacyRefsInToolArguments(tool.name, args);
+  const prepared = tool.prepareArguments ? tool.prepareArguments(current) : current;
   const canonical = canonicaliseParameterSpellings(tool.parameters, prepared);
   assertToolArguments(tool, canonical);
   return canonical;

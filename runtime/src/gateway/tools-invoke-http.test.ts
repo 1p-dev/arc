@@ -493,6 +493,29 @@ describe("POST /tools/invoke", () => {
       expect(requiredArgsToolCalls).toHaveLength(1);
     });
 
+    // A script or job body written before the rename carries refs under the
+    // old provider; the tool must see them as the agent path shows them.
+    it("hands the tool a vault or connection ref under a pre-rename provider as player-one", async () => {
+      allowRequiredArgsToolForMain();
+      const res = await invokeToolAuthed({
+        tool: "required_args_test",
+        args: {
+          jobId: "job-1",
+          reason: "because",
+          ref: { source: "vault", provider: "easy", id: "item-1" },
+          connections: [{ source: "connection", provider: "openclaw", adapter: "google-workspace", id: "c-1" }],
+        },
+        sessionKey: "main",
+      });
+
+      expect(res.status).toBe(200);
+      expect(requiredArgsToolCalls).toHaveLength(1);
+      expect(requiredArgsToolCalls[0]?.ref).toEqual({ source: "vault", provider: "player-one", id: "item-1" });
+      expect(requiredArgsToolCalls[0]?.connections).toEqual([
+        { source: "connection", provider: "player-one", adapter: "google-workspace", id: "c-1" },
+      ]);
+    });
+
     it("leaves a tool that declares no required fields alone", async () => {
       allowAgentsListForMain();
       const res = await invokeAgentsListAuthed({ sessionKey: "main" });
