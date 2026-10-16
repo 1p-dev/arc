@@ -80,7 +80,12 @@ export default defineConfig(({ mode }) => ({
     // it into the first optimise run whatever the cache state, so it can never
     // be a late discovery. Measured 2026-08-23: it is the only dependency any
     // lazy route introduces that the eager graph does not already pull in.
-    include: ["react-masonry-css"],
+    // The file viewers are lazy too, and react-zoom-pan-pinch, plyr-react and
+    // wavesurfer.js reach the page only through them. A late discovery of
+    // react-zoom-pan-pinch re-optimised under an open tab, which then loaded
+    // a second React from the new chunks and the image viewer threw "Cannot
+    // read properties of null (reading 'useRef')" (2026-10-16).
+    include: ["react-masonry-css", "react-zoom-pan-pinch", "plyr-react", "wavesurfer.js"],
     exclude: [
       "@pipecat-ai/client-js",
       "@pipecat-ai/small-webrtc-transport",

@@ -1,6 +1,7 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { cn } from "@/lib/utils";
+import { ViewerLoading } from "./ViewerLoading";
 
 // Lazy-loaded by FileViewer so react-zoom-pan-pinch (~80 kB) only downloads
 // when an image is actually opened, not as part of the workspace route chunk.
@@ -25,10 +26,7 @@ export default function ImageViewer({
 }) {
   if (!directUrl && !content) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading image...
-      </div>
+      <ViewerLoading label="Loading image" />
     );
   }
 

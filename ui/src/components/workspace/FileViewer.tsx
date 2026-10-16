@@ -13,6 +13,8 @@ import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
+import { PlayerOneLoader } from "@/components/PlayerOneLoader";
+import { ViewerLoading } from "./viewers/ViewerLoading";
 
 // Heavy format viewers are lazy-loaded so their dependencies (wavesurfer.js,
 // plyr, react-zoom-pan-pinch) only download when a matching file is actually
@@ -106,9 +108,8 @@ function WorkspaceAssetImage({
   }
   if (!src) {
     return (
-      <span className="not-prose my-2 inline-flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading image...
+      <span className="not-prose my-2 inline-flex items-center">
+        <PlayerOneLoader size="1rem" label="Loading image" />
       </span>
     );
   }
@@ -222,15 +223,10 @@ function isCodeMime(mime: string): boolean {
   );
 }
 
-// Shared spinner shown as the Suspense fallback while a lazy viewer chunk
-// downloads. Mirrors the inline "Loading ..." spinners in the viewers below.
+// The Suspense fallback while a lazy viewer chunk downloads: the same centred
+// brand loader as the viewers' own loading states.
 function ViewerSpinner({ label }: { label: string }) {
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-      {label}
-    </div>
-  );
+  return <ViewerLoading label={label} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -350,10 +346,7 @@ function PdfViewer({
 
   if (!pdf) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading PDF...
-      </div>
+      <ViewerLoading label="Loading PDF" />
     );
   }
 
@@ -488,10 +481,7 @@ function XlsxViewer({
 
   if (html === null) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading spreadsheet...
-      </div>
+      <ViewerLoading label="Loading spreadsheet" />
     );
   }
 
@@ -585,10 +575,7 @@ function DocxViewer({
 
   if (html === null) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading document...
-      </div>
+      <ViewerLoading label="Loading document" />
     );
   }
 

@@ -7,6 +7,7 @@ import "plyr-react/plyr.css";
 // must stay a file: at 5.7 kB it is over Vite's 4 kB inline limit, and a
 // data: URL would be blocked by the same connect-src.
 import plyrIconUrl from "./plyr-icons.svg?url";
+import { ViewerLoading } from "./ViewerLoading";
 
 // Lazy-loaded by FileViewer so plyr (~280 kB) + its CSS only download when a
 // video file is actually opened, not as part of the workspace route chunk.
@@ -149,10 +150,7 @@ export default function VideoPlayer({
 
   if (!src) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading video...
-      </div>
+      <ViewerLoading label="Loading video" />
     );
   }
 

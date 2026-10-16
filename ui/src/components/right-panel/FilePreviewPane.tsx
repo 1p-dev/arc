@@ -32,6 +32,7 @@ import { buildPreviewRefreshUrl, shouldReloadFilePreview, shouldReloadHtmlFilePr
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
+import { ViewerLoading } from "@/components/workspace/viewers/ViewerLoading";
 import { encodeTextToBase64 } from "@/lib/file-edit";
 import { cn } from "@/lib/utils";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
@@ -780,9 +781,7 @@ export default function FilePreviewPane({
             assets={mdLinkResolver}
           />
         ) : loading ? (
-          <div className="flex h-full items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+          <ViewerLoading label="Loading file" />
         ) : error ? (
           <MissingFileOr error={error} noun="file" className="h-full">
             <div className="flex h-full items-center justify-center px-6 text-center">
