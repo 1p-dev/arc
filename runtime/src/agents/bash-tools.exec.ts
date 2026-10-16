@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { PERMISSION_MODE_POLICIES } from "../canon/exec-permission-modes.js";
+import { normalizeLegacyVaultLauncherCommand } from "../canon/legacy-names.js";
 import { loadConfig } from "../config/config.js";
 import {
   applyGoogleWorkspaceConnectionEnvironment,
@@ -37,7 +38,7 @@ import {
 import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
 import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
 import { SIDEKICK_DEFAULT_NODE_HOST_POLICY } from "../infra/sidekick-contract.js";
-import { logInfo, logWarn } from "../logger.js";
+import { logDebug, logInfo, logWarn } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
   isCronSessionKey,
@@ -134,6 +135,26 @@ export type ExecToolDependencies = {
 };
 
 type ExecConnectionRef = VaultRef | ConnectionRef;
+
+/**
+ * The call with a Vault launcher named as an older build installed it
+ * (`easy-vault env K='vault:{id}' cmd`) spelled as this build's. A command
+ * copied from a skill, note or scheduled task written before the rename named
+ * a program the rename removed, and every check below finds the mediated
+ * segment by the launcher's current name. The stored text is never touched;
+ * only this call is read.
+ */
+function withCurrentVaultLauncher<T extends { command: string }>(params: T): T {
+  if (typeof params.command !== "string") {
+    return params;
+  }
+  const command = normalizeLegacyVaultLauncherCommand(params.command);
+  if (command === params.command) {
+    return params;
+  }
+  logDebug("exec: a command named the pre-rename Vault launcher (easy-vault); read as player-one-vault");
+  return { ...params, command };
+}
 
 function normalizeGoogleWorkspaceConnectionRef(ref: ExecConnectionRef): {
   itemRef: VaultRef;
@@ -436,7 +457,7 @@ export function createExecTool(
       "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
-      const params = args as {
+      const given = args as {
         command: string;
         workdir?: string;
         outputFile?: unknown;
@@ -457,6 +478,7 @@ export function createExecTool(
         shell?: string;
         maxOutput?: number;
       };
+      const params = withCurrentVaultLauncher(given);
 
       if (!params.command) {
         throw new Error("Provide a command to start.");

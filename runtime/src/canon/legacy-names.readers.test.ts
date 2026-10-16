@@ -10,8 +10,10 @@ import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.j
 import {
   LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX,
   LEGACY_PACKAGE_MANIFEST_KEYS,
+  LEGACY_VAULT_LAUNCHER_NAMES,
   normalizeLegacyConfig,
   normalizeLegacyConfigHomePath,
+  normalizeLegacyVaultLauncherCommand,
 } from "./legacy-names.js";
 
 /**
@@ -113,5 +115,57 @@ describe("a path an older build stored under its config home reads under ours (D
     // Read old, write new: the input is not touched, and without a home nothing moves.
     expect(JSON.stringify(config)).toBe(before);
     expect(normalizeLegacyConfig(config).agents.list[0].workspace).toBe("/home/u/.openclaw/workspaces/main");
+  });
+});
+
+describe("a command naming the Vault launcher an older build installed (V3)", () => {
+  // Copied from a skill, note or scheduled task written before the rename; the
+  // old binary is gone, so the command reaches exec under this build's name.
+  it("names this build's launcher wherever the old one stands as the command word", () => {
+    expect(LEGACY_VAULT_LAUNCHER_NAMES).toEqual(["easy-vault"]);
+    const cases: Array<[string, string]> = [
+      [
+        "easy-vault env GROQ_API_KEY='vault:{item-1}' groq-transcribe in.ogg",
+        "player-one-vault env GROQ_API_KEY='vault:{item-1}' groq-transcribe in.ogg",
+      ],
+      [
+        "/usr/local/bin/easy-vault tool --password vault:{item-1}",
+        "/usr/local/bin/player-one-vault tool --password vault:{item-1}",
+      ],
+      ["  easy-vault env K='vault:{item-1}' cmd", "  player-one-vault env K='vault:{item-1}' cmd"],
+      ["cd /tmp && easy-vault env K='vault:{item-1}' cmd", "cd /tmp && player-one-vault env K='vault:{item-1}' cmd"],
+      ["true; easy-vault x\nfalse || easy-vault y", "true; player-one-vault x\nfalse || player-one-vault y"],
+      [
+        "mkdir -p out\neasy-vault env K='vault:{item-1}' cmd",
+        "mkdir -p out\nplayer-one-vault env K='vault:{item-1}' cmd",
+      ],
+      ["'easy-vault' env K='vault:{item-1}' cmd", "'player-one-vault' env K='vault:{item-1}' cmd"],
+      ["(easy-vault x)", "(player-one-vault x)"],
+      ["easy-vault", "player-one-vault"],
+    ];
+    for (const [given, read] of cases) {
+      expect(normalizeLegacyVaultLauncherCommand(given), given).toBe(read);
+    }
+  });
+
+  it("leaves an argument that only names the old launcher, and every other command, as it is", () => {
+    for (const command of [
+      "systemctl status easy-vault",
+      "cat /var/log/easy-vault.log",
+      "echo easy-vault",
+      "grep -r 'easy-vault env' notes/",
+      "my-easy-vault run",
+      "easy-vaults list",
+      "/opt/easy-vault/bin/tool",
+      "player-one-vault env K='vault:{item-1}' cmd",
+      "gws schema calendar.events.list",
+    ]) {
+      expect(normalizeLegacyVaultLauncherCommand(command), command).toBe(command);
+    }
+  });
+
+  it("is idempotent", () => {
+    const once = normalizeLegacyVaultLauncherCommand("easy-vault env K='vault:{item-1}' cmd");
+    expect(normalizeLegacyVaultLauncherCommand(once)).toBe(once);
   });
 });

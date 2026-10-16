@@ -572,6 +572,52 @@ describe("exec agent Vault runtime", () => {
     expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
   });
 
+  it("reads a command under the pre-rename launcher as one under player-one-vault", async () => {
+    // A note written before the rename, as mai's main agent kept it:
+    // `easy-vault env GROQ_API_KEY='vault:{id}' groq-transcribe <file>`. The
+    // old binary is gone, and the launcher is how the gateway finds the
+    // mediated segment, so the real finder must see this build's name.
+    const { findVaultCommandRefs } =
+      await vi.importActual<typeof import("../vault/agent-exec-use.js")>("../vault/agent-exec-use.js");
+    runtimeMocks.findVaultCommandRefs.mockImplementation((command?: string) => findVaultCommandRefs(command ?? ""));
+    const stored = "easy-vault env GROQ_API_KEY='vault:{item-1}' groq-transcribe in.ogg";
+    const current = "player-one-vault env GROQ_API_KEY='vault:{item-1}' groq-transcribe in.ogg";
+    expect(findVaultCommandRefs(stored)).toEqual([]);
+    runtimeMocks.prepareAgentExecVaultReferenceUse.mockResolvedValue({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      bindingIds: ["binding-1"],
+      sessionIds: ["session-1"],
+      environment: { PLAYER_ONE_VAULT_REF_CAPABILITIES: "opaque-map" },
+    });
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      expect(input.command).toBe(current);
+      const env = await input.augmentEnvironment({
+        env: input.env,
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
+      });
+      expect(env.PLAYER_ONE_VAULT_REF_CAPABILITIES).toBe("opaque-map");
+      throw new Error("prepared legacy launcher sentinel");
+    });
+    const tool = createExecTool({
+      host: "gateway",
+      security: "full",
+      ask: "off",
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:legacy-launcher",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(tool.execute("runtime-legacy-launcher", { command: stored })).rejects.toThrow(
+      "prepared legacy launcher sentinel",
+    );
+    expect(runtimeMocks.prepareAgentExecVaultReferenceUse).toHaveBeenCalledWith(
+      expect.objectContaining({ itemIds: ["item-1"], command: current, agentId: "worker-a" }),
+    );
+  });
+
   it("routes elevated gateway execution through the same runtime preparation", async () => {
     const tool = createExecTool({
       host: "gateway",

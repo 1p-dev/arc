@@ -22,7 +22,9 @@
  *     object, and a changed one is a shallow copy, never a mutation;
  *   - exact: a value is renamed only when it IS an old spelling (an exact
  *     value, an exact key, or an exact prefix of a known shape), never because
- *     it merely contains the letters. Message text is never edited here.
+ *     it merely contains the letters. Message text is never edited here; the
+ *     one string read inside is a shell command, and only for the Vault
+ *     launcher where it stands as the command word (V3).
  *
  * Inventory and recognition rules: scripts/rename-player-one/host/RULES.md,
  * sections 1 and 2 (the rule ids are cited beside each block). Names that
@@ -935,6 +937,52 @@ export const LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX = "easy:dynamic-tool-secret
  * legacy-exposed.
  */
 export const LEGACY_CONFIG_VAULT_SOURCE_TYPE = "openclaw-config";
+
+// ---------------------------------------------------------------------------
+// V3. The Vault command launcher.
+
+/**
+ * The launcher an older build installed for an agent command that carries a
+ * Vault reference (`easy-vault env API_KEY='vault:{id}' curl ...`), at
+ * `/usr/local/bin/easy-vault`. The rename installed `player-one-vault` in its
+ * place and removed the old binary, so a command copied from a skill, a note
+ * or a scheduled task written before the rename named a program that no
+ * longer exists, and the gateway, which finds the mediated segment by the
+ * launcher's name, read its references as sitting outside any launcher.
+ */
+export const LEGACY_VAULT_LAUNCHER_NAMES: readonly string[] = ["easy-vault"];
+
+/** The launcher this build installs, by the name the exec tool finds it under. */
+const VAULT_LAUNCHER_NAME = "player-one-vault";
+
+/**
+ * Each old launcher standing as a command word (at the start of the command
+ * or of a pipeline, list or subshell, bare, quoted or under
+ * `/usr/local/bin/`), captured with what precedes it so only the name moves.
+ */
+const LEGACY_VAULT_LAUNCHER_COMMAND = new RegExp(
+  String.raw`(^|[;&|(\n])([ \t]*)(['"]?)((?:/usr/local/bin/)?)(?:${LEGACY_VAULT_LAUNCHER_NAMES.map((name) =>
+    name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+  ).join("|")})\3(?=$|[\s;&|()])`,
+  "gu",
+);
+
+/**
+ * A shell command with each old Vault launcher in command position spelled
+ * as this build's: `easy-vault env K='vault:{id}' cmd` becomes
+ * `player-one-vault env K='vault:{id}' cmd`, and
+ * `/usr/local/bin/easy-vault` becomes `/usr/local/bin/player-one-vault`.
+ * Exact: an argument that merely names the old launcher
+ * (`systemctl status easy-vault`, `cat easy-vault.log`) is left alone. The
+ * same string comes back when nothing needed renaming.
+ */
+export function normalizeLegacyVaultLauncherCommand(command: string): string {
+  return command.replace(
+    LEGACY_VAULT_LAUNCHER_COMMAND,
+    (_match, lead: string, space: string, quote: string, dir: string) =>
+      `${lead}${space}${quote}${dir}${VAULT_LAUNCHER_NAME}${quote}`,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // The hosted interactive-page shim and the site's name.
