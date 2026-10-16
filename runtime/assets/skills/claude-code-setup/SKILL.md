@@ -125,9 +125,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
   and pass *that* id to `--model <id>`. Don't hardcode an id. Claude Code only uses
   **Anthropic** models.
 
-**Default to LIVE STREAMING for anything beyond a one-liner** via **`cli_mirror`** (it
-streams the CLI live into the UI console, like `claw-code` does for `claw`). Recipe (the
-flags are live-confirmed; resolve `<id>` from the catalogue first — don't paste a literal):
+**Default to LIVE STREAMING for anything beyond a one-liner** via **`cli_mirror`** (it streams the CLI live into the UI console). Recipe (the flags are live-confirmed; resolve `<id>` from the catalogue first — don't paste a literal):
 
 ```
 cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && claude --print --model <recommended-anthropic-coding-model> --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })

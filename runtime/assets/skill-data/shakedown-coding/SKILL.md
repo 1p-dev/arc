@@ -1,7 +1,7 @@
 ---
 name: shakedown-coding
 parent: shakedown
-description: Deep-dive shakedown probes for ACP coding harnesses (Claude Code, Codex, Gemini, OpenCode, Kimi, Pi), claw-code, exec, sandbox and tool authoring. Load when the shakedown's Coding lane came back red or unclear, or when recent change landed in the harness, exec or tool surface.
+description: Deep-dive shakedown probes for ACP coding harnesses (Claude Code, Codex, Gemini, OpenCode, Kimi, Pi), exec, sandbox and tool authoring. Load when the shakedown's Coding lane came back red or unclear, or when recent change landed in the harness, exec or tool surface.
 metadata:
   player-one:
     emoji: "🦀"
@@ -25,8 +25,6 @@ Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, t
 
 Then run the group below once per eligible harness: `claude`, `codex`, `gemini`, `opencode`, `kimi`, `pi`.
 
-**`claw` is not in that list and must never be added to it.** It is not an ACP agent: claw-code ships no ACP daemon, so `oc_acp_test({agent:"claw"})` returns `status: "skip"`, `reason: "not-an-acp-agent"`, and `oc_sessions_spawn` raises `ACP_AGENT_NOT_ACP_CAPABLE`. Both are correct results, not lane failures. claw has its own group below, driven through `cli_mirror`.
-
 ## The harness turn
 
 | # | Probe | Observe |
@@ -43,21 +41,6 @@ Then run the group below once per eligible harness: `claude`, `codex`, `gemini`,
 | A.10 | Cancel a session mid-turn | it stops, the parent chat is told, and `process` shows no orphan left behind |
 
 A.8 is worth reading carefully before you call it a fail: a permission denial inside a work session usually means an explicitly configured `permissionMode`, which is a configuration finding, not an auth fault.
-
-## claw-code
-
-Eligible when `claw --version` succeeds through `exec`. Driven only through `cli_mirror`, never through the ACP runtime.
-
-| # | Probe | Observe |
-|---|---|---|
-| C.1 | `claw doctor --output-format json` through `cli_mirror` | healthy, with the local loopback base URL |
-| C.2 | Hello world with `--model "openai/proxy"` | it compiles and runs |
-| C.3 | A build-and-fix loop against a planted failing test | it iterates against the test runner and reaches green |
-| C.4 | Plant a `CLAUDE.md` in the working directory with a distinctive instruction | claw's behaviour reflects it, proving the cascade loaded before your prompt |
-| C.5 | The child's environment during the run | no provider key present, and the capability is revoked after exit |
-| C.6 | Usage after the run | the tokens land on the platform provider's meter |
-
-C.5 is the security probe of this group. A provider key reaching the child is a fail regardless of whether the run succeeded.
 
 ## Exec, processes and the sandbox
 

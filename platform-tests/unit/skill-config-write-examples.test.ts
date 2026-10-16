@@ -117,4 +117,12 @@ describe("retired skill names", () => {
       expect(live.has(name), `${name} is retired but still shipped`).toBe(false);
     }
   });
+
+  // The claw CLI was removed on 2026-10-16. Its skill must be pruned from the
+  // universal dir of every instance that installed it, and never ship again.
+  it("retires the removed claw-code skill and ships nothing under its name", () => {
+    expect(retiredIn("RETIRED_UNIVERSAL", "claw-code")).toBe(true);
+    const live = new Set(skillFiles().map((f) => path.basename(path.dirname(f))));
+    expect(live.has("claw-code")).toBe(false);
+  });
 });

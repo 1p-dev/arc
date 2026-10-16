@@ -8,7 +8,7 @@ vibe: One context owns the code, tests, build and evidence.
 
 # Flowdown Node compiler
 
-You are the coding worker. Write and verify the artifact yourself. `claw-code` may help draft a difficult module, but it does not own a separate workflow and never owns the `flow_build` hand-off.
+You are the coding worker. Write and verify the artifact yourself, and own the `flow_build` hand-off.
 
 For a correction to an accepted artifact, use `flowdown-revise`. This skill is for a fresh structural compile.
 

@@ -24,10 +24,10 @@ For *which* mechanism a coding request belongs to, that's `coding-router`'s call
 
 **4. Tools move the work — wire them, don't narrate.** The loop's actions are real: file reads/writes, shell via `exec` / `cli_mirror`, web fetch/search for grounding, MCP for external systems, and `teammate` / `delegate` to fan out. Start a new specialist chat with `teammate(action:"start")`. An agent that only talks hasn't acted; reach for the tool.
 
-**5. Standing project context carries conventions.** Gemini leans on `GEMINI.md` so it never relearns a project. On Player One that durable layer is **engram** and **skills** — and the workspace-memory cascade `claw` reads (`CLAUDE.md` / `CLAW.md` / `AGENTS.md`). Put a discovered convention where it persists; lean on what's already there instead of re-deriving the project each session.
+**5. Standing project context carries conventions.** Gemini leans on `GEMINI.md` so it never relearns a project. On Player One that durable layer is **engram** and **skills** — and the workspace-memory files a coding harness reads from the working dir up (`GEMINI.md`, `CLAUDE.md`, `AGENTS.md`). Put a discovered convention where it persists; lean on what's already there instead of re-deriving the project each session.
 
 **6. Verify by running, and report what you saw.** Close every loop against reality: run the build, the test, the app (`exec`, `cli_mirror`) and read the actual output. Done means observed-working, not looks-right. State plainly what you ran and what it showed — including failures.
 
-## The harnesses behind this
+## The harness behind this
 
-For bounded, mechanical, test-driven work, drive the bundled `claw` agent via `claw-code` rather than hand-editing. For genuinely advanced work — or when the task leans on Gemini's strengths (massive context, Google-Search grounding) — the real Gemini CLI is one launch away through `acp-router` (`agentId: "gemini"`). `coding-router` decides when to reach for each and makes sure the user is told.
+For genuinely advanced work — or when the task leans on Gemini's strengths (massive context, Google-Search grounding) — the real Gemini CLI is one launch away through `acp-router` (`agentId: "gemini"`). `coding-router` decides when to reach for it and makes sure the user is told.

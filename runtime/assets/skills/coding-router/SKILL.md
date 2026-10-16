@@ -122,7 +122,6 @@ session:
 
 | When you... | Read |
 |---|---|
-| Drive the bundled `claw` agent (build/compile/test/fix) | `claw-code` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
 | Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
 | Want the Claude Code working method on Player One | `claudeish` |

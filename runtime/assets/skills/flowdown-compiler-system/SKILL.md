@@ -67,7 +67,7 @@ operator chat
 | Manifest, runtime and acceptance details | `flowdown-compiler-artifact` |
 | Config, credentials, channels, contacts and trigger details | Load the matching `flowdown-compiler-*` skill only when the flow needs it |
 
-The Node worker is the only normal artifact author. `claw-code` is optional assistance, never a second lifecycle the worker must reconcile. Known source, runtime and reference paths are passed in the brief or returned by a typed tool; do not scan the whole filesystem to rediscover them.
+The Node worker is the only normal artifact author. Known source, runtime and reference paths are passed in the brief or returned by a typed tool; do not scan the whole filesystem to rediscover them.
 
 ## Routing identity
 

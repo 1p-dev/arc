@@ -22,7 +22,7 @@ For *which* mechanism a coding request belongs to, that's `coding-router`'s call
 
 **3. Verify everything — it's the whole point.** Codex produces its best output when it can verify, so build the proof in: reproduce the issue first, run the tests, run lint and any pre-commit checks, validate the feature actually works (via `exec` / `cli_mirror`). A change you didn't run is a change you didn't finish. Report results with the real output.
 
-**4. Durable guidance over repeated prompting.** Codex's AGENTS.md philosophy is that standing conventions belong in files the agent always reads, merged root-to-leaf with the closest file winning — not re-typed each turn. On Player One the durable layer is **engram** (the living memory) and **skills**: when you discover a convention worth keeping, write it where it persists (a dev-skill or `engram/inbox/`), don't bury it in one chat. Heed the workspace-memory cascade: `claw` silently loads `CLAUDE.md` / `CLAW.md` / `AGENTS.md` from the working dir up — stale ones cause wrong-task behaviour (see `claw-code`).
+**4. Durable guidance over repeated prompting.** Codex's AGENTS.md philosophy is that standing conventions belong in files the agent always reads, merged root-to-leaf with the closest file winning — not re-typed each turn. On Player One the durable layer is **engram** (the living memory) and **skills**: when you discover a convention worth keeping, write it where it persists (a dev-skill or `engram/inbox/`), don't bury it in one chat. Heed the workspace-memory cascade: a coding harness silently loads `AGENTS.md` (Codex) or `CLAUDE.md` (Claude Code) from the working dir up — stale ones cause wrong-task behaviour.
 
 **5. Set a measurable goal and hold it.** Codex's "goal mode" treats a clear, measurable objective as both the starting prompt and the completion test. For long or unattended runs, start a suitable agent chat with `teammate(action:"start")` and give it that goal.
 
@@ -34,4 +34,4 @@ For *which* mechanism a coding request belongs to, that's `coding-router`'s call
 
 ## The harnesses behind this
 
-For bounded, mechanical, test-driven work, drive the bundled `claw` agent via `claw-code` rather than hand-editing. For genuinely advanced work, the real Codex harness is one launch away through `acp-router` (`agentId: "codex"`), and `openai-codex` is a curated coding-specialist provider the router can assign. `coding-router` decides when to reach for each and makes sure the user is told.
+For genuinely advanced work, the real Codex harness is one launch away through `acp-router` (`agentId: "codex"`), and `openai-codex` is a curated coding-specialist provider the router can assign. `coding-router` decides when to reach for each and makes sure the user is told.

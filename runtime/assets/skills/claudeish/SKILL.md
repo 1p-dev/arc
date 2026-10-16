@@ -12,7 +12,7 @@ tags: [coding, engineering, claude-code, craft, editing, verification, planning]
 
 Claude Code earned its reputation through *discipline*, not cleverness: it plans before it edits, looks before it leaps, changes the minimum, and proves the change works before claiming it. This skill ports that discipline onto Player One. It does **not** re-teach you to code — it captures the working method and points each habit at the Player One tool that does the job here.
 
-Use it for any coding task you're handling yourself in the agent loop. For *which* mechanism a request belongs to (inline vs bundled `claw` vs an external harness), that decision is `coding-router`'s — read it first if you haven't.
+Use it for any coding task you're handling yourself in the agent loop. For *which* mechanism a request belongs to (inline vs an external harness), that decision is `coding-router`'s — read it first if you haven't.
 
 ## The method, mapped to Player One
 
@@ -32,6 +32,6 @@ Use it for any coding task you're handling yourself in the agent loop. For *whic
 
 **8. Honesty and safety are non-negotiable.** Report what actually happened — failures with the real output, skipped steps named as skipped. Confirm before irreversible or outward-facing actions; look at a target before you overwrite or delete it. Authorized security testing and education are fine; weaponising is not.
 
-## The harnesses behind this
+## The harness behind this
 
-`claw` — the bundled Rust agent in this runtime — *is* Claude Code's lineage and parity target. For bounded, mechanical, test-driven work, drive it via `claw-code` rather than hand-editing. For genuinely advanced work, the real Claude Code harness is one launch away through `acp-router` (`agentId: "claude"`). `coding-router` decides when to reach for each and makes sure the user is told.
+For genuinely advanced work, the real Claude Code harness is one launch away through `acp-router` (`agentId: "claude"`). `coding-router` decides when to reach for it and makes sure the user is told.

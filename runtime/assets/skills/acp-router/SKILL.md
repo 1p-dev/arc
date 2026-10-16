@@ -48,14 +48,6 @@ These defaults match current acpx built-in aliases.
 
 If policy rejects the chosen id, report the policy error clearly and ask for the allowed ACP agent id.
 
-## Not every coding CLI is an ACP agent
-
-`claw` (also written claw-code, clawcode) is **not** an ACP harness and has no `agentId`. claw-code ships no ACP daemon or JSON-RPC entrypoint: `claw acp` reports status only and returns `launch_command: null`. There is nothing for the ACP runtime to spawn, so no PATH fix, alias or permission grant can make it work.
-
-Do not pass `claw` to `oc_sessions_spawn` or `oc_acp_test`. Both now refuse it up front: the runtime raises `ACP_AGENT_NOT_ACP_CAPABLE`, and `oc_acp_test` returns `status: "skip"` with `reason: "not-an-acp-agent"`. That refusal is the correct answer, not a fault to route around.
-
-Drive claw through `cli_mirror` instead, as the [claw-code](../claw-code/SKILL.md) skill describes. If a future claw release ships a real ACP adapter, it gets registered like any other harness and this entry goes away.
-
 ## Player One ACP runtime path
 
 Required behavior:

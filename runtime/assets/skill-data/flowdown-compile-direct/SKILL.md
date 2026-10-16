@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile-direct
-description: Compatibility alias for the direct-write Flowdown Node compiler. The authoritative lifecycle now lives in `flowdown-compiler-node`; load that skill and continue in the same worker. Do not create a separate claw-code or hand-off workflow.
+description: Compatibility alias for the direct-write Flowdown Node compiler. The authoritative lifecycle now lives in `flowdown-compiler-node`; load that skill and continue in the same worker. Do not create a separate hand-off workflow.
 color: indigo
 emoji: "✍️"
 disable-model-invocation: true
