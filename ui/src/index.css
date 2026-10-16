@@ -938,6 +938,11 @@
   inset: calc(-1 * var(--spin-glow-offset, 2px));
   z-index: 0;
   border-radius: inherit;
+  /* Round, never the global squircle: the turning square inside is clipped by
+     this element, and a squircle clip over a rotating layer drops off the GPU
+     path and shows the square spinning (the jobs count, 2026-10-16, once the
+     corner pill stopped forcing round on everything inside it). */
+  corner-shape: round;
   overflow: hidden;
   padding: var(--spin-glow-width, 2px);
   pointer-events: none;

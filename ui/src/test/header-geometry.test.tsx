@@ -406,6 +406,9 @@ describe("the floating row's one surface (B34)", () => {
     // replacing B32's round ends). An alert's ring follows the bell's shape.
     expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*\}/);
     expect(css).toMatch(/\.alert-bell-ripple \{[^}]*border-radius: inherit;\s*border:/);
+    // The spinning glow's clip is round on every host, or its turning square
+    // shows through on the GPU path.
+    expect(css).toMatch(/\.spin-glow-ring \{[^}]*corner-shape: round;/);
     expect(css).toMatch(/\.shell-float::before \{[^}]*inset: 10px;[^}]*background-color: inherit;/);
   });
 
