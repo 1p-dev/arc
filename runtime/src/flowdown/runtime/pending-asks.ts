@@ -7,7 +7,11 @@
 
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
-import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import {
+  getOrchestrationDb as getDb,
+  runOrchestrationWrite,
+  sqlParams,
+} from "../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { NON_TERMINAL_RUN_STATUSES } from "../store/runs.js";
 import { type AskKind, type FlowEvent, type PendingAsk, type PendingAskStatus } from "./types.js";
@@ -597,19 +601,32 @@ export function takeRetainedAskEvent(correlationId: string, ownerRunId: string):
 
 /**
  * Drop kept events whose parent run has ended, or is gone: no wait can take
- * them now. Run by the dispatcher's sweep.
+ * them now. Run by the dispatcher's sweep, every ten seconds.
+ *
+ * It reads first and writes only when there is something to drop, and then
+ * through the write slot. An UPDATE takes the WAL write lock even when it
+ * matches no row, so the bare statement this used to be took the lock of
+ * `orchestration.db` on every sweep of an idle instance, and on the
+ * connection's `busy_timeout` it stopped the event loop for as long as another
+ * process held that lock. The runtime-concurrency lane's no-transcript case
+ * caught it whenever a sweep fell inside its three-second cross-process
+ * holder: a 1.6 to 2.2 s block at 1% CPU, which a CPU profile put on this
+ * statement (2026-10-16). A reader takes no write lock in WAL mode, so the
+ * check costs a contended instance nothing.
  */
-export function clearRetainedAskEventsOfEndedRuns(): number {
+export async function clearRetainedAskEventsOfEndedRuns(): Promise<number> {
   const live = NON_TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(",");
-  const result = getDb()
-    .prepare(
-      `UPDATE pending_asks SET retainedEvent = NULL
-         WHERE retainedEvent IS NOT NULL
+  const ofEndedRuns = `retainedEvent IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM flow_runs WHERE flow_runs.id = pending_asks.ownerRunId AND flow_runs.status IN (${live})
-           )`,
-    )
-    .run();
+           )`;
+  if (!getDb().prepare(`SELECT 1 FROM pending_asks WHERE ${ofEndedRuns} LIMIT 1`).get()) {
+    return 0;
+  }
+  // One statement, so it takes the lock as its first act and is safe to retry.
+  const result = await runOrchestrationWrite(() =>
+    getDb().prepare(`UPDATE pending_asks SET retainedEvent = NULL WHERE ${ofEndedRuns}`).run(),
+  );
   return Number(result.changes);
 }
 

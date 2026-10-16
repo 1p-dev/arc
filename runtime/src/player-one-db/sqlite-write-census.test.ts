@@ -560,7 +560,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "slot",
     note: "the writes on a message's path go through the slot: `ensureChannelContact` (a remote party created on first contact at A2A ingress), `setContactAvatarRef` (their picture, written only when it changed and never over the operator's) and `touchContactLastSeen` (when a contact was last heard from, at most once a minute per contact, decided from the read the ingress already made); so does `mergeContacts` (the operator or an agent merging two contacts: one `BEGIN IMMEDIATE` transaction moving channels, uniting tags and notes, and turning the merged contact into a tombstone), because it is several statements that must land together; the operator and agent CRUD beside them stays synchronous, the operator's own picture (`setOperatorContactAvatarRef`, `clearOperatorContactAvatarRef`, reached from `contact-avatar.ts` and once from the operator card migration's synchronous `run`) included, as is the operator's card (`operator-card.ts` creates or promotes it through `createContact` / `updateContact`).",
   },
-  "flowdown/runtime/pending-asks.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/pending-asks.ts": {
+    store: "orchestration.db",
+    route: "slot",
+    note: "the one write on a timer goes through the slot: `clearRetainedAskEventsOfEndedRuns`, run by the dispatcher's sweep every ten seconds, which reads first and writes only when a kept outcome's run has ended; as a bare UPDATE it took the write lock on every sweep and stopped the loop under a cross-process holder (runtime-concurrency, 2026-10-16). The ask lifecycle writes beside it (create, settle, touch, retain, take) stay synchronous: one row each, paced by asks and their replies.",
+  },
   "flowdown/runtime/run-waits.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/store/provider-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/store/runs.ts": { store: "orchestration.db", route: "sync" },

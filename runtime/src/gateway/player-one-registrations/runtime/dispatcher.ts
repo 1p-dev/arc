@@ -306,8 +306,13 @@ async function sweep(): Promise<void> {
   }
 
   // 1b. Ask outcomes kept for a wait that can no longer come: the parent run
-  // has ended.
-  clearRetainedAskEventsOfEndedRuns();
+  // has ended. Awaited, because a competing writer is waited out off the loop;
+  // a failure is logged and the rest of the sweep still runs.
+  try {
+    await clearRetainedAskEventsOfEndedRuns();
+  } catch (err) {
+    _api?.logger?.warn?.(`[runtime sweep] could not drop kept ask outcomes: ${(err as Error).message}`);
+  }
 
   // 2. Webhook registrations whose expiresAt has passed. Revoking now
   // means the next inbound POST gets a clean 404 rather than firing a
