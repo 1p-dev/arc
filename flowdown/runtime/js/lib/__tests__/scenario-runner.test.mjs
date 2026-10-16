@@ -88,6 +88,40 @@ test("runner detects a wrong route value", async () => {
   process.exitCode = 0;
 });
 
+test("each observation appears once in the assertion log, in recorded order", async () => {
+  // Both conversation classes share one observation store. The runner used to
+  // concatenate HumanConversation's and AgentConversation's unfiltered reads of
+  // it, so every entry appeared twice and a count over the log was doubled.
+  const artifactThatSendsOnce = async (rt) => {
+    const routed = await goodArtifact(rt);
+    const op = new HumanConversation(rt, { id: "operator", target: { kind: "operator" } });
+    await op.send("Booked.");
+    return routed;
+  };
+  let seen = null;
+  const runner = new ScenarioRunner({ main: artifactThatSendsOnce });
+  runner.scenario("one route, one confirmation, one send", (t) => {
+    t.feedAgent("router", "route", { kind: "start_campaign" });
+    t.feedHuman("operator", "confirm_details", { outcome: "confirmed" });
+    return {
+      trigger: { channel: "email", senderId: "ops@example.com", text: "schedule a meeting" },
+      expect: (x) => {
+        x.observed((log) => {
+          seen = log.map((o) => `${o.conversationKind}:${o.kind}`);
+          return true;
+        });
+        x.observed((log) => log.filter((o) => o.kind === "send").length === 1, "exactly one send");
+        x.observed((log) => log.filter((o) => o.kind === "callAgent").length === 1, "exactly one router call");
+        x.sent("operator", "Booked.");
+      },
+    };
+  });
+  const result = await runner.run();
+  assert.equal(result.ok, true, JSON.stringify(result.failures));
+  assert.deepEqual(seen, ["agent:callAgent", "agent:agentReply", "human:ask", "human:reply", "human:send"]);
+  process.exitCode = 0;
+});
+
 test("notSent passes when no matching send occurred", async () => {
   const runner = new ScenarioRunner({ main: goodArtifact });
   runner.scenario("no regex-fallback send", (t) => {

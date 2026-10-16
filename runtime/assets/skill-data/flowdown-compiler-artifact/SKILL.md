@@ -39,9 +39,11 @@ Import the vendored runtime through bare package specifiers:
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
 import { runArtifact } from "flowdown-runtime/helpers";
-import { AgentConversation, HumanConversation } from "flowdown-runtime/lib/conversation.mjs";
-import { normaliseInbound } from "flowdown-runtime/lib/inbound.mjs";
+import { AgentConversation, HumanConversation } from "flowdown-runtime/conversation";
+import { normaliseInbound } from "flowdown-runtime/inbound";
 ```
+
+Import only the subpaths listed in the runtime's `package.json` `exports`, such as `flowdown-runtime/state` or `flowdown-runtime/scenario-runner`. A file path inside the package, such as `flowdown-runtime/lib/conversation.mjs`, fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
 
 Never embed an absolute runtime path or create a symlink. `flow_build` vendors the package into the accepted flow. For local tests, copy the capability report's runtime package root into `node_modules/flowdown-runtime`.
 

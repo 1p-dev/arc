@@ -10,7 +10,7 @@
 //
 // Usage (in a flow's scenarios.test.mjs):
 //
-//   import { ScenarioRunner } from "<runtime>/lib/scenario-runner.mjs";
+//   import { ScenarioRunner } from "flowdown-runtime/scenario-runner";
 //   import { main } from "./artifact.mjs";
 //
 //   const runner = new ScenarioRunner({ main });
@@ -160,9 +160,13 @@ class ScenarioAssertions {
     this.route = route;
     this.rt = rt;
     this._failures = [];
-    this._human = HumanConversation.__test.observe();
-    this._agent = AgentConversation.__test.observe();
-    this._all = [...this._human, ...this._agent];
+    // Both conversation classes write to ONE shared observation log, and
+    // either class's observe() returns all of it. Read it once and split it by
+    // kind: concatenating the two unfiltered reads listed every observation
+    // twice, which doubled any count a scenario asserted over the log.
+    this._all = HumanConversation.__test.observe();
+    this._human = this._all.filter((o) => o.conversationKind === "human");
+    this._agent = this._all.filter((o) => o.conversationKind === "agent");
   }
 
   _fail(msg) { this._failures.push(msg); }
