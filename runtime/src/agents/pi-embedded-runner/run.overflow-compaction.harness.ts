@@ -388,9 +388,12 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     })),
   }));
 
-  vi.doMock("../../process/command-queue.js", () => ({
+  vi.doMock("../../process/command-queue.js", async () => ({
     clearCommandLane: vi.fn(),
     enqueueCommandInLane: mockedEnqueueCommandInLane,
+    CommandLaneWithdrawnError: (
+      await vi.importActual<typeof import("../../process/command-queue.js")>("../../process/command-queue.js")
+    ).CommandLaneWithdrawnError,
   }));
 
   vi.doMock("../../utils/message-channel.js", () => ({

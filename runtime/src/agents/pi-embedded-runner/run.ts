@@ -20,7 +20,7 @@ import {
   prepareProviderRuntimeAuth,
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
-import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { CommandLaneWithdrawnError, enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
@@ -453,6 +453,13 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               }
             : null,
           async (): Promise<EmbeddedPiRunResult> => {
+            // The session lane withdraws a queued turn the moment its
+            // withdrawSignal fires, but a turn can also wait after it: on the
+            // global lane and for a turn slot. Withdrawn by then, it is not
+            // started either -- no session, transcript or model is touched.
+            if (params.withdrawSignal?.aborted) {
+              throw new CommandLaneWithdrawnError(globalLane);
+            }
             const started = Date.now();
             markLaneAcquired(params.sessionKey);
             const workspaceResolution = resolveRunWorkspaceDir({
@@ -2774,7 +2781,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
       // handles that error; the other callers were never audited for it, and the
       // bar set for keeping this plumbing was that it cannot break normal flow.
       // A future consumer arms it for ITS OWN runs by setting withdrawSignal, and
-      // must handle CommandLaneWithdrawnError on that path.
+      // must handle CommandLaneWithdrawnError on that path. Cron does, for a
+      // scheduled run whose job timed out or was stopped while it waited
+      // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
     },
   );

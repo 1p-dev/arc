@@ -222,6 +222,8 @@ export type RunEmbeddedPiAgentParams = {
   onQueued?: EnqueueCommandOptions["onQueued"];
   /** Opt-in withdrawal: aborting this signal while the turn is still QUEUED on
    *  the session lane removes it and rejects with CommandLaneWithdrawnError.
+   *  A turn already withdrawn when it gets past the global lane and its turn
+   *  slot is refused with the same error before it starts.
    *  Deliberately NOT defaulted to abortSignal -- that would change abort
    *  behaviour for every run type. A consumer arms it for its own runs and
    *  handles that error itself. */

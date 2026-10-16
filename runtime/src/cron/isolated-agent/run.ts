@@ -61,6 +61,7 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { logInfo, logWarn } from "../../logger.js";
+import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
   buildSafeExternalPrompt,
@@ -101,6 +102,21 @@ import { isLikelyInterimCronMessage } from "./subagent-followup.js";
 
 function resolveNonNegativeNumber(value: number | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * A run withdrawn from its lane because the job timed out or was stopped while
+ * it waited never started, and no other model can start it either. As an
+ * AbortError, and one whose words read as no timeout, model fallback rethrows
+ * it at once instead of walking it down the chain as a model failure.
+ */
+function stopFallbackOnWithdrawal(err: unknown): never {
+  if (err instanceof CommandLaneWithdrawnError) {
+    const abortErr = new Error("Scheduled run withdrawn before it started");
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+  throw err;
 }
 
 export type RunCronAgentTurnResult = {
@@ -772,6 +788,11 @@ export async function runCronIsolatedAgentTurn(params: {
             disableMessageTool: toolPolicy.disableMessageTool,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
+            // A run queued behind a busy chat must not start once the job has
+            // timed out or been stopped: it would write the prompt into the
+            // chat, fail every model at once as "timed out" and post a provider
+            // timeout notice there (shakedown 2026-10-16). Withdrawn instead.
+            withdrawSignal: abortSignal,
             bootstrapPromptWarningSignaturesSeen,
             bootstrapPromptWarningSignature,
             onAgentEvent: (event) => {
@@ -785,7 +806,7 @@ export async function runCronIsolatedAgentTurn(params: {
                 lifecycleEnded = true;
               }
             },
-          });
+          }).catch(stopFallbackOnWithdrawal);
           bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(result.meta?.systemPromptReport);
           return result;
         },
@@ -852,6 +873,13 @@ export async function runCronIsolatedAgentTurn(params: {
       }
     }
   } catch (err) {
+    if (isAborted() && !lifecycleStarted) {
+      // The job timed out or was stopped before its run began (withdrawn from
+      // the lane queue): nothing started, so no failure is announced in the
+      // run's chat. The job's own outcome is recorded by the cron service.
+      closeLifecycleContext();
+      return withRunSession({ status: "error", error: abortReason() });
+    }
     releaseTerminalFailure(err);
     closeLifecycleContext();
     return withRunSession({ status: "error", error: String(err) });
