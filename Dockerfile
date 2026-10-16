@@ -16,14 +16,6 @@
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
-# Claw binary image. CI overrides this with the claw-code submodule short-sha
-# resolved at build time; the default below is the latest verified-good sha
-# (the deployed submodule pointer, rebuilt 2026-07-18) so local builds and
-# fallback contexts get a reproducible binary rather than a moving :latest tag.
-# Bump alongside the claw-code submodule pointer.
-# Published by .github/workflows/claw-code-build.yml.
-ARG CLAW_SHA=3acb677d7026
-
 # Static credential-broker artefact. Release CI always overrides this moving
 # local-development default with the immutable tag emitted by
 # player-one-vault-build.yml. The gateway image copies only /player-one-vault from the thin
@@ -44,14 +36,11 @@ ARG PLAYER_ONE_EXTENSIONS=""
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
 ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 
-# Claw binary as a NAMED STAGE. BuildKit no longer allows a variable directly in
-# `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
-# The supported form is a FROM using the global ARG + a stage name, then
-# `COPY --from=claw-bin` below. See the final stage.
-FROM ghcr.io/1p-dev/1p/claw-bin:${CLAW_SHA} AS claw-bin
-
-# player-one-vault follows the same prebuilt-binary pattern as claw. The dedicated
-# workflow publishes one scratch image per source commit.
+# player-one-vault is a prebuilt binary pulled in as a NAMED STAGE. BuildKit no
+# longer allows a variable directly in `COPY --from=<image:${VAR}>` ("variable
+# expansion is not supported for --from"). The supported form is a FROM using the
+# global ARG + a stage name, then `COPY --from=player-one-vault-bin` in the final
+# stage. The dedicated workflow publishes one scratch image per source commit.
 FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin
 
 # ============================================
@@ -352,18 +341,6 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
     done && \
     chmod -R a+rX "$COREPACK_HOME" && \
     rm /tmp/runtime-package.json
-
-# Install claw CLI from the claw-code submodule. Built and published by
-# .github/workflows/claw-code-build.yml as ghcr.io/1p-dev/1p/claw-bin:<sha>.
-# Pinned via the CLAW_SHA build arg at the top of this file; pulled in as the
-# `claw-bin` named stage (BuildKit forbids a variable in --from directly).
-COPY --from=claw-bin /claw /usr/local/bin/claw
-RUN chmod +x /usr/local/bin/claw
-
-# claw-stream wrapper -- runs claw and tails its session JSONL into stdout
-# as live milestones; cli_mirror invokes it. See scripts/claw-stream.sh.
-COPY scripts/claw-stream.sh /usr/local/bin/claw-stream
-RUN chmod +x /usr/local/bin/claw-stream
 
 # Root-owned principal provisioning helpers. The gateway invokes only these
 # exact paths through passwordless sudo; agent processes never receive either

@@ -41,16 +41,9 @@ wrapper/
 services/voice-bot/
 services/search-indexer/
 scripts/
-# Exception: the gateway Dockerfile COPYs the claw-stream wrapper into
-# /usr/local/bin/ (cli_mirror invokes it). Everything else under scripts/
-# stays excluded.
-!scripts/claw-stream.sh
 player-one-change-tracking/
 .claude/
 .worktrees/
-# claw-code SOURCE is never built here — the image takes the prebuilt binary
-# from ghcr.io/1p-dev/1p/claw-bin (see the claw-bin stage).
-services/claw-code/
 
 # ── runtime scoped rules (translated from the former submodule's
 #    .dockerignore so behaviour matches the old g1 image build) ──────

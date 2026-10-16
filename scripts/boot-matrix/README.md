@@ -126,18 +126,9 @@ retirement scrub ran; the second boot is a no-op.
 `runtime-build` -> `runtime-assets` pair verbatim and assembles the same `/app`
 layout and boot-relevant ENV on top of a **public** `node:24-bookworm` base.
 
-The production image pulls two private ghcr images (`claw-bin`,
-`vault-bin`). A development box has no pull rights for them, and BuildKit
-resolves every `FROM` before it prunes the graph, so `--target runtime-assets`
-against the production file fails there. CI exercises those stages at tag time.
+The production image pulls a private ghcr image (`vault-bin`). A development box has no pull rights for it, and BuildKit resolves every `FROM` before it prunes the graph, so `--target runtime-assets` against the production file fails there. CI exercises that stage at tag time.
 
-Deliberately absent from the rehearsal image, and why none of it changes a boot
-verdict: the claw and player-one-vault binaries (start.sh degrades to a warning and
-the runtime boots without the broker), chromium / playwright / acpx / mcporter
-/ uv (agent runtime tooling, reached long after readiness), sshd and the
-sandbox agent runtime (start.sh warns and continues), and `pnpm typecheck`
-inside the build (the lane ladder runs the host's typecheck; repeating it here
-costs minutes and proves nothing about boot).
+Deliberately absent from the rehearsal image, and why none of it changes a boot verdict: the player-one-vault binary (start.sh degrades to a warning and the runtime boots without the broker), chromium / playwright / acpx / mcporter / uv (agent runtime tooling, reached long after readiness), sshd and the sandbox agent runtime (start.sh warns and continues), and `pnpm typecheck` inside the build (the lane ladder runs the host's typecheck; repeating it here costs minutes and proves nothing about boot).
 
 Keep this Dockerfile diffable against the production one. Any other divergence
 is a defect in the harness.

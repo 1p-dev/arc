@@ -25,17 +25,8 @@ jobs:
     uses: ./.github/workflows/player-one-vault-build.yml
     secrets: inherit
 
-  claw_bin:
-    # The claw-bin image this build's Dockerfile pulls by the submodule's sha.
-    # Built here only when it does not exist yet (claw-code-build.yml).
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/claw-code-build.yml
-    secrets: inherit
-
   build-and-push:
-    needs: [player_one_vault, claw_bin]
+    needs: [player_one_vault]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,13 +45,6 @@ jobs:
             /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
           sudo docker image prune --all --force
           df -h /
-
-      - name: Init claw-code submodule
-        run: git submodule update --init --depth=1 services/claw-code
-
-      - name: Resolve claw-code commit sha
-        id: claw
-        run: echo "sha=$(git -C services/claw-code rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -109,7 +93,6 @@ jobs:
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
             BUILD_COMMIT=${{ github.sha }}
-            CLAW_SHA=${{ steps.claw.outputs.sha }}
             PLAYER_ONE_VAULT_SHA=${{ needs.player_one_vault.outputs.image_tag }}
           # Registry-backed layer cache: the GHA cache caps at 10GB per repo
           # (shared across all four workflows) and this build alone exceeds it,

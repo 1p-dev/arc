@@ -3,18 +3,17 @@
 # The boot-matrix rehearsal image: the REAL runtime, built from source the way
 # the shipped image builds it, on a PUBLIC base only.
 #
-# The production `Dockerfile` at the repository root pulls two private ghcr
-# images (`claw-bin`, `vault-bin`). A development box has no pull rights
-# for them (403), and BuildKit resolves every `FROM` in a Dockerfile before it
-# prunes the graph, so `--target runtime-assets` against the production file
-# fails on a machine that cannot reach them. CI exercises those stages at tag
-# time. What this file reproduces is the half that decides whether an existing
+# The production `Dockerfile` at the repository root pulls a private ghcr
+# image (`vault-bin`). A development box has no pull rights for it (403), and
+# BuildKit resolves every `FROM` in a Dockerfile before it prunes the graph, so
+# `--target runtime-assets` against the production file fails on a machine that
+# cannot reach it. CI exercises that stage at tag time. What this file reproduces is the half that decides whether an existing
 # tenant boots: the `runtime-build` -> `runtime-assets` pair, verbatim, and a
 # final stage carrying the same `/app` layout, the same boot-relevant ENV and
 # the same `ops/deploy/start.sh` entry.
 #
 # Deliberately absent, and why each is irrelevant to a boot rehearsal:
-#   - claw-bin / player-one-vault (private, prebuilt binaries): start.sh degrades to a
+#   - player-one-vault (private, prebuilt binary): start.sh degrades to a
 #     warning when the broker is missing and the runtime boots without it.
 #   - chromium / chrome-headless-shell / playwright, acpx, mcporter, uv: agent
 #     runtime tooling, reached long after readiness.
