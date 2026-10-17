@@ -49,6 +49,10 @@ describe("method scope resolution", () => {
     ["system.resources.safeMode.clear", ["operator.admin"]],
     ["system.resources.diskTestOverride.set", ["operator.admin"]],
     ["system.resources.diskTestOverride.clear", ["operator.admin"]],
+    ["maintenance.tasks.list", ["operator.read"]],
+    ["maintenance.tasks.pause", ["operator.admin"]],
+    ["maintenance.tasks.resume", ["operator.admin"]],
+    ["maintenance.tasks.runNow", ["operator.admin"]],
     ["poll", ["operator.write"]],
     ["config.patch", ["operator.admin"]],
     ["wizard.start", ["operator.admin"]],
@@ -298,6 +302,17 @@ describe("operator scope authorization", () => {
     expect(authorizeOperatorScopesForMethod("engram.memory.cooldown.clear", ["operator.admin"])).toEqual({
       allowed: true,
     });
+  });
+
+  it("lets a read-only operator see the background tasks, and only the owner pause, resume or run one", () => {
+    expect(authorizeOperatorScopesForMethod("maintenance.tasks.list", ["operator.read"])).toEqual({ allowed: true });
+    for (const method of ["maintenance.tasks.pause", "maintenance.tasks.resume", "maintenance.tasks.runNow"]) {
+      expect(authorizeOperatorScopesForMethod(method, ["operator.write"]), method).toEqual({
+        allowed: false,
+        missingScope: "operator.admin",
+      });
+      expect(authorizeOperatorScopesForMethod(method, ["operator.admin"]), method).toEqual({ allowed: true });
+    }
   });
 
   it("requires approvals scope for approval methods", () => {

@@ -204,6 +204,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.status",
     "system.resources.history",
     "system.resources.events",
+    // The Background Tasks page's rows (#69). Its controls are ADMIN below.
+    "maintenance.tasks.list",
     "engram.coordinator.status",
     "engram.queue.list",
     "engram.runs.list",
@@ -986,6 +988,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.diskTestOverride.clear",
     "system.resources.cpuTestOverride.set",
     "system.resources.cpuTestOverride.clear",
+    // Pausing, resuming or running a maintenance task now (#69) changes what
+    // the runtime does in the background for every user of the installation,
+    // so it is the owner's call, as the safe-mode release above is.
+    "maintenance.tasks.pause",
+    "maintenance.tasks.resume",
+    "maintenance.tasks.runNow",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

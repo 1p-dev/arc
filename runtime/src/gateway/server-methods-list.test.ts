@@ -205,6 +205,12 @@ const ADVERTISED = [
   "instructions.set",
   "last-sentry",
   "logs.tail",
+  // Admin > Installation > Background Tasks (#69): the scheduler's tasks and
+  // their Pause, Resume and Run now.
+  "maintenance.tasks.list",
+  "maintenance.tasks.pause",
+  "maintenance.tasks.resume",
+  "maintenance.tasks.runNow",
   "models.get",
   "models.list",
   "models.news",

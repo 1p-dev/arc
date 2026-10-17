@@ -8,6 +8,7 @@ import type { ApiKeyCaller } from "../api-key-caller.js";
 import type { ChatAbortControllerEntry } from "../chat-abort.js";
 import type { ExecApprovalManager } from "../exec-approval-manager.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
+import type { MaintenanceTasksControl } from "../maintenance-tasks.js";
 import type { NodeRegistry } from "../node-registry.js";
 import type { ConnectParams, ErrorShape, RequestFrame } from "../protocol/index.js";
 import type { GatewayBroadcastFn, GatewayBroadcastToConnIdsFn } from "../server-broadcast.js";
@@ -142,6 +143,13 @@ export type GatewayRequestContext = {
     prompter: import("../../wizard/prompts.js").WizardPrompter,
   ) => Promise<void>;
   broadcastVoiceWakeChanged: (triggers: string[]) => void;
+  /**
+   * The maintenance scheduler's tasks and their controls, for the
+   * `maintenance.tasks.*` methods (#69). Absent when the gateway runs no
+   * maintenance scheduler, or when its scheduler does not report tasks; those
+   * methods then answer that background tasks are not available.
+   */
+  maintenanceTasks?: MaintenanceTasksControl;
 };
 
 export type GatewayRequestOptions = {

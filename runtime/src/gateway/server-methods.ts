@@ -49,6 +49,7 @@ import { healthHandlers } from "./server-methods/health.js";
 import { inboxHandlers } from "./server-methods/inbox.js";
 import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
 import { logsHandlers } from "./server-methods/logs.js";
+import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -239,6 +240,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...surfaceHandlers,
   ...systemHandlers,
   ...systemResourcesHandlers,
+  ...maintenanceTasksHandlers,
   ...updateHandlers,
   ...nodeHandlers,
   ...nodePendingHandlers,
