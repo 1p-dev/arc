@@ -1,6 +1,6 @@
 # One-time conversions
 
-Code that converts an installation made by an older product into one Player One boots from. It runs once per installation, at boot, and only when it detects the old shape. Everything here is temporary and is **removed before open-sourcing**: nothing outside this directory may reach into it, apart from the one call site, the two build entries, the one boot test and the two guard-test entries listed under "Removing it".
+Code that converts an installation made by an older product into one Player One boots from. It runs once per installation, at boot, and only when it detects the old shape. Everything here is temporary and is **removed before open-sourcing**: nothing outside this directory may reach into it, apart from the one call site, the two build entries, the one boot test and the guard-test entries listed under "Removing it".
 
 ## easy-instance
 
@@ -38,7 +38,7 @@ A step that cannot finish safely throws, which fails the pre-flight and so the c
 
 ## Removing it
 
-Outside this directory there are exactly six sites. `git grep -n -e easy-instance-conversion -e conversions/easy-instance` lists them (and this directory) today, and must list nothing afterwards:
+Outside this directory there are exactly seven sites. `git grep -n -e easy-instance-conversion -e conversions/easy-instance` lists them (and this directory) today, and must list nothing afterwards:
 
 1. Delete this directory, `runtime/src/conversions/`.
 2. `ops/deploy/docker-setup.mjs`: delete the `await import("player-one/conversions/easy-instance")` block at the top of `main()`.
@@ -47,5 +47,6 @@ Outside this directory there are exactly six sites. `git grep -n -e easy-instanc
 5. Delete `platform-tests/unit/easy-instance-conversion-boot.test.ts`.
 6. `runtime/src/migrations/marker-writers.test.ts`: delete the `runtime/src/conversions/easy-instance/steps.ts` line in `ALLOWLIST` (its "carries no stale allowlist entry" test fails until you do).
 7. `runtime/src/player-one-db/sqlite-write-census.test.ts`: delete the two `conversions/easy-instance/steps.ts` entries, in `SQLITE_CONNECTIONS` and under `orchestration.db` in `SQLITE_WRITE_MODULES` (the census fails on an entry with no code left).
+8. `runtime/src/backup/census.test.ts`: delete the `"every state database (WAL checkpoint), orchestration.db (Fold path rewrite) and sessions.db (marker read)"` line in `DATABASE_LOCATIONS`, which mirrors the write-census label in step 7 (the backup census fails on a location no write-census label names).
 
 Then run `pnpm tsgo -p tsconfig.json` in `runtime/` and the pre-flight tests in `platform-tests/unit/docker-setup-*.test.ts`. Instances already converted keep working: their `~/.openclaw` link simply stops being re-made, which matters only to stored paths nothing rewrote (old flow and session records), so remove this only once no converted instance needs those.

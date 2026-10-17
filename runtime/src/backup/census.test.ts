@@ -196,8 +196,8 @@ const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
   // The restore's staged snapshot under `.restore/<importId>/`, which the boot
   // step moves into place as phone-lines.db.
   "a full restore's staged copy of phone-lines.db": null,
-  // The Easy-instance conversion's connections, which span several stores that
-  // each have their own row above.
+  // easy-instance-conversion: the conversion's connections, which span several
+  // stores that each have their own row above. Removed with runtime/src/conversions/.
   "every state database (WAL checkpoint), orchestration.db (Fold path rewrite) and sessions.db (marker read)": null,
 };
 
