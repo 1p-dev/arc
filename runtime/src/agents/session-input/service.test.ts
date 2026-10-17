@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   createSessionInputDeliveryService,
+  RECEIPT_PRUNE_INTERVAL_MS,
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
@@ -1043,5 +1050,99 @@ describe("session input capacity is freed at dispatch, not run-end (#595)", () =
 
     holdGate.resolve();
     await harness.service.waitForIdle();
+  });
+});
+
+// The receipt prune is maintenance, not dispatch (#13): a job on the gateway's
+// maintenance scheduler, first run at its start and then daily, never in the
+// same tick as another maintenance job, taken off by stop(). The queue poll
+// stays on its own timer, so these cases give it one too long to fire.
+describe("the receipt prune on the maintenance scheduler", () => {
+  const RETENTION_MS = 90 * 24 * 60 * 60_000;
+  const QUIET_POLL_MS = 7 * RECEIPT_PRUNE_INTERVAL_MS;
+  let gateway: MaintenanceScheduler;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+  });
+
+  afterEach(() => {
+    for (const harness of harnesses) {
+      harness.service.stop();
+    }
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+    vi.useRealTimers();
+  });
+
+  it("prunes at the scheduler's start and then once a day, until stop takes it off", async () => {
+    const harness = createHarness({ pollMs: QUIET_POLL_MS }, { start: false });
+    harnesses.push(harness);
+    const prune = vi.spyOn(harness.store, "pruneReceipts");
+    harness.service.start();
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      ["session-input-receipt-prune", RECEIPT_PRUNE_INTERVAL_MS],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prune).toHaveBeenCalledTimes(1);
+    // Ninety days of receipts are kept, counted back from the service's clock.
+    expect(prune).toHaveBeenLastCalledWith(1_000 - RETENTION_MS);
+    await vi.advanceTimersByTimeAsync(RECEIPT_PRUNE_INTERVAL_MS - 1_000);
+    expect(prune).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(prune).toHaveBeenCalledTimes(2);
+
+    harness.service.stop();
+    expect(gateway.snapshot().jobs).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3 * RECEIPT_PRUNE_INTERVAL_MS);
+    expect(prune).toHaveBeenCalledTimes(2);
+
+    // A restarted service puts it back, with a prune at once, as its start always did.
+    harness.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prune).toHaveBeenCalledTimes(3);
+  });
+
+  it("logs a failed prune and prunes again the next day", async () => {
+    const warn = vi.fn();
+    const harness = createHarness(
+      { pollMs: QUIET_POLL_MS, logger: { debug: vi.fn(), info: vi.fn(), warn } },
+      { start: false },
+    );
+    harnesses.push(harness);
+    const prune = vi.spyOn(harness.store, "pruneReceipts").mockImplementationOnce(() => {
+      throw new Error("database is locked");
+    });
+    harness.service.start();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("session input receipt cleanup failed: database is locked");
+    await vi.advanceTimersByTimeAsync(RECEIPT_PRUNE_INTERVAL_MS);
+    expect(prune).toHaveBeenCalledTimes(2);
+    expect(gateway.snapshot().jobs[0]).toMatchObject({ runs: 2, failures: 1 });
+  });
+
+  it("leaves a running service's prune alone when a second service starts beside it", () => {
+    const first = createHarness({ pollMs: QUIET_POLL_MS });
+    harnesses.push(first);
+    const warn = vi.fn();
+    const second = createHarness(
+      { pollMs: QUIET_POLL_MS, logger: { debug: vi.fn(), info: vi.fn(), warn } },
+      { start: false },
+    );
+    harnesses.push(second);
+
+    expect(() => second.service.start()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("session input receipt prune not scheduled"));
+    second.service.stop();
+    expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["session-input-receipt-prune"]);
   });
 });

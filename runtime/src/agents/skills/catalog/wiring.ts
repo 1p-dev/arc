@@ -2,8 +2,9 @@
  * Process-wide SkillCatalog wiring: registers the real source roots (resolved
  * through the central path helpers), warm-boots from the persisted snapshot,
  * feeds the skills invalidation epoch on change, and runs the authoritative
- * signature sweep on an interval. Consumers (runtime or plugin via the SDK)
- * call ensureSkillCatalog() and do pure lookups; nothing here runs per turn.
+ * signature sweep as a job on the gateway's maintenance scheduler (#13).
+ * Consumers (runtime or plugin via the SDK) call ensureSkillCatalog() and do
+ * pure lookups; nothing here runs per turn.
  */
 
 import * as fsp from "node:fs/promises";
@@ -14,13 +15,14 @@ import {
   resolvePlayerOneManagedSkillsDir,
 } from "../../../canon/paths.js";
 import { resolveStateDir } from "../../../config/paths.js";
+import { registerMaintenanceJob } from "../../../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { bumpProjectSkillsSnapshotVersion, bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
 import type { CatalogEntry, ResolveContext, SourceId } from "./types.js";
 
-const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+export const SKILL_CATALOG_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * The skills trees are populated by skills-sync under the USER CONFIG HOME
@@ -52,8 +54,8 @@ const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
  * The plugin reaches this module through `player-one/plugin-sdk/player-one-skills` ->
  * `agents/skills/resolution.ts`, and the loader evaluates that graph
  * separately from the runtime's. In module scope these three would be
- * duplicated: the boot scan would run twice, two sweep timers would run for
- * the life of the process, both halves would write the same snapshot file, and
+ * duplicated: the boot scan would run twice, two sweeps would run for the life
+ * of the process, both halves would write the same snapshot file, and
  * `resetSkillCatalogForTest` would clear only the one its caller holds.
  * Measured, not assumed -- `wiring.plugin-graph-singleton.test.ts` counts the
  * `[skill-catalog] ready` line and saw two before this slot existed.
@@ -63,8 +65,50 @@ const CATALOG_STATE_KEY = Symbol.for("player-one.agents.skills.catalog.wiring-st
 const state = resolveGlobalSingleton<{
   instance: SkillCatalog | null;
   initPromise: Promise<SkillCatalog> | null;
-  sweepTimer: NodeJS.Timeout | null;
-}>(CATALOG_STATE_KEY, () => ({ instance: null, initPromise: null, sweepTimer: null }));
+  /** Takes the sweep off the maintenance scheduler; null while it is not on it. */
+  unregisterSweep: (() => void) | null;
+}>(CATALOG_STATE_KEY, () => ({ instance: null, initPromise: null, unregisterSweep: null }));
+
+/**
+ * One signature sweep of whichever catalog is current. Nothing to do until
+ * `ensureSkillCatalog` has built one. Awaited by the scheduler, so a sweep
+ * never overlaps the next and a failed one is logged rather than lost.
+ */
+async function sweepSkillCatalog(): Promise<void> {
+  const catalog = state.instance;
+  if (!catalog) {
+    return;
+  }
+  const changed = await catalog.sweep();
+  if (changed.length > 0) {
+    console.log(`[skill-catalog] sweep refreshed: ${changed.join(", ")}`);
+  }
+}
+
+/**
+ * Puts the sweep on the gateway's maintenance scheduler, once per process: first
+ * run five minutes after the first `ensureSkillCatalog`, then every five
+ * minutes, never in the same tick as another maintenance job. The scheduler
+ * hands it on across an in-process restart, and the catalog it sweeps is built
+ * once per process.
+ */
+function scheduleSkillCatalogSweep(): void {
+  if (state.unregisterSweep) {
+    return;
+  }
+  // Called on a lookup's path: a refusal costs the sweep, never the lookup.
+  try {
+    state.unregisterSweep = registerMaintenanceJob({
+      name: "skill-catalog-sweep",
+      intervalMs: SKILL_CATALOG_SWEEP_INTERVAL_MS,
+      run: sweepSkillCatalog,
+    });
+  } catch (err) {
+    console.warn(
+      `[skill-catalog] sweep not scheduled, so skill changes on disk wait for a restart: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 function registerFixedSources(catalog: SkillCatalog): void {
   const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
@@ -172,6 +216,9 @@ function invalidateForCatalogChange(changed: readonly SourceId[]): void {
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
   if (state.initPromise) return state.initPromise;
+  if (process.env.VITEST !== "true") {
+    scheduleSkillCatalogSweep();
+  }
   state.initPromise = (async () => {
     const catalog = new SkillCatalog({
       // Dedicated state subdir: on bare metal the state dir IS the config
@@ -190,25 +237,15 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
       `[skill-catalog] ready in ${Date.now() - startedAt}ms: entries=${entries.length} sources=${catalog.listSources().length} reused=${reused.length} rescanned=${rescanned.length}`,
     );
     state.instance = catalog;
-    if (!state.sweepTimer && process.env.VITEST !== "true") {
-      state.sweepTimer = setInterval(() => {
-        void catalog.sweep().then((changed) => {
-          if (changed.length > 0) {
-            console.log(`[skill-catalog] sweep refreshed: ${changed.join(", ")}`);
-          }
-        });
-      }, SWEEP_INTERVAL_MS);
-      state.sweepTimer.unref();
-    }
     return catalog;
   })();
   return state.initPromise;
 }
 
-/** Test/shutdown hook. */
+/** Test/shutdown hook: the sweep leaves the maintenance scheduler with the catalog. */
 export function resetSkillCatalogForTest(): void {
-  if (state.sweepTimer) clearInterval(state.sweepTimer);
-  state.sweepTimer = null;
+  state.unregisterSweep?.();
+  state.unregisterSweep = null;
   state.instance = null;
   state.initPromise = null;
 }

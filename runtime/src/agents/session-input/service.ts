@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
@@ -44,7 +45,8 @@ const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
  * message in the meantime still supersedes it.
  */
 const LOCK_RETRY_DELAY_MS = 30_000;
-const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
+/** The receipt prune's cadence, as a job on the gateway's maintenance scheduler (#13). */
+export const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
 const MAX_USER_ATTACHMENTS = 20;
 
 type Logger = {
@@ -485,7 +487,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   let stopped = false;
   let draining = false;
   let pollTimer: NodeJS.Timeout | undefined;
-  let receiptTimer: NodeJS.Timeout | undefined;
+  /** Takes the receipt prune off the maintenance scheduler; set from start() to stop(). */
+  let unregisterReceiptPrune: (() => void) | undefined;
   let kickHandle: NodeJS.Immediate | undefined;
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
@@ -1236,21 +1239,26 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       started = true;
       stopped = false;
-      try {
-        deps.store.pruneReceipts(now() - receiptRetentionMs);
-      } catch (error) {
-        deps.logger.warn(`session input receipt cleanup failed: ${errorText(error)}`);
-      }
       pollTimer = setInterval(() => void drainNow(), pollMs);
       pollTimer.unref?.();
-      receiptTimer = setInterval(() => {
-        try {
-          deps.store.pruneReceipts(now() - receiptRetentionMs);
-        } catch (error) {
-          deps.logger.warn(`session input receipt cleanup failed: ${errorText(error)}`);
-        }
-      }, RECEIPT_PRUNE_INTERVAL_MS);
-      receiptTimer.unref?.();
+      // The prune is maintenance, not dispatch: a job on the gateway's
+      // maintenance scheduler, first run at its start and then daily, so its
+      // DELETE on 1p.db never shares a tick with another maintenance job. The
+      // queue poll above stays on its own timer, because dispatch cannot wait
+      // behind other jobs.
+      try {
+        unregisterReceiptPrune = registerMaintenanceJob({
+          name: "session-input-receipt-prune",
+          intervalMs: RECEIPT_PRUNE_INTERVAL_MS,
+          initialDelayMs: 0,
+          run: () => deps.store.pruneReceipts(now() - receiptRetentionMs),
+          onError: (error) => deps.logger.warn(`session input receipt cleanup failed: ${errorText(error)}`),
+        });
+      } catch (error) {
+        // Only a second service started beside a running one gets here; the
+        // queue still runs, and the first service's prune covers the table.
+        deps.logger.warn(`session input receipt prune not scheduled: ${errorText(error)}`);
+      }
       kick();
     },
 
@@ -1260,10 +1268,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         clearInterval(pollTimer);
       }
       pollTimer = undefined;
-      if (receiptTimer) {
-        clearInterval(receiptTimer);
-      }
-      receiptTimer = undefined;
+      unregisterReceiptPrune?.();
+      unregisterReceiptPrune = undefined;
       if (kickHandle) {
         clearImmediate(kickHandle);
       }

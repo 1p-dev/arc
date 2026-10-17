@@ -1,4 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
+
+// The archive sweep runs on the gateway's maintenance scheduler (#13), so each
+// case starts one, as the gateway does. Its registrations live on globalThis,
+// so the registry re-imported after vi.resetModules still reaches it.
 
 const noop = () => {};
 let currentConfig = {
@@ -44,11 +54,18 @@ vi.mock("./subagent-registry.store.js", () => ({
 
 describe("subagent registry archive behavior", () => {
   let mod: typeof import("./subagent-registry.js");
+  let gateway: MaintenanceScheduler;
 
   beforeEach(async () => {
     vi.resetModules();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: noop, warn: noop, error: noop },
+    });
     currentConfig = {
       agents: { defaults: { subagents: { archiveAfterMinutes: 60 } } },
     };
@@ -58,7 +75,100 @@ describe("subagent registry archive behavior", () => {
 
   afterEach(() => {
     mod.resetSubagentRegistryForTests({ persist: false });
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
     vi.useRealTimers();
+  });
+
+  function registerDeleteRun(name: string) {
+    mod.registerSubagentRun({
+      runId: `run-${name}`,
+      childSessionKey: `agent:main:subagent:${name}`,
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: "ephemeral-run",
+      cleanup: "delete",
+    });
+  }
+
+  const runIds = () => mod.listSubagentRunsForRequester("agent:main:main").map((run) => run.runId);
+
+  it("sweeps as one maintenance job, armed by the first run that needs it, which stays when the registry empties", async () => {
+    currentConfig = {
+      agents: { defaults: { subagents: { archiveAfterMinutes: 1 } } },
+    };
+    // Nothing needs a sweep yet, so nothing is on the scheduler.
+    expect(gateway.snapshot().jobs).toEqual([]);
+
+    registerDeleteRun("first");
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      ["subagent-registry-sweep", 60_000],
+    ]);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(runIds()).toEqual(["run-first"]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runIds()).toEqual([]);
+
+    // The empty registry keeps the job, whose sweeps now return early.
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(gateway.snapshot().jobs).toMatchObject([{ name: "subagent-registry-sweep", runs: 4, failures: 0 }]);
+
+    // A later run is swept on the same job, not a second one.
+    registerDeleteRun("second");
+    expect(gateway.snapshot().jobs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(runIds()).toEqual([]);
+
+    mod.resetSubagentRegistryForTests({ persist: false });
+    expect(gateway.snapshot().jobs).toEqual([]);
+  });
+
+  it("never starts a sweep while the last one still waits on its sessions.delete", async () => {
+    currentConfig = {
+      agents: { defaults: { subagents: { archiveAfterMinutes: 1 } } },
+    };
+    const { callGateway } = await import("../gateway/call.js");
+    const original = vi.mocked(callGateway).getMockImplementation();
+    const deleted: string[] = [];
+    let releaseFirstDelete = () => {};
+    vi.mocked(callGateway).mockImplementation(async (request) => {
+      const { method, params } = request as { method?: string; params?: { key?: string } };
+      if (method === "agent.wait") {
+        return { status: "pending" };
+      }
+      if (method === "sessions.delete") {
+        deleted.push(params?.key ?? "");
+        if (deleted.length === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstDelete = resolve;
+          });
+        }
+      }
+      return {};
+    });
+    try {
+      registerDeleteRun("a");
+      await vi.advanceTimersByTimeAsync(30_000);
+      registerDeleteRun("b");
+
+      // The first sweep archives a and waits on its delete.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(deleted).toEqual(["agent:main:subagent:a"]);
+
+      // b has been due for minutes, but no second sweep starts beside the first.
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      expect(deleted).toEqual(["agent:main:subagent:a"]);
+      expect(runIds()).toEqual(["run-b"]);
+
+      // Once it ends, the next sweep comes one interval later and archives b.
+      releaseFirstDelete();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deleted).toEqual(["agent:main:subagent:a", "agent:main:subagent:b"]);
+      expect(runIds()).toEqual([]);
+    } finally {
+      vi.mocked(callGateway).mockImplementation(original ?? (async () => ({})));
+    }
   });
 
   it("does not set archiveAtMs for keep-mode run subagents", () => {

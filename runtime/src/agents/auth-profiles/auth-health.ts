@@ -8,7 +8,9 @@
  * The plugin schedules refresh intent. The runtime owns provider exchange,
  * two-phase persistence, diagnostics, CLI projection, and cache signalling.
  *
- * Runs as a background interval inside the plugin process.
+ * Runs as a job on the gateway's maintenance scheduler (#13), so a check never
+ * shares a tick with another maintenance job. The 2h refresh window absorbs any
+ * wait in its queue.
  */
 
 import * as fs from "node:fs";
@@ -18,6 +20,7 @@ import {
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 import { loadAuthProfileStore } from "./store.js";
@@ -336,47 +339,45 @@ async function runHealthCheck(log: Logger): Promise<void> {
 // Public API
 // ---------------------------------------------------------------------------
 
-let intervalHandle: ReturnType<typeof setInterval> | null = null;
+/** Takes the check off the maintenance scheduler; null while this module copy has not put it there. */
+let unregisterCheck: (() => void) | null = null;
 
 /**
- * Start the periodic auth health check.
- * Safe to call multiple times -- only one interval runs.
- * Uses globalThis guard because plugin register() runs multiple times
- * (hooks vs runtime methods vs agent contexts), each with a fresh module scope.
+ * Start the periodic auth health check: first check at the scheduler's start,
+ * then every 15 minutes. Safe to call multiple times -- only one job runs. The
+ * boot sequence calls it again on an in-process restart, and the scheduler
+ * hands the job on to the next one. A start from another module copy (the
+ * plugin loader evaluates core modules a second time) is refused by the
+ * scheduler, which takes one job per name.
  */
 export function startAuthHealthCheck(log: Logger): void {
-  if (intervalHandle) {
+  if (unregisterCheck) {
     return;
   }
-  if ((globalThis as any).__authHealthStarted) {
+  // The boot sequence calls this: a refusal degrades the check, never the boot.
+  try {
+    unregisterCheck = registerMaintenanceJob({
+      name: "auth-health-check",
+      intervalMs: CHECK_INTERVAL_MS,
+      initialDelayMs: 0,
+      run: () => runHealthCheck(log),
+      onError: (err) => log.warn(`[auth-health] check failed: ${String(err)}`),
+    });
+  } catch (err) {
+    log.info(`[auth-health] periodic check not started here: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
-  (globalThis as any).__authHealthStarted = true;
-
   log.info(`[auth-health] starting periodic check (every ${CHECK_INTERVAL_MS / 60000}m)`);
-
-  // Run once immediately (async, don't block startup).
-  runHealthCheck(log).catch((err) => log.warn(`[auth-health] initial check failed: ${err}`));
-
-  intervalHandle = setInterval(() => {
-    runHealthCheck(log).catch((err) => log.warn(`[auth-health] check failed: ${err}`));
-  }, CHECK_INTERVAL_MS);
-
-  // Don't prevent the process from exiting.
-  if (intervalHandle && typeof intervalHandle === "object" && "unref" in intervalHandle) {
-    intervalHandle.unref();
-  }
 }
 
-/** Stop the periodic check. */
+/** Stop the periodic check: its job leaves the maintenance scheduler. */
 export function stopAuthHealthCheck(): void {
-  if (intervalHandle) {
-    clearInterval(intervalHandle);
-    intervalHandle = null;
-  }
+  unregisterCheck?.();
+  unregisterCheck = null;
 }
 
 export const __testing = {
+  CHECK_INTERVAL_MS,
   clearRefreshAttempts: () => lastRefreshAttempt.clear(),
   hasOAuthRefreshMaterial,
   isOAuthCredential,

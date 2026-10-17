@@ -7,6 +7,7 @@ import { ensureContextEnginesInitialized } from "../context-engine/init.js";
 import { resolveContextEngine } from "../context-engine/registry.js";
 import type { SubagentEndReason } from "../context-engine/types.js";
 import { callGateway } from "../gateway/call.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { onAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { defaultRuntime } from "../runtime.js";
@@ -62,7 +63,9 @@ export type { SubagentRunRecord } from "./subagent-registry.types.js";
 const log = createSubsystemLogger("agents/subagent-registry");
 
 const subagentRuns = new Map<string, SubagentRunRecord>();
-let sweeper: NodeJS.Timeout | null = null;
+/** Takes the sweep off the maintenance scheduler; null until something first needs it. */
+let unregisterSweeper: (() => void) | null = null;
+const SWEEP_INTERVAL_MS = 60_000;
 let listenerStarted = false;
 let listenerStop: (() => void) | null = null;
 // Use var to avoid TDZ when init runs across circular imports during bootstrap.
@@ -803,26 +806,51 @@ function resolveSubagentWaitTimeoutMs(cfg: ReturnType<typeof loadConfig>, runTim
   return resolveAgentTimeoutMs({ cfg, overrideSeconds: runTimeoutSeconds ?? 0 });
 }
 
+/**
+ * Puts the sweep on the gateway's maintenance scheduler (#13) the first time
+ * anything needs periodic attention, first run one interval later, as its own
+ * timer's was. It then stays there for the life of the process and returns
+ * early whenever nothing is active or due for archive, which is what arming
+ * lazily and stopping when empty used to achieve. The scheduler awaits each
+ * sweep, so a sweep waiting on its sessions.delete calls never overlaps the
+ * next, and a failure is logged rather than lost.
+ */
 function startSweeper() {
-  if (sweeper) {
+  if (unregisterSweeper) {
     return;
   }
-  sweeper = setInterval(() => {
-    void sweepSubagentRuns();
-  }, 60_000);
-  sweeper.unref?.();
+  // A run's registration calls this: a refusal costs the archive sweep, never the spawn.
+  try {
+    unregisterSweeper = registerMaintenanceJob({
+      name: "subagent-registry-sweep",
+      intervalMs: SWEEP_INTERVAL_MS,
+      run: sweepSubagentRuns,
+    });
+  } catch (err) {
+    log.warn(`subagent registry sweep not scheduled, so no run will be archived: ${String(err)}`);
+  }
 }
 
 function stopSweeper() {
-  if (!sweeper) {
-    return;
+  unregisterSweeper?.();
+  unregisterSweeper = null;
+}
+
+/** True when a run is still active or past its archive time: the only runs a sweep acts on. */
+function hasRunNeedingSweep(now: number): boolean {
+  for (const entry of subagentRuns.values()) {
+    if (typeof entry.endedAt !== "number" || (entry.archiveAtMs && entry.archiveAtMs <= now)) {
+      return true;
+    }
   }
-  clearInterval(sweeper);
-  sweeper = null;
+  return false;
 }
 
 async function sweepSubagentRuns() {
   const now = Date.now();
+  if (!hasRunNeedingSweep(now)) {
+    return;
+  }
   let mutated = false;
   for (const [runId, entry] of subagentRuns.entries()) {
     // Self-heal: mark a never-ended record from a dead process as ended so it
@@ -870,9 +898,6 @@ async function sweepSubagentRuns() {
   }
   if (mutated) {
     persistSubagentRuns();
-  }
-  if (subagentRuns.size === 0) {
-    stopSweeper();
   }
 }
 
@@ -1483,9 +1508,6 @@ export function releaseSubagentRun(runId: string) {
   const didDelete = subagentRuns.delete(runId);
   if (didDelete) {
     persistSubagentRuns();
-  }
-  if (subagentRuns.size === 0) {
-    stopSweeper();
   }
 }
 

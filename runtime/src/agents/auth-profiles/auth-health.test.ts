@@ -8,7 +8,13 @@
  * so the harness alias is gone and the one host boundary is doubled explicitly.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __testing } from "./auth-health.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
+import { __testing, startAuthHealthCheck, stopAuthHealthCheck } from "./auth-health.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 
 vi.mock("./provider-refresh.js", () => ({ refreshProviderOAuthProfile: vi.fn() }));
@@ -153,5 +159,105 @@ describe("selectHealthProfileCandidates", () => {
       singleStore: true,
     } as never);
     expect(got.map((c: { profileId: string }) => c.profileId)).toEqual(["anthropic:gone"]);
+  });
+});
+
+// The check's cadence is the gateway's maintenance scheduler's (#13): one job,
+// first run at the scheduler's start, then every 15 minutes, never in the same
+// tick as another maintenance job, taken off by stopAuthHealthCheck. The
+// process-wide double-start guard is the scheduler's refusal of a second job of
+// the same name. The checks read the test run's temporary home.
+describe("the periodic check on the maintenance scheduler", () => {
+  let gateway: MaintenanceScheduler;
+  const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+
+  function recordingLog() {
+    const info = vi.fn<(message: string) => void>();
+    const warn = vi.fn<(message: string) => void>();
+    return { info, warn, log: { info, warn, error: vi.fn() } };
+  }
+
+  const checksStarted = (info: ReturnType<typeof recordingLog>["info"]) =>
+    info.mock.calls.filter(([message]) => message === "[auth-health] check starting").length;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({ jobs: [], acceptRegistrations: true, log: quiet });
+  });
+
+  afterEach(() => {
+    stopAuthHealthCheck();
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+  });
+
+  it("checks at the scheduler's start and then every 15 minutes, until stop takes it off", async () => {
+    const { info, log } = recordingLog();
+    startAuthHealthCheck(log);
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      ["auth-health-check", __testing.CHECK_INTERVAL_MS],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checksStarted(info)).toBe(1);
+    await vi.advanceTimersByTimeAsync(__testing.CHECK_INTERVAL_MS - 1_000);
+    expect(checksStarted(info)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(checksStarted(info)).toBe(2);
+
+    stopAuthHealthCheck();
+    expect(gateway.snapshot().jobs).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4 * __testing.CHECK_INTERVAL_MS);
+    expect(checksStarted(info)).toBe(2);
+  });
+
+  it("runs one job however often it is started, from this module copy or another", async () => {
+    const { info, log } = recordingLog();
+    startAuthHealthCheck(log);
+    startAuthHealthCheck(log);
+    // The plugin loader evaluates core modules a second time. That copy's
+    // start is refused by the scheduler, where a globalThis flag used to be.
+    vi.resetModules();
+    const copy = await import("./auth-health.js");
+    const other = recordingLog();
+    copy.startAuthHealthCheck(other.log);
+
+    expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["auth-health-check"]);
+    expect(other.info).toHaveBeenCalledWith(expect.stringContaining("[auth-health] periodic check not started here"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checksStarted(info)).toBe(1);
+    expect(checksStarted(other.info)).toBe(0);
+  });
+
+  it("starts again after a stop", async () => {
+    const { info, log } = recordingLog();
+    startAuthHealthCheck(log);
+    stopAuthHealthCheck();
+    startAuthHealthCheck(log);
+
+    expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["auth-health-check"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checksStarted(info)).toBe(1);
+  });
+
+  it("logs a failed check, and the next one still runs", async () => {
+    const { info, warn, log } = recordingLog();
+    let failed = false;
+    info.mockImplementation((message) => {
+      if (message === "[auth-health] check starting" && !failed) {
+        failed = true;
+        throw new Error("log sink gone");
+      }
+    });
+    startAuthHealthCheck(log);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("[auth-health] check failed: Error: log sink gone");
+    expect(gateway.snapshot().jobs[0]).toMatchObject({ runs: 1, failures: 1 });
+    await vi.advanceTimersByTimeAsync(__testing.CHECK_INTERVAL_MS);
+    expect(checksStarted(info)).toBe(2);
+    expect(gateway.snapshot().jobs[0]).toMatchObject({ runs: 2, failures: 1 });
   });
 });
