@@ -1673,18 +1673,6 @@ export async function reapPassthroughSessionsOnce(
   };
 }
 
-/**
- * How long one sweep may keep the other maintenance jobs waiting before the
- * queue moves on without it. A full sweep is up to 500 candidates, each a
- * store and catalogue check, a proof capture and a quarantine move, plus up to
- * 500 quarantined files drained, all on the volume and yielding every 25: well
- * past the 30s default on a slow disk, and a sweep that size is the reaper
- * working as designed rather than a stall worth a warning. Five minutes is
- * above that; past it the queue still moves on, and the sweep is not started
- * again until it finishes.
- */
-const REAP_CEILING_MS = 5 * 60 * 1000;
-
 type PassthroughReaperState = {
   started: boolean;
   /** Takes the reaper's job off the maintenance scheduler. */
@@ -1708,9 +1696,12 @@ const reaperState = resolveGlobalSingleton(
  * scheduler (#13), first run at its start, then hourly, never in the same tick
  * as another maintenance job. Safe to call more than once. Once per process, so
  * it keeps its job across an in-process restart, which hands it on to the next
- * scheduler.
+ * scheduler. `dependencyOverrides` reaches each sweep, for tests.
  */
-export function startPassthroughReaper(log: Logger): void {
+export function startPassthroughReaper(
+  log: Logger,
+  dependencyOverrides: Partial<PassthroughReaperDependencies> = {},
+): void {
   if (reaperState.started) {
     return;
   }
@@ -1722,13 +1713,21 @@ export function startPassthroughReaper(log: Logger): void {
   );
 
   // The boot sequence calls this: a refusal degrades the reaper, never the boot.
+  //
+  // The default ceiling, on purpose. A full sweep (up to 500 candidates and 500
+  // quarantined files, on the volume) can run past 30s on a slow disk, and while
+  // a run is inside its ceiling no other maintenance job starts: a longer one
+  // would hold the operator timeout sweep, the dedupe sweep and the job
+  // orchestrator's recovery for as long. Past the ceiling the scheduler reports
+  // the sweep, lets the other jobs run beside it (it yields every 25
+  // candidates, so they never share its tick) and does not start it again
+  // until it ends. The over-ceiling lines are the record of a long sweep.
   try {
     reaperState.unregister = registerMaintenanceJob({
       name: "passthrough-reaper",
       intervalMs: REAP_INTERVAL_MS,
       initialDelayMs: 0,
-      ceilingMs: REAP_CEILING_MS,
-      run: () => reapPassthroughSessionsOnce(log),
+      run: () => reapPassthroughSessionsOnce(log, dependencyOverrides),
       onError: (error) => log.warn(`[passthrough-reaper] reap failed: ${errorMessage(error)}`),
     });
   } catch (error) {

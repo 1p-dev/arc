@@ -2,6 +2,7 @@ import { resolveBrowserConfig } from "../browser/config.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { GatewayClient } from "../gateway/client.js";
 import { resolveGatewayConnectionAuth } from "../gateway/connection-auth.js";
+import { startMaintenanceScheduler } from "../gateway/maintenance-scheduler.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import type { SkillBinTrustEntry } from "../infra/exec-approvals.js";
 import { resolveExecutableFromPathEnv } from "../infra/executable-path.js";
@@ -12,6 +13,7 @@ import {
   NODE_SYSTEM_RUN_COMMANDS,
 } from "../infra/node-commands.js";
 import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { VERSION } from "../version.js";
 import { ensureNodeHostConfig, saveNodeHostConfig, type NodeHostGatewayConfig } from "./config.js";
@@ -218,6 +220,20 @@ export async function runNodeHost(opts: NodeHostRunOptions): Promise<void> {
     const bins = Array.isArray(res?.bins) ? res.bins.map((bin) => String(bin)) : [];
     return bins;
   }, pathEnv);
+
+  // The node host runs no gateway, so no gateway maintenance scheduler ever
+  // starts here, and a job registered in this process would wait for one for
+  // good. The browser runtime it starts on the first browser request registers
+  // its sweep of orphaned and idle browsers (chrome-mcp-sweep), which before
+  // #13 ran on a timer of its own in this process. So the node host runs the
+  // scheduler that takes this process's registrations, under the same rules
+  // as the gateway's. It lasts as long as the process: this function never
+  // returns.
+  startMaintenanceScheduler({
+    jobs: [],
+    acceptRegistrations: true,
+    log: createSubsystemLogger("node-host/maintenance"),
+  });
 
   client.start();
   await new Promise(() => {});

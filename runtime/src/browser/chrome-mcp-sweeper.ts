@@ -19,7 +19,7 @@ import type {
 } from "./server-context.types.js";
 
 export const CHROME_MCP_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
-/** The sweep's job on the gateway's maintenance scheduler (#13). */
+/** The sweep's job on the maintenance scheduler of the process hosting the browser runtime (#13). */
 export const CHROME_MCP_SWEEP_JOB = "chrome-mcp-sweep";
 export const CHROME_MCP_PRESSURE_IDLE_MS = 30 * 60 * 1000;
 export const CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS = 10 * 60 * 1000;
@@ -481,10 +481,11 @@ export async function runChromeMcpSweep(
 
 /**
  * Starts a sweeper and makes it the active one. Its sweeps run as the
- * `chrome-mcp-sweep` job on the gateway's maintenance scheduler (#13): every
- * five minutes, the first five minutes after the job is registered, and never
- * in the same tick as another maintenance job. A sweeper started while another
- * is active takes over the job that one registered.
+ * `chrome-mcp-sweep` job on the maintenance scheduler of the process hosting
+ * the browser runtime (#13), the gateway's or the node host's: every five
+ * minutes, the first five minutes after the job is registered, and never in
+ * the same tick as another maintenance job. A sweeper started while another is
+ * active takes over the job that one registered.
  */
 export function startChromeMcpSweeper(
   params: Omit<ChromeMcpSweepParams, "nowMs">,

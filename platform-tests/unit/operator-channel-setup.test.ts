@@ -9,8 +9,9 @@
  * (without it `askOperator` reports `sender_not_wired` per external channel
  * while the in-app mirror keeps succeeding); the in-app and Telegram return
  * adapters, which must be registered BEFORE the hooks so the inbound router can
- * find them; and the 60-second timeout sweep, guarded so a second `register()`
- * in the same process does not start a second interval.
+ * find them; and the 60-second timeout sweep, one job on the gateway's
+ * maintenance scheduler (#13) however many times `register()` runs in the
+ * process.
  *
  * Written against the plugin implementation immediately before the move, on
  * the base where lane 17 repointed the flow bridge onto
@@ -54,7 +55,17 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../runtime/src/channels/operator/registry.js";
-import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
+import {
+  OPERATOR_TIMEOUT_SWEEP_JOB,
+  setupOperatorChannel,
+  stopOperatorTimeoutSweep,
+} from "../../runtime/src/channels/operator/setup.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../runtime/src/gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../runtime/src/infra/periodic-tasks.js";
 
 type Api = Parameters<typeof setupOperatorChannel>[0];
 
@@ -97,7 +108,10 @@ beforeEach(() => {
   clearOperatorChannelAdapters();
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
-  delete (globalThis as Record<string, unknown>).__operatorTimeoutSweep;
+  // The sweep is registered once per process and outlives a test: take it off
+  // and forget every registration, so each test sets the channel up afresh.
+  stopOperatorTimeoutSweep();
+  __resetMaintenanceRegistrationsForTest();
 });
 
 afterEach(() => {
@@ -107,7 +121,9 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
-  delete (globalThis as Record<string, unknown>).__operatorTimeoutSweep;
+  stopOperatorTimeoutSweep();
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
   } catch {
@@ -322,31 +338,55 @@ describe("setupOperatorChannel: the hooks and the methods it no longer registers
 });
 
 describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
-  it("starts one unref'd 60s interval and never a second in the same process", () => {
+  // The sweep is a job on the gateway's maintenance scheduler (#13), so these
+  // start one, as the gateway does, and read what it holds.
+  let gateway: MaintenanceScheduler | null = null;
+  const schedulerErrors: string[] = [];
+
+  const startGatewayScheduler = (): MaintenanceScheduler => {
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: (line) => schedulerErrors.push(line) },
+    });
+    return gateway;
+  };
+
+  beforeEach(() => {
     vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
-
-    setupOperatorChannel(fakeApi());
-    expect(setInterval).toHaveBeenCalledTimes(1);
-    expect(setInterval.mock.calls[0][1]).toBe(60_000);
-    // unref'd, so a pending sweep never holds the process open.
-    const handle = setInterval.mock.results[0].value as { unref?: unknown };
-    expect(typeof handle.unref).toBe("function");
-    expect((globalThis as Record<string, unknown>).__operatorTimeoutSweep).toBe(true);
-
-    setupOperatorChannel(fakeApi());
-    expect(setInterval).toHaveBeenCalledTimes(1);
-
-    // Control: with the guard cleared the same call DOES start another, so the
-    // single call above is the guard and not a spy that stopped recording.
-    delete (globalThis as Record<string, unknown>).__operatorTimeoutSweep;
-    setupOperatorChannel(fakeApi());
-    expect(setInterval).toHaveBeenCalledTimes(2);
+    schedulerErrors.length = 0;
   });
 
-  it("sweeps timed-out requests on the interval and swallows a failure", async () => {
-    vi.useFakeTimers();
+  afterEach(async () => {
+    await gateway?.stop({ timeoutMs: 0 });
+    gateway = null;
+  });
+
+  it("registers one 60s job and never a second in the same process", () => {
+    const scheduler = startGatewayScheduler();
+
+    setupOperatorChannel(fakeApi());
+    expect(scheduler.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      [OPERATOR_TIMEOUT_SWEEP_JOB, 60_000],
+    ]);
+
+    setupOperatorChannel(fakeApi());
+    expect(scheduler.snapshot().jobs).toHaveLength(1);
+    // A second registration of the name would have been refused, and said so.
+    expect(logger.warn).not.toHaveBeenCalled();
+
+    // Control: with the sweep stopped the same call DOES register it again, so
+    // the single job above is the once-per-process slot and not a setup that
+    // stopped registering.
+    stopOperatorTimeoutSweep();
+    expect(scheduler.snapshot().jobs).toEqual([]);
+    setupOperatorChannel(fakeApi());
+    expect(scheduler.snapshot().jobs.map((job) => job.name)).toEqual([OPERATOR_TIMEOUT_SWEEP_JOB]);
+  });
+
+  it("sweeps timed-out requests a minute after setup, on the scheduler", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({ channels: {} });
+    const scheduler = startGatewayScheduler();
     setupOperatorChannel(fakeApi());
 
     const { requestId } = await askOperator({
@@ -355,15 +395,18 @@ describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
       timeoutMs: 1,
     });
     const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+    const status = () =>
+      (getDb().prepare("SELECT status FROM operator_requests WHERE id = ?").get(requestId) as { status: string })
+        .status;
     getDb()
       .prepare("UPDATE operator_requests SET deadline = ? WHERE id = ?")
       .run(new Date(Date.now() - 1000).toISOString(), requestId);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    const row = getDb()
-      .prepare("SELECT status FROM operator_requests WHERE id = ?")
-      .get(requestId) as { status: string };
-    expect(row.status).toBe("timed_out");
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(status()).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(status()).toBe("timed_out");
+    expect(scheduler.snapshot().jobs[0]).toMatchObject({ name: OPERATOR_TIMEOUT_SWEEP_JOB, runs: 1, failures: 0 });
+    expect(schedulerErrors).toEqual([]);
   });
 });

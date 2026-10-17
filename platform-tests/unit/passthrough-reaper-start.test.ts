@@ -5,7 +5,8 @@
  * that keeps a tenant to ONE hourly sweep lives outside the module.
  *
  * And its cadence, which is the gateway's maintenance scheduler's (#13): one
- * job, run at the scheduler's start and then hourly, with a ceiling of its own.
+ * job, run at the scheduler's start and then hourly, under the default ceiling,
+ * so a long sweep never keeps the other maintenance jobs waiting past it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
@@ -23,6 +24,7 @@ vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   __resetMaintenanceRegistrationsForTest,
+  DEFAULT_MAINTENANCE_JOB_CEILING_MS,
   startMaintenanceScheduler,
 } from "../../runtime/src/gateway/maintenance-scheduler.js";
 import { __resetPeriodicTasksForTest } from "../../runtime/src/infra/periodic-tasks.js";
@@ -86,7 +88,7 @@ describe("startPassthroughReaper", () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it("sweeps on the gateway's maintenance scheduler: at its start, then hourly, under its own ceiling", async () => {
+  it("sweeps on the gateway's maintenance scheduler: at its start, then hourly, under the default ceiling", async () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     const gateway = startMaintenanceScheduler({
       jobs: [],
@@ -96,7 +98,7 @@ describe("startPassthroughReaper", () => {
     try {
       (await loadReaper()).startPassthroughReaper(log);
       const job = () => gateway.snapshot().jobs.find((entry) => entry.name === "passthrough-reaper");
-      expect(job()).toMatchObject({ intervalMs: 60 * 60_000, ceilingMs: 5 * 60_000, runs: 0 });
+      expect(job()).toMatchObject({ intervalMs: 60 * 60_000, ceilingMs: DEFAULT_MAINTENANCE_JOB_CEILING_MS, runs: 0 });
 
       // Due at once: the first sweep is the one the old timer ran at start.
       await vi.waitFor(() => expect(job()?.runs).toBe(1));
@@ -104,6 +106,55 @@ describe("startPassthroughReaper", () => {
       expect(first?.lastStartedAt).not.toBeNull();
       expect(Math.abs((first?.nextDueAt ?? 0) - (first?.lastStartedAt ?? 0) - 60 * 60_000)).toBeLessThanOrEqual(2);
     } finally {
+      await gateway.stop({ timeoutMs: 0 });
+    }
+  });
+
+  it("lets a 30s job keep its cadence beside a sweep that runs past the ceiling, and does not start the sweep again until it ends", async () => {
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const schedulerWarnings: string[] = [];
+    // A 30s job, as the job orchestrator's recovery sweep is, first due 30s in.
+    const sweepTimes: number[] = [];
+    const gateway = startMaintenanceScheduler({
+      jobs: [{ name: "thirty-second-job", intervalMs: 30_000, run: () => void sweepTimes.push(Date.now()) }],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: (line) => schedulerWarnings.push(line), error: () => {} },
+    });
+    // The sweep's first step resolves the store directory; holding it there
+    // stands in for a sweep slowed by the volume.
+    let releaseSweep: (() => void) | undefined;
+    let realpathCalls = 0;
+    const realpath = (target: string) => {
+      realpathCalls += 1;
+      return new Promise<string>((resolve) => {
+        releaseSweep = () => resolve(target);
+      });
+    };
+    try {
+      const t0 = Date.now();
+      (await loadReaper()).startPassthroughReaper(log, { realpath });
+      const reaperJob = () => gateway.snapshot().jobs.find((entry) => entry.name === "passthrough-reaper");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(realpathCalls).toBe(1);
+
+      // Released at the ceiling: the 30s job runs then, not when the sweep ends.
+      await vi.advanceTimersByTimeAsync(DEFAULT_MAINTENANCE_JOB_CEILING_MS + 1_000);
+      expect(sweepTimes).toHaveLength(1);
+      expect(sweepTimes[0] - t0).toBeLessThanOrEqual(DEFAULT_MAINTENANCE_JOB_CEILING_MS + 1_000);
+      expect(schedulerWarnings).toEqual([
+        expect.stringContaining("evt=maintenance_job_over_ceiling name=passthrough-reaper state=running"),
+      ]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sweepTimes).toHaveLength(3);
+      expect(reaperJob()).toMatchObject({ runs: 0, overrunning: true });
+      expect(realpathCalls).toBe(1);
+
+      releaseSweep?.();
+      await vi.waitFor(() => expect(reaperJob()?.runs).toBe(1));
+      expect(realpathCalls).toBe(1);
+      expect(log.warn).not.toHaveBeenCalled();
+    } finally {
+      releaseSweep?.();
       await gateway.stop({ timeoutMs: 0 });
     }
   });

@@ -34,8 +34,13 @@ export const CHANNEL_HEALTH_MONITOR_JOB = "channel-health-monitor";
 /**
  * What a check may take on top of the stop timeout before the scheduler reports
  * it and lets the other jobs run: a restart awaits the stop, up to that timeout,
- * and then the channel's start. Within the ceiling no other maintenance job
- * runs, so a restart never shares a tick with the health refresh's probes.
+ * and then the channel's start. The ceiling covers ONE restart per check.
+ * Within it no other maintenance job runs, so a check that restarts one account
+ * never shares a tick with the health refresh's probes. A check restarts its
+ * accounts one after another, so one that restarts two or more can pass the
+ * ceiling: the queue is then released while a later restart is still going, and
+ * the refresh's probes may run beside it, though no second check starts until
+ * this one ends.
  */
 const CHANNEL_RESTART_START_ALLOWANCE_MS = 60_000;
 

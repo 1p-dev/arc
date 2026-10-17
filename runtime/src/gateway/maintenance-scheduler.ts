@@ -71,6 +71,11 @@
  *   stop and registers them again in its start, as before. A held job never
  *   runs until a scheduler takes it, so one registered during the last
  *   shutdown is simply never run.
+ * - A process that runs no gateway takes registrations only if it starts a
+ *   scheduler of its own that does. The node host does (`runNodeHost`), because
+ *   the browser runtime it hosts registers its sweep. In a process with
+ *   neither, such as a one-shot CLI command, a registered job is held and never
+ *   runs.
  *
  * Every run still goes through the periodic-task seam (`infra/periodic-tasks.ts`),
  * so the event-loop monitor keeps naming `timer:<name>` as a loop holder and as
@@ -423,7 +428,9 @@ export function startMaintenanceScheduler(opts: {
    * Makes this the scheduler `registerMaintenanceJob` adds to: the jobs held for
    * it join at start, after `jobs`, and later registrations join while it runs.
    * When it stops, the jobs registered on it are held for the next one.
-   * Only the gateway's own scheduler sets it.
+   * Set by the one scheduler that owns a process's maintenance: the gateway's,
+   * and the node host's (`node-host/runner.ts`), which runs no gateway but
+   * hosts the browser runtime and its sweep.
    */
   acceptRegistrations?: boolean;
 }): MaintenanceScheduler {
