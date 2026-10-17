@@ -42,6 +42,27 @@
  *   totals for the hour: the per-job timing and the maintenance budget, readable
  *   in a tenant's log with nothing attached.
  *
+ * Jobs that start outside the gateway's boot list (a plugin service's `start()`,
+ * a boot module, a feature armed on first use) join through
+ * `registerMaintenanceJob`, the one way in after boot, which hands back the call
+ * that takes the job out again:
+ *
+ * - A job registered before the gateway's scheduler has started is held, and
+ *   joins it at start behind the boot list. Its initial delay counts from its
+ *   registration, as its own timer's would have.
+ * - A job registered while the scheduler runs joins the queue at once, with its
+ *   own interval, initial delay and ceiling, under every rule above: it never
+ *   starts in the tick it was registered in, nor while another run holds the
+ *   queue.
+ * - Taking a job out while it runs lets that run finish (it keeps the queue up
+ *   to its ceiling, and `stop()` still waits for it) and never schedules it
+ *   again. A job registered again under the same name meanwhile waits for that
+ *   run, so a hot-reloaded job never overlaps its previous self.
+ * - A name is registered once. A second registration throws until the first is
+ *   taken out, so a plugin's hot reload has to unregister before it registers.
+ * - After the scheduler has stopped, a registration does nothing and hands back
+ *   an unregister that does nothing.
+ *
  * Every run still goes through the periodic-task seam (`infra/periodic-tasks.ts`),
  * so the event-loop monitor keeps naming `timer:<name>` as a loop holder and as
  * in flight, exactly as it did when each job had its own interval.
@@ -49,6 +70,7 @@
 
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { formatError } from "./server-utils.js";
 
 /**
@@ -183,7 +205,51 @@ type JobRun = {
   overrunning: boolean;
 };
 
+/** Why a job cannot join a scheduler. */
+type Refusal = { reason: "invalid_timing"; detail: string } | { reason: "duplicate_name" };
+
+/** What `registerMaintenanceJob` needs from the scheduler it adds jobs to. */
+type RegistrationTarget = {
+  stopped: () => boolean;
+  /**
+   * Adds the job to the queue, due `initialDelayMs` after `registeredAt` (never
+   * before the scheduler started), and returns the call that takes it out.
+   */
+  add: (job: MaintenanceJob, registeredAt: number) => { remove: () => void } | Refusal;
+  log: MaintenanceSchedulerLog;
+};
+
+type HeldRegistration = {
+  job: MaintenanceJob;
+  /** Monotonic. The initial delay counts from here. */
+  registeredAt: number;
+  /** Set once the job has joined the scheduler. */
+  remove: (() => void) | null;
+  removed: boolean;
+};
+
+type RegistrationState = {
+  /** The scheduler registrations go to: the last one started with `acceptRegistrations`. */
+  target: RegistrationTarget | null;
+  /** Registrations waiting for that scheduler to start, in registration order. */
+  held: Map<string, HeldRegistration>;
+};
+
+// On globalThis under Symbol.for: the plugin loader evaluates core modules a
+// second time, and a registration made through that copy must still reach the
+// gateway's scheduler.
+const REGISTRATION_STATE_KEY = Symbol.for("player-one.gateway.maintenance-registrations");
+
+function registrationState(): RegistrationState {
+  return resolveGlobalSingleton<RegistrationState>(REGISTRATION_STATE_KEY, () => ({
+    target: null,
+    held: new Map(),
+  }));
+}
+
 const defaultLog = createSubsystemLogger("gateway/maintenance");
+
+const noop = (): void => {};
 
 // The scheduler awaits every run and reports its failure itself. Handing the seam
 // an onError stops it re-raising the same rejection as an unhandled one.
@@ -205,38 +271,125 @@ function timerDelay(ms: number): number {
   return Math.min(Math.max(0, ms), MAX_TIMER_DELAY_MS);
 }
 
+/** A job's timing with its defaults applied, or why it cannot be scheduled. */
+function resolveTiming(job: MaintenanceJob): { initialDelayMs: number; ceilingMs: number } | Refusal {
+  const initialDelayMs = job.initialDelayMs ?? job.intervalMs;
+  const ceilingMs = job.ceilingMs ?? DEFAULT_MAINTENANCE_JOB_CEILING_MS;
+  if (
+    !isPositiveFinite(job.intervalMs) ||
+    !Number.isFinite(initialDelayMs) ||
+    initialDelayMs < 0 ||
+    !isPositiveFinite(ceilingMs)
+  ) {
+    return {
+      reason: "invalid_timing",
+      detail: `intervalMs=${job.intervalMs} initialDelayMs=${initialDelayMs} ceilingMs=${ceilingMs}`,
+    };
+  }
+  return { initialDelayMs, ceilingMs };
+}
+
+function describeRefusal(refusal: Refusal): string {
+  return refusal.reason === "invalid_timing" ? `reason=invalid_timing ${refusal.detail}` : `reason=${refusal.reason}`;
+}
+
+function registrationError(name: string, refusal: Refusal): Error {
+  if (refusal.reason === "invalid_timing") {
+    return new Error(
+      `Maintenance job "${name}" cannot be registered: its timing is unusable (${refusal.detail}). intervalMs and ceilingMs must be positive and finite, and initialDelayMs finite and not negative.`,
+    );
+  }
+  return new Error(
+    `Maintenance job "${name}" is already registered. Call the unregister function its registration returned before registering it again; a plugin's stop() has to do that before a hot reload starts it again.`,
+  );
+}
+
+/**
+ * Adds a job to the gateway's maintenance scheduler from outside its boot list,
+ * and returns the call that takes it out again. Held until that scheduler
+ * starts, then run under the same rules as every other job; see the top of this
+ * file. Idempotent to take out: a second call does nothing.
+ *
+ * Throws when the job's timing is unusable or its name is already registered,
+ * since both are mistakes the caller has to fix. After the scheduler has
+ * stopped, it does nothing and returns an unregister that does nothing.
+ */
+export function registerMaintenanceJob(job: MaintenanceJob): () => void {
+  const state = registrationState();
+  const target = state.target;
+  if (target?.stopped()) {
+    try {
+      target.log.info(`evt=maintenance_job_registration_ignored name=${job.name} reason=scheduler_stopped`);
+    } catch {
+      // A logger that throws changes nothing here.
+    }
+    return noop;
+  }
+  const timing = resolveTiming(job);
+  if ("reason" in timing) {
+    throw registrationError(job.name, timing);
+  }
+  const registeredAt = monotonicNow();
+  if (target) {
+    const added = target.add(job, registeredAt);
+    if ("reason" in added) {
+      throw registrationError(job.name, added);
+    }
+    return added.remove;
+  }
+  if (state.held.has(job.name)) {
+    throw registrationError(job.name, { reason: "duplicate_name" });
+  }
+  const registration: HeldRegistration = { job, registeredAt, remove: null, removed: false };
+  state.held.set(job.name, registration);
+  return () => {
+    if (registration.removed) {
+      return;
+    }
+    registration.removed = true;
+    if (registration.remove) {
+      registration.remove();
+    } else if (state.held.get(job.name) === registration) {
+      state.held.delete(job.name);
+    }
+  };
+}
+
+/** Forgets every registration and which scheduler takes them. Tests only. */
+export function __resetMaintenanceRegistrationsForTest(): void {
+  const state = registrationState();
+  state.target = null;
+  state.held.clear();
+}
+
 export function startMaintenanceScheduler(opts: {
   jobs: readonly MaintenanceJob[];
   log?: MaintenanceSchedulerLog;
+  /**
+   * Makes this the scheduler `registerMaintenanceJob` adds to: the jobs held for
+   * it join at start, after `jobs`, and later registrations join while it runs.
+   * Only the gateway's own scheduler sets it.
+   */
+  acceptRegistrations?: boolean;
 }): MaintenanceScheduler {
   const log = opts.log ?? defaultLog;
   const startedAt = monotonicNow();
   const records: JobRecord[] = [];
-  const names = new Set<string>();
-  for (const job of opts.jobs) {
-    const initialDelayMs = job.initialDelayMs ?? job.intervalMs;
-    const ceilingMs = job.ceilingMs ?? DEFAULT_MAINTENANCE_JOB_CEILING_MS;
-    // A bad declaration degrades that one job, never the gateway's boot.
-    if (
-      !isPositiveFinite(job.intervalMs) ||
-      !Number.isFinite(initialDelayMs) ||
-      initialDelayMs < 0 ||
-      !isPositiveFinite(ceilingMs)
-    ) {
-      log.error(
-        `evt=maintenance_job_rejected name=${job.name} reason=invalid_timing intervalMs=${job.intervalMs} initialDelayMs=${initialDelayMs} ceilingMs=${ceilingMs}`,
-      );
-      continue;
+
+  // Adds a job at the end of the declaration order. Never due before the
+  // scheduler started, so a job held for it waits its turn behind the boot list.
+  const admit = (job: MaintenanceJob, registeredAt: number): JobRecord | Refusal => {
+    const timing = resolveTiming(job);
+    if ("reason" in timing) {
+      return timing;
     }
-    if (names.has(job.name)) {
-      log.error(`evt=maintenance_job_rejected name=${job.name} reason=duplicate_name`);
-      continue;
+    if (records.some((record) => record.job.name === job.name)) {
+      return { reason: "duplicate_name" };
     }
-    names.add(job.name);
-    records.push({
+    const record: JobRecord = {
       job,
-      ceilingMs,
-      nextDueAt: startedAt + initialDelayMs,
+      ceilingMs: timing.ceilingMs,
+      nextDueAt: Math.max(startedAt, registeredAt + timing.initialDelayMs),
       current: null,
       runs: 0,
       failures: 0,
@@ -247,15 +400,40 @@ export function startMaintenanceScheduler(opts: {
       lastOutcome: null,
       lastError: null,
       window: emptyWindow(),
-    });
+    };
+    records.push(record);
+    return record;
+  };
+
+  for (const job of opts.jobs) {
+    const admitted = admit(job, startedAt);
+    // A bad declaration degrades that one job, never the gateway's boot.
+    if ("reason" in admitted) {
+      log.error(`evt=maintenance_job_rejected name=${job.name} ${describeRefusal(admitted)}`);
+    }
   }
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   /** The run holding the queue. A run past its ceiling is in flight without holding it. */
   let holder: JobRun | null = null;
+  /**
+   * Every run in flight, by job name: the one holding the queue, any released
+   * past its ceiling, and the last run of a job taken out while it ran.
+   */
+  const runsInFlight = new Map<string, JobRun>();
   let stopped = false;
   let stopping: Promise<MaintenanceSchedulerStopResult> | null = null;
   let summaryWindowStartedAt = startedAt;
+
+  // For the lines written on a caller's behalf: a logger that throws must not
+  // undo the registration it reports.
+  const say = (level: keyof MaintenanceSchedulerLog, message: string): void => {
+    try {
+      log[level](message);
+    } catch {
+      // Nothing to do.
+    }
+  };
 
   const arm = (): void => {
     if (timer) {
@@ -267,9 +445,10 @@ export function startMaintenanceScheduler(opts: {
     }
     let earliest = Number.POSITIVE_INFINITY;
     for (const record of records) {
-      // A job still in flight past its ceiling is not due until its run settles,
-      // and its finish arms the timer again.
-      if (!record.current) {
+      // A job whose name has a run in flight is not due until that run settles:
+      // its own run past its ceiling, or the last run of a job of the same name
+      // taken out and registered again. The run's finish arms the timer again.
+      if (!runsInFlight.has(record.job.name)) {
         earliest = Math.min(earliest, record.nextDueAt);
       }
     }
@@ -288,7 +467,7 @@ export function startMaintenanceScheduler(opts: {
     let due: JobRecord | undefined;
     // Records are in declaration order, so the strict comparison keeps ties in it.
     for (const record of records) {
-      if (!record.current && record.nextDueAt <= now && (!due || record.nextDueAt < due.nextDueAt)) {
+      if (!runsInFlight.has(record.job.name) && record.nextDueAt <= now && (!due || record.nextDueAt < due.nextDueAt)) {
         due = record;
       }
     }
@@ -356,6 +535,7 @@ export function startMaintenanceScheduler(opts: {
     record.current = run;
     record.lastStartedAt = run.startedAtWall;
     holder = run;
+    runsInFlight.set(record.job.name, run);
 
     // Fires while the run is still going: a run that never settles would
     // otherwise never be reported, and would keep the queue for good.
@@ -451,6 +631,9 @@ export function startMaintenanceScheduler(opts: {
         if (holder === run) {
           holder = null;
         }
+        if (runsInFlight.get(record.job.name) === run) {
+          runsInFlight.delete(record.job.name);
+        }
         markSettled();
         arm();
       }
@@ -484,7 +667,8 @@ export function startMaintenanceScheduler(opts: {
       clearTimeout(timer);
       timer = null;
     }
-    const inFlight = records.flatMap((record) => (record.current ? [record.current] : []));
+    // Including the run of a job taken out while it ran: shutdown waits for it too.
+    const inFlight = [...runsInFlight.values()];
     if (inFlight.length === 0) {
       stopping = Promise.resolve({ timedOut: false, running: [] });
       return stopping;
@@ -545,6 +729,56 @@ export function startMaintenanceScheduler(opts: {
       })),
     };
   };
+
+  // A run in flight keeps going: its finish finds the record gone, so nothing
+  // schedules it again.
+  const remove = (record: JobRecord): void => {
+    const index = records.indexOf(record);
+    if (index === -1) {
+      return;
+    }
+    records.splice(index, 1);
+    say(
+      "info",
+      `evt=maintenance_job_unregistered name=${record.job.name}${
+        record.current ? " inFlight=true; the run in flight finishes and is not scheduled again" : ""
+      }`,
+    );
+    arm();
+  };
+
+  const add = (job: MaintenanceJob, registeredAt: number): { remove: () => void } | Refusal => {
+    const admitted = admit(job, registeredAt);
+    if ("reason" in admitted) {
+      return admitted;
+    }
+    say(
+      "info",
+      `evt=maintenance_job_registered name=${job.name} intervalMs=${job.intervalMs} ceilingMs=${admitted.ceilingMs} dueInMs=${Math.max(0, Math.round(admitted.nextDueAt - monotonicNow()))}`,
+    );
+    arm();
+    return { remove: () => remove(admitted) };
+  };
+
+  if (opts.acceptRegistrations) {
+    const state = registrationState();
+    state.target = { stopped: () => stopped, add, log };
+    for (const registration of state.held.values()) {
+      const added = add(registration.job, registration.registeredAt);
+      if ("reason" in added) {
+        // Only a boot job of the same name can refuse it here; the registration
+        // checked its timing. The boot job keeps the name.
+        registration.removed = true;
+        say(
+          "error",
+          `evt=maintenance_job_rejected name=${registration.job.name} ${describeRefusal(added)} source=registration`,
+        );
+      } else {
+        registration.remove = added.remove;
+      }
+    }
+    state.held.clear();
+  }
 
   arm();
   return { snapshot, stop };

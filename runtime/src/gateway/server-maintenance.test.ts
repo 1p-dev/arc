@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HealthSummary } from "../commands/health.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
+import { __resetMaintenanceRegistrationsForTest, registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { HEALTH_REFRESH_INTERVAL_MS, MAINTENANCE_SWEEP_INTERVAL_MS, TICK_INTERVAL_MS } from "./server-constants.js";
 import type * as ServerMaintenance from "./server-maintenance.js";
 
@@ -187,6 +188,7 @@ describe("startGatewayMaintenanceTimers", () => {
     vi.useRealTimers();
     restoreDefaultImplementations();
     __resetPeriodicTasksForTest();
+    __resetMaintenanceRegistrationsForTest();
   });
 
   // The structural property #13 asks for. Every job used to own a setInterval
@@ -240,6 +242,51 @@ describe("startGatewayMaintenanceTimers", () => {
     // Serialized, the refresh still keeps its one-minute cadence.
     expect(recorder.runs.get("gateway-health-refresh")).toBeGreaterThanOrEqual(360);
 
+    stopMaintenanceTimers(timers);
+  });
+
+  // The timers that start outside this function (plugin services, boot modules,
+  // lazy first use) join the gateway's scheduler through registerMaintenanceJob,
+  // so it has to be the scheduler registrations go to: one held from before boot
+  // joins at start, one made after boot joins at once, and both stay inside the
+  // one-at-a-time rule.
+  it("is the scheduler registerMaintenanceJob adds to, before its start and while it runs", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    __resetMaintenanceRegistrationsForTest();
+    const recorder = createJobRecorder();
+    const deps = createMaintenanceTimerDeps();
+    deps.refreshGatewayHealthSnapshot = async () => {
+      await recorder.timed("gateway-health-refresh", 1_500)();
+      return { ok: true } as HealthSummary;
+    };
+    registerMaintenanceJob({
+      name: "registered-before-boot",
+      intervalMs: 5 * 60_000,
+      initialDelayMs: 0,
+      run: recorder.timed("registered-before-boot", 700),
+    });
+
+    const timers = startGatewayMaintenanceTimers(deps);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    const unregister = registerMaintenanceJob({
+      name: "registered-after-boot",
+      intervalMs: 60_000,
+      initialDelayMs: 0,
+      run: recorder.timed("registered-after-boot", 400),
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(recorder.violations).toEqual([]);
+    expect(recorder.runs.get("registered-before-boot")).toBeGreaterThanOrEqual(4);
+    expect(recorder.runs.get("registered-after-boot")).toBeGreaterThanOrEqual(10);
+    expect(timers.maintenance.snapshot().jobs.map((job) => job.name)).toEqual(
+      expect.arrayContaining(["gateway-health-refresh", "registered-before-boot", "registered-after-boot"]),
+    );
+
+    unregister();
+    expect(timers.maintenance.snapshot().jobs.map((job) => job.name)).not.toContain("registered-after-boot");
     stopMaintenanceTimers(timers);
   });
 

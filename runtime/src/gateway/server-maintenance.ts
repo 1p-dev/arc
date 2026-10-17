@@ -327,5 +327,9 @@ export function startGatewayMaintenanceTimers(params: {
     });
   }
 
-  return { tickInterval, maintenance: startMaintenanceScheduler({ jobs }) };
+  // Jobs that start outside this function (a plugin service's start(), a boot
+  // module, a feature armed on first use) join this same scheduler through
+  // registerMaintenanceJob: the ones registered before now join it here, the
+  // rest as they register.
+  return { tickInterval, maintenance: startMaintenanceScheduler({ jobs, acceptRegistrations: true }) };
 }
