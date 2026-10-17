@@ -2,11 +2,12 @@
  * The reaper's start guard (plugin-migration chunk 09). The plugin's register
  * runs twice per boot, so the guard has to hold across a second evaluation of
  * the module, not only across a second call into the same one: the state
- * that keeps a tenant to ONE hourly sweep lives outside the module.
+ * that keeps a tenant to ONE reaper lives outside the module.
  *
  * And its cadence, which is the gateway's maintenance scheduler's (#13): one
- * job, run at the scheduler's start and then hourly, under the default ceiling,
- * so a long sweep never keeps the other maintenance jobs waiting past it.
+ * job, run at the scheduler's start and then every ten minutes (#10), under the
+ * default ceiling, so a long run never keeps the other maintenance jobs waiting
+ * past it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
@@ -63,7 +64,7 @@ async function loadReaper() {
 }
 
 describe("startPassthroughReaper", () => {
-  it("starts once, announces the retention and interval, and ignores a second call", async () => {
+  it("starts once, announces the retention, interval, run budget and grace, and ignores a second call", async () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     const reaper = await loadReaper();
     reaper.startPassthroughReaper(log);
@@ -71,7 +72,9 @@ describe("startPassthroughReaper", () => {
     await vi.runOnlyPendingTimersAsync();
 
     const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
-    expect(starts).toEqual([["[passthrough-reaper] starting (retention 72h, interval 60m)"]]);
+    expect(starts).toEqual([
+      ["[passthrough-reaper] starting (retention 72h, interval 10m, run budget 20s, quarantine grace 2h)"],
+    ]);
     expect(log.warn).not.toHaveBeenCalled();
   });
 
@@ -88,7 +91,7 @@ describe("startPassthroughReaper", () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it("sweeps on the gateway's maintenance scheduler: at its start, then hourly, under the default ceiling", async () => {
+  it("runs on the gateway's maintenance scheduler: at its start, then every ten minutes, under the default ceiling", async () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     const gateway = startMaintenanceScheduler({
       jobs: [],
@@ -98,13 +101,13 @@ describe("startPassthroughReaper", () => {
     try {
       (await loadReaper()).startPassthroughReaper(log);
       const job = () => gateway.snapshot().jobs.find((entry) => entry.name === "passthrough-reaper");
-      expect(job()).toMatchObject({ intervalMs: 60 * 60_000, ceilingMs: DEFAULT_MAINTENANCE_JOB_CEILING_MS, runs: 0 });
+      expect(job()).toMatchObject({ intervalMs: 10 * 60_000, ceilingMs: DEFAULT_MAINTENANCE_JOB_CEILING_MS, runs: 0 });
 
-      // Due at once: the first sweep is the one the old timer ran at start.
+      // Due at once: the first run is the one the old timer ran at start.
       await vi.waitFor(() => expect(job()?.runs).toBe(1));
       const first = job();
       expect(first?.lastStartedAt).not.toBeNull();
-      expect(Math.abs((first?.nextDueAt ?? 0) - (first?.lastStartedAt ?? 0) - 60 * 60_000)).toBeLessThanOrEqual(2);
+      expect(Math.abs((first?.nextDueAt ?? 0) - (first?.lastStartedAt ?? 0) - 10 * 60_000)).toBeLessThanOrEqual(2);
     } finally {
       await gateway.stop({ timeoutMs: 0 });
     }

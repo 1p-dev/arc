@@ -15,6 +15,7 @@ import {
   writeSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs";
 import { lstat, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,6 +28,8 @@ import {
 } from "player-one/plugin-sdk/chat-catalog";
 
 import {
+  PASSTHROUGH_CATALOGUE_QUERIES,
+  PASSTHROUGH_REAPER_BOUNDS,
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../runtime/src/sessions/passthrough-reaper.js";
@@ -239,6 +242,9 @@ function harness(params: {
       (params.catalogueRows ?? [])
         .filter((row) => !deletedMetadata.has(row.sessionKey))
         .slice(offset, offset + limit),
+    // The fake above hands back every row, fresh ones included, so there is
+    // nothing past the cutoff left for this page to find.
+    listCatalogueRowsPastCutoff: () => [],
     captureMetadataIdentity: (sessionKey) => {
       if (deletedMetadata.has(sessionKey)) {
         return { catalogue: null, trash: null, childCount: 0 };
@@ -1043,6 +1049,7 @@ describe("passthrough permanent retention reaper", () => {
     const state = harness({ directory, proofByKey: new Map() });
     const {
       listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      listCatalogueRowsPastCutoff: _useDefaultPastCutoffPage,
       captureMetadataIdentity: _useDefaultIdentityGuard,
       deleteMetadataExact: _useDefaultMetadataDelete,
       ...overrides
@@ -1075,6 +1082,7 @@ describe("passthrough permanent retention reaper", () => {
     const state = harness({ directory, proofByKey: new Map() });
     const {
       listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      listCatalogueRowsPastCutoff: _useDefaultPastCutoffPage,
       captureMetadataIdentity: _useDefaultIdentityGuard,
       deleteMetadataExact: _useDefaultMetadataDelete,
       ...overrides
@@ -1106,6 +1114,7 @@ describe("passthrough permanent retention reaper", () => {
     const state = harness({ directory, proofByKey: new Map() });
     const {
       listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      listCatalogueRowsPastCutoff: _useDefaultPastCutoffPage,
       captureMetadataIdentity: _useDefaultIdentityGuard,
       deleteMetadataExact: _useDefaultMetadataDelete,
       ...overrides
@@ -1136,6 +1145,7 @@ describe("passthrough permanent retention reaper", () => {
     const state = harness({ directory, proofByKey: new Map() });
     const {
       listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      listCatalogueRowsPastCutoff: _useDefaultPastCutoffPage,
       captureMetadataIdentity: _useDefaultIdentityGuard,
       deleteMetadataExact: _useDefaultMetadataDelete,
       ...overrides
@@ -1149,7 +1159,7 @@ describe("passthrough permanent retention reaper", () => {
     expect(db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(key)).toBeUndefined();
   });
 
-  it("bounds a large expired backlog to 500 candidates per sweep", async () => {
+  it("bounds each batch to 500 candidates and carries the run on to the end of the backlog", async () => {
     const directory = createDirectoryTree();
     const storeRows: Array<[string, Record<string, unknown>]> = [];
     const proofs = new Map<string, ChatTrashProofSnapshotV1>();
@@ -1160,16 +1170,26 @@ describe("passthrough permanent retention reaper", () => {
       proofs.set(key, proof({ key, currentId: sessionId, lineageStatus: "current_absent" }));
     }
     const state = harness({ directory, storeRows, proofByKey: proofs });
+    const storeSizeAtPages: number[] = [];
+    const listStoreRows = state.dependencies.listStoreRows;
+    state.dependencies.listStoreRows = (...args) => {
+      storeSizeAtPages.push(state.store.size);
+      return listStoreRows(...args);
+    };
 
     const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
 
     expect(result).toMatchObject({
-      scannedStoreRows: 500,
-      expiredCandidates: 500,
-      removed: 500,
+      scannedStoreRows: 501,
+      expiredCandidates: 501,
+      removed: 501,
       deferred: 0,
+      batches: 2,
+      stopReason: "backlog_empty",
     });
-    expect(state.store.size).toBe(1);
+    // Two pages make the first batch of 500; the second batch finds the last row.
+    expect(storeSizeAtPages).toEqual([501, 501, 1]);
+    expect(state.store.size).toBe(0);
   });
 
   it("advances the Store cursor past a corrupt serialized row inside a full page", async () => {
@@ -1191,17 +1211,26 @@ describe("passthrough permanent retention reaper", () => {
       corruptStoreRows: [[corruptKey, { updatedAt: EXPIRED_AT, identity: "corrupt-v1" }]],
       proofByKey: proofs,
     });
+    const rowsAtPages: number[] = [];
+    const listStoreRows = state.dependencies.listStoreRows;
+    state.dependencies.listStoreRows = (...args) => {
+      rowsAtPages.push(state.store.size + state.corruptStore.size);
+      return listStoreRows(...args);
+    };
 
     const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
 
     expect(result).toMatchObject({
-      scannedStoreRows: 500,
-      expiredCandidates: 500,
-      removed: 500,
+      scannedStoreRows: 501,
+      expiredCandidates: 501,
+      removed: 501,
       deferred: 0,
+      batches: 2,
     });
+    // The corrupt row is one of the first batch's 500, not a row the cursor stalls on.
+    expect(rowsAtPages).toEqual([501, 501, 1]);
     expect(state.corruptStore.has(corruptKey)).toBe(false);
-    expect(state.store.size).toBe(1);
+    expect(state.store.size).toBe(0);
   });
 
   it("terminally retires a stale corrupt passthrough row without touching an unproven file", async () => {
@@ -1278,6 +1307,14 @@ describe("passthrough permanent retention reaper", () => {
     expect(second).toMatchObject({ expiredCandidates: 0, removed: 0, deferred: 0 });
     expect(existsSync(live)).toBe(true);
     expect(state.metadataDeletes).toEqual([]);
+    // Neither run could read the catalogue's rows through, and each says so.
+    expect([first.stopReason, second.stopReason]).toEqual(["source_failed", "source_failed"]);
+    expect(state.log.info).toHaveBeenCalledTimes(2);
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "candidates=0 removed=0 drainedQuarantines=0 undrainedQuarantines=0 deferred=0 stopped=source_failed",
+      ),
+    );
   });
 
   it("rotates past a blocked oldest batch and reserves work for catalogue-only rows", async () => {
@@ -1313,18 +1350,32 @@ describe("passthrough permanent retention reaper", () => {
       attemptedStoreKeys.push(sessionKey);
       return "conflict";
     };
+    let storeAttemptsAtFirstCatalogueDelete: number | null = null;
+    const deleteMetadataExact = state.dependencies.deleteMetadataExact;
+    state.dependencies.deleteMetadataExact = (...args) => {
+      storeAttemptsAtFirstCatalogueDelete ??= attemptedStoreKeys.length;
+      return deleteMetadataExact(...args);
+    };
 
     const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
-    const firstAttemptCount = attemptedStoreKeys.length;
+    const firstAttempts = attemptedStoreKeys.slice();
     const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
 
-    expect(first).toMatchObject({ expiredCandidates: 500, removed: 10 });
-    expect(second.expiredCandidates).toBeGreaterThan(0);
-    expect(second.expiredCandidates).toBeLessThanOrEqual(500);
+    // One run: a first batch of 250 Store rows, the 10 catalogue rows and 240
+    // more, then a second batch that moves past the blocked rows to the last.
+    // The batch takes the two sources' candidates in turn, so the first
+    // catalogue row is the second candidate it processes.
+    expect(first).toMatchObject({ expiredCandidates: 511, removed: 10, batches: 2 });
+    expect(storeAttemptsAtFirstCatalogueDelete).toBe(1);
     expect(state.metadataDeletes.filter(([key]) => key.includes("catalogue-fair"))).toHaveLength(
       10,
     );
-    expect(attemptedStoreKeys.slice(firstAttemptCount)).toContain("agent:passthrough:blocked-500");
+    expect(firstAttempts).toHaveLength(501);
+    expect(new Set(firstAttempts).size).toBe(501);
+    expect(firstAttempts).toContain("agent:passthrough:blocked-500");
+    // The next run tries the blocked rows again from the oldest.
+    expect(second).toMatchObject({ expiredCandidates: 501, removed: 0 });
+    expect(attemptedStoreKeys.slice(firstAttempts.length)[0]).toBe("agent:passthrough:blocked-000");
     expect(state.store.has("agent:passthrough:blocked-500")).toBe(true);
     expect(state.log.warn).not.toHaveBeenCalledWith(expect.stringContaining("scan failed"));
   });
@@ -1352,11 +1403,27 @@ describe("passthrough permanent retention reaper", () => {
       proofs.set(key, proof({ key, currentId: sessionId, lineageStatus: "current_absent" }));
     }
     const state = harness({ directory, storeRows, catalogueRows, proofByKey: proofs });
-    state.dependencies.deleteStoreEntry = async () => "conflict";
+    let attempts = 0;
+    state.dependencies.deleteStoreEntry = async () => {
+      attempts += 1;
+      return "conflict";
+    };
+    const attemptsAtPages: Array<[number, number]> = [];
+    const listStoreRows = state.dependencies.listStoreRows;
+    state.dependencies.listStoreRows = (storePath, offset, limit) => {
+      attemptsAtPages.push([offset, attempts]);
+      return listStoreRows(storePath, offset, limit);
+    };
 
     const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
 
-    expect(result).toMatchObject({ expiredCandidates: 500, removed: 0, deferred: 0 });
+    expect(result).toMatchObject({ expiredCandidates: 600, removed: 0, deferred: 0, batches: 2 });
+    // The overlapping catalogue page adds nothing, and the Store fills the first batch to 500.
+    expect(attemptsAtPages).toEqual([
+      [0, 0],
+      [250, 0],
+      [500, 500],
+    ]);
   });
 
   it("removes live, deleted and reset variants, then drops every paging generation", async () => {
@@ -1606,13 +1673,17 @@ describe("passthrough permanent retention reaper", () => {
     expect(namesAfterSecond.some((name) => name.endsWith(".quarantine"))).toBe(true);
     expect(namesAfterSecond.some((name) => name.endsWith(".quarantine.json"))).toBe(true);
 
+    // One failure counts per hour, so the bound is three failing runs an hour apart.
+    state.dependencies.now = () => NOW + 4 * 60 * 60 * 1000;
     const third = await reapPassthroughSessionsOnce(state.log, state.dependencies);
     expect(third).toMatchObject({ expiredCandidates: 0, removed: 0, deferred: 0 });
+    state.dependencies.now = () => NOW + 5 * 60 * 60 * 1000;
     await reapPassthroughSessionsOnce(state.log, state.dependencies);
     const namesAfterBound = readdirSync(directory);
     expect(namesAfterBound.some((name) => name.endsWith(".quarantine.json"))).toBe(false);
     expect(namesAfterBound.some((name) => name.endsWith(".preserved"))).toBe(true);
 
+    state.dependencies.now = () => NOW + 6 * 60 * 60 * 1000;
     await reapPassthroughSessionsOnce(state.log, state.dependencies);
     expect(readdirSync(directory).some((name) => name.endsWith(".quarantine.json"))).toBe(false);
   });
@@ -1663,14 +1734,18 @@ describe("passthrough permanent retention reaper", () => {
         };
       }
 
+      // One failure counts per hour, so the bound is three failing runs an hour apart.
       await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      state.dependencies.now = () => NOW + 4 * 60 * 60 * 1000;
       await reapPassthroughSessionsOnce(state.log, state.dependencies);
       expect(existsSync(manifest)).toBe(true);
+      state.dependencies.now = () => NOW + 5 * 60 * 60 * 1000;
       await reapPassthroughSessionsOnce(state.log, state.dependencies);
 
       expect(existsSync(quarantine)).toBe(true);
       expect(existsSync(manifest)).toBe(false);
       expect(readdirSync(directory).some((name) => name.endsWith(".preserved"))).toBe(true);
+      state.dependencies.now = () => NOW + 6 * 60 * 60 * 1000;
       await reapPassthroughSessionsOnce(state.log, state.dependencies);
       expect(existsSync(manifest)).toBe(false);
     },
@@ -2505,5 +2580,1352 @@ describe("operator passthrough chats are exempt from retention", () => {
     expect(state.corruptStore.has(OPERATOR_KEY)).toBe(true);
     expect(state.metadataDeletes.map(([key]) => key)).toEqual([INTERNAL_KEY]);
     expect(existsSync(operatorFile)).toBe(true);
+  });
+});
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+function noMetadata() {
+  return { catalogue: null, trash: null, childCount: 0 };
+}
+
+/** A quarantine manifest in the reaper's own format. */
+function quarantineManifest(params: {
+  directory: string;
+  generationId: string;
+  observedAtMs: number;
+  observation?: { size: number; mtimeMs: number; dev: number; ino: number };
+}): string {
+  return JSON.stringify({
+    version: 1,
+    sessionKey: `agent:passthrough:openai:${params.generationId}`,
+    generationId: params.generationId,
+    originalPath: path.join(params.directory, `${params.generationId}.jsonl`),
+    observedAtMs: params.observedAtMs,
+    revalidations: 0,
+    failures: 0,
+    observation: params.observation ?? { size: 1, mtimeMs: EXPIRED_AT, dev: 1, ino: 1 },
+  });
+}
+
+/**
+ * One quarantine as an earlier run left it: the moved-aside transcript and its
+ * manifest, or the manifest alone for a young one the drain only reads.
+ */
+function writeQuarantine(params: {
+  directory: string;
+  name: string;
+  generationId: string;
+  observedAtMs: number;
+  withTranscript: boolean;
+}): { manifestPath: string; quarantinePath: string } {
+  const quarantinePath = path.join(params.directory, `.passthrough-reaper-${params.name}.quarantine`);
+  const manifestPath = `${quarantinePath}.json`;
+  let observation: { size: number; mtimeMs: number; dev: number; ino: number } | undefined;
+  if (params.withTranscript) {
+    transcript(quarantinePath, params.generationId);
+    const stat = statSync(quarantinePath);
+    observation = { size: stat.size, mtimeMs: stat.mtimeMs, dev: stat.dev, ino: stat.ino };
+  }
+  writeFileSync(
+    manifestPath,
+    quarantineManifest({
+      directory: params.directory,
+      generationId: params.generationId,
+      observedAtMs: params.observedAtMs,
+      observation,
+    }),
+  );
+  return { manifestPath, quarantinePath };
+}
+
+function expiredBacklog(count: number, prefix: string) {
+  const keys: string[] = [];
+  const storeRows: Array<[string, Record<string, unknown>]> = [];
+  const proofs = new Map<string, ChatTrashProofSnapshotV1>();
+  for (let index = 0; index < count; index += 1) {
+    const key = `agent:passthrough:openai:${prefix}-${String(index).padStart(4, "0")}`;
+    const sessionId = `${prefix}-generation-${index}`;
+    keys.push(key);
+    storeRows.push([key, { sessionId, updatedAt: EXPIRED_AT }]);
+    proofs.set(key, proof({ key, currentId: sessionId, lineageStatus: "current_absent" }));
+  }
+  return { keys, storeRows, proofs };
+}
+
+/** Expired catalogue rows with no Store row, and a proof for each that finds no file. */
+function catalogueOnlyBacklog(count: number, prefix: string) {
+  const proofs = new Map<string, ChatTrashProofSnapshotV1>();
+  const catalogueRows = Array.from({ length: count }, (_, index) => {
+    const sessionKey = `agent:passthrough:openai:${prefix}-${String(index).padStart(4, "0")}`;
+    const sessionId = `${prefix}-generation-${index}`;
+    proofs.set(
+      sessionKey,
+      proof({ key: sessionKey, currentId: sessionId, lineageStatus: "current_absent" }),
+    );
+    return {
+      sessionKey,
+      sessionId,
+      agentId: "passthrough",
+      updatedAt: new Date(EXPIRED_AT).toISOString(),
+    };
+  });
+  return { catalogueRows, proofs };
+}
+
+/** Counts the macrotasks that get to run while a reaper run is in flight. */
+function macrotaskTicker() {
+  let ticks = 0;
+  let running = true;
+  const tick = () => {
+    if (!running) {
+      return;
+    }
+    ticks += 1;
+    setImmediate(tick);
+  };
+  setImmediate(tick);
+  return {
+    read: () => ticks,
+    stop: () => {
+      running = false;
+    },
+  };
+}
+
+describe("passthrough reaper throughput (#10)", () => {
+  it("drains every mature quarantine in one run when young ones outnumber the batch budget", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxQuarantinesPerBatch } = PASSTHROUGH_REAPER_BOUNDS;
+    const drainAt = NOW + 3 * HOUR_MS;
+    const youngCount = maxQuarantinesPerBatch + 100;
+    const matureCount = maxQuarantinesPerBatch + 50;
+    // Listed first, so the walk meets every young manifest before any mature one.
+    for (let index = 0; index < youngCount; index += 1) {
+      writeQuarantine({
+        directory,
+        name: `a-young-${String(index).padStart(4, "0")}`,
+        generationId: `young-${index}`,
+        observedAtMs: drainAt - 10 * MINUTE_MS,
+        withTranscript: false,
+      });
+    }
+    const mature = Array.from({ length: matureCount }, (_, index) =>
+      writeQuarantine({
+        directory,
+        name: `z-mature-${String(index).padStart(4, "0")}`,
+        generationId: `mature-${index}`,
+        observedAtMs: NOW,
+        withTranscript: true,
+      }),
+    );
+    const state = harness({ directory, proofByKey: new Map() });
+    state.dependencies.now = () => drainAt;
+    state.dependencies.captureMetadataIdentity = noMetadata;
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(result).toMatchObject({
+      drainedQuarantines: matureCount,
+      batches: 2,
+      stopReason: "backlog_empty",
+    });
+    expect(
+      mature.filter(
+        ({ manifestPath, quarantinePath }) => existsSync(manifestPath) || existsSync(quarantinePath),
+      ),
+    ).toEqual([]);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".quarantine.json"))).toHaveLength(
+      youngCount,
+    );
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `drainedQuarantines=${matureCount} undrainedQuarantines=0 deferred=0 stopped=backlog_empty`,
+      ),
+    );
+  });
+
+  it("bounds the manifests one run reads, and the next run reads on from where it stopped", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxQuarantineVisitsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    const total = maxQuarantineVisitsPerRun + 1_500;
+    const names = Array.from(
+      { length: total },
+      (_, index) => `.passthrough-reaper-young-${String(index).padStart(5, "0")}.quarantine.json`,
+    );
+    const state = harness({ directory, proofByKey: new Map() });
+    // Young at every run, so no manifest ever counts against a batch's budget:
+    // only the visit cap can end a run's walk.
+    state.dependencies.listDirectory = async () => [...names];
+    const reads: string[] = [];
+    state.dependencies.readTextFile = async (filePath) => {
+      const name = path.basename(filePath);
+      reads.push(name);
+      return quarantineManifest({
+        directory,
+        generationId: name.slice(".passthrough-reaper-".length, -".quarantine.json".length),
+        observedAtMs: NOW,
+      });
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const firstReads = reads.splice(0);
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const secondReads = reads.splice(0);
+
+    expect(first).toMatchObject({ drainedQuarantines: 0, stopReason: "visit_cap" });
+    expect(firstReads).toHaveLength(maxQuarantineVisitsPerRun);
+    expect(new Set(firstReads).size).toBe(maxQuarantineVisitsPerRun);
+    expect(firstReads[0]).toBe(names[0]);
+    expect(second).toMatchObject({ drainedQuarantines: 0, stopReason: "visit_cap" });
+    expect(secondReads).toHaveLength(maxQuarantineVisitsPerRun);
+    // The second walk starts where the first stopped, and wraps round to the start.
+    expect(secondReads[0]).toBe(names[maxQuarantineVisitsPerRun]);
+    expect(new Set([...firstReads, ...secondReads]).size).toBe(total);
+    // Neither run found anything to do, but each left manifests unread, so
+    // each says so.
+    expect(state.log.info).toHaveBeenCalledTimes(2);
+    for (const [line] of state.log.info.mock.calls) {
+      expect(line).toContain("candidates=0 removed=0 drainedQuarantines=0 undrainedQuarantines=0");
+      expect(line).toContain("stopped=visit_cap");
+    }
+  });
+
+  it("clears a 1,500-row expired backlog in one run, one capped batch at a time", async () => {
+    const directory = createDirectoryTree();
+    const { maxCandidatesPerBatch } = PASSTHROUGH_REAPER_BOUNDS;
+    const { storeRows, proofs } = expiredBacklog(1_500, "backlog");
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    const pages: Array<[removedSoFar: number, limit: number]> = [];
+    const listStoreRows = state.dependencies.listStoreRows;
+    state.dependencies.listStoreRows = (storePath, offset, limit) => {
+      pages.push([1_500 - state.store.size, limit]);
+      return listStoreRows(storePath, offset, limit);
+    };
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(result).toMatchObject({
+      expiredCandidates: 1_500,
+      removed: 1_500,
+      deferred: 0,
+      batches: 4,
+      stopReason: "backlog_empty",
+    });
+    expect(state.store.size).toBe(0);
+    // Two half-batch pages per batch, and one batch of removals between batches;
+    // the fourth batch finds the Store empty.
+    const half = maxCandidatesPerBatch / 2;
+    expect(pages).toEqual([
+      [0, half],
+      [0, half],
+      [500, half],
+      [500, half],
+      [1_000, half],
+      [1_000, half],
+      [1_500, half],
+    ]);
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining("evt=passthrough_reaper_run batches=4 candidates=1500 removed=1500"),
+    );
+  });
+
+  it("stops a run on its work budget with work left, and the next run carries on where it stopped", async () => {
+    const directory = createDirectoryTree();
+    const { runWorkBudgetMs } = PASSTHROUGH_REAPER_BOUNDS;
+    const { keys, storeRows, proofs } = expiredBacklog(1_500, "budget");
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    const attempted: string[] = [];
+    state.dependencies.deleteStoreEntry = async (_storePath, sessionKey) => {
+      attempted.push(sessionKey);
+      // A 1,400th of the budget per candidate: after two batches of 500 a third
+      // would no longer fit, so the run stops before it.
+      clock += runWorkBudgetMs / 1_400;
+      return "conflict";
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const firstAttempts = attempted.splice(0);
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(first).toMatchObject({
+      batches: 2,
+      expiredCandidates: 1_000,
+      removed: 0,
+      stopReason: "time_budget",
+    });
+    expect(firstAttempts).toEqual(keys.slice(0, 1_000));
+    expect(state.log.info).toHaveBeenCalledWith(expect.stringContaining("stopped=time_budget"));
+    expect(second).toMatchObject({ expiredCandidates: 500, stopReason: "backlog_empty" });
+    expect(attempted).toEqual(keys.slice(1_000));
+  });
+
+  it("does bounded scans only when nothing has expired", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const { maxBatchesPerRun, maxCandidatesPerBatch, catalogueSpellingRowsPerRun } =
+      PASSTHROUGH_REAPER_BOUNDS;
+    const storeRows: Array<[string, Record<string, unknown>]> = [];
+    for (let index = 0; index < 2_000; index += 1) {
+      storeRows.push([
+        `agent:passthrough:openai:fresh-${String(index).padStart(4, "0")}`,
+        { sessionId: `fresh-generation-${index}`, updatedAt: LIVE_AT },
+      ]);
+    }
+    // More fresh catalogue rows than a run's batches could page through, in
+    // the real catalogue, so the real scan has to end at the cutoff.
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+       VALUES (?, ?, 'passthrough', ?, ?)`,
+    );
+    const freshCount = maxBatchesPerRun * maxCandidatesPerBatch + 25;
+    expect(freshCount).toBeGreaterThan(2 * catalogueSpellingRowsPerRun);
+    db.exec("BEGIN");
+    for (let index = 0; index < freshCount; index += 1) {
+      const updatedAt = new Date(LIVE_AT + index).toISOString();
+      insert.run(
+        `agent:passthrough:openai:fresh-catalogue-${String(index).padStart(5, "0")}`,
+        `fresh-catalogue-generation-${index}`,
+        updatedAt,
+        updatedAt,
+      );
+    }
+    db.exec("COMMIT");
+    const state = harness({ directory, storeRows, proofByKey: new Map() });
+    const { listExpiredCatalogueRows: _useDefaultCatalogueScan, ...overrides } = state.dependencies;
+    // The real page past the cutoff, counted: one page a run, never the whole
+    // fresh population.
+    const pastCutoffPages: Array<{ after: string | null; first: string | undefined; rows: number }> =
+      [];
+    overrides.listCatalogueRowsPastCutoff = (cutoffIso, after, limit) => {
+      const rows = [
+        ...PASSTHROUGH_CATALOGUE_QUERIES.listCatalogueRowsPastCutoff(cutoffIso, after, limit),
+      ];
+      pastCutoffPages.push({
+        after: after?.sessionKey ?? null,
+        first: rows[0]?.sessionKey,
+        rows: rows.length,
+      });
+      return rows;
+    };
+    const storePages: number[] = [];
+    const listStoreRows = overrides.listStoreRows;
+    overrides.listStoreRows = (storePath, offset, limit) => {
+      storePages.push(offset);
+      return listStoreRows(storePath, offset, limit);
+    };
+    let candidateWork = 0;
+    const captureMetadataIdentity = overrides.captureMetadataIdentity;
+    overrides.captureMetadataIdentity = (sessionKey) => {
+      candidateWork += 1;
+      return captureMetadataIdentity(sessionKey);
+    };
+    let listings = 0;
+    const listDirectory = overrides.listDirectory;
+    overrides.listDirectory = (target) => {
+      listings += 1;
+      return listDirectory(target);
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, overrides);
+    const second = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    // Both sources end at their first fresh row, inside the first batch.
+    expect(first).toMatchObject({
+      expiredCandidates: 0,
+      removed: 0,
+      drainedQuarantines: 0,
+      batches: 1,
+      stopReason: "backlog_empty",
+    });
+    expect(first.scannedStoreRows).toBeLessThanOrEqual(maxCandidatesPerBatch);
+    expect(second).toMatchObject({ expiredCandidates: 0, batches: 1, stopReason: "backlog_empty" });
+    expect(storePages).toEqual([0, 0]);
+    // Each run reads one page of the fresh rows, and the second reads on from
+    // where the first stopped.
+    const freshRow = (index: number) =>
+      `agent:passthrough:openai:fresh-catalogue-${String(index).padStart(5, "0")}`;
+    expect(pastCutoffPages).toEqual([
+      { after: null, first: freshRow(0), rows: catalogueSpellingRowsPerRun },
+      {
+        after: freshRow(catalogueSpellingRowsPerRun - 1),
+        first: freshRow(catalogueSpellingRowsPerRun),
+        rows: catalogueSpellingRowsPerRun,
+      },
+    ]);
+    expect(candidateWork).toBe(0);
+    expect(listings).toBe(2);
+    expect(state.log.info).not.toHaveBeenCalled();
+  });
+
+  it("still judges every catalogue timestamp past the cutoff that does not sort in time order", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const cutoffIso = new Date(NOW - 72 * HOUR_MS).toISOString();
+    const rows = {
+      expired: new Date(EXPIRED_AT).toISOString(),
+      // Sorts after the cutoff, but is an hour before it.
+      offsetSpelling: "2026-07-15T13:00:00+02:00",
+      // The shape toISOString writes, past the cutoff, and not a time at all.
+      hourTwentyFour: "2026-07-15T24:30:00.000Z",
+      freshCanonical: new Date(LIVE_AT).toISOString(),
+      freshWithoutMilliseconds: "2026-07-18T10:00:00Z",
+    };
+    expect(rows.offsetSpelling > cutoffIso && rows.hourTwentyFour > cutoffIso).toBe(true);
+    expect(Date.parse(rows.offsetSpelling)).toBeLessThan(NOW - 72 * HOUR_MS);
+    expect(Number.isNaN(Date.parse(rows.hourTwentyFour))).toBe(true);
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+       VALUES (?, ?, 'passthrough', ?, ?)`,
+    );
+    for (const [name, updatedAt] of Object.entries(rows)) {
+      insert.run(`agent:passthrough:openai:${name}`, `${name}-generation`, updatedAt, updatedAt);
+    }
+    const state = harness({ directory, proofByKey: new Map() });
+    const {
+      listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      listCatalogueRowsPastCutoff: _useDefaultPastCutoffPage,
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    expect(result).toMatchObject({
+      expiredCandidates: 3,
+      removed: 3,
+      deferred: 0,
+      batches: 1,
+      stopReason: "backlog_empty",
+    });
+    const remaining = db
+      .prepare("SELECT sessionKey FROM session_index ORDER BY sessionKey")
+      .all()
+      .map((row) => (row as { sessionKey: string }).sessionKey);
+    expect(remaining).toEqual([
+      "agent:passthrough:openai:freshCanonical",
+      "agent:passthrough:openai:freshWithoutMilliseconds",
+    ]);
+  });
+
+  it("keeps the two-hour quarantine grace although a run comes every ten minutes", async () => {
+    expect(PASSTHROUGH_REAPER_BOUNDS).toMatchObject({
+      intervalMs: 10 * MINUTE_MS,
+      quarantineGraceMs: 2 * HOUR_MS,
+    });
+    const directory = createDirectoryTree();
+    const key = "agent:passthrough:openai:grace";
+    const sessionId = "grace-generation";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map([
+        [
+          key,
+          proof({
+            key,
+            currentId: sessionId,
+            generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    const quarantined = () => readdirSync(directory).filter((name) => name.endsWith(".quarantine"));
+
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    expect(existsSync(live)).toBe(false);
+    expect(quarantined()).toHaveLength(1);
+
+    for (let elapsed = 10 * MINUTE_MS; elapsed < 2 * HOUR_MS; elapsed += 10 * MINUTE_MS) {
+      const runAt = NOW + elapsed;
+      state.dependencies.now = () => runAt;
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      expect(result.drainedQuarantines).toBe(0);
+      expect(quarantined()).toHaveLength(1);
+    }
+    state.dependencies.now = () => NOW + 2 * HOUR_MS;
+    const due = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(due.drainedQuarantines).toBe(1);
+    expect(quarantined()).toEqual([]);
+  });
+
+  it("yields to the event loop between batches and between two manifest visits", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxCandidatesPerBatch } = PASSTHROUGH_REAPER_BOUNDS;
+    // Stale catalogue rows of sessions the Store still holds as live make
+    // batches with no candidate in them, so no yield inside a batch can stand
+    // in for the one between batches.
+    const catalogueRows = Array.from({ length: 3 * maxCandidatesPerBatch }, (_, index) => ({
+      sessionKey: `agent:passthrough:openai:yield-${String(index).padStart(4, "0")}`,
+      sessionId: `yield-generation-${index}`,
+      agentId: "passthrough",
+      updatedAt: new Date(EXPIRED_AT).toISOString(),
+    }));
+    const storeRows: Array<[string, Record<string, unknown>]> = catalogueRows.map((row) => [
+      row.sessionKey,
+      { sessionId: row.sessionId, updatedAt: LIVE_AT },
+    ]);
+    const manifestNames = Array.from(
+      { length: 100 },
+      (_, index) => `.passthrough-reaper-yield-${String(index).padStart(4, "0")}.quarantine.json`,
+    );
+    const state = harness({ directory, storeRows, catalogueRows, proofByKey: new Map() });
+    const ticker = macrotaskTicker();
+    // Neither fake does I/O, so only the reaper's own yields let a macrotask in.
+    state.dependencies.listDirectory = async () => [...manifestNames];
+    const ticksAtManifestReads: number[] = [];
+    state.dependencies.readTextFile = async (filePath) => {
+      ticksAtManifestReads.push(ticker.read());
+      return quarantineManifest({
+        directory,
+        generationId: path.basename(filePath).slice(".passthrough-reaper-".length, -".quarantine.json".length),
+        observedAtMs: NOW,
+      });
+    };
+    const ticksAtCataloguePages: number[] = [];
+    const listExpiredCatalogueRows = state.dependencies.listExpiredCatalogueRows;
+    state.dependencies.listExpiredCatalogueRows = (cutoffIso, offset, limit) => {
+      ticksAtCataloguePages.push(ticker.read());
+      return listExpiredCatalogueRows(cutoffIso, offset, limit);
+    };
+
+    let result: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      ticker.stop();
+    }
+
+    expect(result).toMatchObject({ batches: 4, stopReason: "backlog_empty" });
+    // Two catalogue pages per batch and one in the last: each batch starts after
+    // another macrotask has run.
+    expect(ticksAtCataloguePages).toHaveLength(7);
+    for (const [index, ticks] of ticksAtCataloguePages.entries()) {
+      if (index > 0 && index % 2 === 0) {
+        expect(ticks).toBeGreaterThan(ticksAtCataloguePages[index - 1]);
+      }
+    }
+    // And the manifest walk lets one in between every two visits.
+    expect(ticksAtManifestReads).toHaveLength(manifestNames.length);
+    for (let index = 1; index < manifestNames.length; index += 1) {
+      expect(ticksAtManifestReads[index]).toBeGreaterThan(ticksAtManifestReads[index - 1]);
+    }
+  });
+
+  it("counts one quarantine failure an hour, so a short outage preserves nothing", async () => {
+    const { maxQuarantineFailures, quarantineFailureSpacingMs } = PASSTHROUGH_REAPER_BOUNDS;
+    expect(quarantineFailureSpacingMs).toBe(HOUR_MS);
+    const directory = createDirectoryTree();
+    const key = "agent:passthrough:openai:store-outage";
+    const sessionId = "store-outage-generation";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map([
+        [
+          key,
+          proof({
+            key,
+            currentId: sessionId,
+            generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const quarantine = path.join(
+      directory,
+      readdirSync(directory).find((name) => name.endsWith(".quarantine"))!,
+    );
+    const manifest = `${quarantine}.json`;
+    const preserved = () => readdirSync(directory).filter((name) => name.endsWith(".preserved"));
+    state.dependencies.readStoreEntry = () => ({ state: "unavailable" });
+    const runAt = async (offsetMs: number) => {
+      state.dependencies.now = () => NOW + offsetMs;
+      return reapPassthroughSessionsOnce(state.log, state.dependencies);
+    };
+
+    // A twenty-minute outage, as the ten-minute runs see it: one failure.
+    for (const minutes of [180, 190, 200]) {
+      await runAt(minutes * MINUTE_MS);
+    }
+    expect(preserved()).toEqual([]);
+    expect(JSON.parse(readFileSync(manifest, "utf8"))).toMatchObject({
+      failures: 1,
+      lastFailureAtMs: NOW + 180 * MINUTE_MS,
+    });
+
+    // An outage over the hours the cap was set against still preserves it.
+    for (let failure = 2; failure <= maxQuarantineFailures; failure += 1) {
+      await runAt((180 + (failure - 1) * 60) * MINUTE_MS);
+    }
+    expect(existsSync(manifest)).toBe(false);
+    expect(existsSync(quarantine)).toBe(true);
+    expect(preserved()).toHaveLength(1);
+  });
+
+  it("drains a mature quarantine once a short Store outage clears", async () => {
+    const directory = createDirectoryTree();
+    const key = "agent:passthrough:openai:outage-clears";
+    const sessionId = "outage-clears-generation";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map([
+        [
+          key,
+          proof({
+            key,
+            currentId: sessionId,
+            generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const readStoreEntry = state.dependencies.readStoreEntry;
+    state.dependencies.readStoreEntry = () => ({ state: "unavailable" });
+    for (const minutes of [180, 190, 200]) {
+      state.dependencies.now = () => NOW + minutes * MINUTE_MS;
+      await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    }
+    state.dependencies.readStoreEntry = readStoreEntry;
+    state.dependencies.now = () => NOW + 210 * MINUTE_MS;
+
+    const cleared = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(cleared.drainedQuarantines).toBe(1);
+    expect(readdirSync(directory).filter((name) => name.includes(".quarantine"))).toEqual([]);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".preserved"))).toEqual([]);
+  });
+
+  it("ends a run inside the scheduler's ceiling when its candidate batches are long", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxCandidatesPerBatch, runWorkBudgetMs } = PASSTHROUGH_REAPER_BOUNDS;
+    const schedulerCeilingMs = 30_000;
+    const { storeRows, proofs } = expiredBacklog(3 * maxCandidatesPerBatch, "ceiling");
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    // About 12s per batch of candidates, on a slow disk.
+    state.dependencies.deleteStoreEntry = async () => {
+      clock += 12_000 / maxCandidatesPerBatch;
+      return "conflict";
+    };
+    // Mature manifests whose transcripts have gone, 10ms a visit: every batch
+    // has quarantine work too.
+    const names = Array.from(
+      { length: 3 * maxCandidatesPerBatch },
+      (_, index) => `.passthrough-reaper-ceiling-${String(index).padStart(4, "0")}.quarantine.json`,
+    );
+    state.dependencies.listDirectory = async () => [...names];
+    state.dependencies.readTextFile = async (filePath) => {
+      clock += 10;
+      return quarantineManifest({
+        directory,
+        generationId: path.basename(filePath, ".quarantine.json"),
+        observedAtMs: NOW - 3 * HOUR_MS,
+      });
+    };
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const elapsedMs = clock - NOW;
+
+    expect(result).toMatchObject({
+      batches: 1,
+      expiredCandidates: maxCandidatesPerBatch,
+      stopReason: "time_budget",
+    });
+    expect(elapsedMs).toBeLessThan(runWorkBudgetMs);
+    expect(elapsedMs).toBeLessThan(schedulerCeilingMs);
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `undrainedQuarantines=${maxCandidatesPerBatch} deferred=0 stopped=time_budget`,
+      ),
+    );
+  });
+
+  it("ends a run within one item of its budget when both its walk and its candidates are slow", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxCandidatesPerBatch, runWorkBudgetMs, walkBudgetWhileCandidatesLeftMs } =
+      PASSTHROUGH_REAPER_BOUNDS;
+    const schedulerCeilingMs = 30_000;
+    const visitMs = 90;
+    const candidateMs = 30;
+    const { keys, storeRows, proofs } = expiredBacklog(3 * maxCandidatesPerBatch, "slow");
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    // Every row is kept, every time: an exact-delete conflict that persists.
+    const attempted: string[] = [];
+    state.dependencies.deleteStoreEntry = async (_storePath, sessionKey) => {
+      attempted.push(sessionKey);
+      clock += candidateMs;
+      return "conflict";
+    };
+    // Mature manifests whose transcripts have gone, on a slow disk.
+    const names = Array.from(
+      { length: 2 * maxCandidatesPerBatch },
+      (_, index) => `.passthrough-reaper-slow-${String(index).padStart(4, "0")}.quarantine.json`,
+    );
+    state.dependencies.listDirectory = async () => [...names];
+    state.dependencies.readTextFile = async (filePath) => {
+      clock += visitMs;
+      return quarantineManifest({
+        directory,
+        generationId: path.basename(filePath, ".quarantine.json"),
+        observedAtMs: NOW - 3 * HOUR_MS,
+      });
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const elapsedMs = clock - NOW;
+    const firstAttempts = attempted.splice(0);
+
+    // The walk stopped at its share, looking at the clock before every visit,
+    // and the candidates stopped at the budget rather than finishing the batch.
+    const visits = Math.ceil(walkBudgetWhileCandidatesLeftMs / visitMs);
+    const processed = Math.ceil((runWorkBudgetMs - visits * visitMs) / candidateMs);
+    expect(first).toMatchObject({
+      batches: 1,
+      undrainedQuarantines: visits,
+      expiredCandidates: processed,
+      stopReason: "time_budget",
+    });
+    expect(processed).toBeLessThan(maxCandidatesPerBatch);
+    expect(elapsedMs).toBeLessThanOrEqual(runWorkBudgetMs + candidateMs);
+    expect(elapsedMs).toBeLessThan(schedulerCeilingMs);
+    expect(firstAttempts).toEqual(keys.slice(0, processed));
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining(`batches=1 candidates=${processed} removed=0`),
+    );
+
+    // The next run is as slow, and carries on from the first candidate the
+    // stopped batch never reached: the rows it kept are not read again until
+    // the Store's next pass, and none of the rest waits for that pass.
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(second).toMatchObject({ expiredCandidates: processed, stopReason: "time_budget" });
+    expect(attempted.splice(0)).toEqual(keys.slice(processed, 2 * processed));
+
+    // So runs as slow as these reach every row, one stopped batch at a time.
+    const reached = new Set(keys.slice(0, 2 * processed));
+    let runs = 2;
+    while (reached.size < keys.length && runs < 10) {
+      await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      runs += 1;
+      for (const key of attempted.splice(0)) {
+        reached.add(key);
+      }
+    }
+    expect(reached.size).toBe(keys.length);
+    expect(runs).toBe(Math.ceil(keys.length / processed));
+  });
+
+  it("clears a catalogue-only backlog in one run, moving the catalogue offset back for removals", async () => {
+    const directory = createDirectoryTree();
+    const { maxCandidatesPerBatch } = PASSTHROUGH_REAPER_BOUNDS;
+    const count = 2 * maxCandidatesPerBatch + 200;
+    const proofs = new Map<string, ChatTrashProofSnapshotV1>();
+    const catalogueRows = Array.from({ length: count }, (_, index) => {
+      const sessionKey = `agent:passthrough:openai:catalogue-${String(index).padStart(4, "0")}`;
+      const sessionId = `catalogue-only-generation-${index}`;
+      proofs.set(
+        sessionKey,
+        proof({ key: sessionKey, currentId: sessionId, lineageStatus: "current_absent" }),
+      );
+      return {
+        sessionKey,
+        sessionId,
+        agentId: "passthrough",
+        updatedAt: new Date(EXPIRED_AT).toISOString(),
+      };
+    });
+    const state = harness({ directory, catalogueRows, proofByKey: proofs });
+    const pageOffsets: number[] = [];
+    const listExpiredCatalogueRows = state.dependencies.listExpiredCatalogueRows;
+    state.dependencies.listExpiredCatalogueRows = (cutoffIso, offset, limit) => {
+      pageOffsets.push(offset);
+      return listExpiredCatalogueRows(cutoffIso, offset, limit);
+    };
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(result).toMatchObject({
+      expiredCandidates: count,
+      removed: count,
+      batches: 3,
+      stopReason: "backlog_empty",
+    });
+    expect(state.metadataDeletes).toHaveLength(count);
+    // Each batch removed every row it read, so the next one reads from the start again.
+    const half = maxCandidatesPerBatch / 2;
+    expect(pageOffsets).toEqual([0, half, 0, half, 0]);
+  });
+
+  it("starts the next walk after the last manifest read, though the run removed manifests before it", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { maxQuarantinesPerBatch, maxQuarantineVisitsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    const retiredCount = 2 * maxQuarantinesPerBatch;
+    const total = maxQuarantineVisitsPerRun + 1_500;
+    const names = Array.from(
+      { length: total },
+      (_, index) => `.passthrough-reaper-cursor-${String(index).padStart(5, "0")}.quarantine.json`,
+    );
+    const listed = new Set(names);
+    const state = harness({ directory, proofByKey: new Map() });
+    state.dependencies.listDirectory = async () => [...listed];
+    const reads: string[] = [];
+    state.dependencies.readTextFile = async (filePath) => {
+      const name = path.basename(filePath);
+      reads.push(name);
+      // The first manifests are unreadable, so the walk retires them.
+      if (names.indexOf(name) < retiredCount) {
+        return "{}";
+      }
+      return quarantineManifest({
+        directory,
+        generationId: name.slice(".passthrough-reaper-".length, -".quarantine.json".length),
+        observedAtMs: NOW,
+      });
+    };
+    state.dependencies.rename = async (from) => {
+      listed.delete(path.basename(from));
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const firstReads = reads.splice(0);
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(first).toMatchObject({ undrainedQuarantines: retiredCount, stopReason: "visit_cap" });
+    expect(firstReads.at(-1)).toBe(names[maxQuarantineVisitsPerRun - 1]);
+    expect(listed.size).toBe(total - retiredCount);
+    expect(second).toMatchObject({ stopReason: "visit_cap" });
+    expect(reads[0]).toBe(names[maxQuarantineVisitsPerRun]);
+    expect(state.log.info).toHaveBeenCalledWith(
+      expect.stringContaining(`undrainedQuarantines=${retiredCount} deferred=0 stopped=visit_cap`),
+    );
+  });
+
+  it("stamps a quarantine with the time it was made, not the time its run started", async () => {
+    const directory = createDirectoryTree();
+    const key = "agent:passthrough:openai:late-stamp";
+    const sessionId = "late-stamp-generation";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map([
+        [
+          key,
+          proof({
+            key,
+            currentId: sessionId,
+            generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    // The run has been at work for a while when it reaches this candidate.
+    const captureProof = state.dependencies.captureProof;
+    state.dependencies.captureProof = ((...args: Parameters<typeof captureProof>) => {
+      clock += 15_000;
+      return captureProof(...args);
+    }) as typeof captureProof;
+
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    const manifest = readdirSync(directory).find((name) => name.endsWith(".quarantine.json"))!;
+    expect(JSON.parse(readFileSync(path.join(directory, manifest), "utf8")).observedAtMs).toBe(
+      NOW + 15_000,
+    );
+  });
+
+  it("carries the catalogue on from the first candidate a stopped batch never reached, though it kept every row before it", async () => {
+    const directory = createDirectoryTree();
+    const { maxCandidatesPerBatch, runWorkBudgetMs } = PASSTHROUGH_REAPER_BOUNDS;
+    const count = maxCandidatesPerBatch + 100;
+    const { catalogueRows, proofs } = catalogueOnlyBacklog(count, "kept");
+    const state = harness({ directory, catalogueRows, proofByKey: proofs });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    // Every row is kept on every visit, and each takes 50ms, in both runs.
+    const attempted: string[] = [];
+    state.dependencies.deleteMetadataExact = (sessionKey) => {
+      attempted.push(sessionKey);
+      clock += 50;
+      return { catalogueDeleted: false, trashDeleted: false };
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const processed = runWorkBudgetMs / 50;
+    expect(first).toMatchObject({
+      batches: 1,
+      expiredCandidates: processed,
+      stopReason: "time_budget",
+    });
+    expect(attempted.splice(0)).toEqual(
+      catalogueRows.slice(0, processed).map((row) => row.sessionKey),
+    );
+
+    // Read again from the batch's start, the kept rows would take the whole
+    // budget on every run and the rows behind them would never be reached.
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(second).toMatchObject({
+      expiredCandidates: count - processed,
+      stopReason: "backlog_empty",
+    });
+    expect(attempted).toEqual(catalogueRows.slice(processed).map((row) => row.sessionKey));
+  });
+
+  it("moves each source of a stopped batch back to its first unprocessed row, past the rows removed before it", async () => {
+    const directory = createDirectoryTree();
+    const { maxCandidatesPerBatch } = PASSTHROUGH_REAPER_BOUNDS;
+    const { keys: storeKeys, storeRows, proofs } = expiredBacklog(600, "turns-store");
+    const { catalogueRows: orphans, proofs: orphanProofs } = catalogueOnlyBacklog(600, "turns-catalogue");
+    for (const [key, snapshot] of orphanProofs) {
+      proofs.set(key, snapshot);
+    }
+    // One session in both sources: first in the catalogue's order, and in the
+    // Store's second batch, where it is removed.
+    const shared = storeKeys[260];
+    const catalogueRows = [
+      {
+        sessionKey: shared,
+        sessionId: String(storeRows[260][1].sessionId),
+        agentId: "passthrough",
+        updatedAt: new Date(EXPIRED_AT).toISOString(),
+      },
+      ...orphans,
+    ];
+    const state = harness({ directory, storeRows, catalogueRows, proofByKey: proofs });
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    // The first batch's candidates take 10ms each and the second's 60ms, so
+    // the second batch starts, and its time runs out halfway through it.
+    const attempted: string[] = [];
+    let timed = true;
+    const captureProof = state.dependencies.captureProof;
+    state.dependencies.captureProof = ((...args: Parameters<typeof captureProof>) => {
+      attempted.push(args[0].sessionKey);
+      if (timed) {
+        clock += attempted.length <= maxCandidatesPerBatch ? 10 : 60;
+      }
+      return captureProof(...args);
+    }) as typeof captureProof;
+    // Every Store row is kept but the shared one, and so is every catalogue
+    // row but the first ten the second batch reads.
+    const deleteStoreEntry = state.dependencies.deleteStoreEntry;
+    state.dependencies.deleteStoreEntry = async (storePath, sessionKey, expectation) =>
+      sessionKey === shared ? deleteStoreEntry(storePath, sessionKey, expectation) : "conflict";
+    const removable = new Set([shared, ...orphans.slice(249, 259).map((row) => row.sessionKey)]);
+    const deleteMetadataExact = state.dependencies.deleteMetadataExact;
+    state.dependencies.deleteMetadataExact = (sessionKey, ...rest) =>
+      removable.has(sessionKey)
+        ? deleteMetadataExact(sessionKey, ...rest)
+        : { catalogueDeleted: false, trashDeleted: false };
+    const pageOffsets = { store: [] as number[], catalogue: [] as number[] };
+    const listStoreRows = state.dependencies.listStoreRows;
+    state.dependencies.listStoreRows = (storePath, offset, limit) => {
+      pageOffsets.store.push(offset);
+      return listStoreRows(storePath, offset, limit);
+    };
+    const listExpiredCatalogueRows = state.dependencies.listExpiredCatalogueRows;
+    state.dependencies.listExpiredCatalogueRows = (cutoffIso, offset, limit) => {
+      pageOffsets.catalogue.push(offset);
+      return listExpiredCatalogueRows(cutoffIso, offset, limit);
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    // The first batch: the Store's rows 0 to 250 and the catalogue's 249
+    // orphans after the shared row. The second: half of each source's next
+    // 250, taken in turn, the shared row and ten orphans among them.
+    expect(first).toMatchObject({
+      batches: 2,
+      expiredCandidates: maxCandidatesPerBatch + 250,
+      removed: 11,
+      stopReason: "time_budget",
+    });
+    expect(attempted.slice(maxCandidatesPerBatch, maxCandidatesPerBatch + 4)).toEqual([
+      storeKeys[251],
+      orphans[249].sessionKey,
+      storeKeys[252],
+      orphans[250].sessionKey,
+    ]);
+    expect(attempted.at(-1)).toBe(orphans[373].sessionKey);
+    attempted.splice(0);
+    pageOffsets.store.splice(0);
+    pageOffsets.catalogue.splice(0);
+
+    timed = false;
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    // The Store's first unprocessed row is its 376th, one place on since the
+    // shared row went. The catalogue's is the orphan at 375, eleven places
+    // on: ten orphans removed before it in its batch, and the shared row,
+    // which its first batch had passed.
+    expect(pageOffsets.store[0]).toBe(375);
+    expect(pageOffsets.catalogue[0]).toBe(364);
+    expect(attempted.slice(0, 2)).toEqual([storeKeys[376], orphans[374].sessionKey]);
+  });
+
+  it("leaves the cursor past the cutoff before the first row a stopped batch never reached", async () => {
+    const directory = createDirectoryTree();
+    const { runWorkBudgetMs, catalogueSpellingRowsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    // 300 kept rows before the cutoff, then a full page past it: 200 rows whose
+    // updatedAt sorts past the cutoff while naming a time before it, and fresh
+    // ones behind them.
+    const { catalogueRows: expired, proofs } = catalogueOnlyBacklog(300, "range");
+    const misspelt = Array.from({ length: 200 }, (_, index) => ({
+      sessionKey: `agent:passthrough:openai:offset-spelling-${String(index).padStart(4, "0")}`,
+      sessionId: `offset-spelling-generation-${index}`,
+      agentId: "passthrough",
+      updatedAt: "2026-07-15T13:00:00+02:00",
+    }));
+    for (const row of misspelt) {
+      proofs.set(
+        row.sessionKey,
+        proof({ key: row.sessionKey, currentId: row.sessionId, lineageStatus: "current_absent" }),
+      );
+    }
+    const fresh = Array.from({ length: catalogueSpellingRowsPerRun }, (_, index) => ({
+      sessionKey: `agent:passthrough:openai:fresh-past-cutoff-${String(index).padStart(4, "0")}`,
+      sessionId: `fresh-past-cutoff-generation-${index}`,
+      agentId: "passthrough",
+      updatedAt: new Date(LIVE_AT + index).toISOString(),
+    }));
+    // In (updatedAt, sessionKey) order, as the keyset reads them.
+    const pastCutoff = [...misspelt, ...fresh];
+    const state = harness({
+      directory,
+      catalogueRows: [...expired, ...misspelt],
+      proofByKey: proofs,
+    });
+    state.dependencies.listExpiredCatalogueRows = (_cutoffIso, offset, limit) =>
+      expired.slice(offset, offset + limit);
+    const afters: Array<string | null> = [];
+    state.dependencies.listCatalogueRowsPastCutoff = (_cutoffIso, after, limit) => {
+      afters.push(after?.sessionKey ?? null);
+      return pastCutoff
+        .filter(
+          (row) =>
+            !after ||
+            row.updatedAt > after.updatedAt ||
+            (row.updatedAt === after.updatedAt && row.sessionKey > after.sessionKey),
+        )
+        .slice(0, limit);
+    };
+    let clock = NOW;
+    let slow = true;
+    state.dependencies.now = () => clock;
+    // Every row is kept, and the first run's take 50ms each.
+    const attempted: string[] = [];
+    state.dependencies.deleteMetadataExact = (sessionKey) => {
+      attempted.push(sessionKey);
+      if (slow) {
+        clock += 50;
+      }
+      return { catalogueDeleted: false, trashDeleted: false };
+    };
+    const misspeltKeys = (keys: readonly string[]) =>
+      keys.filter((key) => key.includes("offset-spelling"));
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    // The range's 300 and the page's first 100 misspelt rows, then the budget.
+    const processed = runWorkBudgetMs / 50;
+    expect(first).toMatchObject({
+      batches: 1,
+      expiredCandidates: processed,
+      stopReason: "time_budget",
+    });
+    expect(misspeltKeys(attempted.splice(0))).toEqual(
+      misspelt.slice(0, processed - expired.length).map((row) => row.sessionKey),
+    );
+
+    slow = false;
+    const second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    // The next page starts after the last row the stopped batch processed:
+    // neither past the page, where the rest would wait for the cursor to come
+    // round again, nor back at the cutoff.
+    expect(afters).toEqual([null, misspelt[processed - expired.length - 1].sessionKey]);
+    expect(second).toMatchObject({ stopReason: "backlog_empty" });
+    expect(misspeltKeys(attempted)).toEqual(
+      misspelt.slice(processed - expired.length).map((row) => row.sessionKey),
+    );
+  });
+
+  it("lets another macrotask run between every two candidates, though none of them does real I/O", async () => {
+    const directory = createDirectoryTree();
+    // Catalogue-only orphans whose transcripts have gone: each does its exact
+    // deletes, a commit each in the real catalogue, and no file work at all.
+    const count = 60;
+    const { catalogueRows, proofs } = catalogueOnlyBacklog(count, "orphan");
+    const state = harness({ directory, catalogueRows, proofByKey: proofs });
+    const ticker = macrotaskTicker();
+    const ticksAtDeletes: number[] = [];
+    const deleteMetadataExact = state.dependencies.deleteMetadataExact;
+    state.dependencies.deleteMetadataExact = (...args) => {
+      ticksAtDeletes.push(ticker.read());
+      return deleteMetadataExact(...args);
+    };
+
+    let result: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      ticker.stop();
+    }
+
+    expect(result).toMatchObject({ expiredCandidates: count, removed: count, deferred: 0 });
+    expect(ticksAtDeletes).toHaveLength(count);
+    for (let index = 1; index < count; index += 1) {
+      expect(ticksAtDeletes[index]).toBeGreaterThan(ticksAtDeletes[index - 1]);
+    }
+  });
+
+  it("judges a misspelled timestamp deep among the fresh catalogue rows within a bounded number of runs", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const { catalogueSpellingRowsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+       VALUES (?, ?, 'passthrough', ?, ?)`,
+    );
+    const freshCount = 2 * catalogueSpellingRowsPerRun + 100;
+    db.exec("BEGIN");
+    for (let index = 0; index < freshCount; index += 1) {
+      const updatedAt = new Date(LIVE_AT + index).toISOString();
+      insert.run(
+        `agent:passthrough:openai:deep-fresh-${String(index).padStart(5, "0")}`,
+        `deep-fresh-generation-${index}`,
+        updatedAt,
+        updatedAt,
+      );
+    }
+    // Sorts after every fresh row, and names no time at all.
+    const misspelledKey = "agent:passthrough:openai:misspelled";
+    const misspelled = "2026-07-18T99:00:00.000Z";
+    expect(Number.isNaN(Date.parse(misspelled))).toBe(true);
+    insert.run(misspelledKey, "misspelled-generation", misspelled, misspelled);
+    db.exec("COMMIT");
+    const state = harness({
+      directory,
+      proofByKey: new Map([
+        [
+          misspelledKey,
+          proof({
+            key: misspelledKey,
+            currentId: "misspelled-generation",
+            lineageStatus: "current_absent",
+          }),
+        ],
+      ]),
+    });
+    const {
+      listExpiredCatalogueRows: _useDefaultCatalogueScan,
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+    // The real page, with where it was read from and the row it starts with.
+    const pages: Array<{ after: string | null; first: string | undefined }> = [];
+    overrides.listCatalogueRowsPastCutoff = (cutoffIso, after, limit) => {
+      const rows = [
+        ...PASSTHROUGH_CATALOGUE_QUERIES.listCatalogueRowsPastCutoff(cutoffIso, after, limit),
+      ];
+      pages.push({ after: after?.sessionKey ?? null, first: rows[0]?.sessionKey });
+      return rows;
+    };
+    const lookUp = db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?");
+    const listed = () => lookUp.get(misspelledKey) !== undefined;
+    const fresh = (index: number) =>
+      `agent:passthrough:openai:deep-fresh-${String(index).padStart(5, "0")}`;
+
+    const results: Array<Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>> = [];
+    const stillListed: boolean[] = [];
+    for (let run = 0; run < 4; run += 1) {
+      results.push(await reapPassthroughSessionsOnce(state.log, overrides));
+      stillListed.push(listed());
+    }
+
+    // One page of fresh rows a run: the third reaches it.
+    expect(stillListed).toEqual([true, true, false, false]);
+    expect(results.map((result) => result.expiredCandidates)).toEqual([0, 0, 1, 0]);
+    expect(results[2]).toMatchObject({ removed: 1, deferred: 0, stopReason: "backlog_empty" });
+    // Each page reads on from the last row of the one before, and the page
+    // after the last row past the cutoff starts at the cutoff again.
+    expect(pages).toEqual([
+      { after: null, first: fresh(0) },
+      { after: fresh(catalogueSpellingRowsPerRun - 1), first: fresh(catalogueSpellingRowsPerRun) },
+      {
+        after: fresh(2 * catalogueSpellingRowsPerRun - 1),
+        first: fresh(2 * catalogueSpellingRowsPerRun),
+      },
+      { after: null, first: fresh(0) },
+    ]);
+  });
+
+  it("reads the page past the cutoff from the cutoff once the cutoff has passed its cursor", () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const cutoff = NOW - 72 * HOUR_MS;
+    const cutoffIso = new Date(cutoff).toISOString();
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+       VALUES (?, ?, 'passthrough', ?, ?)`,
+    );
+    const rows = {
+      cursor: new Date(cutoff - 2 * HOUR_MS).toISOString(),
+      // Between the cursor and the cutoff: the expired range's to read now.
+      sinceExpired: new Date(cutoff - HOUR_MS).toISOString(),
+      atCutoff: cutoffIso,
+      fresh: new Date(cutoff + HOUR_MS).toISOString(),
+    };
+    for (const [name, updatedAt] of Object.entries(rows)) {
+      insert.run(`agent:passthrough:openai:${name}`, `${name}-generation`, updatedAt, updatedAt);
+    }
+    const read = (after: { updatedAt: string; sessionKey: string } | null) =>
+      [...PASSTHROUGH_CATALOGUE_QUERIES.listCatalogueRowsPastCutoff(cutoffIso, after, 10)].map(
+        (row) => row.sessionKey,
+      );
+
+    // A cursor an earlier run left, which the cutoff has since passed.
+    expect(read({ updatedAt: rows.cursor, sessionKey: "agent:passthrough:openai:cursor" })).toEqual([
+      "agent:passthrough:openai:atCutoff",
+      "agent:passthrough:openai:fresh",
+    ]);
+    // A cursor still past the cutoff reads on after it.
+    expect(read({ updatedAt: rows.atCutoff, sessionKey: "agent:passthrough:openai:atCutoff" })).toEqual(
+      ["agent:passthrough:openai:fresh"],
+    );
+  });
+
+  it("reports a run whose Store or quarantine listing failed, rather than an empty backlog", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const storeDown = harness({ directory, proofByKey: new Map() });
+    storeDown.dependencies.listStoreRows = () => {
+      throw new Error("database is locked");
+    };
+    const walkDown = harness({ directory, proofByKey: new Map() });
+    walkDown.dependencies.listDirectory = async () => {
+      throw Object.assign(new Error("EIO: i/o error, scandir"), { code: "EIO" });
+    };
+    // No directory holds no quarantines: that run has found an empty backlog.
+    const noDirectory = harness({ directory, proofByKey: new Map() });
+    noDirectory.dependencies.listDirectory = async () => {
+      throw Object.assign(new Error("ENOENT: no such file or directory, scandir"), {
+        code: "ENOENT",
+      });
+    };
+
+    const results = [];
+    for (const state of [storeDown, walkDown, noDirectory]) {
+      results.push(await reapPassthroughSessionsOnce(state.log, state.dependencies));
+    }
+
+    expect(results.map((result) => result.stopReason)).toEqual([
+      "source_failed",
+      "source_failed",
+      "backlog_empty",
+    ]);
+    for (const state of [storeDown, walkDown]) {
+      expect(state.log.info).toHaveBeenCalledTimes(1);
+      expect(state.log.info).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "batches=1 candidates=0 removed=0 drainedQuarantines=0 undrainedQuarantines=0 " +
+            "deferred=0 stopped=source_failed",
+        ),
+      );
+    }
+    expect(noDirectory.log.info).not.toHaveBeenCalled();
+  });
+
+  it("lists the directory again after a failed listing, so one EMFILE leaves one candidate unproven", async () => {
+    // The real minter, which resolves candidates from the state directory and
+    // the config home, so both point into the fixture.
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-emfile-")));
+    temporaryDirectories.push(root);
+    const home = path.join(root, "home");
+    const directory = path.join(home, ".1p", "agents", "passthrough", "sessions");
+    mkdirSync(directory, { recursive: true });
+    for (const name of ["PLAYER_ONE_HOME", "HOME", "USERPROFILE"]) {
+      vi.stubEnv(name, home);
+    }
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, ".1p"));
+    const count = 30;
+    const storeRows: Array<[string, Record<string, unknown>]> = [];
+    const transcripts: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const sessionId = `cccccccc-cccc-4ccc-8ccc-${index.toString(16).padStart(12, "0")}`;
+      const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+      transcripts.push(live);
+      storeRows.push([
+        `agent:passthrough:openai:emfile-${String(index).padStart(2, "0")}`,
+        { sessionId, updatedAt: EXPIRED_AT, sessionFile: live },
+      ]);
+    }
+    const state = harness({ directory, storeRows, proofByKey: new Map() });
+    state.dependencies.captureProof = captureChatTrashProof;
+    // One EMFILE on the capture's listing of the directory, as a busy gateway
+    // can meet.
+    const emfile = () =>
+      Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+    const readdirSyncOriginal = fs.readdirSync.bind(fs);
+    let readdirSyncFailed = false;
+    vi.spyOn(fs, "readdirSync").mockImplementation(((target: fs.PathLike, options?: unknown) => {
+      if (!readdirSyncFailed && path.resolve(String(target)) === directory) {
+        readdirSyncFailed = true;
+        throw emfile();
+      }
+      return readdirSyncOriginal(target, options as never);
+    }) as never);
+
+    let result: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(readdirSyncFailed).toBe(true);
+    expect(result).toMatchObject({ expiredCandidates: count, removed: count, deferred: 0 });
+    // The candidate that met the failure is unproven, so its references went
+    // and its transcript stayed. Every later one listed the directory afresh.
+    expect(transcripts.filter((file) => existsSync(file))).toEqual([transcripts[0]]);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".quarantine"))).toHaveLength(
+      count - 1,
+    );
   });
 });

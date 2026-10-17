@@ -469,39 +469,39 @@ describe("chat Trash transcript proof", () => {
     readdir.mockRestore();
   });
 
-  it("replays a cached directory probe failure into every proof in the capture pass", () => {
+  it("records a directory probe failure in the capture that met it, and lists the directory again for the next", () => {
     writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
     const originalReaddir = fs.readdirSync;
+    let denied = true;
     const readdir = vi.spyOn(fs, "readdirSync").mockImplementation(((directory: fs.PathLike, options?: unknown) => {
-      if (path.resolve(String(directory)) === path.resolve(sessionsDir)) {
+      if (denied && path.resolve(String(directory)) === path.resolve(sessionsDir)) {
         throw Object.assign(new Error("denied"), { code: "EACCES" });
       }
       return originalReaddir(directory, options as never);
     }) as typeof fs.readdirSync);
     const captureContext = createChatTrashProofCaptureContext();
+    const capture = (sessionKey: string) =>
+      captureChatTrashProof({ sessionKey, agentId: "main", currentSessionId: CURRENT_ID, storePath, captureContext });
 
-    const first = captureChatTrashProof({
-      sessionKey: "agent:main:first-probe",
-      agentId: "main",
-      currentSessionId: CURRENT_ID,
-      storePath,
-      captureContext,
-    });
-    const second = captureChatTrashProof({
-      sessionKey: "agent:main:second-probe",
-      agentId: "main",
-      currentSessionId: CURRENT_ID,
-      storePath,
-      captureContext,
-    });
+    const first = capture("agent:main:first-probe");
+    const second = capture("agent:main:second-probe");
+    denied = false;
+    const third = capture("agent:main:third-probe");
+    const fourth = capture("agent:main:fourth-probe");
 
+    // Each capture that met the failure records it, and none hands it on: a
+    // transient failure must not leave the rest of a pass unproven (#10).
     expect(first.lineageStatus).toBe("probe_error");
     expect(second.lineageStatus).toBe("probe_error");
     expect(first.probeErrors.map((error) => error.code)).toContain("EACCES");
     expect(second.probeErrors.map((error) => error.code)).toContain("EACCES");
+    expect(third.lineageStatus).toBe("complete");
+    expect(third.probeErrors).toEqual([]);
+    expect(fourth.lineageStatus).toBe("complete");
+    // A listing that succeeded is still reused for the rest of the pass.
     expect(
       readdir.mock.calls.filter(([directory]) => path.resolve(String(directory)) === path.resolve(sessionsDir)),
-    ).toHaveLength(1);
+    ).toHaveLength(3);
   });
 
   it("keeps shared capture inventories scoped to each agent's candidate directories", () => {

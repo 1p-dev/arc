@@ -807,7 +807,27 @@ export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams):
     probeErrors: evidence.probeErrors.toSorted((left, right) => left.path.localeCompare(right.path)),
     issues: evidence.issues,
   };
+  forgetFailedListings(params.captureContext);
   return deepFreeze(snapshot);
+}
+
+/**
+ * A capture context hands later captures the listings that succeeded, never
+ * one that failed. The capture that met the failure has recorded it as a probe
+ * error. Kept, it would make every later capture in the pass report the same
+ * error and come out unproven, so one transient EMFILE on a listing would
+ * leave a whole reaper run's transcripts unproven, and the reaper retires an
+ * unproven chat's references while leaving its files where they are (#10).
+ */
+function forgetFailedListings(captureContext: ChatTrashProofCaptureContext | undefined): void {
+  if (!captureContext) {
+    return;
+  }
+  for (const [directory, inventory] of captureContext.inventories) {
+    if (inventory.scanError !== undefined) {
+      captureContext.inventories.delete(directory);
+    }
+  }
 }
 
 export type ChatTrashDeletedArchiveRestoreResult = Readonly<{

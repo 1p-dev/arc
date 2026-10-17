@@ -35,15 +35,63 @@ import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_SESSION_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:`;
 const RETENTION_MS = 72 * 60 * 60 * 1000;
-const REAP_INTERVAL_MS = 60 * 60 * 1000;
-const MAX_CANDIDATES_PER_SWEEP = 500;
-const RESERVED_CANDIDATES_PER_SOURCE = MAX_CANDIDATES_PER_SWEEP / 2;
-const MAX_SCANNED_ROWS_PER_SOURCE_PER_SWEEP = MAX_CANDIDATES_PER_SWEEP;
-const QUARANTINE_GRACE_MS = 2 * REAP_INTERVAL_MS;
-const MAX_QUARANTINES_PER_SWEEP = 500;
+// Every ten minutes, so a backlog drains several times an hour, while a run
+// with nothing to do costs bounded scans only (#10).
+const REAP_INTERVAL_MS = 10 * 60 * 1000;
+// Its own figure, not derived from the interval: running more often must not
+// shorten the wait a quarantined transcript serves before it is removed.
+const QUARANTINE_GRACE_MS = 2 * 60 * 60 * 1000;
+// One batch: the work one sweep did before #10. A run does batches until its
+// backlog is empty or one of the run's bounds below is reached.
+const MAX_CANDIDATES_PER_BATCH = 500;
+const RESERVED_CANDIDATES_PER_SOURCE = MAX_CANDIDATES_PER_BATCH / 2;
+const MAX_SCANNED_ROWS_PER_SOURCE_PER_BATCH = MAX_CANDIDATES_PER_BATCH;
+// Mature (or invalid) manifests one batch handles. A manifest still inside its
+// grace costs one read and none of this budget.
+const MAX_QUARANTINES_PER_BATCH = 500;
+// Manifests one run reads, young ones included, so a directory of young
+// quarantines cannot make one run read without end.
+const MAX_QUARANTINE_VISITS_PER_RUN = 5_000;
+// Inside the maintenance scheduler's 30s default ceiling, so a run ends before
+// the scheduler reports it. The manifest walk and the candidate loop look at
+// the clock before every item, and a batch's candidate half starts only while
+// the last one would still fit in what is left.
+const RUN_WORK_BUDGET_MS = 20_000;
+// The manifest walk's share of the budget while candidates are left, so a walk
+// slowed by its disk cannot take the time the candidates need (#10).
+const WALK_BUDGET_WHILE_CANDIDATES_LEFT_MS = RUN_WORK_BUDGET_MS / 2;
+// A last bound on one run, whatever the clock says.
+const MAX_BATCHES_PER_RUN = 20;
+// Catalogue rows at or past the cutoff a run reads, in a single page, once it
+// has read the expired range to its end, to find the rows whose updatedAt is
+// not in the canonical form the expired range relies on. The next such run
+// reads on from the last row read, so once the backlog has cleared every such
+// row is judged within ceil(fresh rows / 2,000) runs, and a run with nothing
+// to do never walks the whole fresh population (#10). A run that stops before
+// the end of the expired range reads no page and leaves the cursor where it was.
+const CATALOGUE_SPELLING_ROWS_PER_RUN = 2_000;
+// A mature quarantine that keeps failing is preserved on its third failure.
 const MAX_QUARANTINE_FAILURES = 3;
+// At most one failure counts per hour, the interval the cap was set against, so
+// the three span two hours or more however often the reaper runs: a short Store
+// or catalogue outage must not preserve every quarantine it touches (#10).
+const QUARANTINE_FAILURE_SPACING_MS = 60 * 60 * 1000;
 const QUARANTINE_MANIFEST_SUFFIX = ".quarantine.json";
-const YIELD_EVERY_CANDIDATES = 25;
+
+/** The reaper's bounds, for tests that drive a run to one of them. */
+export const PASSTHROUGH_REAPER_BOUNDS = Object.freeze({
+  intervalMs: REAP_INTERVAL_MS,
+  quarantineGraceMs: QUARANTINE_GRACE_MS,
+  maxCandidatesPerBatch: MAX_CANDIDATES_PER_BATCH,
+  maxQuarantinesPerBatch: MAX_QUARANTINES_PER_BATCH,
+  maxQuarantineVisitsPerRun: MAX_QUARANTINE_VISITS_PER_RUN,
+  runWorkBudgetMs: RUN_WORK_BUDGET_MS,
+  walkBudgetWhileCandidatesLeftMs: WALK_BUDGET_WHILE_CANDIDATES_LEFT_MS,
+  maxBatchesPerRun: MAX_BATCHES_PER_RUN,
+  catalogueSpellingRowsPerRun: CATALOGUE_SPELLING_ROWS_PER_RUN,
+  maxQuarantineFailures: MAX_QUARANTINE_FAILURES,
+  quarantineFailureSpacingMs: QUARANTINE_FAILURE_SPACING_MS,
+});
 
 type ReaperSessionEntry = SessionEntry;
 
@@ -67,6 +115,12 @@ type CatalogueCandidate = {
   sessionId: string;
   agentId: string;
   updatedAt: string;
+};
+
+/** A catalogue row's place in (updatedAt, sessionKey) order. */
+type CatalogueCursor = {
+  updatedAt: string;
+  sessionKey: string;
 };
 
 type ReapCandidate = {
@@ -123,6 +177,11 @@ type QuarantineManifestV1 = {
   observedAtMs: number;
   revalidations: number;
   failures: number;
+  /**
+   * When the last counted failure was recorded. Optional: a manifest an older
+   * build wrote has none, parses as before, and counts its next failure.
+   */
+  lastFailureAtMs?: number;
   observation: QuarantineObservation;
   cleanup?: {
     proof: ChatTrashProofSnapshotV1;
@@ -135,11 +194,35 @@ interface Logger {
   warn: (msg: string) => void;
 }
 
+/**
+ * Why a run ended. `backlog_empty`: both candidate sources were scanned to
+ * their end and every quarantine manifest was visited. `time_budget`: the run's
+ * work budget was spent, or would have been by one more candidate half, with
+ * work left. `visit_cap`: nothing else was left, but some manifests were not
+ * visited this run. `batch_cap`: the run did its last allowed batch with work
+ * left. `source_failed`: nothing else was left, but reading the Store, the
+ * catalogue or the quarantine manifests failed, so the run could not tell
+ * whether a backlog was left. The next run carries on from where this one
+ * stopped in every case.
+ */
+export type PassthroughReapStopReason = "backlog_empty" | "time_budget" | "visit_cap" | "batch_cap" | "source_failed";
+
+/** One run's totals, across every batch it did. */
 export type PassthroughReapResult = Readonly<{
   scannedStoreRows: number;
   expiredCandidates: number;
   removed: number;
   deferred: number;
+  /** Batches begun. The last can stop after its quarantine half. */
+  batches: number;
+  /** Quarantined transcripts removed after their grace. */
+  drainedQuarantines: number;
+  /**
+   * Mature or invalid manifests the run handled without removing their
+   * transcript: preserved, restored, revalidated, or left for a later run.
+   */
+  undrainedQuarantines: number;
+  stopReason: PassthroughReapStopReason;
 }>;
 
 export type PassthroughReaperDependencies = {
@@ -159,6 +242,16 @@ export type PassthroughReaperDependencies = {
   ) => Promise<"deleted" | "missing" | "conflict" | "unavailable">;
   restoreStoreEntryIfAbsent: (storePath: string, sessionKey: string, entry: ReaperSessionEntry) => Promise<boolean>;
   listExpiredCatalogueRows: (cutoffIso: string, offset: number, limit: number) => Iterable<CatalogueCandidate>;
+  /**
+   * Passthrough catalogue rows at or past the cutoff, in (updatedAt,
+   * sessionKey) order, after `after` when it is given. The reaper judges the
+   * ones whose updatedAt is not canonical, which the expired range cannot see.
+   */
+  listCatalogueRowsPastCutoff: (
+    cutoffIso: string,
+    after: CatalogueCursor | null,
+    limit: number,
+  ) => Iterable<CatalogueCandidate>;
   captureMetadataIdentity: (sessionKey: string) => MetadataIdentityExpectation;
   deleteMetadataExact: (
     sessionKey: string,
@@ -493,17 +586,82 @@ function deleteMetadataExact(
   }
 }
 
-function listExpiredCatalogueRows(_cutoffIso: string, offset: number, limit: number): Iterable<CatalogueCandidate> {
+/**
+ * The passthrough catalogue rows that sort before the cutoff, in order: a
+ * range on the (agentId, updatedAt, sessionKey) index, with a lookup of each
+ * row's sessionId, so the source ends at the cutoff rather than after every
+ * fresh row, and its last page costs a few rows (#10).
+ * The rows past the cutoff that this range cannot judge, those whose updatedAt
+ * is not canonical, are read a page a run by listCatalogueRowsPastCutoff.
+ */
+function listExpiredCatalogueRows(cutoffIso: string, offset: number, limit: number): Iterable<CatalogueCandidate> {
   return getChatCatalogDb()
     .prepare(
       `SELECT sessionKey, sessionId, agentId, updatedAt
          FROM session_index
-        WHERE agentId = ?
+        WHERE agentId = ? AND updatedAt < ?
         ORDER BY updatedAt, sessionKey
         LIMIT ? OFFSET ?`,
     )
-    .iterate(PASSTHROUGH_AGENT_ID, limit, offset) as Iterable<CatalogueCandidate>;
+    .iterate(PASSTHROUGH_AGENT_ID, cutoffIso, limit, offset) as Iterable<CatalogueCandidate>;
 }
+
+/**
+ * One page of the passthrough catalogue rows at or past the cutoff, after
+ * `after` in (updatedAt, sessionKey) order, or from the cutoff. Either way a
+ * range on the (agentId, updatedAt, sessionKey) index, so a page costs its own
+ * rows wherever it starts.
+ */
+function listCatalogueRowsPastCutoff(
+  cutoffIso: string,
+  after: CatalogueCursor | null,
+  limit: number,
+): Iterable<CatalogueCandidate> {
+  const db = getChatCatalogDb();
+  // A cursor the cutoff has since passed reads from the cutoff: the rows
+  // between the two now belong to the expired range.
+  if (after && after.updatedAt >= cutoffIso) {
+    return db
+      .prepare(
+        `SELECT sessionKey, sessionId, agentId, updatedAt
+           FROM session_index
+          WHERE agentId = ? AND (updatedAt, sessionKey) > (?, ?)
+          ORDER BY updatedAt, sessionKey
+          LIMIT ?`,
+      )
+      .iterate(PASSTHROUGH_AGENT_ID, after.updatedAt, after.sessionKey, limit) as Iterable<CatalogueCandidate>;
+  }
+  return db
+    .prepare(
+      `SELECT sessionKey, sessionId, agentId, updatedAt
+         FROM session_index
+        WHERE agentId = ? AND updatedAt >= ?
+        ORDER BY updatedAt, sessionKey
+        LIMIT ?`,
+    )
+    .iterate(PASSTHROUGH_AGENT_ID, cutoffIso, limit) as Iterable<CatalogueCandidate>;
+}
+
+/**
+ * Whether `value` is exactly what toISOString writes for the time it names.
+ * Such strings are 24 characters with a four-digit year, so they sort in time
+ * order: one at or past the cutoff's own string is at or past the cutoff, and
+ * the candidate check would skip it as fresh. Any other spelling at or past
+ * the cutoff, malformed ones included, has to be judged.
+ */
+function isCanonicalIsoTimestamp(value: unknown): boolean {
+  if (typeof value !== "string" || value.length !== 24) {
+    return false;
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+/** The catalogue source's two queries, for tests that count what they read. */
+export const PASSTHROUGH_CATALOGUE_QUERIES = Object.freeze({
+  listExpiredCatalogueRows,
+  listCatalogueRowsPastCutoff,
+});
 
 const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   now: Date.now,
@@ -529,6 +687,7 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
     return SessionStore.getStrict(storePath, sessionKey).state === "found";
   },
   listExpiredCatalogueRows,
+  listCatalogueRowsPastCutoff,
   captureMetadataIdentity: captureExactMetadataIdentity,
   deleteMetadataExact,
   captureProof: captureChatTrashProof,
@@ -656,10 +815,26 @@ function parseQuarantineManifest(raw: string): QuarantineManifestV1 | null {
     ) {
       return null;
     }
-    return { ...(parsed as QuarantineManifestV1), failures: parsed.failures ?? 0 };
+    // An unreadable failure stamp is dropped rather than refused: without it
+    // the next failure counts at once, as it did before the stamp existed.
+    const lastFailureAtMs =
+      typeof parsed.lastFailureAtMs === "number" && Number.isFinite(parsed.lastFailureAtMs)
+        ? parsed.lastFailureAtMs
+        : undefined;
+    return { ...(parsed as QuarantineManifestV1), failures: parsed.failures ?? 0, lastFailureAtMs };
   } catch {
     return null;
   }
+}
+
+/**
+ * The time to stamp on a quarantine manifest: now, read when the stamp is
+ * written, so a quarantine made late in a long run still serves its whole
+ * grace. Never earlier than the run's start, which the grace is judged against.
+ */
+function manifestStamp(runNow: number, deps: PassthroughReaperDependencies): number {
+  const current = deps.now();
+  return Number.isFinite(current) && current > runNow ? current : runNow;
 }
 
 async function removeFileBestEffort(filePath: string, deps: PassthroughReaperDependencies): Promise<void> {
@@ -772,7 +947,7 @@ async function quarantineAndRemoveProofFiles(params: {
       sessionKey: params.proof.sessionKey,
       generationId: captured.generationId,
       originalPath: canonicalPath,
-      observedAtMs: params.now,
+      observedAtMs: manifestStamp(params.now, params.deps),
       revalidations: 0,
       failures: 0,
       observation: quarantineObservation(before),
@@ -872,15 +1047,26 @@ function hasOwnedMetadataReference(
 async function recordMatureQuarantineFailure(
   manifestPath: string,
   manifest: QuarantineManifestV1,
+  now: number,
   deps: PassthroughReaperDependencies,
 ): Promise<void> {
+  // A failure inside the hour after the last counted one is the same outage:
+  // the manifest is left as it is and tried again next run.
+  const sinceLastFailure = now - (manifest.lastFailureAtMs ?? Number.NaN);
+  if (Number.isFinite(sinceLastFailure) && sinceLastFailure >= 0 && sinceLastFailure < QUARANTINE_FAILURE_SPACING_MS) {
+    return;
+  }
   const failures = manifest.failures + 1;
   if (failures >= MAX_QUARANTINE_FAILURES) {
     await retireQuarantineManifest(manifestPath, deps);
     return;
   }
   try {
-    await writeQuarantineManifestAtomic(manifestPath, { ...manifest, failures }, deps);
+    await writeQuarantineManifestAtomic(
+      manifestPath,
+      { ...manifest, failures, ...(Number.isFinite(now) ? { lastFailureAtMs: now } : {}) },
+      deps,
+    );
   } catch {
     await retireQuarantineManifest(manifestPath, deps);
   }
@@ -935,6 +1121,14 @@ async function cleanupSiblingsState(params: {
   return "ready";
 }
 
+/**
+ * What one manifest visit did. `skipped`: still inside its grace, or already
+ * gone, so it cost a read and nothing else. `handled`: mature or invalid, and
+ * retired, restored, revalidated or kept for a later run. `drained`: its
+ * quarantined transcript was removed.
+ */
+type QuarantineVisitOutcome = "skipped" | "handled" | "drained";
+
 async function drainQuarantineManifest(params: {
   manifestPath: string;
   quarantinePath: string;
@@ -943,30 +1137,31 @@ async function drainQuarantineManifest(params: {
   canonicalStoreDirectory: string;
   deps: PassthroughReaperDependencies;
   log: Logger;
-}): Promise<boolean> {
+}): Promise<QuarantineVisitOutcome> {
   const { manifestPath, quarantinePath, now, storePath, canonicalStoreDirectory, deps, log } = params;
   let manifest: QuarantineManifestV1;
   try {
     const parsed = parseQuarantineManifest(await deps.readTextFile(manifestPath));
     if (!parsed) {
       await retireQuarantineManifest(manifestPath, deps);
-      return false;
+      return "handled";
     }
     manifest = parsed;
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") {
-      await retireQuarantineManifest(manifestPath, deps);
+    if (errorCode(error) === "ENOENT") {
+      return "skipped";
     }
-    return false;
+    await retireQuarantineManifest(manifestPath, deps);
+    return "handled";
   }
 
   const originalPath = path.resolve(manifest.originalPath);
   if (originalPath !== manifest.originalPath || !isInsideDirectory(canonicalStoreDirectory, originalPath)) {
     await retireQuarantineManifest(manifestPath, deps);
-    return false;
+    return "handled";
   }
   if (now - manifest.observedAtMs < QUARANTINE_GRACE_MS) {
-    return false;
+    return "skipped";
   }
 
   let stat: Awaited<ReturnType<typeof fs.lstat>>;
@@ -981,15 +1176,15 @@ async function drainQuarantineManifest(params: {
       (await readTranscriptHeaderId(canonicalQuarantinePath)) !== manifest.generationId
     ) {
       await retireQuarantineManifest(manifestPath, deps);
-      return false;
+      return "handled";
     }
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
       await removeFileBestEffort(manifestPath, deps);
     } else {
-      await recordMatureQuarantineFailure(manifestPath, manifest, deps);
+      await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
     }
-    return false;
+    return "handled";
   }
 
   let storeEntry: SessionStoreReadResult;
@@ -998,12 +1193,12 @@ async function drainQuarantineManifest(params: {
     storeEntry = deps.readStoreEntry(storePath, manifest.sessionKey);
     metadata = deps.captureMetadataIdentity(manifest.sessionKey);
   } catch {
-    await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-    return false;
+    await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+    return "handled";
   }
   if (storeEntry.state === "unavailable") {
-    await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-    return false;
+    await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+    return "handled";
   }
   if (hasAnyMetadataReference(storeEntry, metadata)) {
     if (hasOwnedMetadataReference(manifest.sessionKey, storeEntry, metadata)) {
@@ -1016,31 +1211,31 @@ async function drainQuarantineManifest(params: {
     } else {
       await retireQuarantineManifest(manifestPath, deps);
     }
-    return false;
+    return "handled";
   }
 
   try {
     await deps.lstat(originalPath);
     await retireQuarantineManifest(manifestPath, deps);
-    return false;
+    return "handled";
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
-      await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-      return false;
+      await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+      return "handled";
     }
   }
 
   if (!sameQuarantineObservation(stat, manifest.observation)) {
     if (manifest.revalidations >= 1) {
       await retireQuarantineManifest(manifestPath, deps);
-      return false;
+      return "handled";
     }
     try {
       await writeQuarantineManifestAtomic(
         manifestPath,
         {
           ...manifest,
-          observedAtMs: now,
+          observedAtMs: manifestStamp(now, deps),
           revalidations: manifest.revalidations + 1,
           observation: quarantineObservation(stat),
         },
@@ -1049,7 +1244,7 @@ async function drainQuarantineManifest(params: {
     } catch {
       await retireQuarantineManifest(manifestPath, deps);
     }
-    return false;
+    return "handled";
   }
 
   let siblingState: "ready" | "wait" | "unsafe";
@@ -1061,15 +1256,15 @@ async function drainQuarantineManifest(params: {
       deps,
     });
   } catch {
-    await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-    return false;
+    await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+    return "handled";
   }
   if (siblingState === "wait") {
-    return false;
+    return "handled";
   }
   if (siblingState === "unsafe") {
     await retireQuarantineManifest(manifestPath, deps);
-    return false;
+    return "handled";
   }
 
   // Re-read the file and every source immediately before unlink. This catches
@@ -1084,14 +1279,14 @@ async function drainQuarantineManifest(params: {
     ) {
       if (manifest.revalidations >= 1) {
         await retireQuarantineManifest(manifestPath, deps);
-        return false;
+        return "handled";
       }
       try {
         await writeQuarantineManifestAtomic(
           manifestPath,
           {
             ...manifest,
-            observedAtMs: now,
+            observedAtMs: manifestStamp(now, deps),
             revalidations: manifest.revalidations + 1,
             observation: quarantineObservation(finalStat),
           },
@@ -1100,13 +1295,13 @@ async function drainQuarantineManifest(params: {
       } catch {
         await retireQuarantineManifest(manifestPath, deps);
       }
-      return false;
+      return "handled";
     }
     const finalStoreEntry = deps.readStoreEntry(storePath, manifest.sessionKey);
     const finalMetadata = deps.captureMetadataIdentity(manifest.sessionKey);
     if (finalStoreEntry.state === "unavailable") {
-      await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-      return false;
+      await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+      return "handled";
     }
     if (hasAnyMetadataReference(finalStoreEntry, finalMetadata)) {
       if (hasOwnedMetadataReference(manifest.sessionKey, finalStoreEntry, finalMetadata)) {
@@ -1119,7 +1314,7 @@ async function drainQuarantineManifest(params: {
       } else {
         await retireQuarantineManifest(manifestPath, deps);
       }
-      return false;
+      return "handled";
     }
     await deps.unlink(quarantinePath);
     await removeFileBestEffort(manifestPath, deps);
@@ -1140,62 +1335,169 @@ async function drainQuarantineManifest(params: {
         log.warn(`[passthrough-reaper] delayed history-index cleanup failed: ${errorMessage(error)}`);
       }
     }
-    return true;
+    return "drained";
   } catch {
-    await recordMatureQuarantineFailure(manifestPath, manifest, deps);
-    return false;
+    await recordMatureQuarantineFailure(manifestPath, manifest, now, deps);
+    return "handled";
   }
 }
 
-const quarantineScanOffsets = new Map<string, number>();
+function yieldToEventLoop(): Promise<void> {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
 
+// The last manifest each store directory's walk visited, so the next run starts
+// at the first name after it. A name rather than an index: a run drains
+// manifests before the cursor, and an index would then land past manifests the
+// walk never reached.
+const quarantineScanCursors = new Map<string, string>();
+
+/** Where in the sorted names a walk starts: the first name after `last`, wrapping round. */
+function walkStart(names: readonly string[], last: string | undefined): number {
+  if (last === undefined) {
+    return 0;
+  }
+  let low = 0;
+  let high = names.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (names[middle].localeCompare(last) <= 0) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low < names.length ? low : 0;
+}
+
+/**
+ * One run's walk over the quarantine manifests. The directory is listed once,
+ * by the run's first batch, and the walk visits each listed manifest at most
+ * once per run. Quarantines the run makes itself are not listed, and are young
+ * anyway.
+ */
+type QuarantineDrainRun = {
+  names: readonly string[] | null;
+  start: number;
+  visited: number;
+  visitLimit: number;
+  /** Mature or invalid manifests handled this run, drained ones included. */
+  handled: number;
+  /** Quarantined transcripts removed this run. */
+  drained: number;
+  /** Every listed manifest was visited, or there was nothing to list. */
+  complete: boolean;
+  /** The walk stopped at MAX_QUARANTINE_VISITS_PER_RUN with manifests unvisited. */
+  capped: boolean;
+  /** Listing the directory failed, so this run has no manifests to visit. */
+  failed: boolean;
+};
+
+function newQuarantineDrainRun(): QuarantineDrainRun {
+  return {
+    names: null,
+    start: 0,
+    visited: 0,
+    visitLimit: 0,
+    handled: 0,
+    drained: 0,
+    complete: false,
+    capped: false,
+    failed: false,
+  };
+}
+
+/** Whether the walk has manifests left to visit this run. */
+function hasManifestsLeft(run: QuarantineDrainRun): boolean {
+  return !run.complete && !run.capped && !run.failed;
+}
+
+/**
+ * One batch's share of the walk: it goes on until MAX_QUARANTINES_PER_BATCH
+ * mature or invalid manifests have been handled, the run's visits are spent, or
+ * the walk's time is, which it looks at before every visit. It yields between
+ * two visits, so a visit that does its reads without real I/O cannot run into
+ * the next one in the same tick. A young manifest is skipped at the price of
+ * its read, and never counts against the batch's budget, so young quarantines
+ * (a busy tenant makes hundreds every batch) cannot keep a mature one waiting.
+ * Adds what it did to the run's counts.
+ */
 async function drainMatureQuarantines(params: {
+  run: QuarantineDrainRun;
   now: number;
   storePath: string;
   canonicalStoreDirectory: string;
   deps: PassthroughReaperDependencies;
   log: Logger;
+  outOfTime: () => boolean;
 }): Promise<void> {
-  let names: string[];
-  try {
-    names = (await params.deps.listDirectory(params.canonicalStoreDirectory))
-      .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
-      .toSorted((left, right) => left.localeCompare(right));
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") {
-      params.log.warn(`[passthrough-reaper] quarantine scan failed: ${errorMessage(error)}`);
-    }
+  const { run, canonicalStoreDirectory } = params;
+  if (!hasManifestsLeft(run)) {
     return;
   }
-  if (names.length === 0) {
-    quarantineScanOffsets.delete(params.canonicalStoreDirectory);
-    return;
+  if (!run.names) {
+    let listed: string[];
+    try {
+      listed = (await params.deps.listDirectory(canonicalStoreDirectory))
+        .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
+        .toSorted((left, right) => left.localeCompare(right));
+    } catch (error) {
+      // No directory has no quarantines in it. Any other failure leaves the
+      // run unable to say whether any are waiting.
+      if (errorCode(error) === "ENOENT") {
+        run.complete = true;
+      } else {
+        params.log.warn(`[passthrough-reaper] quarantine scan failed: ${errorMessage(error)}`);
+        run.failed = true;
+      }
+      return;
+    }
+    if (listed.length === 0) {
+      quarantineScanCursors.delete(canonicalStoreDirectory);
+      run.complete = true;
+      return;
+    }
+    run.names = listed;
+    run.start = walkStart(listed, quarantineScanCursors.get(canonicalStoreDirectory));
+    run.visitLimit = Math.min(listed.length, MAX_QUARANTINE_VISITS_PER_RUN);
   }
 
-  const start = (quarantineScanOffsets.get(params.canonicalStoreDirectory) ?? 0) % names.length;
-  const count = Math.min(MAX_QUARANTINES_PER_SWEEP, names.length);
-  quarantineScanOffsets.set(params.canonicalStoreDirectory, (start + count) % names.length);
-  let drained = 0;
-  for (let index = 0; index < count; index += 1) {
-    const name = names[(start + index) % names.length];
-    const manifestPath = path.join(params.canonicalStoreDirectory, name);
-    const quarantinePath = manifestPath.slice(0, -".json".length);
-    if (
-      await drainQuarantineManifest({
-        manifestPath,
-        quarantinePath,
-        now: params.now,
-        storePath: params.storePath,
-        canonicalStoreDirectory: params.canonicalStoreDirectory,
-        deps: params.deps,
-        log: params.log,
-      })
-    ) {
-      drained += 1;
+  const names = run.names;
+  let handledThisBatch = 0;
+  while (run.visited < run.visitLimit && handledThisBatch < MAX_QUARANTINES_PER_BATCH) {
+    if (run.visited > 0) {
+      await yieldToEventLoop();
+    }
+    if (params.outOfTime()) {
+      return;
+    }
+    const name = names[(run.start + run.visited) % names.length];
+    run.visited += 1;
+    quarantineScanCursors.set(canonicalStoreDirectory, name);
+    const manifestPath = path.join(canonicalStoreDirectory, name);
+    const outcome = await drainQuarantineManifest({
+      manifestPath,
+      quarantinePath: manifestPath.slice(0, -".json".length),
+      now: params.now,
+      storePath: params.storePath,
+      canonicalStoreDirectory,
+      deps: params.deps,
+      log: params.log,
+    });
+    if (outcome !== "skipped") {
+      handledThisBatch += 1;
+      run.handled += 1;
+    }
+    if (outcome === "drained") {
+      run.drained += 1;
     }
   }
-  if (drained > 0) {
-    params.log.info(`[passthrough-reaper] drained ${drained} mature quarantine(s)`);
+  if (run.visited >= run.visitLimit) {
+    if (run.visitLimit < names.length) {
+      run.capped = true;
+    } else {
+      run.complete = true;
+    }
   }
 }
 
@@ -1445,28 +1747,187 @@ async function processCandidate(params: {
   return { removed: referencesRemoved || removedTranscript };
 }
 
+// Where the next page of each candidate source starts, per store path, so a run
+// that stops before a source's end leaves the rest to the next run.
 const candidateScanOffsets = new Map<string, { store: number; catalogue: number }>();
 
-/** Run one bounded, exact passthrough retention sweep. Exported for focused tests. */
-export async function reapPassthroughSessionsOnce(
-  log: Logger,
-  dependencyOverrides: Partial<PassthroughReaperDependencies> = {},
-): Promise<PassthroughReapResult> {
-  const deps = { ...DEFAULT_DEPENDENCIES, ...dependencyOverrides };
-  const now = deps.now();
-  const cutoff = now - RETENTION_MS;
-  const cutoffIso = new Date(cutoff).toISOString();
-  const storePath = deps.resolvePassthroughStorePath();
-  const canonicalStoreDirectory = await canonicalDirectory(storePath, deps);
-  await drainMatureQuarantines({ now, storePath, canonicalStoreDirectory, deps, log });
+// Where the next run's page of catalogue rows past the cutoff starts, per store
+// path: after the last row the previous page read, or at the cutoff when there
+// is none.
+const catalogueSpellingCursors = new Map<string, CatalogueCursor>();
+
+/** One candidate source across a run: the Store, or the chat catalogue. */
+type CandidateSourceRun = {
+  /** Scanned to its end this run: a fresh row, the last row, or a failed read. */
+  ended: boolean;
+  /** A read failed this run, so the source ended without reaching its end. */
+  failed: boolean;
+  /** Pages read this run. Only the first may restart a stale offset at the oldest row. */
+  pages: number;
+  /** Every key this run's pages have passed, so a removal can move the offset back. */
+  passedKeys: Set<string>;
+};
+
+/**
+ * The catalogue source reads the rows before the cutoff, then one page of the
+ * rows past it, for the updatedAt spellings that sort there without naming a
+ * time there. It has ended when both are done.
+ */
+type CatalogueSourceRun = CandidateSourceRun & {
+  /** The rows before the cutoff have been read to their end this run. */
+  expiredRangeEnded: boolean;
+  /** This run's page of rows past the cutoff has been read. */
+  pastCutoffPageRead: boolean;
+};
+
+function newCandidateSourceRun(): CandidateSourceRun {
+  return { ended: false, failed: false, pages: 0, passedKeys: new Set() };
+}
+
+function newCatalogueSourceRun(): CatalogueSourceRun {
+  return { ...newCandidateSourceRun(), expiredRangeEnded: false, pastCutoffPageRead: false };
+}
+
+type ReapRunTotals = {
+  scannedStoreRows: number;
+  expiredCandidates: number;
+  removed: number;
+  deferred: number;
+  deferredReasons: Map<string, number>;
+};
+
+/**
+ * A removed row no longer sits before its source's offset, and every row
+ * behind it has moved up one place. Without this the next page would start
+ * that many rows too far on and skip them until the next pass. A row counted
+ * here that is in fact still listed is read again, which its exact guards make
+ * harmless.
+ */
+function moveOffsetBackForRemovals(offset: number, source: CandidateSourceRun, removedKeys: ReadonlySet<string>) {
+  let removedBehind = 0;
+  for (const key of removedKeys) {
+    if (source.passedKeys.delete(key)) {
+      removedBehind += 1;
+    }
+  }
+  return Math.max(0, offset - removedBehind);
+}
+
+/** A row one source's page passed in this batch. */
+type PassedRow = {
+  sessionKey: string;
+  /**
+   * The lowest place the row can hold in its source's order as the batch read
+   * it. Exact for the catalogue. A Store page hands back its unreadable rows
+   * apart from the others, so a row's place among the other kind is unknown,
+   * and is taken as none of them before it.
+   */
+  place: number;
+};
+
+/**
+ * Where a source reads from next when its batch stopped with some of its
+ * candidates unprocessed: at its first unprocessed candidate, moved back for
+ * the rows removed before it, those this batch passed and those the run's
+ * earlier batches passed. Undefined when the source has none.
+ *
+ * The rows the batch processed before the stop, kept ones included, are not
+ * read again until the source's next pass, as when a batch ends, so a head of
+ * rows kept on every visit cannot hold the source still (#10). None of the
+ * unprocessed ones waits for that pass. In the Store, where a place is a lower
+ * bound, a few processed rows may be read again, which their exact guards make
+ * harmless.
+ */
+function resumeAtFirstUnprocessed(
+  passed: readonly PassedRow[],
+  isUnprocessed: (sessionKey: string) => boolean,
+  source: CandidateSourceRun,
+  removedKeys: ReadonlySet<string>,
+): number | undefined {
+  const passedThisBatch = new Set<string>();
+  let removedSoFar = 0;
+  let resume: number | undefined;
+  // In the order the batch passed them, so a removal counts against every
+  // row passed after it. A Store page's unreadable rows come first, which can
+  // only move a place back.
+  for (const row of passed) {
+    passedThisBatch.add(row.sessionKey);
+    if (isUnprocessed(row.sessionKey)) {
+      resume = Math.min(resume ?? Number.POSITIVE_INFINITY, row.place - removedSoFar);
+    } else if (removedKeys.has(row.sessionKey)) {
+      removedSoFar += 1;
+    }
+  }
+  if (resume === undefined) {
+    return undefined;
+  }
+  let removedBeforeBatch = 0;
+  for (const key of removedKeys) {
+    if (!passedThisBatch.has(key) && source.passedKeys.has(key)) {
+      removedBeforeBatch += 1;
+    }
+  }
+  return Math.max(0, resume - removedBeforeBatch);
+}
+
+/** The two lists taken in turn, each in its own order. */
+function takeInTurn<T>(first: readonly T[], second: readonly T[]): T[] {
+  const out: T[] = [];
+  for (let index = 0; index < Math.max(first.length, second.length); index += 1) {
+    if (index < first.length) {
+      out.push(first[index]);
+    }
+    if (index < second.length) {
+      out.push(second[index]);
+    }
+  }
+  return out;
+}
+
+/**
+ * One batch of candidates: at most MAX_CANDIDATES_PER_BATCH, half of them
+ * reserved for each source, at most MAX_SCANNED_ROWS_PER_SOURCE_PER_BATCH rows
+ * read from each source's offset-paged part. A source that reached its end
+ * earlier in the run is not read again in it.
+ *
+ * The candidates are processed one a turn of the event loop, the Store's and
+ * the catalogue's in turn, so a batch the budget stops early has moved both
+ * sources on. One whose files are already gone does its exact deletes
+ * synchronously, a commit each, so a count of candidates between two yields
+ * would let that many run in one tick (#10). The run's clock is read before
+ * each candidate after the first; when it has run out, the batch stops and
+ * leaves the rest to the next run, each source reading on from its first
+ * unprocessed candidate.
+ */
+async function reapCandidateBatch(params: {
+  now: number;
+  cutoff: number;
+  cutoffIso: string;
+  storePath: string;
+  canonicalStoreDirectory: string;
+  captureContext: ChatTrashProofCaptureContext;
+  scanOffsets: { store: number; catalogue: number };
+  sources: { store: CandidateSourceRun; catalogue: CatalogueSourceRun };
+  totals: ReapRunTotals;
+  deps: PassthroughReaperDependencies;
+  log: Logger;
+  outOfTime: () => boolean;
+}): Promise<{ stoppedOnTime: boolean }> {
+  const { now, cutoff, cutoffIso, storePath, canonicalStoreDirectory, captureContext, scanOffsets, sources } = params;
+  const { totals, deps, log, outOfTime } = params;
   const candidates = new Map<string, ReapCandidate>();
-  let scannedStoreRows = 0;
-  let storeRowsRemaining = MAX_SCANNED_ROWS_PER_SOURCE_PER_SWEEP;
-  let catalogueRowsRemaining = MAX_SCANNED_ROWS_PER_SOURCE_PER_SWEEP;
-  const scanOffsets = candidateScanOffsets.get(storePath) ?? { store: 0, catalogue: 0 };
-  candidateScanOffsets.set(storePath, scanOffsets);
-  let storeExhausted = false;
-  let catalogueExhausted = false;
+  // Candidates the catalogue source found; the rest came from the Store.
+  const catalogueOrigin = new Set<string>();
+  // What a batch that stops early needs to put each source back to its first
+  // unprocessed candidate: the rows each offset-paged source passed, and the
+  // rows read past the cutoff with the cursor their page was read after.
+  const passed: { store: PassedRow[]; catalogue: PassedRow[] } = { store: [], catalogue: [] };
+  const pastCutoffRows: CatalogueCursor[] = [];
+  const batchStartSpellingCursor = catalogueSpellingCursors.get(storePath);
+  let storeRowsRemaining = MAX_SCANNED_ROWS_PER_SOURCE_PER_BATCH;
+  let catalogueRowsRemaining = MAX_SCANNED_ROWS_PER_SOURCE_PER_BATCH;
+  let storeExhausted = sources.store.ended;
+  let catalogueExhausted = sources.catalogue.ended;
 
   const collectStoreCandidates = (limit: number): void => {
     if (limit <= 0 || storeExhausted || storeRowsRemaining <= 0) {
@@ -1476,15 +1937,21 @@ export async function reapPassthroughSessionsOnce(
       const pageLimit = Math.min(limit, storeRowsRemaining);
       let offset = scanOffsets.store;
       let page = deps.listStoreRows(storePath, offset, pageLimit);
-      if (page.scanned === 0 && offset > 0) {
+      // An offset an earlier run left can lie past the rows that remain, and
+      // the pass then starts again at the oldest row. Later in the run an empty
+      // page is the end of the pass.
+      if (page.scanned === 0 && offset > 0 && sources.store.pages === 0) {
         offset = 0;
         page = deps.listStoreRows(storePath, offset, pageLimit);
       }
+      sources.store.pages += 1;
       const rows = [...page.rows];
-      scannedStoreRows += page.scanned;
+      totals.scannedStoreRows += page.scanned;
       storeRowsRemaining -= page.scanned;
       let reachedFreshRows = false;
-      for (const corrupt of page.corruptRows) {
+      for (const [index, corrupt] of page.corruptRows.entries()) {
+        sources.store.passedKeys.add(corrupt.sessionKey);
+        passed.store.push({ sessionKey: corrupt.sessionKey, place: offset + index });
         if (!isReapableSessionKey(corrupt.sessionKey)) {
           continue;
         }
@@ -1492,6 +1959,7 @@ export async function reapPassthroughSessionsOnce(
           reachedFreshRows = true;
           break;
         }
+        catalogueOrigin.delete(corrupt.sessionKey);
         candidates.set(corrupt.sessionKey, {
           source: "store_corrupt",
           sessionKey: corrupt.sessionKey,
@@ -1503,7 +1971,9 @@ export async function reapPassthroughSessionsOnce(
           },
         });
       }
-      for (const { sessionKey, entry } of rows) {
+      for (const [index, { sessionKey, entry }] of rows.entries()) {
+        sources.store.passedKeys.add(sessionKey);
+        passed.store.push({ sessionKey, place: offset + index });
         if (!isReapableSessionKey(sessionKey)) {
           continue;
         }
@@ -1515,6 +1985,7 @@ export async function reapPassthroughSessionsOnce(
           reachedFreshRows = true;
           break;
         }
+        catalogueOrigin.delete(sessionKey);
         candidates.set(sessionKey, {
           source: "store",
           sessionKey,
@@ -1527,76 +1998,148 @@ export async function reapPassthroughSessionsOnce(
       const sourceEnded = reachedFreshRows || page.scanned < pageLimit;
       scanOffsets.store = sourceEnded ? 0 : offset + page.scanned;
       storeExhausted = sourceEnded || storeRowsRemaining <= 0;
+      sources.store.ended ||= sourceEnded;
     } catch (error) {
       storeExhausted = true;
+      sources.store.ended = true;
+      sources.store.failed = true;
       log.warn(`[passthrough-reaper] scan failed: ${errorMessage(error)}`);
     }
   };
 
-  const collectCatalogueCandidates = (limit: number): void => {
-    if (limit <= 0 || catalogueExhausted || catalogueRowsRemaining <= 0) {
+  // The candidate check for one catalogue row. Throws when the Store cannot
+  // be read, which ends the source for the run.
+  const judgeCatalogueRow = (row: CatalogueCandidate): void => {
+    if (
+      row.agentId !== PASSTHROUGH_AGENT_ID ||
+      !isReapableSessionKey(row.sessionKey) ||
+      candidates.has(row.sessionKey)
+    ) {
       return;
     }
+    const timestampMs = toEpochMs(row.updatedAt);
+    const sessionId = row.sessionId.trim();
+    if (timestampMs > 0 && timestampMs >= cutoff) {
+      return;
+    }
+    const storeRead = deps.readStoreEntry(storePath, row.sessionKey);
+    if (storeRead.state === "unavailable") {
+      throw new Error("session_store_unavailable");
+    }
+    if (storeRead.state === "found") {
+      return;
+    }
+    if (storeRead.state === "corrupt") {
+      if (storeRead.updatedAt >= cutoff) {
+        return;
+      }
+      catalogueOrigin.add(row.sessionKey);
+      candidates.set(row.sessionKey, {
+        source: "store_corrupt",
+        sessionKey: row.sessionKey,
+        sessionId: "",
+        timestampMs: storeRead.updatedAt,
+        corruptStoreIdentity: {
+          updatedAt: storeRead.updatedAt,
+          identity: storeRead.identity,
+        },
+      });
+      return;
+    }
+    catalogueOrigin.add(row.sessionKey);
+    candidates.set(row.sessionKey, {
+      source: "catalogue",
+      sessionKey: row.sessionKey,
+      sessionId,
+      timestampMs,
+    });
+  };
+
+  // One page a run of the rows at or past the cutoff, from where the last
+  // page stopped. The canonical ones are fresh; the rest are judged.
+  const readPastCutoffPage = (): void => {
+    sources.catalogue.pastCutoffPageRead = true;
+    const rows = [
+      ...deps.listCatalogueRowsPastCutoff(
+        cutoffIso,
+        catalogueSpellingCursors.get(storePath) ?? null,
+        CATALOGUE_SPELLING_ROWS_PER_RUN,
+      ),
+    ];
+    let last: CatalogueCursor | undefined;
+    let filled = false;
+    for (const row of rows) {
+      if (candidates.size >= MAX_CANDIDATES_PER_BATCH) {
+        filled = true;
+        break;
+      }
+      if (!isCanonicalIsoTimestamp(row.updatedAt)) {
+        judgeCatalogueRow(row);
+      }
+      last = { updatedAt: row.updatedAt, sessionKey: row.sessionKey };
+      pastCutoffRows.push(last);
+    }
+    if (!filled && rows.length < CATALOGUE_SPELLING_ROWS_PER_RUN) {
+      // The last row past the cutoff has been read: the next page starts at
+      // the cutoff again.
+      catalogueSpellingCursors.delete(storePath);
+    } else if (last) {
+      catalogueSpellingCursors.set(storePath, last);
+    }
+  };
+
+  const collectCatalogueCandidates = (limit: number): void => {
+    if (limit <= 0 || catalogueExhausted) {
+      return;
+    }
+    const catalogue = sources.catalogue;
     try {
-      const pageLimit = Math.min(limit, catalogueRowsRemaining);
-      let offset = scanOffsets.catalogue;
-      let rows = [...deps.listExpiredCatalogueRows(cutoffIso, offset, pageLimit)];
-      if (rows.length === 0 && offset > 0) {
-        offset = 0;
-        rows = [...deps.listExpiredCatalogueRows(cutoffIso, offset, pageLimit)];
-      }
-      catalogueRowsRemaining -= rows.length;
-      for (const row of rows) {
-        if (candidates.size >= MAX_CANDIDATES_PER_SWEEP) {
-          break;
+      if (!catalogue.expiredRangeEnded) {
+        if (catalogueRowsRemaining <= 0) {
+          catalogueExhausted = true;
+          return;
         }
-        if (
-          row.agentId !== PASSTHROUGH_AGENT_ID ||
-          !isReapableSessionKey(row.sessionKey) ||
-          candidates.has(row.sessionKey)
-        ) {
-          continue;
+        const pageLimit = Math.min(limit, catalogueRowsRemaining);
+        let offset = scanOffsets.catalogue;
+        let rows = [...deps.listExpiredCatalogueRows(cutoffIso, offset, pageLimit)];
+        if (rows.length === 0 && offset > 0 && catalogue.pages === 0) {
+          offset = 0;
+          rows = [...deps.listExpiredCatalogueRows(cutoffIso, offset, pageLimit)];
         }
-        const timestampMs = toEpochMs(row.updatedAt);
-        const sessionId = row.sessionId.trim();
-        if (timestampMs > 0 && timestampMs >= cutoff) {
-          continue;
-        }
-        const storeRead = deps.readStoreEntry(storePath, row.sessionKey);
-        if (storeRead.state === "unavailable") {
-          throw new Error("session_store_unavailable");
-        }
-        if (storeRead.state === "found") {
-          continue;
-        }
-        if (storeRead.state === "corrupt") {
-          if (storeRead.updatedAt >= cutoff) {
-            continue;
+        catalogue.pages += 1;
+        catalogueRowsRemaining -= rows.length;
+        // A page asks for no more rows than the batch has room for, so the batch
+        // never fills partway through one and the offset moves past every row.
+        for (const [index, row] of rows.entries()) {
+          if (candidates.size >= MAX_CANDIDATES_PER_BATCH) {
+            break;
           }
-          candidates.set(row.sessionKey, {
-            source: "store_corrupt",
-            sessionKey: row.sessionKey,
-            sessionId: "",
-            timestampMs: storeRead.updatedAt,
-            corruptStoreIdentity: {
-              updatedAt: storeRead.updatedAt,
-              identity: storeRead.identity,
-            },
-          });
-          continue;
+          catalogue.passedKeys.add(row.sessionKey);
+          passed.catalogue.push({ sessionKey: row.sessionKey, place: offset + index });
+          judgeCatalogueRow(row);
         }
-        candidates.set(row.sessionKey, {
-          source: "catalogue",
-          sessionKey: row.sessionKey,
-          sessionId,
-          timestampMs,
-        });
+        const rangeEnded = rows.length < pageLimit;
+        scanOffsets.catalogue = rangeEnded ? 0 : offset + rows.length;
+        catalogue.expiredRangeEnded = rangeEnded;
+        if (!rangeEnded) {
+          catalogueExhausted = catalogueRowsRemaining <= 0;
+          return;
+        }
       }
-      const sourceEnded = rows.length < pageLimit;
-      scanOffsets.catalogue = sourceEnded ? 0 : offset + rows.length;
-      catalogueExhausted = sourceEnded || catalogueRowsRemaining <= 0;
+      if (!catalogue.pastCutoffPageRead) {
+        if (candidates.size >= MAX_CANDIDATES_PER_BATCH) {
+          // The next batch reads it.
+          catalogueExhausted = true;
+          return;
+        }
+        readPastCutoffPage();
+      }
+      catalogueExhausted = true;
+      catalogue.ended = true;
     } catch (error) {
       catalogueExhausted = true;
+      catalogue.ended = true;
+      catalogue.failed = true;
       log.warn(`[passthrough-reaper] catalogue retry scan failed: ${errorMessage(error)}`);
     }
   };
@@ -1604,8 +2147,8 @@ export async function reapPassthroughSessionsOnce(
   collectStoreCandidates(RESERVED_CANDIDATES_PER_SOURCE);
   collectCatalogueCandidates(RESERVED_CANDIDATES_PER_SOURCE);
   let fillStoreNext = true;
-  while (candidates.size < MAX_CANDIDATES_PER_SWEEP && (!storeExhausted || !catalogueExhausted)) {
-    const remaining = MAX_CANDIDATES_PER_SWEEP - candidates.size;
+  while (candidates.size < MAX_CANDIDATES_PER_BATCH && (!storeExhausted || !catalogueExhausted)) {
+    const remaining = MAX_CANDIDATES_PER_BATCH - candidates.size;
     const chunk = Math.min(RESERVED_CANDIDATES_PER_SOURCE, remaining);
     const sizeBefore = candidates.size;
     if ((fillStoreNext && !storeExhausted) || catalogueExhausted) {
@@ -1619,17 +2162,21 @@ export async function reapPassthroughSessionsOnce(
     }
   }
 
-  let removed = 0;
-  let deferred = 0;
-  const deferredReasons = new Map<string, number>();
-  // Reuse the directory inventory across the sweep. Without this, a large
-  // backlog rescans and sorts the same passthrough transcript directory once
-  // per candidate.
-  const captureContext = createChatTrashProofCaptureContext();
-  let processedCandidates = 0;
-  for (const candidate of candidates.values()) {
-    if (processedCandidates > 0 && processedCandidates % YIELD_EVERY_CANDIDATES === 0) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
+  const removedKeys = new Set<string>();
+  // The Store's candidates and the catalogue's in turn, each source's in the
+  // order it read them, so a batch the budget stops early has moved both
+  // sources on, as their reserved halves intend (#10).
+  const order = takeInTurn(
+    [...candidates.values()].filter((candidate) => !catalogueOrigin.has(candidate.sessionKey)),
+    [...candidates.values()].filter((candidate) => catalogueOrigin.has(candidate.sessionKey)),
+  );
+  let processed = 0;
+  for (const candidate of order) {
+    if (processed > 0) {
+      await yieldToEventLoop();
+      if (outOfTime()) {
+        break;
+      }
     }
     const outcome = await processCandidate({
       candidate,
@@ -1642,34 +2189,196 @@ export async function reapPassthroughSessionsOnce(
       log,
     });
     if (outcome.removed) {
-      removed += 1;
+      totals.removed += 1;
+      removedKeys.add(candidate.sessionKey);
     }
     if (outcome.deferredReason) {
-      deferred += 1;
+      totals.deferred += 1;
       const category = outcome.deferredReason.split(":", 1)[0] ?? "unknown";
-      deferredReasons.set(category, (deferredReasons.get(category) ?? 0) + 1);
+      totals.deferredReasons.set(category, (totals.deferredReasons.get(category) ?? 0) + 1);
     }
-    processedCandidates += 1;
+    processed += 1;
+  }
+  totals.expiredCandidates += processed;
+
+  // When the budget stopped the batch, a source with an unprocessed candidate
+  // reads on from the first of them. A source with none moves its offset back
+  // for the rows removed behind it.
+  const unprocessed = new Set(order.slice(processed).map((candidate) => candidate.sessionKey));
+  const unprocessedFromStore = (key: string) => unprocessed.has(key) && !catalogueOrigin.has(key);
+  const unprocessedFromCatalogue = (key: string) => unprocessed.has(key) && catalogueOrigin.has(key);
+  const storeResume = resumeAtFirstUnprocessed(passed.store, unprocessedFromStore, sources.store, removedKeys);
+  if (storeResume !== undefined) {
+    scanOffsets.store = storeResume;
+  } else if (!sources.store.ended) {
+    scanOffsets.store = moveOffsetBackForRemovals(scanOffsets.store, sources.store, removedKeys);
+  }
+  const catalogueResume = resumeAtFirstUnprocessed(
+    passed.catalogue,
+    unprocessedFromCatalogue,
+    sources.catalogue,
+    removedKeys,
+  );
+  if (catalogueResume !== undefined) {
+    scanOffsets.catalogue = catalogueResume;
+  } else if (!sources.catalogue.expiredRangeEnded) {
+    scanOffsets.catalogue = moveOffsetBackForRemovals(scanOffsets.catalogue, sources.catalogue, removedKeys);
+  }
+  // The page past the cutoff is read by keyset, so removals do not move it:
+  // the next run's page starts after the row before the first unprocessed one.
+  const firstUnprocessedPastCutoff = pastCutoffRows.findIndex((row) => unprocessedFromCatalogue(row.sessionKey));
+  if (firstUnprocessedPastCutoff >= 0) {
+    const before =
+      firstUnprocessedPastCutoff > 0 ? pastCutoffRows[firstUnprocessedPastCutoff - 1] : batchStartSpellingCursor;
+    if (before) {
+      catalogueSpellingCursors.set(storePath, before);
+    } else {
+      catalogueSpellingCursors.delete(storePath);
+    }
+  }
+  return { stoppedOnTime: unprocessed.size > 0 };
+}
+
+/**
+ * Run the passthrough retention reaper once. A run works in batches until both
+ * candidate sources have been scanned to their end and every quarantine
+ * manifest has been visited, or until one of its bounds stops it: the work
+ * budget, the manifest visit cap or the batch cap. Its manifest walk and its
+ * candidates are both cut short by the budget, the walk at half of it while
+ * candidates are left, and it yields between batches, between two candidates
+ * and between two manifest visits. Exported for focused tests.
+ */
+export async function reapPassthroughSessionsOnce(
+  log: Logger,
+  dependencyOverrides: Partial<PassthroughReaperDependencies> = {},
+): Promise<PassthroughReapResult> {
+  const deps = { ...DEFAULT_DEPENDENCIES, ...dependencyOverrides };
+  const now = deps.now();
+  // The work budget is on the clock the retention cutoff uses. A reading that
+  // cannot be compared counts as spent, so the run stops at its next look at
+  // the clock.
+  const deadline = now + RUN_WORK_BUDGET_MS;
+  const walkDeadline = now + WALK_BUDGET_WHILE_CANDIDATES_LEFT_MS;
+  const outOfTime = (): boolean => !(deps.now() < deadline);
+  // Whether `ms` more work still ends inside the budget.
+  const fitsInBudget = (ms: number): boolean => deps.now() + ms < deadline;
+  const cutoff = now - RETENTION_MS;
+  const cutoffIso = new Date(cutoff).toISOString();
+  const storePath = deps.resolvePassthroughStorePath();
+  const canonicalStoreDirectory = await canonicalDirectory(storePath, deps);
+  const scanOffsets = candidateScanOffsets.get(storePath) ?? { store: 0, catalogue: 0 };
+  candidateScanOffsets.set(storePath, scanOffsets);
+  const sources = { store: newCandidateSourceRun(), catalogue: newCatalogueSourceRun() };
+  const candidatesLeft = (): boolean => !sources.store.ended || !sources.catalogue.ended;
+  // While candidates are left the walk stops at its share of the budget, so a
+  // walk slowed by its disk leaves the candidates the other half.
+  const walkOutOfTime = (): boolean => outOfTime() || (candidatesLeft() && !(deps.now() < walkDeadline));
+  const drain = newQuarantineDrainRun();
+  const totals: ReapRunTotals = {
+    scannedStoreRows: 0,
+    expiredCandidates: 0,
+    removed: 0,
+    deferred: 0,
+    deferredReasons: new Map(),
+  };
+  // One directory inventory for the run, as there was one per sweep before.
+  // Without it a large backlog rescans and sorts the same passthrough
+  // transcript directory once per candidate.
+  const captureContext = createChatTrashProofCaptureContext();
+  // A batch's candidate half starts only while the last one would still fit in
+  // what is left of the budget, so a run seldom has to cut one short.
+  let lastCandidateHalfMs = 0;
+  let batches = 0;
+
+  const reapBatch = async (): Promise<PassthroughReapStopReason | null> => {
+    await drainMatureQuarantines({
+      run: drain,
+      now,
+      storePath,
+      canonicalStoreDirectory,
+      deps,
+      log,
+      outOfTime: walkOutOfTime,
+    });
+    if (candidatesLeft() && !fitsInBudget(lastCandidateHalfMs)) {
+      return "time_budget";
+    }
+    const candidateHalfStartedAt = deps.now();
+    const batch = await reapCandidateBatch({
+      now,
+      cutoff,
+      cutoffIso,
+      storePath,
+      canonicalStoreDirectory,
+      captureContext,
+      scanOffsets,
+      sources,
+      totals,
+      deps,
+      log,
+      outOfTime,
+    });
+    lastCandidateHalfMs = Math.max(0, deps.now() - candidateHalfStartedAt);
+    if (batch.stoppedOnTime) {
+      return "time_budget";
+    }
+    if (!candidatesLeft() && !hasManifestsLeft(drain)) {
+      if (sources.store.failed || sources.catalogue.failed || drain.failed) {
+        return "source_failed";
+      }
+      return drain.capped ? "visit_cap" : "backlog_empty";
+    }
+    // A batch left with manifests only has no candidate half to fit.
+    if (!fitsInBudget(candidatesLeft() ? lastCandidateHalfMs : 0)) {
+      return "time_budget";
+    }
+    if (batches >= MAX_BATCHES_PER_RUN) {
+      return "batch_cap";
+    }
+    return null;
+  };
+
+  let stopReason: PassthroughReapStopReason | null = null;
+  while (stopReason === null) {
+    batches += 1;
+    stopReason = await reapBatch();
+    if (stopReason === null) {
+      // Never two batches in one tick, so the loop polls I/O between them.
+      await yieldToEventLoop();
+    }
   }
 
-  if (removed > 0 || deferred > 0) {
+  // One line per run that found work or left some, so the journal shows
+  // whether the reaper keeps up: any stop but backlog_empty had more than it
+  // could do, or could not tell. A run that found nothing and left nothing
+  // stays quiet; the scheduler's hourly summary counts it.
+  const elapsedMs = deps.now() - now;
+  const undrainedQuarantines = drain.handled - drain.drained;
+  if (totals.expiredCandidates > 0 || drain.handled > 0 || stopReason !== "backlog_empty") {
     log.info(
-      `[passthrough-reaper] permanently removed ${removed} expired session(s); ` +
-        `${deferred} transient failure(s) will retry`,
+      `[passthrough-reaper] evt=passthrough_reaper_run batches=${batches} ` +
+        `candidates=${totals.expiredCandidates} removed=${totals.removed} ` +
+        `drainedQuarantines=${drain.drained} undrainedQuarantines=${undrainedQuarantines} ` +
+        `deferred=${totals.deferred} stopped=${stopReason} ` +
+        `elapsedMs=${Number.isFinite(elapsedMs) ? Math.round(elapsedMs) : "unknown"}`,
     );
   }
-  if (deferredReasons.size > 0) {
+  if (totals.deferredReasons.size > 0) {
     log.warn(
-      `[passthrough-reaper] retry summary: ${[...deferredReasons]
+      `[passthrough-reaper] retry summary: ${[...totals.deferredReasons]
         .map(([reason, count]) => `${reason}=${count}`)
         .join(", ")}`,
     );
   }
   return {
-    scannedStoreRows,
-    expiredCandidates: candidates.size,
-    removed,
-    deferred,
+    scannedStoreRows: totals.scannedStoreRows,
+    expiredCandidates: totals.expiredCandidates,
+    removed: totals.removed,
+    deferred: totals.deferred,
+    batches,
+    drainedQuarantines: drain.drained,
+    undrainedQuarantines,
+    stopReason,
   };
 }
 
@@ -1692,11 +2401,13 @@ const reaperState = resolveGlobalSingleton(
 );
 
 /**
- * Start the hourly passthrough reaper: a job on the gateway's maintenance
- * scheduler (#13), first run at its start, then hourly, never in the same tick
- * as another maintenance job. Safe to call more than once. Once per process, so
- * it keeps its job across an in-process restart, which hands it on to the next
- * scheduler. `dependencyOverrides` reaches each sweep, for tests.
+ * Start the passthrough reaper: a job on the gateway's maintenance scheduler
+ * (#13), first run at its start, then every ten minutes, never in the same tick
+ * as another maintenance job. Each run works through the backlog in batches
+ * until it is empty or another batch would not fit in the run's 20s work
+ * budget (#10). Safe to call more than once. Once per process, so it keeps its
+ * job across an in-process restart, which hands it on to the next scheduler.
+ * `dependencyOverrides` reaches each run, for tests.
  */
 export function startPassthroughReaper(
   log: Logger,
@@ -1709,19 +2420,24 @@ export function startPassthroughReaper(
 
   log.info(
     `[passthrough-reaper] starting (retention ${RETENTION_MS / 3_600_000}h, ` +
-      `interval ${REAP_INTERVAL_MS / 60_000}m)`,
+      `interval ${REAP_INTERVAL_MS / 60_000}m, run budget ${RUN_WORK_BUDGET_MS / 1_000}s, ` +
+      `quarantine grace ${QUARANTINE_GRACE_MS / 3_600_000}h)`,
   );
 
   // The boot sequence calls this: a refusal degrades the reaper, never the boot.
   //
-  // The default ceiling, on purpose. A full sweep (up to 500 candidates and 500
-  // quarantined files, on the volume) can run past 30s on a slow disk, and while
-  // a run is inside its ceiling no other maintenance job starts: a longer one
-  // would hold the operator timeout sweep, the dedupe sweep and the job
-  // orchestrator's recovery for as long. Past the ceiling the scheduler reports
-  // the sweep, lets the other jobs run beside it (it yields every 25
-  // candidates, so they never share its tick) and does not start it again
-  // until it ends. The over-ceiling lines are the record of a long sweep.
+  // The default ceiling, on purpose. While a run is inside its ceiling no other
+  // maintenance job starts, so a longer one would hold the operator timeout
+  // sweep, the dedupe sweep and the job orchestrator's recovery for as long. A
+  // run keeps to a 20s work budget: its manifest walk and its candidate loop
+  // look at the clock before every item, the walk stopping at half the budget
+  // while candidates are left, and the candidates the budget leaves
+  // unprocessed wait for the next run. So a run passes its budget by one item
+  // at most, and ends inside the 30s ceiling unless that item is very slow.
+  // The scheduler would then report the run, let the other jobs run beside it
+  // (the run yields between batches, between two candidates and between two
+  // manifest visits, so they never share its tick) and not start it again
+  // until it ends. The over-ceiling lines are the record of such a run.
   try {
     reaperState.unregister = registerMaintenanceJob({
       name: "passthrough-reaper",
