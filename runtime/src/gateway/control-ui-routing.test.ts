@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { classifyControlUiRequest, isCompactPresentationRequest } from "./control-ui-routing.js";
+import {
+  ASSET_FILE_EXTENSIONS,
+  classifyControlUiRequest,
+  classifyUiMiss,
+  DOWNLOAD_FILE_EXTENSIONS,
+  isCompactPresentationRequest,
+  isKnownUiRoutePath,
+  KNOWN_UI_ROUTE_PREFIXES,
+} from "./control-ui-routing.js";
 
 describe("classifyControlUiRequest", () => {
   describe("root-mounted control ui", () => {
@@ -263,5 +271,136 @@ describe("isCompactPresentationRequest", () => {
         search: "?presentation=compact",
       }),
     ).toBe(false);
+  });
+});
+
+// #9: which page paths the web UI has a page under, and how a miss is
+// answered. control-ui.ts and the UI image's nginx both answer from these.
+describe("isKnownUiRoutePath", () => {
+  it.each([
+    "/",
+    "",
+    "/chat",
+    "/chat/",
+    "/chat/agent/main/aa/0f2c",
+    "/admin/models/routing",
+    "/project",
+    "/rider/main",
+    "/settings/models",
+    "//chat/main",
+    "/CHAT/main",
+    "/%63hat/main",
+    // An escaped slash splits the segment, as it does in nginx's $uri.
+    "/admin%2Fx",
+    "/%2Fchat/main",
+  ])("knows %s", (uiPath) => {
+    expect(isKnownUiRoutePath(uiPath)).toBe(true);
+  });
+
+  it.each([
+    "/this-path-does-not-exist-xyz123",
+    "/chatter",
+    "/admins",
+    "/v1/models",
+    "/user/jane.doe",
+    "/x/chat",
+    "/%E0%A4%A",
+    "/x%2Fchat",
+  ])("does not know %s", (uiPath) => {
+    expect(isKnownUiRoutePath(uiPath)).toBe(false);
+  });
+
+  it("knows every listed prefix, and only as a whole segment", () => {
+    for (const prefix of KNOWN_UI_ROUTE_PREFIXES) {
+      expect(isKnownUiRoutePath(prefix), prefix).toBe(true);
+      expect(isKnownUiRoutePath(`${prefix}/deeper`), prefix).toBe(true);
+      expect(isKnownUiRoutePath(`${prefix}-not`), prefix).toBe(false);
+    }
+  });
+
+  it("compares the first segment only, so a deeper miss under a real route is still a page", () => {
+    // The documented limit: the app renders NotFound for these, with 200.
+    expect(isKnownUiRoutePath("/admin/no-such-page")).toBe(true);
+    expect(isKnownUiRoutePath("/workspaces/deleted-id/download")).toBe(true);
+  });
+});
+
+describe("classifyUiMiss", () => {
+  it.each([
+    "/x.pdf",
+    "/a/b/REPORT.PDF",
+    "/archive.tar.gz",
+    "/assets/index-abc.js",
+    "/chat/assets/index-abc.js",
+    "/chat/missing.css",
+    "/admin/logo.PNG",
+    "/clip.mp3",
+    "/sheet.xlsx",
+    "/files/jane%40clinic.md",
+    // Escapes are decoded first, as nginx decodes $uri.
+    "/chat/missing%2Ejs",
+    "/foo%2Epdf",
+    "/report%2Fx.pdf",
+    "/..pdf",
+  ])("answers %s as a missing file", (uiPath) => {
+    expect(classifyUiMiss(uiPath)).toBe("missing-file");
+  });
+
+  it.each([
+    "/",
+    "/chat/main",
+    "/agents/jane.doe",
+    "/settings/v1.2",
+    "/chat/foo.html",
+    "/chat/report.pdf",
+    "/chat/report.pdf/",
+    "/chat/report%2Epdf",
+    "/admin/export.csv",
+    // A chat with a sender at a .md, .zip or .mov domain is a real chat.
+    "/chat/agent/main/email/default/direct/jane%40clinic.md",
+    "/chat/agent/main/email/default/direct/jane%40files.zip",
+    "/chat/agent/main/email/default/direct/jane%40studio.mov",
+    "/sidekick/main/key/agent/main/email/default/direct/jane%40clinic.md",
+    "/rider/main/key/agent/main/email/default/direct/jane%40clinic.md",
+    "/admin%2Fx",
+  ])("answers %s as a page", (uiPath) => {
+    expect(classifyUiMiss(uiPath)).toBe("page");
+  });
+
+  it.each([
+    "/this-path-does-not-exist-xyz123",
+    "/user/jane.doe",
+    "/v1/models",
+    "/foo.html",
+    "/nope/",
+    "/.env",
+    "/x/.pdf",
+    "/x%2F.pdf",
+  ])("answers %s as an unknown route", (uiPath) => {
+    expect(classifyUiMiss(uiPath)).toBe("unknown-route");
+  });
+
+  it("reads every asset extension as a file anywhere, and every download one only outside the routes", () => {
+    for (const ext of ASSET_FILE_EXTENSIONS) {
+      for (const uiPath of [`/x${ext}`, `/chat/x${ext}`, `/admin/X${ext.toUpperCase()}`]) {
+        expect(classifyUiMiss(uiPath), uiPath).toBe("missing-file");
+      }
+    }
+    for (const ext of DOWNLOAD_FILE_EXTENSIONS) {
+      expect(classifyUiMiss(`/x${ext}`), ext).toBe("missing-file");
+      expect(classifyUiMiss(`/downloads/X${ext.toUpperCase()}`), ext).toBe("missing-file");
+      expect(classifyUiMiss(`/chat/x${ext}`), ext).toBe("page");
+    }
+  });
+
+  it("keeps the two lists apart, and leaves .html to the app's router", () => {
+    const assets: readonly string[] = ASSET_FILE_EXTENSIONS;
+    for (const ext of DOWNLOAD_FILE_EXTENSIONS) {
+      expect(assets, ext).not.toContain(ext);
+    }
+    for (const list of [ASSET_FILE_EXTENSIONS, DOWNLOAD_FILE_EXTENSIONS] as const) {
+      expect(list).not.toContain(".html");
+      expect(list).not.toContain(".htm");
+    }
   });
 });

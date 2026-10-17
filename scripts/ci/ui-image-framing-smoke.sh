@@ -2,13 +2,22 @@
 # Prove the UI image's framing headers against a running nginx.
 #
 #   scripts/ci/ui-image-framing-smoke.sh <image-ref>
-#   PLAYER_ONE_UI_SMOKE_BASE=https://tenant.example scripts/ci/ui-image-framing-smoke.sh
+#   PLAYER_ONE_UI_SMOKE_BASE=https://tenant.example \
+#     PLAYER_ONE_UI_SMOKE_POLICY_MAPS=<policy-maps.conf it runs> \
+#     scripts/ci/ui-image-framing-smoke.sh
 #
 # The second form asserts the same things against a UI that is already running
-# -- a deployed tenant, a port-forward -- and skips the container handling and
-# `nginx -t`, which need a local image. That is how to confirm a roll actually
-# carried the policy, and how this script's own assertions were exercised on a
-# machine with no Docker.
+# -- a deployed tenant, a port-forward, a local nginx -- and skips the
+# container handling and `nginx -t`, which need a local image. The expected
+# CSP values are read from the policy-maps.conf that server runs, named by
+# PLAYER_ONE_UI_SMOKE_POLICY_MAPS (or given directly as GENERATED_LOCKED and
+# GENERATED_SIDEKICK). That is how to confirm a roll actually carried the
+# policy, and how this script's own assertions were exercised on a machine
+# with no Docker.
+#
+# Besides the headers it asserts the status of each kind of path (#9): a page
+# of the app is a 200, a path the app has no page under is the shell with 404,
+# and a missing file is a plain 404, never the shell.
 #
 # The route rule lives in an nginx `map` (ui/nginx/default.conf), and
 # platform-tests/unit/ui-image-framing-headers.test.ts evaluates that map the
@@ -82,11 +91,23 @@ if [ -n "$IMAGE" ]; then
   docker exec "$NAME" sh -c 'test -d /etc/nginx/player-one/extra.d' \
     || { echo "FAIL: /etc/nginx/player-one/extra.d is missing from the image" >&2; exit 1; }
 
-  GENERATED_LOCKED="$(docker exec "$NAME" sed -n 's/^    default  "\(default-src.*\)";$/\1/p' /etc/nginx/player-one/policy-maps.conf)"
-  GENERATED_SIDEKICK="$(docker exec "$NAME" sed -n 's/^    1        "\(default-src.*\)";$/\1/p' /etc/nginx/player-one/policy-maps.conf | sed 's/\$player_one_tenant_frame_ancestors//')"
-  [ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_SIDEKICK" ] \
-    || { echo "FAIL: could not read the generated CSP out of the image" >&2; exit 1; }
+  POLICY_MAPS_TEXT="$(docker exec "$NAME" cat /etc/nginx/player-one/policy-maps.conf)"
+elif [ -n "${PLAYER_ONE_UI_SMOKE_POLICY_MAPS:-}" ]; then
+  POLICY_MAPS_TEXT="$(cat "$PLAYER_ONE_UI_SMOKE_POLICY_MAPS")"
 fi
+
+# The two CSP values the generated map holds, read from the file the server
+# runs. Without an image or a policy file they can still be given directly.
+if [ -n "${POLICY_MAPS_TEXT:-}" ]; then
+  GENERATED_LOCKED="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    default  "\(default-src.*\)";$/\1/p')"
+  GENERATED_SIDEKICK="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    1        "\(default-src.*\)";$/\1/p' | sed 's/\$player_one_tenant_frame_ancestors//')"
+fi
+GENERATED_LOCKED="${GENERATED_LOCKED:-}"
+GENERATED_SIDEKICK="${GENERATED_SIDEKICK:-}"
+[ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_SIDEKICK" ] || {
+  echo "FAIL: could not read the generated CSP (from the image, PLAYER_ONE_UI_SMOKE_POLICY_MAPS, or GENERATED_LOCKED/GENERATED_SIDEKICK)" >&2
+  exit 1
+}
 
 fails=0
 
@@ -116,18 +137,29 @@ header_of() {
     }'
 }
 
-# check <path> <expected CSP> <expected X-Frame-Options, or ABSENT>
+# check <path> <expected CSP> <expected X-Frame-Options, or ABSENT> [<expected status>]
 #
 # --path-as-is because curl resolves `..` in a path before sending otherwise,
 # and a dot-segment case that curl has already normalised proves nothing.
+#
+# The status is asserted when given. The headers are asserted whatever the
+# status, because `always` is what carries them onto a 404 (#9).
 check() {
-  local path="$1" want_csp="$2" want_xfo="$3"
-  local headers csp xfo status robots
+  local path="$1" want_csp="$2" want_xfo="$3" want_status="${4:-}"
+  local headers csp xfo status code robots
   headers="$(curl -sS -D - -o /dev/null --path-as-is "${BASE}${path}")"
   status="$(printf '%s\n' "$headers" | head -1 | tr -d '\r')"
+  code="$(printf '%s\n' "$status" | awk '{ print $2 }')"
   csp="$(header_of "$headers" "Content-Security-Policy")"
   xfo="$(header_of "$headers" "X-Frame-Options")"
 
+  if [ -n "$want_status" ] && [ "$code" != "$want_status" ]; then
+    echo "FAIL ${path}" >&2
+    echo "  status expected: ${want_status}" >&2
+    echo "         received: ${status:-<none>}" >&2
+    fails=$((fails + 1))
+    return
+  fi
   if [ "$csp" != "$want_csp" ]; then
     echo "FAIL ${path}" >&2
     echo "  Content-Security-Policy expected: ${want_csp}" >&2
@@ -164,34 +196,119 @@ check() {
 }
 
 echo "== the ordinary UI is framed by nobody"
-check "/" "$GENERATED_LOCKED" "DENY"
-check "/chat" "$GENERATED_LOCKED" "DENY"
-check "/admin" "$GENERATED_LOCKED" "DENY"
-check "/chat/main" "$GENERATED_LOCKED" "DENY"
-check "/chat/main?presentation=full" "$GENERATED_LOCKED" "DENY"
+check "/" "$GENERATED_LOCKED" "DENY" 200
+check "/chat" "$GENERATED_LOCKED" "DENY" 200
+check "/admin" "$GENERATED_LOCKED" "DENY" 200
+check "/chat/main" "$GENERATED_LOCKED" "DENY" 200
+check "/chat/main?presentation=full" "$GENERATED_LOCKED" "DENY" 200
 # Locations that set a Cache-Control of their own. nginx's add_header is NOT
 # additive across contexts, so these are the routes that lose the policy the
 # moment the `include` goes missing from a location block -- silently, with a
 # 200 and no header. They are the reason this smoke exists.
 check "/manifest.json" "$GENERATED_LOCKED" "DENY"
-check "/assets/deliberately-missing.js" "$GENERATED_LOCKED" "DENY"
+check "/assets/deliberately-missing.js" "$GENERATED_LOCKED" "DENY" 404
 check "/favicon.svg" "$GENERATED_LOCKED" "DENY"
 
 echo "== the Sidekick presentations, and only those, are framed by the extension"
-check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT"
-check "/chat?presentation=compact" "$GENERATED_SIDEKICK" "ABSENT"
-check "/sidekick/view?presentation=viewer" "$GENERATED_SIDEKICK" "ABSENT"
-check "/sidekick/main?presentation=sidebar&surface=sidekick-browser" "$GENERATED_SIDEKICK" "ABSENT"
+check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200
+check "/chat?presentation=compact" "$GENERATED_SIDEKICK" "ABSENT" 200
+check "/sidekick/view?presentation=viewer" "$GENERATED_SIDEKICK" "ABSENT" 200
+check "/sidekick/main?presentation=sidebar&surface=sidekick-browser" "$GENERATED_SIDEKICK" "ABSENT" 200
+check "/rider/main?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200
 # The flag is a whole query parameter, wherever it sits in the query.
-check "/chat/main?surface=sidekick-browser&presentation=compact" "$GENERATED_SIDEKICK" "ABSENT"
+check "/chat/main?surface=sidekick-browser&presentation=compact" "$GENERATED_SIDEKICK" "ABSENT" 200
 
 echo "== a dot segment does not dress another page up as a Sidekick route"
-check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
-check "/chat/../admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
-check "/chatter?presentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY" 200
+check "/chat/../admin?presentation=compact" "$GENERATED_LOCKED" "DENY" 200
+# Not a page of the app either: the shell with 404, and still locked.
+check "/chatter?presentation=compact" "$GENERATED_LOCKED" "DENY" 404
 check "/admin/gateway?presentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chat/main?xpresentation=compact" "$GENERATED_LOCKED" "DENY"
 check "/chat/main?presentation=compactly" "$GENERATED_LOCKED" "DENY"
+
+# #9: an unknown page path used to answer 200 with the shell, so a broken file
+# or download link looked delivered to anything reading the status. Which
+# answer a miss gets is the generated $player_one_ui_fallback map in a
+# try_files, then error_page for the 404 shell: request-lifecycle behaviour
+# that only a running nginx settles, including whether `always` really carries
+# the policy and Cache-Control onto those 404s.
+echo "== a page of the app is a 200, a path nothing resolves is a 404 (#9)"
+check "/admin/models/routing" "$GENERATED_LOCKED" "DENY" 200
+check "/Chat/main" "$GENERATED_LOCKED" "DENY" 200
+check "/project/knowledge" "$GENERATED_LOCKED" "DENY" 200
+# Legacy paths redirect inside the app, so the app has to load.
+check "/settings/models" "$GENERATED_LOCKED" "DENY" 200
+check "/manage/vault/requests" "$GENERATED_LOCKED" "DENY" 200
+check "/usage" "$GENERATED_LOCKED" "DENY" 200
+check "/this-path-does-not-exist-xyz123" "$GENERATED_LOCKED" "DENY" 404
+check "/v1/models" "$GENERATED_LOCKED" "DENY" 404
+check "/user/jane.doe" "$GENERATED_LOCKED" "DENY" 404
+# A missing download is a 404 outside the app's routes.
+check "/x.pdf" "$GENERATED_LOCKED" "DENY" 404
+check "/downloads/archive.ZIP" "$GENERATED_LOCKED" "DENY" 404
+check "/audio/missing-clip.mp3" "$GENERATED_LOCKED" "DENY" 404
+# A file of the bundle's own kind is a 404 under a route too.
+check "/chat/missing.js" "$GENERATED_LOCKED" "DENY" 404
+# Under a route a download extension is the app's to answer: a chat route ends
+# in a peer's address, and .md, .zip and .mov are internet domains.
+check "/chat/report.pdf" "$GENERATED_LOCKED" "DENY" 200
+check "/chat/agent/main/email/default/direct/jane%40clinic.md" "$GENERATED_LOCKED" "DENY" 200
+
+# The two 404s differ in body, and both carry what the 200 shell carries.
+# body_check <path> <expected status> SHELL|PLAIN
+#   SHELL  the same document "/" serves, as text/html, with Cache-Control no-cache
+#   PLAIN  "Not Found" as text/plain, and not the shell
+echo "== the 404 shell is the app; a missing file is not"
+shell_body="$(mktemp)"
+curl -sS -H "Accept-Encoding: identity" -o "$shell_body" "${BASE}/"
+body_check() {
+  local path="$1" want_status="$2" want="$3"
+  local body hdr code ctype cache
+  body="$(mktemp)"
+  hdr="$(mktemp)"
+  curl -sS -H "Accept-Encoding: identity" -D "$hdr" -o "$body" --path-as-is "${BASE}${path}"
+  code="$(head -1 "$hdr" | tr -d '\r' | awk '{ print $2 }')"
+  ctype="$(header_of "$(cat "$hdr")" "Content-Type")"
+  cache="$(header_of "$(cat "$hdr")" "Cache-Control")"
+  local problem=""
+  if [ "$code" != "$want_status" ]; then
+    problem="status ${code:-<none>}, expected ${want_status}"
+  elif [ "$want" = SHELL ]; then
+    case "$ctype" in text/html*) ;; *) problem="Content-Type '${ctype}', expected text/html" ;; esac
+    [ -z "$problem" ] && ! cmp -s "$body" "$shell_body" && problem="the body is not the document / serves"
+    [ -z "$problem" ] && [ "$cache" != "no-cache" ] && problem="Cache-Control '${cache:-<absent>}', expected no-cache"
+  else
+    case "$ctype" in text/plain*) ;; *) problem="Content-Type '${ctype}', expected text/plain" ;; esac
+    [ -z "$problem" ] && [ "$(cat "$body")" != "Not Found" ] && problem="body '$(head -c 80 "$body")', expected 'Not Found'"
+    [ -z "$problem" ] && cmp -s "$body" "$shell_body" && problem="the body is the app shell"
+  fi
+  rm -f "$body" "$hdr"
+  if [ -n "$problem" ]; then
+    echo "FAIL ${path}: ${problem}" >&2
+    fails=$((fails + 1))
+    return
+  fi
+  echo "ok   ${path}  [${code} ${want}]"
+}
+body_check "/chat/main" 200 SHELL
+body_check "/settings/models" 200 SHELL
+body_check "/this-path-does-not-exist-xyz123" 404 SHELL
+body_check "/v1/models" 404 SHELL
+body_check "/x.pdf" 404 PLAIN
+body_check "/chat/missing.js" 404 PLAIN
+body_check "/chat/report.pdf" 200 SHELL
+body_check "/chat/agent/main/email/default/direct/jane%40clinic.md" 200 SHELL
+body_check "/chat/agent/main/email/default/direct/jane%40files.zip" 200 SHELL
+body_check "/sidekick/main/key/agent/main/email/default/direct/jane%40studio.mov" 200 SHELL
+# The raw bytes, escapes and all, which nginx decodes into $uri before the map
+# reads it, and the gateway decodes the same way (classifyUiMiss).
+body_check "/chat/missing%2Ejs" 404 PLAIN
+body_check "/foo%2Epdf" 404 PLAIN
+body_check "/chat/report%2Epdf" 200 SHELL
+body_check "/admin%2Fx" 200 SHELL
+body_check "/x%2Fchat" 404 SHELL
+rm -f "$shell_body"
 
 # The check that says the UI still LOADS rather than merely that a header is
 # present. The CSP pins the SHA-256 of each inline <script> in index.html, so

@@ -15,7 +15,7 @@ import {
   respondNotFound as respondControlUiNotFound,
   respondPlainText,
 } from "./control-ui-http-utils.js";
-import { classifyControlUiRequest, isCompactPresentationRequest } from "./control-ui-routing.js";
+import { classifyControlUiRequest, classifyUiMiss, isCompactPresentationRequest } from "./control-ui-routing.js";
 import {
   buildControlUiAvatarUrl,
   CONTROL_UI_AVATAR_PREFIX,
@@ -80,28 +80,6 @@ function contentTypeForExt(ext: string): string {
       return "application/octet-stream";
   }
 }
-
-/**
- * Extensions recognised as static assets.  Missing files with these extensions
- * return 404 instead of the SPA index.html fallback.  `.html` is intentionally
- * excluded — actual HTML files on disk are served earlier, and missing `.html`
- * paths should fall through to the SPA router (client-side routers may use
- * `.html`-suffixed routes).
- */
-const STATIC_ASSET_EXTENSIONS = new Set([
-  ".js",
-  ".css",
-  ".json",
-  ".map",
-  ".svg",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".gif",
-  ".webp",
-  ".ico",
-  ".txt",
-]);
 
 export type ControlUiAvatarResolution =
   | { kind: "none"; reason: string }
@@ -278,12 +256,19 @@ function respondNotModified(res: ServerResponse) {
  * its inline scripts, computed from these exact bytes, and a pre-compressed
  * sibling could lag the file it was made from. It is small (about 7 KB) and is
  * revalidated on every load, so a 304 is the common answer.
+ *
+ * `status` 404 is the same shell for a path the web UI has no page under
+ * (#9): a person still gets the app, which renders its NotFound page, and a
+ * caller reading the status learns nothing was delivered. That answer carries
+ * no validators and is never a 304, since a 304 would tell a cache its stored
+ * copy of a 200 is still good.
  */
 function serveControlUiIndexHtml(
   req: IncomingMessage,
   res: ServerResponse,
   file: SafeControlUiFile,
   frameAncestors: readonly string[] = [],
+  status: 200 | 404 = 200,
 ) {
   const body = fs.readFileSync(file.fd, "utf8");
   const hashes = computeInlineScriptHashes(body);
@@ -292,7 +277,9 @@ function serveControlUiIndexHtml(
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", REVALIDATE_CACHE_CONTROL);
-  if (applyValidators(req, res, file.stat)) {
+  if (status === 404) {
+    res.statusCode = 404;
+  } else if (applyValidators(req, res, file.stat)) {
     respondNotModified(res);
     return;
   }
@@ -566,22 +553,26 @@ export function handleControlUiHttpRequest(
     }
   }
 
-  // If the requested path looks like a static asset (known extension), return
-  // 404 rather than falling through to the SPA index.html fallback.  We check
-  // against the same set of extensions that contentTypeForExt() recognises so
-  // that dotted SPA routes (e.g. /user/jane.doe, /v2.0) still get the
-  // client-side router fallback.
-  if (STATIC_ASSET_EXTENSIONS.has(path.extname(fileRel).toLowerCase())) {
+  // Nothing on disk answers. classifyUiMiss decides how, by the same rules the
+  // UI image's nginx reads (#9). A missing file is a plain 404, never the app
+  // shell: a missing script must not come back as HTML, and a broken download
+  // link must not look delivered. Dotted page paths such as /agents/jane.doe,
+  // and chat routes ending in a peer's address, still reach the app's router.
+  const miss = classifyUiMiss(uiPath);
+  if (miss === "missing-file") {
     respondControlUiNotFound(res);
     return true;
   }
 
-  // SPA fallback (client-side router): serve index.html for unknown paths.
+  // SPA fallback (client-side router): index.html for any page path. Under a
+  // known top-level route it is a 200 and the app's router takes it from
+  // there; anywhere else it is the same shell with 404, which the app renders
+  // as its NotFound page.
   const indexPath = path.join(root, "index.html");
   const safeIndex = resolveSafeControlUiFile(rootReal, indexPath, true);
   if (safeIndex) {
     try {
-      serveControlUiIndexHtml(req, res, safeIndex, frameAncestors);
+      serveControlUiIndexHtml(req, res, safeIndex, frameAncestors, miss === "page" ? 200 : 404);
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);

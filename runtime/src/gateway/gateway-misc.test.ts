@@ -18,12 +18,40 @@ import { formatError, normalizeVoiceWakeTriggers } from "./server-utils.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 
 function makeControlUiResponse() {
+  const setHeader = vi.fn();
+  const end = vi.fn();
   const res = {
     statusCode: 200,
-    setHeader: vi.fn(),
-    end: vi.fn(),
+    setHeader,
+    end,
   } as unknown as ServerResponse;
-  return { res };
+  return { res, setHeader, end };
+}
+
+/** The shell the fallback serves, with one inline script so its CSP pins a hash. */
+const SHELL_HTML = "<!doctype html><html><head><script>window.__boot = 1;</script></head><body></body></html>\n";
+
+/**
+ * One request against a bundle root holding only the shell: the status, the
+ * last value each header was set to, and the body.
+ */
+function controlUiRequest(
+  root: string,
+  url: string,
+  options: { method?: "GET" | "HEAD"; basePath?: string; headers?: Record<string, string> } = {},
+) {
+  const { res, setHeader, end } = makeControlUiResponse();
+  const handled = handleControlUiHttpRequest(
+    { url, method: options.method ?? "GET", headers: options.headers ?? {} } as unknown as IncomingMessage,
+    res,
+    { root: { kind: "resolved", path: root }, ...(options.basePath ? { basePath: options.basePath } : {}) },
+  );
+  const header = (name: string): string | undefined => {
+    const calls = setHeader.mock.calls.filter((call) => String(call[0]).toLowerCase() === name.toLowerCase());
+    return calls.length > 0 ? String(calls[calls.length - 1]?.[1]) : undefined;
+  };
+  const chunk = end.mock.calls[0]?.[0];
+  return { handled, status: res.statusCode, header, body: chunk === undefined ? undefined : String(chunk) };
 }
 
 const wsMockState = vi.hoisted(() => ({
@@ -95,10 +123,10 @@ describe("GatewayClient", () => {
     });
   });
 
-  it("still serves SPA fallback for extensionless paths", async () => {
+  it("still serves SPA fallback for extensionless paths under a known route", async () => {
     await withControlUiRoot({}, async (tmp) => {
       const { res } = makeControlUiResponse();
-      const handled = handleControlUiHttpRequest({ url: "/webchat/chat", method: "GET" } as IncomingMessage, res, {
+      const handled = handleControlUiHttpRequest({ url: "/chat/main", method: "GET" } as IncomingMessage, res, {
         root: { kind: "resolved", path: tmp },
       });
       expect(handled).toBe(true);
@@ -121,7 +149,7 @@ describe("GatewayClient", () => {
 
   it("serves SPA fallback for dotted path segments that are not static assets", async () => {
     await withControlUiRoot({}, async (tmp) => {
-      for (const route of ["/webchat/user/jane.doe", "/webchat/v2.0", "/settings/v1.2"]) {
+      for (const route of ["/agents/jane.doe", "/chat/v2.0", "/settings/v1.2"]) {
         const { res } = makeControlUiResponse();
         const handled = handleControlUiHttpRequest({ url: route, method: "GET" } as IncomingMessage, res, {
           root: { kind: "resolved", path: tmp },
@@ -135,11 +163,183 @@ describe("GatewayClient", () => {
   it("serves SPA fallback for .html paths that do not exist on disk", async () => {
     await withControlUiRoot({}, async (tmp) => {
       const { res } = makeControlUiResponse();
-      const handled = handleControlUiHttpRequest({ url: "/webchat/foo.html", method: "GET" } as IncomingMessage, res, {
+      const handled = handleControlUiHttpRequest({ url: "/chat/foo.html", method: "GET" } as IncomingMessage, res, {
         root: { kind: "resolved", path: tmp },
       });
       expect(handled).toBe(true);
       expect(res.statusCode).toBe(200);
+    });
+  });
+});
+
+// #9: an unknown page path used to answer 200 with the app shell, so a broken
+// file or download link looked delivered to anything checking the status. A
+// path nothing resolves is now distinguishable, while every real route, the
+// legacy redirects and the Sidekick framing keep their 200.
+describe("control UI answers for paths nothing resolves (#9)", () => {
+  async function withShell(run: (root: string) => Promise<void> | void) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-unknown-"));
+    try {
+      await fs.writeFile(path.join(root, "index.html"), SHELL_HTML);
+      await run(root);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it.each([
+    "/this-path-does-not-exist-xyz123",
+    "/user/jane.doe",
+    "/v2.0",
+    "/v1/models",
+    "/webchat/chat",
+    "/webchat/foo.html",
+    "/chatter",
+    "/nope/",
+    // An escaped slash splits a segment, as it does in nginx's $uri.
+    "/x%2Fchat",
+  ])("serves the shell with 404 and the security headers at %s", async (url) => {
+    await withShell((root) => {
+      const r = controlUiRequest(root, url);
+      expect(r.handled).toBe(true);
+      expect(r.status).toBe(404);
+      expect(r.header("Content-Type")).toBe("text/html; charset=utf-8");
+      // The app itself, so a person still sees its NotFound page.
+      expect(r.body).toBe(SHELL_HTML);
+      expect(r.header("Content-Security-Policy")).toMatch(/script-src 'self' 'sha256-[^']+'/u);
+      expect(r.header("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+      expect(r.header("X-Frame-Options")).toBe("DENY");
+      expect(r.header("X-Content-Type-Options")).toBe("nosniff");
+      expect(r.header("Referrer-Policy")).toBe("no-referrer");
+      expect(r.header("Cache-Control")).toBe("no-cache");
+    });
+  });
+
+  it("never answers 304 or carries validators for the 404 shell", async () => {
+    await withShell((root) => {
+      const known = controlUiRequest(root, "/chat/main");
+      const etag = known.header("ETag");
+      expect(etag).toBeDefined();
+      const unknown = controlUiRequest(root, "/nowhere", { headers: { "if-none-match": String(etag) } });
+      expect(unknown.status).toBe(404);
+      expect(unknown.header("ETag")).toBeUndefined();
+      expect(unknown.header("Last-Modified")).toBeUndefined();
+      expect(unknown.body).toBe(SHELL_HTML);
+    });
+  });
+
+  it("answers HEAD on an unknown path with the same 404 and no body", async () => {
+    await withShell((root) => {
+      const r = controlUiRequest(root, "/nowhere", { method: "HEAD" });
+      expect(r.status).toBe(404);
+      expect(r.header("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(r.body).toBeUndefined();
+    });
+  });
+
+  it.each([
+    "/",
+    "/chat",
+    "/chat/main",
+    "/chat/agent/main/aa/0f2c1e",
+    "/Chat/main",
+    "/admin",
+    "/admin/models/routing",
+    "/admin/does-not-exist",
+    "/project",
+    "/project/knowledge/workspaces",
+    "/dashboard",
+    "/connect-device?code=abc",
+    "/login",
+    // Legacy paths redirect inside the app, so the app has to load.
+    "/settings",
+    "/settings/models",
+    "/manage/vault/requests",
+    "/usage",
+    "/voice",
+    "/backups/restore",
+    // The Sidekick panel, its viewer, and the base an Easy Rider build loads.
+    "/sidekick",
+    "/sidekick/main/1f2e",
+    "/sidekick/view?kind=image",
+    "/rider/main",
+    // A chat route ends in the peer of its session key, and an email sender at
+    // a .md, .zip or .mov domain is a real chat, not a missing file.
+    "/chat/agent/main/email/default/direct/jane%40clinic.md",
+    "/chat/agent/main/email/default/direct/jane%40files.zip",
+    "/sidekick/main/key/agent/main/email/default/direct/jane%40studio.mov",
+    // So a download extension under a route is the app's to answer.
+    "/chat/report.pdf",
+    "/chat/report%2Epdf",
+    "/admin/export.csv",
+    // The raw bytes decoded as nginx decodes $uri: /admin/x.
+    "/admin%2Fx",
+  ])("keeps 200 for the real route %s", async (url) => {
+    await withShell((root) => {
+      const r = controlUiRequest(root, url);
+      expect(r.status, url).toBe(200);
+      expect(r.body, url).toBe(SHELL_HTML);
+    });
+  });
+
+  it("keeps the Sidekick presentation framing on its routes", async () => {
+    await withShell((root) => {
+      for (const url of [
+        "/chat/main?presentation=compact",
+        "/sidekick?presentation=sidebar",
+        "/sidekick/view?presentation=viewer",
+        "/rider?presentation=sidebar",
+      ]) {
+        const r = controlUiRequest(root, url);
+        expect(r.status, url).toBe(200);
+        expect(r.header("Content-Security-Policy"), url).toContain("chrome-extension://");
+        expect(r.header("X-Frame-Options"), url).toBeUndefined();
+      }
+    });
+  });
+
+  it.each([
+    "/x.pdf",
+    "/report.ZIP",
+    "/files/notes.docx",
+    "/files/jane%40clinic.md",
+    "/clip.mp3",
+    "/a/b.mp4",
+    // The bundle's own kinds of file are files under a route too.
+    "/chat/missing.js",
+    "/chat/assets/index-gone.js",
+    "/admin/logo.png",
+    // Escapes decoded first: the same answer nginx gives for these bytes.
+    "/foo%2Epdf",
+    "/chat/missing%2Ejs",
+  ])("answers a missing file-like path %s with a plain 404, never the shell", async (url) => {
+    await withShell((root) => {
+      const r = controlUiRequest(root, url);
+      expect(r.handled).toBe(true);
+      expect(r.status).toBe(404);
+      expect(r.header("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(r.body).toBe("Not Found");
+      // The security headers ride on the 404 as on everything else.
+      expect(r.header("X-Content-Type-Options")).toBe("nosniff");
+      expect(r.header("X-Frame-Options")).toBe("DENY");
+    });
+  });
+
+  it("still serves a file-like path that exists", async () => {
+    await withShell(async (root) => {
+      await fs.writeFile(path.join(root, "robots.txt"), "User-agent: *\nDisallow: /\n");
+      const r = controlUiRequest(root, "/robots.txt");
+      expect(r.status).toBe(200);
+      expect(r.body).toBe("User-agent: *\nDisallow: /\n");
+    });
+  });
+
+  it("reads the route under a basePath", async () => {
+    await withShell((root) => {
+      expect(controlUiRequest(root, "/webchat/chat/main", { basePath: "/webchat" }).status).toBe(200);
+      expect(controlUiRequest(root, "/webchat/", { basePath: "/webchat" }).status).toBe(200);
+      expect(controlUiRequest(root, "/webchat/nowhere", { basePath: "/webchat" }).status).toBe(404);
+      expect(controlUiRequest(root, "/webchat/report.pdf", { basePath: "/webchat" }).body).toBe("Not Found");
     });
   });
 });

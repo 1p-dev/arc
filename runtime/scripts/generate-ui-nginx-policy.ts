@@ -15,6 +15,9 @@
  *   - buildControlUiCspHeader / computeInlineScriptHashes  -> the CSP itself
  *   - SIDEKICK_EXTENSION_ORIGINS                              -> who may frame
  *   - SIDEKICK_PRESENTATION_ROUTES                            -> where
+ *   - KNOWN_UI_ROUTE_PREFIXES, ASSET_FILE_EXTENSIONS and
+ *     DOWNLOAD_FILE_EXTENSIONS, in classifyUiMiss's order    -> which misses
+ *     get the app shell with 200, the shell with 404, or a plain 404 (#9)
  *
  * Two files come out, because nginx takes `map` only in the http context and
  * `add_header` only in server/location:
@@ -25,7 +28,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildControlUiCspHeader, computeInlineScriptHashes } from "../src/gateway/control-ui-csp.js";
-import { SIDEKICK_PRESENTATION_ROUTES } from "../src/gateway/control-ui-routing.js";
+import {
+  ASSET_FILE_EXTENSIONS,
+  DOWNLOAD_FILE_EXTENSIONS,
+  KNOWN_UI_ROUTE_PREFIXES,
+  SIDEKICK_PRESENTATION_ROUTES,
+} from "../src/gateway/control-ui-routing.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../src/gateway/sidekick-extension-origins.js";
 
 /**
@@ -38,6 +46,22 @@ import { SIDEKICK_EXTENSION_ORIGINS } from "../src/gateway/sidekick-extension-or
  */
 const TENANT_ANCESTORS_VAR = "$player_one_tenant_frame_ancestors";
 const EXTRA_DIR = "/etc/nginx/player-one/extra.d";
+
+/**
+ * Where ui/nginx/default.conf sends a request no file answers (#9). The map
+ * below picks one; the last argument of `try_files` in `location /` is this
+ * variable, and default.conf defines the two internal locations by these
+ * exact URIs (platform-tests/unit/ui-image-security-headers.test.ts holds the
+ * two files to each other).
+ *
+ *   SPA_SHELL_URI       a page of the app: the shell, 200, as before
+ *   UNKNOWN_ROUTE_URI   a path the app has no page under: the shell, 404
+ *   MISSING_FILE_URI    a file nothing serves: a plain 404, never the shell
+ */
+const UI_FALLBACK_VAR = "$player_one_ui_fallback";
+const SPA_SHELL_URI = "/index.html";
+const UNKNOWN_ROUTE_URI = "/__player_one_ui/unknown-route";
+const MISSING_FILE_URI = "/__player_one_ui/missing-file";
 
 /** A literal path as an anchored regex fragment. */
 function escapeRegex(literal: string): string {
@@ -66,6 +90,24 @@ function escapeRegex(literal: string): string {
  */
 function routeRegex(base: string, presentation: string): string {
   return `~^${escapeRegex(base)}(/[^?%.]*)?\\?(.*&)?presentation=${escapeRegex(presentation)}(&|$)`;
+}
+
+/**
+ * The nginx `map` key matching every path under a known UI route: the first
+ * segment, case-insensitively (React Router matches that way, and so does
+ * isKnownUiRoutePath), followed by a slash or the end of the path.
+ */
+function knownRouteRegex(prefixes: readonly string[] = KNOWN_UI_ROUTE_PREFIXES): string {
+  return `~*^/(${prefixes.map((p) => escapeRegex(p.slice(1))).join("|")})(/|$)`;
+}
+
+/**
+ * The nginx `map` key matching a path whose last segment ends in one of these
+ * extensions, case-insensitively. At least one character before the dot, as
+ * classifyUiMiss reads it: `/x/.pdf` is a hidden name, not a PDF.
+ */
+function fileLikeRegex(extensions: readonly string[]): string {
+  return `~*/[^/]+\\.(${extensions.map((e) => escapeRegex(e.slice(1))).join("|")})$`;
 }
 
 function generate(indexHtmlPath: string): { maps: string; headers: string } {
@@ -138,6 +180,35 @@ map $sidekick_presentation $player_one_x_frame_options {
     default  "DENY";
     1        "";
 }
+
+# Where a request goes when no file on disk answers it (#9): the last argument
+# of try_files in ui/nginx/default.conf's \`location /\`. A page of the app gets
+# the shell with 200 and the app's router takes it from there; a path the app
+# has no page under gets the same shell with 404, so a person still sees the
+# app's NotFound page while a caller learns nothing was delivered; and a file
+# nothing serves gets a plain 404, so a broken download link never looks
+# delivered. The route list and the extensions are the gateway's own, and so
+# is the order they are checked in (runtime/src/gateway/control-ui-routing.ts,
+# classifyUiMiss), which control-ui.ts answers from.
+#
+# nginx checks a regex in the order written, and the order is the rule: a
+# file of the bundle's own kind (a script, a stylesheet, an image, a font) is
+# a missing file anywhere; then a path under a known route is a page, whatever
+# its last segment, because a chat route can end in a peer's address at a .md
+# or .zip domain; then a download (a .pdf, a .zip, an .mp3) is a missing file.
+#
+# $uri here, unlike the maps above, and on purpose: try_files reads this
+# before anything rewrites the request, and $uri is the path nginx decoded and
+# normalised, every percent-escape decoded and dot segments resolved. The
+# gateway's \`new URL\` resolves the dot segments but decodes nothing, so
+# classifyUiMiss decodes the path itself before reading it.
+map $uri ${UI_FALLBACK_VAR} {
+    default  ${UNKNOWN_ROUTE_URI};
+    /        ${SPA_SHELL_URI};
+    "${fileLikeRegex(ASSET_FILE_EXTENSIONS)}"  ${MISSING_FILE_URI};
+    "${knownRouteRegex()}"  ${SPA_SHELL_URI};
+    "${fileLikeRegex(DOWNLOAD_FILE_EXTENSIONS)}"  ${MISSING_FILE_URI};
+}
 `;
 
   const headers = `${banner}# Included by the server block AND by every location in ui/nginx/default.conf.
@@ -147,7 +218,9 @@ map $sidekick_presentation $player_one_x_frame_options {
 # on exactly the routes a browser asks for, silently, with a 200 and no policy.
 #
 # \`always\` so the policy also rides on responses outside add_header's default
-# 2xx/3xx set, such as the 404 an unmatched /assets/ path returns.
+# 2xx/3xx set: the 404 an unmatched /assets/ path returns, the app shell sent
+# with 404 for a path the app has no page under, and the plain 404 for a
+# missing file (#9).
 add_header Content-Security-Policy $player_one_content_security_policy always;
 add_header X-Frame-Options $player_one_x_frame_options always;
 add_header X-Content-Type-Options "nosniff" always;
@@ -176,7 +249,18 @@ function main(): void {
   console.log(`wrote policy-maps.conf and policy-headers.conf to ${outDir}`);
 }
 
-export { generate, routeRegex, TENANT_ANCESTORS_VAR, EXTRA_DIR };
+export {
+  generate,
+  routeRegex,
+  knownRouteRegex,
+  fileLikeRegex,
+  TENANT_ANCESTORS_VAR,
+  EXTRA_DIR,
+  UI_FALLBACK_VAR,
+  SPA_SHELL_URI,
+  UNKNOWN_ROUTE_URI,
+  MISSING_FILE_URI,
+};
 
 // Only when run as a program, so the tests can import generate() directly.
 // The module-identity check, not a filename match: the Dockerfile runs an

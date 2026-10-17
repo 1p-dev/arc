@@ -158,9 +158,15 @@ function ObserveRoute() {
 
 /**
  * The route table. It sits at module level so the boot preload below reads the
- * same table the app renders (#845).
+ * same table the app renders (#845). Exported for one reader:
+ * src/test/known-ui-routes.test.tsx holds its top-level routes to the list the
+ * gateway and the UI image's nginx use to answer a path the app has no page
+ * under with 404 (#9, KNOWN_UI_ROUTE_PREFIXES in
+ * runtime/src/gateway/control-ui-routing.ts). A new top-level route goes on
+ * that list in the same change.
  */
-const appRoutes = (
+// eslint-disable-next-line react-refresh/only-export-components -- the route table, read by known-ui-routes.test.tsx
+export const appRoutes = (
   <Routes>
     <Route element={<Layout />}>
       <Route element={<ProjectScopeRouteGuard />}>

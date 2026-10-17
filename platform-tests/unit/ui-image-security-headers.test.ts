@@ -4,9 +4,22 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildControlUiCspHeader, computeInlineScriptHashes } from "../../runtime/src/gateway/control-ui-csp.js";
-import { isCompactPresentationRequest } from "../../runtime/src/gateway/control-ui-routing.js";
+import {
+  ASSET_FILE_EXTENSIONS,
+  classifyUiMiss,
+  DOWNLOAD_FILE_EXTENSIONS,
+  isCompactPresentationRequest,
+  KNOWN_UI_ROUTE_PREFIXES,
+} from "../../runtime/src/gateway/control-ui-routing.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../../runtime/src/gateway/sidekick-extension-origins.js";
-import { generate, TENANT_ANCESTORS_VAR } from "../../runtime/scripts/generate-ui-nginx-policy.js";
+import {
+  generate,
+  MISSING_FILE_URI,
+  SPA_SHELL_URI,
+  TENANT_ANCESTORS_VAR,
+  UI_FALLBACK_VAR,
+  UNKNOWN_ROUTE_URI,
+} from "../../runtime/scripts/generate-ui-nginx-policy.js";
 
 /**
  * The UI image's security headers.
@@ -68,11 +81,12 @@ const HASHES = computeInlineScriptHashes(INDEX_HTML);
 
 // ── A small nginx map evaluator ────────────────────────────────────────────
 //
-// Only what these maps use: a source of one variable, `~` regular-expression
-// keys, exact string keys, and `default`. nginx resolves an exact key first,
-// then regular expressions in the order written, then the default. The
-// patterns the generator emits are plain enough that PCRE and JavaScript agree
-// on them character for character, which was confirmed against nginx 1.24.
+// Only what these maps use: a source of one variable, `~` (case-sensitive) and
+// `~*` (case-insensitive) regular-expression keys, exact string keys, and
+// `default`. nginx resolves an exact key first, then regular expressions in
+// the order written, then the default. The patterns the generator emits are
+// plain enough that PCRE and JavaScript agree on them character for
+// character, which was confirmed against nginx 1.24.
 
 type NginxMap = { source: string; entries: { key: string; value: string; regex: RegExp | null }[]; fallback: string };
 
@@ -102,7 +116,12 @@ function parseMap(conf: string, variable: string): NginxMap {
       fallback = value;
       continue;
     }
-    entries.push({ key, value, regex: key.startsWith("~") ? new RegExp(key.slice(1), "u") : null });
+    const regex = key.startsWith("~*")
+      ? new RegExp(key.slice(2), "iu")
+      : key.startsWith("~")
+        ? new RegExp(key.slice(1), "u")
+        : null;
+    entries.push({ key, value, regex });
   }
   if (fallback === null) {
     throw new Error(`map $${variable} has no default`);
@@ -127,6 +146,7 @@ function evaluate(map: NginxMap, input: string): string {
 const routeMap = parseMap(OUT.maps, "sidekick_presentation");
 const cspMap = parseMap(OUT.maps, "player_one_content_security_policy");
 const xfoMap = parseMap(OUT.maps, "player_one_x_frame_options");
+const fallbackMap = parseMap(OUT.maps, UI_FALLBACK_VAR.slice(1));
 
 /** The headers nginx would send for one request line, with no chart drop-in.
  *  A header whose value evaluates to empty is not added at all. */
@@ -152,7 +172,11 @@ describe("the generated policy is the one the gateway sends", () => {
     // real nginx run caught, and the reason the source is asserted here.
     expect(routeMap.source).toBe("$request_uri");
     expect(directives(OUT.maps)).not.toContain("$arg_");
-    expect(directives(OUT.maps)).not.toContain("$uri");
+    // $uri is the source of the fallback map alone (#9), which try_files
+    // reads before anything rewrites the request; no header decision uses it.
+    const uriUses = directives(OUT.maps).match(/\$uri\b/gu) ?? [];
+    expect(uriUses).toHaveLength(1);
+    expect(fallbackMap.source).toBe("$uri");
   });
 
   it("is byte-for-byte what buildControlUiCspHeader returns off the same document", () => {
@@ -269,6 +293,215 @@ describe("the generated route map and the gateway's route rule agree", () => {
   );
 });
 
+describe("a path nothing resolves is told apart from a page (#9)", () => {
+  // An unknown page path used to answer 200 with the app shell, so a broken
+  // file or download link looked delivered. The generated map decides where a
+  // miss goes, from the gateway's own route list and extensions; this holds
+  // its answer to the gateway's rule, and default.conf to the map. That nginx
+  // really answers that way is the smoke's half.
+
+  /**
+   * Where the gateway's control-ui.ts sends a miss, from the bytes the client
+   * sent: its `new URL` pathname, read by classifyUiMiss.
+   */
+  function gatewayFallback(raw: string): string {
+    const miss = classifyUiMiss(new URL(raw, "http://localhost").pathname);
+    return miss === "missing-file" ? MISSING_FILE_URI : miss === "page" ? SPA_SHELL_URI : UNKNOWN_ROUTE_URI;
+  }
+
+  /**
+   * The `$uri` nginx hands the map for the same bytes: every escape decoded,
+   * repeated slashes merged and dot segments resolved. A model, as the map
+   * evaluator is; the smoke sends these bytes to a real nginx.
+   */
+  function nginxUri(raw: string): string {
+    const parts = decodeURIComponent(raw).split("/");
+    const segments: string[] = [];
+    for (const part of parts) {
+      if (part === "..") {
+        segments.pop();
+      } else if (part !== "" && part !== ".") {
+        segments.push(part);
+      }
+    }
+    const last = parts[parts.length - 1];
+    const trailingSlash = parts.length > 1 && (last === "" || last === "." || last === "..");
+    return `/${segments.join("/")}${trailingSlash && segments.length > 0 ? "/" : ""}`;
+  }
+
+  /** Where the generated map sends the request the client sent as `raw`. */
+  function nginxFallback(raw: string): string {
+    return evaluate(fallbackMap, nginxUri(raw));
+  }
+
+  it.each([
+    "/",
+    "/chat",
+    "/chat/",
+    "/chat/main",
+    "/chat/agent/main/aa/0f2c",
+    "/CHAT/main",
+    "/admin",
+    "/admin/models/routing",
+    "/admin/does-not-exist",
+    "/project",
+    "/project/knowledge/workspaces",
+    "/projects/old",
+    "/sidekick/view",
+    "/rider/main",
+    "/connect-device",
+    "/test-bootstrap",
+    "/settings/models",
+    "/manage/vault/requests",
+    "/usage",
+    "/voice",
+    "/agents/jane.doe",
+    "/settings/v1.2",
+    "/chat/foo.html",
+    "/this-path-does-not-exist-xyz123",
+    "/user/jane.doe",
+    "/v1/models",
+    "/v2.0",
+    "/chatter",
+    "/admins",
+    "/x/chat",
+    "/webchat/foo.html",
+    "/nope/",
+    "/x.pdf",
+    "/chat/report.pdf",
+    "/chat.pdf",
+    "/admin/export.CSV",
+    "/downloads/archive.zip",
+    "/audio/clip.mp3",
+    "/a/b.mp4",
+    "/assets/index-abc123.js",
+    "/robots.txt",
+    "/.env",
+    "/x/.pdf",
+    "/archive.tar.gz",
+    "/..pdf",
+    "/chat/missing.js",
+    "/admin/logo.PNG",
+    "/admin/export.csv",
+    "/chat/agent/main/email/default/direct/jane%40clinic.md",
+    "/sidekick/main/key/agent/main/email/default/direct/jane%40files.zip",
+    "/files/jane%40clinic.md",
+    // The bytes a client sends, escapes and all: the gateway reads them through
+    // `new URL` and classifyUiMiss, nginx through its decoded $uri.
+    "/chat/report%2Epdf",
+    "/chat/missing%2Ejs",
+    "/foo%2Epdf",
+    "/admin%2Fx",
+    "/x%2Fchat",
+    "/%2Fchat/main",
+    "/%63hat/main",
+    "/x%2F.pdf",
+    "/report%2Fx.pdf",
+    "/chat/%2e%2e/x.pdf",
+    "/chat/../admin",
+  ])("sends %s where the gateway does", (raw) => {
+    expect(nginxFallback(raw)).toBe(gatewayFallback(raw));
+  });
+
+  it("is a page for a chat whose peer is at a domain named like a file", () => {
+    // .md, .zip and .mov are internet domains as well as file kinds, and a
+    // chat route ends in the peer of its session key.
+    for (const raw of [
+      "/chat/agent/main/email/default/direct/jane%40clinic.md",
+      "/chat/agent/main/email/default/direct/jane%40files.zip",
+      "/chat/agent/main/email/default/direct/jane%40studio.mov",
+      "/sidekick/main/key/agent/main/email/default/direct/jane%40clinic.md",
+      "/rider/main/key/agent/main/email/default/direct/jane%40clinic.md",
+    ]) {
+      expect(nginxFallback(raw), raw).toBe(SPA_SHELL_URI);
+      expect(gatewayFallback(raw), raw).toBe(SPA_SHELL_URI);
+    }
+  });
+
+  it("is a page under every known route, whatever its case", () => {
+    for (const prefix of KNOWN_UI_ROUTE_PREFIXES) {
+      for (const uri of [prefix, `${prefix}/`, `${prefix}/deeper/still`, prefix.toUpperCase()]) {
+        expect(evaluate(fallbackMap, uri), uri).toBe(SPA_SHELL_URI);
+      }
+      expect(evaluate(fallbackMap, `${prefix}x`), `${prefix}x`).toBe(UNKNOWN_ROUTE_URI);
+    }
+  });
+
+  it("is a missing file for an asset anywhere, and for a download outside the routes only", () => {
+    for (const ext of ASSET_FILE_EXTENSIONS) {
+      for (const uri of [`/report${ext}`, `/chat/report${ext}`, `/nowhere/REPORT${ext.toUpperCase()}`]) {
+        expect(evaluate(fallbackMap, uri), uri).toBe(MISSING_FILE_URI);
+      }
+    }
+    for (const ext of DOWNLOAD_FILE_EXTENSIONS) {
+      for (const uri of [`/report${ext}`, `/nowhere/REPORT${ext.toUpperCase()}`]) {
+        expect(evaluate(fallbackMap, uri), uri).toBe(MISSING_FILE_URI);
+      }
+      expect(evaluate(fallbackMap, `/chat/report${ext}`), ext).toBe(SPA_SHELL_URI);
+    }
+    // Not a file: an extension that is not listed, and a trailing slash.
+    expect(evaluate(fallbackMap, "/chat/report.js/")).toBe(SPA_SHELL_URI);
+    expect(evaluate(fallbackMap, "/chat/jane.doe")).toBe(SPA_SHELL_URI);
+  });
+
+  it("is what location / falls back to when no file answers", () => {
+    const root = CONF.slice(CONF.search(/^\s*location \/ \{$/mu));
+    const block = root.slice(0, root.indexOf("}"));
+    expect(block).toContain(`try_files $uri $uri/ ${UI_FALLBACK_VAR};`);
+    expect(directives(CONF)).not.toMatch(/try_files[^;]*\/index\.html;/u);
+  });
+
+  /** One location block of default.conf, by its exact URI, comments dropped. */
+  function exactLocation(uri: string): string {
+    const head = `location = ${uri} {`;
+    const at = CONF.indexOf(head);
+    expect(at, `default.conf has no ${head}`).toBeGreaterThan(-1);
+    return directives(CONF.slice(at, CONF.indexOf("}", at)));
+  }
+
+  it("answers an unknown route with the shell and the status kept at 404", () => {
+    const block = exactLocation(UNKNOWN_ROUTE_URI);
+    expect(block).toContain("internal;");
+    // Not `error_page 404 = /index.html`, which would turn the shell back into a 200.
+    expect(block).toContain(`error_page 404 ${SPA_SHELL_URI};`);
+    expect(block).toMatch(/return 404;/u);
+    expect(block).toContain(HEADERS_INCLUDE);
+  });
+
+  it("answers a missing file with a plain 404, never the shell", () => {
+    const block = exactLocation(MISSING_FILE_URI);
+    expect(block).toContain("internal;");
+    expect(block).toContain('return 404 "Not Found";');
+    expect(block).toContain("default_type text/plain;");
+    expect(block).not.toContain("error_page");
+    expect(block).not.toContain("index.html");
+    expect(block).toContain(HEADERS_INCLUDE);
+  });
+
+  it("keeps Cache-Control on the 404s the shell's location serves, and off the asset 404s", () => {
+    // error_page re-enters `location /` for /index.html, so its Cache-Control
+    // needs `always` to reach the 404 shell. The asset locations must NOT have
+    // it: a missing hashed file would otherwise be cached as a 404 for a year.
+    const blocks = CONF.split(/^\s*location\s/mu).slice(1);
+    for (const block of blocks) {
+      const head = block.slice(0, block.indexOf("{")).trim();
+      const body = directives(block.slice(0, block.indexOf("}")));
+      const cache = body.split("\n").filter((l) => l.includes("add_header Cache-Control"));
+      const servesShellOr404 = head === "/" || head === `= ${UNKNOWN_ROUTE_URI}` || head === `= ${MISSING_FILE_URI}`;
+      for (const line of cache) {
+        expect(line.trim().endsWith(" always;"), `${head}: ${line.trim()}`).toBe(servesShellOr404);
+      }
+    }
+  });
+
+  it("names internal locations that are neither routes nor files", () => {
+    // Otherwise a fallback could land on a URI the map sends somewhere else.
+    for (const uri of [UNKNOWN_ROUTE_URI, MISSING_FILE_URI]) {
+      expect(classifyUiMiss(uri), uri).toBe("unknown-route");
+    }
+  });
+});
+
 describe("the image is wired to use it", () => {
   it("generates the policy in a stage of its own and copies it in", () => {
     // A stage of its own because the generator imports runtime/src/gateway
@@ -369,5 +602,19 @@ describe("a running nginx is the gate before publishing", () => {
     // across the pre-compressed copies brotli_static/gzip_static hand out.
     expect(SMOKE).toContain("inline_script_hashes");
     expect(SMOKE).toMatch(/for enc in identity gzip br/u);
+    // #9: the status of each kind of path, and what each 404 carries. Which
+    // answer a miss gets is try_files and error_page, which only nginx runs.
+    expect(SMOKE).toContain('check "/chat/main" "$GENERATED_LOCKED" "DENY" 200');
+    expect(SMOKE).toContain('check "/this-path-does-not-exist-xyz123" "$GENERATED_LOCKED" "DENY" 404');
+    expect(SMOKE).toContain('check "/settings/models" "$GENERATED_LOCKED" "DENY" 200');
+    expect(SMOKE).toContain('check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200');
+    expect(SMOKE).toContain('check "/x.pdf" "$GENERATED_LOCKED" "DENY" 404');
+    expect(SMOKE).toContain('check "/chat/missing.js" "$GENERATED_LOCKED" "DENY" 404');
+    expect(SMOKE).toContain('body_check "/chat/agent/main/email/default/direct/jane%40clinic.md" 200 SHELL');
+    expect(SMOKE).toContain('body_check "/chat/missing%2Ejs" 404 PLAIN');
+    expect(SMOKE).toContain('body_check "/this-path-does-not-exist-xyz123" 404 SHELL');
+    expect(SMOKE).toContain('body_check "/x.pdf" 404 PLAIN');
+    // Runnable against a server that is already up, from the policy it runs.
+    expect(SMOKE).toContain("PLAYER_ONE_UI_SMOKE_POLICY_MAPS");
   });
 });
