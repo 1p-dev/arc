@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
+import { PlatformRefusalError } from "../agents/tools/tool-refusal.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
@@ -341,9 +342,314 @@ export function parseGoogleOAuthWebClient(material: Uint8Array, expectedCallback
     }
   });
   if (!hasExpectedCallback) {
-    throw new Error(`add ${expected} as an authorised redirect URI in the Google OAuth client`);
+    throw new GoogleOAuthRedirectUriError(
+      describeMissingRedirectUri({
+        expected,
+        redirectUris,
+        javascriptOrigins: web.javascript_origins,
+        clientSecret, // secret-scan-ok: only used to keep the secret out of the refusal
+      }),
+    );
   }
   return { clientId, clientSecret };
+}
+
+/** How many of the client's redirect URIs the refusal names before it counts the rest. */
+const REDIRECT_URIS_NAMED = 5;
+/** The longest piece of client-supplied text the refusal echoes, in characters as shown. */
+const ECHO_MAX_LENGTH = 160;
+/** How many distinct escaped characters a difference names before it counts the rest. */
+const ESCAPED_CHARACTERS_NAMED = 5;
+/**
+ * What the refusal shows as its code point, `<U+200E>`, instead of as itself:
+ * everything outside printable ASCII (control, format and zero-width
+ * characters, every kind of space, and any non-ASCII letter, which may be a
+ * lookalike), the double quote that would close its quoting, and the `<` that
+ * opens an escape, so an entry cannot forge one. Nothing shown is removed.
+ * The callback is a canonical URL, printable ASCII with none of these, so an
+ * entry that differs from it is never shown as the callback.
+ */
+const ESCAPED_CHARACTERS = /[^\x21-\x7E]|["<]/gu;
+
+/**
+ * The refusal when a captured Web client does not list this instance's
+ * callback (#65). It still opens with the instruction to add the callback, and
+ * then says what the client does list, which entry is nearest and how it
+ * differs, so the operator can fix the client in one step. It is built only
+ * from `redirect_uris` and `javascript_origins`, which are not secret.
+ */
+export class GoogleOAuthRedirectUriError extends PlatformRefusalError {
+  constructor(message: string) {
+    super(message);
+    this.name = "GoogleOAuthRedirectUriError";
+  }
+
+  /**
+   * The same refusal naming the Vault item the client was read from and when
+   * it was last saved, so a capture older than the operator's fix is visible.
+   */
+  withVaultItem(item: { id: string; updatedAt: number }): GoogleOAuthRedirectUriError {
+    const savedAt = new Date(item.updatedAt);
+    const saved = Number.isNaN(savedAt.getTime())
+      ? "with no recorded save time"
+      : `last saved ${savedAt.toISOString()}`;
+    return new GoogleOAuthRedirectUriError(
+      `${this.message} Player One read this client from Vault item ${item.id}, ${saved}.`,
+    );
+  }
+}
+
+type RedirectUriDifference = { text: string; weight: number };
+
+/**
+ * One listed redirect URI against the callback: how it differs, and the sum of
+ * the weights that ranks it. `reason` is set when the entry is not a URL even
+ * without its escaped characters, and then it ranks below every entry that is.
+ */
+type RedirectUriAnalysis = { uri: string; differences: RedirectUriDifference[]; score: number; reason?: string };
+
+const REDACTED = "[redacted]";
+
+/** How the refusal names a character: U+200E for a left-to-right mark. */
+function codePointName(character: string): string {
+  return `U+${(character.codePointAt(0) ?? 0xfffd).toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/** Client-supplied text without its escaped characters: the form checked for the secret and compared with the callback. */
+function withoutEscapedCharacters(value: string): string {
+  return value.replace(ESCAPED_CHARACTERS, "");
+}
+
+/**
+ * Does client-supplied text carry the client secret? Checked on the raw text,
+ * on it without its escaped characters and on that percent-decoded, ignoring
+ * case, because the URL parser lowercases a host and percent-encodes what it
+ * cannot keep in a path.
+ */
+/**
+ * `value` with every run of valid percent escapes decoded, repeated until it
+ * stops changing (a few passes at most), so one malformed escape elsewhere in
+ * the entry, or the secret encoded twice, cannot hide it from the check below.
+ * A run that is not valid UTF-8 is left as it is.
+ */
+function decodePercentRunsLeniently(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = current.replace(/(?:%[0-9A-Fa-f]{2})+/gu, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+    if (next === current) {
+      break;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function carriesClientSecret(value: string, clientSecret: string): boolean {
+  const needle = clientSecret.toLowerCase();
+  const visible = withoutEscapedCharacters(value);
+  const decoded = withoutEscapedCharacters(decodePercentRunsLeniently(visible));
+  return [value, visible, decoded].some((form) => form.toLowerCase().includes(needle));
+}
+
+/**
+ * Client-supplied text made safe to quote: every escaped character shown as
+ * its code point, so nothing is hidden and the quoting cannot be closed,
+ * capped in length, and replaced outright if it carries the client secret.
+ */
+function echoClientText(value: string, clientSecret: string): string {
+  if (carriesClientSecret(value, clientSecret)) {
+    return REDACTED;
+  }
+  let shown = "";
+  for (const character of value) {
+    if (shown.length >= ECHO_MAX_LENGTH) {
+      return `${shown}...`;
+    }
+    shown += character.replace(ESCAPED_CHARACTERS, (escaped) => `<${codePointName(escaped)}>`);
+  }
+  return shown;
+}
+
+/**
+ * The escaped characters an entry carries, as a difference from the callback,
+ * which has none of them. Named by code point, unless the entry carries the
+ * secret and is redacted with every part of it.
+ */
+function escapedCharactersDifference(uri: string, redacted: boolean): RedirectUriDifference | undefined {
+  const names = [...new Set(Array.from(uri.matchAll(ESCAPED_CHARACTERS), (match) => codePointName(match[0])))];
+  if (names.length === 0) {
+    return undefined;
+  }
+  if (redacted) {
+    return { text: `characters the callback does not have (${REDACTED})`, weight: 1 };
+  }
+  const unnamed = names.length - ESCAPED_CHARACTERS_NAMED;
+  const named = `${names.slice(0, ESCAPED_CHARACTERS_NAMED).join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""}`;
+  return {
+    text: `${names.length === 1 ? "a character" : "characters"} the callback does not have (${named})`,
+    weight: 1,
+  };
+}
+
+function parseUrl(value: string): URL | undefined {
+  try {
+    return new URL(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why an entry is not a URL, judged without its escaped characters, which are
+ * named on their own. Once an entry starts with a scheme, only its host or
+ * port can stop the URL parser: it encodes anything in a path or query.
+ */
+function unparseableReason(visible: string): string {
+  return /^[a-z][a-z\d+.-]*:/iu.test(visible)
+    ? "has a missing or invalid host or port"
+    : "does not start with a scheme such as https://";
+}
+
+/**
+ * How a listed redirect URI differs from the callback, each difference
+ * weighted for ranking. A different host or path more often means another
+ * address or another app, so it weighs more than a scheme, port, trailing
+ * slash or stray query, the slips the closest match should point at.
+ */
+function redirectUriDifferences(
+  expected: URL,
+  candidate: URL,
+  echo: (value: string) => string,
+): RedirectUriDifference[] {
+  const differences: RedirectUriDifference[] = [];
+  if (candidate.protocol !== expected.protocol) {
+    const scheme = (url: URL) => url.protocol.replace(/:$/u, "");
+    differences.push({ text: `scheme (${echo(scheme(candidate))} instead of ${scheme(expected)})`, weight: 2 });
+  }
+  if (candidate.username || candidate.password) {
+    differences.push({ text: "a user name or password, which the callback does not have", weight: 1 });
+  }
+  if (candidate.hostname !== expected.hostname) {
+    const host = candidate.hostname ? echo(candidate.hostname) : "none";
+    differences.push({ text: `host (${host} instead of ${expected.hostname})`, weight: 4 });
+  }
+  if (candidate.port !== expected.port) {
+    const port = (url: URL) => url.port || "the default";
+    differences.push({ text: `port (${echo(port(candidate))} instead of ${port(expected)})`, weight: 2 });
+  }
+  if (candidate.pathname !== expected.pathname) {
+    const trimmed = (url: URL) => url.pathname.replace(/\/+$/u, "");
+    if (trimmed(candidate) === trimmed(expected)) {
+      differences.push({
+        text: candidate.pathname.endsWith("/")
+          ? "trailing slash (the entry ends with /, the callback does not)"
+          : "trailing slash (the callback ends with /, the entry does not)",
+        weight: 1,
+      });
+    } else {
+      const path = candidate.pathname ? echo(candidate.pathname) : "none";
+      differences.push({ text: `path (${path} instead of ${expected.pathname})`, weight: 3 });
+    }
+  }
+  // A bare "?" or "#" leaves search and hash empty but stays in the href, and
+  // the callback match refuses it, so it is a difference to name too.
+  if (candidate.search || candidate.hash || /[?#]/u.test(candidate.href)) {
+    differences.push({ text: "a query string or fragment, which the callback does not have", weight: 1 });
+  }
+  return differences;
+}
+
+/**
+ * How one listed entry differs from the callback. An entry that is the
+ * callback once its escaped characters are gone (a leading mark, a trailing
+ * zero-width space, quotes around it) differs only in those characters, which
+ * is the entry an operator sure they added the callback is looking at (#65).
+ */
+function analyseRedirectUri(expected: URL, uri: string, clientSecret: string): RedirectUriAnalysis {
+  // Every part of an entry that carries the secret is redacted with it: a
+  // parsed host or path is a different spelling of the same text.
+  const redacted = carriesClientSecret(uri, clientSecret);
+  const echo = redacted ? () => REDACTED : (part: string) => echoClientText(part, clientSecret);
+  const escaped = escapedCharactersDifference(uri, redacted);
+  const visible = withoutEscapedCharacters(uri);
+  const visibleUrl = parseUrl(visible);
+  const candidate = visibleUrl?.href === expected.href ? visibleUrl : (parseUrl(uri) ?? visibleUrl);
+  if (!candidate) {
+    return {
+      uri,
+      differences: escaped ? [escaped] : [],
+      score: Number.POSITIVE_INFINITY,
+      reason: unparseableReason(visible),
+    };
+  }
+  const differences = [...redirectUriDifferences(expected, candidate, echo), ...(escaped ? [escaped] : [])];
+  if (differences.length === 0) {
+    differences.push({ text: "its exact spelling", weight: 1 });
+  }
+  return { uri, differences, score: differences.reduce((total, difference) => total + difference.weight, 0) };
+}
+
+/** Does the client list the callback's origin as an authorised JavaScript origin? */
+function listsCallbackOrigin(expected: URL, javascriptOrigins: unknown): boolean {
+  if (!Array.isArray(javascriptOrigins)) {
+    return false;
+  }
+  return javascriptOrigins.some((value) => {
+    if (typeof value !== "string") {
+      return false;
+    }
+    try {
+      return new URL(value).origin === expected.origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function describeMissingRedirectUri(input: {
+  expected: string;
+  redirectUris: readonly string[];
+  javascriptOrigins: unknown;
+  clientSecret: string;
+}): string {
+  const expected = new URL(input.expected);
+  const echo = (value: string) => echoClientText(value, input.clientSecret);
+  const sentences = [`add ${input.expected} as an authorised redirect URI in the Google OAuth client.`];
+  if (input.redirectUris.length === 0) {
+    sentences.push("The client's authorised redirect URIs: none.");
+  } else {
+    const named = input.redirectUris
+      .slice(0, REDIRECT_URIS_NAMED)
+      .map((uri) => `"${echo(uri)}"`)
+      .join(", ");
+    const unnamed = input.redirectUris.length - REDIRECT_URIS_NAMED;
+    sentences.push(`The client's authorised redirect URIs: ${named}${unnamed > 0 ? ` and ${unnamed} more` : ""}.`);
+    // The nearest entry, the first on a tie, so the first of them when none is a URL.
+    const closest = input.redirectUris
+      .map((uri) => analyseRedirectUri(expected, uri, input.clientSecret))
+      .reduce((best, analysis) => (analysis.score < best.score ? analysis : best));
+    const differences = closest.differences.map((difference) => difference.text);
+    sentences.push(
+      closest.reason === undefined
+        ? `The closest, "${echo(closest.uri)}", differs in ${differences.join(", ")}.`
+        : `None of them is a valid URL: the first, "${echo(closest.uri)}", ${[closest.reason, ...differences.map((text) => `has ${text}`)].join(" and ")}.`,
+    );
+  }
+  if (listsCallbackOrigin(expected, input.javascriptOrigins)) {
+    sentences.push(
+      `${expected.origin} is listed under Authorised JavaScript origins, which Google does not use for redirects; add the full callback under Authorised redirect URIs.`,
+    );
+  }
+  sentences.push(
+    "If you added the URI after downloading the client JSON, download the JSON again and save the new file.",
+  );
+  return sentences.join(" ");
 }
 
 export function normalizeConnectionOrigin(value: SessionInputOrigin | undefined): SessionInputOrigin | undefined {

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import {
   GMAIL_SETTINGS,
+  GoogleOAuthRedirectUriError,
   describeGoogleWorkspaceGrant,
   getGoogleWorkspaceConnectionRequirements,
   googleWorkspaceIntentOptions,
   googleWorkspaceScopes,
   grantedGoogleWorkspaceAccess,
   normalizeGoogleWorkspaceOptions,
+  parseGoogleOAuthWebClient,
   parseGoogleWorkspaceIntentOptions,
 } from "./google-workspace-config.js";
 
@@ -151,5 +154,310 @@ describe("Google Workspace granted capabilities", () => {
       { capability: "tasks", access: "none" },
       { capability: "gmail-settings", access: "none" },
     ]);
+  });
+});
+
+describe("Google OAuth client redirect URI refusal", () => {
+  const CLIENT_SECRET = "GOCSPX-refusal-fixture-value"; // secret-scan-ok: test fixture, not a credential
+  const ADD_CALLBACK = `add ${CALLBACK_URL} as an authorised redirect URI in the Google OAuth client.`;
+  const DOWNLOAD_AGAIN =
+    "If you added the URI after downloading the client JSON, download the JSON again and save the new file.";
+
+  function clientMaterial(web: Record<string, unknown>): Buffer {
+    return Buffer.from(
+      JSON.stringify({
+        web: {
+          client_id: "refusal-client.apps.googleusercontent.com",
+          client_secret: CLIENT_SECRET, // secret-scan-ok: test fixture
+          auth_uri: "https://accounts.google.com/o/oauth2/auth",
+          token_uri: "https://oauth2.googleapis.com/token",
+          ...web,
+        },
+      }),
+      "utf8",
+    );
+  }
+
+  /** The refusal for a client, checked for the parts every refusal must keep. */
+  function refusal(web: Record<string, unknown>): string {
+    let thrown: unknown;
+    try {
+      parseGoogleOAuthWebClient(clientMaterial(web), CALLBACK_URL);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(GoogleOAuthRedirectUriError);
+    expect(isThrownPlatformRefusal(thrown)).toBe(true);
+    const message = (thrown as Error).message;
+    expect(message.startsWith(ADD_CALLBACK)).toBe(true);
+    expect(message.endsWith(DOWNLOAD_AGAIN)).toBe(true);
+    expect(message).not.toContain(CLIENT_SECRET);
+    expect(message).not.toContain("GOCSPX");
+    // Whatever the client lists, the refusal is one line of printable ASCII:
+    // anything else in an entry is shown as its code point.
+    expect(message).toMatch(/^[\x20-\x7E]*$/u);
+    return message;
+  }
+
+  it("still accepts the exact callback, so only the refusal changed", () => {
+    expect(parseGoogleOAuthWebClient(clientMaterial({ redirect_uris: [CALLBACK_URL] }), CALLBACK_URL)).toEqual({
+      clientId: "refusal-client.apps.googleusercontent.com",
+      clientSecret: CLIENT_SECRET, // secret-scan-ok: test fixture
+    });
+  });
+
+  it("says the client lists none when it has no redirect URIs", () => {
+    expect(refusal({})).toBe(`${ADD_CALLBACK} The client's authorised redirect URIs: none. ${DOWNLOAD_AGAIN}`);
+    expect(refusal({ redirect_uris: [] })).toContain("The client's authorised redirect URIs: none.");
+    expect(refusal({ redirect_uris: "not-a-list" })).toContain("The client's authorised redirect URIs: none.");
+  });
+
+  it("names the origin listed only under JavaScript origins", () => {
+    const message = refusal({ javascript_origins: ["https://tenant.example.test"] });
+    expect(message).toContain("The client's authorised redirect URIs: none.");
+    expect(message).toContain(
+      "https://tenant.example.test is listed under Authorised JavaScript origins, which Google does not use for redirects; add the full callback under Authorised redirect URIs.",
+    );
+    // Another instance's origin there is not this mistake.
+    expect(refusal({ javascript_origins: ["https://other.example.test"] })).not.toContain("JavaScript origins");
+  });
+
+  it("points at a trailing slash", () => {
+    expect(refusal({ redirect_uris: [`${CALLBACK_URL}/`] })).toBe(
+      `${ADD_CALLBACK} The client's authorised redirect URIs: "${CALLBACK_URL}/". The closest, "${CALLBACK_URL}/", differs in trailing slash (the entry ends with /, the callback does not). ${DOWNLOAD_AGAIN}`,
+    );
+  });
+
+  it("points at http instead of https", () => {
+    const message = refusal({ redirect_uris: ["http://tenant.example.test/oauth/google-workspace/callback"] });
+    expect(message).toContain(
+      'The closest, "http://tenant.example.test/oauth/google-workspace/callback", differs in scheme (http instead of https).',
+    );
+  });
+
+  it("points at a different host on the same path", () => {
+    const message = refusal({ redirect_uris: ["https://other.example.test/oauth/google-workspace/callback"] });
+    expect(message).toContain("differs in host (other.example.test instead of tenant.example.test).");
+  });
+
+  it("points at a different path on the same host", () => {
+    const message = refusal({ redirect_uris: ["https://tenant.example.test/oauth/callback"] });
+    expect(message).toContain(
+      'The closest, "https://tenant.example.test/oauth/callback", differs in path (/oauth/callback instead of /oauth/google-workspace/callback).',
+    );
+  });
+
+  it("picks the nearest of several entries and names every difference it has", () => {
+    const message = refusal({
+      redirect_uris: [
+        "not a url",
+        "https://other.example.test/elsewhere",
+        "http://tenant.example.test:8080/oauth/google-workspace/callback/",
+        `${CALLBACK_URL}/`,
+      ],
+    });
+    expect(message).toContain(`The closest, "${CALLBACK_URL}/", differs in trailing slash`);
+    // A slip of scheme, port and path on the right host beats another host.
+    expect(
+      refusal({
+        redirect_uris: [
+          "https://other.example.test/elsewhere/deeper",
+          "http://tenant.example.test:8080/oauth/google-workspace/callback",
+        ],
+      }),
+    ).toContain(
+      'The closest, "http://tenant.example.test:8080/oauth/google-workspace/callback", differs in scheme (http instead of https), port (8080 instead of the default).',
+    );
+    expect(refusal({ redirect_uris: ["http://tenant.example.test:8080/x?y=1"] })).toContain(
+      'The closest, "http://tenant.example.test:8080/x?y=1", differs in scheme (http instead of https), port (8080 instead of the default), path (/x instead of /oauth/google-workspace/callback), a query string or fragment, which the callback does not have.',
+    );
+    // An entry that is not a URL ranks below every one that is.
+    expect(
+      refusal({
+        redirect_uris: [
+          "https://tenant.example.test:99999/oauth/google-workspace/callback",
+          "https://other.example.test/elsewhere",
+        ],
+      }),
+    ).toContain('The closest, "https://other.example.test/elsewhere", differs in host');
+  });
+
+  it("says why an entry is not a URL when none of them is", () => {
+    expect(refusal({ redirect_uris: ["tenant.example.test/oauth/google-workspace/callback", "also-not"] })).toContain(
+      'None of them is a valid URL: the first, "tenant.example.test/oauth/google-workspace/callback", does not start with a scheme such as https://.',
+    );
+    expect(refusal({ redirect_uris: ["https://tenant.example.test:99999/oauth/google-workspace/callback"] })).toContain(
+      'None of them is a valid URL: the first, "https://tenant.example.test:99999/oauth/google-workspace/callback", has a missing or invalid host or port.',
+    );
+    expect(refusal({ redirect_uris: ["not a url", "also not"] })).toContain(
+      'None of them is a valid URL: the first, "not<U+0020>a<U+0020>url", does not start with a scheme such as https:// and has a character the callback does not have (U+0020).',
+    );
+  });
+
+  describe("an entry that differs from the callback only in characters that do not show", () => {
+    // A leading mark or byte order mark, quotes around the entry, a quote in
+    // the host and a trailing zero-width space, mark or no-break space: each
+    // looks like the callback, and is the entry an operator sure they added
+    // it is looking at (#65).
+    const lookalikes = [
+      { where: "a leading mark", name: "U+200E", entry: `\u200E${CALLBACK_URL}`, shown: `<U+200E>${CALLBACK_URL}` },
+      { where: "a byte order mark", name: "U+FEFF", entry: `\uFEFF${CALLBACK_URL}`, shown: `<U+FEFF>${CALLBACK_URL}` },
+      {
+        where: "quotes around the entry",
+        name: "U+0022",
+        entry: `"${CALLBACK_URL}"`,
+        shown: `<U+0022>${CALLBACK_URL}<U+0022>`,
+      },
+      {
+        where: "a quote in the host",
+        name: "U+0022",
+        entry: 'https://ten"ant.example.test/oauth/google-workspace/callback',
+        shown: "https://ten<U+0022>ant.example.test/oauth/google-workspace/callback",
+      },
+      {
+        where: "a trailing zero-width space",
+        name: "U+200B",
+        entry: `${CALLBACK_URL}\u200B`,
+        shown: `${CALLBACK_URL}<U+200B>`,
+      },
+      { where: "a trailing mark", name: "U+200E", entry: `${CALLBACK_URL}\u200E`, shown: `${CALLBACK_URL}<U+200E>` },
+      {
+        where: "a trailing no-break space",
+        name: "U+00A0",
+        entry: `${CALLBACK_URL}\u00A0`,
+        shown: `${CALLBACK_URL}<U+00A0>`,
+      },
+    ];
+
+    it.each(lookalikes)("shows $where where it is and names it as the only difference", ({ name, entry, shown }) => {
+      const message = refusal({ redirect_uris: [entry] });
+      expect(message).toBe(
+        `${ADD_CALLBACK} The client's authorised redirect URIs: "${shown}". The closest, "${shown}", differs in a character the callback does not have (${name}). ${DOWNLOAD_AGAIN}`,
+      );
+      expect(message).not.toContain(`"${CALLBACK_URL}"`);
+    });
+
+    it.each(lookalikes)("still picks the entry with $where over another address", ({ name, entry, shown }) => {
+      const message = refusal({ redirect_uris: ["https://other.example.test/x", entry] });
+      expect(message).toContain(
+        `The closest, "${shown}", differs in a character the callback does not have (${name}).`,
+      );
+      expect(message).not.toContain("tenant.example.test instead of tenant.example.test");
+    });
+
+    it("shows a lookalike letter by code point, beside the host the parser makes of it", () => {
+      const message = refusal({ redirect_uris: ["https://ten\u0430nt.example.test/oauth/google-workspace/callback"] });
+      expect(message).toContain(
+        'The closest, "https://ten<U+0430>nt.example.test/oauth/google-workspace/callback", differs in host (xn--tennt-6ve.example.test instead of tenant.example.test), a character the callback does not have (U+0430).',
+      );
+    });
+
+    it("cannot be forged by an entry that spells out an escape", () => {
+      expect(refusal({ redirect_uris: ["https://tenant.example.test/<U+200E>"] })).toContain(
+        '"https://tenant.example.test/<U+003C>U+200E>"',
+      );
+    });
+
+    it("caps the escapes it shows and the characters it names", () => {
+      const flood = refusal({ redirect_uris: [`${CALLBACK_URL}${"\u200B".repeat(5_000)}`] });
+      expect(flood).toContain("differs in a character the callback does not have (U+200B).");
+      expect(flood.length).toBeLessThan(1_000);
+      const spaces = Array.from({ length: 50 }, (_, index) => String.fromCodePoint(0x2000 + index)).join("");
+      expect(refusal({ redirect_uris: [`${CALLBACK_URL}${spaces}`] })).toContain(
+        "characters the callback does not have (U+2000, U+2001, U+2002, U+2003, U+2004 and 45 more).",
+      );
+    });
+  });
+
+  it("names the first five entries and counts the rest", () => {
+    const uris = Array.from({ length: 12 }, (_, index) => `https://host-${index}.example.test/callback`);
+    const message = refusal({ redirect_uris: uris });
+    expect(message).toContain(
+      `The client's authorised redirect URIs: ${uris
+        .slice(0, 5)
+        .map((uri) => `"${uri}"`)
+        .join(", ")} and 7 more.`,
+    );
+    for (const uri of uris.slice(5)) {
+      expect(message).not.toContain(uri);
+    }
+    // A single enormous entry is cut short rather than echoed whole.
+    const long = `https://tenant.example.test/${"a".repeat(5_000)}`;
+    const capped = refusal({ redirect_uris: [long] });
+    expect(capped).not.toContain("a".repeat(200));
+    expect(capped.length).toBeLessThan(1_000);
+  });
+
+  it("shows newlines, control characters and quotes as code points so an entry cannot forge the message", () => {
+    // NEL, line separator, right-to-left override and zero-width space.
+    const invisible = String.fromCodePoint(0x85, 0x2028, 0x202e, 0x200b);
+    const hostile = `https://tenant.example.test/oauth/forged\r\nError: connected\u0000\u0007\u001b[31m${invisible}" done`;
+    const message = refusal({ redirect_uris: [hostile] });
+    expect(message).toContain(
+      '"https://tenant.example.test/oauth/forged<U+000D><U+000A>Error:<U+0020>connected<U+0000><U+0007><U+001B>[31m<U+0085><U+2028><U+202E><U+200B><U+0022><U+0020>done"',
+    );
+    expect(message).toContain(
+      "characters the callback does not have (U+000D, U+000A, U+0020, U+0000, U+0007 and 6 more).",
+    );
+    expect(message.split('"').length % 2).toBe(1);
+  });
+
+  it("never echoes the client secret, even from a redirect URI that carries it", () => {
+    const message = refusal({
+      redirect_uris: [`https://tenant.example.test/${CLIENT_SECRET}`, `https://${CLIENT_SECRET}.example.test/x`],
+      javascript_origins: [`https://${CLIENT_SECRET}.example.test`],
+    });
+    expect(message).toContain('"[redacted]"');
+    // The parser lowercases a host, so a closest entry whose host is the
+    // secret must not leak it in lower case either.
+    const inHost = refusal({
+      redirect_uris: [`https://${CLIENT_SECRET}.example.test/oauth/google-workspace/callback`],
+    });
+    expect(inHost).toContain("differs in host ([redacted] instead of tenant.example.test).");
+    expect(inHost.toLowerCase()).not.toContain(CLIENT_SECRET.toLowerCase());
+    // Split by an escaped character, it is still recognised.
+    const split = `${CLIENT_SECRET.slice(0, 6)}\u0000${CLIENT_SECRET.slice(6)}`;
+    const splitMessage = refusal({ redirect_uris: [`https://tenant.example.test/${split}`] });
+    // The parser percent-encodes the escaped character, so the parsed path is
+    // redacted with the entry rather than echoed, and so are the characters.
+    expect(splitMessage).toContain(
+      'The closest, "[redacted]", differs in path ([redacted] instead of /oauth/google-workspace/callback), characters the callback does not have ([redacted]).',
+    );
+    // Percent-encoded by the file itself, it is still recognised.
+    const encoded = `%47${CLIENT_SECRET.slice(1)}`;
+    const encodedMessage = refusal({ redirect_uris: [`https://tenant.example.test/${encoded}`] });
+    expect(encodedMessage).not.toContain(encoded);
+    expect(encodedMessage).toContain('"[redacted]"');
+    // A malformed escape elsewhere in the entry does not stop the encoded
+    // secret being recognised, and neither does encoding it twice.
+    const afterMalformed = refusal({ redirect_uris: [`https://tenant.example.test/%ZZ/${encoded}`] });
+    expect(afterMalformed).not.toContain(encoded);
+    expect(afterMalformed).toContain('"[redacted]"');
+    const doubled = `%2547${CLIENT_SECRET.slice(1)}`;
+    const doubledMessage = refusal({ redirect_uris: [`https://tenant.example.test/${doubled}`] });
+    expect(doubledMessage).not.toContain(doubled);
+    expect(doubledMessage).toContain('"[redacted]"');
+  });
+
+  it("names a bare ? or # after the callback as the difference", () => {
+    for (const suffix of ["?", "#"]) {
+      const message = refusal({ redirect_uris: [`${CALLBACK_URL}${suffix}`] });
+      expect(message).toContain("a query string or fragment, which the callback does not have");
+    }
+  });
+
+  it("names the Vault item and when it was saved, without a secret", () => {
+    const error = new GoogleOAuthRedirectUriError(ADD_CALLBACK);
+    const withItem = error.withVaultItem({ id: "vault-item-1", updatedAt: Date.UTC(2026, 9, 13, 9, 30) });
+    expect(withItem).toBeInstanceOf(GoogleOAuthRedirectUriError);
+    expect(withItem.message).toBe(
+      `${ADD_CALLBACK} Player One read this client from Vault item vault-item-1, last saved 2026-10-13T09:30:00.000Z.`,
+    );
+    expect(error.withVaultItem({ id: "vault-item-1", updatedAt: Number.NaN }).message).toContain(
+      "Vault item vault-item-1, with no recorded save time.",
+    );
+    expect(error.withVaultItem({ id: "vault-item-1", updatedAt: 1e20 }).message).toContain(
+      "with no recorded save time.",
+    );
   });
 });

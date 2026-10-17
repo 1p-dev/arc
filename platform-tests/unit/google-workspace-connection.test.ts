@@ -181,13 +181,26 @@ describe("runtime-owned Google Workspace connection journey", () => {
 
   it("rejects a non-web client and a web client missing the exact tenant callback", async () => {
     const { item, service } = await createCapturedClient(["https://wrong.example.test/callback"]);
-    await expect(
-      adapter({ service }).start({
-        credentialRef: { source: "vault", provider: "player-one", id: item.id },
-        options: { services: ["drive"], access: "readonly" },
-        caller: caller(),
-      }),
-    ).rejects.toThrow(`add ${CALLBACK_URL} as an authorised redirect URI`);
+    const refusal = adapter({ service }).start({
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
+      options: { services: ["drive"], access: "readonly" },
+      caller: caller(),
+    });
+    await expect(refusal).rejects.toThrow(`add ${CALLBACK_URL} as an authorised redirect URI`);
+    // The refusal says what the client lists, how the nearest entry differs and
+    // which capture it read, so a stale upload is visible, and no secret (#65).
+    const message = await refusal.catch((error: unknown) => (error as Error).message);
+    expect(message).toContain(`The client's authorised redirect URIs: "https://wrong.example.test/callback".`);
+    expect(message).toContain(
+      "differs in host (wrong.example.test instead of tenant.example.test), path (/callback instead of /oauth/google-workspace/callback).",
+    );
+    expect(message).toContain(
+      `Player One read this client from Vault item ${item.id}, last saved ${new Date(item.updatedAt).toISOString()}.`,
+    );
+    expect(message).not.toContain("workspace-client-secret"); // secret-scan-ok
+    // The setup grant is still revoked when the refusal is rethrown.
+    const grants = await service.listItemGrants(operatorContext(), item.id);
+    expect(grants.some((grant) => grant.principalId === "google-workspace-setup")).toBe(false);
 
     const installedMaterial = Buffer.from(
       JSON.stringify({

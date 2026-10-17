@@ -9,6 +9,7 @@ import {
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
+  GoogleOAuthRedirectUriError,
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
   describeGoogleWorkspaceGrant,
@@ -645,7 +646,9 @@ async function startConnection(
     };
   } catch (error) {
     await service.revokeGrant(management, setupGrant.id).catch(() => undefined);
-    throw error;
+    // A client missing the callback may be a capture older than the operator's
+    // fix, so the refusal names the item it read and when that was saved (#65).
+    throw error instanceof GoogleOAuthRedirectUriError ? error.withVaultItem(item) : error;
   } finally {
     material?.fill(0);
   }
