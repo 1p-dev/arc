@@ -146,7 +146,7 @@ describe("maintenance.tasks.* without a scheduler", () => {
     "maintenance.tasks.resume",
     "maintenance.tasks.runNow",
   ])("%s says background tasks are not available, as a reason the page can read", async (method) => {
-    const result = await call(method as Method, { name: "media-cleanup" }, undefined);
+    const result = await call(method, { name: "media-cleanup" }, undefined);
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe("UNAVAILABLE");
     expect(result.error?.details).toEqual({ reason: "maintenance_tasks_unavailable" });
