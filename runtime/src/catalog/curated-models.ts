@@ -52,9 +52,9 @@
 //
 // `capabilities` grades a model per routing role (see the runtime's
 // src/agents/routing/roles.ts). An absent role is unknown and allowed without
-// badges. Grade only where it informs: e.g. Haiku is a fine chat/passthrough
-// model but weak for tool-heavy agent loops, so it carries explicit grades and
-// the pickers/fallback editors warn accordingly.
+// badges. Grade only where it informs: e.g. Gemini 3.1 Flash-Lite is a fine
+// chat model but weak for tool-heavy agent loops, so it carries explicit grades
+// and the pickers/fallback editors warn accordingly.
 //
 // ── CURATION RULES (read before changing capability grades) ─────────────────
 //
@@ -77,7 +77,8 @@
 //     excludes the model from the implicit routing default. Reasons we mark
 //     it: weak/sluggish tool use (Grok Build), no/weak thinking (Mistral
 //     Large 3), a narrow coding specialist, a small efficiency tier, a vision
-//     specialist, or a cheap fast tier (Haiku).
+//     specialist, or a cheap fast tier (Gemini 3.1 Flash-Lite, Mistral
+//     Small 4).
 //   - Alongside `agentic`, record the EVIDENCE as its own grades so the
 //     pickers can show it: `tool-use: "limited"` (sluggish with tools),
 //     `tool-use: "native"` (a tool-calling standout -> "Tools" tag),

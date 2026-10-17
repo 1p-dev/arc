@@ -299,8 +299,8 @@ type PrimedCatalog = {
 /**
  * A non-agentic model must never be the implicit default: one the curated
  * catalogue graded `agentic: "limited"` (a coding specialist like
- * grok-build, a weak/small tier like Haiku or gpt-5.4-nano, a vision
- * specialist, ...). It cannot reliably drive an autonomous tool-using loop.
+ * grok-build, a weak/small tier like Gemini 3.1 Flash-Lite or Mistral Small 4,
+ * a vision specialist, ...). It cannot reliably drive an autonomous tool-using loop.
  * Operators can still route at it explicitly. Note this is the SINGLE
  * signal -- a model that is both a coding specialist AND agentic (GLM 5.1,
  * MiniMax M3) is NOT excluded, because it is not graded agentic:limited.

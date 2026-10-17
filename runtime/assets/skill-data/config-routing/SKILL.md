@@ -196,12 +196,7 @@ the diagnostics name rather than deleting them.
 autonomous, tool-using workload (plan, call tools, loop, self-correct)?
 
 - `agentic: "native"` -- yes. Safe to route at agents, jobs, flows.
-- `agentic: "limited"` -- **no**: a specialist (e.g. a coding-only model like
-  Grok Build / Qwen Coder), a weak/small tier (Haiku, GPT-5.4 Nano), a vision
-  model, or a no-thinking model. Do NOT route autonomous tool-using work at
-  it. The router never picks it as an implicit default, and pickers show a red
-  "Not Agentic" warning. It is fine in a deliberate, narrow chain (a coding
-  model on a pure code-gen route; a small model on a Fold passthrough route).
+- `agentic: "limited"` -- **no**: a specialist (e.g. a coding-only model like Grok Build / Qwen Coder), a weak/small tier (Gemini 3.1 Flash-Lite, Mistral Small 4), a vision model, or a no-thinking model. Do NOT route autonomous tool-using work at it. The router never picks it as an implicit default, and pickers show a red "Not Agentic" warning. It is fine in a deliberate, narrow chain (a coding model on a pure code-gen route; a small model on a Fold passthrough route).
 
 The other grades are the evidence/specialisation: `tool-use` (`native` =
 tool-calling standout, `limited` = sluggish with tools), `reasoning`, plus the
