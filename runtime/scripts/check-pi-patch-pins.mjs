@@ -38,8 +38,18 @@
 // extensions/whatsapp workspace) must be declared in
 // PNPM_ONLY_PATCHED_DEPENDENCIES with its reason.
 //
-// This check is static and cheap, so it runs in `pnpm check` and catches both
-// classes at lint time instead of at deploy time.
+// PART THREE, the postinstall sentinels, added 2026-10-17 (#14). A manifest
+// entry's downstreamWriters rewrite its package again after the patch: today
+// scripts/patch-pi-ai-oauth-urls.mjs, whose string patches carry the OAuth
+// refresh evidence the runtime classifies dead credentials with. Each of those
+// patches stamps a sentinel comment once it has landed, and until this part
+// existed nothing looked for them outside the install itself. So every file the
+// writer patches must be installed and carry its sentinel. The patches, their
+// files and their sentinels are read from the writer's own source, never from a
+// list kept here: the writer patches on import, so it is parsed, not loaded.
+//
+// This check is static and cheap, so it runs in `pnpm check` and catches all
+// three classes at lint time instead of at deploy time.
 //
 // Execution is gated behind a direct-invocation check so the self-test
 // (src/agents/check-pi-patch-pins.test.ts) can import verifyTargetHashes
@@ -49,6 +59,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import ts from "typescript";
 import { parse as parseYaml } from "yaml";
 import { textFromUnknown } from "../src/shared/unknown-text.js";
 import {
@@ -431,6 +442,183 @@ export function collectParityProblems(options) {
   return { problems, notes };
 }
 
+/**
+ * The sentinel-guarded patches a postinstall writer declares, read from its own
+ * source.
+ *
+ * The writer applies its patches at module scope, so importing it would patch
+ * the tree; it is parsed instead. Two shapes are read, exactly as
+ * scripts/patch-pi-ai-oauth-urls.mjs writes them:
+ *
+ *   function piAiTargets(subpath) { return [join(repoRoot, "<root>", subpath), ...]; }
+ *   applyPatch({ label: "...", group: "...", targets: piAiTargets("<file>"), sentinel: "...", ... });
+ *
+ * (`group` is optional.) Anything else throws with the line it could not read.
+ * A reader that skipped a declaration it did not understand would pass a tree
+ * missing that patch, which is the silence this part exists to end.
+ */
+export function readPostinstallSentinelPatches(source, fileName) {
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const unreadable = (node, what) => {
+    const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    return new Error(`${fileName}:${line}: ${what}, which check-pi-patch-pins cannot read statically.`);
+  };
+  const literal = (node) =>
+    node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
+  const calls = (node, name) =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name;
+
+  const readInstallRoots = (declaration) => {
+    const parameter = declaration.parameters[0]?.name;
+    const returned = declaration.body?.statements.find((statement) => ts.isReturnStatement(statement))?.expression;
+    if (!parameter || !ts.isIdentifier(parameter) || !returned || !ts.isArrayLiteralExpression(returned)) {
+      throw unreadable(declaration, "piAiTargets does not return an array literal of paths");
+    }
+    return returned.elements.map((element) => {
+      const args = calls(element, "join") ? element.arguments : [];
+      const root = args.length === 3 ? literal(args[1]) : undefined;
+      if (!root || !ts.isIdentifier(args[2]) || args[2].text !== parameter.text) {
+        throw unreadable(element, `piAiTargets returns a path that is not join(repoRoot, "<root>", ${parameter.text})`);
+      }
+      return root;
+    });
+  };
+
+  const readPatch = (call) => {
+    const [options] = call.arguments;
+    if (!options || !ts.isObjectLiteralExpression(options)) {
+      throw unreadable(call, "an applyPatch call does not take an object literal");
+    }
+    const fields = new Map();
+    for (const property of options.properties) {
+      if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) {
+        throw unreadable(property, "an applyPatch option is not a plain `name: value` property");
+      }
+      fields.set(property.name.text, property.initializer);
+    }
+    const label = literal(fields.get("label"));
+    const sentinel = literal(fields.get("sentinel"));
+    const group = fields.has("group") ? literal(fields.get("group")) : undefined;
+    const targets = fields.get("targets");
+    const file = targets && calls(targets, "piAiTargets") ? literal(targets.arguments[0]) : undefined;
+    if (!label || !sentinel || !file || (fields.has("group") && !group)) {
+      throw unreadable(
+        call,
+        `applyPatch${label ? ` "${label}"` : ""} does not declare a literal label, sentinel and targets: piAiTargets("<file>")`,
+      );
+    }
+    if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) {
+      throw unreadable(targets, `applyPatch "${label}" targets ${file}, outside the pi-ai package`);
+    }
+    return { label, group, file, sentinel };
+  };
+
+  let installRoots;
+  const patches = [];
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "piAiTargets") {
+      installRoots = readInstallRoots(node);
+    } else if (calls(node, "applyPatch")) {
+      patches.push(readPatch(node));
+    } else if (ts.isIdentifier(node) && node.text === "applyPatch") {
+      // Only its declaration and direct calls are readable. Passing it around
+      // (`list.forEach(applyPatch)`) would hide the patches in data.
+      const declaresIt = ts.isFunctionDeclaration(node.parent) && node.parent.name === node;
+      const callsIt = ts.isCallExpression(node.parent) && node.parent.expression === node;
+      if (!declaresIt && !callsIt) {
+        throw unreadable(node, "applyPatch is used other than by a direct call");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  if (!installRoots || installRoots.length === 0) {
+    throw new Error(
+      `${fileName}: no piAiTargets(subpath) naming the pi-ai install roots, so there is nothing to check.`,
+    );
+  }
+  if (patches.length === 0) {
+    throw new Error(`${fileName}: no applyPatch(...) calls found, so there is nothing to check.`);
+  }
+  return { installRoots, patches };
+}
+
+/**
+ * Every file a postinstall writer patches is installed and carries the sentinel
+ * the writer stamps once that patch has landed.
+ *
+ * This is the writer's own rule (its verifyOutcomes) applied to the tree as it
+ * stands. A file is checked at every install root where it exists, because
+ * module resolution picks the nearest copy and a nested duplicate without the
+ * patch is as broken as the top-level one; it is missing only when no root has
+ * it. Alternatives sharing one file and sentinel (a `group`) are one
+ * requirement.
+ *
+ * `options.packageRoot` is injectable so the self-test can point the check at a
+ * fixture tree.
+ */
+export function verifyPostinstallSentinels(declared, options = {}) {
+  const root = options.packageRoot ?? packageRoot;
+  const requirements = new Map();
+  for (const patch of declared.patches) {
+    const key = `${patch.file}\n${patch.sentinel}`;
+    const requirement = requirements.get(key) ?? { file: patch.file, sentinel: patch.sentinel, labels: [] };
+    requirement.labels.push(patch.label);
+    requirements.set(key, requirement);
+  }
+
+  const problems = [];
+  let checked = 0;
+  for (const { file, sentinel, labels } of requirements.values()) {
+    const name = labels.join(" / ");
+    const present = declared.installRoots
+      .map((installRoot) => path.join(installRoot, file))
+      .filter((relativePath) => existsSync(path.join(root, relativePath)));
+    if (present.length === 0) {
+      problems.push(
+        `  ${name}: ${file} is missing from every pi-ai install root (${declared.installRoots.join(", ")}).`,
+      );
+      continue;
+    }
+    for (const relativePath of present) {
+      checked += 1;
+      if (!readFileSync(path.join(root, relativePath), "utf8").includes(sentinel)) {
+        problems.push(`  ${name}: ${relativePath} does not carry its sentinel ${sentinel}`);
+      }
+    }
+  }
+  return { problems, checked };
+}
+
+function checkPostinstallSentinels(entry, writer) {
+  let declared;
+  try {
+    declared = readPostinstallSentinelPatches(readFileSync(path.join(packageRoot, writer), "utf8"), writer);
+  } catch (error) {
+    fail([
+      `  ${entry.id}: cannot read the patches ${writer} declares:`,
+      `  ${textFromUnknown(error instanceof Error ? error.message : error)}`,
+    ]);
+  }
+  const { problems, checked } = verifyPostinstallSentinels(declared);
+  if (problems.length > 0) {
+    fail([
+      `  ${entry.id}: patches from ${writer} are not in the installed package:`,
+      "",
+      ...problems,
+      "",
+      `  ${writer} runs from postinstall and stamps each sentinel once its patch`,
+      "  has landed. Run `pnpm install` to apply them; if one still does not land,",
+      "  postinstall names it and fails, and that patch must be rewritten against the",
+      "  installed dist. The OAuth patches carry the refresh evidence that marks a dead",
+      "  credential terminal; without them every rejection reads as transient and",
+      "  retries forever.",
+    ]);
+  }
+  return `${entry.id} ${writer}: ${declared.patches.length} patch(es), ${checked} sentinel(s) present`;
+}
+
 function main() {
   const packageJson = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
   const lock = parseYaml(readFileSync(path.join(packageRoot, lockRelativePath), "utf8"));
@@ -510,6 +698,11 @@ function main() {
       .filter(Boolean)
       .join(", ");
     summaries.push(`${entry.id} ${patchSha256.slice(0, 16)}… (${targetNote})`);
+
+    // Part three: what the downstream writers stamp after the patch.
+    for (const writer of entry.downstreamWriters) {
+      summaries.push(checkPostinstallSentinels(entry, writer));
+    }
   }
 
   console.log(`check-pi-patch-pins: ok`);

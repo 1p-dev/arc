@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import {
   applyUnifiedFilePatch,
@@ -14,7 +14,13 @@ import {
 // @ts-expect-error -- plain .mjs script, no declarations; the self-test is its consumer.
 import * as pinsCheck from "../../scripts/check-pi-patch-pins.mjs";
 
-const { collectParityProblems, productionDependencyClosure, verifyTargetHashes } = pinsCheck;
+const {
+  collectParityProblems,
+  productionDependencyClosure,
+  readPostinstallSentinelPatches,
+  verifyPostinstallSentinels,
+  verifyTargetHashes,
+} = pinsCheck;
 
 /**
  * Self-test for the fourth-pin verifier in scripts/check-pi-patch-pins.mjs.
@@ -285,5 +291,140 @@ describe("check-pi-patch-pins parity rule", () => {
     const problems: string[] = run({ lock: drifted }).problems;
 
     expect(problems.join("\n")).toContain("pnpm install --lockfile-only");
+  });
+});
+
+/**
+ * Part three, the sentinels scripts/patch-pi-ai-oauth-urls.mjs stamps after
+ * pi-ai's patch (#14). Until it existed nothing but the install itself looked
+ * for them, so a tree those patches had not landed in passed every lint-time
+ * check.
+ *
+ * The patches come from the writer's own source, through the reader the check
+ * uses, and every fixture is built from them, so nothing here restates a
+ * sentinel. The fixtures are throwaway trees rather than the real install,
+ * because a lane worktree's shared node_modules can lag a newly added patch
+ * until the next install.
+ */
+type SentinelPatch = { label: string; group?: string; file: string; sentinel: string };
+type DeclaredPatches = { installRoots: string[]; patches: SentinelPatch[] };
+
+describe("check-pi-patch-pins postinstall sentinels", () => {
+  const piAi = PI_PATCH_MANIFEST.find((entry) => entry.id === "pi-ai")!;
+  const [writer] = piAi.downstreamWriters;
+  const writerSource = fs.readFileSync(path.join(packageRoot, writer), "utf8");
+  const declared: DeclaredPatches = readPostinstallSentinelPatches(writerSource, writer);
+  const [primaryRoot] = declared.installRoots;
+  const created: string[] = [];
+
+  afterEach(() => {
+    for (const root of created.splice(0)) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  /** Sentinels per declared file, the shape of a tree every patch landed in. */
+  function landedSentinels(): Map<string, string[]> {
+    const files = new Map<string, string[]>();
+    for (const patch of declared.patches) {
+      const sentinels = files.get(patch.file) ?? [];
+      if (!sentinels.includes(patch.sentinel)) {
+        sentinels.push(patch.sentinel);
+      }
+      files.set(patch.file, sentinels);
+    }
+    return files;
+  }
+
+  /** A throwaway tree whose top-level pi-ai holds `files`. */
+  function treeWith(files: Map<string, string[]>): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-pins-sentinels-"));
+    created.push(root);
+    for (const [file, sentinels] of files) {
+      const full = path.join(root, primaryRoot, file);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, ["// pi-ai dist body", ...sentinels, ""].join("\n"));
+    }
+    return root;
+  }
+
+  it("reads every patch the writer declares, from the writer itself", () => {
+    // Two readings of one script must agree, so the reader cannot drop a
+    // declaration it failed to understand and pass the tree anyway.
+    const declarations = writerSource.match(/^applyPatch\(\{$/gm) ?? [];
+    expect(declared.patches.length).toBeGreaterThan(0);
+    expect(declared.patches).toHaveLength(declarations.length);
+    // The writer's roots are the manifest entry's: one per npm and pnpm layout.
+    expect(declared.installRoots.map((root) => path.join(root))).toEqual(
+      piAi.installRoots.map((root) => path.join(root)),
+    );
+  });
+
+  it("passes a tree every patch has landed in", () => {
+    const files = landedSentinels();
+    const result = verifyPostinstallSentinels(declared, { packageRoot: treeWith(files) });
+    expect(result.problems).toEqual([]);
+    expect(result.checked).toBe([...files.values()].flat().length);
+  });
+
+  it("fails one missing sentinel, naming the patch and the file", () => {
+    // A file that carries more than one patch, so the check has to be per
+    // sentinel: the file is there and patched, just not by this one.
+    const missing = declared.patches.find((patch) =>
+      declared.patches.some((other) => other.file === patch.file && other.sentinel !== patch.sentinel),
+    )!;
+    expect(missing).toBeDefined();
+    const files = landedSentinels();
+    files.set(
+      missing.file,
+      files.get(missing.file)!.filter((sentinel) => sentinel !== missing.sentinel),
+    );
+
+    const result = verifyPostinstallSentinels(declared, { packageRoot: treeWith(files) });
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain(missing.label);
+    expect(result.problems[0]).toContain(path.join(primaryRoot, missing.file));
+    expect(result.problems[0]).toContain(missing.sentinel);
+  });
+
+  it("fails a target file that is not installed, naming the patch and the file", () => {
+    const gone = declared.patches.at(-1)!;
+    const files = landedSentinels();
+    const expected = files.get(gone.file)!.length;
+    files.delete(gone.file);
+
+    const result = verifyPostinstallSentinels(declared, { packageRoot: treeWith(files) });
+    expect(result.problems).toHaveLength(expected);
+    expect(result.problems.join("\n")).toContain(`${gone.label}: ${gone.file} is missing`);
+  });
+
+  it("checks a nested duplicate wherever npm installed one", () => {
+    // Module resolution picks the nearest copy, so an unpatched nested pi-ai is
+    // the copy pi-coding-agent loads, however well the top-level one is patched.
+    expect(declared.installRoots.length).toBeGreaterThan(1);
+    const nestedRoot = declared.installRoots[1];
+    const target = declared.patches.at(-1)!;
+    const root = treeWith(landedSentinels());
+    fs.mkdirSync(path.join(root, nestedRoot, path.dirname(target.file)), { recursive: true });
+    fs.writeFileSync(path.join(root, nestedRoot, target.file), "// unpatched nested duplicate\n");
+
+    const result = verifyPostinstallSentinels(declared, { packageRoot: root });
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain(path.join(nestedRoot, target.file));
+  });
+
+  it("refuses a declaration it cannot read rather than skipping it", () => {
+    const variableSentinel = writerSource.replace(/sentinel: "[^"]+",/, "sentinel: SENTINEL,");
+    expect(() => readPostinstallSentinelPatches(variableSentinel, writer)).toThrow(/cannot read statically/);
+
+    // An empty sentinel is in every file, so it would pass any tree.
+    const emptySentinel = writerSource.replace(/sentinel: "[^"]+",/, 'sentinel: "",');
+    expect(() => readPostinstallSentinelPatches(emptySentinel, writer)).toThrow(/cannot read statically/);
+
+    const outsidePackage = writerSource.replace('targets: piAiTargets("', 'targets: piAiTargets("../../');
+    expect(() => readPostinstallSentinelPatches(outsidePackage, writer)).toThrow(/outside the pi-ai package/);
+
+    const passedAround = `${writerSource}\n[].forEach(applyPatch);\n`;
+    expect(() => readPostinstallSentinelPatches(passedAround, writer)).toThrow(/other than by a direct call/);
   });
 });
