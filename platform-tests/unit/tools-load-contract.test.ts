@@ -123,7 +123,8 @@ describe("tools_load: arguments and context", () => {
     expect(result.message).toContain(
       " NOTE: `call` did not run: it runs only when `tools` names exactly one tool and no `toolsets` are given. " +
         "Loading several tools in one call is right. " +
-        "Every tool this load attached is live now; call the one you meant directly, in this same turn.",
+        "Every tool this load attached is live now; call the one you meant by its own name, in this same turn. " +
+        "Do not call tools_load for it again.",
     );
   });
 
@@ -134,7 +135,8 @@ describe("tools_load: arguments and context", () => {
     expect(result).toMatchObject({ status: "ok", toolsets: [set.id] });
     expect(result.loaded.length).toBeGreaterThan(1);
     expect(result.message).toContain("NOTE: `call` did not run");
-    expect(result.message).toContain("call the one you meant directly");
+    expect(result.message).toContain("call the one you meant by its own name");
+    expect(result.message).toContain("Do not call tools_load for it again.");
   });
 
   it("says why the call did not run, and points at nothing to call, when nothing it names attached", async () => {
@@ -144,7 +146,8 @@ describe("tools_load: arguments and context", () => {
     expect(result).toMatchObject({ status: "ok", loaded: [], unknownTools: ["qqqxv", "qqqxw"] });
     expect(result.message).toContain("NOTE: `call` did not run");
     expect(result.message).toContain("Loading several tools in one call is right.");
-    expect(result.message).not.toContain("call the one you meant directly");
+    expect(result.message).not.toContain("call the one you meant");
+    expect(result.message).not.toContain("Do not call tools_load");
   });
 
   it("adds no note when the call sits beside exactly one tool, which the live attach runs", async () => {

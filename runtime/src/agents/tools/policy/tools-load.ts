@@ -184,12 +184,19 @@ function closestToolsNote(unknown: readonly string[]): string {
  * tool", and the model that read it loaded each tool on its own (2026-10-17).
  * `attached` is false only when nothing this load named is attached, where
  * pointing at a tool to call would send the model to one it does not have.
+ * The attached variant ends by ruling out a re-load: the first sentence says
+ * how `call` would run, and a model could otherwise retry as a one-tool load
+ * with `call`, which the live attach replays even on a no-op, so it works but
+ * spends the very step this note exists to save.
  */
 export function callNotRunNote(attached: boolean): string {
   return (
     " NOTE: `call` did not run: it runs only when `tools` names exactly one tool and no `toolsets` are given. " +
     "Loading several tools in one call is right." +
-    (attached ? " Every tool this load attached is live now; call the one you meant directly, in this same turn." : "")
+    (attached
+      ? " Every tool this load attached is live now; call the one you meant by its own name, in this same turn. " +
+        "Do not call tools_load for it again."
+      : "")
   );
 }
 
