@@ -28,7 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   governorHoldsRecovery: vi.fn(async () => false),
-  runDbMaintenance: vi.fn(async () => undefined),
+  runDbMaintenance: vi.fn(async (_log?: unknown, _opts?: { force?: boolean }) => undefined),
   pollRunningSyncOperations: vi.fn(async () => undefined),
 }));
 
@@ -274,6 +274,30 @@ describe("the periodic jobs", () => {
     expect(mocks.runDbMaintenance).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
+    await service.stop();
+  });
+
+  // Background Tasks (#69): Run now forces the pass inside its hour, since the
+  // operator was told it would run, and a failed pass counts as a failure
+  // there, without a second log line (the pass logs its own).
+  it("forces the DB pass on Run now, and counts a pass that fails", async () => {
+    const service = createOrchestrationService({});
+    await service.start(ctx);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    expect(mocks.runDbMaintenance).toHaveBeenLastCalledWith(expect.anything(), { force: false });
+
+    mocks.runDbMaintenance.mockRejectedValueOnce(new Error("no such table: domain_events"));
+    expect(gateway.tasks.runNow("db-maintenance").ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(2);
+    expect(mocks.runDbMaintenance).toHaveBeenLastCalledWith(expect.anything(), { force: true });
+    const row = gateway.tasks.listTasks().tasks.find((task) => task.name === "db-maintenance");
+    expect(row).toMatchObject({
+      label: "Database maintenance",
+      lastRun: { result: "failed" },
+      lastFailure: { message: "no such table: domain_events" },
+      sinceStart: { runs: 2, failures: 1 },
+    });
     await service.stop();
   });
 

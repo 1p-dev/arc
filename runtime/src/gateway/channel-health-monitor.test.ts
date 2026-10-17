@@ -307,6 +307,13 @@ describe("channel-health-monitor", () => {
     const monitor = startDefaultMonitor(manager);
 
     await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS + 1);
+    // The failed check is a failed run on Background Tasks (#69), and the log
+    // line is the one the monitor has always written.
+    expect(logger.error).toHaveBeenCalledWith("health-monitor: runtime snapshot failed: Error: unresolved SecretRef");
+    expect(gateway.tasks.listTasks().tasks.find((task) => task.name === CHANNEL_HEALTH_MONITOR_JOB)).toMatchObject({
+      lastRun: { result: "failed" },
+      lastFailure: { message: "runtime snapshot failed: Error: unresolved SecretRef" },
+    });
     await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
 
     expect(getRuntimeSnapshot).toHaveBeenCalledTimes(2);

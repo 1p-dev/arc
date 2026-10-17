@@ -215,6 +215,34 @@ describe("chat history index guards", () => {
     expect(indexedRowCount("chat_history_offsets", "parked-pass")).toBe(0);
   });
 
+  // Background Tasks' Run now (#69): the sweep keeps a minute between passes,
+  // and a history read has usually just used it, so the job's run had found the
+  // gate shut and was shown as a fresh successful run that did nothing. And a
+  // pass that failed was swallowed, so its row could never show the failure.
+  it("makes a pass of its own on the operator's Run now, inside the minute a read just used", async () => {
+    writeTranscript(2);
+    readHistoryPage("asked-pass", transcriptPath, { limit: 50 });
+    await settleOrphanIndexSweepForTests();
+    fs.rmSync(transcriptPath);
+
+    // The scheduled pass finds the gate shut by the read and leaves the row.
+    await runOrphanIndexSweep();
+    expect(indexedRowCount("chat_history_index", "asked-pass")).toBe(1);
+
+    await runOrphanIndexSweep({ requested: true });
+    expect(indexedRowCount("chat_history_index", "asked-pass")).toBe(0);
+  });
+
+  it("rejects when the timer's pass fails, while a history read's pass still swallows it", async () => {
+    writeTranscript(2);
+    readHistoryPage("failing-pass", transcriptPath, { limit: 50 });
+    await settleOrphanIndexSweepForTests();
+    getPlayerOneDb().exec("DROP TABLE chat_history_index");
+
+    await expect(runOrphanIndexSweep({ requested: true })).rejects.toThrow(/chat_history_index/);
+    await expect(pruneMissingChatHistoryIndexesForTests()).resolves.toBeUndefined();
+  });
+
   it("resumes the walk after a restart, instead of re-sweeping the head and never the tail", async () => {
     // #554. The sweep walks 16 rows a pass by `sessionId` cursor, so crossing a
     // tenant-sized table takes hours. The cursor used to live only in the

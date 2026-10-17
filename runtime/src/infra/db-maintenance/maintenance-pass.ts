@@ -58,7 +58,13 @@ const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ las
 /**
  * One throttled DB maintenance pass: prune the unbounded tables, then truncate
  * the WAL. Order matters -- the prunes generate WAL frames, the truncate
- * reclaims them. Best-effort: never throws.
+ * reclaims them. A failure of the pass is thrown on, so the maintenance
+ * scheduler counts it and Background Tasks shows it (#69), and the job's
+ * `onError` logs it; it used to be caught and logged here as
+ * `db-maintenance-error`, so the page showed every failed pass as OK.
+ *
+ * `force` is the operator's Run now: the pass runs inside the hour as well, and
+ * the hour starts again from it.
  *
  * The two orchestration prunes deliberately use OPPOSITE predicates, and they
  * must stay that way. domain_events is a dispatched-and-done outbox where no
@@ -79,32 +85,28 @@ const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ las
  * (`pruneA2aLateSendMarks`): columns on rows that already exist, read by a
  * partial index that holds only the rows carrying one.
  */
-export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
+export async function runDbMaintenance(log?: MaintenanceLogger, opts: { force?: boolean } = {}): Promise<void> {
   const now = Date.now();
-  if (now - state.lastRunAt < DB_MAINTENANCE_INTERVAL_MS - WINDOW_SLACK_MS) {
+  if (!opts.force && now - state.lastRunAt < DB_MAINTENANCE_INTERVAL_MS - WINDOW_SLACK_MS) {
     return;
   }
   // Claim the window up front so a concurrent tick does not also run it.
   state.lastRunAt = now;
 
-  try {
-    const deletedEvents = await pruneDomainEvents();
-    const deletedSyncOperations = await pruneSyncOperations();
-    checkpointOrchestrationWal();
-    const pairing = await pruneA2aPairingLeftovers(log);
-    const lateSendMarks = await pruneA2aLateSendLeftovers(log);
-    log?.info({
-      evt: "db-maintenance",
-      deletedEvents,
-      deletedSyncOperations,
-      walTruncated: true,
-      deletedPairingRequests: pairing.requests,
-      deletedPairingPeers: pairing.peers,
-      clearedLateSendMarks: lateSendMarks,
-    });
-  } catch (err) {
-    log?.warn({ evt: "db-maintenance-error", error: String(err) });
-  }
+  const deletedEvents = await pruneDomainEvents();
+  const deletedSyncOperations = await pruneSyncOperations();
+  checkpointOrchestrationWal();
+  const pairing = await pruneA2aPairingLeftovers(log);
+  const lateSendMarks = await pruneA2aLateSendLeftovers(log);
+  log?.info({
+    evt: "db-maintenance",
+    deletedEvents,
+    deletedSyncOperations,
+    walTruncated: true,
+    deletedPairingRequests: pairing.requests,
+    deletedPairingPeers: pairing.peers,
+    clearedLateSendMarks: lateSendMarks,
+  });
 }
 
 /** The A2A half, kept from costing the rest of the pass an hour if it fails. */

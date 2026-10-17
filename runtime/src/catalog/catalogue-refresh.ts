@@ -382,7 +382,17 @@ export function startCatalogueRefresher(
     description: "Checks for a newer published catalogue of models and prices, and switches to it without a restart.",
     intervalMs: options.intervalMs ?? MODEL_CATALOGUE_REFRESH_INTERVAL_MS,
     initialDelayMs: 0,
-    run: () => checkNow(),
+    // A check never throws; it answers "failed" or "refused" and `report` has
+    // already warned. The job throws that on, so Background Tasks (#69) counts
+    // the failure rather than showing the run as OK, and onError keeps the
+    // scheduler from writing the warning a second time.
+    run: async () => {
+      const result = await checkNow();
+      if (result.outcome === "failed" || result.outcome === "refused") {
+        throw new Error(`The catalogue check ${result.outcome}: ${result.reason}`);
+      }
+    },
+    onError: () => {},
   });
   return { checkNow, stop: unregister };
 }

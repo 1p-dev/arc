@@ -266,19 +266,17 @@ export function startGatewayMaintenanceTimers(params: {
   });
 
   // No in-flight guard of its own any more: the scheduler never starts a job
-  // while its previous run is still going.
+  // while its previous run is still going. A failure goes to the scheduler,
+  // which counts it on Background Tasks (#69), and to onError, which writes the
+  // line this sweep has always written.
   const runTempCleanup = (): Promise<void> =>
-    reapStaleManagedTempEntries()
-      .then((result) => {
-        if (result.failed > 0) {
-          params.logHealth.error(
-            `managed temp cleanup skipped ${result.failed} entr${result.failed === 1 ? "y" : "ies"} after filesystem errors`,
-          );
-        }
-      })
-      .catch((err) => {
-        params.logHealth.error(`managed temp cleanup failed: ${formatError(err)}`);
-      });
+    reapStaleManagedTempEntries().then((result) => {
+      if (result.failed > 0) {
+        params.logHealth.error(
+          `managed temp cleanup skipped ${result.failed} entr${result.failed === 1 ? "y" : "ies"} after filesystem errors`,
+        );
+      }
+    });
 
   jobs.push({
     name: "managed-temp-sweep",
@@ -287,22 +285,20 @@ export function startGatewayMaintenanceTimers(params: {
     intervalMs: MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS,
     initialDelayMs: 0,
     run: runTempCleanup,
+    onError: (err) => params.logHealth.error(`managed temp cleanup failed: ${formatError(err)}`),
   });
 
   // Per-call usage rows age out on a rolling window; the permanent daily
   // rollups beside them are never pruned, so spend history does not shrink --
   // only the ability to inspect individual calls does. Deletes run in batches
   // so this never holds the usage.db write lock against a live call.
+  // A failure is thrown on to the scheduler, as the temp sweep's is.
   const runUsageRetention = (): void => {
-    try {
-      const pruned = pruneUsageEvents();
-      if (pruned.deletedByCeiling > 0) {
-        params.logHealth.error(
-          `usage retention dropped ${pruned.deletedByCeiling} row(s) at the event ceiling; per-call history is shorter than the retention window`,
-        );
-      }
-    } catch (err) {
-      params.logHealth.error(`usage retention failed: ${formatError(err)}`);
+    const pruned = pruneUsageEvents();
+    if (pruned.deletedByCeiling > 0) {
+      params.logHealth.error(
+        `usage retention dropped ${pruned.deletedByCeiling} row(s) at the event ceiling; per-call history is shorter than the retention window`,
+      );
     }
   };
   jobs.push({
@@ -312,6 +308,7 @@ export function startGatewayMaintenanceTimers(params: {
     intervalMs: 60 * 60_000,
     initialDelayMs: 0,
     run: runUsageRetention,
+    onError: (err) => params.logHealth.error(`usage retention failed: ${formatError(err)}`),
   });
 
   // The orphan chat-index sweep used to run only from inside readHistoryPage,
@@ -321,25 +318,25 @@ export function startGatewayMaintenanceTimers(params: {
   // trigger that does not depend on anyone being logged in; the read-driven one
   // stays, because it is free clearance wherever the box is already busy. The
   // sweep hands back its pass, so the queue holds for it (up to the ceiling) and
-  // never starts the sweep over a pass still going.
+  // never starts the sweep over a pass still going. A Run now makes its pass
+  // even inside the minute the sweep keeps between passes, which a history read
+  // may have just used, and a pass that fails says so on Background Tasks.
   jobs.push({
     name: "chat-index-orphan-sweep",
     label: "Chat index cleanup",
     description: "Removes chat history index entries whose chat no longer exists.",
     intervalMs: ORPHAN_INDEX_SWEEP_INTERVAL_MS,
-    run: () => runOrphanIndexSweep(),
+    run: ({ requested }) => runOrphanIndexSweep({ requested }),
   });
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
   if (typeof mediaCleanupTtlMs === "number") {
     // Like the temp sweep, no in-flight guard: the scheduler never starts a job
-    // over its own run.
+    // over its own run, and a failure is thrown on to it.
     const runMediaCleanup = (): Promise<void> =>
       cleanOldMedia(mediaCleanupTtlMs, {
         recursive: true,
         pruneEmptyDirs: true,
-      }).catch((err) => {
-        params.logHealth.error(`media cleanup failed: ${formatError(err)}`);
       });
 
     jobs.push({
@@ -349,6 +346,7 @@ export function startGatewayMaintenanceTimers(params: {
       intervalMs: 60 * 60_000,
       initialDelayMs: 0,
       run: runMediaCleanup,
+      onError: (err) => params.logHealth.error(`media cleanup failed: ${formatError(err)}`),
     });
   }
 

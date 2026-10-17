@@ -402,7 +402,9 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             description: "Removes old event and sync records from the database and shrinks its journal file.",
             intervalMs: DB_MAINTENANCE_INTERVAL_MS,
             initialDelayMs: Math.max(POLL_INTERVAL_MS, dbMaintenanceDueInMs()),
-            run: () => runDbMaintenance(log),
+            // A Run now (#69) runs the pass inside its hour too. A failed pass
+            // is thrown on, so the scheduler counts it, and logged here.
+            run: ({ requested }) => runDbMaintenance(log, { force: requested }),
             onError: reportFailure("db-maintenance"),
           }),
         );

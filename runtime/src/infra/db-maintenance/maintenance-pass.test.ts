@@ -299,6 +299,25 @@ describe("runDbMaintenance", () => {
     expect(maintenanceLastRunAt()).toBe(claimedAt);
   });
 
+  // Background Tasks' Run now (#69): the operator was told it would run, so a
+  // forced pass does the work inside the hour, and the hour starts from it.
+  it("runs a forced pass inside the hour, and starts the hour again from it", async () => {
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
+    await seedDomainEvents(40);
+    // Half an hour into the window: the scheduled pass skips.
+    setDbMaintenanceLastRunForTests(Date.now() - 30 * 60_000);
+    await runDbMaintenance(recordingLogger().logger);
+    expect(count("domain_events")).toBe(40);
+
+    const forced = recordingLogger();
+    await runDbMaintenance(forced.logger, { force: true });
+
+    expect(count("domain_events")).toBe(10);
+    expect(forced.info).toEqual([expect.objectContaining({ evt: "db-maintenance", walTruncated: true })]);
+    // A full hour from now, not the half hour that was left.
+    expect(dbMaintenanceDueInMs()).toBeGreaterThan(DB_MAINTENANCE_INTERVAL_MS - 60_000);
+  });
+
   it("runs again once the window has passed", async () => {
     process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
     await runDbMaintenance();
@@ -362,18 +381,17 @@ describe("runDbMaintenance", () => {
     expect(count("sync_operations")).toBe(3);
   });
 
-  it("warns instead of throwing when the pass fails", async () => {
+  it("throws the failure on when the pass fails, for its job to log and count", async () => {
     getOrchestrationDb().exec("DROP TABLE domain_events");
 
     const log = recordingLogger();
-    await expect(runDbMaintenance(log.logger)).resolves.toBeUndefined();
+    // The pass is a job of its own on the maintenance scheduler, so a throw
+    // costs only its own run. The scheduler counts it for Background Tasks
+    // (#69), which showed a caught failure as OK, and the job's onError logs it.
+    await expect(runDbMaintenance(log.logger)).rejects.toThrow(/domain_events/);
 
-    // Best-effort by contract: it is called from the orchestrator's tick, and
-    // an exception there would take the tick's job recovery with it.
     expect(log.info).toEqual([]);
-    expect(log.warn).toHaveLength(1);
-    expect(log.warn[0]?.evt).toBe("db-maintenance-error");
-    expect(String(log.warn[0]?.error)).toContain("domain_events");
+    expect(log.warn).toEqual([]);
   });
 
   it("survives with no logger at all", async () => {

@@ -1648,7 +1648,12 @@ function writeOrphanSweepCursor(cursor: string): void {
   }
 }
 
-async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
+/**
+ * One bounded pass. `force` makes it inside the minute it keeps between passes;
+ * `throwOnFailure` hands a failure to the caller, as the maintenance job wants
+ * (Background Tasks counts it), where a history read swallows it.
+ */
+async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = false): Promise<void> {
   const state = runtimeCache();
   const now = Date.now();
   if (!force && (state.nextOrphanSweepAt ?? 0) > now) {
@@ -1732,8 +1737,11 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
         { dropped: dropped.length, batch: rows.length },
       );
     }
-  } catch {
+  } catch (err) {
     // This is maintenance for disposable rows; history reads remain authoritative.
+    if (throwOnFailure) {
+      throw err;
+    }
   } finally {
     state.orphanSweepInFlight = undefined;
     passDone();
@@ -1748,11 +1756,21 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
  * off. The read-driven trigger is kept as well, because it is free clearance
  * wherever the box is already active.
  */
-export function runOrphanIndexSweep(): Promise<void> {
-  // Handed back so the maintenance scheduler knows when the pass has finished: it
+export async function runOrphanIndexSweep(opts: { requested?: boolean } = {}): Promise<void> {
+  // Awaited, so the maintenance scheduler knows when the pass has finished: it
   // holds its queue for the pass (up to the job's ceiling) and never starts the
-  // sweep over it. The pass never rejects: it catches everything it does.
-  return pruneMissingIndexesBestEffort();
+  // sweep over it. A pass that fails rejects, so Background Tasks shows it.
+  if (opts.requested) {
+    // The operator's Run now (#69) makes a pass of its own, as the test entry
+    // below does: after any pass a history read started, and inside the minute
+    // between passes, which a read has usually just used. The loop and the call
+    // run in one turn, so no read-driven pass can start between them.
+    while (runtimeCache().orphanSweepInFlight) {
+      await runtimeCache().orphanSweepInFlight;
+    }
+    return pruneMissingIndexesBestEffort(true, true);
+  }
+  return pruneMissingIndexesBestEffort(false, true);
 }
 
 /**

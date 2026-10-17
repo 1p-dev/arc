@@ -15,7 +15,7 @@ const reapStaleManagedTempEntriesMock = vi.fn(async () => defaultTempCleanupResu
 // Every job body is a mock, so these tests never touch a real usage database,
 // chat index or routing store, and a job's duration is whatever the test says.
 const pruneUsageEventsMock = vi.fn(() => defaultUsagePruneResult());
-const runOrphanIndexSweepMock = vi.fn(async () => {});
+const runOrphanIndexSweepMock = vi.fn(async (_opts?: { requested?: boolean }) => {});
 const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 
@@ -374,6 +374,67 @@ describe("startGatewayMaintenanceTimers", () => {
     expect((await call("maintenance.tasks.resume", { name: "media-cleanup" })).ok).toBe(true);
     expect((await list()).summary.paused).toBe(0);
 
+    stopMaintenanceTimers(timers);
+  });
+
+  // Background Tasks (#69) shows a failed run as failed. These jobs used to
+  // catch their own failures, so their rows read "OK" and "0 failed" while the
+  // log said otherwise; they now throw them on, and onError keeps the line each
+  // has always written.
+  it("counts a failed temp, usage or media sweep as a failed run, and logs the same line as before", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    reapStaleManagedTempEntriesMock.mockRejectedValueOnce(new Error("EACCES: temp root"));
+    pruneUsageEventsMock.mockImplementationOnce(() => {
+      throw new Error("SQLITE_BUSY: usage.db is locked");
+    });
+    cleanOldMediaMock.mockRejectedValueOnce(new Error("EIO: media dir"));
+    const logError = vi.fn<(msg: string) => void>();
+
+    const timers = startGatewayMaintenanceTimers({
+      ...createMaintenanceTimerDeps(),
+      logHealth: { error: logError },
+      mediaCleanupTtlMs: MEDIA_CLEANUP_TTL_MS,
+    });
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    expect(logError.mock.calls.map(([line]) => line)).toEqual([
+      "managed temp cleanup failed: EACCES: temp root",
+      "usage retention failed: SQLITE_BUSY: usage.db is locked",
+      "media cleanup failed: EIO: media dir",
+    ]);
+    const rows = timers.maintenance.tasks.listTasks().tasks;
+    for (const [name, message] of [
+      ["managed-temp-sweep", "EACCES: temp root"],
+      ["usage-retention-prune", "SQLITE_BUSY: usage.db is locked"],
+      ["media-cleanup", "EIO: media dir"],
+    ]) {
+      expect(rows.find((task) => task.name === name)).toMatchObject({
+        lastRun: { result: "failed" },
+        lastFailure: { message },
+        sinceStart: { runs: 1, failures: 1 },
+      });
+    }
+    stopMaintenanceTimers(timers);
+  });
+
+  // The orphan sweep keeps a minute between passes, which a history read has
+  // usually just used, so a Run now that did not say so would find the gate
+  // shut and report a fresh "OK" for a pass that never happened.
+  it("tells the chat index sweep when a run is the operator's Run now", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
+
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(timers.maintenance.tasks.runNow("chat-index-orphan-sweep").ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(runOrphanIndexSweepMock.mock.calls).toEqual([[{ requested: true }]]);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(runOrphanIndexSweepMock.mock.calls.slice(1)).toContainEqual([{ requested: false }]);
     stopMaintenanceTimers(timers);
   });
 

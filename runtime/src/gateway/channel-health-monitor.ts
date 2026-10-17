@@ -188,8 +188,9 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
       try {
         snapshot = channelManager.getRuntimeSnapshot();
       } catch (err) {
-        log.error?.(`health-monitor: runtime snapshot failed: ${String(err)}`);
-        return;
+        // Thrown on, so Background Tasks (#69) counts the check as failed; the
+        // job's onError writes the line this has always written.
+        throw new Error(`runtime snapshot failed: ${String(err)}`, { cause: err });
       }
 
       for (const [channelId, accounts] of Object.entries(snapshot.channelAccounts)) {
@@ -429,6 +430,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
         intervalMs: checkIntervalMs,
         ceilingMs: stopTimeoutMs + CHANNEL_RESTART_START_ALLOWANCE_MS,
         run: () => slot.current?.runCheck(),
+        onError: (err) => log.error?.(`health-monitor: ${err instanceof Error ? err.message : String(err)}`),
       });
       log.info?.(
         `started (interval: ${Math.round(checkIntervalMs / 1000)}s, startup-grace: ${Math.round(timing.monitorStartupGraceMs / 1000)}s, channel-connect-grace: ${Math.round(timing.channelConnectGraceMs / 1000)}s)`,

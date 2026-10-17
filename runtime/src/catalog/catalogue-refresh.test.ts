@@ -516,6 +516,32 @@ describe("the refresh on the maintenance scheduler", () => {
     expect(requests).toHaveLength(1);
     refresher.stop();
   });
+
+  // Background Tasks (#69): a check that fails is a failed run there, not "OK",
+  // and the warning the refresher writes is not written a second time.
+  it("counts a failed check as a failed run, with its reason, and warns once", async () => {
+    const schedulerLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({ jobs: [], acceptRegistrations: true, log: schedulerLog });
+    const refresher = startCatalogueRefresher(
+      { ...deps(), fetch: async () => new Response("unavailable", { status: 500 }) },
+      log,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(gateway.tasks.listTasks().tasks[0]).toMatchObject({
+        name: "model-catalogue-refresh",
+        lastRun: { result: "failed" },
+        lastFailure: { message: "The catalogue check failed: the index answered HTTP 500" },
+        sinceStart: { runs: 1, failures: 1 },
+      });
+      expect(log.warn).toHaveBeenCalledTimes(1);
+      expect(schedulerLog.error).not.toHaveBeenCalled();
+    } finally {
+      refresher.stop();
+    }
+  });
 });
 
 describe("the refresh switch", () => {
