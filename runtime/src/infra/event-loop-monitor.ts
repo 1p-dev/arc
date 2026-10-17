@@ -26,6 +26,7 @@ import type { PluginLogger } from "../plugins/types.js";
 import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { observeBootLoopLag } from "./boot-cpu-profiler.js";
+import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
@@ -35,14 +36,72 @@ export const EVENT_LOOP_CHECK_MS = 200;
 /** Lag above this (beyond the sampling interval) is worth a line in the log. */
 export const EVENT_LOOP_BLOCKED_THRESHOLD_MS = 200;
 
+/**
+ * How far back `recentEventLoopBlocks` looks.
+ *
+ * The tenants' liveness probe calls `/healthz` every 30 s and kills the
+ * gateway after three failures in a row, so every probe behind a liveness
+ * kill was sent in the last 90 s before the SIGTERM. A block older than that
+ * cannot have failed one of them (#64).
+ */
+export const RECENT_BLOCK_WINDOW_MS = 90_000;
+
+/**
+ * A block the monitor reported, by when the loop came back and for how long it
+ * was held. `lagMs` is how late the tick was, so it reads short by up to one
+ * `EVENT_LOOP_CHECK_MS`: the block may have started at any point after the
+ * tick before it.
+ */
+export type RecentEventLoopBlock = { endedAtMs: number; lagMs: number };
+
 type EventLoopMonitorState = {
   handle: ReturnType<typeof setInterval> | null;
+  /** Wall clock of the last tick, so a block still being paid for can be read before the tick that reports it. */
+  lastCheckMs?: number;
+  /**
+   * The blocks reported in the last `RECENT_BLOCK_WINDOW_MS`, oldest first.
+   * Bounded by the window: every entry is a tick at least
+   * `EVENT_LOOP_BLOCKED_THRESHOLD_MS` late, so 90 s holds a few hundred at most.
+   * Optional, like the field above, for a state built by an older evaluation.
+   */
+  recentBlocks?: RecentEventLoopBlock[];
 };
 
 const state = resolveGlobalSingleton<EventLoopMonitorState>(
   Symbol.for("player-one.infra.event-loop-monitor"),
   (): EventLoopMonitorState => ({ handle: null }),
 );
+
+function pruneRecentBlocks(nowMs: number): RecentEventLoopBlock[] {
+  const blocks = (state.recentBlocks ??= []);
+  while (blocks.length > 0 && nowMs - (blocks[0]?.endedAtMs ?? nowMs) > RECENT_BLOCK_WINDOW_MS) {
+    blocks.shift();
+  }
+  return blocks;
+}
+
+/**
+ * The event-loop blocks of the last `RECENT_BLOCK_WINDOW_MS`, oldest first,
+ * or none when the monitor is not running.
+ *
+ * Read by the stop path for the clean-shutdown sentinel (#64), which runs on
+ * the loop and therefore often runs straight after the block it should
+ * report, before the monitor's tick has: a signal handler and a timer
+ * callback that both became due during a block run in whichever order libuv
+ * reaches them. So the block still being paid for counts too, last: the time
+ * since the last tick, less the interval, when that is past the threshold.
+ */
+export function recentEventLoopBlocks(nowMs = Date.now()): RecentEventLoopBlock[] {
+  if (!state.handle) {
+    return [];
+  }
+  const blocks = pruneRecentBlocks(nowMs).map((block) => ({ ...block }));
+  const pendingLagMs = state.lastCheckMs === undefined ? 0 : nowMs - state.lastCheckMs - EVENT_LOOP_CHECK_MS;
+  if (pendingLagMs > EVENT_LOOP_BLOCKED_THRESHOLD_MS) {
+    blocks.push({ endedAtMs: nowMs, lagMs: pendingLagMs });
+  }
+  return blocks;
+}
 
 /**
  * How the two windows are reported.
@@ -102,6 +161,24 @@ function describePeriodic(names: string[]): string {
 }
 
 /**
+ * The late boot steps open across a block, for a line the boot CPU window does
+ * not annotate (where it does, its clause names every open step itself).
+ *
+ * A late step is the boot's post-ready work, the workspace watch's first walk
+ * among them, and post-ready work is what outlives that window: on 2026-10-14
+ * the walk blocked the loop for 7 to 14 s at a time after readiness until the
+ * liveness probe killed the gateway, and nothing on the blocked lines said
+ * what was running (#64). Context, like the periodic clause: an open step was
+ * in flight, which is not proof that it held the thread.
+ */
+function describeLateSteps(names: string[]): string {
+  if (names.length === 0) {
+    return "";
+  }
+  return `; late boot steps open: ${names.join(", ")}`;
+}
+
+/**
  * How much CPU this process actually burned in the window it blocked in.
  *
  * The two maps above are recorded at exactly two turn-time call sites, so most
@@ -142,12 +219,15 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     return;
   }
   let lastCheck = Date.now();
+  state.lastCheckMs = lastCheck;
+  state.recentBlocks = [];
   let lastCpu = process.cpuUsage();
   const handle = setInterval(() => {
     const now = Date.now();
     const windowMs = now - lastCheck;
     const lag = windowMs - EVENT_LOOP_CHECK_MS;
     lastCheck = now;
+    state.lastCheckMs = now;
     // Drained on every tick, warning or not, for the same reason the maps below
     // are: the line has to describe the last sampling window, and a counter read
     // only when it warns would describe everything since the previous block.
@@ -173,6 +253,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     // boot on the dev box, so paying it per block would manufacture blocks.
     const boot = observeBootLoopLag(lag, blocked);
     if (blocked) {
+      pruneRecentBlocks(now).push({ endedAtMs: now, lagMs: lag });
       // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
       // cost three releases on its own, because every other timing in the log is
       // wall time measured across awaits and inflates with the congestion --
@@ -190,7 +271,12 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // the window may have spent it awaiting -- and it is there for the timers
       // whose synchronous work sits after their first await, where the holder
       // clause measures a prefix of nothing.
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${boot}`;
+      // The late-step clause stands in for the boot clause wherever that is
+      // empty: after the boot CPU window has closed, and for a block too short
+      // for the window to record. Where the window records one, its clause
+      // already names every open step, late ones included.
+      const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${boot}${late}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);
@@ -206,6 +292,8 @@ export function stopEventLoopMonitor(): void {
   }
   clearInterval(state.handle);
   state.handle = null;
+  state.lastCheckMs = undefined;
+  state.recentBlocks = [];
 }
 
 /** Whether a monitor is currently running in this process. */

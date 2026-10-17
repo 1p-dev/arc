@@ -27,6 +27,8 @@ const fakes = vi.hoisted(() => ({
     handlers: Map<string, (...args: unknown[]) => void>;
   }>,
   workspaceList: vi.fn(),
+  /** Called as the fake watch is created, to read state at that instant. */
+  onWatch: null as null | (() => void),
   // Not under /tmp: the watcher skips temp paths, so the tree is faked to exist.
   base: "/srv/workspace-watch-bounds-test/workspaces",
 }));
@@ -47,6 +49,7 @@ vi.mock("chokidar", async (importOriginal) => {
         if (!fakes.fakeChokidar) {
           return real.default.watch(root, options);
         }
+        fakes.onWatch?.();
         const handlers = new Map<string, (...args: unknown[]) => void>();
         fakes.watchCalls.push({ root, options, handlers });
         return {
@@ -85,8 +88,15 @@ vi.mock("../knowledge/memory-systems.js", () => ({
 }));
 
 const chokidar = (await import("chokidar")).default;
-const { WATCH_MAX_DEPTH, WATCH_MAX_ENTRIES, makeWatchIgnoreFilter, startWorkspaceWatcher, workspaceWatchOptions } =
-  await import("./workspace-watcher.js");
+const { openLateBootStepNames, setBootLogger } = await import("../infra/boot-profiler.js");
+const {
+  WATCH_MAX_DEPTH,
+  WATCH_MAX_ENTRIES,
+  WORKSPACE_WATCH_SCAN_STEP,
+  makeWatchIgnoreFilter,
+  startWorkspaceWatcher,
+  workspaceWatchOptions,
+} = await import("./workspace-watcher.js");
 
 type RealWatcher = ReturnType<typeof chokidar.watch>;
 
@@ -95,6 +105,7 @@ const open: RealWatcher[] = [];
 
 beforeEach(() => {
   fakes.fakeChokidar = false;
+  fakes.onWatch = null;
   fakes.watchCalls.length = 0;
   fakes.workspaceList.mockReset();
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-watch-bounds-")));
@@ -321,5 +332,56 @@ describe("startWorkspaceWatcher bounds its watch", () => {
     } finally {
       handle.stop();
     }
+  });
+
+  /**
+   * #64. The walk runs after readiness, under the liveness probe, and on
+   * 2026-10-14 its blocks were named by nothing. As a late boot step it is
+   * named on the lag monitor's lines and recorded by a stop that arrives
+   * during it, from the moment the watch starts walking until `ready`.
+   */
+  describe("its first walk is a named late boot step", () => {
+    let savedProfiler: unknown;
+
+    beforeEach(() => {
+      const g = globalThis as Record<string, unknown>;
+      savedProfiler = g.__playerOneBootProfiler;
+      delete g.__playerOneBootProfiler;
+      setBootLogger({ info: () => {}, warn: () => {} });
+    });
+
+    afterEach(() => {
+      const g = globalThis as Record<string, unknown>;
+      if (savedProfiler === undefined) {
+        delete g.__playerOneBootProfiler;
+      } else {
+        g.__playerOneBootProfiler = savedProfiler;
+      }
+    });
+
+    it("is open while the initial scan runs and closed after ready", async () => {
+      let openAtWatch: string[] = [];
+      fakes.onWatch = () => {
+        openAtWatch = openLateBootStepNames();
+      };
+      const { handle, call } = await startFake(logger());
+      try {
+        expect(openAtWatch, "open before chokidar starts walking").toContain(WORKSPACE_WATCH_SCAN_STEP);
+        expect(openLateBootStepNames()).toContain(WORKSPACE_WATCH_SCAN_STEP);
+
+        call.handlers.get("ready")?.();
+        await vi.waitFor(() => expect(openLateBootStepNames()).not.toContain(WORKSPACE_WATCH_SCAN_STEP));
+      } finally {
+        handle.stop();
+      }
+    });
+
+    it("closes when the watch stops before it is ready", async () => {
+      const { handle } = await startFake(logger());
+      expect(openLateBootStepNames()).toContain(WORKSPACE_WATCH_SCAN_STEP);
+
+      handle.stop();
+      await vi.waitFor(() => expect(openLateBootStepNames()).not.toContain(WORKSPACE_WATCH_SCAN_STEP));
+    });
   });
 });

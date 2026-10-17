@@ -15,11 +15,20 @@ import {
   EVENT_LOOP_BLOCKED_THRESHOLD_MS,
   EVENT_LOOP_CHECK_MS,
   isEventLoopMonitorRunning,
+  RECENT_BLOCK_WINDOW_MS,
+  recentEventLoopBlocks,
   startEventLoopMonitor,
   stopEventLoopMonitor,
 } from "./event-loop-monitor.js";
 import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
+
+// The late boot steps the blocked line names (#64), scripted like the clock.
+const lateSteps = vi.hoisted(() => ({ names: [] as string[] }));
+vi.mock("./boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./boot-profiler.js")>()),
+  openLateBootStepNames: () => [...lateSteps.names],
+}));
 
 type Tick = () => void;
 
@@ -57,6 +66,7 @@ beforeEach(() => {
   clock = 1_000;
   cpuUserUs = 0;
   cpuSystemUs = 0;
+  lateSteps.names = [];
   log.warn.mockClear();
   vi.spyOn(Date, "now").mockImplementation(() => clock);
   vi.spyOn(process, "cpuUsage").mockImplementation((() => ({
@@ -385,6 +395,86 @@ describe("startEventLoopMonitor", () => {
     clock += EVENT_LOOP_CHECK_MS + EVENT_LOOP_BLOCKED_THRESHOLD_MS + 1;
     ticks[0]?.();
     expect(log.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the late boot steps on a blocked line (#64)", () => {
+  it("names the late steps open across a block the boot window does not annotate", () => {
+    // The workspace watch's first walk runs after readiness, which is where the
+    // 2026-10-14 tenant's 7 to 14 s blocks were, named by nothing.
+    lateSteps.names = ["workspace-watch:initial-scan"];
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    ticks[0]?.();
+
+    expect(log.warn).toHaveBeenCalledWith(
+      blockedLine({ lagMs: 700, suspect: "; late boot steps open: workspace-watch:initial-scan" }),
+    );
+  });
+});
+
+describe("recentEventLoopBlocks (#64)", () => {
+  function quietTicksUntil(done: () => boolean): void {
+    while (!done()) {
+      clock += EVENT_LOOP_CHECK_MS;
+      ticks[0]?.();
+    }
+  }
+
+  it("answers none while no monitor is running", () => {
+    expect(recentEventLoopBlocks()).toEqual([]);
+  });
+
+  it("lists the blocks of the last 90 s, oldest first, and forgets older ones", () => {
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    expect(recentEventLoopBlocks(), "no block yet").toEqual([]);
+
+    clock += EVENT_LOOP_CHECK_MS + 1_500;
+    ticks[0]?.();
+    const firstEndedAt = clock;
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    ticks[0]?.();
+    const laterEndedAt = clock;
+    expect(recentEventLoopBlocks()).toEqual([
+      { endedAtMs: firstEndedAt, lagMs: 1_500 },
+      { endedAtMs: laterEndedAt, lagMs: 700 },
+    ]);
+
+    quietTicksUntil(() => clock - firstEndedAt > RECENT_BLOCK_WINDOW_MS);
+    expect(recentEventLoopBlocks()).toEqual([{ endedAtMs: laterEndedAt, lagMs: 700 }]);
+
+    quietTicksUntil(() => clock - laterEndedAt > RECENT_BLOCK_WINDOW_MS);
+    expect(recentEventLoopBlocks()).toEqual([]);
+  });
+
+  it("counts a block still being paid for, before the tick that reports it", () => {
+    // The stop path runs on the loop: a SIGTERM handler can run straight after
+    // the block, ahead of the monitor's own tick.
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 12_000;
+
+    expect(recentEventLoopBlocks()).toEqual([{ endedAtMs: clock, lagMs: 12_000 }]);
+    ticks[0]?.();
+    expect(recentEventLoopBlocks(), "reported once, not twice").toEqual([{ endedAtMs: clock, lagMs: 12_000 }]);
+  });
+
+  it("hands out copies, so a reader cannot rewrite the record", () => {
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS + 1_500;
+    ticks[0]?.();
+    const first = recentEventLoopBlocks();
+    for (const block of first) {
+      block.lagMs = 0;
+    }
+    first.length = 0;
+
+    expect(recentEventLoopBlocks()).toEqual([{ endedAtMs: clock, lagMs: 1_500 }]);
   });
 });
 

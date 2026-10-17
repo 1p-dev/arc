@@ -4,10 +4,19 @@ import {
   getActiveEmbeddedRunCount,
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
+import { isKubernetesPod } from "../../dev-fake/gate.js";
 import type { startGatewayServer } from "../../gateway/server.js";
+import { openLateBootStepNames } from "../../infra/boot-profiler.js";
+import { gatewayReadySinceMs, isGatewayReadinessPublished } from "../../infra/boot-window.js";
+import { recentEventLoopBlocks } from "../../infra/event-loop-monitor.js";
 import { acquireGatewayLock } from "../../infra/gateway-lock.js";
 import { restartGatewayProcessWithFreshPid } from "../../infra/process-respawn.js";
-import { writeCleanShutdownSentinelSync } from "../../infra/resource-safe-mode.js";
+import {
+  couldFailLivenessProbe,
+  currentLifetimeMs,
+  type ShutdownLifetime,
+  writeCleanShutdownSentinelSync,
+} from "../../infra/resource-safe-mode.js";
 import {
   consumeGatewaySigusr1RestartAuthorization,
   isGatewaySigusr1RestartExternallyAllowed,
@@ -35,6 +44,49 @@ type GatewayRunSignalAction = "stop" | "restart";
 // supervised-environment test it rests on live in `infra/supervisor-markers.ts`,
 // beside the other supervisor facts, so the respawn decision can read it too.
 export { isSupervisedGatewayEnvironment };
+
+/**
+ * What this lifetime looked like when a stop was requested, for the
+ * clean-shutdown sentinel (#64). Kubernetes stops a container with SIGTERM
+ * whether an operator rolled it or the liveness probe gave up on it, so a stop
+ * reaching this loop is not by itself proof of a healthy exit: the next boot
+ * reads these to tell a short life that ended in long blocks from a deploy.
+ * Every read is a synchronous counter or flag, cheap on the signal path, and a
+ * failure answers undefined: the sentinel is then written as before, and the
+ * stop is never held up by its own diagnostics.
+ */
+export function describeLifetimeAtStop(nowMs = Date.now()): ShutdownLifetime | undefined {
+  try {
+    const blocks = recentEventLoopBlocks(nowMs);
+    const worst = blocks.reduce<(typeof blocks)[number] | null>(
+      (most, block) => (!most || block.lagMs > most.lagMs ? block : most),
+      null,
+    );
+    const readySinceMs = gatewayReadySinceMs();
+    // A block's start is its end less its lag, the latest it can have begun,
+    // so a block that straddled readiness by less than one check interval
+    // still counts: the doubt goes to the kill, not to the deploy.
+    const longBlocksAfterReadyMs =
+      readySinceMs === null
+        ? []
+        : blocks
+            .filter((block) => block.endedAtMs - block.lagMs >= readySinceMs && couldFailLivenessProbe(block.lagMs))
+            .map((block) => block.lagMs);
+    return {
+      uptimeMs: Math.round(currentLifetimeMs()),
+      kubernetes: isKubernetesPod(),
+      readinessPublished: isGatewayReadinessPublished(),
+      readyForMs: readySinceMs === null ? null : Math.max(0, nowMs - readySinceMs),
+      worstRecentBlockMs: worst ? worst.lagMs : null,
+      worstRecentBlockAgoMs: worst ? Math.max(0, nowMs - worst.endedAtMs) : null,
+      longBlocksAfterReadyMs,
+      openLateSteps: openLateBootStepNames(),
+    };
+  } catch (err) {
+    gatewayLog.warn(`stop lifetime unavailable for the clean-shutdown sentinel: ${String(err)}`);
+    return undefined;
+  }
+}
 
 export async function runGatewayLoop(params: {
   start: () => Promise<Awaited<ReturnType<typeof startGatewayServer>>>;
@@ -144,7 +196,8 @@ export async function runGatewayLoop(params: {
     // time rather than close completion so the force-exit timer below (and a
     // supervisor SIGKILL of a slow stop) cannot turn a deliberate stop into a
     // false "probable OOM" on the next boot. SIGKILL/OOM never reach here.
-    writeCleanShutdownSentinelSync(`${action}:${signal}`);
+    // The lifetime lets the next boot tell a liveness kill from a deploy (#64).
+    writeCleanShutdownSentinelSync(`${action}:${signal}`, undefined, describeLifetimeAtStop());
 
     // Allow extra time for draining active turns on restart.
     const forceExitMs = isRestart ? DRAIN_TIMEOUT_MS + SHUTDOWN_TIMEOUT_MS : SHUTDOWN_TIMEOUT_MS;

@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { EVENT_LOOP_CHECK_MS } from "./event-loop-monitor.js";
 import {
   checkGovernor,
   getGovernorPosture,
@@ -12,19 +13,26 @@ import {
 import { PRESSURE_MARKER_FILENAME } from "./resource-monitor.js";
 import {
   BOOT_HISTORY_FILENAME,
+  blocksExplainLivenessKill,
   CLEAN_SHUTDOWN_FILENAME,
   clearSafeMode,
+  currentLifetimeMs,
   evaluateBootSafeMode,
   getSafeModePostureFloor,
   getSafeModeStatus,
   isSafeModeActive,
+  LIVENESS_KILL_BLOCK_MS,
+  LIVENESS_KILL_SINGLE_BLOCK_MS,
   onSafeModeChange,
   resetSafeModeForTests,
   resolveSafeModeConfig,
+  SHORT_LIFETIME_MS,
+  type ShutdownLifetime,
   updateSafeModeConfig,
   writeCleanShutdownSentinelSync,
   setSafeModeUptimeForTests,
 } from "./resource-safe-mode.js";
+import { closeResourceStore, queryResourceEvents, setResourceDbPathForTests } from "./resource-store.js";
 
 const GIB = 1024 ** 3;
 
@@ -501,6 +509,46 @@ describe("governor floor integration", () => {
   });
 });
 
+/**
+ * #64. A Kubernetes liveness kill is a SIGTERM, which the run loop handles as a
+ * deliberate stop and records with a clean-shutdown sentinel, so the
+ * 2026-10-14 restart loop (a workspace walk blocking the loop for 7 to 14 s
+ * after readiness, about 360 restarts) read as clean stops. The sentinel now
+ * carries the lifetime, and the next boot classifies a short one that ended
+ * after a long block as a probable liveness kill. Recorded and logged only.
+ */
+const livenessKillLifetime: ShutdownLifetime = {
+  uptimeMs: 182_000,
+  kubernetes: true,
+  readinessPublished: true,
+  readyForMs: 157_000,
+  worstRecentBlockMs: 13_950,
+  worstRecentBlockAgoMs: 4_000,
+  longBlocksAfterReadyMs: [12_400, 11_100, 13_950],
+  openLateSteps: ["workspace-watch:initial-scan"],
+};
+
+function sentinelPath(): string {
+  return path.join(stateDir, "resource-monitor", CLEAN_SHUTDOWN_FILENAME);
+}
+
+function writeStopSentinel(atMs: number, reason: string, lifetime?: unknown): void {
+  fs.mkdirSync(path.dirname(sentinelPath()), { recursive: true });
+  fs.writeFileSync(sentinelPath(), JSON.stringify({ v: 1, atMs, reason, ...(lifetime ? { lifetime } : {}) }));
+}
+
+function lastBootEntry(): Record<string, unknown> {
+  const history = JSON.parse(fs.readFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "utf8"));
+  return history.boots.at(-1);
+}
+
+function lastBootClassified(): Record<string, unknown> | null {
+  const events = queryResourceEvents({ fromMs: 0, toMs: Number.MAX_SAFE_INTEGER }).filter(
+    (e) => e.kind === "boot-classified",
+  );
+  return events.at(-1)?.detail ?? null;
+}
+
 describe("clean-shutdown sentinel writer", () => {
   it("writes and is readable by the next evaluation", () => {
     const now = Date.now();
@@ -508,6 +556,283 @@ describe("clean-shutdown sentinel writer", () => {
     writeCleanShutdownSentinelSync("test-stop", stateDir);
     const status = evaluateBootSafeMode({ nowMs: now, stateDir });
     expect(status.active).toBe(false);
+  });
+
+  it("carries the stop's lifetime, and the close handler's later write keeps it (#64)", () => {
+    writeCleanShutdownSentinelSync("stop:SIGTERM", stateDir, livenessKillLifetime);
+    // The close handler's belt-and-braces leg, which runs after the request.
+    writeCleanShutdownSentinelSync("gateway-close", stateDir);
+
+    const written = JSON.parse(fs.readFileSync(sentinelPath(), "utf8"));
+    expect(written).toMatchObject({ v: 1, reason: "stop:SIGTERM", lifetime: livenessKillLifetime });
+    expect(typeof written.atMs).toBe("number");
+  });
+
+  it("starts each lifetime without the last one's stop", () => {
+    writeCleanShutdownSentinelSync("stop:SIGTERM", stateDir, livenessKillLifetime);
+    evaluateBootSafeMode({ stateDir, livenessLogger: { error: vi.fn() } });
+
+    writeCleanShutdownSentinelSync("gateway-close", stateDir);
+    const written = JSON.parse(fs.readFileSync(sentinelPath(), "utf8"));
+    expect(written.reason).toBe("gateway-close");
+    expect(written.lifetime).toBeUndefined();
+  });
+});
+
+describe("restart cause (#64)", () => {
+  beforeEach(() => {
+    // A fresh in-memory event store per case.
+    setResourceDbPathForTests(null);
+  });
+
+  afterEach(() => {
+    closeResourceStore();
+  });
+
+  function evaluateAt(nowMs: number) {
+    const livenessLogger = { error: vi.fn() };
+    const status = evaluateBootSafeMode({ nowMs, stateDir, livenessLogger });
+    return { status, livenessLogger };
+  }
+
+  it("classifies a short-lived SIGTERM in a pod after long blocks past readiness as a probable liveness kill", () => {
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", livenessKillLifetime);
+
+    const { status, livenessLogger } = evaluateAt(now);
+
+    // Recorded, not acted on: safe mode is for memory, and there is no breaker.
+    expect(status.active).toBe(false);
+    expect(lastBootEntry()).toMatchObject({
+      cause: "probable-liveness-kill",
+      shortLived: true,
+      prevStop: { reason: "stop:SIGTERM", ...livenessKillLifetime },
+    });
+    expect(lastBootClassified()).toMatchObject({
+      cause: "probable-liveness-kill",
+      attributedBy: "sigterm-after-block",
+      shortLifetimesInWindow: 1,
+      prevStop: {
+        kubernetes: true,
+        longBlocksAfterReadyMs: [12_400, 11_100, 13_950],
+        openLateSteps: ["workspace-watch:initial-scan"],
+      },
+    });
+    expect(livenessLogger.error).toHaveBeenCalledTimes(1);
+    const line = String(livenessLogger.error.mock.calls[0]?.[0]);
+    expect(line).toContain(
+      "probable liveness kill: the event loop was blocked for 10s or more 3 time(s) after readiness " +
+        "(longest 13950ms) with workspace-watch:initial-scan open",
+    );
+    expect(line).toContain(
+      "the previous lifetime got SIGTERM 182s after it started and 157s after readiness, 4s after the worst block",
+    );
+    expect(line).toContain("1 short lifetime(s) in the last 60 minutes");
+  });
+
+  it("keeps a SIGTERM after a long uptime clean, even after a long block", () => {
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", {
+      ...livenessKillLifetime,
+      uptimeMs: SHORT_LIFETIME_MS,
+      openLateSteps: [],
+    });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", shortLived: false });
+    expect(lastBootClassified()).toMatchObject({ cause: "clean", attributedBy: null, shortLifetimesInWindow: 0 });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a short-lived SIGTERM without a long block clean, and counts the short lifetime", () => {
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", {
+      ...livenessKillLifetime,
+      uptimeMs: 120_000,
+      worstRecentBlockMs: 9_000,
+      longBlocksAfterReadyMs: [],
+    });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", shortLived: true });
+    expect(lastBootClassified()).toMatchObject({ cause: "clean", shortLifetimesInWindow: 1 });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a SIGTERM off Kubernetes clean, however short the life and long the blocks", () => {
+    // On bare metal nothing sends a liveness SIGTERM: the systemd watchdog
+    // sends SIGKILL and leaves its own marker, and a compose healthcheck only
+    // marks the container unhealthy. A SIGTERM there is an operator or tooling,
+    // such as `systemctl --user restart` on a boot that looked hung.
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", {
+      ...livenessKillLifetime,
+      kubernetes: false,
+      uptimeMs: 80_000,
+      worstRecentBlockMs: 12_000,
+      longBlocksAfterReadyMs: [12_000, 12_000, 12_000],
+    });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", shortLived: true, prevStop: { kubernetes: false } });
+    expect(lastBootClassified()).toMatchObject({ cause: "clean", attributedBy: null });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a SIGTERM before readiness clean: the liveness probe had not started", () => {
+    // Kubernetes starts the liveness probe only once the startup probe has had
+    // `/health` answer ready, so a roll or a pod delete during a slow boot's
+    // long pre-ready block is a deploy, not a kill.
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", {
+      ...livenessKillLifetime,
+      uptimeMs: 45_000,
+      readinessPublished: false,
+      readyForMs: null,
+      worstRecentBlockMs: 13_000,
+      longBlocksAfterReadyMs: [13_000, 12_500],
+    });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", shortLived: true });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a single long block after readiness clean: one block explains one failed probe at most", () => {
+    const now = Date.now();
+    writeMarker("ok", now - 6_000);
+    writeStopSentinel(now - 5_000, "stop:SIGTERM", {
+      ...livenessKillLifetime,
+      worstRecentBlockMs: 12_000,
+      longBlocksAfterReadyMs: [12_000],
+    });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", shortLived: true });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("needs two long blocks, or one long enough to fail all three probes alone", () => {
+    expect(blocksExplainLivenessKill([]), "none").toBe(false);
+    expect(blocksExplainLivenessKill([12_000]), "one").toBe(false);
+    expect(blocksExplainLivenessKill([12_000, 11_000]), "two").toBe(true);
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_SINGLE_BLOCK_MS - 1_000]), "one of 69 s").toBe(false);
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_SINGLE_BLOCK_MS]), "one of 70 s").toBe(true);
+    expect(blocksExplainLivenessKill([Number.NaN, 12_000]), "a damaged entry counts for nothing").toBe(false);
+  });
+
+  it("allows for the lag monitor reading a block short by one check interval", () => {
+    // A block just long enough to fail a 10 s probe can be recorded at 9.8 s.
+    const margin = EVENT_LOOP_CHECK_MS;
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_BLOCK_MS - margin, 9_800])).toBe(true);
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_BLOCK_MS - margin - 1, 12_000])).toBe(false);
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_SINGLE_BLOCK_MS - margin])).toBe(true);
+    expect(blocksExplainLivenessKill([LIVENESS_KILL_SINGLE_BLOCK_MS - margin - 1])).toBe(false);
+  });
+
+  it("measures a lifetime from its own gateway start, so an in-process restart begins a new one", () => {
+    // On Kubernetes every SIGUSR1 restart is in process, so a gateway killed
+    // three minutes after one must not read as half an hour old.
+    setSafeModeUptimeForTests(5_000);
+    evaluateBootSafeMode({ stateDir, livenessLogger: { error: vi.fn() } });
+    expect(currentLifetimeMs(), "the first start runs from the process's own start").toBe(5_000);
+
+    setSafeModeUptimeForTests(30 * 60_000);
+    evaluateBootSafeMode({ stateDir, livenessLogger: { error: vi.fn() } });
+    setSafeModeUptimeForTests(33 * 60_000);
+    expect(currentLifetimeMs()).toBe(3 * 60_000);
+  });
+
+  it("never calls a SIGINT or an in-process restart a liveness kill", () => {
+    const now = Date.now();
+    writeStopSentinel(now - 5_000, "restart:SIGUSR1", livenessKillLifetime);
+    evaluateAt(now);
+    expect(lastBootEntry()).toMatchObject({ cause: "clean" });
+
+    writeStopSentinel(now + 5_000, "stop:SIGINT", livenessKillLifetime);
+    evaluateAt(now + 10_000);
+    expect(lastBootEntry()).toMatchObject({ cause: "clean" });
+  });
+
+  it("does not take a crash for a liveness kill, and bounds its lifetime by the boot before", () => {
+    const first = Date.now() - 10 * 60_000;
+    writeMarker("ok", first - 1_000);
+    writeStopSentinel(first - 1_000, "stop:SIGTERM", livenessKillLifetime);
+    evaluateAt(first);
+
+    // Two minutes later, no sentinel: the process died without stopping.
+    writeMarker("ok", first + 110_000);
+    const { status, livenessLogger } = evaluateAt(first + 120_000);
+    expect(status.active).toBe(false);
+    expect(lastBootEntry()).toMatchObject({ cause: "unknown", shortLived: true });
+    expect(lastBootEntry().prevStop).toBeUndefined();
+    expect(lastBootClassified()).toMatchObject({ cause: "unknown", shortLifetimesInWindow: 2 });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+
+    // And a crash under memory pressure stays a probable OOM.
+    writeMarker("critical", first + 230_000);
+    expect(evaluateAt(first + 240_000).status.cause).toBe("probable-oom");
+    expect(lastBootEntry()).toMatchObject({ cause: "probable-oom", shortLived: true });
+  });
+
+  it("counts the short lifetimes of a restart loop and names the count", () => {
+    const base = Date.now() - 30 * 60_000;
+    let last: ReturnType<typeof evaluateAt> | null = null;
+    for (let i = 0; i < 4; i++) {
+      const bootAt = base + i * 180_000;
+      writeMarker("ok", bootAt - 2_000);
+      writeStopSentinel(bootAt - 1_000, "stop:SIGTERM", livenessKillLifetime);
+      last = evaluateAt(bootAt);
+      resetSafeModeForTests();
+    }
+    expect(lastBootClassified()).toMatchObject({ cause: "probable-liveness-kill", shortLifetimesInWindow: 4 });
+    expect(String(last?.livenessLogger.error.mock.calls[0]?.[0])).toContain("4 short lifetime(s)");
+  });
+
+  it("classifies an old sentinel without the new fields as before", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    writeStopSentinel(now - 10_000, "stop:SIGTERM");
+
+    const { status, livenessLogger } = evaluateAt(now);
+
+    expect(status.active).toBe(false);
+    expect(status.cause).toBeNull();
+    expect(lastBootEntry()).toMatchObject({ cause: "clean", probableOom: false });
+    expect(lastBootEntry().prevStop).toBeUndefined();
+    expect(lastBootClassified()).toMatchObject({ cause: "clean" });
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("reads a damaged lifetime as no lifetime: still a clean stop", () => {
+    const now = Date.now();
+    writeStopSentinel(now - 10_000, "stop:SIGTERM", { uptimeMs: "soon", worstRecentBlockMs: 20_000 });
+
+    const { livenessLogger } = evaluateAt(now);
+
+    expect(lastBootEntry()).toMatchObject({ cause: "clean" });
+    expect(lastBootEntry().prevStop).toBeUndefined();
+    expect(livenessLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("classifies the stop the run loop records through the writer", () => {
+    writeCleanShutdownSentinelSync("stop:SIGTERM", stateDir, livenessKillLifetime);
+    writeCleanShutdownSentinelSync("gateway-close", stateDir);
+
+    const { livenessLogger } = evaluateAt(Date.now());
+
+    expect(lastBootEntry()).toMatchObject({ cause: "probable-liveness-kill" });
+    expect(livenessLogger.error).toHaveBeenCalledTimes(1);
   });
 });
 

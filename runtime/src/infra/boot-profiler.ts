@@ -435,6 +435,19 @@ export function openBootWorkNames(): string[] {
     .map(([name]) => name);
 }
 
+/**
+ * The steps open through `bootTimeLate` right now, in the order they started.
+ *
+ * The other half of `openBootWorkNames`, for the readers that run after boot:
+ * the lag monitor's blocked line once the boot CPU window has closed, and the
+ * clean-shutdown sentinel, which records what was still running when a stop
+ * arrived (#64). A late step is the boot's post-ready work, and post-ready
+ * work starving `/healthz` is how a slow boot becomes a liveness restart loop.
+ */
+export function openLateBootStepNames(): string[] {
+  return [...(getState().openLateSteps ?? new Map<string, number>()).keys()];
+}
+
 /** How long readiness waits for the boot steps before it is written anyway. */
 export const BOOT_STEPS_WAIT_CAP_MS = 60_000;
 
@@ -617,6 +630,46 @@ export async function bootTimeLate<T>(name: string, fn: () => Promise<T>): Promi
   return timeAsync(name, fn, true);
 }
 
+/**
+ * Open a `bootTimeLate` step now and close it when the returned function is
+ * called. Calling it again is a no-op.
+ *
+ * For late work whose start and end are events rather than one awaited call. A
+ * chokidar watch starts walking its tree when `watch()` returns and is done at
+ * its `ready` event, and in between it holds the main thread in long slices:
+ * on 2026-10-14 a customer tenant's workspace walk blocked the loop for 7 to
+ * 14 s at a time after readiness, `/healthz` timed out and the liveness probe
+ * killed the gateway, with no log line naming the walk (#64). Open, the step is
+ * named on the lag monitor's blocked lines and in the boot CPU profiler's block
+ * records, and the clean-shutdown sentinel records it if a stop arrives first.
+ *
+ * The step is open as soon as this returns: `timeAsync` marks it before its
+ * first await. It closes a few microtasks after the call, when that await
+ * resumes, not synchronously.
+ * The promise it waits on is made here, outside the step's async context, so
+ * the work it brackets does not run inside that context and is not recorded as
+ * the step's children.
+ */
+export function bootOpenLateStep(name: string): () => void {
+  let close = (): void => {};
+  const closed = new Promise<void>((resolve) => {
+    close = () => resolve();
+  });
+  // Nobody awaits this promise, and `closed` never rejects, so a rejection
+  // here is the profiler's own bookkeeping failing (`process.memoryUsage()`
+  // throws when /proc/self/stat cannot be opened). Unhandled, it would reach
+  // the process's rejection handler, which exits: a diagnostic must not take
+  // down the watch it is naming.
+  timeAsync(name, () => closed, true).catch((err: unknown) => {
+    try {
+      getState().logger.warn?.(`[boot] late step ${name} was not recorded: ${textFromUnknown(err)}`);
+    } catch {
+      // The logger is what failed; there is nowhere left to say so.
+    }
+  });
+  return close;
+}
+
 async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): Promise<T> {
   const st = getState();
   // After boot winds down the wrappers are pass-throughs -- the same helpers
@@ -633,10 +686,13 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
   const parent = currentParent(st, name);
-  markStepOpen(st, name, late);
+  // Read before the step is marked open: these can throw, and a throw between
+  // the mark and the `try` would leave the step open for the rest of the
+  // process, named on every later blocked line and stop sentinel.
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
+  markStepOpen(st, name, late);
   let status: "ok" | "fail" = "ok";
   let error: string | undefined;
   try {

@@ -3,7 +3,7 @@ import * as nodePath from "node:path";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import { resolvePlayerOneBundledSkillsDir } from "../canon/bundled-content-dir.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneManagedSkillsDir } from "../canon/paths.js";
-import { bootTimeSync } from "../infra/boot-profiler.js";
+import { bootOpenLateStep, bootTimeSync } from "../infra/boot-profiler.js";
 import { waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
@@ -20,6 +20,13 @@ import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-w
 // (shared across containers running as the same uid on the same node).
 // Same ignore set as workspace-watcher.ts.
 const WATCH_IGNORED: RegExp[] = [/(^|[/\\])\../, /(^|[/\\])node_modules([/\\]|$)/];
+
+/**
+ * The late boot step a skill root's first walk runs under, from
+ * `chokidar.watch` to its `ready` event: post-ready main-thread work, named
+ * while it runs like the workspace watch's (#64).
+ */
+export const SKILLS_WATCH_SCAN_STEP = "skills-watch:initial-scan";
 
 /**
  * Boot state, on a `resolveGlobalSingleton` slot rather than in module scope.
@@ -39,6 +46,12 @@ type EventsBootState = {
   initialized: boolean;
   watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null;
   skillWatchers: ChokidarWatcher[];
+  /**
+   * Closes the initial-scan step of each skill watch still walking, so a
+   * dispose before `ready` does not leave the step open. Optional for a state
+   * built by an older evaluation.
+   */
+  skillScanEnds?: Array<() => void>;
   skillDebounceTimer: ReturnType<typeof setTimeout> | null;
   agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null;
   agentConfigWatcher: fs.FSWatcher | null;
@@ -70,6 +83,9 @@ export function resetPluginEventsForTests(): void {
   state.watcherInstance?.stop();
   for (const watcher of state.skillWatchers) {
     void watcher.close();
+  }
+  for (const endScan of state.skillScanEnds?.splice(0) ?? []) {
+    endScan();
   }
   state.agentConfigWatcher?.close();
   if (state.skillDebounceTimer) {
@@ -186,6 +202,8 @@ export function scheduleSkillWatchers(
 function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
   const roots = resolveSkillRoots();
   for (const root of roots) {
+    // Opened before the watch, which starts walking as it is created.
+    const endScan = bootOpenLateStep(SKILLS_WATCH_SCAN_STEP);
     try {
       const watcher = chokidar.watch(root, {
         ignored: WATCH_IGNORED,
@@ -193,6 +211,8 @@ function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
         persistent: true,
         awaitWriteFinish: false,
       });
+      (state.skillScanEnds ??= []).push(endScan);
+      watcher.on("ready", endScan);
       watcher.on("all", (eventType: string, changedPath: string) => {
         if (eventType === "ready" || eventType === "raw" || eventType === "error") {
           return;
@@ -219,6 +239,7 @@ function startSkillWatchers(logger?: PlayerOnePluginApi["logger"]): void {
       state.skillWatchers.push(watcher);
       logger?.info?.(`[events] watching skills root=${root}`);
     } catch (err) {
+      endScan();
       logger?.warn?.(
         `[events] failed to watch skills root=${root}: ${err instanceof Error ? err.message : String(err)}`,
       );

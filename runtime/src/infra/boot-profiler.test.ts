@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   BOOT_STEPS_WAIT_CAP_MS,
   bootEmitNow,
+  bootOpenLateStep,
   bootPhases,
   bootRecord,
   bootRun,
@@ -32,6 +33,7 @@ import {
   heapSnapshotPath,
   openBootStepNames,
   openBootWorkNames,
+  openLateBootStepNames,
   setBootLogger,
   setBootTimingReportPathForTests,
   waitForBootStepsToClose,
@@ -699,6 +701,49 @@ describe("the steps that are open right now", () => {
     releaseSecond();
     await second;
     expect(openBootStepNames()).not.toContain(name);
+  });
+});
+
+describe("a late step opened and closed by events (#64)", () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it("is open from the call until the close, and records once", async () => {
+    const name = spanName("late-events");
+    const close = bootOpenLateStep(name);
+    expect(openLateBootStepNames()).toContain(name);
+
+    close();
+    close();
+    await tick();
+    expect(openLateBootStepNames()).not.toContain(name);
+    expect(done(name)).toHaveLength(1);
+  });
+
+  it("survives its own bookkeeping failing, and leaves no step open", async () => {
+    // Nobody awaits the step this opens. `process.memoryUsage()` throws when
+    // /proc/self/stat cannot be opened (EMFILE); unhandled, that rejection
+    // reaches the process's handler, which exits. And a throw between marking
+    // the step open and its `try` would name it on every later blocked line.
+    const name = spanName("late-bookkeeping-fails");
+    const realMemoryUsage = process.memoryUsage.bind(process);
+    const memoryUsage = vi
+      .spyOn(process, "memoryUsage")
+      // The start line's reading, then the step's own.
+      .mockImplementationOnce(() => realMemoryUsage())
+      .mockImplementationOnce(() => {
+        throw new Error("EMFILE: too many open files, uv_resident_set_memory");
+      });
+    try {
+      const close = bootOpenLateStep(name);
+      expect(openLateBootStepNames()).not.toContain(name);
+      await tick();
+      close();
+    } finally {
+      memoryUsage.mockRestore();
+    }
+    expect(lines).toContain(
+      `WARN [boot] late step ${name} was not recorded: Error: EMFILE: too many open files, uv_resident_set_memory`,
+    );
   });
 });
 

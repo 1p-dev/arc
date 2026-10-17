@@ -18,13 +18,21 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 const fakes = vi.hoisted(() => ({
   watched: [] as string[],
   releases: [] as Array<() => void>,
+  readyHandlers: [] as Array<() => void>,
 }));
 
 vi.mock("chokidar", () => ({
   default: {
     watch: (root: string) => {
       fakes.watched.push(root);
-      return { on: vi.fn(), close: vi.fn(async () => undefined) };
+      return {
+        on: vi.fn((event: string, handler: () => void) => {
+          if (event === "ready") {
+            fakes.readyHandlers.push(handler);
+          }
+        }),
+        close: vi.fn(async () => undefined),
+      };
     },
   },
 }));
@@ -35,7 +43,8 @@ vi.mock("../infra/boot-window.js", async (importOriginal) => ({
     new Promise((resolve) => fakes.releases.push(() => resolve({ waitedMs: 1, reason: "ready" }))),
 }));
 
-const { initializePluginEvents, resetPluginEventsForTests } = await import("./init.js");
+const { initializePluginEvents, resetPluginEventsForTests, SKILLS_WATCH_SCAN_STEP } = await import("./init.js");
+const { openLateBootStepNames, setBootLogger } = await import("../infra/boot-profiler.js");
 
 let home: string;
 let skillsRoot: string;
@@ -80,13 +89,26 @@ afterAll(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+let savedProfiler: unknown;
+
 beforeEach(() => {
   fakes.watched.length = 0;
   fakes.releases.length = 0;
+  fakes.readyHandlers.length = 0;
+  const g = globalThis as Record<string, unknown>;
+  savedProfiler = g.__playerOneBootProfiler;
+  delete g.__playerOneBootProfiler;
+  setBootLogger({ info: () => {}, warn: () => {} });
 });
 
 afterEach(() => {
   resetPluginEventsForTests();
+  const g = globalThis as Record<string, unknown>;
+  if (savedProfiler === undefined) {
+    delete g.__playerOneBootProfiler;
+  } else {
+    g.__playerOneBootProfiler = savedProfiler;
+  }
 });
 
 describe("the skill watchers", () => {
@@ -105,6 +127,27 @@ describe("the skill watchers", () => {
 
     await releaseAll();
     expect(skillWatches()).toEqual([]);
+  });
+
+  it("hold a named late boot step from the watch to its ready event (#64)", async () => {
+    initializePluginEvents(api);
+    await releaseAll();
+    expect(skillWatches()).toEqual([skillsRoot]);
+    expect(openLateBootStepNames()).toContain(SKILLS_WATCH_SCAN_STEP);
+
+    for (const ready of fakes.readyHandlers) {
+      ready();
+    }
+    await vi.waitFor(() => expect(openLateBootStepNames()).not.toContain(SKILLS_WATCH_SCAN_STEP));
+  });
+
+  it("close that step when the events are disposed before the walk is done", async () => {
+    initializePluginEvents(api);
+    await releaseAll();
+    expect(openLateBootStepNames()).toContain(SKILLS_WATCH_SCAN_STEP);
+
+    resetPluginEventsForTests();
+    await vi.waitFor(() => expect(openLateBootStepNames()).not.toContain(SKILLS_WATCH_SCAN_STEP));
   });
 
   it("start once, for the latest initialisation, when a reload lands during the wait", async () => {

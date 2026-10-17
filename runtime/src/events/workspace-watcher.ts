@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import { isWithin, relativeWithin } from "../canon/paths.js";
+import { bootOpenLateStep } from "../infra/boot-profiler.js";
 import type { BootWindowWait } from "../infra/boot-window.js";
 import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
@@ -65,6 +66,15 @@ export const WATCH_MAX_DEPTH = 24;
 /** Files and folders one watch root holds. Past it, new paths are not
  *  watched (one warning names the largest areas) until deletions free room. */
 export const WATCH_MAX_ENTRIES = 50_000;
+
+/**
+ * The late boot step a watch root's first walk runs under, from
+ * `chokidar.watch` to its `ready` event. The bounds above cap the walk; this
+ * names it while it runs, so a block it causes after readiness is attributed
+ * on the lag monitor's lines and in the clean-shutdown sentinel rather than
+ * inferred from a restart cadence, as the 2026-10-14 loop was (#64).
+ */
+export const WORKSPACE_WATCH_SCAN_STEP = "workspace-watch:initial-scan";
 
 /** Where the budget ran out: the first refused path and the largest areas
  *  (the first two path segments below the root, e.g. `projects/<id>`). */
@@ -281,6 +291,8 @@ export function startWorkspaceWatcher(
         .catch(() => new Set<string>())
     : Promise.resolve(new Set<string>());
   const watchers = new Map<string, FSWatcher>();
+  /** Closes each root's initial-scan step; a root stopped before `ready` closes it too. */
+  const scanEnds = new Map<string, () => void>();
   const watchBudgets = new Map<string, WatchBudget>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -378,6 +390,9 @@ export function startWorkspaceWatcher(
       return;
     }
 
+    // The first walk is a named late step until `ready` (#64), opened before
+    // the watch, which starts walking as it is created.
+    const endScan = bootOpenLateStep(WORKSPACE_WATCH_SCAN_STEP);
     try {
       const ignored = makeWatchIgnoreFilter(root, {
         maxEntries: WATCH_MAX_ENTRIES,
@@ -392,7 +407,10 @@ export function startWorkspaceWatcher(
       const budget = ignored.budget;
       const scanStartedAt = Date.now();
       const watcher = chokidar.watch(root, workspaceWatchOptions(ignored));
+      scanEnds.set(root, endScan);
       watcher.on("ready", () => {
+        endScan();
+        scanEnds.delete(root);
         logger?.info?.(
           `[workspace-watcher] initial scan done root=${root} entries=${budget?.size ?? "?"} ` +
             `refused=${budget?.refused ?? 0} in ${Date.now() - scanStartedAt}ms`,
@@ -511,6 +529,8 @@ export function startWorkspaceWatcher(
       watcherEntries.set(root, entries);
       logger?.info?.(`[workspace-watcher] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
+      endScan();
+      scanEnds.delete(root);
       logger?.warn?.(
         `[workspace-watcher] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -518,6 +538,9 @@ export function startWorkspaceWatcher(
   }
 
   function stopWatcher(root: string): void {
+    // A watch closed before its `ready` never emits it.
+    scanEnds.get(root)?.();
+    scanEnds.delete(root);
     const watcher = watchers.get(root);
     if (watcher) {
       try {

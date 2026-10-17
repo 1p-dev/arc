@@ -27,6 +27,10 @@ const restartGatewayProcessWithFreshPid = vi.fn<
 const abortEmbeddedPiRun = vi.fn((_sessionId?: string, _opts?: { mode?: "all" | "compacting" }) => false);
 const getActiveEmbeddedRunCount = vi.fn(() => 0);
 const waitForActiveEmbeddedRuns = vi.fn(async (_timeoutMs: number) => ({ drained: true }));
+const writeCleanShutdownSentinelSync = vi.fn((_reason: string, _stateDir?: string, _lifetime?: unknown) => {});
+const recentEventLoopBlocks = vi.fn((_nowMs?: number): { lagMs: number; endedAtMs: number }[] => []);
+const currentLifetimeMs = vi.fn((): number => 0);
+const openLateBootStepNames = vi.fn((): string[] => []);
 const DRAIN_TIMEOUT_LOG = "drain timeout reached; proceeding with restart";
 const gatewayLog = {
   info: vi.fn(),
@@ -67,6 +71,23 @@ vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({
     abortEmbeddedPiRun(sessionId, opts),
   getActiveEmbeddedRunCount: () => getActiveEmbeddedRunCount(),
   waitForActiveEmbeddedRuns: (timeoutMs: number) => waitForActiveEmbeddedRuns(timeoutMs),
+}));
+
+vi.mock("../../infra/resource-safe-mode.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/resource-safe-mode.js")>()),
+  writeCleanShutdownSentinelSync: (reason: string, stateDir?: string, lifetime?: unknown) =>
+    writeCleanShutdownSentinelSync(reason, stateDir, lifetime),
+  currentLifetimeMs: () => currentLifetimeMs(),
+}));
+
+vi.mock("../../infra/event-loop-monitor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/event-loop-monitor.js")>()),
+  recentEventLoopBlocks: (nowMs?: number) => recentEventLoopBlocks(nowMs),
+}));
+
+vi.mock("../../infra/boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/boot-profiler.js")>()),
+  openLateBootStepNames: () => openLateBootStepNames(),
 }));
 
 vi.mock("../../logging/subsystem.js", () => ({
@@ -194,6 +215,124 @@ describe("runGatewayLoop", () => {
         restartExpectedMs: null,
       });
       expect(runtime.exit).toHaveBeenCalledWith(0);
+    });
+  });
+
+  async function withWarmupState(state: Record<string, unknown> | undefined, run: () => Promise<void>) {
+    const g = globalThis as Record<string, unknown>;
+    const saved = g.__gatewayWarmupState;
+    if (state === undefined) {
+      delete g.__gatewayWarmupState;
+    } else {
+      g.__gatewayWarmupState = state;
+    }
+    try {
+      await run();
+    } finally {
+      if (saved === undefined) {
+        delete g.__gatewayWarmupState;
+      } else {
+        g.__gatewayWarmupState = saved;
+      }
+    }
+  }
+
+  async function lifetimeWrittenOnSigterm(): Promise<Record<string, unknown> | undefined> {
+    let lifetime: Record<string, unknown> | undefined;
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      const { exited } = await createSignaledLoopHarness();
+      const sigterm = captureSignal("SIGTERM");
+
+      sigterm();
+
+      await expect(exited).resolves.toBe(0);
+      expect(writeCleanShutdownSentinelSync).toHaveBeenCalledTimes(1);
+      expect(writeCleanShutdownSentinelSync.mock.calls[0]?.[0]).toBe("stop:SIGTERM");
+      lifetime = writeCleanShutdownSentinelSync.mock.calls[0]?.[2] as Record<string, unknown> | undefined;
+    });
+    return lifetime;
+  }
+
+  it("records what the lifetime looked like in the clean-shutdown sentinel on SIGTERM (#64)", async () => {
+    // A Kubernetes liveness kill is a SIGTERM like any other stop; these fields
+    // are what let the next boot tell it from a deploy.
+    vi.clearAllMocks();
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");
+    // The lifetime of this gateway start, not of the process (an in-process
+    // restart begins a new one).
+    currentLifetimeMs.mockReturnValueOnce(182_000.4);
+    const readyAtMs = Date.now() - 60_000;
+    recentEventLoopBlocks.mockImplementationOnce((nowMs) => {
+      const now = nowMs ?? Date.now();
+      return [
+        // Began before readiness: the liveness probe had not started.
+        { endedAtMs: readyAtMs + 5_000, lagMs: 12_000 },
+        // After readiness, but too short to fail a 10 s probe.
+        { endedAtMs: now - 40_000, lagMs: 3_000 },
+        // Reads 9.85 s, which the monitor can report for a block just past 10 s.
+        { endedAtMs: now - 25_000, lagMs: 9_850 },
+        { endedAtMs: now - 4_000, lagMs: 13_950 },
+      ];
+    });
+    openLateBootStepNames.mockReturnValueOnce(["workspace-watch:initial-scan"]);
+    try {
+      await withWarmupState({ status: "ready", finishedAt: new Date(readyAtMs).toISOString() }, async () => {
+        const lifetime = await lifetimeWrittenOnSigterm();
+
+        expect(lifetime).toMatchObject({
+          uptimeMs: 182_000,
+          kubernetes: true,
+          readinessPublished: true,
+          worstRecentBlockMs: 13_950,
+          worstRecentBlockAgoMs: 4_000,
+          longBlocksAfterReadyMs: [9_850, 13_950],
+          openLateSteps: ["workspace-watch:initial-scan"],
+        });
+        expect(lifetime?.readyForMs).toBeGreaterThanOrEqual(60_000);
+        expect(lifetime?.readyForMs).toBeLessThan(120_000);
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("records no long block after readiness, and no pod, for a stop off Kubernetes before readiness (#64)", async () => {
+    vi.clearAllMocks();
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    recentEventLoopBlocks.mockImplementationOnce((nowMs) => [
+      { endedAtMs: (nowMs ?? Date.now()) - 2_000, lagMs: 13_000 },
+    ]);
+    try {
+      await withWarmupState({ status: "starting" }, async () => {
+        const lifetime = await lifetimeWrittenOnSigterm();
+
+        expect(lifetime).toMatchObject({
+          kubernetes: false,
+          readinessPublished: false,
+          readyForMs: null,
+          worstRecentBlockMs: 13_000,
+          longBlocksAfterReadyMs: [],
+        });
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("still writes the sentinel and stops when the lifetime cannot be read", async () => {
+    vi.clearAllMocks();
+    recentEventLoopBlocks.mockImplementationOnce(() => {
+      throw new Error("monitor state unreadable");
+    });
+
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      const { exited } = await createSignaledLoopHarness();
+      const sigterm = captureSignal("SIGTERM");
+
+      sigterm();
+
+      await expect(exited).resolves.toBe(0);
+      expect(writeCleanShutdownSentinelSync).toHaveBeenCalledWith("stop:SIGTERM", undefined, undefined);
     });
   });
 

@@ -3,13 +3,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createSubsystemLogger, type SubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { EVENT_LOOP_CHECK_MS } from "./event-loop-monitor.js";
 import { PRESSURE_MARKER_FILENAME, type ResourceSnapshot } from "./resource-monitor.js";
 import { STARVED_SAMPLER_FACTOR } from "./resource-pressure.js";
 import { recordResourceEvent } from "./resource-store.js";
 
 const log = createSubsystemLogger("resource-safe-mode");
+/** The probable-liveness-kill line goes where the systemd watchdog's restart
+ *  line goes (`gateway/watchdog-restart-notices.ts`), so diagnostics finds both. */
+const livenessLog = createSubsystemLogger("gateway/liveness");
 
 /**
  * OOM-aware boot (#138 Phase 4): break the restart-amplification loop.
@@ -38,6 +42,16 @@ const log = createSubsystemLogger("resource-safe-mode");
  * breaker lock  = >= BREAKER_BOOTS probable-OOM boots within BREAKER_WINDOW
  *                 -> hold until an operator clears it (config kill switch
  *                 and the ADMIN RPC are the escape hatches)
+ *
+ * probable liveness kill (#64) = a sentinel from a SIGTERM that a Kubernetes
+ *                 pod got within SHORT_LIFETIME_MS of its gateway starting,
+ *                 after readiness, with event-loop blocks after readiness
+ *                 that can account for the probe's failures
+ *                 (`blocksExplainLivenessKill`). A liveness kill is a SIGTERM,
+ *                 so the run loop writes the sentinel and the death used to
+ *                 read as clean. Recorded and logged only: safe mode is for
+ *                 memory, and the operator ruled out a restart-loop breaker
+ *                 (2026-10-17).
  *
  * FAIL OPEN EVERYWHERE: any read/parse/write error resolves to a NORMAL
  * boot with one warning. This runs before most infrastructure is up and a
@@ -85,7 +99,105 @@ const BOOT_HISTORY_CAP = 40;
 
 const DEFAULT_HOLD_MINUTES = 10;
 
+/**
+ * A lifetime shorter than this is a short one (#64): counted in the boot
+ * history, and the only kind a SIGTERM after long blocks is blamed on the
+ * liveness probe for. A lifetime is one gateway start (`currentLifetimeMs`),
+ * so an in-process restart begins a new one. A liveness kill loop lives for
+ * its boot plus three failed probes, about three minutes on the 2026-10-14
+ * tenant (ready at about 25 s, then three 30 s probe periods). Ten minutes
+ * covers a boot several times slower than that, and a gateway that has served
+ * for longer has finished its boot-time work, so a SIGTERM then is far more
+ * likely a deploy or an operator.
+ */
+export const SHORT_LIFETIME_MS = 10 * 60_000;
+
+/**
+ * The shortest block that can fail a liveness probe (#64): the probe's
+ * timeout. The tenant chart's liveness probe calls `/healthz` every 30 s with
+ * a 10 s timeout and kills the gateway after three failures in a row, so a
+ * probe fails when the loop is held for the 10 s after it is sent. A shorter
+ * block delays a probe without failing it, and a loaded but healthy boot has
+ * those, so counting them would blame deploys on the probe.
+ *
+ * Compared with `couldFailLivenessProbe`, which allows for the lag monitor
+ * reading a block short by up to one check interval.
+ */
+export const LIVENESS_KILL_BLOCK_MS = 10_000;
+
+/**
+ * A block long enough to fail all three probes of a liveness kill by itself:
+ * two probe periods and the timeout (#64). One block shorter than this fails
+ * at most two of them, so it needs another long block beside it to account for
+ * the kill.
+ */
+export const LIVENESS_KILL_SINGLE_BLOCK_MS = 2 * 30_000 + LIVENESS_KILL_BLOCK_MS;
+
+/**
+ * Whether a block the lag monitor measured at `lagMs` may have held the loop
+ * for `atLeastMs`. The monitor's lag is how late its tick was, which reads a
+ * block short by up to one check interval, so a block that really failed a
+ * 10 s probe can be recorded at 9.8 s.
+ */
+export function couldFailLivenessProbe(lagMs: number, atLeastMs = LIVENESS_KILL_BLOCK_MS): boolean {
+  return Number.isFinite(lagMs) && lagMs + EVENT_LOOP_CHECK_MS >= atLeastMs;
+}
+
+/**
+ * Whether the long blocks after readiness can account for a liveness kill
+ * (#64): three probes failed 30 s apart, so one block of 10 s explains one of
+ * them at most. Two or more long blocks, or one long enough to fail all three
+ * alone, are the evidence of a kill; a single shorter one is what a busy but
+ * healthy boot that was then rolled looks like.
+ */
+export function blocksExplainLivenessKill(longBlocksAfterReadyMs: readonly number[]): boolean {
+  const long = longBlocksAfterReadyMs.filter((lagMs) => couldFailLivenessProbe(lagMs));
+  return long.length >= 2 || long.some((lagMs) => couldFailLivenessProbe(lagMs, LIVENESS_KILL_SINGLE_BLOCK_MS));
+}
+
 export type SafeModeCause = "probable-oom" | "breaker-locked" | null;
+
+/** How the previous lifetime ended, as the boot after it classifies it. */
+export type BootCause = "clean" | "probable-liveness-kill" | "probable-oom" | "unknown";
+
+/**
+ * What a lifetime looked like when a stop was requested, written into the
+ * clean-shutdown sentinel by the run loop (#64). A stop is deliberate, but a
+ * Kubernetes liveness kill is a stop too: these are what tell the next boot
+ * one from the other.
+ */
+export type ShutdownLifetime = {
+  /** How long this gateway start had run at the stop request (`currentLifetimeMs`). */
+  uptimeMs: number;
+  /**
+   * Whether the gateway ran in a Kubernetes pod. Only there does a liveness
+   * probe send SIGTERM: the systemd watchdog sends SIGKILL and leaves its own
+   * marker, and a compose healthcheck only marks the container unhealthy, so
+   * a SIGTERM anywhere else came from an operator or from tooling.
+   */
+  kubernetes: boolean;
+  /** Whether the gateway had published readiness (`/health` answering ready). */
+  readinessPublished: boolean;
+  /** How long readiness had been published at the stop, null while it was not. */
+  readyForMs: number | null;
+  /** The worst event-loop block in the 90 s before the stop (`RECENT_BLOCK_WINDOW_MS`), null when none. */
+  worstRecentBlockMs: number | null;
+  /** How long before the stop that block ended. */
+  worstRecentBlockAgoMs: number | null;
+  /**
+   * The blocks in those 90 s that started after readiness was published and
+   * could each have failed a liveness probe (`couldFailLivenessProbe`), by
+   * measured lag, oldest first. Kubernetes starts the liveness probe only
+   * once the startup probe has had `/health` answer ready, so a block that
+   * began before then cannot have failed it.
+   */
+  longBlocksAfterReadyMs: number[];
+  /** The late boot steps open at the stop, such as `workspace-watch:initial-scan`. */
+  openLateSteps: string[];
+};
+
+/** A stop as the sentinel recorded it: its reason (`stop:SIGTERM`) and lifetime. */
+export type RecordedStop = ShutdownLifetime & { reason: string };
 
 export interface ResolvedSafeModeConfig {
   enabled: boolean;
@@ -128,6 +240,12 @@ interface BootHistoryEntry {
   markerState?: string;
   markerAtMs?: number;
   safeMode: boolean;
+  /** How the previous lifetime ended (#64). Absent on entries written before it. */
+  cause?: BootCause;
+  /** Whether the previous lifetime was shorter than SHORT_LIFETIME_MS; absent when unknown. */
+  shortLived?: boolean;
+  /** The previous lifetime's stop, when its sentinel recorded one. */
+  prevStop?: RecordedStop;
 }
 
 interface BootHistoryFile {
@@ -172,10 +290,30 @@ const sharedState = resolveGlobalSingleton(RESOURCE_SAFE_MODE_STATE_KEY, () => (
   historyPath: null as string | null,
   lastAmnestyCheckMs: 0,
   uptimeMsForTests: null as number | null,
+  /** The first stop request of this lifetime, which the sentinel keeps (see the writer). */
+  stopIntent: null as { reason: string; lifetime?: ShutdownLifetime } | null,
+  /**
+   * Process uptime when this lifetime began, set by `evaluateBootSafeMode`
+   * (see `currentLifetimeMs`). Null until the first gateway start.
+   */
+  lifetimeStartUptimeMs: null as number | null,
 }));
 
 function processUptimeMs(): number {
   return sharedState.uptimeMsForTests ?? process.uptime() * 1000;
+}
+
+/**
+ * How long this lifetime has run: since the process started, for its first
+ * gateway start, or since the in-process restart that began a later one
+ * (#64). The boot history counts a lifetime per start, because every start
+ * runs `evaluateBootSafeMode`, and on Kubernetes every SIGUSR1 restart is in
+ * process (`ops/deploy/start.sh` sets `PLAYER_ONE_NO_RESPAWN=1`), so a gateway
+ * killed three minutes after such a restart must not read as half an hour
+ * old. Process uptime is monotonic, so a wall-clock step cannot stretch it.
+ */
+export function currentLifetimeMs(): number {
+  return Math.max(0, processUptimeMs() - (sharedState.lifetimeStartUptimeMs ?? 0));
 }
 
 function markerDir(stateDir?: string): string {
@@ -205,20 +343,95 @@ function writeJsonFileSync(filePath: string, value: unknown): void {
  * supervisor SIGKILLs of a slow close) and, belt-and-braces, from the close
  * handler for embedders that bypass the run loop. Synchronous and
  * swallow-all: a failed write only risks one false-positive safe-mode boot.
+ *
+ * The run loop passes `lifetime`, what the process looked like at the request
+ * (#64). The request's reason and lifetime are kept for the rest of this
+ * lifetime: the close handler's later write refreshes the time only. It used
+ * to replace `stop:SIGTERM` with `gateway-close`, which leaves the next boot
+ * unable to tell a SIGTERM from any other stop.
  */
-export function writeCleanShutdownSentinelSync(reason: string, stateDir?: string): void {
+export function writeCleanShutdownSentinelSync(reason: string, stateDir?: string, lifetime?: ShutdownLifetime): void {
   if (process.env.VITEST && !stateDir) {
     return;
   }
+  if (lifetime) {
+    sharedState.stopIntent = { reason, lifetime };
+  }
+  const intent = sharedState.stopIntent ?? { reason };
   try {
     writeJsonFileSync(path.join(markerDir(stateDir), CLEAN_SHUTDOWN_FILENAME), {
       v: 1,
       atMs: Date.now(),
-      reason,
+      reason: intent.reason,
+      ...(intent.lifetime ? { lifetime: intent.lifetime } : {}),
     });
   } catch (err) {
     log.warn(`clean-shutdown sentinel write failed: ${String(err)}`);
   }
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The stop a sentinel recorded, or null for a sentinel without one: every
+ * sentinel written before #64, and one from an embedder that bypasses the run
+ * loop. Field by field, so a damaged record degrades to "no lifetime".
+ */
+function readRecordedStop(sentinel: { reason?: unknown; lifetime?: unknown } | null): RecordedStop | null {
+  const raw = sentinel?.lifetime;
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const lifetime = raw as Record<string, unknown>;
+  const uptimeMs = finiteOrNull(lifetime.uptimeMs);
+  if (uptimeMs === null) {
+    return null;
+  }
+  return {
+    reason: typeof sentinel?.reason === "string" ? sentinel.reason : "unknown",
+    uptimeMs,
+    kubernetes: lifetime.kubernetes === true,
+    readinessPublished: lifetime.readinessPublished === true,
+    readyForMs: finiteOrNull(lifetime.readyForMs),
+    worstRecentBlockMs: finiteOrNull(lifetime.worstRecentBlockMs),
+    worstRecentBlockAgoMs: finiteOrNull(lifetime.worstRecentBlockAgoMs),
+    // Each entry was at least 9.8 s and the window is 90 s, so a real record
+    // holds about nine; the cap only bounds a damaged one.
+    longBlocksAfterReadyMs: Array.isArray(lifetime.longBlocksAfterReadyMs)
+      ? lifetime.longBlocksAfterReadyMs
+          .filter((lagMs): lagMs is number => typeof lagMs === "number" && Number.isFinite(lagMs))
+          .slice(0, 16)
+      : [],
+    openLateSteps: Array.isArray(lifetime.openLateSteps)
+      ? lifetime.openLateSteps.filter((step): step is string => typeof step === "string").slice(0, 8)
+      : [],
+  };
+}
+
+/**
+ * The ERROR line for a probable liveness kill, in the shape of the systemd
+ * watchdog's (`formatWatchdogRestartLogLine`): the cause first, then the
+ * evidence, then where to look.
+ */
+export function formatLivenessKillLogLine(stop: RecordedStop, shortLifetimesInWindow: number): string {
+  const steps =
+    stop.openLateSteps.length > 0 ? `with ${stop.openLateSteps.join(", ")} open` : "with no late boot step open";
+  const longest = stop.longBlocksAfterReadyMs.length > 0 ? Math.max(...stop.longBlocksAfterReadyMs) : null;
+  const ready = stop.readyForMs !== null ? ` and ${Math.round(stop.readyForMs / 1000)}s after readiness` : "";
+  const after =
+    stop.worstRecentBlockAgoMs !== null
+      ? `, ${Math.round(stop.worstRecentBlockAgoMs / 1000)}s after the worst block`
+      : "";
+  return (
+    `gateway restarted after a probable liveness kill: the event loop was blocked for ` +
+    `${Math.round(LIVENESS_KILL_BLOCK_MS / 1000)}s or more ${stop.longBlocksAfterReadyMs.length} time(s) after readiness ` +
+    `(longest ${longest ?? "?"}ms) ${steps}; ` +
+    `the previous lifetime got SIGTERM ${Math.round(stop.uptimeMs / 1000)}s after it started${ready}${after}; ` +
+    `${shortLifetimesInWindow} short lifetime(s) in the last ${Math.round(BREAKER_WINDOW_MS / 60_000)} minutes. ` +
+    `Look for the last "[event-loop] blocked" lines before the stop.`
+  );
 }
 
 function emitChange(): void {
@@ -240,7 +453,12 @@ export function evaluateBootSafeMode(opts?: {
   cfg?: PlayerOneConfig;
   nowMs?: number;
   stateDir?: string;
+  /** Where the probable-liveness-kill line goes; tests only. */
+  livenessLogger?: Pick<SubsystemLogger, "error">;
 }): SafeModeStatus {
+  // Every gateway start begins a lifetime (#64): the first at the process's
+  // own start, a later one at the in-process restart that runs this again.
+  sharedState.lifetimeStartUptimeMs = sharedState.lifetimeStartUptimeMs === null ? 0 : processUptimeMs();
   try {
     const nowMs = opts?.nowMs ?? Date.now();
     const dir = markerDir(opts?.stateDir);
@@ -251,7 +469,8 @@ export function evaluateBootSafeMode(opts?: {
 
     // Consume the sentinel: this lifetime runs "dirty" until its own
     // deliberate exit writes a fresh one.
-    const rawSentinel = readJsonFile<{ v: 1; atMs: number }>(sentinelPath);
+    sharedState.stopIntent = null;
+    const rawSentinel = readJsonFile<{ v: 1; atMs: number; reason?: unknown; lifetime?: unknown }>(sentinelPath);
     try {
       fs.unlinkSync(sentinelPath);
     } catch (err) {
@@ -367,11 +586,48 @@ export function evaluateBootSafeMode(opts?: {
     const history = readJsonFile<BootHistoryFile>(historyPath) ?? { v: 1, boots: [], lock: null };
     const boots = Array.isArray(history.boots) ? history.boots : [];
     const bootId = randomUUID();
+    const inWindow = (b: BootHistoryEntry | null | undefined): boolean =>
+      typeof b?.atMs === "number" && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS;
+
+    // #64: a SIGTERM is a deliberate stop to the run loop, which is why it
+    // writes the sentinel, but a Kubernetes liveness kill is a SIGTERM too, so
+    // the 2026-10-14 loop's restarts read as clean stops. The lifetime the
+    // run loop recorded tells them apart: a short one in a pod that ended in
+    // a SIGTERM after readiness, with long blocks after readiness that can
+    // account for three failed probes. Each condition rules out a stop the
+    // probe cannot have sent: off Kubernetes nothing sends a liveness
+    // SIGTERM, and before readiness the liveness probe has not started (the
+    // startup probe needs `/health` to answer ready first). An older sentinel
+    // has no lifetime and stays clean.
+    const prevStop = sentinel ? readRecordedStop(rawSentinel) : null;
+    const probableLivenessKill =
+      prevStop !== null &&
+      prevStop.kubernetes &&
+      prevStop.reason.endsWith(":SIGTERM") &&
+      prevStop.uptimeMs < SHORT_LIFETIME_MS &&
+      prevStop.readinessPublished &&
+      blocksExplainLivenessKill(prevStop.longBlocksAfterReadyMs);
+    const bootCause: BootCause = probableLivenessKill
+      ? "probable-liveness-kill"
+      : sentinel
+        ? "clean"
+        : probableOom
+          ? "probable-oom"
+          : "unknown";
+    // How long the previous lifetime lasted: its own uptime when its stop
+    // recorded one, otherwise at most the time since the boot before this one
+    // was classified, which bounds a crash from above. Unknown when that boot
+    // has aged out of the history, which is never a short lifetime.
+    const lastBootAtMs = boots
+      .filter(inWindow)
+      .reduce<number | null>((latest, b) => Math.max(latest ?? 0, b.atMs), null);
+    const prevLifetimeMs = prevStop?.uptimeMs ?? (lastBootAtMs !== null ? nowMs - lastBootAtMs : null);
+    const shortLived = prevLifetimeMs !== null ? prevLifetimeMs < SHORT_LIFETIME_MS : undefined;
+    const shortLifetimesInWindow =
+      boots.filter((b) => b?.shortLived === true && inWindow(b)).length + (shortLived ? 1 : 0);
     // Both-side bounded: future-dated entries (clock skew) must not pre-arm
     // the operator-clear-only lock.
-    const oomBootsInWindow =
-      boots.filter((b) => b?.probableOom && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS).length +
-      (probableOom ? 1 : 0);
+    const oomBootsInWindow = boots.filter((b) => b?.probableOom && inWindow(b)).length + (probableOom ? 1 : 0);
 
     // Breaker: repeated probable-OOM boots lock safe mode until an operator
     // clears it (or the config kill switch does). A corrupt/missing history
@@ -423,14 +679,15 @@ export function evaluateBootSafeMode(opts?: {
       probableOom,
       ...(marker ? { markerState: marker.state, markerAtMs: marker.atMs } : {}),
       safeMode: active,
+      cause: bootCause,
+      ...(shortLived !== undefined ? { shortLived } : {}),
+      ...(prevStop ? { prevStop } : {}),
     };
     try {
       // Prune by AGE first (keep everything inside the breaker window), then
       // cap: a burst of interleaved clean restarts must not evict in-window
       // probable-OOM entries and undercount the breaker.
-      const kept = boots.filter(
-        (b) => typeof b?.atMs === "number" && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
-      );
+      const kept = boots.filter(inWindow);
       writeJsonFileSync(historyPath, {
         v: 1,
         boots: [...kept, entry].slice(-BOOT_HISTORY_CAP),
@@ -445,14 +702,22 @@ export function evaluateBootSafeMode(opts?: {
     try {
       recordResourceEvent("boot-classified", {
         bootId,
-        cause: sentinel ? "clean" : probableOom ? "probable-oom" : "unknown",
+        cause: bootCause,
         // What the classification rested on, so a later reader can tell an
         // attributed restart from a guessed one (#490).
-        attributedBy: kernelSaysKilled ? "kernel-oom-kill" : sampledPressure ? "sampled-pressure" : null,
+        attributedBy: probableLivenessKill
+          ? "sigterm-after-block"
+          : kernelSaysKilled
+            ? "kernel-oom-kill"
+            : sampledPressure
+              ? "sampled-pressure"
+              : null,
         ...(unknownReason ? { unknownReason } : {}),
         safeMode: active,
         locked: status.locked,
         oomBootsInWindow,
+        shortLifetimesInWindow,
+        ...(prevStop ? { prevStop } : {}),
         prevMarker: status.prevMarker,
       });
       if (active) {
@@ -467,6 +732,9 @@ export function evaluateBootSafeMode(opts?: {
       log.warn(`safe-mode boot events dropped: ${String(err)}`);
     }
 
+    if (probableLivenessKill && prevStop) {
+      (opts?.livenessLogger ?? livenessLog).error(formatLivenessKillLogLine(prevStop, shortLifetimesInWindow));
+    }
     if (active) {
       log.warn(
         `SAFE MODE ${status.locked ? "LOCKED" : "engaged"}: ${status.cause} ` +
@@ -620,6 +888,8 @@ export function resetSafeModeForTests(): void {
   sharedState.historyPath = null;
   sharedState.lastAmnestyCheckMs = 0;
   sharedState.uptimeMsForTests = null;
+  sharedState.stopIntent = null;
+  sharedState.lifetimeStartUptimeMs = null;
 }
 
 export function setSafeModeUptimeForTests(uptimeMs: number | null): void {
