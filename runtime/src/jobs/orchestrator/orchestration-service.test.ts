@@ -13,12 +13,16 @@
  *     in-flight work rather than resetting it wholesale: a claimed task that
  *     still has a worker session gets a resume nudge (the session keeps its
  *     context), everything else is reset for the coordinator to re-pick-up.
- *   - the cadence is 30 s, and `stop()` genuinely stops it.
+ *   - its periodic work is three jobs on the gateway's maintenance scheduler
+ *     (#13), registered by `start()` and taken out by `stop()`: the job sweep
+ *     and the sync-operation poll every 30 s, and the DB pass hourly, its first
+ *     run where the pass's own hour leaves it. A failure in one costs the
+ *     others nothing.
  *   - the completion and cancellation turns drain EVEN WHEN the resource
  *     governor holds recovery: a held tick must not strand an operator
  *     notification, which is a different thing from a worker being reaped.
- *   - a throwing tick logs and keeps the interval alive; one bad sweep must
- *     not silently end the service for the life of the process.
+ *   - a throwing sweep logs and keeps its job alive; one bad sweep must not
+ *     silently end the service for the life of the process.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,6 +45,13 @@ vi.mock("../../workspaces/sync.js", async (importOriginal) => ({
   pollRunningSyncOperations: mocks.pollRunningSyncOperations,
 }));
 
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../gateway/maintenance-scheduler.js";
+import { setDbMaintenanceLastRunForTests } from "../../infra/db-maintenance/maintenance-pass.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
@@ -51,6 +62,11 @@ import { deleteJob, getJob } from "../store/jobs.js";
 import { createOrchestrationService } from "./orchestrator.js";
 
 const POLL_MS = 30_000;
+const HOUR_MS = 60 * 60_000;
+// The three jobs fall due together, and the scheduler starts each from a fresh
+// timer, so the sweep, declared third, runs a couple of milliseconds after the
+// 30 s mark. The first advance in a case covers that; later ones keep the gap.
+const FIRST_SWEEP_MS = POLL_MS + 10;
 const OPERATOR = "agent:main:aa:operator-chat";
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -104,14 +120,31 @@ function deliverSpy() {
   return { fn, calls };
 }
 
+/** The gateway's maintenance scheduler, which the service's jobs join. */
+let gateway: MaintenanceScheduler;
+
+function scheduledJobs(): Array<[string, number]> {
+  return gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs]);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.governorHoldsRecovery.mockResolvedValue(false);
   vi.useFakeTimers();
   setDbPathForTests(":memory:");
+  __resetMaintenanceRegistrationsForTest();
+  gateway = startMaintenanceScheduler({
+    jobs: [],
+    acceptRegistrations: true,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
 });
 
 afterEach(async () => {
+  void gateway.stop({ timeoutMs: 0 });
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
+  setDbMaintenanceLastRunForTests(0);
   vi.useRealTimers();
   closeDb();
   setDbPathForTests(null);
@@ -183,46 +216,125 @@ describe("startup recovery, before the first tick", () => {
   });
 });
 
-describe("the tick", () => {
-  it("does not fire before the 30-second cadence, and fires on it", async () => {
+describe("the periodic jobs", () => {
+  it("joins the maintenance scheduler as three jobs, in the order the old tick ran them", async () => {
+    const service = createOrchestrationService({});
+    await service.start(ctx);
+
+    expect(scheduledJobs()).toEqual([
+      ["db-maintenance", HOUR_MS],
+      ["workspace-sync-operations-poll", POLL_MS],
+      ["job-orchestration-sweep", POLL_MS],
+    ]);
+    await service.stop();
+  });
+
+  it("does not sweep or poll before the 30-second cadence, and does on it", async () => {
     const service = createOrchestrationService({});
     await service.start(ctx);
 
     await vi.advanceTimersByTimeAsync(POLL_MS - 1);
+    // One sweep reads the governor once.
+    expect(mocks.governorHoldsRecovery).not.toHaveBeenCalled();
+    expect(mocks.pollRunningSyncOperations).not.toHaveBeenCalled();
     expect(mocks.runDbMaintenance).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(1);
-    expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS - (POLL_MS - 1));
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(1);
     expect(mocks.pollRunningSyncOperations).toHaveBeenCalledTimes(1);
+    expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(2);
+    expect(mocks.pollRunningSyncOperations).toHaveBeenCalledTimes(2);
+    await service.stop();
+  });
+
+  it("runs the DB pass hourly, not on every sweep", async () => {
+    const service = createOrchestrationService({});
+    await service.start(ctx);
+
+    await vi.advanceTimersByTimeAsync(POLL_MS + HOUR_MS - 1_000);
+    expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
+    expect(mocks.governorHoldsRecovery.mock.calls.length).toBeGreaterThan(100);
+
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(2);
     await service.stop();
   });
 
-  it("stops when told to", async () => {
+  it("starts the DB pass where the hour since the last one left it, after an in-process restart", async () => {
+    // The pass's window outlives the service: a stop and start twenty minutes
+    // after the last pass must not run it again at 30 s, nor wait a whole hour.
+    setDbMaintenanceLastRunForTests(Date.now() - 20 * 60_000);
     const service = createOrchestrationService({});
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+
+    await vi.advanceTimersByTimeAsync(40 * 60_000 - 1_000);
+    expect(mocks.runDbMaintenance).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
+    await service.stop();
+  });
+
+  it("stops when told to, and leaves the scheduler", async () => {
+    const service = createOrchestrationService({});
+    await service.start(ctx);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(1);
 
     await service.stop();
-    await vi.advanceTimersByTimeAsync(POLL_MS * 5);
+    expect(scheduledJobs()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(HOUR_MS * 2);
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(1);
+    expect(mocks.pollRunningSyncOperations).toHaveBeenCalledTimes(1);
     expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(1);
   });
 
-  it("survives a throwing sweep and keeps ticking", async () => {
+  it("replaces its jobs on a second start rather than running them twice", async () => {
+    const service = createOrchestrationService({});
+    await service.start(ctx);
+    await service.start(ctx);
+
+    expect(scheduledJobs()).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(1);
+    await service.stop();
+    expect(scheduledJobs()).toEqual([]);
+  });
+
+  it("survives a throwing sweep and keeps sweeping", async () => {
     // One bad sweep must not silently end the service for the life of the
-    // process -- the failure is logged and the next tick runs.
-    mocks.runDbMaintenance.mockRejectedValueOnce(new Error("db busy"));
+    // process -- the failure is logged and the next sweep runs.
+    mocks.governorHoldsRecovery.mockRejectedValueOnce(new Error("db busy"));
     const service = createOrchestrationService({});
     await service.start(ctx);
 
-    await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(logger.error).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("poll-error"));
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(mocks.runDbMaintenance).toHaveBeenCalledTimes(2);
+    expect(mocks.governorHoldsRecovery).toHaveBeenCalledTimes(2);
+    await service.stop();
+  });
+
+  it("still sweeps when the DB pass and the sync poll fail", async () => {
+    // They used to share one tick, where the first failure skipped the rest.
+    mocks.runDbMaintenance.mockRejectedValueOnce(new Error("disk full"));
+    mocks.pollRunningSyncOperations.mockRejectedValueOnce(new Error("rclone gone"));
+    seedJob("job-done", "completed");
+    seedRun("job-done", "run-1", "done", "Done despite the rest.");
+    const deliver = deliverSpy();
+    const service = createOrchestrationService({ sessionInputDeliver: deliver.fn });
+    await service.start(ctx);
+
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
+    const errors = logger.error.mock.calls.map(([line]) => String(line));
+    expect(errors).toEqual([
+      expect.stringMatching(/^(?=.*poll-error)(?=.*poll=db-maintenance)(?=.*disk full)/),
+      expect.stringMatching(/^(?=.*poll-error)(?=.*poll=workspace-sync-operations-poll)(?=.*rclone gone)/),
+    ]);
+    expect(deliver.calls).toHaveLength(1);
     await service.stop();
   });
 });
@@ -235,7 +347,7 @@ describe("the end-of-job turns", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver.fn });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(deliver.calls).toHaveLength(1);
     expect(deliver.calls[0].sessionKey).toBe(OPERATOR);
@@ -253,7 +365,7 @@ describe("the end-of-job turns", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver.fn });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(deliver.calls).toHaveLength(1);
     expect(deliver.calls[0].input.type).toBe("job-cancelled");
@@ -266,7 +378,7 @@ describe("the end-of-job turns", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver.fn });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(deliver.calls).toEqual([]);
     await service.stop();
@@ -293,7 +405,7 @@ describe("the resource-governor hold", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver.fn });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(deliver.calls).toHaveLength(1);
     await service.stop();
@@ -303,7 +415,7 @@ describe("the resource-governor hold", () => {
     mocks.governorHoldsRecovery.mockResolvedValue(true);
     const service = createOrchestrationService({});
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(logger.info).toHaveBeenCalledWith(
       expect.stringContaining("resource safeguard: skipping job recovery this tick"),
@@ -315,7 +427,7 @@ describe("the resource-governor hold", () => {
     // The control for both cases above.
     const service = createOrchestrationService({});
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("skipping job recovery this tick"));
     await service.stop();
@@ -352,7 +464,7 @@ describe("a delete that lands during the tick", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver as never });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     // Nothing was delivered for the deleted job, and nothing was written for it.
     expect(calls).toEqual(["job-first"]);
@@ -378,7 +490,7 @@ describe("a delete that lands during the tick", () => {
     const service = createOrchestrationService({ sessionInputDeliver: deliver as never });
 
     await service.start(ctx);
-    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await vi.advanceTimersByTimeAsync(FIRST_SWEEP_MS);
 
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(await getJob("job-vanish")).toBeNull();

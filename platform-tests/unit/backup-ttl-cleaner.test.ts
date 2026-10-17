@@ -5,6 +5,9 @@
 // leaves multi-gigabyte archives on a tenant's disk for ever or deletes an
 // export that has not expired. Pinned against the plugin implementation where
 // it sits so the same cases hold after the move.
+//
+// Its cadence is the gateway's maintenance scheduler's (#13): the last cases
+// start one, as the gateway does, and the sweep cases run one pass directly.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
@@ -24,12 +27,30 @@ import {
 } from "../../runtime/src/backup/registry.js";
 import type { ExportFlags } from "../../runtime/src/backup/manifest.js";
 import {
+  runBackupTtlCleanerOnceForTests,
   startBackupTtlCleaner,
   stopBackupTtlCleaner,
 } from "../../runtime/src/backup/ttl-cleaner.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../runtime/src/gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../runtime/src/infra/periodic-tasks.js";
 import { beginPreparedSet, discardPreparedSet } from "../../runtime/src/backup/prepared-set.js";
 
 let tmpDir: string;
+/** The gateway's maintenance scheduler, for the cases that need the cleaner's cadence. */
+let gateway: MaintenanceScheduler | null = null;
+
+function startGatewayScheduler(): MaintenanceScheduler {
+  gateway = startMaintenanceScheduler({
+    jobs: [],
+    acceptRegistrations: true,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
+  return gateway;
+}
 
 const FLAGS: ExportFlags = {
   includeDependencies: true,
@@ -45,6 +66,10 @@ beforeEach(() => {
 
 afterEach(() => {
   stopBackupTtlCleaner();
+  void gateway?.stop({ timeoutMs: 0 });
+  gateway = null;
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
   vi.useRealTimers();
   closeDb();
   setDbPathForTests(null);
@@ -80,12 +105,9 @@ function seedReadyExport(id: string, ttlExpiresAt: number): string {
   return outDir;
 }
 
-/** Run one sweep by starting the cleaner (it sweeps once immediately). */
+/** Run one sweep: the pass the cleaner's job runs. */
 async function sweepOnce(): Promise<void> {
-  startBackupTtlCleaner();
-  // The first sweep is fired without awaiting; let its microtasks settle.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  stopBackupTtlCleaner();
+  await runBackupTtlCleanerOnceForTests();
 }
 
 describe("backup TTL cleaner", () => {
@@ -224,33 +246,43 @@ describe("backup TTL cleaner", () => {
     expect(listAudit(100, 0, { action: "export.failed" }).map((entry) => entry.targetId)).toEqual(["exp-orphan"]);
   });
 
-  it("is idempotent across repeated starts: one timer, one sweep of a given export", async () => {
+  it("is idempotent across repeated starts: one job, one sweep of a given export", async () => {
+    vi.useFakeTimers();
+    const scheduler = startGatewayScheduler();
     seedReadyExport("exp-old", Date.now() - 1000);
 
     startBackupTtlCleaner();
     startBackupTtlCleaner();
     startBackupTtlCleaner();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    stopBackupTtlCleaner();
+    await vi.advanceTimersByTimeAsync(0);
 
-    // Three starts, one sweep: a second timer would double the audit entry.
+    // Three starts, one job, one sweep: a second job would double the audit entry.
+    expect(scheduler.snapshot().jobs.map((job) => job.name)).toEqual(["backup-ttl-cleaner"]);
     expect(listAudit(100, 0, { action: "export.expired" })).toHaveLength(1);
   });
 
-  it("sweeps again on its five-minute interval", async () => {
+  it("sweeps at the scheduler's start and again on its five-minute interval, until it is stopped", async () => {
     vi.useFakeTimers();
+    const scheduler = startGatewayScheduler();
     seedReadyExport("exp-a", Date.now() - 1000);
     startBackupTtlCleaner();
+    expect(scheduler.snapshot().jobs).toMatchObject([{ name: "backup-ttl-cleaner", intervalMs: 5 * 60 * 1000 }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(getExport("exp-a")?.status).toBe("expired");
 
-    // A second export expires after the first sweep; the interval catches it.
+    // A second export expires after the first sweep; the next sweep catches it.
     seedReadyExport("exp-b", Date.now() - 1000);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1000);
     expect(getExport("exp-b")?.status).toBe("ready");
-
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-
+    await vi.advanceTimersByTimeAsync(1000);
     expect(getExport("exp-b")?.status).toBe("expired");
+
+    // Stopped, its job leaves the scheduler and sweeps nothing more.
+    stopBackupTtlCleaner();
+    expect(scheduler.snapshot().jobs).toEqual([]);
+    seedReadyExport("exp-c", Date.now() - 1000);
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    expect(getExport("exp-c")?.status).toBe("ready");
   });
 
   it("survives a part directory that is already gone", async () => {

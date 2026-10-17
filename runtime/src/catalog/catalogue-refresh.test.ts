@@ -5,6 +5,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extendsAnotherRow } from "../../test/helpers/catalogue-source.js";
 import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
+import {
   CATALOGUE_ETAG_FILE,
   CATALOGUE_INDEX_FILE,
   CATALOGUE_SIGNATURE_FILE,
@@ -27,6 +33,7 @@ import {
   checkForCatalogueUpdate,
   isModelCatalogueRefreshEnabled,
   MODEL_CATALOGUE_REFRESH_ENV,
+  MODEL_CATALOGUE_REFRESH_INTERVAL_MS,
   type ModelCatalogueChange,
   onModelCatalogueChanged,
   type RefreshDeps,
@@ -424,6 +431,90 @@ describe("the catalogue refresh", () => {
     } finally {
       refresher.stop();
     }
+  });
+});
+
+// Its cadence is the gateway's maintenance scheduler's (#13): one job, never in
+// the same tick as another maintenance job, taken off again by stop().
+describe("the refresh on the maintenance scheduler", () => {
+  let gateway: MaintenanceScheduler;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+  });
+
+  afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+    vi.useRealTimers();
+  });
+
+  const requestUrl = (input: Parameters<typeof fetch>[0]): string =>
+    typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+  /** Answers every index request with a 304, and records it. */
+  function notModifiedSite(): { requests: string[]; fetch: typeof fetch } {
+    const requests: string[] = [];
+    return {
+      requests,
+      fetch: async (input) => {
+        requests.push(requestUrl(input));
+        return new Response(null, { status: 304 });
+      },
+    };
+  }
+
+  it("checks at the scheduler's start and then every 30 minutes, until stop takes it off", async () => {
+    const quiet = notModifiedSite();
+    const refresher = startCatalogueRefresher({ ...deps(), fetch: quiet.fetch }, log);
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      ["model-catalogue-refresh", MODEL_CATALOGUE_REFRESH_INTERVAL_MS],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(quiet.requests).toEqual([INDEX_URL]);
+    await vi.advanceTimersByTimeAsync(MODEL_CATALOGUE_REFRESH_INTERVAL_MS - 1_000);
+    expect(quiet.requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(quiet.requests).toHaveLength(2);
+
+    refresher.stop();
+    expect(gateway.snapshot().jobs).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4 * MODEL_CATALOGUE_REFRESH_INTERVAL_MS);
+    expect(quiet.requests).toHaveLength(2);
+  });
+
+  it("joins a check already running instead of starting a second, and holds the queue until it ends", async () => {
+    const requests: string[] = [];
+    let answer = () => {};
+    const slow: typeof fetch = async (input) => {
+      requests.push(requestUrl(input));
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return new Response(null, { status: 304 });
+    };
+    const refresher = startCatalogueRefresher({ ...deps(), fetch: slow }, log);
+    const manual = refresher.checkNow();
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(requests).toEqual([INDEX_URL]);
+    expect(gateway.snapshot().running?.name).toBe("model-catalogue-refresh");
+
+    answer();
+    await expect(manual).resolves.toEqual({ outcome: "not-modified" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gateway.snapshot().running).toBeNull();
+    expect(gateway.snapshot().jobs[0]).toMatchObject({ name: "model-catalogue-refresh", runs: 1 });
+    expect(requests).toHaveLength(1);
+    refresher.stop();
   });
 });
 

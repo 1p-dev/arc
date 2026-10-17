@@ -1,4 +1,4 @@
-// The service the runtime registers: startup recovery, the poll timer, and
+// The service the runtime registers: startup recovery, the periodic jobs, and
 // the end-of-job turns the operator sees.
 //
 // Split out of `orchestrator.ts` unchanged.
@@ -8,11 +8,16 @@
 // isolated across callsites and the first evaluation may belong to a
 // short-lived one the runtime never starts, so a guard would let a throwaway
 // registry claim the slot and the real loop would never run -- no sweep, no
-// stuck-task recovery, no resume, and nothing in the log to say so. The timer
-// is a closure here for the same reason: there is no module state to share.
+// stuck-task recovery, no resume, and nothing in the log to say so. Its jobs
+// join the gateway's maintenance scheduler from start() and leave it in stop(),
+// so only a service the runtime starts ever has any.
 
-import { runDbMaintenance } from "../../infra/db-maintenance/maintenance-pass.js";
-import { startPeriodicTask } from "../../infra/periodic-tasks.js";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
+import {
+  DB_MAINTENANCE_INTERVAL_MS,
+  dbMaintenanceDueInMs,
+  runDbMaintenance,
+} from "../../infra/db-maintenance/maintenance-pass.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task, TaskResumeNudge } from "../../orchestration/types.js";
@@ -270,7 +275,14 @@ async function deliverCancelledJobTurn(job: Job, deliver: SessionInputDeliver, l
 }
 
 export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) {
-  let timer: ReturnType<typeof setInterval> | null = null;
+  // The jobs this service has on the gateway's maintenance scheduler, taken out
+  // again by stop().
+  const registered: Array<() => void> = [];
+  const leaveScheduler = (): void => {
+    for (const unregister of registered.splice(0)) {
+      unregister();
+    }
+  };
 
   return {
     id: "team-orchestration",
@@ -279,12 +291,8 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
       const log = createTaggedLogger(ctx.logger, "orch");
       await startupRecovery(log);
 
-      const runPoll = async () => {
+      const runSweep = async () => {
         try {
-          // Throttled (self-limiting to hourly) DB maintenance: prune the
-          // domain_events outbox and truncate the WAL. Best-effort, never throws.
-          await runDbMaintenance(log);
-          await pollRunningSyncOperations(ctx.logger);
           // Resource controls: the memory governor at shed/halt, or the hard
           // low-disk safeguard, hold auto-recovery for the whole tick. A worker
           // stopped by either control looks dead to checkJob's reapers, and
@@ -367,22 +375,58 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           log.error({ evt: "poll-error", error: String(err) });
         }
       };
-      // Through the periodic seam, so a block on this poll's 30s cadence names
-      // it. Its first statement is an await, so the prefix charged to
-      // `timer:job-orchestration-poll` is nothing and the evidence is the
-      // in-flight name against the CPU share on the same line.
-      timer = startPeriodicTask({
-        name: "job-orchestration-poll",
-        intervalMs: POLL_INTERVAL_MS,
-        run: runPoll,
-      });
+      const reportFailure =
+        (name: string) =>
+        (err: unknown): void =>
+          log.error({ evt: "poll-error", poll: name, error: String(err) });
+
+      // Three jobs on the gateway's maintenance scheduler (#13), where they used
+      // to be one 30s tick with no guard against overlapping itself: the hourly
+      // DB pass, the sync-operation poll and the job sweep, declared in the order
+      // the tick ran them. Each still goes through the periodic seam, so a block
+      // on its cadence names it, and a failure in one no longer skips the others.
+      // A second start without a stop replaces these jobs rather than adding to
+      // them; a registration that throws takes out the ones before it, so a
+      // failed start leaves nothing behind for a stop that never comes.
+      leaveScheduler();
+      try {
+        registered.push(
+          registerMaintenanceJob({
+            // Prunes `domain_events`, `sync_operations` and the A2A leftovers and
+            // truncates the WAL. Its first run comes when the pass's own hourly
+            // window opens, and never before the first sweep would have run: at
+            // 30s on a fresh process, and where the hour left it after an
+            // in-process restart, whose stop and start re-register it.
+            name: "db-maintenance",
+            intervalMs: DB_MAINTENANCE_INTERVAL_MS,
+            initialDelayMs: Math.max(POLL_INTERVAL_MS, dbMaintenanceDueInMs()),
+            run: () => runDbMaintenance(log),
+            onError: reportFailure("db-maintenance"),
+          }),
+        );
+        registered.push(
+          registerMaintenanceJob({
+            name: "workspace-sync-operations-poll",
+            intervalMs: POLL_INTERVAL_MS,
+            run: () => pollRunningSyncOperations(ctx.logger),
+            onError: reportFailure("workspace-sync-operations-poll"),
+          }),
+        );
+        registered.push(
+          registerMaintenanceJob({
+            name: "job-orchestration-sweep",
+            intervalMs: POLL_INTERVAL_MS,
+            run: runSweep,
+          }),
+        );
+      } catch (err) {
+        leaveScheduler();
+        throw err;
+      }
     },
 
     async stop() {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
+      leaveScheduler();
     },
   };
 }

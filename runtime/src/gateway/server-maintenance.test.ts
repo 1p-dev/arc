@@ -290,6 +290,44 @@ describe("startGatewayMaintenanceTimers", () => {
     stopMaintenanceTimers(timers);
   });
 
+  // An in-process restart closes the gateway and boots it again in the same
+  // process, and an owner that starts once per process does not register again.
+  // Its job has to reach the scheduler the second boot starts.
+  it("hands its registered jobs to the scheduler the next boot in the process starts", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    __resetMaintenanceRegistrationsForTest();
+    const recorder = createJobRecorder();
+    const deps = createMaintenanceTimerDeps();
+    deps.refreshGatewayHealthSnapshot = async () => {
+      await recorder.timed("gateway-health-refresh", 1_500)();
+      return { ok: true } as HealthSummary;
+    };
+    registerMaintenanceJob({
+      name: "registered-once-per-process",
+      intervalMs: 5 * 60_000,
+      initialDelayMs: 0,
+      run: recorder.timed("registered-once-per-process", 700),
+    });
+
+    const firstBoot = startGatewayMaintenanceTimers(deps);
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(recorder.runs.get("registered-once-per-process")).toBe(2);
+    stopMaintenanceTimers(firstBoot);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    const secondBoot = startGatewayMaintenanceTimers(deps);
+    expect(secondBoot.maintenance.snapshot().jobs.map((job) => job.name)).toContain("registered-once-per-process");
+    // Next due five minutes after its last run, at 10 minutes: not at the second boot.
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(recorder.runs.get("registered-once-per-process")).toBe(2);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(recorder.runs.get("registered-once-per-process")).toBe(3);
+    expect(recorder.violations).toEqual([]);
+    stopMaintenanceTimers(secondBoot);
+  });
+
   // A liveness broadcast, not maintenance: clients time the connection out on
   // twice its period, so it must not wait behind a slow job. And a job that never
   // settles (a sweep stuck on a stalled mount) holds the queue only until its

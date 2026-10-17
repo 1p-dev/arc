@@ -60,8 +60,17 @@
  *   run, so a hot-reloaded job never overlaps its previous self.
  * - A name is registered once. A second registration throws until the first is
  *   taken out, so a plugin's hot reload has to unregister before it registers.
- * - After the scheduler has stopped, a registration does nothing and hands back
- *   an unregister that does nothing.
+ * - A registration lasts until it is taken out, not as long as the scheduler it
+ *   joined. When the gateway's scheduler stops, every job registered on it is
+ *   held for the next one, next due where it was (one interval after a run in
+ *   flight started), and a job registered while no gateway scheduler runs is
+ *   held the same way. Tenants restart in process (`PLAYER_ONE_NO_RESPAWN=1`),
+ *   and most of these timers belong to owners that start once per process, so
+ *   without this every restart would end them for the life of the process. An
+ *   owner that stops and starts with the gateway takes its jobs out in its
+ *   stop and registers them again in its start, as before. A held job never
+ *   runs until a scheduler takes it, so one registered during the last
+ *   shutdown is simply never run.
  *
  * Every run still goes through the periodic-task seam (`infra/periodic-tasks.ts`),
  * so the event-loop monitor keeps naming `timer:<name>` as a loop holder and as
@@ -210,29 +219,43 @@ type Refusal = { reason: "invalid_timing"; detail: string } | { reason: "duplica
 
 /** What `registerMaintenanceJob` needs from the scheduler it adds jobs to. */
 type RegistrationTarget = {
-  stopped: () => boolean;
   /**
-   * Adds the job to the queue, due `initialDelayMs` after `registeredAt` (never
-   * before the scheduler started), and returns the call that takes it out.
+   * Adds the job to the queue, due at `dueAt` (monotonic, and never before the
+   * scheduler started), and returns how it sits there.
    */
-  add: (job: MaintenanceJob, registeredAt: number) => { remove: () => void } | Refusal;
+  add: (job: MaintenanceJob, dueAt: number) => Omit<Attachment, "target"> | Refusal;
   log: MaintenanceSchedulerLog;
 };
 
-type HeldRegistration = {
+/** A registered job on the scheduler it joined. */
+type Attachment = {
+  target: RegistrationTarget;
+  /** Takes the job out of that scheduler. */
+  remove: () => void;
+  /** Monotonic. When the job is next due there: one interval after a run in flight started. */
+  nextDueAt: () => number;
+};
+
+type Registration = {
   job: MaintenanceJob;
-  /** Monotonic. The initial delay counts from here. */
-  registeredAt: number;
-  /** Set once the job has joined the scheduler. */
-  remove: (() => void) | null;
-  removed: boolean;
+  /**
+   * Monotonic. When the job is due while it waits for a scheduler: its initial
+   * delay after its registration, or where the last scheduler it was on left it.
+   */
+  dueAt: number;
+  /** The scheduler it is on, or null while it waits for one. */
+  attachment: Attachment | null;
 };
 
 type RegistrationState = {
-  /** The scheduler registrations go to: the last one started with `acceptRegistrations`. */
+  /** The running scheduler registrations go to, or null while none runs. */
   target: RegistrationTarget | null;
-  /** Registrations waiting for that scheduler to start, in registration order. */
-  held: Map<string, HeldRegistration>;
+  /**
+   * Every registration not yet taken out, in registration order: the ones on a
+   * scheduler and the ones waiting for the next. A registration lasts until its
+   * unregister is called, not as long as the scheduler it joined.
+   */
+  registrations: Map<string, Registration>;
 };
 
 // On globalThis under Symbol.for: the plugin loader evaluates core modules a
@@ -243,13 +266,47 @@ const REGISTRATION_STATE_KEY = Symbol.for("player-one.gateway.maintenance-regist
 function registrationState(): RegistrationState {
   return resolveGlobalSingleton<RegistrationState>(REGISTRATION_STATE_KEY, () => ({
     target: null,
-    held: new Map(),
+    registrations: new Map(),
   }));
 }
 
-const defaultLog = createSubsystemLogger("gateway/maintenance");
+// For the lines written on a caller's behalf: a logger that throws must not undo
+// the registration it reports.
+function sayTo(log: MaintenanceSchedulerLog, level: keyof MaintenanceSchedulerLog, message: string): void {
+  try {
+    log[level](message);
+  } catch {
+    // Nothing to do.
+  }
+}
 
-const noop = (): void => {};
+/** Puts every registration waiting for a scheduler on the one registrations go to. */
+function attachWaitingRegistrations(state: RegistrationState): void {
+  const target = state.target;
+  if (!target) {
+    return;
+  }
+  for (const [name, registration] of state.registrations) {
+    if (registration.attachment) {
+      continue;
+    }
+    const added = target.add(registration.job, registration.dueAt);
+    if ("reason" in added) {
+      // Only a boot job of the same name can refuse it here; the registration
+      // checked its timing. The boot job keeps the name.
+      state.registrations.delete(name);
+      sayTo(
+        target.log,
+        "error",
+        `evt=maintenance_job_rejected name=${name} ${describeRefusal(added)} source=registration`,
+      );
+      continue;
+    }
+    registration.attachment = { target, ...added };
+  }
+}
+
+const defaultLog = createSubsystemLogger("gateway/maintenance");
 
 // The scheduler awaits every run and reports its failure itself. Handing the seam
 // an onError stops it re-raising the same rejection as an unhandled one.
@@ -307,51 +364,48 @@ function registrationError(name: string, refusal: Refusal): Error {
 /**
  * Adds a job to the gateway's maintenance scheduler from outside its boot list,
  * and returns the call that takes it out again. Held until that scheduler
- * starts, then run under the same rules as every other job; see the top of this
- * file. Idempotent to take out: a second call does nothing.
+ * starts, then run under the same rules as every other job, and handed on to
+ * the next gateway scheduler when that one stops; see the top of this file.
+ * Idempotent to take out: a second call does nothing.
  *
  * Throws when the job's timing is unusable or its name is already registered,
- * since both are mistakes the caller has to fix. After the scheduler has
- * stopped, it does nothing and returns an unregister that does nothing.
+ * since both are mistakes the caller has to fix.
  */
 export function registerMaintenanceJob(job: MaintenanceJob): () => void {
-  const state = registrationState();
-  const target = state.target;
-  if (target?.stopped()) {
-    try {
-      target.log.info(`evt=maintenance_job_registration_ignored name=${job.name} reason=scheduler_stopped`);
-    } catch {
-      // A logger that throws changes nothing here.
-    }
-    return noop;
-  }
   const timing = resolveTiming(job);
   if ("reason" in timing) {
     throw registrationError(job.name, timing);
   }
-  const registeredAt = monotonicNow();
+  const state = registrationState();
+  if (state.registrations.has(job.name)) {
+    throw registrationError(job.name, { reason: "duplicate_name" });
+  }
+  const registration: Registration = {
+    job,
+    dueAt: monotonicNow() + timing.initialDelayMs,
+    attachment: null,
+  };
+  const target = state.target;
   if (target) {
-    const added = target.add(job, registeredAt);
+    const added = target.add(job, registration.dueAt);
     if ("reason" in added) {
       throw registrationError(job.name, added);
     }
-    return added.remove;
+    registration.attachment = { target, ...added };
   }
-  if (state.held.has(job.name)) {
-    throw registrationError(job.name, { reason: "duplicate_name" });
-  }
-  const registration: HeldRegistration = { job, registeredAt, remove: null, removed: false };
-  state.held.set(job.name, registration);
+  state.registrations.set(job.name, registration);
+  let removed = false;
   return () => {
-    if (registration.removed) {
+    if (removed) {
       return;
     }
-    registration.removed = true;
-    if (registration.remove) {
-      registration.remove();
-    } else if (state.held.get(job.name) === registration) {
-      state.held.delete(job.name);
+    removed = true;
+    if (state.registrations.get(job.name) === registration) {
+      state.registrations.delete(job.name);
     }
+    const attachment = registration.attachment;
+    registration.attachment = null;
+    attachment?.remove();
   };
 }
 
@@ -359,7 +413,7 @@ export function registerMaintenanceJob(job: MaintenanceJob): () => void {
 export function __resetMaintenanceRegistrationsForTest(): void {
   const state = registrationState();
   state.target = null;
-  state.held.clear();
+  state.registrations.clear();
 }
 
 export function startMaintenanceScheduler(opts: {
@@ -368,6 +422,7 @@ export function startMaintenanceScheduler(opts: {
   /**
    * Makes this the scheduler `registerMaintenanceJob` adds to: the jobs held for
    * it join at start, after `jobs`, and later registrations join while it runs.
+   * When it stops, the jobs registered on it are held for the next one.
    * Only the gateway's own scheduler sets it.
    */
   acceptRegistrations?: boolean;
@@ -376,9 +431,10 @@ export function startMaintenanceScheduler(opts: {
   const startedAt = monotonicNow();
   const records: JobRecord[] = [];
 
-  // Adds a job at the end of the declaration order. Never due before the
-  // scheduler started, so a job held for it waits its turn behind the boot list.
-  const admit = (job: MaintenanceJob, registeredAt: number): JobRecord | Refusal => {
+  // Adds a job at the end of the declaration order, first due at `dueAt`, or
+  // after its initial delay for a boot job. Never due before the scheduler
+  // started, so a job held for it waits its turn behind the boot list.
+  const admit = (job: MaintenanceJob, dueAt: number | null): JobRecord | Refusal => {
     const timing = resolveTiming(job);
     if ("reason" in timing) {
       return timing;
@@ -389,7 +445,7 @@ export function startMaintenanceScheduler(opts: {
     const record: JobRecord = {
       job,
       ceilingMs: timing.ceilingMs,
-      nextDueAt: Math.max(startedAt, registeredAt + timing.initialDelayMs),
+      nextDueAt: Math.max(startedAt, dueAt ?? startedAt + timing.initialDelayMs),
       current: null,
       runs: 0,
       failures: 0,
@@ -406,7 +462,7 @@ export function startMaintenanceScheduler(opts: {
   };
 
   for (const job of opts.jobs) {
-    const admitted = admit(job, startedAt);
+    const admitted = admit(job, null);
     // A bad declaration degrades that one job, never the gateway's boot.
     if ("reason" in admitted) {
       log.error(`evt=maintenance_job_rejected name=${job.name} ${describeRefusal(admitted)}`);
@@ -425,14 +481,40 @@ export function startMaintenanceScheduler(opts: {
   let stopping: Promise<MaintenanceSchedulerStopResult> | null = null;
   let summaryWindowStartedAt = startedAt;
 
-  // For the lines written on a caller's behalf: a logger that throws must not
-  // undo the registration it reports.
-  const say = (level: keyof MaintenanceSchedulerLog, message: string): void => {
-    try {
-      log[level](message);
-    } catch {
-      // Nothing to do.
+  /** What `registerMaintenanceJob` adds to while this scheduler runs, when it takes registrations. */
+  let registrationTarget: RegistrationTarget | null = null;
+
+  const say = (level: keyof MaintenanceSchedulerLog, message: string): void => sayTo(log, level, message);
+
+  // The jobs registered on this scheduler outlast it: each is held for the next
+  // gateway scheduler, due where it was here, so a timer whose owner starts once
+  // per process keeps its cadence across an in-process restart.
+  const releaseRegistrations = (): void => {
+    if (!registrationTarget) {
+      return;
     }
+    const state = registrationState();
+    if (state.target === registrationTarget) {
+      state.target = null;
+    }
+    const held: string[] = [];
+    for (const registration of state.registrations.values()) {
+      const attachment = registration.attachment;
+      if (!attachment || attachment.target !== registrationTarget) {
+        continue;
+      }
+      registration.dueAt = attachment.nextDueAt();
+      registration.attachment = null;
+      held.push(registration.job.name);
+    }
+    if (held.length > 0) {
+      say(
+        "info",
+        `evt=maintenance_registrations_held names=${held.join(",")} reason=scheduler_stopped; they join the next gateway scheduler`,
+      );
+    }
+    // Another gateway scheduler still running (only tests start two) takes them now.
+    attachWaitingRegistrations(state);
   };
 
   const arm = (): void => {
@@ -667,6 +749,7 @@ export function startMaintenanceScheduler(opts: {
       clearTimeout(timer);
       timer = null;
     }
+    releaseRegistrations();
     // Including the run of a job taken out while it ran: shutdown waits for it too.
     const inFlight = [...runsInFlight.values()];
     if (inFlight.length === 0) {
@@ -747,8 +830,8 @@ export function startMaintenanceScheduler(opts: {
     arm();
   };
 
-  const add = (job: MaintenanceJob, registeredAt: number): { remove: () => void } | Refusal => {
-    const admitted = admit(job, registeredAt);
+  const add = (job: MaintenanceJob, dueAt: number): Omit<Attachment, "target"> | Refusal => {
+    const admitted = admit(job, dueAt);
     if ("reason" in admitted) {
       return admitted;
     }
@@ -757,27 +840,17 @@ export function startMaintenanceScheduler(opts: {
       `evt=maintenance_job_registered name=${job.name} intervalMs=${job.intervalMs} ceilingMs=${admitted.ceilingMs} dueInMs=${Math.max(0, Math.round(admitted.nextDueAt - monotonicNow()))}`,
     );
     arm();
-    return { remove: () => remove(admitted) };
+    return {
+      remove: () => remove(admitted),
+      nextDueAt: () => (admitted.current ? admitted.current.startedAt + admitted.job.intervalMs : admitted.nextDueAt),
+    };
   };
 
   if (opts.acceptRegistrations) {
+    registrationTarget = { add, log };
     const state = registrationState();
-    state.target = { stopped: () => stopped, add, log };
-    for (const registration of state.held.values()) {
-      const added = add(registration.job, registration.registeredAt);
-      if ("reason" in added) {
-        // Only a boot job of the same name can refuse it here; the registration
-        // checked its timing. The boot job keeps the name.
-        registration.removed = true;
-        say(
-          "error",
-          `evt=maintenance_job_rejected name=${registration.job.name} ${describeRefusal(added)} source=registration`,
-        );
-      } else {
-        registration.remove = added.remove;
-      }
-    }
-    state.held.clear();
+    state.target = registrationTarget;
+    attachWaitingRegistrations(state);
   }
 
   arm();

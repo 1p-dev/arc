@@ -26,6 +26,7 @@ import type { KeyObject } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isVitestRun } from "../canon/test-gateway-mode.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   CATALOGUE_INDEX_FILE,
@@ -318,8 +319,11 @@ export interface CatalogueRefresher {
 }
 
 /**
- * Starts the refresher: a first check straight away (without holding up the
- * caller), then one every `intervalMs`. Checks never overlap.
+ * Starts the refresher: a job on the gateway's maintenance scheduler (#13),
+ * with a first check at the scheduler's start (never holding up the caller),
+ * then one every `intervalMs`, never in the same tick as another maintenance
+ * job. Checks never overlap: a scheduled check joins one `checkNow` already
+ * has running. `stop` takes the job off the scheduler.
  */
 export function startCatalogueRefresher(
   deps: RefreshDeps,
@@ -372,17 +376,13 @@ export function startCatalogueRefresher(
       });
     return running;
   };
-  const first = setTimeout(() => void checkNow(), 0);
-  const timer = setInterval(() => void checkNow(), options.intervalMs ?? MODEL_CATALOGUE_REFRESH_INTERVAL_MS);
-  first.unref?.();
-  timer.unref?.();
-  return {
-    checkNow,
-    stop: () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    },
-  };
+  const unregister = registerMaintenanceJob({
+    name: "model-catalogue-refresh",
+    intervalMs: options.intervalMs ?? MODEL_CATALOGUE_REFRESH_INTERVAL_MS,
+    initialDelayMs: 0,
+    run: () => checkNow(),
+  });
+  return { checkNow, stop: unregister };
 }
 
 const OFF = new Set(["0", "false", "off", "no"]);
@@ -411,7 +411,8 @@ const started = resolveGlobalSingleton<{ refresher: CatalogueRefresher | null }>
 
 /**
  * The gateway's refresher, once per process (a SIGUSR1 reload re-runs the boot
- * sequence). `onChange` is subscribed before the first check.
+ * sequence, and the scheduler hands the refresher's job on to the next one).
+ * `onChange` is subscribed before the first check.
  */
 export function startModelCatalogueRefreshOnce(
   log: RefreshLog,
@@ -425,15 +426,23 @@ export function startModelCatalogueRefreshOnce(
     return undefined;
   }
   onModelCatalogueChanged(onChange);
-  started.refresher = startCatalogueRefresher(
-    {
-      fetch: globalThis.fetch,
-      indexUrl: process.env[MODEL_CATALOGUE_URL_ENV]?.trim() || MODEL_CATALOGUE_INDEX_URL,
-      dir: catalogueCacheDir(),
-      publicKey: cataloguePublicKey(),
-      bundled: bundledCatalogue(),
-    },
-    log,
-  );
+  // The boot sequence calls this: a refusal degrades the refresh, never the boot.
+  try {
+    started.refresher = startCatalogueRefresher(
+      {
+        fetch: globalThis.fetch,
+        indexUrl: process.env[MODEL_CATALOGUE_URL_ENV]?.trim() || MODEL_CATALOGUE_INDEX_URL,
+        dir: catalogueCacheDir(),
+        publicKey: cataloguePublicKey(),
+        bundled: bundledCatalogue(),
+      },
+      log,
+    );
+  } catch (err) {
+    log.warn(
+      `[model-catalogue] refresh not scheduled, keeping revision ${currentCatalogue().revision}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return undefined;
+  }
   return started.refresher;
 }

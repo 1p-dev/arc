@@ -67,7 +67,7 @@ interface ScheduledTaskAdapterSlot {
   adapter: ScheduledTaskAdapter | null;
 }
 interface TtlCleanerSlot {
-  timer: NodeJS.Timeout | null;
+  unregister: (() => void) | null;
 }
 
 const SKILL_ROOTS_SLOT = Symbol.for("player-one.backup.skill-roots");
@@ -241,9 +241,9 @@ describe("backup state across the plugin loader's second graph", () => {
       ).not.toThrow();
     }
 
-    const timerBox = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner timer");
+    const cleanerBox = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner's registration");
     const adapterBox = slot<ScheduledTaskAdapterSlot>(ADAPTER_SLOT, "the scheduled-task adapter");
-    expect(timerBox.timer).not.toBeNull();
+    expect(cleanerBox.unregister).toBeTypeOf("function");
     expect(adapterBox.adapter).toBe(cron);
     // Twenty-seven names (twenty with Go live, the estimate's release, the
     // paged counts and items and the export's notes, and the move's seven), not
@@ -259,21 +259,24 @@ describe("backup state across the plugin loader's second graph", () => {
     // This is the case the plugin's own `globalThis.__backupTtlStarted` flag
     // used to cover. The box makes it the module's guard instead.
     stopBackupTtlCleaner();
-    const box = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner timer");
-    expect(box.timer).toBeNull();
+    const box = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner's registration");
+    expect(box.unregister).toBeNull();
 
     pluginGraph.startBackupTtlCleaner();
-    const first = box.timer;
-    expect(first).not.toBeNull();
+    const first = box.unregister;
+    expect(first).toBeTypeOf("function");
 
-    // A second start from EITHER graph is a no-op, not a second interval.
-    pluginGraph.startBackupTtlCleaner();
-    expect(box.timer).toBe(first);
-    startBackupTtlCleaner();
-    expect(box.timer).toBe(first);
+    // A second start from EITHER graph is a no-op, not a second job (which the
+    // maintenance scheduler would refuse by name).
+    expect(() => pluginGraph.startBackupTtlCleaner()).not.toThrow();
+    expect(box.unregister).toBe(first);
+    expect(() => startBackupTtlCleaner()).not.toThrow();
+    expect(box.unregister).toBe(first);
 
-    // And this graph's stop really stops the plugin graph's timer.
+    // And this graph's stop really takes the plugin graph's job off.
     stopBackupTtlCleaner();
-    expect(box.timer).toBeNull();
+    expect(box.unregister).toBeNull();
+    expect(() => startBackupTtlCleaner()).not.toThrow();
+    stopBackupTtlCleaner();
   });
 });

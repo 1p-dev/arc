@@ -12,7 +12,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/s
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { getSessionContextUsage, recordSessionCompactionPolicy } from "./context-usage.js";
-import { startPassthroughReaper } from "./passthrough-reaper.js";
+import { startPassthroughReaper, stopPassthroughReaperForTests } from "./passthrough-reaper.js";
 
 /**
  * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
@@ -141,7 +141,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.sessions.passthrough-reaper")];
+  stopPassthroughReaperForTests();
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
   pluginPlayerOneDb.closePlayerOneDb();
@@ -247,13 +247,16 @@ describe("the sessions domain across plugin loader module graphs", () => {
   it("starts the reaper once whichever graph calls first", () => {
     vi.useFakeTimers();
     try {
-      delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.sessions.passthrough-reaper")];
+      stopPassthroughReaperForTests();
       const log = { info: vi.fn(), warn: vi.fn() };
       pluginGraph.startPassthroughReaper(log);
       startPassthroughReaper(log);
       pluginGraph.startPassthroughReaper(log);
       const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
       expect(starts).toHaveLength(1);
+      // One job on the maintenance scheduler: a second registration of its name
+      // would have been refused, and said so.
+      expect(log.warn).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

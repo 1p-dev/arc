@@ -5,8 +5,8 @@ import * as nodePath from "node:path";
 /**
  * The throttled DB maintenance pass.
  *
- * `runDbMaintenance` is called from the orchestrator's 30s tick and
- * self-limits to hourly. It had no test, and every part of it is the kind that
+ * `runDbMaintenance` runs as its own hourly job on the gateway's maintenance
+ * scheduler and self-limits to hourly. It had no test, and every part of it is the kind that
  * fails silently: a throttle that never opens means the two unbounded tables
  * grow again (the 2026-06-23 contention incident: 255k domain_events rows and a
  * 105 MB WAL); a throttle claimed too late means two concurrent ticks both
@@ -22,7 +22,7 @@ import * as nodePath from "node:path";
  * two prune functions had no production caller at all -- the test that claimed
  * to prove pruning performed the prune itself -- so a case that calls
  * `pruneExpiredA2aPairingRequests` proves nothing about a running instance.
- * This calls `runDbMaintenance`, which is what the orchestrator's tick calls.
+ * This calls `runDbMaintenance`, which is what the hourly job calls.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -43,7 +43,13 @@ import {
 } from "../../player-one-db/orchestration-store.js";
 import { appendDomainEvent } from "../domain-events/store.js";
 import type { DomainEvent } from "../domain-events/types.js";
-import { dbMaintenanceLastRunForTests, runDbMaintenance, setDbMaintenanceLastRunForTests } from "./maintenance-pass.js";
+import {
+  DB_MAINTENANCE_INTERVAL_MS,
+  dbMaintenanceDueInMs,
+  dbMaintenanceLastRunForTests,
+  runDbMaintenance,
+  setDbMaintenanceLastRunForTests,
+} from "./maintenance-pass.js";
 
 /**
  * The pass keeps its "last ran at" outside module scope so the orchestrator's
@@ -304,6 +310,38 @@ describe("runDbMaintenance", () => {
 
     expect(count("domain_events")).toBe(10);
     expect(log.info).toHaveLength(1);
+  });
+
+  // The hourly job is timed on the monotonic clock and the window on the wall
+  // clock. A wall clock a few milliseconds slow puts each run just inside the
+  // hour, and without the slack every other run would be skipped.
+  it("runs when the hourly job lands a little inside the hour by the wall clock, and not a few minutes inside", async () => {
+    process.env.PLAYER_ONE_DOMAIN_EVENT_CAP = "10";
+    setDbMaintenanceLastRunForTests(Date.now() - (DB_MAINTENANCE_INTERVAL_MS - 3 * 60_000));
+    await seedDomainEvents(40);
+    const early = recordingLogger();
+    await runDbMaintenance(early.logger);
+    expect(early.info).toEqual([]);
+    expect(count("domain_events")).toBe(40);
+
+    setDbMaintenanceLastRunForTests(Date.now() - (DB_MAINTENANCE_INTERVAL_MS - 50));
+    const onTime = recordingLogger();
+    await runDbMaintenance(onTime.logger);
+    expect(onTime.info).toHaveLength(1);
+    expect(count("domain_events")).toBe(10);
+  });
+
+  it("says how long until the hour since the last pass is up, for the job's first run", () => {
+    const now = Date.now();
+    // A fresh process: due now, so the job's first run is at its own initial delay.
+    setDbMaintenanceLastRunForTests(0);
+    expect(dbMaintenanceDueInMs(now)).toBe(0);
+    // Restarted in process twenty minutes after the last pass: the rest of the hour.
+    setDbMaintenanceLastRunForTests(now - 20 * 60_000);
+    expect(dbMaintenanceDueInMs(now)).toBe(40 * 60_000);
+    // A wall clock stepped back past the last pass waits an hour at most.
+    setDbMaintenanceLastRunForTests(now + 5 * DB_MAINTENANCE_INTERVAL_MS);
+    expect(dbMaintenanceDueInMs(now)).toBe(DB_MAINTENANCE_INTERVAL_MS);
   });
 
   it("reports zero deletions when both tables are already inside their caps", async () => {

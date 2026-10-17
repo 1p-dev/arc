@@ -1066,33 +1066,104 @@ describe("registerMaintenanceJob", () => {
     expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["shared-name"]);
   });
 
-  it("after stop(), does nothing with a registration and hands back an unregister that does nothing", async () => {
-    const { log, info } = createLog();
-    const gateway = startGateway([], log);
-    await gateway.stop();
+  // Tenants restart in process, and most registered timers belong to owners that
+  // start once per process: a job that ended with the scheduler it joined would
+  // end at the first restart, for good.
+  it("hands the jobs registered on a scheduler that stops to the next one, each next due where it was", async () => {
+    const runs: number[] = [];
+    const t0 = Date.now();
+    const first = startGateway();
+    registerMaintenanceJob({
+      name: "process-wide",
+      intervalMs: 60_000,
+      initialDelayMs: 0,
+      run: () => {
+        runs.push(Date.now() - t0);
+      },
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(runs).toEqual([0]);
 
-    const run = vi.fn();
-    const unregister = registerMaintenanceJob({ name: "too-late", intervalMs: 1_000, initialDelayMs: 0, run });
-    // Inert, so not held either: the same name again is no duplicate.
-    const unregisterAgain = registerMaintenanceJob({ name: "too-late", intervalMs: 1_000, initialDelayMs: 0, run });
-    expect(() => {
-      unregister();
-      unregisterAgain();
-    }).not.toThrow();
+    await first.stop();
     await vi.advanceTimersByTimeAsync(10_000);
+    const second = startGateway();
+    expect(second.snapshot().jobs.map((job) => job.name)).toEqual(["process-wide"]);
 
-    expect(run).not.toHaveBeenCalled();
-    expect(gateway.snapshot().jobs).toEqual([]);
-    expect(info.mock.calls.map(([line]) => line)).toEqual([
-      "evt=maintenance_job_registration_ignored name=too-late reason=scheduler_stopped",
-      "evt=maintenance_job_registration_ignored name=too-late reason=scheduler_stopped",
-    ]);
+    // Not run again at the second start: still due one interval after the last run.
+    await vi.advanceTimersByTimeAsync(19_900);
+    expect(runs).toEqual([0]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(runs).toEqual([0, 60_000]);
+  });
 
-    // The next gateway in the same process, after an in-process restart, takes
-    // registrations again.
+  it("counts a job in flight at the stop as due one interval after that run started", async () => {
+    const starts: number[] = [];
+    const t0 = Date.now();
+    const first = startGateway();
+    registerMaintenanceJob({
+      name: "slow",
+      intervalMs: 60_000,
+      initialDelayMs: 0,
+      run: async () => {
+        starts.push(Date.now() - t0);
+        await sleep(5_000);
+      },
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    void first.stop({ timeoutMs: 0 });
+
+    // The second scheduler starts while the first one's run is still going.
+    await vi.advanceTimersByTimeAsync(1_000);
     startGateway();
-    registerMaintenanceJob({ name: "too-late", intervalMs: 1_000, initialDelayMs: 0, run });
+    await vi.advanceTimersByTimeAsync(57_900);
+    expect(starts).toEqual([0]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(starts).toEqual([0, 60_000]);
+  });
+
+  it("holds a job registered while no gateway scheduler runs, after one has stopped, for the next", async () => {
+    const run = vi.fn();
+    const first = startGateway();
+    await first.stop();
+
+    registerMaintenanceJob({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run });
+    // Held, so the name is taken.
+    expect(() =>
+      registerMaintenanceJob({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run }),
+    ).toThrow(/already registered/);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).not.toHaveBeenCalled();
+    expect(first.snapshot().jobs).toEqual([]);
+
+    startGateway();
     await vi.advanceTimersByTimeAsync(100);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never runs a held job taken out before the next scheduler starts, and frees its name", async () => {
+    const { log, info } = createLog();
+    const run = vi.fn();
+    const first = startGateway([], log);
+    const unregister = registerMaintenanceJob({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // The gateway's close stops the scheduler first and the owners after it.
+    await first.stop();
+    expect(info.mock.calls.map(([line]) => line)).toContain(
+      "evt=maintenance_registrations_held names=owner-stopped reason=scheduler_stopped; they join the next gateway scheduler",
+    );
+    unregister();
+    unregister();
+
+    const second = startGateway();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(second.snapshot().jobs).toEqual([]);
+
+    const again = vi.fn();
+    registerMaintenanceJob({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run: again });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });

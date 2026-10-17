@@ -2,10 +2,13 @@
  * The throttled maintenance pass: the runtime's one periodic sweep.
  *
  * One hourly pass that bounds the tables that grow without one and then
- * reclaims the WAL those deletes generate. It is called from the job
- * orchestrator's 30s tick and self-limits, rather than owning a timer of its
- * own, so the runtime keeps one scheduler -- and so a domain that needs
- * sweeping has somewhere to be swept from without minting a second timer.
+ * reclaims the WAL those deletes generate. It runs as its own hourly job,
+ * `db-maintenance`, on the gateway's maintenance scheduler (#13), registered by
+ * the job orchestrator's service, so it never shares a tick with another
+ * maintenance job -- and so a domain that needs sweeping has somewhere to be
+ * swept from without minting a timer of its own. It still self-limits to once
+ * an hour, which is what keeps an in-process restart from running it again
+ * early: the window outlives the service that registers the job.
  *
  * Its own module rather than a function on the domain-event store: it is not a
  * domain-events concern. It prunes `domain_events` (that chunk's table) and
@@ -29,13 +32,22 @@ interface MaintenanceLogger {
   warn(fields: MaintenanceLogFields, msg?: string): void;
 }
 
-const MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000; // hourly
+/** How often the pass runs: the interval of its job, and the window it keeps. */
+export const DB_MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * How early the window opens. The job is timed on the monotonic clock and the
+ * window on the wall clock, so a wall clock running a few milliseconds slow
+ * would find each hourly run just inside the hour and skip it, and the pass
+ * would run every two hours.
+ */
+const WINDOW_SLACK_MS = 60_000;
 
 type DbMaintenanceState = { lastRunAt: number };
 
 /**
  * The window is shared state on purpose, and through `resolveGlobalSingleton`
- * rather than a module `let`: the orchestrator's tick arrives every 30s, and
+ * rather than a module `let`: it has to outlive an in-process restart, and
  * outside a dist runtime the plugin loader evaluates this module a second time
  * in a registry of its own, so a module-scoped stamp would let each graph run
  * its own hourly pass over the same file.
@@ -69,7 +81,7 @@ const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ las
  */
 export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
   const now = Date.now();
-  if (now - state.lastRunAt < MAINTENANCE_INTERVAL_MS) {
+  if (now - state.lastRunAt < DB_MAINTENANCE_INTERVAL_MS - WINDOW_SLACK_MS) {
     return;
   }
   // Claim the window up front so a concurrent tick does not also run it.
@@ -113,6 +125,16 @@ async function pruneA2aLateSendLeftovers(log?: MaintenanceLogger): Promise<numbe
     log?.warn({ evt: "db-maintenance-a2a-late-send-error", error: String(err) });
     return 0;
   }
+}
+
+/**
+ * How long until the hour since the last pass is up: 0 when it already is. The
+ * first run of the hourly job waits this long, so a service started again in the
+ * same process keeps the pass's cadence instead of starting the hour over.
+ */
+export function dbMaintenanceDueInMs(now: number = Date.now()): number {
+  const dueInMs = state.lastRunAt + DB_MAINTENANCE_INTERVAL_MS - now;
+  return Number.isFinite(dueInMs) && dueInMs > 0 ? Math.min(dueInMs, DB_MAINTENANCE_INTERVAL_MS) : 0;
 }
 
 /**

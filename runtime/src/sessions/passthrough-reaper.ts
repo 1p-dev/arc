@@ -28,6 +28,7 @@ import {
   type ChatTrashProofCaptureContext,
   type ChatTrashTranscriptVariantProof,
 } from "../gateway/chat-trash-proof.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
 
@@ -1672,9 +1673,22 @@ export async function reapPassthroughSessionsOnce(
   };
 }
 
+/**
+ * How long one sweep may keep the other maintenance jobs waiting before the
+ * queue moves on without it. A full sweep is up to 500 candidates, each a
+ * store and catalogue check, a proof capture and a quarantine move, plus up to
+ * 500 quarantined files drained, all on the volume and yielding every 25: well
+ * past the 30s default on a slow disk, and a sweep that size is the reaper
+ * working as designed rather than a stall worth a warning. Five minutes is
+ * above that; past it the queue still moves on, and the sweep is not started
+ * again until it finishes.
+ */
+const REAP_CEILING_MS = 5 * 60 * 1000;
+
 type PassthroughReaperState = {
   started: boolean;
-  handle: ReturnType<typeof setInterval> | null;
+  /** Takes the reaper's job off the maintenance scheduler. */
+  unregister: (() => void) | null;
 };
 
 /**
@@ -1686,10 +1700,16 @@ type PassthroughReaperState = {
  */
 const reaperState = resolveGlobalSingleton(
   Symbol.for("player-one.sessions.passthrough-reaper"),
-  (): PassthroughReaperState => ({ started: false, handle: null }),
+  (): PassthroughReaperState => ({ started: false, unregister: null }),
 );
 
-/** Start the hourly passthrough reaper. Safe to call more than once. */
+/**
+ * Start the hourly passthrough reaper: a job on the gateway's maintenance
+ * scheduler (#13), first run at its start, then hourly, never in the same tick
+ * as another maintenance job. Safe to call more than once. Once per process, so
+ * it keeps its job across an in-process restart, which hands it on to the next
+ * scheduler.
+ */
 export function startPassthroughReaper(log: Logger): void {
   if (reaperState.started) {
     return;
@@ -1701,13 +1721,24 @@ export function startPassthroughReaper(log: Logger): void {
       `interval ${REAP_INTERVAL_MS / 60_000}m)`,
   );
 
-  reapPassthroughSessionsOnce(log).catch((error) =>
-    log.warn(`[passthrough-reaper] initial reap failed: ${errorMessage(error)}`),
-  );
-  reaperState.handle = setInterval(() => {
-    reapPassthroughSessionsOnce(log).catch((error) =>
-      log.warn(`[passthrough-reaper] reap failed: ${errorMessage(error)}`),
-    );
-  }, REAP_INTERVAL_MS);
-  reaperState.handle.unref?.();
+  // The boot sequence calls this: a refusal degrades the reaper, never the boot.
+  try {
+    reaperState.unregister = registerMaintenanceJob({
+      name: "passthrough-reaper",
+      intervalMs: REAP_INTERVAL_MS,
+      initialDelayMs: 0,
+      ceilingMs: REAP_CEILING_MS,
+      run: () => reapPassthroughSessionsOnce(log),
+      onError: (error) => log.warn(`[passthrough-reaper] reap failed: ${errorMessage(error)}`),
+    });
+  } catch (error) {
+    log.warn(`[passthrough-reaper] not scheduled, so no session will be reaped: ${errorMessage(error)}`);
+  }
+}
+
+/** Takes the reaper off the scheduler and forgets it started. Tests only. */
+export function stopPassthroughReaperForTests(): void {
+  reaperState.unregister?.();
+  reaperState.unregister = null;
+  reaperState.started = false;
 }
