@@ -42,6 +42,29 @@
  *   totals for the hour: the per-job timing and the maintenance budget, readable
  *   in a tenant's log with nothing attached.
  *
+ * The operator sees every job on Admin > Installation > Background Tasks (#69),
+ * through the `MaintenanceTasksControl` this scheduler implements as `tasks`
+ * (`maintenance-tasks.ts`, whose header says what each control means):
+ *
+ * - Every job declares a `label` and a one-line `description` for that page,
+ *   and whether it may be paused.
+ * - Beside the hourly window the summary line reports, a second window counts
+ *   from the scheduler's start. The last run that finished is kept apart from
+ *   the run in flight, and a failure's message is passed through the log
+ *   redaction before anyone with read access sees it.
+ * - A pause lives on this scheduler, by job name, in memory only. A job taken
+ *   out and registered again on it stays paused; the next scheduler (an
+ *   in-process restart) starts with nothing paused, and the registrations it
+ *   takes over bring no pause with them. A paused job is never picked as due.
+ *   Its due time stands still meanwhile, so a resume makes one run for
+ *   everything it missed, at the next free turn, never one per missed interval.
+ * - Run now puts a job ahead of the due ones, first asked first served, under
+ *   the rules every run keeps: it starts from a fresh timer, never while another
+ *   run holds the queue, and never over a run of its own. A run past its
+ *   ceiling has released the queue, so Run now may start beside it, as any due
+ *   job may. On a paused job it runs once and the job stays paused, and a pause
+ *   drops a Run now still queued.
+ *
  * Jobs that start outside the gateway's boot list (a plugin service's `start()`,
  * a boot module, a feature armed on first use) join through
  * `registerMaintenanceJob`, the one way in after boot, which hands back the call
@@ -83,8 +106,18 @@
  */
 
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
+import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import {
+  type MaintenanceTaskControlResult,
+  type MaintenanceTaskRefusal,
+  type MaintenanceTasksControl,
+  type MaintenanceTasksSnapshot,
+  maintenanceTaskStatus,
+  type MaintenanceTaskView,
+  toMaintenanceTaskTimings,
+} from "./maintenance-tasks.js";
 import { formatError } from "./server-utils.js";
 
 /**
@@ -106,6 +139,12 @@ const OVERRUN_REPORT_MAX_GAP_MS = 10 * 60_000;
 // Node clamps a longer setTimeout delay to 1ms, which would turn a long wait
 // into a busy loop.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
+// The most of a failure message that goes through redaction. The list shows
+// 500 characters of it (`MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS`), and a
+// secret that starts inside those ends long before this, so cutting here first
+// never splits one the redaction would have found.
+const FAILURE_MESSAGE_REDACT_MAX_CHARS = 8_192;
 
 // Monotonic, so that a wall-clock step moves no due time and inflates no duration.
 const monotonicNow = (): number => performance.now();
@@ -145,11 +184,12 @@ export type MaintenanceJobStats = {
   failures: number;
   /** Runs that took longer than the ceiling. */
   overCeiling: number;
-  /** Wall-clock time. */
+  /** Wall-clock start of the last run that finished; a run in flight is `inFlightSince`. */
   lastStartedAt: number | null;
   lastDurationMs: number | null;
   maxDurationMs: number | null;
   lastOutcome: "ok" | "failed" | null;
+  /** The last failure's message, redacted. */
   lastError: string | null;
   /** Wall-clock start of the run still in flight, if any. */
   inFlightSince: number | null;
@@ -177,6 +217,11 @@ export type MaintenanceScheduler = {
   /** Per-job counts, durations and last run. */
   snapshot: () => MaintenanceSchedulerSnapshot;
   /**
+   * The operator's view of the jobs and the controls on them (#69), for the
+   * `maintenance.tasks.*` gateway methods. Each call is synchronous.
+   */
+  tasks: MaintenanceTasksControl;
+  /**
    * Stop the timer, so no further job starts, then wait for every run in flight
    * (the one holding the queue and any released past its ceiling) to finish, or
    * for `timeoutMs` to pass, whichever is first. Idempotent: a second call
@@ -191,7 +236,7 @@ export type MaintenanceSchedulerLog = {
   error: (message: string) => void;
 };
 
-/** What the summary line reports for one job, since the last summary. */
+/** One job's counts over a window: since the last summary line, or since the start. */
 type SummaryWindow = {
   runs: number;
   failures: number;
@@ -201,21 +246,30 @@ type SummaryWindow = {
   maxSyncMs: number;
 };
 
+/** A run that finished. Its start is wall-clock time. */
+type FinishedRun = {
+  startedAtWall: number;
+  durationMs: number;
+  outcome: "ok" | "failed";
+};
+
 type JobRecord = {
   job: MaintenanceJob;
   ceilingMs: number;
   /** Monotonic. */
   nextDueAt: number;
+  /** The run in flight. The last one that finished is `lastRun`. */
   current: JobRun | null;
-  runs: number;
-  failures: number;
   overCeiling: number;
-  lastStartedAt: number | null;
-  lastDurationMs: number | null;
-  maxDurationMs: number | null;
-  lastOutcome: "ok" | "failed" | null;
-  lastError: string | null;
+  lastRun: FinishedRun | null;
+  /** `at` is wall-clock time; `message` has been through the log redaction. */
+  lastFailure: { at: number; message: string } | null;
+  /** Since the last summary line, which empties it. */
   window: SummaryWindow;
+  /** Since the scheduler started. */
+  sinceStart: SummaryWindow;
+  /** A Run now asked for and not started yet: `order` is monotonic, `requestedAt` wall-clock. */
+  runNow: { order: number; requestedAt: number } | null;
 };
 
 type JobRun = {
@@ -338,6 +392,30 @@ function emptyWindow(): SummaryWindow {
   return { runs: 0, failures: 0, totalMs: 0, maxMs: 0, syncMs: 0, maxSyncMs: 0 };
 }
 
+function countRun(window: SummaryWindow, durationMs: number, syncMs: number, failed: boolean): void {
+  window.runs += 1;
+  window.totalMs += durationMs;
+  window.maxMs = Math.max(window.maxMs, durationMs);
+  window.syncMs += syncMs;
+  window.maxSyncMs = Math.max(window.maxSyncMs, syncMs);
+  if (failed) {
+    window.failures += 1;
+  }
+}
+
+/**
+ * A failure's message as anyone with read access may see it: through the log
+ * redaction, whatever the logs' own redaction setting, since the page is not a
+ * log. The list cuts it to its own limit.
+ */
+function readerFailureMessage(err: unknown): string {
+  try {
+    return redactSensitiveText(formatError(err).slice(0, FAILURE_MESSAGE_REDACT_MAX_CHARS), { mode: "tools" });
+  } catch {
+    return "The failure message could not be read.";
+  }
+}
+
 function timerDelay(ms: number): number {
   return Math.min(Math.max(0, ms), MAX_TIMER_DELAY_MS);
 }
@@ -446,6 +524,13 @@ export function startMaintenanceScheduler(opts: {
   const log = opts.log ?? defaultLog;
   const startedAt = monotonicNow();
   const records: JobRecord[] = [];
+  /**
+   * The paused jobs, by name, with the wall-clock time each was paused. By name
+   * and on this scheduler, so a job taken out and registered again here (a
+   * config reload restarting its owner) stays paused, while the next scheduler
+   * starts with none.
+   */
+  const pausedAt = new Map<string, number>();
 
   // Adds a job at the end of the declaration order, first due at `dueAt`, or
   // after its initial delay for a boot job. Never due before the scheduler
@@ -463,16 +548,17 @@ export function startMaintenanceScheduler(opts: {
       ceilingMs: timing.ceilingMs,
       nextDueAt: Math.max(startedAt, dueAt ?? startedAt + timing.initialDelayMs),
       current: null,
-      runs: 0,
-      failures: 0,
       overCeiling: 0,
-      lastStartedAt: null,
-      lastDurationMs: null,
-      maxDurationMs: null,
-      lastOutcome: null,
-      lastError: null,
+      lastRun: null,
+      lastFailure: null,
       window: emptyWindow(),
+      sinceStart: emptyWindow(),
+      runNow: null,
     };
+    if (job.pausable === false) {
+      // Registered again as a job that may not be paused: a pause of its old self does not hold it.
+      pausedAt.delete(job.name);
+    }
     records.push(record);
     return record;
   };
@@ -546,7 +632,14 @@ export function startMaintenanceScheduler(opts: {
       // A job whose name has a run in flight is not due until that run settles:
       // its own run past its ceiling, or the last run of a job of the same name
       // taken out and registered again. The run's finish arms the timer again.
-      if (!runsInFlight.has(record.job.name)) {
+      if (runsInFlight.has(record.job.name)) {
+        continue;
+      }
+      // A Run now is due from the moment it was asked for, so the timer fires
+      // in a tick of its own; a paused job is not due at all.
+      if (record.runNow) {
+        earliest = Math.min(earliest, record.runNow.order);
+      } else if (!pausedAt.has(record.job.name)) {
         earliest = Math.min(earliest, record.nextDueAt);
       }
     }
@@ -556,24 +649,39 @@ export function startMaintenanceScheduler(opts: {
     timer = setTimeout(onTimer, timerDelay(earliest - monotonicNow()));
   };
 
+  /** The Run now asked for first, or else the earliest due job that is not paused. */
+  const pickNext = (now: number): JobRecord | undefined => {
+    let queued: JobRecord | undefined;
+    let due: JobRecord | undefined;
+    // Records are in declaration order, so the strict comparisons keep ties in it.
+    for (const record of records) {
+      if (runsInFlight.has(record.job.name)) {
+        continue;
+      }
+      if (record.runNow) {
+        if (!queued?.runNow || record.runNow.order < queued.runNow.order) {
+          queued = record;
+        }
+        continue;
+      }
+      if (!pausedAt.has(record.job.name) && record.nextDueAt <= now && (!due || record.nextDueAt < due.nextDueAt)) {
+        due = record;
+      }
+    }
+    return queued ?? due;
+  };
+
   const onTimer = (): void => {
     timer = null;
     if (stopped || holder) {
       return;
     }
-    const now = monotonicNow();
-    let due: JobRecord | undefined;
-    // Records are in declaration order, so the strict comparison keeps ties in it.
-    for (const record of records) {
-      if (!runsInFlight.has(record.job.name) && record.nextDueAt <= now && (!due || record.nextDueAt < due.nextDueAt)) {
-        due = record;
-      }
-    }
-    if (!due) {
+    const next = pickNext(monotonicNow());
+    if (!next) {
       arm();
       return;
     }
-    runJob(due);
+    runJob(next);
   };
 
   const reportFailure = (record: JobRecord, err: unknown, durationMs: number): void => {
@@ -631,7 +739,8 @@ export function startMaintenanceScheduler(opts: {
       overrunning: false,
     };
     record.current = run;
-    record.lastStartedAt = run.startedAtWall;
+    // A Run now is used up by the run it asked for.
+    record.runNow = null;
     holder = run;
     runsInFlight.set(record.job.name, run);
 
@@ -686,19 +795,16 @@ export function startMaintenanceScheduler(opts: {
         record.current = null;
         const finishedAt = monotonicNow();
         const durationMs = Math.max(0, Math.round(finishedAt - run.startedAt));
-        record.runs += 1;
-        record.lastDurationMs = durationMs;
-        record.maxDurationMs = Math.max(record.maxDurationMs ?? 0, durationMs);
         record.nextDueAt =
           durationMs > record.job.intervalMs
             ? finishedAt + record.job.intervalMs
             : run.startedAt + record.job.intervalMs;
-        const window = record.window;
-        window.runs += 1;
-        window.totalMs += durationMs;
-        window.maxMs = Math.max(window.maxMs, durationMs);
-        window.syncMs += syncMs;
-        window.maxSyncMs = Math.max(window.maxSyncMs, syncMs);
+        countRun(record.window, durationMs, syncMs, failure !== null);
+        countRun(record.sinceStart, durationMs, syncMs, failure !== null);
+        record.lastRun = { startedAtWall: run.startedAtWall, durationMs, outcome: failure ? "failed" : "ok" };
+        if (failure) {
+          record.lastFailure = { at: Date.now(), message: readerFailureMessage(failure.err) };
+        }
         if (durationMs > record.ceilingMs) {
           record.overCeiling += 1;
           log.warn(
@@ -706,13 +812,7 @@ export function startMaintenanceScheduler(opts: {
           );
         }
         if (failure) {
-          record.failures += 1;
-          window.failures += 1;
-          record.lastOutcome = "failed";
-          record.lastError = formatError(failure.err);
           reportFailure(record, failure.err, durationMs);
-        } else {
-          record.lastOutcome = "ok";
         }
         summarise(finishedAt);
       } catch {
@@ -804,9 +904,12 @@ export function startMaintenanceScheduler(opts: {
     return stopping;
   };
 
+  // Due times are monotonic; the read models report them as wall-clock time
+  // from the moment they are read.
+  const wallOffset = (): number => Date.now() - monotonicNow();
+
   const snapshot = (): MaintenanceSchedulerSnapshot => {
-    // Due times are monotonic; report them as wall-clock time from this moment.
-    const toWall = Date.now() - monotonicNow();
+    const toWall = wallOffset();
     return {
       stopped,
       running: holder ? { name: holder.record.job.name, startedAt: holder.startedAtWall } : null,
@@ -814,19 +917,128 @@ export function startMaintenanceScheduler(opts: {
         name: record.job.name,
         intervalMs: record.job.intervalMs,
         ceilingMs: record.ceilingMs,
-        runs: record.runs,
-        failures: record.failures,
+        runs: record.sinceStart.runs,
+        failures: record.sinceStart.failures,
         overCeiling: record.overCeiling,
-        lastStartedAt: record.lastStartedAt,
-        lastDurationMs: record.lastDurationMs,
-        maxDurationMs: record.maxDurationMs,
-        lastOutcome: record.lastOutcome,
-        lastError: record.lastError,
+        lastStartedAt: record.lastRun?.startedAtWall ?? null,
+        lastDurationMs: record.lastRun?.durationMs ?? null,
+        maxDurationMs: record.lastRun ? record.sinceStart.maxMs : null,
+        lastOutcome: record.lastRun?.outcome ?? null,
+        lastError: record.lastFailure?.message ?? null,
         inFlightSince: record.current ? record.current.startedAtWall : null,
         overrunning: record.current?.overrunning ?? false,
         nextDueAt: Math.round(toWall + record.nextDueAt),
       })),
     };
+  };
+
+  const taskView = (record: JobRecord, toWall: number): MaintenanceTaskView => {
+    const name = record.job.name;
+    // The run in flight under this name: the job's own, or the last run of a
+    // job of the same name taken out and registered again, which it waits for.
+    const inFlight = runsInFlight.get(name) ?? null;
+    const paused = pausedAt.get(name) ?? null;
+    const runningLong = inFlight?.overrunning ?? false;
+    let nextDueAt: number | null = null;
+    if (paused === null && !runningLong) {
+      if (record.current) {
+        nextDueAt = record.current.startedAt + record.job.intervalMs;
+      } else if (!inFlight) {
+        nextDueAt = record.nextDueAt;
+      }
+    }
+    return {
+      name,
+      label: record.job.label,
+      description: record.job.description,
+      intervalMs: record.job.intervalMs,
+      pausable: record.job.pausable !== false,
+      status: maintenanceTaskStatus({ paused: paused !== null, running: inFlight !== null, runningLong }),
+      pausedAt: paused,
+      runningSince: inFlight?.startedAtWall ?? null,
+      runningLong,
+      runNowRequestedAt: record.runNow?.requestedAt ?? null,
+      nextDueAt: nextDueAt === null ? null : Math.round(toWall + nextDueAt),
+      lastRun: record.lastRun
+        ? {
+            startedAt: record.lastRun.startedAtWall,
+            durationMs: record.lastRun.durationMs,
+            result: record.lastRun.outcome,
+          }
+        : null,
+      lastFailure: record.lastFailure ? { ...record.lastFailure } : null,
+      thisHour: toMaintenanceTaskTimings(record.window),
+      sinceStart: toMaintenanceTaskTimings(record.sinceStart),
+    };
+  };
+
+  const listTasks = (): MaintenanceTasksSnapshot => {
+    const toWall = wallOffset();
+    return {
+      startedAt: Math.round(toWall + startedAt),
+      hourStartedAt: Math.round(toWall + summaryWindowStartedAt),
+      stopped,
+      tasks: records.map((record) => taskView(record, toWall)),
+    };
+  };
+
+  /**
+   * One operator control: finds the job, refuses every control once the
+   * scheduler has stopped, and answers with the job as it stands afterwards.
+   * `act` changes the job and returns null, or returns why it would not.
+   */
+  const control = (
+    name: string,
+    act: (record: JobRecord) => MaintenanceTaskRefusal | null,
+  ): MaintenanceTaskControlResult => {
+    const record = records.find((candidate) => candidate.job.name === name);
+    if (!record) {
+      return { ok: false, refusal: "unknown_task", task: null };
+    }
+    const refusal = stopped ? "scheduler_stopped" : act(record);
+    const task = taskView(record, wallOffset());
+    return refusal ? { ok: false, refusal, task } : { ok: true, task };
+  };
+
+  const tasks: MaintenanceTasksControl = {
+    listTasks,
+    pause: (name) =>
+      control(name, (record) => {
+        if (record.job.pausable === false) {
+          return "not_pausable";
+        }
+        if (pausedAt.has(name)) {
+          return "already_paused";
+        }
+        pausedAt.set(name, Date.now());
+        // The pause is the later request, so it wins over a Run now still queued.
+        record.runNow = null;
+        arm();
+        return null;
+      }),
+    resume: (name) =>
+      control(name, () => {
+        if (!pausedAt.has(name)) {
+          return "not_paused";
+        }
+        // Its due time stood still while it was paused: a run that fell due
+        // meanwhile is due now, once, however many intervals it missed.
+        pausedAt.delete(name);
+        arm();
+        return null;
+      }),
+    runNow: (name) =>
+      control(name, (record) => {
+        if (runsInFlight.has(name)) {
+          return "already_running";
+        }
+        if (record.runNow) {
+          return "already_queued";
+        }
+        record.runNow = { order: monotonicNow(), requestedAt: Date.now() };
+        arm();
+        return null;
+      }),
   };
 
   // A run in flight keeps going: its finish finds the record gone, so nothing
@@ -870,5 +1082,5 @@ export function startMaintenanceScheduler(opts: {
   }
 
   arm();
-  return { snapshot, stop };
+  return { snapshot, tasks, stop };
 }

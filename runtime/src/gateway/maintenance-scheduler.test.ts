@@ -18,6 +18,7 @@ import {
   registerMaintenanceJob,
   startMaintenanceScheduler,
 } from "./maintenance-scheduler.js";
+import type { MaintenanceTaskView } from "./maintenance-tasks.js";
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => {
@@ -1172,5 +1173,603 @@ describe("registerMaintenanceJob", () => {
     register({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run: again });
     await vi.advanceTimersByTimeAsync(100);
     expect(again).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Admin > Background Tasks (#69): the scheduler's read model and the operator's
+ * Pause, Resume and Run now, as the header of `maintenance-tasks.ts` defines
+ * them, under the rules above.
+ */
+describe("the operator's controls", () => {
+  const started: MaintenanceScheduler[] = [];
+
+  const start = (jobs: TestJob[], opts: { log?: ReturnType<typeof createLog>["log"]; gateway?: boolean } = {}) => {
+    const instance = startMaintenanceScheduler({
+      jobs: jobs.map(withCopy),
+      log: opts.log ?? createLog().log,
+      acceptRegistrations: opts.gateway ?? false,
+    });
+    started.push(instance);
+    return instance;
+  };
+
+  const task = (instance: MaintenanceScheduler, name: string): MaintenanceTaskView => {
+    const found = instance.tasks.listTasks().tasks.find((candidate) => candidate.name === name);
+    if (!found) {
+      throw new Error(`no task named ${name}`);
+    }
+    return found;
+  };
+
+  const NO_RUNS = {
+    runs: 0,
+    failures: 0,
+    totalMs: 0,
+    averageMs: null,
+    longestMs: null,
+    syncMs: 0,
+    longestSyncMs: null,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-17T00:00:00Z"));
+    __resetMaintenanceRegistrationsForTest();
+  });
+
+  afterEach(() => {
+    for (const instance of started.splice(0)) {
+      void instance.stop({ timeoutMs: 0 });
+    }
+    __resetMaintenanceRegistrationsForTest();
+    vi.useRealTimers();
+    __resetPeriodicTasksForTest();
+  });
+
+  it("will not take a job without the operator's label and description", () => {
+    // @ts-expect-error -- a job has to say what it is called and what it does.
+    const unnamed: MaintenanceJob = { name: "unnamed", intervalMs: 1_000, run: () => {} };
+    expect(unnamed.name).toBe("unnamed");
+  });
+
+  it("lists every job in declaration order with its label, description, interval and whether it may be paused", () => {
+    const t0 = Date.now();
+    const instance = start([
+      {
+        name: "health",
+        label: "Health check",
+        description: "Checks health.",
+        pausable: false,
+        intervalMs: 60_000,
+        run: () => {},
+      },
+      {
+        name: "sweep",
+        label: "Sweep",
+        description: "Sweeps.",
+        intervalMs: 300_000,
+        initialDelayMs: 10_000,
+        run: () => {},
+      },
+    ]);
+
+    const list = instance.tasks.listTasks();
+    expect(list).toMatchObject({ startedAt: t0, hourStartedAt: t0, stopped: false });
+    expect(list.tasks).toEqual([
+      {
+        name: "health",
+        label: "Health check",
+        description: "Checks health.",
+        intervalMs: 60_000,
+        pausable: false,
+        status: "waiting",
+        pausedAt: null,
+        runningSince: null,
+        runningLong: false,
+        runNowRequestedAt: null,
+        nextDueAt: t0 + 60_000,
+        lastRun: null,
+        lastFailure: null,
+        thisHour: NO_RUNS,
+        sinceStart: NO_RUNS,
+      },
+      expect.objectContaining({ name: "sweep", label: "Sweep", pausable: true, nextDueAt: t0 + 10_000 }),
+    ]);
+  });
+
+  it("reports times as wall-clock time while it schedules on the monotonic clock", async () => {
+    const run = vi.fn();
+    const instance = start([{ name: "clock", intervalMs: 60_000, run }]);
+    const t0 = Date.now();
+    expect(task(instance, "clock").nextDueAt).toBe(t0 + 60_000);
+
+    vi.setSystemTime(t0 - 60 * 60_000);
+    // Still due in a minute, read on the wall clock as it now stands.
+    expect(task(instance, "clock").nextDueAt).toBe(t0 + 60_000 - 60 * 60_000);
+    expect(instance.tasks.listTasks().startedAt).toBe(t0 - 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(60_100);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last run that finished apart from the run in flight", async () => {
+    let call = 0;
+    const instance = start([
+      {
+        name: "two-runs",
+        intervalMs: 10_000,
+        initialDelayMs: 0,
+        run: async () => {
+          call += 1;
+          await sleep(call === 1 ? 1_000 : 5_000);
+        },
+      },
+    ]);
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(task(instance, "two-runs")).toMatchObject({
+      status: "running",
+      runningSince: t0,
+      lastRun: null,
+      nextDueAt: t0 + 10_000,
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The second run is in flight; the first is the last one that finished.
+    expect(task(instance, "two-runs")).toMatchObject({
+      status: "running",
+      runningSince: t0 + 10_000,
+      lastRun: { startedAt: t0, durationMs: 1_000, result: "ok" },
+      nextDueAt: t0 + 20_000,
+    });
+    expect(instance.snapshot().jobs[0]).toMatchObject({
+      lastStartedAt: t0,
+      lastDurationMs: 1_000,
+      inFlightSince: t0 + 10_000,
+    });
+  });
+
+  it("keeps the last failure's time and message through the log redaction, after a later run succeeds too", async () => {
+    // Built at run time, so no literal key sits in the source.
+    const planted = ["sk", "planted", "test", "value", "0000"].join("-");
+    let fail = true;
+    const instance = start([
+      {
+        name: "leaks",
+        intervalMs: 10_000,
+        initialDelayMs: 0,
+        run: () => {
+          if (fail) {
+            throw new Error(`upstream refused OPENAI_API_KEY=${planted} with 401`);
+          }
+        },
+        onError: () => {},
+      },
+    ]);
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(100);
+    const failed = task(instance, "leaks");
+    expect(failed.lastRun).toMatchObject({ startedAt: t0, result: "failed" });
+    expect(failed.lastFailure?.at).toBe(t0);
+    expect(failed.lastFailure?.message).toContain("upstream refused OPENAI_API_KEY=");
+    expect(failed.lastFailure?.message).not.toContain(planted);
+    expect(instance.snapshot().jobs[0]?.lastError).not.toContain(planted);
+
+    fail = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(task(instance, "leaks")).toMatchObject({
+      lastRun: { startedAt: t0 + 10_000, result: "ok" },
+      lastFailure: { at: t0 },
+      sinceStart: { runs: 2, failures: 1 },
+    });
+  });
+
+  it("counts this hour and since the start apart: the summary line empties the first and never the second", async () => {
+    const { log, info } = createLog();
+    let fail = false;
+    const instance = start(
+      [
+        {
+          name: "sync-work",
+          intervalMs: 20 * 60_000,
+          initialDelayMs: 0,
+          // Forty milliseconds of synchronous work, on the fake clock.
+          run: () => {
+            vi.advanceTimersByTime(40);
+            if (fail) {
+              throw new Error("boom");
+            }
+          },
+          onError: () => {},
+        },
+      ],
+      { log },
+    );
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(59 * 60_000);
+    const threeRuns = {
+      runs: 3,
+      failures: 0,
+      totalMs: 120,
+      averageMs: 40,
+      longestMs: 40,
+      syncMs: 120,
+      longestSyncMs: 40,
+    };
+    expect(task(instance, "sync-work")).toMatchObject({ thisHour: threeRuns, sinceStart: threeRuns });
+
+    // The fourth run, at the hour, fails and closes the window.
+    fail = true;
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(info.mock.calls.map(([line]) => line)).toEqual([
+      "evt=maintenance_summary windowMs=3600040 totalMs=160 syncMs=160 sync-work=runs:4,failures:1,totalMs:160,maxMs:40,maxSyncMs:40",
+    ]);
+    const list = instance.tasks.listTasks();
+    expect(list.startedAt).toBe(t0);
+    expect(list.hourStartedAt).toBe(t0 + 60 * 60_000 + 40);
+    expect(list.tasks[0]).toMatchObject({
+      thisHour: NO_RUNS,
+      sinceStart: { runs: 4, failures: 1, totalMs: 160, averageMs: 40, longestMs: 40, syncMs: 160, longestSyncMs: 40 },
+      lastFailure: { at: t0 + 60 * 60_000 + 40, message: "boom" },
+    });
+  });
+
+  it("skips a paused job when it falls due, and lets its run in flight finish with nothing after it", async () => {
+    const starts: number[] = [];
+    const ends: number[] = [];
+    const instance = start([
+      {
+        name: "paused",
+        intervalMs: 10_000,
+        initialDelayMs: 0,
+        run: async () => {
+          starts.push(Date.now());
+          await sleep(2_000);
+          ends.push(Date.now());
+        },
+      },
+    ]);
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(instance.tasks.pause("paused")).toMatchObject({
+      ok: true,
+      task: { status: "paused", pausedAt: t0 + 1_000, runningSince: t0, nextDueAt: null },
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Six intervals passed: the run in flight finished, and none started after it.
+    expect(starts).toEqual([t0]);
+    expect(ends).toEqual([t0 + 2_000]);
+    expect(task(instance, "paused")).toMatchObject({
+      status: "paused",
+      runningSince: null,
+      nextDueAt: null,
+      lastRun: { startedAt: t0, durationMs: 2_000, result: "ok" },
+    });
+  });
+
+  it("makes one run on resume for everything it missed while paused, then keeps its cadence", async () => {
+    const starts: number[] = [];
+    const instance = start([
+      {
+        name: "resumed",
+        intervalMs: 10_000,
+        run: () => {
+          starts.push(Date.now());
+        },
+      },
+    ]);
+    const t0 = Date.now();
+    instance.tasks.pause("resumed");
+
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(starts).toEqual([]);
+
+    expect(instance.tasks.resume("resumed")).toMatchObject({ ok: true, task: { status: "waiting", pausedAt: null } });
+    // Never in the tick of the resume.
+    expect(starts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    // Five runs fell due while it was paused, and one run is made for all of them.
+    expect(starts).toEqual([t0 + 55_000]);
+
+    await vi.advanceTimersByTimeAsync(9_800);
+    expect(starts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(starts).toEqual([t0 + 55_000, t0 + 65_000]);
+  });
+
+  it("refuses to pause a job that may not be paused, and still runs it now", async () => {
+    const run = vi.fn();
+    const instance = start([{ name: "health", pausable: false, intervalMs: 60_000, run }]);
+    const t0 = Date.now();
+
+    expect(instance.tasks.pause("health")).toMatchObject({
+      ok: false,
+      refusal: "not_pausable",
+      task: { name: "health", status: "waiting", pausable: false, pausedAt: null },
+    });
+    expect(instance.tasks.runNow("health")).toMatchObject({ ok: true, task: { runNowRequestedAt: t0 } });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never starts a Run now in the tick it was asked for", async () => {
+    const events: string[] = [];
+    const instance = start([
+      {
+        name: "asked",
+        intervalMs: 60_000,
+        run: () => {
+          events.push("asked");
+        },
+      },
+    ]);
+    const t0 = Date.now();
+    setTimeout(() => events.push("timer queued before the ask"), 0);
+
+    instance.tasks.runNow("asked");
+    events.push("ask returned");
+    expect(events).toEqual(["ask returned"]);
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(events).toEqual(["ask returned", "timer queued before the ask", "asked"]);
+    // Used up by its run, after which the job is due one interval later, as after any run.
+    expect(task(instance, "asked")).toMatchObject({ runNowRequestedAt: null, nextDueAt: t0 + 60_000 });
+  });
+
+  it("runs a Run now ahead of the due jobs, first asked first served, never over a run or in its tick", async () => {
+    const events: string[] = [];
+    let finishHolder = () => {};
+    const instance = start([
+      {
+        name: "holder",
+        intervalMs: 60_000,
+        initialDelayMs: 0,
+        run: () => {
+          events.push("holder");
+          return new Promise<void>((resolve) => {
+            finishHolder = () => {
+              setTimeout(() => events.push("timer queued as the holder ended"), 0);
+              resolve();
+            };
+          });
+        },
+      },
+      {
+        name: "due",
+        intervalMs: 60_000,
+        initialDelayMs: 0,
+        run: () => {
+          events.push("due");
+        },
+      },
+      {
+        name: "asked-second",
+        intervalMs: 60_000,
+        run: () => {
+          events.push("asked-second");
+        },
+      },
+      {
+        name: "asked-first",
+        intervalMs: 60_000,
+        run: () => {
+          events.push("asked-first");
+        },
+      },
+    ]);
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(events).toEqual(["holder"]);
+    expect(instance.tasks.runNow("asked-first").ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(instance.tasks.runNow("asked-second").ok).toBe(true);
+
+    // Queued, and never started over the run holding the queue.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(events).toEqual(["holder"]);
+    expect(task(instance, "asked-first")).toMatchObject({ status: "waiting", runNowRequestedAt: t0 + 100 });
+
+    finishHolder();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(events).toEqual([
+      "holder",
+      // The loop gets its turn before the next run starts.
+      "timer queued as the holder ended",
+      "asked-first",
+      "asked-second",
+      "due",
+    ]);
+  });
+
+  it("refuses Run now on a job with a run in flight, past its ceiling too, and lets others run beside that one", async () => {
+    const otherRuns: number[] = [];
+    const instance = start([
+      {
+        name: "hangs",
+        intervalMs: 60_000,
+        initialDelayMs: 0,
+        ceilingMs: 1_000,
+        run: () => new Promise<void>(() => {}),
+      },
+      {
+        name: "other",
+        intervalMs: 60_000,
+        run: () => {
+          otherRuns.push(Date.now());
+        },
+      },
+    ]);
+    const t0 = Date.now();
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(instance.tasks.runNow("hangs")).toMatchObject({
+      ok: false,
+      refusal: "already_running",
+      task: { status: "running", runningSince: t0, runningLong: false, nextDueAt: t0 + 60_000 },
+    });
+
+    // Within its ceiling the hung run holds the queue, and a Run now waits for it.
+    expect(instance.tasks.runNow("other").ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(otherRuns).toEqual([]);
+
+    // Past it the queue is released, so the Run now starts beside it, as a due job would.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(otherRuns).toHaveLength(1);
+    expect(otherRuns[0]).toBeGreaterThanOrEqual(t0 + 1_000);
+    expect(instance.tasks.runNow("hangs")).toMatchObject({
+      ok: false,
+      refusal: "already_running",
+      task: { status: "running-long", runningLong: true, nextDueAt: null },
+    });
+  });
+
+  it("runs a paused job once on Run now and leaves it paused", async () => {
+    const starts: number[] = [];
+    const instance = start([
+      {
+        name: "paused",
+        intervalMs: 10_000,
+        run: () => {
+          starts.push(Date.now());
+        },
+      },
+    ]);
+    const t0 = Date.now();
+    instance.tasks.pause("paused");
+
+    expect(instance.tasks.runNow("paused")).toMatchObject({
+      ok: true,
+      task: { status: "paused", runNowRequestedAt: t0 },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(starts).toEqual([t0]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(starts).toEqual([t0]);
+    expect(task(instance, "paused")).toMatchObject({
+      status: "paused",
+      runNowRequestedAt: null,
+      nextDueAt: null,
+      lastRun: { startedAt: t0, result: "ok" },
+    });
+    // Resumed, it is due one interval after that run started, as after any run.
+    expect(instance.tasks.resume("paused")).toMatchObject({ ok: true, task: { nextDueAt: t0 + 10_000 } });
+  });
+
+  it("drops a Run now still queued when the job is paused", async () => {
+    const dropped = vi.fn();
+    let finishHolder = () => {};
+    const instance = start([
+      {
+        name: "holder",
+        intervalMs: 60_000,
+        initialDelayMs: 0,
+        run: () =>
+          new Promise<void>((resolve) => {
+            finishHolder = resolve;
+          }),
+      },
+      { name: "dropped", intervalMs: 60_000, run: dropped },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(instance.tasks.runNow("dropped").ok).toBe(true);
+    expect(instance.tasks.pause("dropped")).toMatchObject({
+      ok: true,
+      task: { status: "paused", runNowRequestedAt: null },
+    });
+
+    finishHolder();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(dropped).not.toHaveBeenCalled();
+  });
+
+  it("answers each control it will not carry out with the reason and the job as it stands", async () => {
+    const instance = start([{ name: "job", intervalMs: 60_000, run: () => {} }]);
+
+    expect(instance.tasks.resume("job")).toMatchObject({ ok: false, refusal: "not_paused", task: { name: "job" } });
+    instance.tasks.pause("job");
+    expect(instance.tasks.pause("job")).toMatchObject({
+      ok: false,
+      refusal: "already_paused",
+      task: { status: "paused" },
+    });
+    instance.tasks.runNow("job");
+    expect(instance.tasks.runNow("job")).toMatchObject({ ok: false, refusal: "already_queued" });
+    for (const act of ["pause", "resume", "runNow"] as const) {
+      expect(instance.tasks[act]("no-such-job")).toEqual({ ok: false, refusal: "unknown_task", task: null });
+    }
+
+    await instance.stop();
+    expect(instance.tasks.listTasks().stopped).toBe(true);
+    for (const act of ["pause", "resume", "runNow"] as const) {
+      expect(instance.tasks[act]("job")).toMatchObject({
+        ok: false,
+        refusal: "scheduler_stopped",
+        task: { name: "job" },
+      });
+    }
+  });
+
+  it("keeps a job paused when its owner takes it out and registers it again on the same scheduler", async () => {
+    const run = vi.fn();
+    const gateway = start([], { gateway: true });
+    const unregister = register({ name: "reloaded", intervalMs: 1_000, initialDelayMs: 0, run });
+    expect(gateway.tasks.pause("reloaded").ok).toBe(true);
+
+    unregister();
+    register({ name: "reloaded", intervalMs: 1_000, initialDelayMs: 0, run });
+    expect(gateway.tasks.listTasks().tasks).toEqual([expect.objectContaining({ name: "reloaded", status: "paused" })]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  // A pause lasts until a resume or a gateway restart, so nothing stays paused
+  // for good by being forgotten. Tenants restart in process, and the jobs
+  // registered on the stopped scheduler are handed to the next one: they must
+  // not bring their pause, nor a Run now queued, with them.
+  it("starts every job unpaused after an in-process restart, the registered ones it hands on included", async () => {
+    const runs: number[] = [];
+    const first = start(
+      [
+        {
+          name: "boot",
+          intervalMs: 60_000,
+          initialDelayMs: 0,
+          ceilingMs: 60_000,
+          run: () => new Promise<void>(() => {}),
+        },
+      ],
+      { gateway: true },
+    );
+    register({
+      name: "process-wide",
+      intervalMs: 10_000,
+      initialDelayMs: 5_000,
+      run: () => {
+        runs.push(Date.now());
+      },
+    });
+    const t0 = Date.now();
+    await vi.advanceTimersByTimeAsync(100);
+    first.tasks.pause("boot");
+    first.tasks.pause("process-wide");
+    expect(first.tasks.runNow("process-wide").ok).toBe(true);
+    void first.stop({ timeoutMs: 0 });
+
+    const second = start([{ name: "boot", intervalMs: 60_000, run: () => {} }], { gateway: true });
+    expect(second.tasks.listTasks().tasks.map((view) => [view.name, view.status, view.runNowRequestedAt])).toEqual([
+      ["boot", "waiting", null],
+      ["process-wide", "waiting", null],
+    ]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(runs).toEqual([t0 + 5_000]);
   });
 });
