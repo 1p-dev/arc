@@ -154,6 +154,7 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
 | `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the model that describes images agents are sent, is its own route, `/admin/images/vision`. |
 | `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
+| `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance tasks: when each last ran, how long it took and whether it failed, with Pause, Resume and Run now on each. Where to look when something in the background seems slow or keeps failing. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
 | `/admin/branding` | Branding | The installation name, logo and app icon: what everyone sees. |

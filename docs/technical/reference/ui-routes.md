@@ -49,7 +49,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 ## Admin routes
 
-31 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+32 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -61,6 +61,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
+| `/admin/background-tasks` | Admin > Installation > Background Tasks | none | The runtime's scheduled maintenance tasks, with each one's last and next run, status, counts and timings, and Pause, Resume and Run now. |
 | `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Player One by code or to download. |
 | `/admin/branding` | Admin > Installation > Branding | none | The name, logo and app icon everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |

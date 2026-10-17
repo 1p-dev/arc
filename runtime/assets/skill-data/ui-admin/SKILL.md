@@ -1,7 +1,7 @@
 ---
 name: ui-admin
 description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Agent Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
-tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models]
+tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models, background-tasks, maintenance]
 parent: ui-assistant
 metadata:
   player-one:
@@ -24,6 +24,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Overview (`/admin`) | -- (info) | the Admin landing page: installation name, runtime state and version, and a directory of every Admin page |
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
 | Runtime (`/admin/gateway`) | the `ui-gateway` skill | the running runtime: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and component versions |
+| Background Tasks (`/admin/background-tasks`) | -- (no page skill) | the runtime's scheduled maintenance tasks, one row each with its last and next run, status, and runs, failures and timings this hour and since start, under a row for the scheduler; **Pause**, **Resume** and **Run now** are the operator's buttons, and the channel and provider health check cannot be paused |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the installation looks to everyone: name, description, logo and app icon |
 | User (`/admin/user`) | the `ui-site` skill | a link to the operator's contact card (their name, line, picture, timezone and notes for agents live there), and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart of Tokens, Cost or Messages that opens on Tokens, and breakdowns by model and by agent, over Today, the last 7, 30 or 90 days or All Time; a notice says the figures are estimates, with turns a subscription or plan serves recorded at $0) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |

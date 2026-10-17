@@ -1,6 +1,6 @@
 ---
 name: admin-ui-pages
-tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory, mcp, harness]
+tags: [admin, pages, routes, settings, providers, vault, alerts, backups, engram, restart, resources, usage, security, navigate, sub-tab, admin-menu, directory, mcp, harness, background-tasks, maintenance]
 description: "Directory of every page in the Player One web UI's Admin menu (/admin and its sub-routes): what the operator does on each, and every sub-tab route. Load when sending an operator to an Admin page or when you need a sub-tab route exactly: where do I change this setting, providers page, vault page, backups tab, runtime restart."
 metadata:
   player-one:
@@ -29,6 +29,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
 | `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Player One's own runtime split. |
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
+| `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance, one row per task: what it does, how often it runs, its last run (when, how long, whether it failed), its next run, its status (Waiting, Running, Running long, Paused), and its runs, failures and timings this hour and since start, under a row that adds the scheduler up. **Pause**, **Resume** and **Run now** on each row; the channel and provider health check cannot be paused. |
 | `/admin/branding` | Branding | The installation name and description, display logo and app icon: what everyone sees. |
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage: Overview | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
