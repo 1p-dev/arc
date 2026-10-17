@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
-import { startChannelHealthMonitor } from "./channel-health-monitor.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
+import { CHANNEL_HEALTH_MONITOR_JOB, startChannelHealthMonitor } from "./channel-health-monitor.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  registerMaintenanceJob,
+  startMaintenanceScheduler,
+} from "./maintenance-scheduler.js";
 import type { ChannelManager, ChannelRuntimeSnapshot } from "./server-channels.js";
 
 const logger = vi.hoisted(() => ({
@@ -154,15 +161,124 @@ async function expectNoStart(manager: ChannelManager) {
   monitor.stop();
 }
 
+// The checks' cadence is the gateway's maintenance scheduler's (#13), so every
+// case runs one, as the gateway does.
+let gateway: MaintenanceScheduler;
+
+const quietLog = { info: () => {}, warn: () => {}, error: () => {} };
+
 describe("channel-health-monitor", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     logger.info.mockClear();
     logger.warn.mockClear();
     logger.error.mockClear();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({ jobs: [], acceptRegistrations: true, log: quietLog });
   });
   afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
     vi.useRealTimers();
+  });
+
+  describe("on the maintenance scheduler", () => {
+    it("checks as one job at its interval, with a ceiling above the stop timeout, until stop takes it off", async () => {
+      const manager = createMockChannelManager();
+      const monitor = startDefaultMonitor(manager);
+      expect(gateway.snapshot().jobs).toMatchObject([
+        { name: CHANNEL_HEALTH_MONITOR_JOB, intervalMs: DEFAULT_CHECK_INTERVAL_MS, ceilingMs: 90_000 },
+      ]);
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS - 1);
+      expect(manager.getRuntimeSnapshot).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(manager.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+      expect(manager.getRuntimeSnapshot).toHaveBeenCalledTimes(2);
+
+      monitor.stop();
+      expect(gateway.snapshot().jobs).toEqual([]);
+      await vi.advanceTimersByTimeAsync(4 * DEFAULT_CHECK_INTERVAL_MS);
+      expect(manager.getRuntimeSnapshot).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the other maintenance jobs waiting while a restart waits on the channel's stop", async () => {
+      // A stop that takes 40s: past the scheduler's default 30s ceiling, inside
+      // this monitor's (the 45s stop timeout plus the start allowance).
+      const manager = createSnapshotManager(
+        {
+          whatsapp: {
+            default: runningConnectedAccount({ connected: false, linked: true, lastStartAt: Date.now() - 300_000 }),
+          },
+        },
+        { stopChannel: vi.fn(async () => await new Promise<void>((resolve) => setTimeout(resolve, 40_000))) },
+      );
+      const probe = vi.fn();
+      const monitor = startDefaultMonitor(manager, { stopTimeoutMs: 45_000 });
+      registerMaintenanceJob({ name: "health-probe-stand-in", intervalMs: 60_000, initialDelayMs: 6_000, run: probe });
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+      expect(manager.stopChannel).toHaveBeenCalledWith("whatsapp", "default");
+      expect(gateway.snapshot().running?.name).toBe(CHANNEL_HEALTH_MONITOR_JOB);
+
+      await vi.advanceTimersByTimeAsync(39_000);
+      expect(probe).not.toHaveBeenCalled();
+      expect(manager.startChannel).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(manager.startChannel).toHaveBeenCalledWith("whatsapp", "default");
+      expect(probe).toHaveBeenCalledTimes(1);
+      monitor.stop();
+    });
+
+    it("hands the job to the monitor a config reload starts, at the new interval", async () => {
+      const first = createMockChannelManager();
+      const second = createMockChannelManager();
+      const previous = startDefaultMonitor(first);
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+      expect(first.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+
+      // What the hot reload does: stop the monitor, then start the next.
+      previous.stop();
+      const next = startDefaultMonitor(second, { checkIntervalMs: 20_000 });
+      expect(gateway.snapshot().jobs).toMatchObject([{ name: CHANNEL_HEALTH_MONITOR_JOB, intervalMs: 20_000 }]);
+
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(second.getRuntimeSnapshot).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+      expect(first.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+
+      next.stop();
+      expect(gateway.snapshot().jobs).toEqual([]);
+    });
+
+    it("runs only the current monitor, and a replaced monitor's stop leaves the job alone", async () => {
+      const first = createMockChannelManager();
+      const second = createMockChannelManager();
+      const replaced = startDefaultMonitor(first);
+      const current = startDefaultMonitor(second);
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([CHANNEL_HEALTH_MONITOR_JOB]);
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+      expect(first.getRuntimeSnapshot).not.toHaveBeenCalled();
+      expect(second.getRuntimeSnapshot).toHaveBeenCalledTimes(1);
+
+      replaced.stop();
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([CHANNEL_HEALTH_MONITOR_JOB]);
+      await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+      expect(second.getRuntimeSnapshot).toHaveBeenCalledTimes(2);
+      current.stop();
+    });
+
+    it("schedules nothing when started with an aborted signal", () => {
+      const abort = new AbortController();
+      abort.abort();
+      startDefaultMonitor(createMockChannelManager(), { abortSignal: abort.signal });
+      expect(gateway.snapshot().jobs).toEqual([]);
+    });
   });
 
   it("does not run before the grace period", async () => {
@@ -975,6 +1091,7 @@ describe("channel-health-monitor", () => {
     const manager = createMockChannelManager();
     const monitor = startDefaultMonitor(manager);
     monitor.stop();
+    expect(gateway.snapshot().jobs).toEqual([]);
     await vi.advanceTimersByTimeAsync(5_001);
     expect(manager.getRuntimeSnapshot).not.toHaveBeenCalled();
   });
@@ -984,6 +1101,7 @@ describe("channel-health-monitor", () => {
     const abort = new AbortController();
     const monitor = startDefaultMonitor(manager, { abortSignal: abort.signal });
     abort.abort();
+    expect(gateway.snapshot().jobs).toEqual([]);
     await vi.advanceTimersByTimeAsync(5_001);
     expect(manager.getRuntimeSnapshot).not.toHaveBeenCalled();
     monitor.stop();

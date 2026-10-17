@@ -9,8 +9,9 @@
  * It is the bridge between 1p.json's channel adapters and the
  * flow_providers rows a flow's `channel:` capability is substantiated from
  * (17B-f pinned the other end: a channel capability needs a live
- * adapter-managed provider row). It also owns a 60-second timer, which is why
- * its module state moves onto a global symbol in the same commit.
+ * adapter-managed provider row). It also owns a 60-second cadence, which is why
+ * its module state moves onto a global symbol in the same commit; the cadence
+ * is a job on the gateway's maintenance scheduler now (#13).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,11 +21,18 @@ import { join } from "node:path";
 
 import { closeOrchestrationDb as closeDb, getOrchestrationDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
+  CHANNEL_PROVIDER_RECONCILE_JOB,
   parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,
   startChannelProviderReconciler,
   stopChannelProviderReconciler,
 } from "../../runtime/src/flowdown/ingress/channel-provider-reconciler.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../runtime/src/gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../runtime/src/infra/periodic-tasks.js";
 import {
   getFlowProvider,
   listFlowProvidersByManagedBy,
@@ -147,59 +155,89 @@ describe("parseChannelAdapterProviderId", () => {
   });
 });
 
-describe("the reconcile timer", () => {
+// Its cadence is the gateway's maintenance scheduler's (#13): one job, a
+// minute after the first start and every minute after, never in the same tick
+// as another maintenance job. The cases start a scheduler as the gateway does.
+describe("the reconcile job", () => {
+  let gateway: MaintenanceScheduler | null = null;
+
+  function startGatewayScheduler(): MaintenanceScheduler {
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    return gateway;
+  }
+
+  const rowIds = (): string[] => listFlowProvidersByManagedBy("channel-adapter").map((row) => row.id).sort();
+
+  afterEach(() => {
+    stopChannelProviderReconciler();
+    void gateway?.stop({ timeoutMs: 0 });
+    gateway = null;
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+  });
+
   /**
    * `startChannelProviderReconciler` documents itself as idempotent, and the
-   * guard is what makes that true: a second call must not add a second
-   * 60-second interval over the same config file and the same rows.
+   * guard is what makes that true: a second call must not add a second job
+   * over the same config file and the same rows.
    */
-  it("starts one interval however many times it is called", () => {
+  it("puts one job on the scheduler however many times it is started", () => {
     vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
+    const scheduler = startGatewayScheduler();
     startChannelProviderReconciler();
     startChannelProviderReconciler();
     startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(1);
+    expect(scheduler.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      [CHANNEL_PROVIDER_RECONCILE_JOB, 60_000],
+    ]);
   });
 
-  it("reconciles once on start, before any tick", () => {
+  it("reconciles once on start, then a minute later and every minute after", async () => {
     vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
+    startGatewayScheduler();
+    writeConfig({ channels: { telegram: { accounts: { main: {} } } } });
     startChannelProviderReconciler();
-    // The immediate pass is not the interval: the interval is registered too.
-    expect(setInterval).toHaveBeenCalledTimes(1);
-    expect(setInterval.mock.calls[0]?.[1]).toBe(60_000);
+    // The pass at start is the caller's, before any job runs.
+    expect(rowIds()).toEqual(["channel-message-telegram-main"]);
+
+    writeConfig({ channels: { telegram: { accounts: { main: {}, ops: {} } } } });
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(rowIds()).toEqual(["channel-message-telegram-main"]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(rowIds()).toEqual(["channel-message-telegram-main", "channel-message-telegram-ops"]);
+
+    writeConfig({ channels: { telegram: { accounts: { main: {}, ops: {} } }, slack: { accounts: { eu: {} } } } });
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(rowIds()).not.toContain("channel-message-slack-eu");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(rowIds()).toContain("channel-message-slack-eu");
   });
 
-  it("stops the interval, and stopping twice is safe", () => {
+  it("stops: the job leaves the scheduler, nothing reconciles after, and stopping twice is safe", async () => {
     vi.useFakeTimers();
-    const clearInterval = vi.spyOn(globalThis, "clearInterval");
+    const scheduler = startGatewayScheduler();
+    writeConfig({ channels: { telegram: { accounts: { main: {} } } } });
     startChannelProviderReconciler();
     stopChannelProviderReconciler();
-    expect(clearInterval).toHaveBeenCalledTimes(1);
+    expect(scheduler.snapshot().jobs).toEqual([]);
     expect(() => stopChannelProviderReconciler()).not.toThrow();
-    expect(clearInterval).toHaveBeenCalledTimes(1);
+
+    writeConfig({ channels: { telegram: { accounts: { main: {}, ops: {} } } } });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(rowIds()).toEqual(["channel-message-telegram-main"]);
   });
 
   it("starts again after a stop", () => {
     vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
+    const scheduler = startGatewayScheduler();
     startChannelProviderReconciler();
     stopChannelProviderReconciler();
     startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(2);
-  });
-
-  /**
-   * The timer is unref'd: a runtime with nothing else to do must still be able
-   * to exit, and a 60-second interval that held the loop open would stop that.
-   */
-  it("does not hold the process open", () => {
-    vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
-    startChannelProviderReconciler();
-    const timer = setInterval.mock.results[0]?.value as { unref?: unknown };
-    expect(typeof timer.unref).toBe("function");
+    expect(scheduler.snapshot().jobs.map((job) => job.name)).toEqual([CHANNEL_PROVIDER_RECONCILE_JOB]);
   });
 
   it("stopping without ever starting is safe", () => {

@@ -10,7 +10,7 @@
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
  *   - message_received hook -- the flow-bridge safety net
- *   - timeout sweep on a 60s timer
+ *   - timeout sweep every 60s, a job on the gateway's maintenance scheduler
  *
  * The eleven `operator.*` runtime methods are core handlers
  * (`gateway/server-methods/operator.ts`); registering one here again would be a
@@ -29,6 +29,7 @@
  */
 
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
 import type {
@@ -37,6 +38,7 @@ import type {
   PluginInteractiveSlackHandlerContext,
   PluginInteractiveTelegramHandlerContext,
 } from "../../plugins/types.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { claimCardChoiceInbound, registerCardChoiceHandlers } from "../../ui-cards/channels/press-entry.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
@@ -402,19 +404,57 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   );
 
   // -- timeout sweep ------------------------------------------------------
-  if (!(globalThis as any).__operatorTimeoutSweep) {
-    (globalThis as any).__operatorTimeoutSweep = true;
-    const sweep = setInterval(async () => {
-      try {
-        await opTimeoutPastDeadline();
-      } catch {
-        /* ignore */
-      }
-    }, 60_000);
-    sweep.unref();
+  // Registration installs hooks and must not fail on the sweep: a refusal costs
+  // the sweep's cadence and is logged.
+  try {
+    startOperatorTimeoutSweep();
+  } catch (err) {
+    api.logger.warn(`[operator-channel] timeout sweep not scheduled: ${(err as Error).message}`);
   }
 
   api.logger.info("[operator-channel] wired (gateway methods + inbound_claim + outbound + flow callback)");
+}
+
+/** The timeout sweep's job on the gateway's maintenance scheduler (#13). */
+export const OPERATOR_TIMEOUT_SWEEP_JOB = "operator-timeout-sweep";
+const OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS = 60_000;
+
+// One registration per process, on a global symbol: the plugin sets the channel
+// up through the `player-one-operator-channel` seam, in a module graph of its own.
+const TIMEOUT_SWEEP_KEY = Symbol.for("player-one.operator-channel.timeout-sweep");
+
+function timeoutSweepSlot(): { unregister: (() => void) | null } {
+  return resolveGlobalSingleton(TIMEOUT_SWEEP_KEY, () => ({ unregister: null as (() => void) | null }));
+}
+
+/**
+ * Starts the sweep that times out operator requests past their deadline and
+ * prunes their old deliveries: a job on the gateway's maintenance scheduler
+ * (#13), first one minute after it starts and then every minute, never in the
+ * same tick as another maintenance job. Once per process and idempotent; an
+ * in-process restart hands the job on to the next scheduler, so a second
+ * setup adds nothing.
+ */
+export function startOperatorTimeoutSweep(): void {
+  const slot = timeoutSweepSlot();
+  if (slot.unregister) {
+    return;
+  }
+  slot.unregister = registerMaintenanceJob({
+    name: OPERATOR_TIMEOUT_SWEEP_JOB,
+    intervalMs: OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS,
+    run: () => opTimeoutPastDeadline(),
+  });
+}
+
+/**
+ * Takes the sweep's job off the scheduler. Nothing in the gateway stops the
+ * operator channel, which lives as long as the process, so only tests call it.
+ */
+export function stopOperatorTimeoutSweep(): void {
+  const slot = timeoutSweepSlot();
+  slot.unregister?.();
+  slot.unregister = null;
 }
 
 // In-memory dedup cache: messageId → expiry-ms. Both inbound_claim

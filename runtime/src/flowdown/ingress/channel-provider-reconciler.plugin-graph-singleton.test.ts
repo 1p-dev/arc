@@ -1,5 +1,5 @@
 /**
- * The channel-provider reconciler must be ONE timer per process.
+ * The channel-provider reconciler must be ONE registration per process.
  *
  * The plugin loader aliases `player-one/plugin-sdk/*` onto `src/**` and compiles it
  * with its own jiti instance, so outside a dist runtime this module is
@@ -8,24 +8,39 @@
  * `startChannelProviderReconciler()` through the `player-one-flowdown-tools` seam
  * while the runtime's own callers reach it directly.
  *
- * As module `let`s, `_timer` and `_running` split per graph. The
- * `if (timer) return` guard that makes start idempotent -- and which the
- * function's own doc comment promises -- can only see its own graph's timer, so
- * two graphs would run TWO 60-second intervals over one 1p.json and one
- * set of flow_providers rows, with the `running` re-entrancy guard equally
- * unable to see across. Nothing throws: it just reconciles twice as often,
- * doubles the config reads, and lets two sweeps race on a real change.
+ * As module `let`s, the record and `running` split per graph. The guard that
+ * makes start idempotent -- and which the function's own doc comment promises
+ * -- can only see its own graph's record. When the reconciler owned a
+ * 60-second interval, two graphs ran TWO intervals over one 1p.json and one
+ * set of flow_providers rows. On the gateway's maintenance scheduler (#13) the
+ * second graph's registration is refused as a duplicate name instead, which
+ * leaves one job either way, so the cases below tell the two apart by the
+ * stop: with one record, either graph's stop takes off the job the other
+ * registered; with two, the stop of the graph whose registration was refused
+ * does nothing and the job stays.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
-import { startChannelProviderReconciler, stopChannelProviderReconciler } from "./channel-provider-reconciler.js";
+import {
+  CHANNEL_PROVIDER_RECONCILE_JOB,
+  startChannelProviderReconciler,
+  stopChannelProviderReconciler,
+} from "./channel-provider-reconciler.js";
 
 type PluginSdkFlowdownTools = typeof import("../../flowdown/ingress/channel-provider-reconciler.js");
 
 let pluginGraph: PluginSdkFlowdownTools;
+/** The gateway's scheduler, started from the runtime's graph as the gateway does. */
+let gateway: MaintenanceScheduler;
 
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
@@ -44,16 +59,30 @@ beforeAll(async () => {
   )) as PluginSdkFlowdownTools;
 });
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  __resetMaintenanceRegistrationsForTest();
+  gateway = startMaintenanceScheduler({
+    jobs: [],
+    acceptRegistrations: true,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
+});
+
 afterEach(() => {
-  // Both halves, always: a timer left running in either graph would tick into
+  // Both halves, always: a registration left in either graph would carry into
   // the next case.
   stopChannelProviderReconciler();
   pluginGraph.stopChannelProviderReconciler();
+  void gateway.stop({ timeoutMs: 0 });
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
-describe("the channel reconciler is one timer per process", () => {
+const jobNames = (): string[] => gateway.snapshot().jobs.map((job) => job.name);
+
+describe("the channel reconciler is one registration per process", () => {
   it("evaluates the module twice -- the premise, not the claim", () => {
     // If jiti resolved to the same module object every assertion below would
     // hold trivially. They must be different instances of the same source.
@@ -63,48 +92,42 @@ describe("the channel reconciler is one timer per process", () => {
   /**
    * THE PRODUCTION SEQUENCE. The plugin starts the reconciler through the seam;
    * anything in the runtime that starts it afterwards must find it already
-   * running rather than add a second interval.
+   * scheduled, and hold the same registration.
    */
-  it("does not start a second interval when the other graph already started one", () => {
-    vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
+  it("finds the other graph's job when the other graph already started one", () => {
     pluginGraph.startChannelProviderReconciler();
     startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(1);
+    expect(jobNames()).toEqual([CHANNEL_PROVIDER_RECONCILE_JOB]);
+    stopChannelProviderReconciler();
+    expect(jobNames()).toEqual([]);
   });
 
   it("holds in the other direction too", () => {
-    vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
     startChannelProviderReconciler();
     pluginGraph.startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(1);
+    expect(jobNames()).toEqual([CHANNEL_PROVIDER_RECONCILE_JOB]);
+    pluginGraph.stopChannelProviderReconciler();
+    expect(jobNames()).toEqual([]);
   });
 
-  it("lets either graph stop the timer the other started", () => {
-    vi.useFakeTimers();
-    const clearInterval = vi.spyOn(globalThis, "clearInterval");
+  it("lets either graph start again once the other stopped", () => {
     startChannelProviderReconciler();
     pluginGraph.stopChannelProviderReconciler();
-    expect(clearInterval).toHaveBeenCalledTimes(1);
+    expect(jobNames()).toEqual([]);
 
-    // And with the slot genuinely cleared, either graph can start again.
-    const setInterval = vi.spyOn(globalThis, "setInterval");
     pluginGraph.startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(1);
+    expect(jobNames()).toEqual([CHANNEL_PROVIDER_RECONCILE_JOB]);
   });
 
   /**
-   * The control that the spy counts what it claims to: two starts with the
-   * slot cleared in between MUST produce two intervals. Without it, a spy that
-   * saw nothing would make every case above pass at zero.
+   * The control that the plugin graph's registration reaches the gateway's
+   * scheduler at all. Without it, a registration lost on the way would make
+   * every "the job is gone" assertion above pass at zero.
    */
-  it("counts two intervals when the slot really is cleared between starts", () => {
-    vi.useFakeTimers();
-    const setInterval = vi.spyOn(globalThis, "setInterval");
-    startChannelProviderReconciler();
-    stopChannelProviderReconciler();
+  it("puts the plugin graph's job on the runtime graph's scheduler", () => {
     pluginGraph.startChannelProviderReconciler();
-    expect(setInterval).toHaveBeenCalledTimes(2);
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      [CHANNEL_PROVIDER_RECONCILE_JOB, 60_000],
+    ]);
   });
 });

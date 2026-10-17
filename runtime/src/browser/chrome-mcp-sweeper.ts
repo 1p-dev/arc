@@ -1,4 +1,5 @@
 import { resolvePlayerOneManagedBrowserRoots } from "../canon/paths.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { recordResourceEvent } from "../infra/resource-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -18,6 +19,8 @@ import type {
 } from "./server-context.types.js";
 
 export const CHROME_MCP_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+/** The sweep's job on the gateway's maintenance scheduler (#13). */
+export const CHROME_MCP_SWEEP_JOB = "chrome-mcp-sweep";
 export const CHROME_MCP_PRESSURE_IDLE_MS = 30 * 60 * 1000;
 export const CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS = 10 * 60 * 1000;
 
@@ -35,6 +38,23 @@ export type BrowserSessionRelease = {
 const releaseState = resolveGlobalSingleton(BROWSER_RELEASE_STATE_KEY, () => ({
   releases: [] as BrowserSessionRelease[],
 }));
+
+/**
+ * The sweep's one job on the maintenance scheduler and the sweeper it runs.
+ * The browser runtime builds a new sweeper each time it is created, so the job
+ * calls whichever sweeper is active rather than holding one: the last started
+ * and not stopped since. Stopping the active sweeper takes the job off.
+ */
+type SweepJobSlot = {
+  active: ChromeMcpSweeper | null;
+  unregister: (() => void) | null;
+};
+
+const SWEEP_JOB_KEY = Symbol.for("player-one.browser.chrome-mcp-sweep-job");
+
+function sweepJobSlot(): SweepJobSlot {
+  return resolveGlobalSingleton<SweepJobSlot>(SWEEP_JOB_KEY, () => ({ active: null, unregister: null }));
+}
 
 export type BrowserSweepGovernorStatus = Pick<GovernorStatus, "enabled" | "mode" | "posture" | "stale">;
 
@@ -82,8 +102,6 @@ export type ChromeMcpSweeper = {
 
 export type ChromeMcpSweeperRuntime = {
   runSweep: typeof runChromeMcpSweep;
-  setInterval: (callback: () => void, intervalMs: number) => NodeJS.Timeout;
-  clearInterval: (timer: NodeJS.Timeout) => void;
 };
 
 export type ChromeMcpSweepOperations = {
@@ -461,13 +479,16 @@ export async function runChromeMcpSweep(
   return { reapedPids, releases };
 }
 
+/**
+ * Starts a sweeper and makes it the active one. Its sweeps run as the
+ * `chrome-mcp-sweep` job on the gateway's maintenance scheduler (#13): every
+ * five minutes, the first five minutes after the job is registered, and never
+ * in the same tick as another maintenance job. A sweeper started while another
+ * is active takes over the job that one registered.
+ */
 export function startChromeMcpSweeper(
   params: Omit<ChromeMcpSweepParams, "nowMs">,
-  runtime: ChromeMcpSweeperRuntime = {
-    runSweep: runChromeMcpSweep,
-    setInterval: (callback, intervalMs) => setInterval(callback, intervalMs),
-    clearInterval: (timer) => clearInterval(timer),
-  },
+  runtime: ChromeMcpSweeperRuntime = { runSweep: runChromeMcpSweep },
 ): ChromeMcpSweeper {
   let stopped = false;
   let inFlight: Promise<ChromeMcpSweepResult> | null = null;
@@ -491,20 +512,36 @@ export function startChromeMcpSweeper(
     return current;
   };
 
-  const timer = runtime.setInterval(() => {
-    void sweepNow();
-  }, CHROME_MCP_SWEEP_INTERVAL_MS);
-  timer.unref?.();
-
-  return {
+  const slot = sweepJobSlot();
+  const sweeper: ChromeMcpSweeper = {
     sweepNow,
     stop: async () => {
       if (stopped) {
         return;
       }
       stopped = true;
-      runtime.clearInterval(timer);
+      if (slot.active === sweeper) {
+        slot.active = null;
+        slot.unregister?.();
+        slot.unregister = null;
+      }
       await inFlight?.catch(() => {});
     },
   };
+  slot.active = sweeper;
+  if (!slot.unregister) {
+    // The browser runtime starts the sweeper: a refused registration costs the
+    // cadence and is reported, and sweepNow still works.
+    try {
+      slot.unregister = registerMaintenanceJob({
+        name: CHROME_MCP_SWEEP_JOB,
+        intervalMs: CHROME_MCP_SWEEP_INTERVAL_MS,
+        // Does nothing when no sweeper is active, or the active one is mid-sweep.
+        run: () => slot.active?.sweepNow(),
+      });
+    } catch (err) {
+      params.onWarn(`Browser process lifecycle sweep is not scheduled: ${String(err)}`);
+    }
+  }
+  return sweeper;
 }

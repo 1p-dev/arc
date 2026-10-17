@@ -1,10 +1,17 @@
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import { CONFIG_DIR } from "../utils.js";
 import {
   CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS,
   CHROME_MCP_PRESSURE_IDLE_MS,
   CHROME_MCP_SWEEP_INTERVAL_MS,
+  CHROME_MCP_SWEEP_JOB,
   clearRecentBrowserSessionReleasesForTests,
   listRecentBrowserSessionReleases,
   managedBrowserReleaseNote,
@@ -573,9 +580,52 @@ describe("Managed browser idle lifecycle (#621)", () => {
   });
 });
 
-describe("Chrome MCP sweep timer", () => {
-  it("uses one unref'ed five-minute interval and collapses overlapping ticks", async () => {
-    let tick: (() => void) | undefined;
+// The sweep's cadence is the gateway's maintenance scheduler's (#13): one job,
+// never in the same tick as another maintenance job, run by whichever sweeper
+// is active, and taken off when the active sweeper stops.
+describe("Chrome MCP sweep job", () => {
+  let gateway: MaintenanceScheduler;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+  });
+
+  afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+    vi.useRealTimers();
+  });
+
+  const idle = async (): Promise<ChromeMcpSweepResult> => ({ reapedPids: [], releases: [] });
+
+  it("sweeps five minutes after the start and every five minutes after, until stop takes the job off", async () => {
+    const runSweep = vi.fn(idle);
+    const sweeper = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep });
+    expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+      [CHROME_MCP_SWEEP_JOB, CHROME_MCP_SWEEP_INTERVAL_MS],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS - 1_000);
+    expect(runSweep).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runSweep).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS);
+    expect(runSweep).toHaveBeenCalledTimes(2);
+
+    await sweeper.stop();
+    expect(gateway.snapshot().jobs).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4 * CHROME_MCP_SWEEP_INTERVAL_MS);
+    expect(runSweep).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start a second sweep while one is running, and holds the queue until it ends", async () => {
     let finishSweep: ((result: ChromeMcpSweepResult) => void) | undefined;
     const runSweep = vi.fn(
       async () =>
@@ -583,27 +633,57 @@ describe("Chrome MCP sweep timer", () => {
           finishSweep = resolve;
         }),
     );
-    const unref = vi.fn();
-    const timer = { unref } as unknown as NodeJS.Timeout;
-    const setInterval = vi.fn((callback: () => void) => {
-      tick = callback;
-      return timer;
-    });
-    const clearInterval = vi.fn();
-    const sweeper = startChromeMcpSweeper(
-      { resolved: resolved(), onWarn: vi.fn() },
-      { runSweep, setInterval, clearInterval },
-    );
+    const sweeper = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep });
 
-    expect(setInterval).toHaveBeenCalledWith(expect.any(Function), CHROME_MCP_SWEEP_INTERVAL_MS);
-    expect(unref).toHaveBeenCalledOnce();
-    tick?.();
-    tick?.();
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS);
+    expect(runSweep).toHaveBeenCalledOnce();
+    expect(gateway.snapshot().running?.name).toBe(CHROME_MCP_SWEEP_JOB);
+    // A manual sweep meanwhile joins nothing and starts nothing.
+    await sweeper.sweepNow();
     expect(runSweep).toHaveBeenCalledOnce();
 
     finishSweep?.({ reapedPids: [], releases: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gateway.snapshot().running).toBeNull();
+    expect(gateway.snapshot().jobs[0]).toMatchObject({ name: CHROME_MCP_SWEEP_JOB, runs: 1 });
     await sweeper.stop();
+  });
 
-    expect(clearInterval).toHaveBeenCalledWith(timer);
+  it("runs whichever sweeper is active, and only the active one's stop takes the job off", async () => {
+    const first = vi.fn(idle);
+    const second = vi.fn(idle);
+    const replaced = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep: first });
+    const active = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep: second });
+    expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([CHROME_MCP_SWEEP_JOB]);
+
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+
+    // The replaced sweeper's stop leaves the job to the active one.
+    await replaced.stop();
+    expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([CHROME_MCP_SWEEP_JOB]);
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS);
+    expect(second).toHaveBeenCalledTimes(2);
+
+    await active.stop();
+    expect(gateway.snapshot().jobs).toEqual([]);
+  });
+
+  it("starts the cadence again when the runtime stops one sweeper and starts the next", async () => {
+    const first = vi.fn(idle);
+    const second = vi.fn(idle);
+    const previous = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep: first });
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+
+    // What createBrowserRuntimeState does: stop the previous, then start one.
+    await previous.stop();
+    const next = startChromeMcpSweeper({ resolved: resolved(), onWarn: vi.fn() }, { runSweep: second });
+    await vi.advanceTimersByTimeAsync(CHROME_MCP_SWEEP_INTERVAL_MS - 1_000);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(second).toHaveBeenCalledOnce();
+    await next.stop();
   });
 });

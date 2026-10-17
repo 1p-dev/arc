@@ -1,5 +1,6 @@
 import type { ChannelId } from "../channels/plugins/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { withTimeout } from "../utils/with-timeout.js";
 import {
   CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
@@ -13,6 +14,7 @@ import {
   resolveChannelRestartReason,
   type ChannelHealthPolicy,
 } from "./channel-health-policy.js";
+import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import type { ChannelManager } from "./server-channels.js";
 
 const log = createSubsystemLogger("gateway/health-monitor");
@@ -25,6 +27,36 @@ const DEFAULT_MAX_CONSECUTIVE_RESTARTS = 3;
 const DEFAULT_STOP_TIMEOUT_MS = 30_000;
 const ONE_HOUR_MS = 60 * 60_000;
 const CHANNEL_OWNED_RECOVERY_STATES = new Set(["connecting", "reconnecting", "cooldown"]);
+
+/** The checks' job on the gateway's maintenance scheduler (#13). */
+export const CHANNEL_HEALTH_MONITOR_JOB = "channel-health-monitor";
+
+/**
+ * What a check may take on top of the stop timeout before the scheduler reports
+ * it and lets the other jobs run: a restart awaits the stop, up to that timeout,
+ * and then the channel's start. Within the ceiling no other maintenance job
+ * runs, so a restart never shares a tick with the health refresh's probes.
+ */
+const CHANNEL_RESTART_START_ALLOWANCE_MS = 60_000;
+
+type CurrentMonitor = { runCheck: () => Promise<void> };
+
+/**
+ * The checks run as ONE job, which calls whichever monitor is current: the last
+ * one started and not stopped since. A config hot reload stops the monitor and
+ * starts the next with the new interval, so the job is registered again with
+ * each start and taken off by the current monitor's stop.
+ */
+type MonitorJobSlot = {
+  current: CurrentMonitor | null;
+  unregister: (() => void) | null;
+};
+
+const MONITOR_JOB_KEY = Symbol.for("player-one.gateway.channel-health-monitor-job");
+
+function monitorJobSlot(): MonitorJobSlot {
+  return resolveGlobalSingleton<MonitorJobSlot>(MONITOR_JOB_KEY, () => ({ current: null, unregister: null }));
+}
 
 /**
  * How long a connected channel can go without proven transport activity before
@@ -105,7 +137,6 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
   const startedAt = Date.now();
   let stopped = false;
   let checkInFlight = false;
-  let timer: ReturnType<typeof setInterval> | null = null;
 
   const rKey = (channelId: string, accountId: string) => `${channelId}:${accountId}`;
 
@@ -352,11 +383,15 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
     }
   }
 
+  const self: CurrentMonitor = { runCheck };
+  const slot = monitorJobSlot();
+
   function stop() {
     stopped = true;
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (slot.current === self) {
+      slot.current = null;
+      slot.unregister?.();
+      slot.unregister = null;
     }
   }
 
@@ -364,13 +399,29 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
     stopped = true;
   } else {
     abortSignal?.addEventListener("abort", stop, { once: true });
-    timer = setInterval(() => void runCheck(), checkIntervalMs);
-    if (typeof timer === "object" && "unref" in timer) {
-      timer.unref();
+    // This monitor becomes the current one, and the job is registered again
+    // with its interval: the first check comes one interval after this start,
+    // as when each monitor had its own timer. A monitor still current is
+    // replaced; its job's run in flight finishes before the new job's first.
+    slot.unregister?.();
+    slot.unregister = null;
+    slot.current = self;
+    try {
+      slot.unregister = registerMaintenanceJob({
+        name: CHANNEL_HEALTH_MONITOR_JOB,
+        intervalMs: checkIntervalMs,
+        ceilingMs: stopTimeoutMs + CHANNEL_RESTART_START_ALLOWANCE_MS,
+        run: () => slot.current?.runCheck(),
+      });
+      log.info?.(
+        `started (interval: ${Math.round(checkIntervalMs / 1000)}s, startup-grace: ${Math.round(timing.monitorStartupGraceMs / 1000)}s, channel-connect-grace: ${Math.round(timing.channelConnectGraceMs / 1000)}s)`,
+      );
+    } catch (err) {
+      // The boot and a config hot reload start the monitor: a refused
+      // registration costs the checks and says so, never the gateway.
+      slot.current = null;
+      log.error?.(`not started: ${String(err)}`);
     }
-    log.info?.(
-      `started (interval: ${Math.round(checkIntervalMs / 1000)}s, startup-grace: ${Math.round(timing.monitorStartupGraceMs / 1000)}s, channel-connect-grace: ${Math.round(timing.channelConnectGraceMs / 1000)}s)`,
-    );
   }
 
   return { stop };

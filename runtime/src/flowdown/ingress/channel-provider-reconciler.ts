@@ -13,8 +13,9 @@
  *
  * Lifecycle:
  *   - Runs at plugin startup (after adapters register).
- *   - Runs on a 60s tick (cheap; one config-file read + a small set
- *     of upserts).
+ *   - Runs every 60s as a job on the gateway's maintenance scheduler
+ *     (one synchronous config-file read and parse plus a small set of
+ *     upserts, so it must not share a tick with another job).
  *   - Runs on demand at the top of `flow.providers.list` and
  *     `flow.providers.get` so a UI refresh always sees current state.
  *
@@ -29,6 +30,8 @@ import * as fsSync from "node:fs";
 import { resolvePlayerOneConfigPath as getConfigPath } from "../../canon/paths.js";
 import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
 import { mutateConfigFile } from "../../config/mutate.js";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { findChannelByAddress } from "../runtime/contacts.js";
 import {
@@ -40,6 +43,10 @@ import {
 
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";
 const RECONCILE_INTERVAL_MS = 60_000;
+/** The reconcile's job on the gateway's maintenance scheduler (#13). */
+export const CHANNEL_PROVIDER_RECONCILE_JOB = "channel-provider-reconcile";
+
+const log = createSubsystemLogger("flowdown/channel-providers");
 
 /**
  * ONE reconciler per process, and both fields have to travel together.
@@ -47,24 +54,28 @@ const RECONCILE_INTERVAL_MS = 60_000;
  * The plugin loader compiles `player-one/plugin-sdk/*` in a graph of its own, so as
  * module `let`s these split: `flowProviderRuntime.ts` calls
  * `startChannelProviderReconciler()` through the seam while the runtime's own
- * callers reach it directly, and each graph would get its OWN `_timer`. The
- * `if (_timer) return` guard that makes start idempotent is per-graph, so it
- * cannot see the other one -- the result is TWO 60-second intervals reading
- * `1p.json` and writing the same `flow_providers` rows for ever, with
- * `_running` (also per-graph) unable to stop them overlapping.
+ * callers reach it directly, and each graph would get its OWN record. The
+ * guard that makes start idempotent is per-graph then, so it cannot see the
+ * other one -- with the 60-second interval this module used to own, the
+ * result was TWO intervals reading `1p.json` and writing the same
+ * `flow_providers` rows for ever, with `running` (also per-graph) unable to
+ * stop them overlapping. On the maintenance scheduler the second graph's
+ * registration would be refused as a duplicate name instead.
  *
- * Nothing throws in that world; it just reconciles twice as often, doubles the
- * config reads, and lets two sweeps race on a real change. One record on a
- * global symbol, proved from both graphs by
+ * One record on a global symbol, proved from both graphs by
  * `channel-provider-reconciler.plugin-graph-singleton.test.ts`.
  */
 const RECONCILER_KEY = Symbol.for("player-one.flowdown.ingress.channel-provider-reconciler");
 
-type ReconcilerState = { timer: NodeJS.Timeout | null; running: boolean };
+type ReconcilerState = {
+  /** Takes the reconcile job off the maintenance scheduler; null while it is not on it. */
+  unregister: (() => void) | null;
+  running: boolean;
+};
 
 function reconcilerState(): ReconcilerState {
   return resolveGlobalSingleton<ReconcilerState>(RECONCILER_KEY, () => ({
-    timer: null,
+    unregister: null,
     running: false,
   }));
 }
@@ -386,35 +397,36 @@ export function reconcileChannelProvidersOnce(): void {
 }
 
 /**
- * Start the periodic reconciler. Idempotent: re-calling has no
- * effect. The plugin SDK doesn't currently expose a teardown hook
- * we'd need to clear this — runtime restart is the only stop event,
- * which clears the timer naturally with the process.
+ * Start the periodic reconciler: one pass now, then the
+ * `channel-provider-reconcile` job on the gateway's maintenance scheduler
+ * (#13), a minute after the first start and every minute after, never in the
+ * same tick as another maintenance job. Idempotent: a second call reconciles
+ * again and schedules nothing more. Nothing in the gateway stops it; the
+ * registration lasts as long as the process, and an in-process restart hands
+ * the job on to the next scheduler.
  */
 export function startChannelProviderReconciler(): void {
   reconcileChannelProvidersOnce();
   const state = reconcilerState();
-  if (state.timer) {
+  if (state.unregister) {
     return;
   }
-  state.timer = setInterval(() => {
-    try {
-      reconcileChannelProvidersOnce();
-    } catch {
-      /* swallowed */
-    }
-  }, RECONCILE_INTERVAL_MS);
-  // Don't keep the process alive purely for this tick.
-  if (typeof state.timer.unref === "function") {
-    state.timer.unref();
+  // The flow provider registration calls this: a refusal costs the cadence,
+  // and is logged, never the registration.
+  try {
+    state.unregister = registerMaintenanceJob({
+      name: CHANNEL_PROVIDER_RECONCILE_JOB,
+      intervalMs: RECONCILE_INTERVAL_MS,
+      run: reconcileChannelProvidersOnce,
+    });
+  } catch (err) {
+    log.warn(`evt=channel_provider_reconcile_not_scheduled error=${JSON.stringify(String(err))}`);
   }
 }
 
-/** For tests and graceful teardown. */
+/** For tests and graceful teardown: the job leaves the maintenance scheduler. */
 export function stopChannelProviderReconciler(): void {
   const state = reconcilerState();
-  if (state.timer) {
-    clearInterval(state.timer);
-    state.timer = null;
-  }
+  state.unregister?.();
+  state.unregister = null;
 }
