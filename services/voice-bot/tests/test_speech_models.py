@@ -46,17 +46,24 @@ class SpeechModelsTests(unittest.TestCase):
     def test_the_chained_openai_default_is_a_model_its_session_takes(self):
         self.assertIn(speech_models.OPENAI_STT, speech_models.OPENAI_STT_SERVER_VAD)
 
-    def test_fast_voice_transcribes_the_caller_with_gpt_4o_mini_transcribe_whatever_the_session_asks(self):
+    def test_fast_voice_transcribes_the_caller_with_the_live_transcription_model(self):
         # A Fast voice call carries the runtime's live transcription model,
-        # gpt-transcribe, as its stt_model. Pipecat cannot read OpenAI's
-        # session reply for that model, so the mapping sets it aside until it
-        # can; a chained call keeps gpt-transcribe.
-        self.assertEqual(speech_models.OPENAI_REALTIME_INPUT_TRANSCRIPTION, "gpt-4o-mini-transcribe")
-        for requested in ("gpt-transcribe", "gpt-live-transcribe", "scribe_v2_realtime", "", None):
+        # gpt-transcribe, as its stt_model, and transcribes the caller with it,
+        # as a chained call does (#12).
+        self.assertEqual(speech_models.openai_realtime_input_transcription_model("gpt-transcribe"), "gpt-transcribe")
+        for model in speech_models.OPENAI_STT_SERVER_VAD:
+            self.assertEqual(speech_models.openai_realtime_input_transcription_model(model), model)
+        self.assertFalse(hasattr(speech_models, "OPENAI_REALTIME_INPUT_TRANSCRIPTION"))
+
+    def test_fast_voice_replaces_any_other_transcription_model_with_the_default(self):
+        # gpt-4o-mini-transcribe is the id Fast voice used until #12; OpenAI
+        # removes it on 26 Feb 2027, so a session that still names it moves.
+        for requested in ("gpt-4o-mini-transcribe", "gpt-live-transcribe", "scribe_v2_realtime", "", None):
             self.assertEqual(
-                speech_models.openai_realtime_input_transcription_model(requested), "gpt-4o-mini-transcribe"
+                speech_models.openai_realtime_input_transcription_model(requested),
+                speech_models.OPENAI_STT,
+                requested,
             )
-        self.assertEqual(speech_models.openai_stt_model("gpt-transcribe"), "gpt-transcribe")
 
     def test_realtime_model_falls_back_to_the_default(self):
         self.assertEqual(speech_models.openai_realtime_model(None), speech_models.OPENAI_REALTIME)

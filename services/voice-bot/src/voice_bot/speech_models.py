@@ -20,22 +20,14 @@ ELEVENLABS_REPLY_TTS = "eleven_flash_v2_5"
 OPENAI_STT = "gpt-transcribe"
 OPENAI_STT_SERVER_VAD = frozenset({"gpt-transcribe"})
 
-# OpenAI's unified speech-to-speech path (Fast voice): the conversation model,
-# and the model that transcribes the caller's side of it. That transcription
-# runs on each committed turn through OpenAI's file transcription endpoint
-# (Realtime reference, ``audio.input.transcription``).
-#
-# It is gpt-4o-mini-transcribe, not the catalogue's live transcription model
-# gpt-transcribe, because of a Pipecat limitation: OpenAI's session reply for
-# gpt-transcribe carries ``languages``, which Pipecat 0.0.105's
-# InputAudioTranscription (model, language, prompt) cannot parse, so the
-# realtime receiver crashes and every Fast voice call goes silent about 2 s in
-# (mai, v0.3.278). No Pipecat release reads ``languages`` yet (1.12.0 is the
-# newest); the draft pipecat-ai/pipecat#5547 adds it. OpenAI removes
-# gpt-4o-mini-transcribe on 26 Feb 2027, so move back to the session's model
-# before then. A chained call is not affected and keeps gpt-transcribe.
+# OpenAI's unified speech-to-speech path (Fast voice): the conversation model.
+# The caller's side of it is transcribed on each committed turn through
+# OpenAI's file transcription endpoint (Realtime reference,
+# ``audio.input.transcription``), with the model a chained call listens with:
+# the session's when OPENAI_STT_SERVER_VAD holds it, else OPENAI_STT. OpenAI's
+# session reply for gpt-transcribe carries ``languages``, which the pinned
+# Pipecat reads only through pipecat_transcription_patch (#12).
 OPENAI_REALTIME = "gpt-realtime-2.1"
-OPENAI_REALTIME_INPUT_TRANSCRIPTION = "gpt-4o-mini-transcribe"
 
 
 def openai_stt_model(requested: str | None) -> str:
@@ -44,14 +36,14 @@ def openai_stt_model(requested: str | None) -> str:
 
 
 def openai_realtime_input_transcription_model(requested: str | None) -> str:
-    """The model that transcribes the caller on the unified path: OPENAI_REALTIME_INPUT_TRANSCRIPTION, for now.
+    """The model that transcribes the caller on the unified path: the session's, when OPENAI_STT_SERVER_VAD holds it.
 
     The runtime sends its live transcription model for OpenAI as the session's
-    ``stt_model`` on a Fast voice call. It is set aside until Pipecat parses
-    the session reply for it (see OPENAI_REALTIME_INPUT_TRANSCRIPTION); then
-    this returns ``requested`` when it is in OPENAI_STT_SERVER_VAD again.
+    ``stt_model`` on a Fast voice call. Anything else, such as a stored id
+    OpenAI has withdrawn, falls back to OPENAI_STT, the catalogue's live
+    transcription default.
     """
-    return OPENAI_REALTIME_INPUT_TRANSCRIPTION
+    return requested if requested in OPENAI_STT_SERVER_VAD else OPENAI_STT
 
 
 def openai_realtime_model(requested: str | None) -> str:

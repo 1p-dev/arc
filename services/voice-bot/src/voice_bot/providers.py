@@ -24,6 +24,7 @@ from pipecat.transcriptions.language import Language
 from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
+from voice_bot.pipecat_transcription_patch import patch_input_audio_transcription
 from voice_bot.speech_models import (
     openai_realtime_input_transcription_model,
     openai_realtime_model,
@@ -31,6 +32,14 @@ from voice_bot.speech_models import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Before any realtime service is built: Pipecat parses OpenAI's session reply
+# into InputAudioTranscription, and without the patch it cannot read the reply
+# for gpt-transcribe (#12). It raises here, at import, if the model has moved.
+# app.py imports this module on startup, so that raise stops every provider,
+# not only Fast voice; the Dockerfile imports it too, so the image build fails
+# first.
+patch_input_audio_transcription()
 
 
 # ---------------------------------------------------------------------------
@@ -474,9 +483,9 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
 
     # Pin the input transcription language so the Realtime model doesn't
     # auto-detect Dutch / German / etc. on quiet first frames. speech_models
-    # chooses the model: not the session's live transcription model for now,
-    # because Pipecat cannot parse OpenAI's session reply for gpt-transcribe
-    # (see OPENAI_REALTIME_INPUT_TRANSCRIPTION).
+    # chooses the model: the session's live transcription model, which the
+    # pinned Pipecat reads the reply for only through
+    # pipecat_transcription_patch.
     transcription = realtime_events.InputAudioTranscription(
         model=openai_realtime_input_transcription_model(session.stt_model),
         language=language,

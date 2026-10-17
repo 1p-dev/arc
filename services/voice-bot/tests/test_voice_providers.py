@@ -1,6 +1,9 @@
 import json
 import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from pipecat.services.openai.realtime import events as realtime_events
@@ -50,17 +53,28 @@ class OpenAISpeechModelTests(unittest.TestCase):
         service = build_realtime_service(openai_session(), app_config())
         self.assertEqual(service._settings.model, speech_models.OPENAI_REALTIME)
 
-    def test_fast_voice_transcribes_the_caller_with_gpt_4o_mini_transcribe(self):
+    def test_fast_voice_transcribes_the_caller_with_gpt_transcribe(self):
         def input_transcription(service):
             return service._settings.session_properties.audio.input.transcription.model
 
         # The runtime sends its live transcription model, gpt-transcribe, as a
-        # Fast voice call's stt_model. Pipecat cannot read OpenAI's session
-        # reply for it (see PipecatRealtimeSessionReplyTests), so the realtime
-        # session names gpt-4o-mini-transcribe whatever the session asks for.
-        for requested in ("gpt-transcribe", "gpt-live-transcribe"):
+        # Fast voice call's stt_model, and the realtime session names it (#12).
+        # A model a server-VAD session does not take, or the one Fast voice
+        # used before, falls back to the same default.
+        for requested in ("gpt-transcribe", "gpt-live-transcribe", "gpt-4o-mini-transcribe"):
             service = build_realtime_service(openai_session(stt_model=requested), app_config())
-            self.assertEqual(input_transcription(service), "gpt-4o-mini-transcribe", requested)
+            self.assertEqual(input_transcription(service), "gpt-transcribe", requested)
+
+    def test_fast_voice_sends_only_the_transcription_settings_it_sets(self):
+        # The patch that lets Pipecat read OpenAI's reply adds nothing to the
+        # session the voice-bot sends.
+        service = build_realtime_service(openai_session(stt_model="gpt-transcribe"), app_config())
+        sent = realtime_events.SessionUpdateEvent(session=service._settings.session_properties).model_dump(
+            exclude_none=True
+        )
+        self.assertEqual(
+            sent["session"]["audio"]["input"]["transcription"], {"model": "gpt-transcribe", "language": "en"}
+        )
 
     def test_a_chained_call_still_transcribes_with_gpt_transcribe(self):
         service = build_stt_service(openai_session(stt_model="gpt-transcribe"), app_config())
@@ -68,7 +82,10 @@ class OpenAISpeechModelTests(unittest.TestCase):
 
 
 class PipecatRealtimeSessionReplyTests(unittest.TestCase):
-    """Why Fast voice does not transcribe the caller with gpt-transcribe yet."""
+    """Pipecat reads OpenAI's session reply for the model Fast voice transcribes with.
+
+    voice_bot.providers, imported above, applies pipecat_transcription_patch.
+    """
 
     @staticmethod
     def session_updated(transcription):
@@ -80,26 +97,55 @@ class PipecatRealtimeSessionReplyTests(unittest.TestCase):
             }
         )
 
-    def test_pipecat_cannot_read_a_session_reply_that_carries_languages(self):
+    def test_pipecat_reads_a_session_reply_that_carries_languages(self):
         # OpenAI answers a session that names gpt-transcribe with `languages`
-        # under audio.input.transcription. Pipecat's InputAudioTranscription
-        # takes only model, language and prompt, so the reply fails to parse
-        # and the realtime receiver stops: every Fast voice call went silent
-        # about 2 s in (mai, v0.3.278). When this assertion fails, the pinned
-        # Pipecat reads `languages`: move OPENAI_REALTIME_INPUT_TRANSCRIPTION
-        # back to the session's live transcription model.
-        with self.assertRaisesRegex(Exception, "languages"):
-            realtime_events.parse_server_event(
-                self.session_updated({"model": "gpt-transcribe", "languages": ["en"]})
-            )
-
-    def test_pipecat_reads_the_reply_for_the_model_fast_voice_uses(self):
+        # under audio.input.transcription. Unpatched, Pipecat 0.0.105's
+        # InputAudioTranscription takes only model, language and prompt, so
+        # the reply failed to parse and the realtime receiver stopped: every
+        # Fast voice call went silent about 2 s in (mai, v0.3.278, #12).
         event = realtime_events.parse_server_event(
-            self.session_updated({"model": speech_models.OPENAI_REALTIME_INPUT_TRANSCRIPTION, "language": "en"})
+            self.session_updated({"model": "gpt-transcribe", "languages": ["en"]})
         )
-        self.assertEqual(
-            event.session.audio.input.transcription.model, speech_models.OPENAI_REALTIME_INPUT_TRANSCRIPTION
+        self.assertIsInstance(event, realtime_events.SessionUpdatedEvent)
+        self.assertEqual(event.session.audio.input.transcription.model, "gpt-transcribe")
+
+    def test_pipecat_reads_the_other_keys_the_upstream_fix_adds(self):
+        event = realtime_events.parse_server_event(
+            self.session_updated(
+                {"model": "gpt-transcribe", "language": "en", "languages": ["en"], "keywords": [], "delay": "low"}
+            )
         )
+        self.assertEqual(event.session.audio.input.transcription.model, "gpt-transcribe")
+        self.assertEqual(event.session.audio.input.transcription.language, "en")
+
+    def test_importing_providers_is_what_lets_pipecat_read_it(self):
+        # In a fresh interpreter, so no other test's call to the patch can
+        # stand in for the one providers makes at import.
+        script = "\n".join(
+            [
+                "import sys",
+                "from pipecat.services.openai.realtime import events",
+                f"reply = {self.session_updated({'model': 'gpt-transcribe', 'languages': ['en']})!r}",
+                "try:",
+                "    events.parse_server_event(reply)",
+                "    sys.exit('read before providers was imported')",
+                "except Exception:",
+                "    pass",
+                "import voice_bot.providers",
+                "print(events.parse_server_event(reply).session.audio.input.transcription.model)",
+            ]
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=120, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "gpt-transcribe")
+
+    def test_pipecat_still_refuses_a_key_the_patch_does_not_name(self):
+        # The patch is narrow: it sets aside the keys it names, not any key.
+        with self.assertRaisesRegex(Exception, "unexpected"):
+            realtime_events.parse_server_event(self.session_updated({"model": "gpt-transcribe", "surprise": 1}))
 
 
 class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):

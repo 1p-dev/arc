@@ -48,6 +48,13 @@ RUN printf '{"version":"%s","builtAt":"%s"}' "${BUILD_VERSION}" "$(date -u +%Y-%
 COPY src ./src
 COPY assets ./assets
 
+# providers patches Pipecat at import so Fast voice can read OpenAI's session
+# reply for gpt-transcribe, and raises if a Pipecat bump has moved what it
+# patches (#12). The app imports providers on startup, so that raise would
+# stop the whole voice-bot, chained calls included. Importing it here fails
+# the image build instead.
+RUN python -c "import voice_bot.providers"
+
 EXPOSE 7860
 
 CMD ["uvicorn", "voice_bot.app:app", "--host", "0.0.0.0", "--port", "7860", "--timeout-graceful-shutdown", "3"]
