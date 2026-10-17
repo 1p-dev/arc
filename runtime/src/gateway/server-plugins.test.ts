@@ -659,6 +659,33 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("routes a run under the scope it declares, ahead of the one its route role gives it", async () => {
+    // Flowdown's semantic lint runs on the passthrough agent, whose prepared tasks carry the passthrough route role.
+    // Its own scope must reach the agent RPC: a role-derived "passthrough" is answered by the router's capability tier.
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("declared-routing-scope"));
+
+    await runtime.run({
+      sessionKey: "agent:passthrough:prepared-task:lint-1",
+      agentId: "passthrough",
+      routeRole: "passthrough",
+      routingScope: "flowdown-lint",
+      message: ".",
+      deliver: false,
+    });
+    expect(getLastDispatchedParams()).toMatchObject({ routingScope: "flowdown-lint" });
+
+    // A run that declares none still takes the role's scope.
+    await runtime.run({
+      sessionKey: "agent:passthrough:prepared-task:other-1",
+      agentId: "passthrough",
+      routeRole: "passthrough",
+      message: ".",
+      deliver: false,
+    });
+    expect(getLastDispatchedParams()).toMatchObject({ routingScope: "passthrough" });
+  });
+
   test("marks typed system-entry turns as trusted internal gateway work", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     serverPluginsModule.setFallbackGatewayContext(createTestContext("voice-system-entry"));

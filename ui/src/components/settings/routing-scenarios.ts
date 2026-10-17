@@ -255,6 +255,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   voice: "Voice",
   coding: "Coding",
   reasoning: "Research",
+  "flowdown-lint": "Flowdown lint",
 };
 
 /** Friendly display for one predicate value (falls back to the raw value). */

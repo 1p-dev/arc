@@ -12,6 +12,7 @@ import {
   startFlowdownSemanticLint,
 } from "../../runtime/src/flowdown/builds/semantic-lint-registry.js";
 import { inspectFlowdownOperatorPreflight } from "../../runtime/src/flowdown/builds/operator-preflight.js";
+import { FLOWDOWN_LINT_ROUTING_SCOPE } from "../../runtime/src/agents/routing/needs.js";
 import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 import {
   buildPass2SystemPrompt,
@@ -252,9 +253,12 @@ describe("Flowdown semantic lint", () => {
     });
     expect(runtime.start).toHaveBeenCalledOnce();
     expect(runtime.run).toHaveBeenCalledOnce();
+    // Both passes run under the lint's own routing scope, so an operator rule can route them and, with none, they
+    // stay on the default chain instead of the scope the passthrough route role would give them.
     expect(runtime.run.mock.calls[0]![0]).toMatchObject({
       suppressResultDelivery: true,
       agentId: "passthrough",
+      routingScope: FLOWDOWN_LINT_ROUTING_SCOPE,
     });
     expect(runtime.run.mock.calls[0]![0].prompt).toContain("reverse order");
     const prepared = runtime.start.mock.calls[0]![0] as any;
@@ -262,6 +266,7 @@ describe("Flowdown semantic lint", () => {
       targetSessionKey: "agent:main:test",
       sourceTool: "flowdown_lint",
       agentId: "passthrough",
+      routingScope: FLOWDOWN_LINT_ROUTING_SCOPE,
     });
     expect(prepared.prompt).toContain("L13");
     expect(prepared.prompt).toContain("listed order");

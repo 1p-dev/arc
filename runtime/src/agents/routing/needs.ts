@@ -36,6 +36,14 @@ export const SUMMARISE_FILE_ROUTING_SCOPE = "summarise-file";
  */
 export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
 
+/**
+ * The run scope Flowdown's semantic lint declares on both of its review passes, so an operator rule can find it. It
+ * has no need and is deliberately absent from the table below: it is not a role name either, so with no rule the lint
+ * runs on the default chain, as it did before it declared a scope. Without its own scope it would take "passthrough"
+ * from its agent's route role, which the router's capability tier answers ahead of the default chain.
+ */
+export const FLOWDOWN_LINT_ROUTING_SCOPE = "flowdown-lint";
+
 /** One job the table names: the surface or the scope it arrives with, and its need. */
 export type BuiltInNeed = {
   need: RankedModelNeed;

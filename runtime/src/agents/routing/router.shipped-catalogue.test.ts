@@ -6,7 +6,8 @@ import { realCatalogue } from "../../../test/helpers/models.js";
 import { curatedModelsForRole, toModelEntry } from "../../catalog/curated-models.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { setRoutingDbPathForTests } from "./store.js";
+import { FLOWDOWN_LINT_ROUTING_SCOPE, SUMMARISE_FILE_ROUTING_SCOPE } from "./needs.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 const loadModelCatalog = vi.fn();
 
@@ -92,9 +93,9 @@ describe("the shipped catalogue's capability routes for Anthropic's small tier",
   });
 
   it("answers a passthrough-scoped run on the passthrough agent from the passthrough route, not the default", () => {
-    // A prepared agent task on the passthrough agent that declares no scope runs with routingScope "passthrough"
-    // (Flowdown's semantic lint is one), and the need table names no such scope, so with no operator rule the
-    // capability tier answers it ahead of the default chain.
+    // A prepared agent task on the passthrough agent that declares no scope runs with routingScope "passthrough",
+    // which its route role gives it, and the need table names no such scope, so with no operator rule the capability
+    // tier answers it ahead of the default chain. Flowdown's semantic lint declares its own scope, so it is not one.
     upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
     const route = resolveRoute({ cfg: {}, context: { agentId: "passthrough", scope: "passthrough" } });
     expect(route.source).toBe("capability");
@@ -104,5 +105,112 @@ describe("the shipped catalogue's capability routes for Anthropic's small tier",
     expect(routeChain(route)).toEqual(expected);
     expect(routeChain(route)[0]).toBe(cheapestAnthropicRow().ref);
     expect(routeChain(route)).not.toContain(realCatalogue.recommended("anthropic").ref);
+  });
+});
+
+describe("Flowdown's semantic lint on the shipped catalogue", () => {
+  /** The context both lint passes route under: the passthrough agent and the scope the lint declares. */
+  const LINT = { agentId: "passthrough", scope: FLOWDOWN_LINT_ROUTING_SCOPE } as const;
+  /** What a run on the passthrough agent gets from its route role when it declares no scope. */
+  const PASSTHROUGH_SCOPED = { agentId: "passthrough", scope: "passthrough" } as const;
+
+  function connectAnthropic(): void {
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+  }
+
+  /** Writes the routing table. The compiled routes key on the store's revision, so the next resolve reads it. */
+  function rules(table: Parameters<typeof writeRoutingTable>[0]): void {
+    writeRoutingTable(table);
+  }
+
+  it("runs on the implicit default chain with Anthropic connected and no rules, not on the passthrough route", () => {
+    connectAnthropic();
+    const lint = resolveRoute({ cfg: {}, context: LINT });
+    // Before Haiku 5.5 was graded agentic the passthrough route was empty, so the lint fell through to this chain:
+    // the implicit default, which the catalogue change left on each provider's recommended row.
+    const implicit = resolveRoute({ cfg: {}, context: { agentId: "main" } });
+    expect(lint.source).toBe("platform");
+    expect(routeChain(lint)).toEqual(routeChain(implicit));
+    expect(routeChain(lint)[0]).toBe(realCatalogue.recommended("anthropic").ref);
+    // The passthrough route is not empty on this catalogue, so the lint's chain is the scope's doing.
+    const passthrough = resolveRoute({ cfg: {}, context: PASSTHROUGH_SCOPED });
+    expect(passthrough.source).toBe("capability");
+    expect(routeChain(lint)).not.toEqual(routeChain(passthrough));
+    expect(routeChain(lint)).not.toContain(cheapestAnthropicRow().ref);
+  });
+
+  it("runs on the operator's configured default chain when there is one", () => {
+    connectAnthropic();
+    const cheap = cheapestAnthropicRow();
+    const recommended = realCatalogue.recommended("anthropic");
+    rules({ default: { models: [recommended.ref, cheap.ref] } });
+    const lint = resolveRoute({ cfg: {}, context: LINT });
+    expect(lint.source).toBe("default");
+    expect(routeChain(lint)).toEqual([recommended.ref, cheap.ref]);
+  });
+
+  it("is routed by an operator rule on its scope, and by a rule on the passthrough agent", () => {
+    connectAnthropic();
+    const cheap = cheapestAnthropicRow();
+    rules({
+      rules: [
+        { id: "lint", when: [{ provider: "scope", value: FLOWDOWN_LINT_ROUTING_SCOPE }], use: { models: [cheap.ref] } },
+      ],
+    });
+    const byScope = resolveRoute({ cfg: {}, context: LINT });
+    expect(byScope.source).toBe("rule");
+    expect(byScope.matchedRuleId).toBe("lint");
+    expect(routeChain(byScope)).toEqual([cheap.ref]);
+    // The rule names the lint alone: another run on the passthrough agent keeps its own route.
+    expect(resolveRoute({ cfg: {}, context: PASSTHROUGH_SCOPED }).source).toBe("capability");
+
+    rules({
+      rules: [
+        { id: "passthrough-agent", when: [{ provider: "agent", value: "passthrough" }], use: { models: [cheap.ref] } },
+      ],
+    });
+    const byAgent = resolveRoute({ cfg: {}, context: LINT });
+    expect(byAgent.source).toBe("rule");
+    expect(byAgent.matchedRuleId).toBe("passthrough-agent");
+    expect(routeChain(byAgent)).toEqual([cheap.ref]);
+  });
+
+  it("is no longer matched by a rule on the passthrough scope, which only the role-derived scope carries", () => {
+    // Before it declared a scope, the lint carried "passthrough" from its route role, so a rule on that scope matched
+    // it. No surface ever offered that value (the routing page's scope list, the scope condition's description, the
+    // config-routing skill), and a run carries one scope, so the lint's own scope replaces it.
+    connectAnthropic();
+    rules({
+      rules: [
+        {
+          id: "passthrough-scope",
+          when: [{ provider: "scope", value: "passthrough" }],
+          use: { models: [cheapestAnthropicRow().ref] },
+        },
+      ],
+    });
+    expect(resolveRoute({ cfg: {}, context: PASSTHROUGH_SCOPED }).matchedRuleId).toBe("passthrough-scope");
+    const lint = resolveRoute({ cfg: {}, context: LINT });
+    expect(lint.source).toBe("platform");
+    expect(lint.matchedRuleId).toBeUndefined();
+  });
+
+  it("leaves the passthrough agent's other jobs where they were", () => {
+    connectAnthropic();
+    const cheap = routeChain(resolveRoute({ cfg: {}, context: { need: "cheap" } }));
+    expect(cheap.length).toBeGreaterThan(0);
+    // summarise_file declares its own scope and Fold arrives on its own surface: both run by the cheap need.
+    for (const context of [
+      { agentId: "passthrough", scope: SUMMARISE_FILE_ROUTING_SCOPE },
+      { agentId: "passthrough", surface: "fold" },
+    ]) {
+      const route = resolveRoute({ cfg: {}, context });
+      expect(route.source, JSON.stringify(context)).toBe("need");
+      expect(routeChain(route), JSON.stringify(context)).toEqual(cheap);
+    }
+    // A provider probe's scope names no need and no role: the default chain, as the lint's does.
+    const probe = resolveRoute({ cfg: {}, context: { agentId: "passthrough", scope: "test" } });
+    expect(probe.source).toBe("platform");
+    expect(routeChain(probe)).toEqual(routeChain(resolveRoute({ cfg: {}, context: LINT })));
   });
 });

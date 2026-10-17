@@ -9,6 +9,7 @@ import {
   BUILT_IN_NEEDS,
   builtInNeed,
   describeDefaultRules,
+  FLOWDOWN_LINT_ROUTING_SCOPE,
   SEARCH_RANKING_ROUTING_SCOPE,
   SUMMARISE_FILE_ROUTING_SCOPE,
 } from "./needs.js";
@@ -31,6 +32,12 @@ describe("the built-in needs", () => {
     for (const ctx of [{}, { surface: "ui" }, { surface: "api", scope: "coding" }, { scope: "telephony" }]) {
       expect(builtInNeed(ctx)).toBeUndefined();
     }
+  });
+
+  it("name no need for Flowdown's semantic lint, which runs on the default chain unless a rule routes it", () => {
+    expect(FLOWDOWN_LINT_ROUTING_SCOPE).toBe("flowdown-lint");
+    expect(builtInNeed({ scope: FLOWDOWN_LINT_ROUTING_SCOPE })).toBeUndefined();
+    expect(describeDefaultRules(undefined).map((rule) => rule.scope)).not.toContain(FLOWDOWN_LINT_ROUTING_SCOPE);
   });
 });
 

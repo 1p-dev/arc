@@ -2,6 +2,7 @@ import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { isAgentJailed } from "../../../agents/policy/local-resource-principal.js";
 import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
+import { FLOWDOWN_LINT_ROUTING_SCOPE } from "../../../agents/routing/needs.js";
 import { resolveActiveProjectId, type SkillResolutionContext } from "../../../agents/skills/resolution.js";
 import { isWithin } from "../../../canon/paths.js";
 import {
@@ -565,6 +566,8 @@ function startSemanticLintTask(input: {
 
   let challengeResults: LintResult[] | null = null;
   let challengeError: string | null = null;
+  // Both passes run under the lint's own routing scope, so an operator rule on it routes them and, with none, they
+  // run on the default chain rather than the passthrough capability route (FLOWDOWN_LINT_ROUTING_SCOPE).
   const challengePromise = input.runtime.preparedAgentTask
     .run({
       taskId: `${input.record.id}-challenge`,
@@ -572,6 +575,7 @@ function startSemanticLintTask(input: {
       sourceTool: "flowdown_lint",
       idempotencyKey: `flowdown-lint:${input.record.id}:challenge`,
       agentId: "passthrough",
+      routingScope: FLOWDOWN_LINT_ROUTING_SCOPE,
       suppressResultDelivery: true,
       prompt: `${prompt}\n\nPerform an independent challenge review of the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate the rules in reverse order, try to falsify a pass with concrete source evidence, and return only the required lint result lines. Do not assume that a problem exists.`,
       attachments: attachments(),
@@ -597,6 +601,7 @@ function startSemanticLintTask(input: {
     sourceTool: "flowdown_lint",
     idempotencyKey: `flowdown-lint:${input.record.id}:primary`,
     agentId: "passthrough",
+    routingScope: FLOWDOWN_LINT_ROUTING_SCOPE,
     prompt: `${prompt}\n\nInspect the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate every rule in the listed order, test each proposed pass against the source, and return only the required lint result lines.`,
     attachments: attachments(),
     prepareResult: async ({ text }) => {
