@@ -116,7 +116,15 @@ describe("startPassthroughReaper", () => {
     // A 30s job, as the job orchestrator's recovery sweep is, first due 30s in.
     const sweepTimes: number[] = [];
     const gateway = startMaintenanceScheduler({
-      jobs: [{ name: "thirty-second-job", intervalMs: 30_000, run: () => void sweepTimes.push(Date.now()) }],
+      jobs: [
+        {
+          name: "thirty-second-job",
+          label: "Thirty-second job",
+          description: "Records when it runs, beside the reaper.",
+          intervalMs: 30_000,
+          run: () => void sweepTimes.push(Date.now()),
+        },
+      ],
       acceptRegistrations: true,
       log: { info: () => {}, warn: (line) => schedulerWarnings.push(line), error: () => {} },
     });

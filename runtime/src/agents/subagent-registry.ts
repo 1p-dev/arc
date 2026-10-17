@@ -823,6 +823,9 @@ function startSweeper() {
   try {
     unregisterSweeper = registerMaintenanceJob({
       name: "subagent-registry-sweep",
+      label: "Subagent run cleanup",
+      description:
+        "Deletes finished subagent runs and their sessions once their keep time has passed, and closes runs a restart left open.",
       intervalMs: SWEEP_INTERVAL_MS,
       run: sweepSubagentRuns,
     });

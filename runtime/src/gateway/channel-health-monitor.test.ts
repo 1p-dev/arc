@@ -217,7 +217,14 @@ describe("channel-health-monitor", () => {
       );
       const probe = vi.fn();
       const monitor = startDefaultMonitor(manager, { stopTimeoutMs: 45_000 });
-      registerMaintenanceJob({ name: "health-probe-stand-in", intervalMs: 60_000, initialDelayMs: 6_000, run: probe });
+      registerMaintenanceJob({
+        name: "health-probe-stand-in",
+        label: "Health probe stand-in",
+        description: "Stands in for the health refresh's probes.",
+        intervalMs: 60_000,
+        initialDelayMs: 6_000,
+        run: probe,
+      });
 
       await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
       expect(manager.stopChannel).toHaveBeenCalledWith("whatsapp", "default");

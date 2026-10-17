@@ -536,6 +536,8 @@ export function startChromeMcpSweeper(
     try {
       slot.unregister = registerMaintenanceJob({
         name: CHROME_MCP_SWEEP_JOB,
+        label: "Browser cleanup",
+        description: "Closes browsers left running without an owner, and ones that have sat idle for too long.",
         intervalMs: CHROME_MCP_SWEEP_INTERVAL_MS,
         // Does nothing when no sweeper is active, or the active one is mid-sweep.
         run: () => slot.active?.sweepNow(),

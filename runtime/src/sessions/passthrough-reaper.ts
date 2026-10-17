@@ -1725,6 +1725,9 @@ export function startPassthroughReaper(
   try {
     reaperState.unregister = registerMaintenanceJob({
       name: "passthrough-reaper",
+      label: "Internal session cleanup",
+      description:
+        "Deletes the sessions of the runtime's own model calls, such as chat titles, file summaries and provider tests, once they have gone three days without activity. Chats people started are kept.",
       intervalMs: REAP_INTERVAL_MS,
       initialDelayMs: 0,
       run: () => reapPassthroughSessionsOnce(log, dependencyOverrides),

@@ -411,9 +411,21 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
     slot.unregister?.();
     slot.unregister = null;
     slot.current = self;
+    // Pausable (#69), unlike the health refresh. A check reads the runtime's
+    // channel status, which the channel manager and the adapters write, and
+    // restarts the accounts it finds stale or stopped. The one thing it writes
+    // that others read is the restart-exhausted mark on an account it gives up
+    // on. No channel probe and no provider readiness check depends on it
+    // running, so a pause costs only the automatic restarts until it is
+    // resumed, and the configuration can already turn it off
+    // (`gateway.channelHealthCheckMinutes: 0`, or `healthMonitor.enabled` per
+    // channel or account).
     try {
       slot.unregister = registerMaintenanceJob({
         name: CHANNEL_HEALTH_MONITOR_JOB,
+        label: "Channel restart check",
+        description:
+          "Restarts channel connections that have stopped or gone quiet, within a limit on restarts per hour.",
         intervalMs: checkIntervalMs,
         ceilingMs: stopTimeoutMs + CHANNEL_RESTART_START_ALLOWANCE_MS,
         run: () => slot.current?.runCheck(),

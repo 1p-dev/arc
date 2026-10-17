@@ -358,6 +358,8 @@ export function startAuthHealthCheck(log: Logger): void {
   try {
     unregisterCheck = registerMaintenanceJob({
       name: "auth-health-check",
+      label: "Sign-in token check",
+      description: "Checks the saved provider sign-ins and renews each one about two hours before it expires.",
       intervalMs: CHECK_INTERVAL_MS,
       initialDelayMs: 0,
       run: () => runHealthCheck(log),

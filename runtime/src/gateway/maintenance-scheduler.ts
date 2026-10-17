@@ -114,9 +114,18 @@ export type MaintenanceJob = {
   /**
    * Names the WORK, as the periodic seam's names do: `media-cleanup`, not
    * `maintenance-job-6`. It is the name the event-loop monitor and the
-   * scheduler's own lines report.
+   * scheduler's own lines report, and the one the operator's controls take.
    */
   name: string;
+  /** What the operator reads on Admin > Background Tasks: a short name in sentence case, "Media cleanup". */
+  label: string;
+  /** One plain sentence on what the job does, for the operator: no internal names. */
+  description: string;
+  /**
+   * False for a job other parts of the runtime depend on running on time:
+   * Pause is refused on it, while Run now still works. Defaults to true.
+   */
+  pausable?: boolean;
   intervalMs: number;
   /** Delay before the first run. Defaults to `intervalMs`; 0 runs the job once at start. */
   initialDelayMs?: number;

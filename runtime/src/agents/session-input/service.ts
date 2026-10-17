@@ -1249,6 +1249,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       try {
         unregisterReceiptPrune = registerMaintenanceJob({
           name: "session-input-receipt-prune",
+          label: "Delivery receipt pruning",
+          description:
+            "Deletes old receipts of delivered chat messages, which are kept for a while so that no message is delivered twice.",
           intervalMs: RECEIPT_PRUNE_INTERVAL_MS,
           initialDelayMs: 0,
           run: () => deps.store.pruneReceipts(now() - receiptRetentionMs),

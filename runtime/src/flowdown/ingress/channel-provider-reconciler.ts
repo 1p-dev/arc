@@ -416,6 +416,8 @@ export function startChannelProviderReconciler(): void {
   try {
     state.unregister = registerMaintenanceJob({
       name: CHANNEL_PROVIDER_RECONCILE_JOB,
+      label: "Channel trigger sync",
+      description: "Keeps the channels that flows can be triggered from in step with the channel configuration.",
       intervalMs: RECONCILE_INTERVAL_MS,
       run: reconcileChannelProvidersOnce,
     });

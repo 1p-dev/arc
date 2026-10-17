@@ -114,6 +114,14 @@ export function startGatewayMaintenanceTimers(params: {
   let healthRefreshRuns = 0;
   jobs.push({
     name: "gateway-health-refresh",
+    label: "Channel and provider health check",
+    description:
+      "Probes every connected channel account and refreshes the health that clients are shown for channels, agents and sessions.",
+    // Not pausable (#69): the channel probes run inside this refresh, and the
+    // health every client is sent on connect and by broadcast is the snapshot
+    // it keeps, so a pause would leave all of them showing stale health with
+    // nothing to say why. The operator can still run it now.
+    pausable: false,
     intervalMs: HEALTH_REFRESH_INTERVAL_MS,
     initialDelayMs: 0,
     run: () => {
@@ -211,6 +219,9 @@ export function startGatewayMaintenanceTimers(params: {
   };
   jobs.push({
     name: "gateway-dedupe-sweep",
+    label: "Request and reply cleanup",
+    description:
+      "Forgets old duplicate-request records, stops replies that have run past their time limit, and frees what finished replies left behind.",
     intervalMs: MAINTENANCE_SWEEP_INTERVAL_MS,
     run: runDedupeCleanup,
   });
@@ -243,6 +254,9 @@ export function startGatewayMaintenanceTimers(params: {
 
   jobs.push({
     name: "routing-store-maintenance",
+    label: "Model routing cleanup",
+    description:
+      "Removes expired voice activations, routes for deleted chats and old unavailable marks from the model routing store.",
     intervalMs: 6 * 60 * 60_000,
     run: runRoutingMaintenance,
     onError: (err) => params.logHealth.error(`routing maintenance failed: ${formatError(err)}`),
@@ -265,6 +279,8 @@ export function startGatewayMaintenanceTimers(params: {
 
   jobs.push({
     name: "managed-temp-sweep",
+    label: "Temporary file cleanup",
+    description: "Deletes old temporary files the runtime made and no longer needs.",
     intervalMs: MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS,
     initialDelayMs: 0,
     run: runTempCleanup,
@@ -288,6 +304,8 @@ export function startGatewayMaintenanceTimers(params: {
   };
   jobs.push({
     name: "usage-retention-prune",
+    label: "Usage history pruning",
+    description: "Deletes per-call usage records older than the retention period. Daily spending totals are kept.",
     intervalMs: 60 * 60_000,
     initialDelayMs: 0,
     run: runUsageRetention,
@@ -303,6 +321,8 @@ export function startGatewayMaintenanceTimers(params: {
   // never starts the sweep over a pass still going.
   jobs.push({
     name: "chat-index-orphan-sweep",
+    label: "Chat index cleanup",
+    description: "Removes chat history index entries whose chat no longer exists.",
     intervalMs: ORPHAN_INDEX_SWEEP_INTERVAL_MS,
     run: () => runOrphanIndexSweep(),
   });
@@ -321,6 +341,8 @@ export function startGatewayMaintenanceTimers(params: {
 
     jobs.push({
       name: "media-cleanup",
+      label: "Media cleanup",
+      description: "Deletes stored media files older than the retention time set in the configuration.",
       intervalMs: 60 * 60_000,
       initialDelayMs: 0,
       run: runMediaCleanup,

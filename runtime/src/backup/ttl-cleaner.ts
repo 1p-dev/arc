@@ -60,6 +60,9 @@ export function startBackupTtlCleaner(): void {
   }
   state.unregister = registerMaintenanceJob({
     name: "backup-ttl-cleaner",
+    label: "Backup export cleanup",
+    description:
+      "Withdraws the links to backup exports past their expiry and deletes their files, and ends exports a restart cut off.",
     intervalMs: CLEANER_INTERVAL_MS,
     initialDelayMs: 0,
     run: runOnce,

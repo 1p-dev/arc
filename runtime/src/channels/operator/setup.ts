@@ -442,6 +442,9 @@ export function startOperatorTimeoutSweep(): void {
   }
   slot.unregister = registerMaintenanceJob({
     name: OPERATOR_TIMEOUT_SWEEP_JOB,
+    label: "Operator request timeouts",
+    description:
+      "Times out requests to the operator that have passed their deadline, and deletes their old deliveries.",
     intervalMs: OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS,
     run: () => opTimeoutPastDeadline(),
   });

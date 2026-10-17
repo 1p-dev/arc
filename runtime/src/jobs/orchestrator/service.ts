@@ -398,6 +398,8 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             // 30s on a fresh process, and where the hour left it after an
             // in-process restart, whose stop and start re-register it.
             name: "db-maintenance",
+            label: "Database maintenance",
+            description: "Removes old event and sync records from the database and shrinks its journal file.",
             intervalMs: DB_MAINTENANCE_INTERVAL_MS,
             initialDelayMs: Math.max(POLL_INTERVAL_MS, dbMaintenanceDueInMs()),
             run: () => runDbMaintenance(log),
@@ -407,6 +409,8 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
         registered.push(
           registerMaintenanceJob({
             name: "workspace-sync-operations-poll",
+            label: "Workspace sync check",
+            description: "Checks on workspace syncs in progress and records how each one ended.",
             intervalMs: POLL_INTERVAL_MS,
             run: () => pollRunningSyncOperations(ctx.logger),
             onError: reportFailure("workspace-sync-operations-poll"),
@@ -415,6 +419,9 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
         registered.push(
           registerMaintenanceJob({
             name: "job-orchestration-sweep",
+            label: "Job supervision",
+            description:
+              "Checks running jobs, recovers stalled workers, and sends the notice when a job finishes or is cancelled.",
             intervalMs: POLL_INTERVAL_MS,
             run: runSweep,
           }),

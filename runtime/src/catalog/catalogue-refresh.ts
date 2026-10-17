@@ -378,6 +378,8 @@ export function startCatalogueRefresher(
   };
   const unregister = registerMaintenanceJob({
     name: "model-catalogue-refresh",
+    label: "Model catalogue refresh",
+    description: "Checks for a newer published catalogue of models and prices, and switches to it without a restart.",
     intervalMs: options.intervalMs ?? MODEL_CATALOGUE_REFRESH_INTERVAL_MS,
     initialDelayMs: 0,
     run: () => checkNow(),

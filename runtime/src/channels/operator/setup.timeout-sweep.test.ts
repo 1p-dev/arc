@@ -103,7 +103,13 @@ describe("the operator timeout sweep", () => {
   });
 
   it("still sets the channel up when the sweep cannot be scheduled, and says so", () => {
-    const taken = registerMaintenanceJob({ name: OPERATOR_TIMEOUT_SWEEP_JOB, intervalMs: 60_000, run: () => {} });
+    const taken = registerMaintenanceJob({
+      name: OPERATOR_TIMEOUT_SWEEP_JOB,
+      label: "Name taken",
+      description: "Holds the sweep's name so its own registration is refused.",
+      intervalMs: 60_000,
+      run: () => {},
+    });
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
     expect(() => setUp(logger)).not.toThrow();

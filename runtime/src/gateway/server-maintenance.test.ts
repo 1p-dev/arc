@@ -263,6 +263,8 @@ describe("startGatewayMaintenanceTimers", () => {
     };
     registerMaintenanceJob({
       name: "registered-before-boot",
+      label: "registered-before-boot",
+      description: "A job the test registers.",
       intervalMs: 5 * 60_000,
       initialDelayMs: 0,
       run: recorder.timed("registered-before-boot", 700),
@@ -272,6 +274,8 @@ describe("startGatewayMaintenanceTimers", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     const unregister = registerMaintenanceJob({
       name: "registered-after-boot",
+      label: "registered-after-boot",
+      description: "A job the test registers.",
       intervalMs: 60_000,
       initialDelayMs: 0,
       run: recorder.timed("registered-after-boot", 400),
@@ -306,6 +310,8 @@ describe("startGatewayMaintenanceTimers", () => {
     };
     registerMaintenanceJob({
       name: "registered-once-per-process",
+      label: "registered-once-per-process",
+      description: "A job the test registers.",
       intervalMs: 5 * 60_000,
       initialDelayMs: 0,
       run: recorder.timed("registered-once-per-process", 700),

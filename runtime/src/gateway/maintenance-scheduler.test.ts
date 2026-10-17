@@ -24,6 +24,17 @@ const sleep = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
+/**
+ * A job as these tests write it. The operator's label and description (#69)
+ * are required on a real job; here they are filled in from the name unless a
+ * test sets them.
+ */
+type TestJob = Omit<MaintenanceJob, "label" | "description"> & Partial<Pick<MaintenanceJob, "label" | "description">>;
+
+const withCopy = (job: TestJob): MaintenanceJob => ({ label: job.name, description: `What ${job.name} does.`, ...job });
+
+const register = (job: TestJob): (() => void) => registerMaintenanceJob(withCopy(job));
+
 function createLog() {
   const info = vi.fn<(message: string) => void>();
   const warn = vi.fn<(message: string) => void>();
@@ -34,8 +45,8 @@ function createLog() {
 describe("startMaintenanceScheduler", () => {
   let scheduler: MaintenanceScheduler | null = null;
 
-  const start = (jobs: MaintenanceJob[], log = createLog().log) => {
-    scheduler = startMaintenanceScheduler({ jobs, log });
+  const start = (jobs: TestJob[], log = createLog().log) => {
+    scheduler = startMaintenanceScheduler({ jobs: jobs.map(withCopy), log });
     return scheduler;
   };
 
@@ -575,7 +586,7 @@ describe("startMaintenanceScheduler", () => {
   it("skips a job declared with an unusable interval or a duplicate name, and runs the rest", async () => {
     const { log, error } = createLog();
     const ran: string[] = [];
-    const job = (name: string, intervalMs: number): MaintenanceJob => ({
+    const job = (name: string, intervalMs: number): TestJob => ({
       name,
       intervalMs,
       initialDelayMs: 0,
@@ -692,8 +703,8 @@ describe("registerMaintenanceJob", () => {
     return instance;
   };
   // The gateway's scheduler: the one registrations go to.
-  const startGateway = (jobs: MaintenanceJob[] = [], log = createLog().log) =>
-    track(startMaintenanceScheduler({ jobs, log, acceptRegistrations: true }));
+  const startGateway = (jobs: TestJob[] = [], log = createLog().log) =>
+    track(startMaintenanceScheduler({ jobs: jobs.map(withCopy), log, acceptRegistrations: true }));
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -712,7 +723,7 @@ describe("registerMaintenanceJob", () => {
 
   it("holds a job registered before the gateway's scheduler starts, and runs it from the start behind the boot list", async () => {
     const order: string[] = [];
-    registerMaintenanceJob({
+    register({
       name: "registered-early",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -749,7 +760,7 @@ describe("registerMaintenanceJob", () => {
   it("counts a held job's initial delay from its registration, as its own timer would have", async () => {
     const runs: number[] = [];
     const t0 = Date.now();
-    registerMaintenanceJob({
+    register({
       name: "held",
       intervalMs: 60_000,
       initialDelayMs: 10_000,
@@ -769,7 +780,7 @@ describe("registerMaintenanceJob", () => {
 
   it("never runs a held job unregistered before the start, and frees its name", async () => {
     const withdrawn = vi.fn();
-    const unregister = registerMaintenanceJob({
+    const unregister = register({
       name: "withdrawn",
       intervalMs: 1_000,
       initialDelayMs: 0,
@@ -784,7 +795,7 @@ describe("registerMaintenanceJob", () => {
     expect(gateway.snapshot().jobs).toEqual([]);
 
     const again = vi.fn();
-    registerMaintenanceJob({ name: "withdrawn", intervalMs: 1_000, initialDelayMs: 0, run: again });
+    register({ name: "withdrawn", intervalMs: 1_000, initialDelayMs: 0, run: again });
     await vi.advanceTimersByTimeAsync(100);
     expect(again).toHaveBeenCalledTimes(1);
     expect(withdrawn).not.toHaveBeenCalled();
@@ -797,7 +808,7 @@ describe("registerMaintenanceJob", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     const registeredAt = Date.now();
-    registerMaintenanceJob({
+    register({
       name: "late",
       intervalMs: 10_000,
       initialDelayMs: 2_000,
@@ -850,7 +861,7 @@ describe("registerMaintenanceJob", () => {
           events.push("first");
           setTimeout(() => events.push("timer queued by first"), 0);
           // Registered from inside another job's run, and due at once.
-          registerMaintenanceJob({
+          register({
             name: "late-from-inside",
             intervalMs: 60_000,
             initialDelayMs: 0,
@@ -864,7 +875,7 @@ describe("registerMaintenanceJob", () => {
     const t0 = Date.now();
 
     await vi.advanceTimersByTimeAsync(500);
-    registerMaintenanceJob({
+    register({
       name: "late-while-held",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -903,7 +914,7 @@ describe("registerMaintenanceJob", () => {
       },
     ]);
     const t0 = Date.now();
-    const unregister = registerMaintenanceJob({
+    const unregister = register({
       name: "leaving",
       intervalMs: 5_000,
       initialDelayMs: 0,
@@ -936,7 +947,7 @@ describe("registerMaintenanceJob", () => {
   it("stop() still waits for the run of a job unregistered while it ran", async () => {
     let finishRun = () => {};
     const gateway = startGateway();
-    const unregister = registerMaintenanceJob({
+    const unregister = register({
       name: "leaving",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -967,7 +978,7 @@ describe("registerMaintenanceJob", () => {
     const starts: string[] = [];
     let finishOld = () => {};
     startGateway();
-    const unregisterOld = registerMaintenanceJob({
+    const unregisterOld = register({
       name: "reloaded",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -983,7 +994,7 @@ describe("registerMaintenanceJob", () => {
     await vi.advanceTimersByTimeAsync(2_000);
 
     unregisterOld();
-    registerMaintenanceJob({
+    register({
       name: "reloaded",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -1005,46 +1016,42 @@ describe("registerMaintenanceJob", () => {
 
   it("refuses a second registration of a name until the first is unregistered", () => {
     const run = () => {};
-    const unregisterHeld = registerMaintenanceJob({ name: "twice", intervalMs: 1_000, run });
+    const unregisterHeld = register({ name: "twice", intervalMs: 1_000, run });
     // While it is held for a scheduler that has not started ...
-    expect(() => registerMaintenanceJob({ name: "twice", intervalMs: 1_000, run })).toThrow(
+    expect(() => register({ name: "twice", intervalMs: 1_000, run })).toThrow(
       'Maintenance job "twice" is already registered. Call the unregister function its registration returned before registering it again',
     );
 
     startGateway([{ name: "boot-job", intervalMs: 1_000, run }]);
     // ... once it has joined the running one ...
-    expect(() => registerMaintenanceJob({ name: "twice", intervalMs: 1_000, run })).toThrow(
+    expect(() => register({ name: "twice", intervalMs: 1_000, run })).toThrow(
       'Maintenance job "twice" is already registered',
     );
     // ... and for a name a boot job has.
-    expect(() => registerMaintenanceJob({ name: "boot-job", intervalMs: 1_000, run })).toThrow(
+    expect(() => register({ name: "boot-job", intervalMs: 1_000, run })).toThrow(
       'Maintenance job "boot-job" is already registered',
     );
 
     unregisterHeld();
-    expect(() => registerMaintenanceJob({ name: "twice", intervalMs: 1_000, run })).not.toThrow();
+    expect(() => register({ name: "twice", intervalMs: 1_000, run })).not.toThrow();
   });
 
   it("refuses a registration with unusable timing, and holds no name for it", () => {
     const run = () => {};
-    expect(() => registerMaintenanceJob({ name: "bad", intervalMs: 0, run })).toThrow(
+    expect(() => register({ name: "bad", intervalMs: 0, run })).toThrow(
       'Maintenance job "bad" cannot be registered: its timing is unusable (intervalMs=0 initialDelayMs=0 ceilingMs=30000)',
     );
     startGateway();
-    expect(() => registerMaintenanceJob({ name: "bad", intervalMs: 1_000, ceilingMs: Number.NaN, run })).toThrow(
-      "ceilingMs=NaN",
-    );
-    expect(() => registerMaintenanceJob({ name: "bad", intervalMs: 1_000, initialDelayMs: -1, run })).toThrow(
-      "initialDelayMs=-1",
-    );
-    expect(() => registerMaintenanceJob({ name: "bad", intervalMs: 1_000, run })).not.toThrow();
+    expect(() => register({ name: "bad", intervalMs: 1_000, ceilingMs: Number.NaN, run })).toThrow("ceilingMs=NaN");
+    expect(() => register({ name: "bad", intervalMs: 1_000, initialDelayMs: -1, run })).toThrow("initialDelayMs=-1");
+    expect(() => register({ name: "bad", intervalMs: 1_000, run })).not.toThrow();
   });
 
   it("rejects a held registration whose name a boot job already has, and keeps the boot job", async () => {
     const { log, error } = createLog();
     const heldRun = vi.fn();
     const bootRun = vi.fn();
-    const unregister = registerMaintenanceJob({
+    const unregister = register({
       name: "shared-name",
       intervalMs: 1_000,
       initialDelayMs: 0,
@@ -1073,7 +1080,7 @@ describe("registerMaintenanceJob", () => {
     const runs: number[] = [];
     const t0 = Date.now();
     const first = startGateway();
-    registerMaintenanceJob({
+    register({
       name: "process-wide",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -1100,7 +1107,7 @@ describe("registerMaintenanceJob", () => {
     const starts: number[] = [];
     const t0 = Date.now();
     const first = startGateway();
-    registerMaintenanceJob({
+    register({
       name: "slow",
       intervalMs: 60_000,
       initialDelayMs: 0,
@@ -1126,11 +1133,11 @@ describe("registerMaintenanceJob", () => {
     const first = startGateway();
     await first.stop();
 
-    registerMaintenanceJob({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run });
+    register({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run });
     // Held, so the name is taken.
-    expect(() =>
-      registerMaintenanceJob({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run }),
-    ).toThrow(/already registered/);
+    expect(() => register({ name: "between-restarts", intervalMs: 1_000, initialDelayMs: 0, run })).toThrow(
+      /already registered/,
+    );
     await vi.advanceTimersByTimeAsync(10_000);
     expect(run).not.toHaveBeenCalled();
     expect(first.snapshot().jobs).toEqual([]);
@@ -1144,7 +1151,7 @@ describe("registerMaintenanceJob", () => {
     const { log, info } = createLog();
     const run = vi.fn();
     const first = startGateway([], log);
-    const unregister = registerMaintenanceJob({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run });
+    const unregister = register({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run });
     await vi.advanceTimersByTimeAsync(100);
     expect(run).toHaveBeenCalledTimes(1);
 
@@ -1162,7 +1169,7 @@ describe("registerMaintenanceJob", () => {
     expect(second.snapshot().jobs).toEqual([]);
 
     const again = vi.fn();
-    registerMaintenanceJob({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run: again });
+    register({ name: "owner-stopped", intervalMs: 1_000, initialDelayMs: 0, run: again });
     await vi.advanceTimersByTimeAsync(100);
     expect(again).toHaveBeenCalledTimes(1);
   });

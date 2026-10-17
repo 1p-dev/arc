@@ -100,6 +100,8 @@ function scheduleSkillCatalogSweep(): void {
   try {
     state.unregisterSweep = registerMaintenanceJob({
       name: "skill-catalog-sweep",
+      label: "Skill catalogue refresh",
+      description: "Picks up skills that were added, changed or removed on disk.",
       intervalMs: SKILL_CATALOG_SWEEP_INTERVAL_MS,
       run: sweepSkillCatalog,
     });
