@@ -1,3 +1,4 @@
+import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
 import {
   buildMaintenanceTasksList,
   describeMaintenanceTaskRefusal,
@@ -69,14 +70,16 @@ function controlHandler(method: string, action: ControlAction): GatewayRequestHa
       return;
     }
     const result: MaintenanceTaskControlResult = control[action](name);
-    const connId = client?.connId ?? "in-process";
+    // Who did it, as config.patch and update.run log it: a tenant's log keeps no
+    // connect line to tie a connection id to a device or an address.
+    const actor = formatControlPlaneActor(resolveControlPlaneActor(client ?? null));
     if (result.ok) {
-      context.logGateway.info(`evt=maintenance_task_control action=${action} name=${name} outcome=ok connId=${connId}`);
+      context.logGateway.info(`evt=maintenance_task_control action=${action} name=${name} outcome=ok ${actor}`);
       respond(true, { task: result.task }, undefined);
       return;
     }
     context.logGateway.info(
-      `evt=maintenance_task_control action=${action} name=${name} outcome=refused reason=${result.refusal} connId=${connId}`,
+      `evt=maintenance_task_control action=${action} name=${name} outcome=refused reason=${result.refusal} ${actor}`,
     );
     const { message, nextAction } = describeMaintenanceTaskRefusal(result.refusal, name, result.task);
     respond(

@@ -51,7 +51,8 @@
  * - Beside the hourly window the summary line reports, a second window counts
  *   from the scheduler's start. The last run that finished is kept apart from
  *   the run in flight, and a failure's message is passed through the log
- *   redaction before anyone with read access sees it.
+ *   redaction, then cut to 500 characters, as it is kept: the list, every
+ *   control's answer and `snapshot()` all carry that one text.
  * - A pause lives on this scheduler, by job name, in memory only. A job taken
  *   out and registered again on it stays paused; the next scheduler (an
  *   in-process restart) starts with nothing paused, and the registrations it
@@ -62,8 +63,14 @@
  *   the rules every run keeps: it starts from a fresh timer, never while another
  *   run holds the queue, and never over a run of its own. A run past its
  *   ceiling has released the queue, so Run now may start beside it, as any due
- *   job may. On a paused job it runs once and the job stays paused, and a pause
- *   drops a Run now still queued.
+ *   job may. Right after a run that was a Run now, the earliest due job goes
+ *   before the next Run now: requests that keep arriving while each other runs
+ *   (Run now on two jobs in turn) would otherwise hold every due job off for
+ *   as long as they kept coming, the health check that cannot be paused
+ *   included. The run is told it was asked for (`requested`), so a job that
+ *   skips a run it thinks too soon (its own once-an-hour window) does the
+ *   work the operator was told it would. On a paused job it runs once and the
+ *   job stays paused, and a pause drops a Run now still queued.
  *
  * Jobs that start outside the gateway's boot list (a plugin service's `start()`,
  * a boot module, a feature armed on first use) join through
@@ -94,6 +101,15 @@
  *   stop and registers them again in its start, as before. A held job never
  *   runs until a scheduler takes it, so one registered during the last
  *   shutdown is simply never run.
+ * - A run still in flight when that scheduler stops (its stop gave up waiting
+ *   for it) is handed on by name the same way: the next gateway scheduler
+ *   counts the name as in flight until the run settles, so a job never
+ *   overlaps its previous self across a restart, whether it was registered or
+ *   is a boot job the next gateway declares again. It does not start on
+ *   schedule, Run now on it is refused, and its row shows the run. That run
+ *   holds no queue there: as with a run released past its ceiling, by the time
+ *   the stop's wait ran out it was waiting on I/O, since that timer only fires
+ *   while the loop is free.
  * - A process that runs no gateway takes registrations only if it starts a
  *   scheduler of its own that does. The node host does (`runNodeHost`), because
  *   the browser runtime it hosts registers its sweep. In a process with
@@ -106,10 +122,12 @@
  */
 
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
+import { REDACT_REGEX_CHUNK_THRESHOLD } from "../logging/redact-bounded.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  clipMaintenanceTaskFailureMessage,
   type MaintenanceTaskControlResult,
   type MaintenanceTaskRefusal,
   type MaintenanceTasksControl,
@@ -140,11 +158,13 @@ const OVERRUN_REPORT_MAX_GAP_MS = 10 * 60_000;
 // into a busy loop.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
-// The most of a failure message that goes through redaction. The list shows
-// 500 characters of it (`MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS`), and a
-// secret that starts inside those ends long before this, so cutting here first
-// never splits one the redaction would have found.
-const FAILURE_MESSAGE_REDACT_MAX_CHARS = 8_192;
+// The most of a failure message that goes through redaction, before the first
+// 500 characters (`MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS`) are kept. Up to
+// this length the redaction runs each pattern over the whole text in one pass,
+// with no chunk boundary to split a secret at, and a secret that starts inside
+// the 500 characters kept would have to be longer than this for the cut to hide
+// its end. The cut is only there to bound the regex work on a huge message.
+const FAILURE_MESSAGE_REDACT_MAX_CHARS = REDACT_REGEX_CHUNK_THRESHOLD;
 
 // Monotonic, so that a wall-clock step moves no due time and inflates no duration.
 const monotonicNow = (): number => performance.now();
@@ -170,10 +190,25 @@ export type MaintenanceJob = {
   initialDelayMs?: number;
   /** Defaults to `DEFAULT_MAINTENANCE_JOB_CEILING_MS`. */
   ceilingMs?: number;
-  /** One run. A returned promise holds the queue until it settles or passes the ceiling. */
-  run: () => unknown;
+  /**
+   * One run. A returned promise holds the queue until it settles or passes the
+   * ceiling. A throw or rejection is the run's failure, which Background Tasks
+   * shows: a job that logs a failure itself throws it on, and lets `onError`
+   * write its line, rather than catching it here.
+   */
+  run: (context: MaintenanceRunContext) => unknown;
   /** Takes a throw or rejection. Without it the scheduler logs the failure itself. */
   onError?: (err: unknown) => void;
+};
+
+/** What a run is told. */
+export type MaintenanceRunContext = {
+  /**
+   * True when the operator asked for this run (Run now). A job that skips a run
+   * it thinks too soon, such as one that keeps its own once-an-hour window,
+   * does the work anyway: the operator was told it would run.
+   */
+  requested: boolean;
 };
 
 export type MaintenanceJobStats = {
@@ -189,7 +224,7 @@ export type MaintenanceJobStats = {
   lastDurationMs: number | null;
   maxDurationMs: number | null;
   lastOutcome: "ok" | "failed" | null;
-  /** The last failure's message, redacted. */
+  /** The last failure's message, redacted and cut to 500 characters. */
   lastError: string | null;
   /** Wall-clock start of the run still in flight, if any. */
   inFlightSince: number | null;
@@ -262,7 +297,7 @@ type JobRecord = {
   current: JobRun | null;
   overCeiling: number;
   lastRun: FinishedRun | null;
-  /** `at` is wall-clock time; `message` has been through the log redaction. */
+  /** `at` is wall-clock time; `message` has been through the log redaction and is at most 500 characters. */
   lastFailure: { at: number; message: string } | null;
   /** Since the last summary line, which empties it. */
   window: SummaryWindow;
@@ -272,14 +307,23 @@ type JobRecord = {
   runNow: { order: number; requestedAt: number } | null;
 };
 
-type JobRun = {
-  record: JobRecord;
+/**
+ * A run in flight as a queue sees it: one this scheduler started, or one the
+ * previous scheduler left unfinished when it stopped.
+ */
+type InFlightRun = {
+  name: string;
   /** Monotonic. */
   startedAt: number;
   startedAtWall: number;
   settled: Promise<void>;
-  ceilingTimer: ReturnType<typeof setTimeout> | null;
+  /** True once the run is past its ceiling and has released the queue that started it. */
   overrunning: boolean;
+};
+
+type JobRun = InFlightRun & {
+  record: JobRecord;
+  ceilingTimer: ReturnType<typeof setTimeout> | null;
 };
 
 /** Why a job cannot join a scheduler. */
@@ -324,6 +368,13 @@ type RegistrationState = {
    * unregister is called, not as long as the scheduler it joined.
    */
   registrations: Map<string, Registration>;
+  /**
+   * The runs a scheduler that took registrations left in flight when it
+   * stopped, by job name, each until it settles. The next such scheduler counts
+   * these names as in flight, so no job overlaps its previous self across an
+   * in-process restart.
+   */
+  carriedRuns: Map<string, InFlightRun>;
 };
 
 // On globalThis under Symbol.for: the plugin loader evaluates core modules a
@@ -332,10 +383,14 @@ type RegistrationState = {
 const REGISTRATION_STATE_KEY = Symbol.for("player-one.gateway.maintenance-registrations");
 
 function registrationState(): RegistrationState {
-  return resolveGlobalSingleton<RegistrationState>(REGISTRATION_STATE_KEY, () => ({
+  const state = resolveGlobalSingleton<RegistrationState>(REGISTRATION_STATE_KEY, () => ({
     target: null,
     registrations: new Map(),
+    carriedRuns: new Map(),
   }));
+  // A state made by a copy of this module from before the field existed.
+  state.carriedRuns ??= new Map();
+  return state;
 }
 
 // For the lines written on a caller's behalf: a logger that throws must not undo
@@ -406,11 +461,14 @@ function countRun(window: SummaryWindow, durationMs: number, syncMs: number, fai
 /**
  * A failure's message as anyone with read access may see it: through the log
  * redaction, whatever the logs' own redaction setting, since the page is not a
- * log. The list cuts it to its own limit.
+ * log, then cut to its limit. Redacted before it is cut, so the cut never
+ * splits a secret the redaction would have masked.
  */
 function readerFailureMessage(err: unknown): string {
   try {
-    return redactSensitiveText(formatError(err).slice(0, FAILURE_MESSAGE_REDACT_MAX_CHARS), { mode: "tools" });
+    return clipMaintenanceTaskFailureMessage(
+      redactSensitiveText(formatError(err).slice(0, FAILURE_MESSAGE_REDACT_MAX_CHARS), { mode: "tools" }),
+    );
   } catch {
     return "The failure message could not be read.";
   }
@@ -501,11 +559,12 @@ export function registerMaintenanceJob(job: MaintenanceJob): () => void {
   };
 }
 
-/** Forgets every registration and which scheduler takes them. Tests only. */
+/** Forgets every registration, which scheduler takes them, and the runs carried between schedulers. Tests only. */
 export function __resetMaintenanceRegistrationsForTest(): void {
   const state = registrationState();
   state.target = null;
   state.registrations.clear();
+  state.carriedRuns.clear();
 }
 
 export function startMaintenanceScheduler(opts: {
@@ -576,9 +635,12 @@ export function startMaintenanceScheduler(opts: {
   let holder: JobRun | null = null;
   /**
    * Every run in flight, by job name: the one holding the queue, any released
-   * past its ceiling, and the last run of a job taken out while it ran.
+   * past its ceiling, the last run of a job taken out while it ran, and any the
+   * previous scheduler left unfinished when it stopped.
    */
-  const runsInFlight = new Map<string, JobRun>();
+  const runsInFlight = new Map<string, InFlightRun>();
+  /** True when the last run started was a Run now, so the next turn goes to a due job first. */
+  let lastStartWasRunNow = false;
   let stopped = false;
   let stopping: Promise<MaintenanceSchedulerStopResult> | null = null;
   let summaryWindowStartedAt = startedAt;
@@ -619,6 +681,49 @@ export function startMaintenanceScheduler(opts: {
     attachWaitingRegistrations(state);
   };
 
+  // A run this scheduler cannot wait for any longer still runs, so the next
+  // gateway scheduler must count its name as in flight until it settles: the
+  // job is registered again there, or declared again in the boot list.
+  const carryRunsInFlight = (): void => {
+    if (!registrationTarget) {
+      return;
+    }
+    const carried = registrationState().carriedRuns;
+    for (const run of runsInFlight.values()) {
+      carried.set(run.name, run);
+      void run.settled.then(() => {
+        if (carried.get(run.name) === run) {
+          carried.delete(run.name);
+        }
+      });
+    }
+  };
+
+  // The other half: takes on, as in flight, the runs the previous gateway
+  // scheduler left unfinished, and arms the queue again as each one settles.
+  const adoptCarriedRuns = (): void => {
+    const adopted: string[] = [];
+    for (const run of registrationState().carriedRuns.values()) {
+      if (runsInFlight.has(run.name)) {
+        continue;
+      }
+      runsInFlight.set(run.name, run);
+      adopted.push(run.name);
+      void run.settled.then(() => {
+        if (runsInFlight.get(run.name) === run) {
+          runsInFlight.delete(run.name);
+          arm();
+        }
+      });
+    }
+    if (adopted.length > 0) {
+      say(
+        "info",
+        `evt=maintenance_runs_carried_over names=${adopted.join(",")}; each counts as in flight here until it finishes, so its job does not start over it`,
+      );
+    }
+  };
+
   const arm = (): void => {
     if (timer) {
       clearTimeout(timer);
@@ -649,7 +754,11 @@ export function startMaintenanceScheduler(opts: {
     timer = setTimeout(onTimer, timerDelay(earliest - monotonicNow()));
   };
 
-  /** The Run now asked for first, or else the earliest due job that is not paused. */
+  /**
+   * The Run now asked for first, or else the earliest due job that is not
+   * paused; but right after a Run now, the earliest due job first, so Run now
+   * requests that keep coming never hold the schedule off.
+   */
   const pickNext = (now: number): JobRecord | undefined => {
     let queued: JobRecord | undefined;
     let due: JobRecord | undefined;
@@ -667,6 +776,9 @@ export function startMaintenanceScheduler(opts: {
       if (!pausedAt.has(record.job.name) && record.nextDueAt <= now && (!due || record.nextDueAt < due.nextDueAt)) {
         due = record;
       }
+    }
+    if (lastStartWasRunNow && due) {
+      return due;
     }
     return queued ?? due;
   };
@@ -731,6 +843,7 @@ export function startMaintenanceScheduler(opts: {
       markSettled = resolve;
     });
     const run: JobRun = {
+      name: record.job.name,
       record,
       startedAt: monotonicNow(),
       startedAtWall: Date.now(),
@@ -739,8 +852,10 @@ export function startMaintenanceScheduler(opts: {
       overrunning: false,
     };
     record.current = run;
-    // A Run now is used up by the run it asked for.
+    // A Run now is used up by the run it asked for, which is told so.
+    const requested = record.runNow !== null;
     record.runNow = null;
+    lastStartWasRunNow = requested;
     holder = run;
     runsInFlight.set(record.job.name, run);
 
@@ -839,7 +954,7 @@ export function startMaintenanceScheduler(opts: {
 
     let result: unknown;
     try {
-      result = runPeriodicTask(record.job.name, record.job.run, settledByScheduler);
+      result = runPeriodicTask(record.job.name, () => record.job.run({ requested }), settledByScheduler);
     } catch (err) {
       syncMs = monotonicNow() - run.startedAt;
       finish({ err });
@@ -865,6 +980,9 @@ export function startMaintenanceScheduler(opts: {
       clearTimeout(timer);
       timer = null;
     }
+    // Before the registrations go: another gateway scheduler still running
+    // (only tests start two) takes them at once, and with them these runs.
+    carryRunsInFlight();
     releaseRegistrations();
     // Including the run of a job taken out while it ran: shutdown waits for it too.
     const inFlight = [...runsInFlight.values()];
@@ -882,13 +1000,14 @@ export function startMaintenanceScheduler(opts: {
         const now = monotonicNow();
         const left: string[] = [];
         for (const run of inFlight) {
-          if (run.record.current !== run) {
+          // Still in flight: a run leaves this map as it settles.
+          if (runsInFlight.get(run.name) !== run) {
             continue;
           }
-          left.push(run.record.job.name);
+          left.push(run.name);
           try {
             log.warn(
-              `evt=maintenance_stop_timed_out name=${run.record.job.name} elapsedMs=${Math.round(now - run.startedAt)} timeoutMs=${timeoutMs}; shutdown continues without it`,
+              `evt=maintenance_stop_timed_out name=${run.name} elapsedMs=${Math.round(now - run.startedAt)} timeoutMs=${timeoutMs}; shutdown continues without it`,
             );
           } catch {
             // The stop resolves whatever the logger does.
@@ -1063,6 +1182,9 @@ export function startMaintenanceScheduler(opts: {
     if ("reason" in admitted) {
       return admitted;
     }
+    // A registration handed over by a gateway scheduler that stopped while
+    // this one runs (only tests start two) brings that scheduler's run with it.
+    adoptCarriedRuns();
     say(
       "info",
       `evt=maintenance_job_registered name=${job.name} intervalMs=${job.intervalMs} ceilingMs=${admitted.ceilingMs} dueInMs=${Math.max(0, Math.round(admitted.nextDueAt - monotonicNow()))}`,
@@ -1076,6 +1198,9 @@ export function startMaintenanceScheduler(opts: {
 
   if (opts.acceptRegistrations) {
     registrationTarget = { add, log };
+    // Before any job can be armed: a boot job or a registration of a name with
+    // a carried run in flight waits for that run.
+    adoptCarriedRuns();
     const state = registrationState();
     state.target = registrationTarget;
     attachWaitingRegistrations(state);

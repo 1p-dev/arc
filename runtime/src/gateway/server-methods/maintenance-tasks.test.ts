@@ -111,6 +111,9 @@ function fakeControl(initial: MaintenanceTaskView[], opts: { stopped?: boolean }
   return fake;
 }
 
+/** The control-plane actor fields the client above logs as. */
+const ACTOR = "actor=webchat-ui device=device-test-1 ip=203.0.113.7 conn=conn-1";
+
 async function call(
   method: Method,
   params: Record<string, unknown>,
@@ -124,7 +127,12 @@ async function call(
     respond: (ok: boolean, payload?: unknown, error?: Result["error"]) => {
       result = { ok, payload, error };
     },
-    client: { connId: "conn-1" },
+    // A web UI client as the gateway sees it after connect. A documentation address, not a real one.
+    client: {
+      connId: "conn-1",
+      clientIp: "203.0.113.7",
+      connect: { client: { id: "webchat-ui" }, device: { id: "device-test-1" } },
+    },
     context: { maintenanceTasks, logGateway: { info: (line: string) => logged.push(line) } },
   } as unknown as Parameters<typeof handler>[0]);
   if (!result) {
@@ -182,7 +190,8 @@ describe("maintenance.tasks.pause, resume and runNow", () => {
       nextDueAt: null,
     });
     expect(paused.logged).toEqual([
-      "evt=maintenance_task_control action=pause name=media-cleanup outcome=ok connId=conn-1",
+      // Who did it, for a tenant's log, which keeps no connect line to tie a connection to a device.
+      `evt=maintenance_task_control action=pause name=media-cleanup outcome=ok ${ACTOR}`,
     ]);
 
     const resumed = await call("maintenance.tasks.resume", { name: "media-cleanup" }, control);
@@ -222,7 +231,7 @@ describe("maintenance.tasks.pause, resume and runNow", () => {
     expect(details).toMatchObject({ reason, name, nextAction });
     expect(details.task === null).toBe(reason === "unknown_task");
     expect(result.logged).toEqual([
-      `evt=maintenance_task_control action=${method.slice("maintenance.tasks.".length)} name=${name} outcome=refused reason=${reason} connId=conn-1`,
+      `evt=maintenance_task_control action=${method.slice("maintenance.tasks.".length)} name=${name} outcome=refused reason=${reason} ${ACTOR}`,
     ]);
   });
 

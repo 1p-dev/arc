@@ -1366,6 +1366,53 @@ describe("the operator's controls", () => {
     });
   });
 
+  // A key far into a long message used to reach the controls' answers (and a
+  // refusal's `details.task`), which carried the 8 KB the redaction saw, cut
+  // before the key's end line so the redaction missed it. One message is kept
+  // now, redacted and then cut, and every answer carries it.
+  it("keeps one redacted failure message of at most 500 characters, whichever answer carries it", async () => {
+    // A PEM block, built at run time so no literal key sits in the source.
+    const line = ["QUJD", "REVG", "R0hJ", "SktM"].join("").repeat(16);
+    const body = Array.from({ length: 40 }, () => line).join("\n");
+    const label = ["FAKE", "TEST", "KEY"].join(" ");
+    const pem = [`-----BEGIN ${label}-----`, body, `-----END ${label}-----`].join("\n");
+    let message = `${"x".repeat(7_000)} key: ${pem}`;
+    const instance = start([
+      {
+        name: "leaky",
+        intervalMs: 600_000,
+        initialDelayMs: 0,
+        run: () => {
+          throw new Error(message);
+        },
+        onError: () => {},
+      },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    const answers = [
+      instance.tasks.runNow("leaky").task?.lastFailure?.message,
+      instance.tasks.runNow("leaky").task?.lastFailure?.message,
+      instance.tasks.resume("leaky").task?.lastFailure?.message,
+      task(instance, "leaky").lastFailure?.message,
+      instance.snapshot().jobs[0]?.lastError,
+    ];
+    for (const answer of answers) {
+      expect(answer).toHaveLength(500);
+      expect(answer?.endsWith("…")).toBe(true);
+      expect(answer).not.toContain(line.slice(0, 32));
+    }
+
+    // A key at the start of the message is masked whole before the cut.
+    message = `upstream said: ${pem}`;
+    await vi.advanceTimersByTimeAsync(100);
+    const masked = task(instance, "leaky").lastFailure?.message ?? "";
+    expect(masked.startsWith("upstream said: -----BEGIN FAKE TEST KEY-----")).toBe(true);
+    expect(masked).toContain("…redacted…");
+    expect(masked).not.toContain(line.slice(0, 32));
+    expect(masked.length).toBeLessThanOrEqual(500);
+  });
+
   it("counts this hour and since the start apart: the summary line empties the first and never the second", async () => {
     const { log, info } = createLog();
     let fail = false;
@@ -1582,9 +1629,62 @@ describe("the operator's controls", () => {
       // The loop gets its turn before the next run starts.
       "timer queued as the holder ended",
       "asked-first",
-      "asked-second",
+      // Right after a Run now the earliest due job goes before the next one,
+      // so Run now requests can never hold the schedule off.
       "due",
+      "asked-second",
     ]);
+  });
+
+  it("never lets Run now requests that keep coming hold the due jobs off, the one that cannot be paused included", async () => {
+    const runs: string[] = [];
+    const slow = (name: string, ms: number) => async () => {
+      runs.push(name);
+      await sleep(ms);
+    };
+    const instance = start([
+      { name: "health", pausable: false, intervalMs: 200, initialDelayMs: 0, run: slow("health", 5) },
+      { name: "a", intervalMs: 600_000, run: slow("a", 30) },
+      { name: "b", intervalMs: 600_000, run: slow("b", 30) },
+    ]);
+    await vi.advanceTimersByTimeAsync(100);
+    runs.length = 0;
+
+    // Run now on a and on b in turn, each asked for while the other runs, so
+    // neither is ever refused as running or queued: a script, or an operator
+    // clicking two slow tasks, for two seconds.
+    for (let elapsed = 0; elapsed < 2_000; elapsed += 2) {
+      instance.tasks.runNow("a");
+      instance.tasks.runNow("b");
+      await vi.advanceTimersByTimeAsync(2);
+    }
+
+    const count = (name: string) => runs.filter((run) => run === name).length;
+    // Due ten times over the two seconds, and run each time within one Run now
+    // (30 ms) of falling due. Without the rule it ran not once.
+    expect(count("health")).toBeGreaterThanOrEqual(8);
+    expect(count("a")).toBeGreaterThanOrEqual(20);
+    expect(count("b")).toBeGreaterThanOrEqual(20);
+  });
+
+  it("tells a run whether the operator asked for it", async () => {
+    const asked: boolean[] = [];
+    const instance = start([
+      {
+        name: "throttled",
+        intervalMs: 10_000,
+        initialDelayMs: 0,
+        run: ({ requested }) => {
+          asked.push(requested);
+        },
+      },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    instance.tasks.runNow("throttled");
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toEqual([false, true, false]);
   });
 
   it("refuses Run now on a job with a run in flight, past its ceiling too, and lets others run beside that one", async () => {
@@ -1765,11 +1865,146 @@ describe("the operator's controls", () => {
     void first.stop({ timeoutMs: 0 });
 
     const second = start([{ name: "boot", intervalMs: 60_000, run: () => {} }], { gateway: true });
+    // Not paused, which would win the status slot: "boot" shows the run the
+    // first scheduler left in flight, which it waits for.
     expect(second.tasks.listTasks().tasks.map((view) => [view.name, view.status, view.runNowRequestedAt])).toEqual([
-      ["boot", "waiting", null],
+      ["boot", "running", null],
       ["process-wide", "waiting", null],
     ]);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(runs).toEqual([t0 + 5_000]);
+  });
+
+  // The stop waits five seconds for runs in flight and then lets shutdown go
+  // on. The run it gave up on still runs, and the next scheduler takes the job
+  // over: without the hand-over it saw no run in flight, showed the job as
+  // waiting and started a second copy beside the first on Run now.
+  it("never starts a registered job over the run the stopped scheduler left in flight", async () => {
+    const { log, info } = createLog();
+    const events: string[] = [];
+    let finishRun = () => {};
+    const t0 = Date.now();
+    const first = start([], { gateway: true });
+    register({
+      name: "slow-reg",
+      intervalMs: 60_000,
+      initialDelayMs: 0,
+      run: () => {
+        events.push(`start@${Date.now() - t0}`);
+        return new Promise<void>((resolve) => {
+          finishRun = () => {
+            events.push(`end@${Date.now() - t0}`);
+            resolve();
+          };
+        });
+      },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    const stopping = first.stop({ timeoutMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(stopping).resolves.toEqual({ timedOut: true, running: ["slow-reg"] });
+
+    const second = start([], { gateway: true, log });
+    expect(info.mock.calls.map(([message]) => message)).toContain(
+      "evt=maintenance_runs_carried_over names=slow-reg; each counts as in flight here until it finishes, so its job does not start over it",
+    );
+    expect(task(second, "slow-reg")).toMatchObject({ status: "running", runningSince: t0 });
+    expect(second.tasks.runNow("slow-reg")).toMatchObject({ ok: false, refusal: "already_running" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(events).toEqual(["start@0"]);
+
+    // Once it settles the job is free again: Run now starts it, after the end.
+    finishRun();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(task(second, "slow-reg")).toMatchObject({ status: "waiting", runningSince: null, nextDueAt: t0 + 60_000 });
+    expect(second.tasks.runNow("slow-reg").ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(events).toEqual(["start@0", "end@15100", expect.stringMatching(/^start@151\d\d$/)]);
+  });
+
+  it("holds a carried run's job off its schedule too, and starts it once that run ends", async () => {
+    const starts: number[] = [];
+    let finishRun = () => {};
+    const t0 = Date.now();
+    const first = start([], { gateway: true });
+    register({
+      name: "slow-reg",
+      intervalMs: 60_000,
+      initialDelayMs: 0,
+      run: () => {
+        starts.push(Date.now() - t0);
+        return new Promise<void>((resolve) => {
+          finishRun = resolve;
+        });
+      },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    void first.stop({ timeoutMs: 0 });
+    const second = start([], { gateway: true });
+
+    // Due at a minute, and past its ceiling by then: shown running long, never started over.
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(starts).toEqual([0]);
+    expect(task(second, "slow-reg")).toMatchObject({ status: "running-long", runningLong: true });
+
+    finishRun();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toBeGreaterThanOrEqual(70_100);
+  });
+
+  it("never starts a boot job the next gateway declares again over its previous run", async () => {
+    const starts: string[] = [];
+    let finishOld = () => {};
+    const t0 = Date.now();
+    const first = start(
+      [
+        {
+          name: "boot-refresh",
+          intervalMs: 60_000,
+          initialDelayMs: 0,
+          run: () => {
+            starts.push(`old@${Date.now() - t0}`);
+            return new Promise<void>((resolve) => {
+              finishOld = resolve;
+            });
+          },
+        },
+      ],
+      { gateway: true },
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    void first.stop({ timeoutMs: 0 });
+
+    // Due at once on the second boot, and still not started over the old run.
+    const second = start(
+      [
+        {
+          name: "boot-refresh",
+          intervalMs: 60_000,
+          initialDelayMs: 0,
+          run: () => {
+            starts.push(`new@${Date.now() - t0}`);
+          },
+        },
+        {
+          name: "other",
+          intervalMs: 60_000,
+          initialDelayMs: 0,
+          run: () => {
+            starts.push(`other@${Date.now() - t0}`);
+          },
+        },
+      ],
+      { gateway: true },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The carried run holds no queue here: the others go ahead beside it.
+    expect(starts).toEqual(["old@0", "other@100"]);
+    expect(task(second, "boot-refresh").status).toBe("running");
+
+    finishOld();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(starts).toEqual(["old@0", "other@100", "new@10100"]);
   });
 });

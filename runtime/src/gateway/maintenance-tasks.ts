@@ -26,19 +26,27 @@
  *   A run in flight cannot be pre-empted, so it finishes; nothing starts after
  *   it. A Run now still queued when the task is paused is dropped: the pause is
  *   the later request. A task declared not pausable (the channel and provider
- *   health check, which channel probes and provider readiness depend on) is
- *   refused with `not_pausable`.
+ *   health check: the channel probes run inside it, and the health every client
+ *   is shown is the snapshot it keeps) is refused with `not_pausable`.
  * - **Resume** lets a paused task run on its schedule again. A run that fell due
  *   while it was paused is made once, at the next free turn of the queue, never
  *   replayed once per missed interval: the same coalescing as a run missed while
  *   the queue was busy.
  * - **Run now** queues one run of the task to start next, ahead of the other due
- *   tasks, when the queue is free. It never overlaps another run and never
- *   starts in the tick it was asked for. It works on a paused task too, which
- *   runs once and stays paused, and on a task that is not pausable. A task with
- *   a run in flight is refused with `already_running`, since a task never
- *   overlaps itself. Its next scheduled run is due one interval after that run
- *   started, as after any run.
+ *   tasks, when the queue is free. It never starts while another run holds the
+ *   queue, and never in the tick it was asked for. A run past its time limit
+ *   lets the others go ahead, so a Run now may start beside it, as any due task
+ *   may. One rule keeps Run now from starving the schedule: right after a run
+ *   that was a Run now, the earliest due task goes first, and a second Run now
+ *   waits for it. Each Run now still runs, and it is told it was asked
+ *   for, so a task that keeps its own minimum gap between runs (the database
+ *   maintenance, the chat index cleanup) does the work rather than skipping it.
+ *   It works on a paused task too, which runs once and stays paused, and on a
+ *   task that is not pausable. A task with a run in flight is refused with
+ *   `already_running`, since a task never overlaps itself, and that includes a
+ *   run the previous scheduler left unfinished at an in-process restart. Its
+ *   next scheduled run is due one interval after that run started, as after any
+ *   run.
  *
  * Every time is wall-clock milliseconds since the epoch, and every duration is
  * milliseconds.
@@ -84,7 +92,7 @@ export type MaintenanceTaskRefusal = (typeof MAINTENANCE_TASK_REFUSALS)[number];
  */
 export const MAINTENANCE_TASKS_UNAVAILABLE_REASON = "maintenance_tasks_unavailable";
 
-/** The longest last-failure message the list carries; a longer one is cut. */
+/** The longest last-failure message a task carries, in the list and in every control's answer; a longer one is cut. */
 export const MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS = 500;
 
 /**
@@ -128,7 +136,7 @@ export type MaintenanceTaskLastRun = {
 
 export type MaintenanceTaskLastFailure = {
   at: number;
-  /** At most `MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS` characters in the list. */
+  /** Redacted, and at most `MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS` characters. */
   message: string;
 };
 
@@ -258,7 +266,8 @@ export function toMaintenanceTaskTimings(window: MaintenanceTaskWindowCounts): M
   };
 }
 
-function clipFailureMessage(message: string): string {
+/** A failure message cut to `MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS`, with an ellipsis when it was longer. */
+export function clipMaintenanceTaskFailureMessage(message: string): string {
   if (message.length <= MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS) {
     return message;
   }
@@ -300,7 +309,10 @@ function summarizeWindow(
 export function buildMaintenanceTasksList(snapshot: MaintenanceTasksSnapshot, now: number): MaintenanceTasksList {
   const tasks = snapshot.tasks.map((task) =>
     task.lastFailure && task.lastFailure.message.length > MAINTENANCE_TASK_FAILURE_MESSAGE_MAX_CHARS
-      ? { ...task, lastFailure: { ...task.lastFailure, message: clipFailureMessage(task.lastFailure.message) } }
+      ? {
+          ...task,
+          lastFailure: { ...task.lastFailure, message: clipMaintenanceTaskFailureMessage(task.lastFailure.message) },
+        }
       : task,
   );
   return {
