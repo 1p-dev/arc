@@ -144,10 +144,10 @@ export type GatewayRequestContext = {
   ) => Promise<void>;
   broadcastVoiceWakeChanged: (triggers: string[]) => void;
   /**
-   * The maintenance scheduler's tasks and their controls, for the
+   * The gateway maintenance scheduler's tasks and their controls, for the
    * `maintenance.tasks.*` methods (#69). Absent when the gateway runs no
-   * maintenance scheduler, or when its scheduler does not report tasks; those
-   * methods then answer that background tasks are not available.
+   * maintenance scheduler (the minimal test gateway); those methods then answer
+   * that background tasks are not available.
    */
   maintenanceTasks?: MaintenanceTasksControl;
 };

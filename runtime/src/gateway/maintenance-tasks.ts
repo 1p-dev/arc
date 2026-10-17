@@ -79,8 +79,8 @@ export type MaintenanceTaskRefusal = (typeof MAINTENANCE_TASK_REFUSALS)[number];
 
 /**
  * The reason a `maintenance.tasks.*` call answers when the gateway has no
- * scheduler reporting tasks: a gateway started without maintenance (a test
- * gateway), or a scheduler that does not implement the control yet.
+ * scheduler reporting tasks: a gateway started without maintenance (the
+ * minimal test gateway).
  */
 export const MAINTENANCE_TASKS_UNAVAILABLE_REASON = "maintenance_tasks_unavailable";
 

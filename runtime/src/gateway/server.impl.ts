@@ -2216,6 +2216,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     markChannelLoggedOut,
     wizardRunner,
     broadcastVoiceWakeChanged,
+    // Admin > Background Tasks (#69): this gateway's scheduler only. A minimal
+    // test gateway runs none, and the methods then say tasks are not available.
+    ...(maintenanceScheduler ? { maintenanceTasks: maintenanceScheduler.tasks } : {}),
   };
 
   // Register a lazy fallback for plugin subagent dispatch in non-WS paths

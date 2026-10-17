@@ -3,6 +3,7 @@ import type { HealthSummary } from "../commands/health.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import { __resetMaintenanceRegistrationsForTest, registerMaintenanceJob } from "./maintenance-scheduler.js";
+import type { MaintenanceTasksList } from "./maintenance-tasks.js";
 import { HEALTH_REFRESH_INTERVAL_MS, MAINTENANCE_SWEEP_INTERVAL_MS, TICK_INTERVAL_MS } from "./server-constants.js";
 import type * as ServerMaintenance from "./server-maintenance.js";
 
@@ -291,6 +292,88 @@ describe("startGatewayMaintenanceTimers", () => {
 
     unregister();
     expect(timers.maintenance.snapshot().jobs.map((job) => job.name)).not.toContain("registered-after-boot");
+    stopMaintenanceTimers(timers);
+  });
+
+  // Admin > Background Tasks (#69). server.impl.ts puts this scheduler's
+  // `tasks` on the request context as `maintenanceTasks`; through that seam the
+  // gateway methods answer with the gateway's own jobs and act on them. (The
+  // minimal test gateway runs no maintenance, so a booted test gateway would
+  // only ever answer "not available".)
+  it("answers the maintenance.tasks methods with its own jobs through the request context", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    const { maintenanceTasksHandlers } = await import("./server-methods/maintenance-tasks.js");
+    const refresh = vi.fn(async () => ({ ok: true }) as HealthSummary);
+    const timers = startGatewayMaintenanceTimers({
+      ...createMaintenanceTimerDeps(),
+      refreshGatewayHealthSnapshot: refresh,
+      mediaCleanupTtlMs: MEDIA_CLEANUP_TTL_MS,
+    });
+    const context = { maintenanceTasks: timers.maintenance.tasks, logGateway: { info: () => {} } };
+    type Answer = { ok: boolean; payload?: unknown; error?: { code: string; details?: unknown } };
+    const call = async (method: keyof typeof maintenanceTasksHandlers, params: Record<string, unknown> = {}) => {
+      let answer: Answer | null = null;
+      const handler = maintenanceTasksHandlers[method];
+      await handler({
+        params,
+        respond: (ok: boolean, payload?: unknown, error?: Answer["error"]) => {
+          answer = { ok, payload, error };
+        },
+        client: { connId: "conn-1" },
+        context,
+      } as unknown as Parameters<typeof handler>[0]);
+      if (!answer) {
+        throw new Error(`${method} did not respond`);
+      }
+      return answer as Answer;
+    };
+    const list = async () => (await call("maintenance.tasks.list")).payload as MaintenanceTasksList;
+
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    const listed = await list();
+    expect(listed.tasks.map((task) => [task.name, task.pausable])).toEqual([
+      ["gateway-health-refresh", false],
+      ["gateway-dedupe-sweep", true],
+      ["routing-store-maintenance", true],
+      ["managed-temp-sweep", true],
+      ["usage-retention-prune", true],
+      ["chat-index-orphan-sweep", true],
+      ["media-cleanup", true],
+    ]);
+    // Every row has the operator's name for it and a sentence on what it does.
+    for (const task of listed.tasks) {
+      expect(task.label).toMatch(/^[A-Z][a-z]/);
+      expect(task.description).toMatch(/^[A-Z].*\.$/);
+    }
+    expect(listed.tasks[0]).toMatchObject({
+      label: "Channel and provider health check",
+      status: "waiting",
+      sinceStart: { runs: 1, failures: 0 },
+      lastRun: { result: "ok" },
+    });
+    expect(listed.summary).toMatchObject({ tasks: 7, running: 0, paused: 0, sinceStart: { runs: 4 } });
+
+    const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
+    expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });
+
+    const paused = await call("maintenance.tasks.pause", { name: "media-cleanup" });
+    expect(paused).toMatchObject({ ok: true, payload: { task: { name: "media-cleanup", status: "paused" } } });
+    expect((await list()).summary.paused).toBe(1);
+
+    // Run now works on the health check, and on the paused media cleanup, which stays paused.
+    expect((await call("maintenance.tasks.runNow", { name: "gateway-health-refresh" })).ok).toBe(true);
+    expect((await call("maintenance.tasks.runNow", { name: "media-cleanup" })).ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(cleanOldMediaMock).toHaveBeenCalledTimes(2);
+    const media = (await list()).tasks.find((task) => task.name === "media-cleanup");
+    expect(media).toMatchObject({ status: "paused", sinceStart: { runs: 2 }, runNowRequestedAt: null });
+
+    expect((await call("maintenance.tasks.resume", { name: "media-cleanup" })).ok).toBe(true);
+    expect((await list()).summary.paused).toBe(0);
+
     stopMaintenanceTimers(timers);
   });
 

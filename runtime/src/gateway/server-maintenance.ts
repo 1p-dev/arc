@@ -54,7 +54,10 @@ export function startGatewayMaintenanceTimers(params: {
   mediaCleanupTtlMs?: number;
 }): {
   tickInterval: ReturnType<typeof setInterval>;
-  /** Every maintenance job below, on one sequential scheduler. Its `stop()` is the teardown. */
+  /**
+   * Every maintenance job below, on one sequential scheduler. Its `stop()` is
+   * the teardown, and its `tasks` answer the `maintenance.tasks.*` methods.
+   */
   maintenance: MaintenanceScheduler;
 } {
   // `instance.overview.changed` -- operators by broadcast, node watchers one by

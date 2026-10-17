@@ -18,9 +18,9 @@ import type { GatewayRequestHandler, GatewayRequestHandlerOptions, GatewayReques
  * `runNow` change what the runtime does in the background, so they are ADMIN.
  *
  * The handlers know only the contract in `../maintenance-tasks.ts`, taken from
- * the request context. A context without it (a gateway started without
- * maintenance, or a scheduler that does not report its tasks) answers every
- * call with UNAVAILABLE and the reason `maintenance_tasks_unavailable`, which
+ * the request context, where `server.impl.ts` puts the gateway scheduler's
+ * `tasks`. A context without it (a gateway started without maintenance, as the
+ * minimal test gateway is) answers every call with UNAVAILABLE and the reason `maintenance_tasks_unavailable`, which
  * the page shows as "not available" rather than as a fault.
  */
 
