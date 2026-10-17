@@ -597,7 +597,7 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  * task_fail / task_submit_plan / task_log / task_attach) is DEFERRED, not
  * removed: every one of those tools stays in the worker allowlist via
  * TOOLS_WORKER_TASK, so the worker attaches them with a single
- * `tools_load({ toolset: "job-manage" })` at the top of a task. A worker only
+ * `tools_load({ toolsets: ["job-manage"] })` at the top of a task. A worker only
  * needs them when it is actually running a task, and the job-worker skill
  * already starts with a verb (`task_link_session`) that was never in this
  * kernel -- so the first-call load is the existing path, not a new one.
