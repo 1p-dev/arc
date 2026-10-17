@@ -312,13 +312,13 @@ describe("Background Tasks", () => {
       within(media).getByText("4 runs, 0 failed, 480ms total, average 120ms, longest 200ms, longest on the event loop 15ms"),
     ).toBeTruthy();
     expect(within(media).getByRole("button", { name: "Pause Media cleanup" })).toBeTruthy();
-    expect(within(media).getByRole("button", { name: "Run Media cleanup now" })).toBeTruthy();
+    expect(within(media).getByRole("button", { name: "Run now: Media cleanup" })).toBeTruthy();
 
     const sweep = row("Chat index sweep");
     expect(within(sweep).getByText("Running long")).toBeTruthy();
     expect(within(sweep).getByText("for 45s")).toBeTruthy();
     expect(within(sweep).getByText("SQLITE_BUSY: database is locked")).toBeTruthy();
-    expect((within(sweep).getByRole("button", { name: "Run Chat index sweep now" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(sweep).getByRole("button", { name: "Run now: Chat index sweep" }).getAttribute("aria-disabled")).toBe("true");
 
     const prune = row("Usage retention prune");
     expect(within(prune).getByText("Paused")).toBeTruthy();
@@ -333,8 +333,8 @@ describe("Background Tasks", () => {
     const health = await waitFor(() => row("Channel and provider health check"));
     expect(within(health).queryByRole("button", { name: /^Pause/ })).toBeNull();
     expect(within(health).getByText("Can't be paused")).toBeTruthy();
-    const runNow = within(health).getByRole("button", { name: "Run Channel and provider health check now" });
-    expect((runNow as HTMLButtonElement).disabled).toBe(false);
+    const runNow = within(health).getByRole("button", { name: "Run now: Channel and provider health check" });
+    expect(runNow.getAttribute("aria-disabled")).toBe("false");
   });
 
   it("adds the scheduler up in one row above the tasks", async () => {
@@ -373,7 +373,7 @@ describe("Background Tasks", () => {
     );
     renderPage();
     const media = await waitFor(() => row("Media cleanup"));
-    fireEvent.click(within(media).getByRole("button", { name: "Run Media cleanup now" }));
+    fireEvent.click(within(media).getByRole("button", { name: "Run now: Media cleanup" }));
     await waitFor(() => expect(within(row("Media cleanup")).getByText("Queued to run next")).toBeTruthy());
     expect(state.toast.success).toHaveBeenCalledWith("Media cleanup queued to run next");
   });
@@ -434,7 +434,64 @@ describe("Background Tasks", () => {
     const media = await waitFor(() => row("Media cleanup"));
     expect(screen.getByText(/The scheduler has stopped/)).toBeTruthy();
     for (const button of within(media).getAllByRole("button")) {
-      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
     }
+    // Held, not disabled: a click does nothing.
+    fireEvent.click(within(media).getByRole("button", { name: "Pause Media cleanup" }));
+    expect(state.gateway.request).not.toHaveBeenCalledWith("maintenance.tasks.pause", expect.anything());
+  });
+
+  // A focused button that turns disabled drops focus to the page, so a keyboard
+  // user who pressed Pause had to start again from the top. The row holds its
+  // controls with aria-disabled while the answer is on its way, and focus stays
+  // on the button as it turns into Resume.
+  it("keeps focus on the control that was pressed while the runtime answers, and on Resume after", async () => {
+    serve({ ok: true, payload: list() });
+    let answer: () => void = () => {};
+    const listOnly = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method !== "maintenance.tasks.pause") return listOnly(method, params);
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const current = TASKS().find((row) => row.name === params?.name)!;
+      return { ok: true, payload: { task: { ...current, status: "paused", pausedAt: NOW, nextDueAt: null } } };
+    });
+    renderPage();
+    const media = await waitFor(() => row("Media cleanup"));
+    const pause = within(media).getByRole("button", { name: "Pause Media cleanup" });
+    pause.focus();
+    fireEvent.click(pause);
+
+    await waitFor(() => expect(pause.getAttribute("aria-disabled")).toBe("true"));
+    expect((pause as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(pause);
+    // A second press while the first is on its way sends nothing.
+    fireEvent.click(pause);
+    expect(state.gateway.request.mock.calls.filter(([method]) => method === "maintenance.tasks.pause")).toHaveLength(1);
+
+    answer();
+    const resume = await waitFor(() => within(row("Media cleanup")).getByRole("button", { name: "Resume Media cleanup" }));
+    expect(document.activeElement).toBe(resume);
+    expect(resume.getAttribute("aria-disabled")).toBe("false");
+  });
+
+  // Beside a pinned sidebar the page is far narrower than the window, so the
+  // rows take their columns from the room they have (ui-responsive), never from
+  // a viewport breakpoint.
+  it("lays the rows out by the width of their own room, not the window's", async () => {
+    serve({ ok: true, payload: list() });
+    const { container } = renderPage();
+    const media = await waitFor(() => row("Media cleanup"));
+    const room = container.querySelector("[data-background-tasks-room]");
+    expect(room?.className).toContain("[container-type:inline-size]");
+    expect(room?.className).toContain("[container-name:bg-tasks]");
+    expect(room).toContainElement(media);
+    expect(media.className).toContain(
+      "[@container_bg-tasks_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_auto]",
+    );
+    // The page's own rows; the shared page header above them is not this page's to change.
+    const classes = [...room!.querySelectorAll("[class]")].flatMap((el) => (el.getAttribute("class") ?? "").split(/\s+/));
+    expect(classes.filter((name) => /^(sm|md|lg|xl):/.test(name))).toEqual([]);
   });
 });
