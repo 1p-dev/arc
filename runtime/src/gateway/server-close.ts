@@ -10,6 +10,7 @@ import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
+import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 
 const logClose = createSubsystemLogger("gateway");
 
@@ -37,13 +38,8 @@ export function createGatewayCloseHandler(params: {
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
   tickInterval: ReturnType<typeof setInterval>;
-  healthInterval: ReturnType<typeof setInterval>;
-  dedupeCleanup: ReturnType<typeof setInterval>;
-  mediaCleanup: ReturnType<typeof setInterval> | null;
-  routingMaintenance?: ReturnType<typeof setInterval> | null;
-  tempCleanup?: ReturnType<typeof setInterval> | null;
-  usageRetention?: ReturnType<typeof setInterval> | null;
-  orphanIndexSweep?: ReturnType<typeof setInterval> | null;
+  /** The maintenance jobs' one scheduler (#13); null when maintenance never started. */
+  maintenanceScheduler: Pick<MaintenanceScheduler, "stop"> | null;
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
@@ -88,6 +84,22 @@ export function createGatewayCloseHandler(params: {
       params.cron.stop();
     } catch (err) {
       warnStep("cron stop", err);
+    }
+    // The maintenance scheduler (#13) stops here too, before the first await, so
+    // no job starts once shutdown has begun (a health probe against channels that
+    // are being stopped, say). Its wait for a run in flight then overlaps the
+    // teardown below rather than adding to it; the promise is awaited further
+    // down, before the sockets close. It never rejects: a failure is a warning.
+    let maintenanceStopped: Promise<void> = Promise.resolve();
+    if (params.maintenanceScheduler) {
+      try {
+        maintenanceStopped = params.maintenanceScheduler.stop().then(
+          () => undefined,
+          (err: unknown) => warnStep("maintenance scheduler stop", err),
+        );
+      } catch (err) {
+        warnStep("maintenance scheduler stop", err);
+      }
     }
     try {
       const restartExpectedMs =
@@ -195,23 +207,9 @@ export function createGatewayCloseHandler(params: {
         warnStep("shutdown broadcast", err);
       }
       clearInterval(params.tickInterval);
-      clearInterval(params.healthInterval);
-      clearInterval(params.dedupeCleanup);
-      if (params.mediaCleanup) {
-        clearInterval(params.mediaCleanup);
-      }
-      if (params.routingMaintenance) {
-        clearInterval(params.routingMaintenance);
-      }
-      if (params.tempCleanup) {
-        clearInterval(params.tempCleanup);
-      }
-      if (params.usageRetention) {
-        clearInterval(params.usageRetention);
-      }
-      if (params.orphanIndexSweep) {
-        clearInterval(params.orphanIndexSweep);
-      }
+      // The stop started at the top: whatever is left of its wait for runs in
+      // flight (bounded by the scheduler's stop timeout) ends here.
+      await maintenanceStopped;
       if (params.agentUnsub) {
         try {
           params.agentUnsub();

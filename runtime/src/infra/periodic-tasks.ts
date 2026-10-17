@@ -20,6 +20,11 @@
  * they share is not a scheduler; it is the timer callback itself, and this is a
  * wrapper for it.
  *
+ * The gateway's maintenance jobs have since moved onto one sequential scheduler
+ * (`gateway/maintenance-scheduler.ts`, #13, which the old tracker filed as
+ * #404). Each of their runs still goes through `runPeriodicTask` here, so the
+ * accounting below is unchanged for them.
+ *
  * TWO measurements, because a timer can hold the loop in two shapes and only one
  * of them is a holder:
  *

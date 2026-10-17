@@ -1748,8 +1748,11 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
  * off. The read-driven trigger is kept as well, because it is free clearance
  * wherever the box is already active.
  */
-export function runOrphanIndexSweep(): void {
-  void pruneMissingIndexesBestEffort();
+export function runOrphanIndexSweep(): Promise<void> {
+  // Handed back so the maintenance scheduler knows when the pass has finished: it
+  // holds its queue for the pass (up to the job's ceiling) and never starts the
+  // sweep over it. The pass never rejects: it catches everything it does.
+  return pruneMissingIndexesBestEffort();
 }
 
 /**

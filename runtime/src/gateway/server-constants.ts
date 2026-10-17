@@ -35,32 +35,28 @@ export const getHandshakeTimeoutMs = () => {
   }
   return DEFAULT_HANDSHAKE_TIMEOUT_MS;
 };
-// Periodic timers are all created in the same tick at boot, so two of them
-// coincide for the life of the process at every multiple of the LCM of their
-// periods, and their costs land in one stall. 60 = 2^2 * 3 * 5, so any period
-// sharing a factor with the health refresh collapses that LCM: 30s divides it and
-// so collided on EVERY refresh, and 70s shares a factor of 10 and collided every
-// 7 minutes. Periods coprime to 60 push the coincidence out to period * 60
-// seconds, which is why these two are primes rather than round numbers.
+// The gateway's maintenance jobs (health refresh, dedupe sweep, orphan index
+// sweep and the rest in `server-maintenance.ts`) run on one sequential scheduler,
+// `maintenance-scheduler.ts` (#13): one timer, one job at a time, never two in the
+// same tick, whatever their periods. Before it, every job owned a `setInterval`
+// created in the same tick at boot, so any two coincided at each multiple of the
+// LCM of their periods, and the prime periods below (31s, 67s, 71s against the
+// 60s refresh) were the workaround that made the coincidences rarer. The periods
+// keep those values so that no job's cadence changed with the scheduler; a new
+// job no longer needs a period chosen to dodge the others.
 //
-// This only makes coincidence rarer; it cannot remove it. A single sequential
-// maintenance scheduler is the structural fix (#404).
-//
-// The keepalive period is advertised to clients in the hello policy, and the UI
-// derives its dead-connection timeout from it (tickIntervalMs * 2), so clients
-// scale themselves and no hardcoded 30s assumption breaks.
+// The keepalive tick stays on its own timer, outside the scheduler (see
+// `server-maintenance.ts` for why). Its period is advertised to clients in the
+// hello policy, and the UI derives its dead-connection timeout from it
+// (tickIntervalMs * 2), so clients scale themselves and no hardcoded 30s
+// assumption breaks.
 export const TICK_INTERVAL_MS = 31_000;
 export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
 // Nothing in the sweep is deadline-sensitive: the dedupe TTL is five minutes, and
 // the abort sweep is a backstop for run expiry (the entry already carries a 60s
 // grace over the run's own timeout) rather than the thing that enforces it.
 export const MAINTENANCE_SWEEP_INTERVAL_MS = 71_000;
-// Orphan chat-index sweep. Deliberately coprime with the tick (31s), the health
-// refresh (60s) and the maintenance sweep (71s), for the reason recorded above:
-// timers that share a factor pile onto the same cycle. Its own work is bounded
-// to 16 rows of awaited `stat`, so a coincidence here is cheap -- but the whole
-// point of that note is that cheap things stack, and this one runs on every
-// tenant rather than only where somebody opens chats.
+// Orphan chat-index sweep. Its own work is bounded to 16 rows of awaited `stat`.
 export const ORPHAN_INDEX_SWEEP_INTERVAL_MS = 67_000;
 export const DEDUPE_TTL_MS = 5 * 60_000;
 export const DEDUPE_MAX = 1000;

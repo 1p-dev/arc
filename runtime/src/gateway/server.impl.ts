@@ -157,6 +157,7 @@ import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
@@ -1441,24 +1442,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   const noopInterval = () => setInterval(() => {}, 1 << 30);
   let tickInterval = noopInterval();
-  let healthInterval = noopInterval();
-  let dedupeCleanup = noopInterval();
-  let mediaCleanup: ReturnType<typeof setInterval> | null = null;
-  let routingMaintenance: ReturnType<typeof setInterval> | null = null;
-  let tempCleanup: ReturnType<typeof setInterval> | null = null;
-  let usageRetention: ReturnType<typeof setInterval> | null = null;
-  let orphanIndexSweep: ReturnType<typeof setInterval> | null = null;
+  let maintenanceScheduler: MaintenanceScheduler | null = null;
   if (!minimalTestGateway) {
-    ({
-      tickInterval,
-      healthInterval,
-      dedupeCleanup,
-      mediaCleanup,
-      routingMaintenance,
-      tempCleanup,
-      usageRetention,
-      orphanIndexSweep,
-    } = startGatewayMaintenanceTimers({
+    ({ tickInterval, maintenance: maintenanceScheduler } = startGatewayMaintenanceTimers({
       broadcast,
       nodeSendToAllSubscribed,
       nodeSendEvent,
@@ -2650,13 +2636,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     nodePresenceTimers,
     broadcast,
     tickInterval,
-    healthInterval,
-    dedupeCleanup,
-    mediaCleanup,
-    routingMaintenance,
-    tempCleanup,
-    usageRetention,
-    orphanIndexSweep,
+    maintenanceScheduler,
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,

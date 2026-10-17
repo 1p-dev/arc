@@ -35,10 +35,7 @@ function createCloseParams(overrides: Partial<Parameters<typeof createGatewayClo
     nodePresenceTimers: new Map(),
     broadcast: vi.fn(),
     tickInterval: setInterval(() => undefined, 60_000),
-    healthInterval: setInterval(() => undefined, 60_000),
-    dedupeCleanup: setInterval(() => undefined, 60_000),
-    mediaCleanup: null,
-    tempCleanup: setInterval(() => undefined, 60_000),
+    maintenanceScheduler: { stop: vi.fn(async () => ({ timedOut: false, running: [] })) },
     agentUnsub: null,
     heartbeatUnsub: null,
     transcriptUnsub: null,
@@ -142,5 +139,93 @@ describe("createGatewayCloseHandler", () => {
 
     expect(failingClose).toHaveBeenCalledTimes(1);
     expect(secondClose).toHaveBeenCalledTimes(1);
+  });
+
+  // #13: the maintenance jobs share one scheduler, so teardown is its single
+  // stop rather than a clearInterval per job. The stop starts before the first
+  // await, so no job starts during shutdown and its wait overlaps the rest of
+  // the teardown; close waits for it before the sockets close.
+  it("stops the maintenance scheduler once, before the first await, and waits for it before the sockets close", async () => {
+    channelPlugins = [];
+    let finishRunningJob = () => {};
+    const stop = vi.fn(
+      () =>
+        new Promise<{ timedOut: boolean; running: string[] }>((resolve) => {
+          finishRunningJob = () => resolve({ timedOut: false, running: [] });
+        }),
+    );
+    let finishEngramStop = () => {};
+    const engramCoordinatorStop = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishEngramStop = resolve;
+        }),
+    );
+    const broadcast = vi.fn();
+    const lifecycleUnsub = vi.fn();
+    const httpClose = vi.fn((cb: (err?: Error | null) => void) => cb(null));
+    const close = createGatewayCloseHandler(
+      createCloseParams({
+        maintenanceScheduler: { stop },
+        engramCoordinatorStop,
+        broadcast,
+        lifecycleUnsub,
+        httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
+      }),
+    );
+
+    const closing = close({ reason: "test shutdown" });
+    // Synchronously, while the first awaited step has not even finished.
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(engramCoordinatorStop).toHaveBeenCalledTimes(1);
+
+    finishEngramStop();
+    // The shutdown broadcast is the step just before the wait.
+    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledWith("shutdown", expect.anything()));
+    // Teardown after the scheduler waits for it.
+    expect(lifecycleUnsub).not.toHaveBeenCalled();
+    expect(httpClose).not.toHaveBeenCalled();
+
+    finishRunningJob();
+    await expect(closing).resolves.toBeUndefined();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(lifecycleUnsub).toHaveBeenCalledTimes(1);
+    expect(httpClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes teardown when the maintenance scheduler stop rejects or throws", async () => {
+    channelPlugins = [];
+    const stop = vi.fn(async () => {
+      throw new Error("scheduler stop failed");
+    });
+    const lifecycleUnsub = vi.fn();
+    const httpClose = vi.fn((cb: (err?: Error | null) => void) => cb(null));
+    const close = createGatewayCloseHandler(
+      createCloseParams({
+        maintenanceScheduler: { stop },
+        lifecycleUnsub,
+        httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
+      }),
+    );
+
+    await expect(close({ reason: "test shutdown" })).resolves.toBeUndefined();
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(lifecycleUnsub).toHaveBeenCalledTimes(1);
+    expect(httpClose).toHaveBeenCalledTimes(1);
+
+    const throwingStop = vi.fn((): Promise<{ timedOut: boolean; running: string[] }> => {
+      throw new Error("scheduler stop threw");
+    });
+    const secondHttpClose = vi.fn((cb: (err?: Error | null) => void) => cb(null));
+    const secondClose = createGatewayCloseHandler(
+      createCloseParams({
+        maintenanceScheduler: { stop: throwingStop },
+        httpServer: { close: secondHttpClose, closeIdleConnections: vi.fn() } as never,
+      }),
+    );
+    await expect(secondClose({ reason: "test shutdown" })).resolves.toBeUndefined();
+    expect(throwingStop).toHaveBeenCalledTimes(1);
+    expect(secondHttpClose).toHaveBeenCalledTimes(1);
   });
 });

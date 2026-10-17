@@ -199,8 +199,9 @@ describe("chat history index guards", () => {
     });
     statOverride.impl = () => statGate.then(() => ({}));
     try {
-      // The pass reaches its stat synchronously and parks there.
-      runOrphanIndexSweep();
+      // The pass reaches its stat synchronously and parks there. Not awaited:
+      // the forced pass below has to queue behind it while it is parked.
+      void runOrphanIndexSweep();
     } finally {
       statOverride.impl = null;
     }
