@@ -282,13 +282,17 @@
       // powerOff: nothing measures it with thinking off, so it counts one point below power.
       "grades": { "power": 4, "speed": 6, "speedBasis": "estimate" },
       "tokenizerFamily": "anthropic-4.7+",
-      // The same capability set as Haiku 4.5, which Anthropic's launch post supports: Haiku 5.5 is "best suited to more
-      // narrowly scoped tasks ... like compaction, summarization, or subagent work", and "Sonnet 5.5 and Opus 5.5
-      // remain better choices for complex agentic coding". So cheap and fast for plain chat and raw passthrough
-      // (Fold etc.), not agentic, no coding or reasoning route. Pickers warn; the implicit routing default skips it.
+      // Agentic by operator decision (operator, 2026-10-17: "unmark haiku 5.5 as non-agentic"), in place of the limited
+      // agentic and tool-use grades carried over from Haiku 4.5. Like Opus 5.5 and Sonnet 5.5 it carries no tool-use
+      // grade: `tool-use: "native"` marks a tool-calling standout, and no source cited here shows it to be one.
+      // Anthropic's launch post names the work it is "best suited to": "more narrowly scoped tasks ... like compaction,
+      // summarization, or subagent work", and adds that "Sonnet 5.5 and Opus 5.5 remain better choices for complex
+      // agentic coding". So it has no coding grade and keeps reasoning limited (no coding or reasoning route), and stays
+      // native for plain chat and raw passthrough (Fold etc.). It is not the recommended row, so the implicit routing
+      // default still leads with Opus 5.5. As the only agentic rows graded chat or passthrough native, the Haiku 5.5
+      // rows make up the chat and passthrough capability routes.
       "capabilities": {
-        "agentic": "limited",
-        "tool-use": "limited",
+        "agentic": "native",
         "reasoning": "limited",
         "chat": "native",
         "passthrough": "native",

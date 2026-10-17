@@ -45,11 +45,12 @@ import {
 const SONNET = "anthropic/claude-test-sonnet";
 const GPT = "openai/gpt-test-4";
 const CODEX_GPT = "openai-codex/gpt-test-4";
-// Anthropic's cheap, plain-chat row, found by what it is (not agentic, native chat), never by id.
+// Anthropic's cheap, plain-chat row, found by what it is (graded native for plain chat, not the provider's
+// recommended row), never by id. The tests below need only a real Anthropic row that is not the flagship; none
+// of them reads its agentic grade.
 const CHEAP_ANTHROPIC = realCatalogue.where(
-  "an anthropic row that is cheap chat only",
-  (row) =>
-    row.provider === "anthropic" && row.capabilities?.agentic === "limited" && row.capabilities?.chat === "native",
+  "an anthropic row graded native for plain chat that is not the recommended row",
+  (row) => row.provider === "anthropic" && row.capabilities?.chat === "native" && row.recommended !== true,
 );
 const HAIKU = `anthropic/${CHEAP_ANTHROPIC.id}`;
 

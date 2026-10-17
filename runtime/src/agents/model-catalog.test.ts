@@ -135,12 +135,13 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // and the curated injector writes a config row for the SAME id carrying
     // capabilities + display metadata. The discovered entry keeps the slot,
     // but the curated fields must survive onto it.
-    // The row is found by what it is (a cheap anthropic chat row that is not agentic), never by id.
+    // The row is found by what it is (an anthropic row graded native for plain chat that is not the provider's
+    // recommended row), never by id. The test reads only its display fields and price, not its grades.
     const cheap = realCatalogue.where(
-      "an anthropic row that is cheap chat only, with a tagline and a release date",
+      "an anthropic row graded native for plain chat that is not the recommended row, with a tagline and a release date",
       (row) =>
         row.provider === "anthropic" &&
-        row.capabilities?.agentic === "limited" &&
+        row.recommended !== true &&
         row.capabilities?.chat === "native" &&
         row.tagline !== undefined &&
         row.releasedAt !== undefined,

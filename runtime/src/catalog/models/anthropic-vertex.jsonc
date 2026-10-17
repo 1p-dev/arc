@@ -249,9 +249,10 @@
       // Sonnet 5.5's estimated 5 here, as the maker calls 5.5 its fastest model.
       "grades": { "power": 4, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "anthropic-4.7+",
+      // Agentic by operator decision (operator, 2026-10-17), with no tool-use grade; the model's own grades, which
+      // anthropic.jsonc gives the evidence for: no coding grade, reasoning limited, chat and passthrough native.
       "capabilities": {
-        "agentic": "limited",
-        "tool-use": "limited",
+        "agentic": "native",
         "reasoning": "limited",
         "chat": "native",
         "passthrough": "native",
