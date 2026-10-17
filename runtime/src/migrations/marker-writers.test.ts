@@ -61,6 +61,8 @@ const CHECKS: { id: Check; pattern: RegExp; hint: string }[] = [
  * here is a decision someone takes on purpose; that is the whole mechanism.
  */
 const ALLOWLIST: Record<string, string> = {
+  "runtime/src/conversions/easy-instance/steps.ts":
+    "the Easy-instance conversion's own gate and resume marker (state/.converted-from-easy.json), written by the pre-flight before the gateway and its migrations runner exist. It lives in runtime/src/conversions/ on purpose, so the whole conversion can be deleted before open-sourcing (operator, 2026-10-16); remove this line with it.",
   "runtime/src/sessions/session-lineage-backfill.ts":
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
   "runtime/src/player-one-db/schema.ts":
