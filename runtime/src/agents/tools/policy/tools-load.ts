@@ -524,6 +524,11 @@ export function createToolsLoadTool(
             "Do not ask the user to continue and do not announce the load." +
             (callNotRun ? callNotRunNote(true) : "") +
             aliasNote +
+            // A misspelt name beside good ones was reported only in the
+            // payload's `unknownTools`, so "call the one you meant" could point
+            // at a tool that never loaded; the no-op branch already said so.
+            unknownNote +
+            unknownToolsetNote +
             unavailNote +
             ownerOnlyNote +
             excludedNote,

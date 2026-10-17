@@ -204,15 +204,18 @@ describe("tools_load: arguments and context", () => {
     expect(mockedLoadTools).toHaveBeenCalledWith("worker", "agent:worker:x", [allowed]);
   });
 
-  it("carries an unknown toolset alongside a good tool in the payload, and notes it only on the no-op branch", async () => {
+  it("names an unknown toolset or tool beside a good tool in the message, on the loaded branch as on the no-op one", async () => {
     const tool = createToolsLoadTool("agent:main:x", "main", true);
     const loaded: Record<string, any> = await tool.execute("c", { tools: ["web_search"], toolsets: ["no-such-set"] }, {});
     expect(loaded).toMatchObject({ status: "ok", loaded: ["web_search"], unknownToolsets: ["no-such-set"] });
-    // As it is today: the loaded branch's message says nothing about the
-    // unknown toolset (the payload carries it); only the no-op branch adds
-    // the sentence. A #564-class gap, recorded in the PLAN's tighten list,
-    // not changed by a characterisation.
-    expect(loaded.message).not.toContain("not a defined toolset");
+    // The loaded branch used to leave this to the payload alone, so a call
+    // beside several names was told to "call the one you meant" with no word
+    // that one of them never loaded (the #564-class gap the PLAN listed).
+    expect(loaded.message).toContain("NOTE: no-such-set is not a defined toolset, so nothing was attached for it.");
+
+    const misspelt: Record<string, any> = await tool.execute("c", { tools: ["web_search", "qqqxv"] }, {});
+    expect(misspelt).toMatchObject({ status: "ok", loaded: ["web_search"], unknownTools: ["qqqxv"] });
+    expect(misspelt.message).toContain("NOTE: qqqxv is not a registered tool on this platform");
 
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
     const noop: Record<string, any> = await tool.execute("c", { tools: ["web_search"], toolsets: ["no-such-set"] }, {});
