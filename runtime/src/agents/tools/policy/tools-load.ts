@@ -3,18 +3,23 @@
  *
  * Replaces the older `tools_promote` (the term "promote" leaked an internal
  * tier model that never mattered to the LLM -- "load" is what the agent is
- * actually doing). Pass arrays of tools and/or toolsets:
+ * actually doing). Pass arrays of tools and/or toolsets, as many as the work
+ * needs in one call:
  *
- *   tools_load({ tools: ["<name>"] })
+ *   tools_load({ tools: ["<name>", "<name>"] })
  *   tools_load({ toolsets: ["<id>"] })
  *   tools_load({ tools: ["<name>"], toolsets: ["<id>"] })
  *   tools_load({ tools: ["<name>"], call: { ...<name>'s arguments } })
  *
- * `call` loads one tool and runs it in the same step: the runtime's live
- * attach executes `<name>` with those arguments once it is live and returns
- * that tool's result (live-tool-attach.ts). The progressive-disclosure guard
- * writes this shape when a model calls a tool before loading it, so the call
- * the model made stays on the record.
+ * `call` is a shortcut for exactly one tool: beside one name and no toolsets,
+ * the runtime's live attach executes `<name>` with those arguments once it is
+ * live and returns that tool's result (live-tool-attach.ts). The
+ * progressive-disclosure guard writes this shape when a model calls a tool
+ * before loading it, so the call the model made stays on the record. Beside
+ * several names or any toolset, `call` names no single tool to run: everything
+ * loads exactly as it would without `call`, nothing runs, and the result says
+ * so (`callNotRunNote`). Refusing that load taught a model that a load takes
+ * one tool, so it loaded each tool on its own (2026-10-17).
  *
  * Loaded tools attach to the LIVE run: the runtime (pi 0.8x) appends the new
  * definitions to the running agent's tool state when this result lands, so
@@ -45,7 +50,7 @@ import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 import { loadTools } from "./session-loaded-tools.js";
 import { toolHardExclusion } from "./tool-hard-exclusions.js";
-import { readToolsLoadNameList } from "./tools-load-call.js";
+import { readToolsLoadCall, readToolsLoadNameList } from "./tools-load-call.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -171,6 +176,23 @@ function closestToolsNote(unknown: readonly string[]): string {
     .join("");
 }
 
+/**
+ * What a load says when it carried a `call` that names no single tool to run
+ * (several names, or any toolset). The load itself went through as if `call`
+ * were absent, so the note says the call did not run, why, and that loading
+ * several at once is right: the refusal this replaced read as "a load takes one
+ * tool", and the model that read it loaded each tool on its own (2026-10-17).
+ * `attached` is false only when nothing this load named is attached, where
+ * pointing at a tool to call would send the model to one it does not have.
+ */
+export function callNotRunNote(attached: boolean): string {
+  return (
+    " NOTE: `call` did not run: it runs only when `tools` names exactly one tool and no `toolsets` are given. " +
+    "Loading several tools in one call is right." +
+    (attached ? " Every tool this load attached is live now; call the one you meant directly, in this same turn." : "")
+  );
+}
+
 // readAgentToolAllowlist is the runtime's reader, shared with the dispatch-time
 // not-found classifier, so load-time and dispatch-time verdicts about "is this
 // tool policy-denied" can never diverge.
@@ -190,14 +212,14 @@ export function createToolsLoadTool(
       "A toolset (`tools_load({ toolsets: ['<id>'] })`) attaches every tool in a named group, and each of those schemas then rides every later turn. Load one only when the work ahead needs most of the group; to reach one tool, name that tool.\n\n" +
       "Silent to the user: continue the task with the new tools. Never `exec` to imitate a tool you just loaded, never spawn a placeholder helper for it, never end the turn to wait for it.\n\n" +
       'RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.\n\n' +
-      "To load one tool and call it in one step, pass its arguments as `call`: `tools_load({ tools: ['<name>'], call: { ... } })` returns that tool's result.",
+      "`call` is an optional shortcut for exactly one tool: `tools_load({ tools: ['<name>'], call: { ... } })` loads it, runs it with those arguments and returns that tool's result. Beside several names or a toolset, everything still loads and `call` does not run.",
     parameters: {
       type: "object",
       properties: {
         tools: {
           type: "array",
           items: { type: "string" },
-          description: "Exact tool names to attach.",
+          description: "Exact tool names to attach, every one you need in this one call.",
         },
         toolsets: {
           type: "array",
@@ -209,7 +231,7 @@ export function createToolsLoadTool(
           properties: {},
           additionalProperties: true,
           description:
-            "Arguments for the one tool named in `tools`. It runs with them as soon as it is attached, and its result is returned.",
+            "Optional shortcut: arguments for a tool to run as soon as it is attached, returning its result. It runs only when `tools` names exactly one tool and no `toolsets` are given; beside several names everything still loads and the call does not run.",
         },
       },
     },
@@ -237,18 +259,18 @@ export function createToolsLoadTool(
           );
         }
 
-        if (Object.hasOwn(params, "call") && params.call !== undefined) {
+        const hasCall = Object.hasOwn(params, "call") && params.call !== undefined;
+        if (hasCall) {
           const call = params.call;
           if (!call || typeof call !== "object" || Array.isArray(call)) {
             return err("invalid_argument", "`call` must be an object: the arguments for the tool named in `tools`.");
           }
-          if (requestedTools.length !== 1 || requestedToolsets.length > 0) {
-            return err(
-              "invalid_argument",
-              '`call` runs one tool: name exactly one in `tools` and no `toolsets`, as in `tools_load({ tools: ["<name>"], call: { ... } })`.',
-            );
-          }
         }
+        // Whether the live attach will run `call` is `readToolsLoadCall`'s
+        // verdict, the one reader it uses itself, so this note and the replay
+        // cannot disagree about a load's shape (a repeated name counts twice in
+        // both). A call it will not run changes nothing else about the load.
+        const callNotRun = hasCall && readToolsLoadCall(params) === undefined;
 
         if (requestedTools.length === 0 && requestedToolsets.length === 0) {
           return err(
@@ -452,6 +474,7 @@ export function createToolsLoadTool(
               (diff.alreadyPresent.length > 0
                 ? "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request."
                 : "Nothing was attached by this call, and nothing was already loaded.") +
+              (callNotRun ? callNotRunNote(diff.alreadyPresent.length > 0) : "") +
               aliasNote +
               unknownNote +
               unknownToolsetNote +
@@ -492,6 +515,7 @@ export function createToolsLoadTool(
             `Now available:\n${nowAvailableLines.join("\n")}\n\n` +
             "These tools are attached to your current run -- call them directly now, in this turn. " +
             "Do not ask the user to continue and do not announce the load." +
+            (callNotRun ? callNotRunNote(true) : "") +
             aliasNote +
             unavailNote +
             ownerOnlyNote +

@@ -104,6 +104,69 @@ describe("tools_load: arguments and context", () => {
     });
   });
 
+  // `call` runs exactly one tool. Beside several names or a toolset it names no
+  // tool to run, so the load goes through as if `call` were absent and says
+  // the call did not run. Refusing it taught an agent that a load takes one
+  // tool, and it loaded each tool on its own (2026-10-17).
+  it("loads every tool named beside a call, and says in the result that the call did not run", async () => {
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute(
+      "c",
+      { tools: ["web_search", "site_admin"], call: { query: "cats" } },
+      {},
+    );
+    expect(result).toMatchObject({ status: "ok", loaded: ["web_search", "site_admin"] });
+    expect(mockedLoadTools).toHaveBeenCalledWith("main", "agent:main:x", ["web_search", "site_admin"]);
+    expect(result.message).toContain("- web_search: Search the web");
+    // The wording is pinned here so a change to it is a decision: it must not
+    // read as "a load takes one tool".
+    expect(result.message).toContain(
+      " NOTE: `call` did not run: it runs only when `tools` names exactly one tool and no `toolsets` are given. " +
+        "Loading several tools in one call is right. " +
+        "Every tool this load attached is live now; call the one you meant directly, in this same turn.",
+    );
+  });
+
+  it("loads a toolset beside a call the same way", async () => {
+    const set = listToolsets().find((candidate) => candidate.tools.length >= 2)!;
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { toolsets: [set.id], call: {} }, {});
+    expect(result).toMatchObject({ status: "ok", toolsets: [set.id] });
+    expect(result.loaded.length).toBeGreaterThan(1);
+    expect(result.message).toContain("NOTE: `call` did not run");
+    expect(result.message).toContain("call the one you meant directly");
+  });
+
+  it("says why the call did not run, and points at nothing to call, when nothing it names attached", async () => {
+    mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: [] });
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["qqqxv", "qqqxw"], call: {} }, {});
+    expect(result).toMatchObject({ status: "ok", loaded: [], unknownTools: ["qqqxv", "qqqxw"] });
+    expect(result.message).toContain("NOTE: `call` did not run");
+    expect(result.message).toContain("Loading several tools in one call is right.");
+    expect(result.message).not.toContain("call the one you meant directly");
+  });
+
+  it("adds no note when the call sits beside exactly one tool, which the live attach runs", async () => {
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    const result: Record<string, any> = await tool.execute("c", { tools: ["web_search"], call: { query: "x" } }, {});
+    expect(result).toMatchObject({ status: "ok", loaded: ["web_search"] });
+    expect(result.message).not.toContain("`call` did not run");
+  });
+
+  it("still refuses a call that is not an object, and an empty load that carries a call", async () => {
+    const tool = createToolsLoadTool("agent:main:x", "main", true);
+    expect(await tool.execute("c", { tools: ["web_search", "site_admin"], call: "x" }, {})).toMatchObject({
+      status: "error",
+      error: "invalid_argument",
+    });
+    expect(await tool.execute("c", { call: { query: "x" } }, {})).toMatchObject({
+      status: "error",
+      error: "missing_argument",
+    });
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
   it("accepts a single string where an array is expected, trimming it", async () => {
     const tool = createToolsLoadTool("agent:main:x", "main", true);
     const result: Record<string, any> = await tool.execute("c", { tools: "  web_search " }, {});

@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
-import { readToolsLoadCall } from "./tools/policy/tools-load-call.js";
+import { readToolsLoadNameList } from "./tools/policy/tools-load-call.js";
 
 const TOOL_CALL_NAME_MAX_CHARS = 64;
 const TOOL_CALL_NAME_RE = /^[A-Za-z0-9_-]+$/;
@@ -81,14 +81,25 @@ function redactSessionsSpawnAttachmentsArgs(value: unknown): unknown {
  * A `tools_load` that carries a `sessions_spawn` call (#807): the guard's
  * rewrite of a spawn made before the tool was loaded, or a model's own
  * load-and-call. Its attachments sit one level down, in `call`.
+ *
+ * Beside several names the call does not run (`readToolsLoadCall` returns
+ * nothing for it), but it is still persisted and resent every turn, so it is
+ * redacted whenever `sessions_spawn` is among the names it was written beside.
  */
 function carriesSessionsSpawnCall(block: RawToolCallBlock): boolean {
   const name = typeof block.name === "string" ? block.name.trim() : "";
   if (name !== "tools_load") {
     return false;
   }
-  const carried = readToolsLoadCall(block.arguments ?? block.input);
-  return carried?.name.toLowerCase() === "sessions_spawn";
+  const args = block.arguments ?? block.input;
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return false;
+  }
+  const { call, tools } = args as Record<string, unknown>;
+  if (!call || typeof call !== "object" || Array.isArray(call)) {
+    return false;
+  }
+  return readToolsLoadNameList(tools).some((tool) => tool.toLowerCase() === "sessions_spawn");
 }
 
 function redactCarriedSessionsSpawnAttachments(value: unknown): unknown {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
-import { createToolsLoadTool } from "../tools/policy/tools-load.js";
+import { callNotRunNote, createToolsLoadTool } from "../tools/policy/tools-load.js";
 import { createLiveToolAttach } from "./live-tool-attach.js";
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN, type RunToolPlan } from "./run-tool-plan.js";
 
@@ -161,24 +161,35 @@ describe("a tools_load that answers alreadyPresent", () => {
     expect(result.addedToolNames).toEqual([LOADED]);
   });
 
-  it("refuses a call beside more than one tool, and runs nothing", async () => {
+  it("puts every name beside a call back on the dispatch surface, says the call did not run, and runs nothing", async () => {
+    // A call beside several names names no one tool to run. The load still
+    // goes through for all of them; refusing it read as "a load takes one
+    // tool" and the model loaded each tool on its own (2026-10-17).
     const realCall = vi.fn(() => ({ status: "ok" }));
-    const { load } = setup({ realCall, deferred: [LOADED, "web_search"] });
+    const { load, allowedToolNames, loadableToolNames } = setup({ realCall, deferred: [LOADED, "web_search"] });
 
     const result = await load({ tools: [LOADED, "web_search"], call: {} });
 
-    expect((result.details as { error?: string }).error).toBe("invalid_argument");
+    const details = result.details as { status: string; alreadyPresent: string[]; message: string };
+    expect(details.status).toBe("ok");
+    expect(details.alreadyPresent).toEqual([LOADED, "web_search"]);
+    expect(details.message).toContain(callNotRunNote(true));
+    expect([...allowedToolNames].toSorted()).toEqual([LOADED, "tools_load", "web_search"].toSorted());
+    expect(loadableToolNames.size).toBe(0);
     expect(realCall).not.toHaveBeenCalled();
   });
 
-  it("refuses a call beside a toolset, and a call that is not an object", async () => {
+  it("loads beside a toolset and a call without running it, and still refuses a call that is not an object", async () => {
     const realCall = vi.fn(() => ({ status: "ok" }));
-    const { load } = setup({ realCall });
+    const { load, allowedToolNames } = setup({ realCall });
 
     const withToolset = await load({ toolsets: ["web"], call: {} });
     const notAnObject = await load({ call: "run it" as never });
 
-    expect((withToolset.details as { error?: string }).error).toBe("invalid_argument");
+    const toolsetDetails = withToolset.details as { status: string; message: string };
+    expect(toolsetDetails.status).toBe("ok");
+    expect(toolsetDetails.message).toContain(callNotRunNote(true));
+    expect(allowedToolNames.has(LOADED)).toBe(true);
     expect((notAnObject.details as { error?: string }).error).toBe("invalid_argument");
     expect(realCall).not.toHaveBeenCalled();
   });

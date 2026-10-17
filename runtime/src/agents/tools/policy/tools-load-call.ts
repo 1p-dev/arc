@@ -8,6 +8,11 @@
  * a tool before loading it, so the transcript and the model's next-turn context
  * keep the call the model made (#807); a model may also write it itself.
  *
+ * `readToolsLoadCall` is the one verdict on whether a load's `call` runs: the
+ * live attach replays only what it returns, and `tools_load` reads it to say in
+ * its result that a call beside several names or a toolset did not run (that
+ * load still attaches everything it names).
+ *
  * Kept free of other imports: the stream guard, the live attach, `tools_load`
  * and transcript repair all read it, and none of them may drag the others in.
  */

@@ -493,7 +493,9 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           // (the progressive-disclosure guard rewrote a call to an unloaded
           // tool into this shape, or the model wrote it). Now that the tool is
           // live, run that call. The call stays on the record, so the model
-          // reads what it did.
+          // reads what it did. A `call` beside several names or a toolset reads
+          // as no call: every name above is attached and nothing runs, which is
+          // what the load result's own note tells the model.
           const callId = readToolCallId(args) ?? "";
           const pending = readToolsLoadCall(readParams(args));
           if (noopShape && identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {

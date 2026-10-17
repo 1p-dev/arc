@@ -451,6 +451,44 @@ describe("sanitizeToolCallInputs", () => {
     expect(Object.keys(toolCalls[0]?.arguments ?? {})).toEqual(["tools", "call"]);
     expect(toolCalls[1]?.arguments).toEqual({ tools: ["write"], call: { path: "a.md", content: "kept" } });
   });
+
+  it("redacts a call carried beside several names that include sessions_spawn, which never runs but is still persisted", () => {
+    const input = castAgentMessages([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call_1",
+            name: "tools_load",
+            arguments: {
+              tools: ["web_search", "sessions_spawn"],
+              call: { task: "hello", attachments: [{ name: "a.txt", content: "SECRET" }] },
+            },
+          },
+          {
+            type: "toolCall",
+            id: "call_2",
+            name: "tools_load",
+            arguments: { tools: ["write", "read"], call: { attachments: [{ name: "b.txt", content: "kept" }] } },
+          },
+        ],
+      },
+    ]);
+
+    const out = sanitizeToolCallInputs(input);
+    const toolCalls = getAssistantToolCallBlocks(out) as Array<{ arguments?: Record<string, unknown> }>;
+
+    expect(toolCalls[0]?.arguments).toEqual({
+      tools: ["web_search", "sessions_spawn"],
+      call: { task: "hello", attachments: [{ name: "a.txt", content: "__PLAYER_ONE_REDACTED__" }] },
+    });
+    expect(JSON.stringify(out)).not.toContain("SECRET");
+    expect(toolCalls[1]?.arguments).toEqual({
+      tools: ["write", "read"],
+      call: { attachments: [{ name: "b.txt", content: "kept" }] },
+    });
+  });
   it("preserves other block properties when trimming tool names", () => {
     const toolCalls = sanitizeAssistantToolCalls([
       { type: "toolCall", id: "call_1", name: " read ", arguments: { path: "/tmp/test" } },

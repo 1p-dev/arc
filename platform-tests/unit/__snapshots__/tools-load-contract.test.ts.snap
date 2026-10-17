@@ -12,19 +12,19 @@ Silent to the user: continue the task with the new tools. Never \`exec\` to imit
 
 RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.
 
-To load one tool and call it in one step, pass its arguments as \`call\`: \`tools_load({ tools: ['<name>'], call: { ... } })\` returns that tool's result.",
+\`call\` is an optional shortcut for exactly one tool: \`tools_load({ tools: ['<name>'], call: { ... } })\` loads it, runs it with those arguments and returns that tool's result. Beside several names or a toolset, everything still loads and \`call\` does not run.",
   "label": "Load Tools",
   "name": "tools_load",
   "parameters": {
     "properties": {
       "call": {
         "additionalProperties": true,
-        "description": "Arguments for the one tool named in \`tools\`. It runs with them as soon as it is attached, and its result is returned.",
+        "description": "Optional shortcut: arguments for a tool to run as soon as it is attached, returning its result. It runs only when \`tools\` names exactly one tool and no \`toolsets\` are given; beside several names everything still loads and the call does not run.",
         "properties": {},
         "type": "object",
       },
       "tools": {
-        "description": "Exact tool names to attach.",
+        "description": "Exact tool names to attach, every one you need in this one call.",
         "items": {
           "type": "string",
         },

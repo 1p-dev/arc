@@ -89,6 +89,23 @@ describe("tools_load live attach", () => {
     expect(tool.description).not.toMatch(/job[-_]|workspace-use|site_admin|oc_browser/);
   });
 
+  it("teaches several tools per load, with `call` as a shortcut for exactly one", () => {
+    // An agent read "To load one tool and call it" beside a refusal as "a load
+    // takes one tool" and loaded each tool on its own (2026-10-17).
+    const tool = createToolsLoadTool(undefined, "main", true);
+    const properties = tool.parameters.properties as Record<string, { description: string }>;
+
+    expect(tool.description).toContain(
+      "`call` is an optional shortcut for exactly one tool: `tools_load({ tools: ['<name>'], call: { ... } })` loads it, runs it with those arguments and returns that tool's result.",
+    );
+    expect(tool.description).toContain("Beside several names or a toolset, everything still loads and `call` does not run.");
+    expect(tool.description).not.toContain("To load one tool");
+    expect(properties.tools.description).toBe("Exact tool names to attach, every one you need in this one call.");
+    expect(properties.call.description).toContain("Optional shortcut");
+    expect(properties.call.description).toContain("runs only when `tools` names exactly one tool and no `toolsets` are given");
+    expect(properties.call.description).not.toContain("the one tool named in `tools`");
+  });
+
   it("recognises the unprefixed session reports tool", async () => {
     mockedLoadTools.mockResolvedValue({ added: ["session_reports"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, "main", true);
