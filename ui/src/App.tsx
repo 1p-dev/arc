@@ -69,6 +69,7 @@ const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"))
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
 const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
+const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
@@ -246,6 +247,7 @@ export const appRoutes = (
           redirects rather than 404s. */}
       <Route path="/admin/branding/user" element={<Navigate to="/admin/user" replace />} />
       <Route path="/admin/gateway" element={<AdminRuntime />} />
+      <Route path="/admin/background-tasks" element={<AdminBackgroundTasks />} />
       <Route path="/admin/backups" element={<Backups />} />
       <Route path="/admin/backups/:tab" element={<Backups />} />
       {/* Import chosen items is a place inside Restore. */}

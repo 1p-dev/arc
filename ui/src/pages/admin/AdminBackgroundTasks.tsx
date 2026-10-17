@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Timer } from "lucide-react";
+import { toast } from "sonner";
+import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import {
+  controlMaintenanceTask,
+  listMaintenanceTasks,
+  MaintenanceTasksError,
+  type MaintenanceTask,
+  type MaintenanceTaskAction,
+  type MaintenanceTasksList,
+} from "@/gateway/maintenanceTasksApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
+import { cn } from "@/lib/utils";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import {
+  ACTION_WORDS,
+  BACKGROUND_TASKS_POLL_MS,
+  formatAgo,
+  formatEvery,
+  lastRunText,
+  nextRunText,
+  rowControls,
+  runningForText,
+  STATUS_WORDS,
+  statusClasses,
+  timingsText,
+  windowSummaryText,
+} from "./background-tasks/model";
+
+/**
+ * Admin > Installation > Background Tasks (#69): the maintenance the runtime
+ * does on its own schedule, one row per task, with Pause, Resume and Run now
+ * on the row, and one row for the scheduler as a whole. Just rows: no charts,
+ * no cards, no panels (operator, 2026-10-17). It reads `maintenance.tasks.list`
+ * on arrival and every five seconds while the tab is visible; the list is small
+ * and made for this page, and no event says a task ran.
+ */
+const BACKGROUND_TASKS_ASSIST = defineAssist({
+  id: "admin-background-tasks",
+  title: "Background Tasks",
+  coverage: {
+    level: "partial",
+    notes:
+      "The agent can explain each task, its numbers and what the controls do. Pause, Resume and Run now are the operator's buttons; no agent tool presses them.",
+  },
+  summary:
+    "Admin > Installation > Background Tasks: the maintenance the runtime does on its own schedule (health checks, " +
+    "sweeps, cleanups), which runs one task at a time so two never hold the runtime together. Each row is one task: " +
+    "what it does, how often it runs, when it last ran, how long that took and whether it failed, when it runs next, " +
+    "its status (Waiting, Running, Running long when a run has gone past its time limit, or Paused), and its runs, " +
+    "failures and timings this hour and since the runtime started, with the last failure's message. The first row " +
+    "adds the scheduler up: total maintenance time, the part that held the runtime's event loop and its share of the " +
+    "hour, and how many tasks are running long or paused. Pause stops a task's scheduled runs until it is resumed or " +
+    "the runtime restarts (a run already going finishes first). Run now queues one run next, even for a paused task, " +
+    "and never overlaps another run. The channel and provider health check cannot be paused, because channel " +
+    "checks and provider readiness depend on it, but it can be run now. The page refreshes itself every few seconds.",
+  panel: { title: "Background Tasks", placeholder: "Ask about a background task…" },
+  prompts: [
+    {
+      id: "explain-slow",
+      label: "Which task is slowing things down?",
+      prompt: "Looking at the Background Tasks page, which task takes the most time or holds the runtime longest, and is that a problem?",
+    },
+    {
+      id: "explain-failure",
+      label: "Why is a task failing?",
+      prompt: "One of my background tasks shows failures. What does that task do, and what should I check?",
+      mode: "draft",
+    },
+  ],
+});
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "ready"; list: MaintenanceTasksList; skewMs: number; error: string | null }
+  | { kind: "unavailable" }
+  | { kind: "error"; message: string };
+
+function replaceTask(list: MaintenanceTasksList, task: MaintenanceTask): MaintenanceTasksList {
+  return { ...list, tasks: list.tasks.map((row) => (row.name === task.name ? task : row)) };
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+const ROW_GRID =
+  "grid grid-cols-1 gap-x-4 gap-y-1.5 md:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_auto] md:items-start";
+const CELL_LABEL = "text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:sr-only";
+
+export default function AdminBackgroundTasks() {
+  useAssistDefinition(BACKGROUND_TASKS_ASSIST, "page");
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const connected = status === "connected";
+  const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const [pending, setPending] = useState<Record<string, MaintenanceTaskAction>>({});
+  const loading = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const list = await listMaintenanceTasks(gateway);
+      setState({ kind: "ready", list, skewMs: list.generatedAt - Date.now(), error: null });
+    } catch (err) {
+      if (err instanceof MaintenanceTasksError && err.unavailable) {
+        setState({ kind: "unavailable" });
+        return;
+      }
+      const message = errorMessage(err, "The background tasks could not be loaded.");
+      // Keep the rows on screen when a later read fails; say so above them.
+      setState((prev) => (prev.kind === "ready" ? { ...prev, error: message } : { kind: "error", message }));
+    } finally {
+      loading.current = false;
+    }
+  }, [gateway]);
+
+  useEffect(() => {
+    if (connected) void refresh();
+  }, [connected, refresh]);
+  useVisiblePolling(() => void refresh(), connected, BACKGROUND_TASKS_POLL_MS);
+
+  const act = useCallback(
+    async (task: MaintenanceTask, action: MaintenanceTaskAction) => {
+      setPending((prev) => ({ ...prev, [task.name]: action }));
+      try {
+        const updated = await controlMaintenanceTask(gateway, action, task.name);
+        setState((prev) => (prev.kind === "ready" ? { ...prev, list: replaceTask(prev.list, updated) } : prev));
+        toast.success(ACTION_WORDS[action].done(task.label));
+      } catch (err) {
+        if (err instanceof MaintenanceTasksError && err.task) {
+          const current = err.task;
+          setState((prev) => (prev.kind === "ready" ? { ...prev, list: replaceTask(prev.list, current) } : prev));
+        }
+        toast.error(errorMessage(err, "The task could not be changed."));
+      } finally {
+        setPending((prev) => {
+          const next = { ...prev };
+          delete next[task.name];
+          return next;
+        });
+        void refresh();
+      }
+    },
+    [gateway, refresh],
+  );
+
+  const header = (
+    <PageHeader
+      icon={Timer}
+      title="Background Tasks"
+      titleAction={
+        <AssistExplainButton
+          prompt="Explain the Background Tasks page: what these tasks do, what the numbers mean, and when I would pause one or run it now."
+          title="Help with background tasks"
+        />
+      }
+      description="The maintenance the runtime does on its own schedule, one task at a time. Pause a task, resume it, or run it now."
+    />
+  );
+
+  return (
+    <PageShell>
+      <div className="space-y-6" data-assist-surface="Admin › Background Tasks">
+        {header}
+        {state.kind === "loading" ? (
+          <p className="text-sm text-muted-foreground">Loading background tasks…</p>
+        ) : state.kind === "unavailable" ? (
+          <div className="py-6">
+            <p className="text-sm font-medium text-foreground">Background tasks aren't available on this runtime.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              The runtime's maintenance scheduler is not reporting its tasks, so there is nothing to show or control here.
+            </p>
+          </div>
+        ) : state.kind === "error" ? (
+          <Notice role="alert" tone="danger">
+            <NoticeText>{state.message}</NoticeText>
+          </Notice>
+        ) : (
+          <TaskRows
+            list={state.list}
+            now={Date.now() + state.skewMs}
+            error={state.error}
+            pending={pending}
+            onAct={act}
+          />
+        )}
+      </div>
+    </PageShell>
+  );
+}
+
+function TaskRows({
+  list,
+  now,
+  error,
+  pending,
+  onAct,
+}: {
+  list: MaintenanceTasksList;
+  now: number;
+  error: string | null;
+  pending: Record<string, MaintenanceTaskAction>;
+  onAct: (task: MaintenanceTask, action: MaintenanceTaskAction) => void;
+}) {
+  const { summary } = list;
+  return (
+    <div className="space-y-3">
+      {error ? (
+        <Notice role="status" tone="warning">
+          <NoticeText>{error} The rows below are from the last answer.</NoticeText>
+        </Notice>
+      ) : null}
+      {list.stopped ? (
+        <Notice role="status" tone="warning">
+          <NoticeText>The scheduler has stopped while the runtime shuts down or restarts. Nothing can be changed until it is back.</NoticeText>
+        </Notice>
+      ) : null}
+
+      <section aria-label="Scheduler" className="border-b border-border pb-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-sm font-semibold text-foreground">Scheduler</h2>
+          <span className="text-xs text-muted-foreground">
+            {summary.tasks} tasks, {summary.running} running, {summary.runningLong} running long, {summary.paused} paused
+          </span>
+        </div>
+        <dl className="mt-1 grid gap-x-6 gap-y-0.5 text-xs text-muted-foreground md:grid-cols-2">
+          <div>
+            <dt className="inline font-medium text-foreground">This hour: </dt>
+            <dd className="inline">{windowSummaryText(summary.thisHour, "hour")}</dd>
+          </div>
+          <div>
+            <dt className="inline font-medium text-foreground">Since start: </dt>
+            <dd className="inline">{windowSummaryText(summary.sinceStart, "start")}</dd>
+          </div>
+        </dl>
+      </section>
+
+      {list.tasks.length === 0 ? (
+        <p className="text-sm text-muted-foreground">The scheduler has no tasks.</p>
+      ) : (
+        <div>
+          <h2 className="sr-only">Tasks</h2>
+          <div aria-hidden="true" className={cn(ROW_GRID, "hidden pb-2 text-xs font-medium text-muted-foreground md:grid")}>
+            <span>Task</span>
+            <span>How often</span>
+            <span>Last run</span>
+            <span>Next run</span>
+            <span className="sr-only">Controls</span>
+          </div>
+          <ul aria-label="Background tasks" className="divide-y divide-border border-t border-border">
+            {list.tasks.map((task) => (
+              <TaskRow
+                key={task.name}
+                task={task}
+                now={now}
+                pending={pending[task.name] ?? null}
+                stopped={list.stopped}
+                onAct={onAct}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TaskRow({
+  task,
+  now,
+  pending,
+  stopped,
+  onAct,
+}: {
+  task: MaintenanceTask;
+  now: number;
+  pending: MaintenanceTaskAction | null;
+  stopped: boolean;
+  onAct: (task: MaintenanceTask, action: MaintenanceTaskAction) => void;
+}) {
+  const headingId = `background-task-${task.name}`;
+  const lastRun = lastRunText(task, now);
+  const runningFor = runningForText(task, now);
+  const { pause, runNowDisabledReason } = rowControls(task);
+  const busy = pending !== null || stopped;
+
+  return (
+    <li aria-labelledby={headingId} className={cn(ROW_GRID, "py-3")}>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 id={headingId} className="text-sm font-medium text-foreground">
+            {task.label}
+          </h3>
+          <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium", statusClasses(task.status))}>
+            {STATUS_WORDS[task.status]}
+          </span>
+          {runningFor ? <span className="text-xs text-muted-foreground">{runningFor}</span> : null}
+        </div>
+        <p className="mt-0.5 text-xs text-muted-foreground">{task.description}</p>
+      </div>
+
+      <div className="text-xs text-foreground">
+        <span className={CELL_LABEL}>How often </span>
+        {formatEvery(task.intervalMs)}
+      </div>
+
+      <div className="text-xs text-foreground">
+        <span className={CELL_LABEL}>Last run </span>
+        <span>{lastRun.when}</span>
+        {lastRun.duration ? (
+          <span className="block text-muted-foreground">
+            {lastRun.duration},{" "}
+            <span className={lastRun.failed ? "font-medium text-destructive" : undefined}>{lastRun.failed ? "Failed" : "OK"}</span>
+          </span>
+        ) : null}
+      </div>
+
+      <div className="text-xs text-foreground">
+        <span className={CELL_LABEL}>Next run </span>
+        {nextRunText(task, now)}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 md:justify-end">
+        {pause ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs"
+            disabled={busy}
+            aria-label={`${ACTION_WORDS[pause].button} ${task.label}`}
+            onClick={() => onAct(task, pause)}
+          >
+            {ACTION_WORDS[pause].button}
+          </Button>
+        ) : (
+          <span
+            className="text-xs text-muted-foreground"
+            title="Other parts of the runtime depend on this task, so it cannot be paused. Run now still works."
+          >
+            Can't be paused
+          </span>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 text-xs"
+          disabled={busy || runNowDisabledReason !== null}
+          title={runNowDisabledReason ?? undefined}
+          aria-label={`Run ${task.label} now`}
+          onClick={() => onAct(task, "runNow")}
+        >
+          {ACTION_WORDS.runNow.button}
+        </Button>
+      </div>
+
+      <dl className="grid gap-x-6 gap-y-0.5 text-xs text-muted-foreground md:col-span-5 md:grid-cols-2">
+        <div>
+          <dt className="inline">This hour: </dt>
+          <dd className="inline">{timingsText(task.thisHour)}</dd>
+        </div>
+        <div>
+          <dt className="inline">Since start: </dt>
+          <dd className="inline">{timingsText(task.sinceStart)}</dd>
+        </div>
+        {task.lastFailure ? (
+          <div className="md:col-span-2">
+            <dt className="inline font-medium text-destructive">Last failure {formatAgo(task.lastFailure.at, now)}: </dt>
+            <dd className="inline break-words text-destructive">{task.lastFailure.message}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </li>
+  );
+}
