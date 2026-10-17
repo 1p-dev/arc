@@ -1,14 +1,20 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
-import { createPlayerOneAuthHttpHandler, type PlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
+import {
+  USERS_NOT_SAVED_ERROR,
+  createPlayerOneAuthHttpHandler,
+  type PlayerOneAuthHttpHandler,
+} from "./player-one-auth-http.js";
 import { createLoginThrottle, resolveLoginClient, type LoginThrottleMode } from "./player-one-auth-login-throttle.js";
 import {
   PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES,
@@ -377,6 +383,173 @@ describe("Player One auth HTTP handler", () => {
     });
     expect(deleted.status).toBe(204);
     expect(deleted.body).toBe("");
+  });
+
+  // #1: users are kept in devices/auth-users.json now, so what the API takes
+  // in has to be what that file brings back, and a removal has to be on disk
+  // before the admin is told it happened.
+  it("refuses a username or role the roster could not keep, and answers a delete once it is on disk", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-http-users-"));
+    try {
+      const service = await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        gatewayUrl: "wss://gateway.example.test",
+        bootstrapIssuer: async () => null,
+        deviceBootstrapBaseDir: baseDir,
+      });
+      const admin = await service.login("admin", "admin-password", "admin-device");
+      const handler = createPlayerOneAuthHttpHandler({ service });
+      const headers = { authorization: `Bearer ${admin!.token}` };
+
+      for (const body of [
+        { username: "   ", password: "pw" },
+        { username: "a".repeat(AUTH_USERNAME_MAX_LENGTH + 1), password: "pw" },
+        { username: "fine", password: "pw", role: "" },
+        { username: "fine", password: "pw", role: "r".repeat(AUTH_ROLE_MAX_LENGTH + 1) },
+      ]) {
+        const refused = await dispatch(handler, { method: "POST", path: "/api/users", headers, body });
+        expect(refused.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+        expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+      }
+      expect(service.getUserByUsername("fine")).toBeNull();
+
+      const create = await dispatch(handler, {
+        method: "POST",
+        path: "/api/users",
+        headers,
+        body: { username: "member", password: "member-password" },
+      });
+      expect(create.status).toBe(201);
+      const { id } = parseJson(create) as { id: string };
+      const tooLong = await dispatch(handler, {
+        method: "PUT",
+        path: `/api/users/${id}`,
+        headers,
+        body: { role: "r".repeat(AUTH_ROLE_MAX_LENGTH + 1) },
+      });
+      expect(tooLong.status).toBe(400);
+      // An empty role changes nothing, as it always has.
+      const empty = await dispatch(handler, { method: "PUT", path: `/api/users/${id}`, headers, body: { role: "" } });
+      expect(empty.status).toBe(200);
+      expect(service.getUser(id)?.role).toBe("user");
+
+      // The 204 waits for the roster write: held back here, the answer is too.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const whenPersisted = service.whenUsersPersisted.bind(service);
+      vi.spyOn(service, "whenUsersPersisted").mockImplementation(async () => {
+        await gate;
+        return await whenPersisted();
+      });
+      let answered = false;
+      const pending = dispatch(handler, { method: "DELETE", path: `/api/users/${id}`, headers }).then((response) => {
+        answered = true;
+        return response;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(answered).toBe(false);
+      release();
+      expect((await pending).status).toBe(204);
+      const roster = JSON.parse(readFileSync(path.join(baseDir, "devices", "auth-users.json"), "utf8")) as {
+        users: Array<{ id: string }>;
+      };
+      expect(roster.users.map((user) => user.id)).not.toContain(id);
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
+  });
+
+  it("tells the admin when a user change could not be saved, and refuses a seed demotion or a platform user's password", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-http-users-"));
+    try {
+      const service = await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        gatewayUrl: "wss://gateway.example.test",
+        bootstrapIssuer: async () => null,
+        deviceBootstrapBaseDir: baseDir,
+      });
+      const admin = await service.login("admin", "admin-password", "admin-device");
+      const handler = createPlayerOneAuthHttpHandler({ service });
+      const headers = { authorization: `Bearer ${admin!.token}` };
+
+      // The seed user stays an administrator, so it stays the way back in.
+      const demote = await dispatch(handler, {
+        method: "PUT",
+        path: "/api/users/seed-user",
+        headers,
+        body: { role: "user" },
+      });
+      expect(demote.status).toBe(400);
+      expect(parseJson(demote)).toEqual({ error: "Cannot change" });
+      expect(service.getUser("seed-user")?.role).toBe("admin");
+      // A platform user, whose subject is a UUID like any password user's id, is never given a password.
+      const sub = randomUUID();
+      service.upsertPlatformUser({ sub, email: "ann@example.com" });
+      const platformPassword = await dispatch(handler, {
+        method: "PUT",
+        path: `/api/users/${sub}`,
+        headers,
+        body: { password: "a-password-for-ann" }, // secret-scan-ok: inert fixture
+      });
+      expect(platformPassword.status).toBe(400);
+      expect(parseJson(platformPassword)).toEqual({ error: "Cannot change" });
+      expect(service.canVerifyPassword(sub)).toBe(false);
+      const unknown = await dispatch(handler, {
+        method: "PUT",
+        path: `/api/users/${randomUUID()}`,
+        headers,
+        body: { role: "user" },
+      });
+      expect(unknown.status).toBe(404);
+
+      const create = await dispatch(handler, {
+        method: "POST",
+        path: "/api/users",
+        headers,
+        body: { username: "member", password: "member-password" },
+      });
+      expect(create.status).toBe(201);
+      const { id } = parseJson(create) as { id: string };
+
+      // A folder where the roster wants a file: every write of it fails from here.
+      const rosterFile = path.join(baseDir, "devices", "auth-users.json");
+      rmSync(rosterFile);
+      mkdirSync(rosterFile);
+      writeFileSync(path.join(rosterFile, "keep"), "");
+      for (const request of [
+        { method: "POST", path: "/api/users", body: { username: "second", password: "second-password" } },
+        { method: "PUT", path: `/api/users/${id}`, body: { password: "rotated-password" } },
+        { method: "DELETE", path: `/api/users/${id}` },
+      ]) {
+        const answer = await dispatch(handler, { ...request, headers });
+        expect(answer.status, request.method).toBe(503);
+        expect(parseJson(answer), request.method).toEqual({ error: USERS_NOT_SAVED_ERROR });
+      }
+      // The 503 says the change was made and is not saved yet, never that it
+      // is lost: it is in effect, so the same request again is refused, and a
+      // later write saves it.
+      expect(USERS_NOT_SAVED_ERROR).toContain("made but not saved yet");
+      const again = await dispatch(handler, {
+        method: "POST",
+        path: "/api/users",
+        headers,
+        body: { username: "second", password: "second-password" },
+      });
+      expect(again.status).toBe(409);
+
+      // Once the disk takes it again, the next write brings the file up to date.
+      rmSync(rosterFile, { recursive: true });
+      await service.login("admin", "admin-password", "admin-device-2");
+      expect(await service.whenUsersPersisted()).toBe(true);
+      const roster = JSON.parse(readFileSync(rosterFile, "utf8")) as { users: Array<{ username: string }> };
+      expect(roster.users.map((user) => user.username)).toEqual(["second"]);
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
   });
 
   it("guards internal routes while keeping public routes live without a secret", async () => {

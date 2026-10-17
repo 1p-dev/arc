@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
 import { DEVICE_CODE_PLATFORMS, deriveCodeChallenge, type DeviceCodePlatform } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { logInfo, logWarn } from "../logger.js";
@@ -29,6 +30,16 @@ export const DEFAULT_PLAYER_ONE_AUTH_MAX_JSON_BYTES = 64 * 1024;
 export const DEFAULT_PLAYER_ONE_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
 export const DEFAULT_PLAYER_ONE_AUTH_INTERNAL_SECRET_HEADER = "X-Internal-Secret";
 export const DEFAULT_PLAYER_ONE_AUTH_WARMUP_READ_TIMEOUT_MS = 750;
+/**
+ * A user change the gateway made but could not write to disk. The change is in
+ * effect, so repeating the request is wrong (a second create is a taken name,
+ * a second delete finds nobody). It is not saved yet: a later write may still
+ * save it, and a restart before one lands loses it, which would bring back a
+ * removed account or a replaced password. The admin is told that rather than
+ * told it succeeded, and not told it is certainly lost.
+ */
+export const USERS_NOT_SAVED_ERROR =
+  "User change made but not saved yet; it is lost if the gateway restarts before the user list can be written";
 
 /**
  * The gateway build a client is talking to. `/health` is what clients poll
@@ -1343,10 +1354,14 @@ async function handleUsersRoute(params: {
     const username = getJsonValue(body, "username");
     const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
     const roleValue = getJsonValue(body, "role");
+    // A blank or overlong name or role is a bad request, not a taken name: it
+    // is outside what the roster file brings back at the next boot.
     if (
       typeof username !== "string" ||
       typeof password !== "string" ||
-      (roleValue !== undefined && typeof roleValue !== "string")
+      (roleValue !== undefined && typeof roleValue !== "string") ||
+      !isAcceptableAuthUsername(username) ||
+      (roleValue !== undefined && !isAcceptableAuthRole(roleValue))
     ) {
       sendJson(res, 400, { error: "Invalid request" });
       return;
@@ -1354,6 +1369,10 @@ async function handleUsersRoute(params: {
     const user = await service.createUser(username, password, roleValue ?? "user");
     if (!user) {
       sendJson(res, 409, { error: "Username exists" });
+      return;
+    }
+    if (!(await service.whenUsersPersisted())) {
+      sendJson(res, 503, { error: USERS_NOT_SAVED_ERROR });
       return;
     }
     res.setHeader("Location", `/users/${user.id}`);
@@ -1379,9 +1398,15 @@ async function handleUsersRoute(params: {
     const role = getJsonValue(body, "role");
     if (
       (password !== undefined && password !== null && typeof password !== "string") ||
-      (role !== undefined && role !== null && typeof role !== "string")
+      (role !== undefined && role !== null && typeof role !== "string") ||
+      // An empty role changes nothing, as before; any other has to be one the roster can hold.
+      (typeof role === "string" && role.length > 0 && !isAcceptableAuthRole(role))
     ) {
       sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    if (!service.getUser(route.id)) {
+      sendEmpty(res, 404);
       return;
     }
     const user = await service.updateUser(route.id, {
@@ -1389,7 +1414,14 @@ async function handleUsersRoute(params: {
       role: role,
     });
     if (!user) {
-      sendEmpty(res, 404);
+      // The user exists, so the service refused the change itself: a role
+      // other than admin for the seed user, or a password for a user the
+      // platform signs in.
+      sendJson(res, 400, { error: "Cannot change" });
+      return;
+    }
+    if (!(await service.whenUsersPersisted())) {
+      sendJson(res, 503, { error: USERS_NOT_SAVED_ERROR });
       return;
     }
     sendJson(res, 200, basicUser(user));
@@ -1397,6 +1429,13 @@ async function handleUsersRoute(params: {
   }
   if (!service.deleteUser(route.id)) {
     sendJson(res, 400, { error: "Cannot delete" });
+    return;
+  }
+  // Answered once the roster no longer holds the user on disk: a restart in
+  // between would otherwise bring back the account the admin just removed,
+  // and when the write failed the admin is told the removal is not saved yet.
+  if (!(await service.whenUsersPersisted())) {
+    sendJson(res, 503, { error: USERS_NOT_SAVED_ERROR });
     return;
   }
   sendEmpty(res, 204);

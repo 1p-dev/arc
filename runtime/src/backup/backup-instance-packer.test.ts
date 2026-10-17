@@ -1065,6 +1065,7 @@ describe("the token scan", () => {
       "devices/paired.json",
       "devices/auth-sessions.json",
       "devices/platform-sessions.json",
+      "devices/auth-users.json",
       "devices/companion-keys.json",
       "nodes/pending.json",
       "clawhub/config.json",

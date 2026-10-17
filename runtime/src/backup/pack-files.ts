@@ -139,6 +139,8 @@ const SECRET_FILE_PATHS = [
   "devices/auth-sessions.json",
   // The platform half of a session signed in with Player One: live refresh tokens.
   "devices/platform-sessions.json",
+  // The password users' roster: scrypt records, which can be attacked offline.
+  "devices/auth-users.json",
   "devices/companion-keys.json",
   "devices/device-codes.json",
   "nodes/pending.json",

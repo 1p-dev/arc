@@ -1,8 +1,19 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH, AUTH_USERS_FILE_MAX_BYTES } from "../infra/auth-users.js";
 import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
 import {
@@ -18,12 +29,15 @@ import {
   resolvePlayerOneAuthEnvironment,
   type PlatformSessionEndedEvent,
   type PlayerOneAuthService,
+  type PlayerOneAuthServiceOptions,
 } from "./player-one-auth-service.js";
 
 const logWarnSpy = vi.hoisted(() => vi.fn());
+const logInfoSpy = vi.hoisted(() => vi.fn());
 vi.mock("../logger.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../logger.js")>()),
   logWarn: logWarnSpy,
+  logInfo: logInfoSpy,
 }));
 
 const VERIFIER = "sidekick-verifier-that-is-long-enough-for-pkce-1";
@@ -322,9 +336,43 @@ describe("Player One auth sessions across a restart", () => {
 
   type Store = {
     baseDir: string;
-    /** Start a gateway over this store. Called twice, the second is the restart. */
-    boot: (now?: () => number) => Promise<PlayerOneAuthService>;
+    /**
+     * Start a gateway over this store. Called twice, the second is the
+     * restart. `overrides` changes what the environment says at that boot.
+     */
+    boot: (
+      now?: () => number,
+      overrides?: Pick<PlayerOneAuthServiceOptions, "seedUsername" | "seedPassword" | "platformSignIn">,
+    ) => Promise<PlayerOneAuthService>;
   };
+
+  function rosterPath(baseDir: string): string {
+    return path.join(baseDir, "devices", "auth-users.json");
+  }
+
+  type RosterRecord = {
+    id: string;
+    username: string;
+    role: string;
+    createdAt: string;
+    password: { scheme: string; N: number; r: number; p: number; salt: string; hash: string };
+  };
+
+  function readRoster(baseDir: string): { version: number; users: RosterRecord[] } {
+    return JSON.parse(readFileSync(rosterPath(baseDir), "utf8")) as { version: number; users: RosterRecord[] };
+  }
+
+  function writeRoster(baseDir: string, users: unknown[]): void {
+    writeFileSync(rosterPath(baseDir), JSON.stringify({ version: 1, users }));
+  }
+
+  function warnings(fragment: string): unknown[][] {
+    return logWarnSpy.mock.calls.filter(([message]) => String(message).includes(fragment));
+  }
+
+  function notices(fragment: string): unknown[][] {
+    return logInfoSpy.mock.calls.filter(([message]) => String(message).includes(fragment));
+  }
 
   async function withStore(run: (store: Store) => Promise<void>): Promise<void> {
     const baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-restart-"));
@@ -332,11 +380,12 @@ describe("Player One auth sessions across a restart", () => {
     try {
       await run({
         baseDir,
-        boot: async (now) => {
+        boot: async (now, overrides) => {
           const service = await createPlayerOneAuthService({
             ...SEED,
             deviceBootstrapBaseDir: baseDir,
             ...(now ? { now } : {}),
+            ...overrides,
           });
           booted.push(service);
           return service;
@@ -353,6 +402,7 @@ describe("Player One auth sessions across a restart", () => {
 
   beforeEach(() => {
     logWarnSpy.mockClear();
+    logInfoSpy.mockClear();
   });
 
   it("keeps the operator signed in through a restart, so /connect-device stops refusing them", async () => {
@@ -496,21 +546,558 @@ describe("Player One auth sessions across a restart", () => {
     });
   });
 
-  it("refuses a restored session whose user only the last process knew", async () => {
+  it("refuses a restored session whose user the roster no longer holds", async () => {
     await withStore(async ({ baseDir, boot }) => {
-      // Only the seed user is rebuilt at boot: the roster itself is in memory,
-      // so a user created through /api/users does not come back and neither
-      // may their session. The store fails closed rather than trusting the id.
+      // The roster file gone between the two boots: the session names a user
+      // this process does not hold, and the store fails closed rather than
+      // trusting the id.
       const before = await boot();
       expect(await before.createUser("alice", "alice-password", "user")).not.toBeNull();
       const session = await before.login("alice", "alice-password", "alice-device");
       await before.whenSessionsPersisted();
       expect(Object.keys(readSessions(baseDir))).toHaveLength(1);
+      rmSync(rosterPath(baseDir));
 
       const after = await boot();
       expect(after.validateToken(session!.token)).toBeNull();
       await after.whenSessionsPersisted();
       expect(readSessions(baseDir)).toEqual({});
+    });
+  });
+
+  // #1: a user created or changed through /api/users was lost at every
+  // restart, and their sessions refused with it.
+  it("brings back a user created through the API, and their session, after a restart", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password", "user");
+      // On disk by the time createUser resolves, not at some later write.
+      expect(readRoster(baseDir).users.map((user) => user.id)).toEqual([alice!.id]);
+      const session = await before.login("alice", "alice-password", "alice-device");
+      await before.whenSessionsPersisted();
+
+      const after = await boot();
+      expect(after.getUser(alice!.id)).toEqual(alice);
+      expect(after.validateToken(session!.token)?.id).toBe(alice!.id);
+      expect(after.getUserByDeviceId("alice-device")?.username).toBe("alice");
+      expect((await after.login("ALICE", "alice-password"))?.user.id).toBe(alice!.id);
+      expect(
+        after
+          .listUsers()
+          .map((user) => user.id)
+          .toSorted(),
+      ).toEqual([alice!.id, "seed-user"].toSorted());
+      expect(await after.createUser("Alice", "another-password")).toBeNull();
+    });
+  });
+
+  it("keeps a changed password across a restart and refuses the old one", async () => {
+    await withStore(async ({ boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "first-password", "user");
+      await before.updateUser(alice!.id, { password: "second-password" });
+
+      const after = await boot();
+      expect(await after.validateCredentials("alice", "first-password")).toBeNull();
+      expect((await after.validateCredentials("alice", "second-password"))?.id).toBe(alice!.id);
+    });
+  });
+
+  it("keeps a role change across a restart", async () => {
+    await withStore(async ({ boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password", "user");
+      expect((await before.updateUser(alice!.id, { role: "admin" }))?.role).toBe("admin");
+
+      const after = await boot();
+      expect(after.getUser(alice!.id)?.role).toBe("admin");
+      expect((await after.validateCredentials("alice", "alice-password"))?.role).toBe("admin");
+    });
+  });
+
+  it("keeps a deleted user deleted, with their session, through every later restart", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password", "user");
+      const bob = await before.createUser("bob", "bob-password", "user");
+      const session = await before.login("alice", "alice-password", "alice-device");
+      expect(before.deleteUser(alice!.id)).toBe(true);
+      await before.whenSessionsPersisted();
+      expect(readRoster(baseDir).users.map((user) => user.id)).toEqual([bob!.id]);
+
+      for (let restart = 0; restart < 2; restart += 1) {
+        const after = await boot();
+        expect(after.getUser(alice!.id)).toBeNull();
+        expect(after.validateToken(session!.token)).toBeNull();
+        expect(await after.login("alice", "alice-password")).toBeNull();
+        expect(after.getUser(bob!.id)?.username).toBe("bob");
+      }
+    });
+  });
+
+  it("seeds the seed user from the environment until it is changed, and the saved record wins from then on", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const first = await boot(undefined, { seedPassword: "env-password-1" });
+      // Writing the roster for somebody else saves nothing for the seed user.
+      await first.createUser("alice", "alice-password");
+      expect(readRoster(baseDir).users.map((user) => user.id)).not.toContain("seed-user");
+
+      // An install that never changed the seed password follows the
+      // environment, so an operator rotating it there gets the new one.
+      const rotated = await boot(undefined, { seedPassword: "env-password-2" });
+      expect(await rotated.validateCredentials("admin", "env-password-1")).toBeNull();
+      expect((await rotated.validateCredentials("admin", "env-password-2"))?.id).toBe("seed-user");
+
+      await rotated.updateUser("seed-user", { password: "changed-in-the-app" });
+      expect(readRoster(baseDir).users.find((user) => user.id === "seed-user")).toMatchObject({
+        username: "admin",
+        role: "admin",
+      });
+
+      // Changed through the API: the saved record wins over the environment.
+      const after = await boot(undefined, { seedPassword: "env-password-2" });
+      expect(await after.validateCredentials("admin", "env-password-2")).toBeNull();
+      expect(await after.validateCredentials("admin", "changed-in-the-app")).toMatchObject({
+        id: "seed-user",
+        isSeedUser: true,
+      });
+      expect(after.deleteUser("seed-user")).toBe(false);
+      // And it needs no environment password at all any more.
+      const bare = await boot(undefined, { seedPassword: "" });
+      expect((await bare.validateCredentials("admin", "changed-in-the-app"))?.id).toBe("seed-user");
+    });
+  });
+
+  // Password login is off when the platform signs people in. A password user
+  // signed in from the file there would keep the session they had under
+  // passwords, and refresh it for as long as they liked, though the platform
+  // never admitted them.
+  it("keeps the password users through a stint of platform sign-in, without signing any of them in there", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      await before.updateUser("seed-user", { password: "changed-in-the-app" });
+      const ann = await before.createUser("ann@example.com", "ann-password", "admin");
+      const annSession = await before.login("ann@example.com", "ann-password", "ann-device");
+      const seedSession = await before.login("admin", "changed-in-the-app", "admin-device");
+      await before.whenSessionsPersisted();
+      const savedAnn = readRoster(baseDir).users.find((user) => user.id === ann!.id);
+
+      const platform = await boot(undefined, { platformSignIn: true });
+      expect(platform.listUsers()).toEqual([]);
+      expect(platform.getUser("seed-user")).toBeNull();
+      expect(platform.getUser(ann!.id)).toBeNull();
+      expect(platform.validateToken(annSession!.token)).toBeNull();
+      expect(platform.refreshToken(annSession!.token)).toBeNull();
+      expect(platform.validateToken(seedSession!.token)).toBeNull();
+      expect(platform.getUserByDeviceId("ann-device")).toBeNull();
+      expect(notices("2 password users in the user roster stay in the file")).toHaveLength(1);
+      // The same person signing in through the platform gets their email as
+      // their username: the saved password account does not hold it here.
+      expect(platform.upsertPlatformUser({ sub: randomUUID(), email: "ann@example.com" })?.username).toBe(
+        "ann@example.com",
+      );
+      // A change there writes the roster, and the saved records ride along as they were read.
+      const member = await platform.createUser("member", "member-password");
+      const roster = readRoster(baseDir).users;
+      expect(roster.map((user) => user.id).toSorted()).toEqual([member!.id, ann!.id, "seed-user"].toSorted());
+      expect(roster.find((user) => user.id === ann!.id)).toEqual(savedAnn);
+
+      const back = await boot();
+      expect(await back.validateCredentials("admin", "admin-password")).toBeNull();
+      expect((await back.validateCredentials("admin", "changed-in-the-app"))?.id).toBe("seed-user");
+      expect(back.getUser(ann!.id)).toEqual(ann);
+      expect((await back.validateCredentials("ann@example.com", "ann-password"))?.id).toBe(ann!.id);
+      // The platform boot refused their sessions and wrote the mirror without
+      // them, so they sign in afresh.
+      expect(back.validateToken(annSession!.token)).toBeNull();
+      expect(back.validateToken(seedSession!.token)).toBeNull();
+    });
+  });
+
+  // The seed user is the operator's way back in. Saved, a demotion would
+  // outlive every restart, with no administrator left to undo it.
+  it("keeps the seed user an administrator: the API cannot demote it, and a saved record that says otherwise boots as admin", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      expect(await before.updateUser("seed-user", { role: "user" })).toBeNull();
+      // Refused whole: the password beside the demotion is not taken either.
+      expect(await before.updateUser("seed-user", { password: "changed-in-the-app", role: "user" })).toBeNull();
+      expect(await before.validateCredentials("admin", "admin-password")).toMatchObject({ role: "admin" });
+      // Admin is no change for the seed user, so it saves nothing on its own
+      // and does not stand in the way of a password change.
+      expect(await before.updateUser("seed-user", { role: "admin" })).toMatchObject({ role: "admin" });
+      expect(existsSync(rosterPath(baseDir))).toBe(false);
+      expect(await before.updateUser("seed-user", { password: "changed-in-the-app", role: "admin" })).toMatchObject({
+        role: "admin",
+      });
+
+      writeRoster(
+        baseDir,
+        readRoster(baseDir).users.map((user) => (user.id === "seed-user" ? { ...user, role: "user" } : user)),
+      );
+      const after = await boot();
+      expect(after.getUser("seed-user")?.role).toBe("admin");
+      expect(await after.validateCredentials("admin", "changed-in-the-app")).toMatchObject({
+        id: "seed-user",
+        role: "admin",
+      });
+    });
+  });
+
+  it("keeps a user whose name a renamed seed user takes, and brings them back once the name is free", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const frank = await before.createUser("frank", "frank-password");
+      const saved = readRoster(baseDir).users.find((user) => user.id === frank!.id);
+
+      // The environment names the seed user frank: the seed keeps the name,
+      // and the saved frank waits in the file rather than being dropped.
+      const renamed = await boot(undefined, { seedUsername: "frank" });
+      expect(renamed.getUser(frank!.id)).toBeNull();
+      expect((await renamed.validateCredentials("frank", "admin-password"))?.id).toBe("seed-user");
+      expect(await renamed.validateCredentials("frank", "frank-password")).toBeNull();
+      expect(warnings("kept 1 records")).toHaveLength(1);
+      // A roster change in that process writes him back as he was read.
+      const bob = await renamed.createUser("bob", "bob-password");
+      expect(readRoster(baseDir).users).toEqual([expect.objectContaining({ id: bob!.id }), saved]);
+
+      const reverted = await boot();
+      expect(reverted.getUser(frank!.id)).toEqual(frank);
+      expect((await reverted.validateCredentials("frank", "frank-password"))?.id).toBe(frank!.id);
+      expect(reverted.getUser(bob!.id)?.username).toBe("bob");
+    });
+  });
+
+  // The Grafana convention at both of its edges: once saved, the seed record
+  // fixes the username as well as the password, and the environment seeds
+  // the seed user only while the file holds no seed record this build can use.
+  it("keeps a saved seed user's name over the environment's and says so, and seeds from the environment while the saved seed record is one this build cannot use", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      await before.updateUser("seed-user", { password: "changed-in-the-app" });
+
+      const renamed = await boot(undefined, { seedUsername: "renamed-seed-name" });
+      expect(renamed.getUser("seed-user")?.username).toBe("admin");
+      expect(await renamed.validateCredentials("renamed-seed-name", "changed-in-the-app")).toBeNull();
+      expect((await renamed.validateCredentials("admin", "changed-in-the-app"))?.id).toBe("seed-user");
+      expect(notices("saved seed user keeps the username it was saved with")).toHaveLength(1);
+      expect(notices("renamed-seed-name")).toHaveLength(0);
+      // The same name in another case is no rename, and the boot says nothing of it.
+      logInfoSpy.mockClear();
+      await boot(undefined, { seedUsername: "ADMIN" });
+      expect(notices("saved seed user keeps")).toHaveLength(0);
+
+      // A saved seed record whose hash this build does not derive, as after a
+      // rollback from a build that raised the cost: the environment's seed
+      // user signs in, and the saved record waits in the file.
+      const stronger = readRoster(baseDir).users.map((user) =>
+        user.id === "seed-user" ? { ...user, password: { ...user.password, N: 32_768 } } : user,
+      );
+      writeRoster(baseDir, stronger);
+      const rolledBack = await boot();
+      expect((await rolledBack.validateCredentials("admin", "admin-password"))?.id).toBe("seed-user");
+      expect(await rolledBack.validateCredentials("admin", "changed-in-the-app")).toBeNull();
+      expect(warnings("kept 1 records")).toHaveLength(1);
+      const carol = await rolledBack.createUser("carol", "carol-password");
+      expect(readRoster(baseDir).users).toEqual([expect.objectContaining({ id: carol!.id }), ...stronger]);
+    });
+  });
+
+  it("writes scrypt records and never a password, mode 0600", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const service = await boot();
+      await service.createUser("alice", "alice-plaintext-password", "user");
+      await service.updateUser("seed-user", { password: "seed-plaintext-password" });
+
+      const raw = readFileSync(rosterPath(baseDir), "utf8");
+      for (const plaintext of ["alice-plaintext-password", "seed-plaintext-password", "admin-password"]) {
+        expect(raw).not.toContain(plaintext);
+      }
+      const roster = readRoster(baseDir);
+      expect(roster.version).toBe(1);
+      expect(roster.users).toHaveLength(2);
+      for (const user of roster.users) {
+        expect(Object.keys(user).toSorted()).toEqual(["createdAt", "id", "password", "role", "username"]);
+        expect(Object.keys(user.password).toSorted()).toEqual(["N", "hash", "p", "r", "salt", "scheme"]);
+        expect(user.password).toMatchObject({ scheme: "scrypt", N: 16_384, r: 8, p: 1 });
+        expect(Buffer.from(user.password.salt, "base64")).toHaveLength(16);
+        expect(Buffer.from(user.password.hash, "base64")).toHaveLength(32);
+      }
+      if (process.platform !== "win32") {
+        expect(statSync(rosterPath(baseDir)).mode & 0o777).toBe(0o600);
+      }
+    });
+  });
+
+  it("comes up with the environment's seed user when the roster cannot be read, and never writes over it", async () => {
+    const valid = JSON.stringify({ version: 1, users: [] });
+    const unreadable: Array<[string, (file: string) => void]> = [
+      ["cut short", (file) => writeFileSync(file, '{"version":1,"users":[{"id":')],
+      ["not JSON", (file) => writeFileSync(file, "not json at all")],
+      ["another version", (file) => writeFileSync(file, JSON.stringify({ version: 2, users: [] }))],
+      ["not a roster", (file) => writeFileSync(file, JSON.stringify([{ id: "seed-user" }]))],
+      // Valid JSON, refused for its size alone.
+      ["past the size bound", (file) => writeFileSync(file, valid + " ".repeat(AUTH_USERS_FILE_MAX_BYTES))],
+      ["a folder", (file) => mkdirSync(file)],
+    ];
+    if (process.platform !== "win32") {
+      unreadable.push([
+        "a link to somewhere else",
+        (file) => {
+          const elsewhere = `${file}.elsewhere`;
+          writeFileSync(elsewhere, valid);
+          symlinkSync(elsewhere, file);
+        },
+      ]);
+    }
+    for (const [label, spoil] of unreadable) {
+      logWarnSpy.mockClear();
+      await withStore(async ({ baseDir, boot }) => {
+        const before = await boot();
+        const alice = await before.createUser("alice", "alice-password");
+        await before.updateUser("seed-user", { password: "changed-in-the-app" });
+        rmSync(rosterPath(baseDir));
+        spoil(rosterPath(baseDir));
+        const spoiled = statSync(rosterPath(baseDir), { throwIfNoEntry: false })?.isFile()
+          ? readFileSync(rosterPath(baseDir), "utf8")
+          : null;
+
+        const after = await boot();
+        expect((await after.validateCredentials("admin", "admin-password"))?.id, label).toBe("seed-user");
+        expect(after.getUser(alice!.id), label).toBeNull();
+        expect(warnings("user roster could not be read"), label).toHaveLength(1);
+        expect(await after.whenUsersPersisted(), label).toBe(true);
+
+        // A change in this process lasts for this process, the caller is told
+        // so, and the file is left exactly as it was found.
+        const bob = await after.createUser("bob", "bob-password");
+        expect(after.getUser(bob!.id)?.username, label).toBe("bob");
+        expect(await after.whenUsersPersisted(), label).toBe(false);
+        expect(after.deleteUser(bob!.id), label).toBe(true);
+        await after.whenSessionsPersisted();
+        if (spoiled !== null) {
+          expect(readFileSync(rosterPath(baseDir), "utf8"), label).toBe(spoiled);
+        } else {
+          expect(statSync(rosterPath(baseDir), { throwIfNoEntry: false })?.isFile() ?? false, label).toBe(false);
+        }
+        expect(warnings("user changes last only until the next restart"), label).toHaveLength(1);
+      });
+    }
+  });
+
+  it("leaves out malformed, oversized and path-shaped records, carries the ones it cannot sign in, and signs in the rest", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password", "user");
+      const [template] = readRoster(baseDir).users;
+      // Well formed, but not for this process to sign in: a hash derived with
+      // other parameters (as a build that raised the cost would write), and a
+      // name the roster already holds, including the seed user's name. These
+      // stay in the file, so a rollback or a renamed seed deletes nobody.
+      const carried: RosterRecord[] = [
+        { ...template, id: randomUUID(), username: "stronger", password: { ...template.password, N: 32_768 } },
+        { ...template, id: randomUUID(), username: "weak", password: { ...template.password, N: 2 } },
+        { ...template, id: randomUUID(), username: "short", password: { ...template.password, hash: "AAAA" } },
+        { ...template, id: randomUUID(), username: "ALICE" },
+        { ...template, id: randomUUID(), username: "admin" },
+      ];
+      const hostile: unknown[] = [
+        template,
+        // Each with a field a newer build might add, which this one does not keep.
+        ...carried.map((record) => ({ ...record, addedByANewerBuild: true })),
+        // A path traversal, a path, and an id of no shape the service mints:
+        // an id is the seed user's or a UUID, so nothing that names it can be
+        // walked out of a folder.
+        { ...template, id: "../../../etc/passwd", username: "traversal" },
+        { ...template, id: "seed-user/../../x", username: "traversal-2" },
+        { ...template, id: path.join(tmpdir(), "elsewhere"), username: "absolute" },
+        { ...template, id: "not-a-uuid", username: "unshaped" },
+        // Oversized fields.
+        { ...template, id: randomUUID(), username: "a".repeat(AUTH_USERNAME_MAX_LENGTH + 1) },
+        { ...template, id: randomUUID(), username: "big-role", role: "r".repeat(AUTH_ROLE_MAX_LENGTH + 1) },
+        { ...template, id: randomUUID(), username: "big-date", createdAt: "2".repeat(10_000) },
+        {
+          ...template,
+          id: randomUUID(),
+          username: "big-salt",
+          password: { ...template.password, salt: "A".repeat(4096) },
+        },
+        // Base64 with something riding along, and records with no password or another scheme.
+        {
+          ...template,
+          id: randomUUID(),
+          username: "padded",
+          password: { ...template.password, salt: `${template.password.salt}\n` },
+        },
+        { ...template, id: randomUUID(), username: "no-password", password: null },
+        { ...template, id: randomUUID(), username: "md5", password: { ...template.password, scheme: "md5" } },
+        { ...template, id: randomUUID(), username: "blank-role", role: "  " },
+        { ...template, id: randomUUID(), username: "no-date", createdAt: "not a date" },
+        // A second record for an id the file already named.
+        { ...template, username: "repeated-id" },
+        "not a record",
+        null,
+        42,
+        [template],
+      ];
+      writeRoster(baseDir, hostile);
+
+      const after = await boot();
+      expect(
+        after
+          .listUsers()
+          .map((user) => user.id)
+          .toSorted(),
+      ).toEqual([alice!.id, "seed-user"].toSorted());
+      expect((await after.validateCredentials("alice", "alice-password"))?.id).toBe(alice!.id);
+      expect((await after.validateCredentials("admin", "admin-password"))?.isSeedUser).toBe(true);
+      expect(await after.validateCredentials("stronger", "alice-password")).toBeNull();
+      expect(warnings(`refused ${hostile.length - 1 - carried.length} records`)).toHaveLength(1);
+      expect(warnings(`kept ${carried.length} records`)).toHaveLength(1);
+      // Nothing the file named reaches the log.
+      expect(warnings("etc/passwd")).toHaveLength(0);
+
+      // The next change writes the roster without the refused records and
+      // with the carried ones as they were read, minus the field this build
+      // does not know, after the live users so those keep their names at the
+      // next boot. The store has only ever written its own files in its own
+      // folder.
+      const carol = await after.createUser("carol", "carol-password");
+      const written = readRoster(baseDir).users;
+      expect(written.slice(0, 2).map((user) => user.id)).toEqual([alice!.id, carol!.id]);
+      expect(written.slice(2)).toEqual(carried);
+      expect(readdirSync(baseDir)).toEqual(["devices"]);
+      expect(readdirSync(path.join(baseDir, "devices")).toSorted()).toEqual(["auth-sessions.json", "auth-users.json"]);
+    });
+  });
+
+  // Whether a user is the seed user follows from the id. A flag in the file
+  // that says otherwise is a field this build does not read: it neither makes
+  // another user undeletable and an administrator, nor unmakes the seed user.
+  it("makes the seed user from the id alone, whatever a seed flag in the file says", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password", "user");
+      await before.updateUser("seed-user", { password: "changed-in-the-app" });
+      writeRoster(
+        baseDir,
+        readRoster(baseDir).users.map((user) => ({ ...user, isSeedUser: user.id !== "seed-user" })),
+      );
+
+      const after = await boot();
+      expect(warnings("refused")).toHaveLength(0);
+      expect(after.getUser(alice!.id)).toMatchObject({ isSeedUser: false, role: "user" });
+      expect(after.getUser("seed-user")).toMatchObject({ isSeedUser: true, role: "admin" });
+      expect((await after.validateCredentials("admin", "changed-in-the-app"))?.id).toBe("seed-user");
+      expect(after.deleteUser("seed-user")).toBe(false);
+      expect(after.deleteUser(alice!.id)).toBe(true);
+      expect(await after.whenUsersPersisted()).toBe(true);
+      // The write that followed the delete carries no flag.
+      expect(readRoster(baseDir).users.map((user) => Object.keys(user).toSorted())).toEqual([
+        ["createdAt", "id", "password", "role", "username"],
+      ]);
+    });
+  });
+
+  it("refuses a platform session that a password account in the roster claims the user id of", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      // A store that can be written can already sign anybody in. What a boot
+      // owes is not to merge two files' claims on one id: the password account
+      // keeps its id, as upsertPlatformUser has always ruled, and the platform
+      // half does not stand on an account the platform did not make.
+      const sub = randomUUID();
+      const before = await boot();
+      const ann = before.upsertPlatformUser({ sub, email: "ann@example.com" })!;
+      const token = before.generateToken(ann, "browser-1", {
+        platform: { refreshToken: "rt-1", idToken: "id-1", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: inert fixture
+      });
+      await before.createUser("mallory", "mallory-password");
+      await before.whenSessionsPersisted();
+      const roster = readRoster(baseDir);
+      writeRoster(
+        baseDir,
+        roster.users.map((user) => (user.username === "mallory" ? { ...user, id: sub } : user)),
+      );
+
+      const after = await boot();
+      expect(after.validateToken(token)).toBeNull();
+      expect(after.getUserByDeviceId("browser-1")).toBeNull();
+      expect(after.getUser(sub)?.username).toBe("mallory");
+      expect(after.canVerifyPassword(sub)).toBe(true);
+      expect(after.upsertPlatformUser({ sub, email: "ann@example.com" })).toBeNull();
+      expect(warnings("password account holds its user id")).toHaveLength(1);
+      await after.whenSessionsPersisted();
+      expect(readSessions(baseDir)).toEqual({});
+      expect(JSON.parse(readFileSync(path.join(baseDir, "devices", "platform-sessions.json"), "utf8"))).toEqual({});
+    });
+  });
+
+  it("says once when the roster cannot be written, reports it to the caller, and retries with the next write", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const service = await boot();
+      expect(await service.whenUsersPersisted()).toBe(true);
+      // A folder where the roster wants a file: the atomic rename onto it fails.
+      mkdirSync(rosterPath(baseDir), { recursive: true });
+      writeFileSync(path.join(rosterPath(baseDir), "keep"), "");
+      const alice = await service.createUser("alice", "alice-password");
+      expect(alice).not.toBeNull();
+      // The user is there for this process, and the caller learns it is not on disk.
+      expect(await service.whenUsersPersisted()).toBe(false);
+      expect((await service.login("alice", "alice-password", "alice-device"))?.user.id).toBe(alice!.id);
+      await service.updateUser(alice!.id, { role: "admin" });
+      expect(await service.whenUsersPersisted()).toBe(false);
+      expect(warnings("user roster write failed")).toHaveLength(1);
+      // The session mirror is written all the same.
+      expect(Object.values(readSessions(baseDir)).map((record) => record.userId)).toEqual([alice!.id]);
+
+      // Once the disk takes it again, any write retries the whole roster: a
+      // sign-in is enough, with no user change of its own.
+      rmSync(rosterPath(baseDir), { recursive: true });
+      await service.login("alice", "alice-password", "alice-device-2");
+      expect(await service.whenUsersPersisted()).toBe(true);
+      expect(readRoster(baseDir).users).toEqual([expect.objectContaining({ id: alice!.id, role: "admin" })]);
+    });
+  });
+
+  it("writes the roster before the session mirror, so a crash between them cannot bring back a deleted user's session", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const alice = await before.createUser("alice", "alice-password");
+      const session = await before.login("alice", "alice-password", "alice-device");
+      await before.whenSessionsPersisted();
+      const mirror = readFileSync(sessionsPath(baseDir), "utf8");
+      // The mirror cannot be written for the delete: a folder stands where it wants a file.
+      rmSync(sessionsPath(baseDir));
+      mkdirSync(sessionsPath(baseDir));
+      writeFileSync(path.join(sessionsPath(baseDir), "keep"), "");
+      expect(before.deleteUser(alice!.id)).toBe(true);
+      expect(await before.whenUsersPersisted()).toBe(true);
+      expect(warnings("session store write failed")).toHaveLength(1);
+      expect(readRoster(baseDir).users.map((user) => user.id)).not.toContain(alice!.id);
+
+      // The process stops there, with the mirror from before the delete on disk.
+      rmSync(sessionsPath(baseDir), { recursive: true });
+      writeFileSync(sessionsPath(baseDir), mirror);
+      const after = await boot();
+      expect(after.validateToken(session!.token)).toBeNull();
+      expect(after.getUserByDeviceId("alice-device")).toBeNull();
+      expect(await after.login("alice", "alice-password")).toBeNull();
+    });
+  });
+
+  it("refuses a username or role the roster could not bring back", async () => {
+    await withStore(async ({ boot }) => {
+      const service = await boot();
+      expect(await service.createUser("   ", "password")).toBeNull();
+      expect(await service.createUser("a".repeat(AUTH_USERNAME_MAX_LENGTH + 1), "password")).toBeNull();
+      expect(await service.createUser("ok", "password", "r".repeat(AUTH_ROLE_MAX_LENGTH + 1))).toBeNull();
+      const ok = await service.createUser("a".repeat(AUTH_USERNAME_MAX_LENGTH), "password");
+      expect(ok).not.toBeNull();
+      expect(await service.updateUser(ok!.id, { role: "r".repeat(AUTH_ROLE_MAX_LENGTH + 1) })).toBeNull();
+      expect(service.getUser(ok!.id)?.role).toBe("user");
+
+      const after = await boot();
+      expect(after.getUser(ok!.id)?.username).toHaveLength(AUTH_USERNAME_MAX_LENGTH);
     });
   });
 
@@ -1011,6 +1598,31 @@ describe("Player One platform sign-in sessions", () => {
     expect(readFile("platform-sessions.json")).toEqual({});
     const third = await boot();
     expect(third.validateToken(token)).toBeNull();
+  });
+
+  // The platform mints every subject with Guid.NewGuid(), the very shape
+  // createUser gives a password user, so the id cannot be what keeps a
+  // platform user out of the roster file. Given a password, the user would be
+  // written as a password account, and from the next boot the platform could
+  // no longer sign that person in.
+  it("never gives a platform user a password, so a UUID subject is still the platform's after a restart", async () => {
+    const sub = randomUUID();
+    const before = await boot();
+    const user = before.upsertPlatformUser({ sub, email: "ann@example.com" })!;
+    const token = before.generateToken(user, "browser-1", { platform: tokens() });
+    expect(await before.updateUser(sub, { password: "a-password-for-ann" })).toBeNull(); // secret-scan-ok: inert fixture
+    expect(before.canVerifyPassword(sub)).toBe(false);
+    // A change that does write the roster leaves the platform user out of it.
+    expect((await before.updateUser(sub, { role: "user" }))?.role).toBe("user");
+    expect(await before.whenUsersPersisted()).toBe(true);
+    expect(readFile("auth-users.json")).toEqual({ version: 1, users: [] });
+
+    const after = await boot();
+    expect(after.validateToken(token)?.id).toBe(sub);
+    expect(after.canVerifyPassword(sub)).toBe(false);
+    expect(await after.validateCredentials("ann@example.com", "a-password-for-ann")).toBeNull(); // secret-scan-ok: inert fixture
+    expect(after.upsertPlatformUser({ sub, email: "ann@example.com" })?.id).toBe(sub);
+    expect(logWarnSpy.mock.calls.filter(([message]) => String(message).includes("password account holds"))).toEqual([]);
   });
 
   it("does not bring back a platform session that lapsed while the gateway was down", async () => {

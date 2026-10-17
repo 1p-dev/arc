@@ -6,6 +6,16 @@ import {
   type AuthSessionStateFile,
 } from "../infra/auth-sessions.js";
 import {
+  SEED_USER_ID,
+  isAcceptableAuthRole,
+  isAcceptableAuthUsername,
+  loadAuthUsers,
+  saveAuthUsers,
+  type AuthUserRecord,
+  type LoadedAuthUsers,
+  type StoredPasswordHash,
+} from "../infra/auth-users.js";
+import {
   issueCompanionKey,
   lookupCompanionKey,
   revokeCompanionKey,
@@ -87,10 +97,13 @@ export const PLAYER_ONE_OIDC_PENDING_MAX = 1000;
 
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_KEY_BYTES = 32;
+const PASSWORD_SCRYPT_N = 16_384;
+const PASSWORD_SCRYPT_R = 8;
+const PASSWORD_SCRYPT_P = 1;
 const PASSWORD_SCRYPT_OPTIONS: ScryptOptions = {
-  N: 16_384,
-  r: 8,
-  p: 1,
+  N: PASSWORD_SCRYPT_N,
+  r: PASSWORD_SCRYPT_R,
+  p: PASSWORD_SCRYPT_P,
   maxmem: 64 * 1024 * 1024,
 };
 
@@ -99,10 +112,18 @@ type PasswordRecord = {
   hash: Buffer;
 };
 
+/** The seed user's role, fixed: it is the operator's way back in, so no change through the API demotes it. */
+const SEED_USER_ROLE = "admin";
+
 type StoredUser = {
   id: string;
   username: string;
-  /** Null for a user the platform signs in: there is no password to check, and `validateCredentials` says so. */
+  /**
+   * Null for a user the platform signs in: there is no password to check, and
+   * `validateCredentials` says so. This is what tells a platform user from a
+   * password user, never the shape of the id (a platform subject is a UUID
+   * too), so a user created without one never gets one (`updateUser`).
+   */
   password: PasswordRecord | null; // secret-scan-ok: type only
   role: string;
   createdAt: string;
@@ -345,12 +366,40 @@ export interface PlayerOneAuthService {
   listUsers(): PlayerOneAuthUser[];
   getUser(id: string): PlayerOneAuthUser | null;
   getUserByUsername(username: string): PlayerOneAuthUser | null;
+  /**
+   * A password user, written to `devices/auth-users.json` by the time this
+   * resolves; `whenUsersPersisted` says whether the write landed. Null when the
+   * name is taken, or when the username or role is outside what the roster
+   * file can hold (`isAcceptableAuthUsername`, `isAcceptableAuthRole`).
+   */
   createUser(username: string, password: string, role?: string): Promise<PlayerOneAuthUser | null>;
+  /**
+   * A password or role change, written when this resolves, as `createUser`.
+   * Changing the seed user's password saves it, and from then on the saved
+   * record wins over the environment's seed password at every boot. Null, with
+   * nothing changed, when the user is unknown, the role is not one the roster
+   * can hold, the change is a role other than admin for the seed user (the
+   * operator's way back in), or it is a password for a user the platform signs
+   * in (who would otherwise become a password account at the next boot).
+   */
   updateUser(
     id: string,
     changes: { password?: string | null; role?: string | null },
   ): Promise<PlayerOneAuthUser | null>;
+  /** Removes the user and ends their sessions; `whenUsersPersisted` says when that is on disk. */
   deleteUser(id: string): boolean;
+  /**
+   * Resolves, like `whenSessionsPersisted`, once every change made so far has
+   * been written, with whether the user roster on disk now holds every user
+   * change this process made. False when the last roster write failed, or the
+   * file could not be read at boot and is being left alone: the changes are in
+   * effect but not on disk, and a restart before a roster write lands loses
+   * them, which a caller telling an admin that a user was created, changed or
+   * removed must say. A failed write is retried with the next write of the
+   * sessions or the roster, so a later sign-in can still save them; a held
+   * file is never written.
+   */
+  whenUsersPersisted(): Promise<boolean>;
 
   issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
 
@@ -377,7 +426,7 @@ export interface PlayerOneAuthService {
   revokeCompanionKeysForDevice(deviceId: string): Promise<number>;
 
   /**
-   * Resolves once every session change made so far is on disk.
+   * Resolves once every session and user roster change made so far is on disk.
    *
    * Sessions are read synchronously -- `validateToken` and `getUserByDeviceId`
    * answer inside synchronous code -- so the maps stay the authority and the
@@ -385,7 +434,8 @@ export interface PlayerOneAuthService {
    * removal is durable, which means sign-out and device revocation, awaits
    * this: a restart in that window would otherwise hand back the session the
    * person just ended. It never rejects; a store that cannot be written has
-   * already said so in the log.
+   * already said so in the log. User changes have `whenUsersPersisted`, which
+   * also says whether the roster write landed.
    */
   whenSessionsPersisted(): Promise<void>;
 }
@@ -719,6 +769,36 @@ async function passwordMatches(password: string, expected: PasswordRecord): Prom
   return actual.length === expected.hash.length && timingSafeEqual(actual, expected.hash);
 }
 
+/** A password record as the roster file holds it: base64, with the parameters it was derived with. */
+function storedPasswordHash(record: PasswordRecord): StoredPasswordHash {
+  return {
+    scheme: "scrypt",
+    N: PASSWORD_SCRYPT_N,
+    r: PASSWORD_SCRYPT_R,
+    p: PASSWORD_SCRYPT_P,
+    salt: record.salt.toString("base64"),
+    hash: record.hash.toString("base64"), // secret-scan-ok: a derived key, never a password
+  };
+}
+
+/**
+ * The record back from the file, or null when it was not derived the way this
+ * build derives one. Only the current parameters are honoured: a record with
+ * weaker ones would be a cheaper hash than the one the API wrote, and stronger
+ * ones could ask scrypt for more memory than a login may spend. A null here
+ * does not drop the record: `restoreRoster` carries it and writes it back as
+ * it was read (minus any field this build does not know), so a rollback from
+ * a build that derives differently loses nobody.
+ */
+function passwordRecordFromStored(stored: StoredPasswordHash): PasswordRecord | null {
+  if (stored.N !== PASSWORD_SCRYPT_N || stored.r !== PASSWORD_SCRYPT_R || stored.p !== PASSWORD_SCRYPT_P) {
+    return null;
+  }
+  const salt = Buffer.from(stored.salt, "base64");
+  const hash = Buffer.from(stored.hash, "base64");
+  return salt.length === PASSWORD_SALT_BYTES && hash.length === PASSWORD_KEY_BYTES ? { salt, hash } : null;
+}
+
 function normalizeUsername(username: string): string {
   return username.toLowerCase();
 }
@@ -864,6 +944,38 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   private sessionWrites: Promise<void> = Promise.resolve();
   private sessionWritePending = false;
   private sessionStoreBroken = false;
+  /** The next queued write also writes the user roster. */
+  private rosterWritePending = false;
+  private rosterStoreBroken = false;
+  /**
+   * The roster file was there at boot and could not be read. It is never
+   * written over: it may hold every user of the installation, and replacing it
+   * with what this process knows would delete them. Changes then last until
+   * the next restart, and the log says so.
+   */
+  private rosterStoreHeld = false;
+  /** A user change was made while the file is held, so the file is behind this process. */
+  private rosterHeldChanged = false;
+  /**
+   * Whether the seed user is in the roster file: loaded from it at boot, or
+   * changed through the API since. Until then the environment's seed password
+   * seeds it at every boot and nothing is written for it.
+   */
+  private seedUserSaved = false;
+  /**
+   * Saved users this process does not sign in, written back as they were read,
+   * minus any field this build does not know (`loadAuthUsers` rebuilds each
+   * record field by field). Every saved user when the platform signs people in
+   * here (password login is off, and an instance that returns to passwords
+   * should find its users and the seed password its operator set); a user
+   * whose name the environment's seed user or an earlier record took (a
+   * renamed seed must not delete the account it collides with); and a user
+   * whose hash was derived with parameters this build does not use (a rollback
+   * from a build that raised the cost must not delete every account). A boot
+   * that clears the conflict brings the account back, but not its sessions:
+   * this process does not hold the user, so `restoreSessions` refuses them.
+   */
+  private carriedRecords: AuthUserRecord[] = [];
   /**
    * Whether the platform file is written beside the session mirror. Off until
    * a platform-backed session exists or the file held one at boot, so a
@@ -929,22 +1041,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       platformSignIn,
     });
 
-    const seedUsername = options.seedUsername ?? environment.seedUsername;
-    const seedPassword = options.seedPassword ?? environment.seedPassword; // secret-scan-ok: runtime config
-    // No seed user when the platform signs people in: password login is off,
-    // and a seed account nobody can use would still be an account.
-    if (!platformSignIn && seedUsername.length > 0 && seedPassword.length > 0) {
-      const seedUser: StoredUser = {
-        id: "seed-user",
-        username: seedUsername,
-        password: await createPasswordRecord(seedPassword),
-        role: "admin",
-        createdAt: new Date(service.now()).toISOString(),
-        isSeedUser: true,
-      };
-      service.users.set(seedUser.id, seedUser);
-      service.userIdsByUsername.set(normalizeUsername(seedUser.username), seedUser.id);
-    }
+    await service.restoreRoster({
+      username: options.seedUsername ?? environment.seedUsername,
+      password: options.seedPassword ?? environment.seedPassword, // secret-scan-ok: runtime config
+    });
 
     // After the roster, never before it: a stored session names a user id, and
     // a session whose user this process does not hold is refused.
@@ -1315,6 +1415,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     return this.sessionWrites;
   }
 
+  async whenUsersPersisted(): Promise<boolean> {
+    await this.sessionWrites;
+    // Read as the write that carried the caller's change settles. A later
+    // change has its own write, still in flight, and that write takes the
+    // whole roster, so it can only add to what this answer covers.
+    return !this.rosterStoreBroken && !this.rosterHeldChanged;
+  }
+
   listUsers(): PlayerOneAuthUser[] {
     return [...this.users.values()].map(publicUser);
   }
@@ -1330,6 +1438,12 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   }
 
   async createUser(username: string, password: string, role = "user"): Promise<PlayerOneAuthUser | null> {
+    // Refused here as well as at the route: a user the roster file cannot
+    // bring back would be lost at the next restart, which is the bug the file
+    // exists to end.
+    if (!isAcceptableAuthUsername(username) || !isAcceptableAuthRole(role)) {
+      return null;
+    }
     const normalizedUsername = normalizeUsername(username);
     if (this.userIdsByUsername.has(normalizedUsername)) {
       return null;
@@ -1349,6 +1463,8 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     };
     this.users.set(user.id, user);
     this.userIdsByUsername.set(normalizedUsername, user.id);
+    this.persistRoster();
+    await this.whenSessionsPersisted();
     return publicUser(user);
   }
 
@@ -1360,11 +1476,43 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     if (!user) {
       return null;
     }
-    if (typeof changes.password === "string" && changes.password.length > 0) {
-      user.password = await createPasswordRecord(changes.password);
+    const requestedRole = typeof changes.role === "string" && changes.role.length > 0 ? changes.role : null;
+    const password = typeof changes.password === "string" && changes.password.length > 0 ? changes.password : null; // secret-scan-ok: authenticated request input
+    if (requestedRole !== null && !isAcceptableAuthRole(requestedRole)) {
+      return null;
     }
-    if (typeof changes.role === "string" && changes.role.length > 0) {
-      user.role = changes.role;
+    // The seed user stays an administrator: it is the operator's way back in,
+    // and a demotion saved to the roster would otherwise outlive every
+    // restart with nobody left who may undo it.
+    if (user.isSeedUser && requestedRole !== null && requestedRole !== SEED_USER_ROLE) {
+      return null;
+    }
+    // A platform user has no password and is never given one. With one it
+    // would be written to the roster as a password account, and from the next
+    // boot the platform could no longer sign that person in.
+    if (user.password === null && password !== null) {
+      return null;
+    }
+    const role = requestedRole !== null && requestedRole !== user.role ? requestedRole : null;
+    let changed = false;
+    if (password !== null) {
+      user.password = await createPasswordRecord(password);
+      changed = true;
+    }
+    if (role !== null) {
+      user.role = role;
+      changed = true;
+    }
+    if (changed) {
+      // The seed user is written from its first change on, and the saved
+      // record wins over the environment from then (the convention Grafana
+      // uses for its admin password): a password changed through the API no
+      // longer reverts at the next restart.
+      if (user.isSeedUser) {
+        this.seedUserSaved = true;
+      }
+      this.persistRoster();
+      await this.whenSessionsPersisted();
     }
     return publicUser(user);
   }
@@ -1376,6 +1524,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
     this.users.delete(id);
     this.userIdsByUsername.delete(normalizeUsername(user.username));
+    this.persistRoster();
     // A session record holds the user it was issued for, so dropping the
     // roster entry alone used to leave the deleted account signed in until its
     // token expired. The store already refuses a session whose user is gone
@@ -1582,12 +1731,169 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   }
 
   /**
+   * Put a password user in the roster maps. Being the seed user follows from
+   * the id and nothing else (the file holds no flag for it), and so does its
+   * role: whatever a saved seed record says, the seed user boots as an
+   * administrator.
+   */
+  private rosterPasswordUser(record: Omit<StoredUser, "isSeedUser">): void {
+    const isSeedUser = record.id === SEED_USER_ID;
+    const user: StoredUser = {
+      id: record.id,
+      username: record.username,
+      password: record.password, // secret-scan-ok: a derived key, never a password
+      role: isSeedUser ? SEED_USER_ROLE : record.role,
+      createdAt: record.createdAt,
+      isSeedUser,
+    };
+    this.users.set(user.id, user);
+    this.userIdsByUsername.set(normalizeUsername(user.username), user.id);
+  }
+
+  /**
+   * Bring back the password users the last process left
+   * (`devices/auth-users.json`), and the seed user.
+   *
+   * The seed rule is the one Grafana uses for its admin password: the
+   * environment seeds the seed user only while the file holds no seed record
+   * this build can use, and once it is changed through the API the saved
+   * record wins at every boot, its username as well as its password. So an
+   * operator who rotates the environment's password on an install that never
+   * changed it gets the new one, and a password changed in the app no longer
+   * reverts at the next restart. The seed user goes in first, so it keeps its
+   * name against any saved user.
+   *
+   * When the platform signs people in, no password user signs in at all:
+   * password login is off, so every saved record is carried, the seed user's
+   * included, and the sessions those users signed in with while the instance
+   * used passwords are refused, since this process does not hold their user.
+   *
+   * A missing file starts with the seed user, as every boot did before the
+   * file existed. One that cannot be read is logged, signs nobody in but the
+   * environment's seed user, and is held: never written over, because it may
+   * hold every user of the installation. A malformed record, or a second
+   * record for an id, is left out and counted, and the next change to the
+   * roster drops it from the file. A well-formed record this process cannot
+   * sign in (a name already taken, a hash derived with other scrypt
+   * parameters) is counted and carried (`carriedRecords`): it stays in the
+   * file and comes back at a boot where the conflict is gone. None of it can
+   * stop the gateway coming up.
+   */
+  private async restoreRoster(seed: { username: string; password: string }): Promise<void> {
+    let loaded: LoadedAuthUsers;
+    try {
+      loaded = await loadAuthUsers(this.deviceBootstrapBaseDir);
+    } catch (error) {
+      loaded = { status: "unreadable", reason: describeError(error) };
+    }
+    if (loaded.status === "unreadable") {
+      this.rosterStoreHeld = true;
+      logWarn(
+        `player-one-auth: user roster could not be read (${loaded.reason}); only the seed user from the environment can sign in, and the file is left as it is, so user changes made before it is repaired or removed last only until the next restart`,
+      );
+    }
+    let refused = loaded.status === "loaded" ? loaded.refused : 0;
+    let kept = 0;
+    // One record per id, the first: a second is a hand edit, and carrying it
+    // would put two claims on one account in every later file.
+    const saved: AuthUserRecord[] = [];
+    const savedIds = new Set<string>();
+    for (const record of loaded.status === "loaded" ? loaded.users : []) {
+      if (savedIds.has(record.id)) {
+        refused += 1;
+        continue;
+      }
+      savedIds.add(record.id);
+      saved.push(record);
+    }
+
+    let restored = 0;
+    if (this.platformSignIn) {
+      // No password user when the platform signs people in: password login
+      // is off, and an account nobody can sign in to would still be an
+      // account. Signed in from the file, a user made while the instance used
+      // passwords would keep their old session and could refresh it for good,
+      // with no platform behind it, and would hold the name their platform
+      // account should get. Carried, they come back when passwords do.
+      this.carriedRecords.push(...saved);
+    } else {
+      const savedSeed = saved.find((record) => record.id === SEED_USER_ID) ?? null;
+      const savedSeedPassword = savedSeed ? passwordRecordFromStored(savedSeed.password) : null; // secret-scan-ok: a derived key read back, never a password
+      if (savedSeed && savedSeedPassword) {
+        this.rosterPasswordUser({ ...savedSeed, password: savedSeedPassword }); // secret-scan-ok: a derived key read back, never a password
+        this.seedUserSaved = true;
+        if (seed.username.length > 0 && normalizeUsername(seed.username) !== normalizeUsername(savedSeed.username)) {
+          // The saved record's name wins, as its password does. Said at every
+          // boot it applies, with neither name: an operator who renamed the
+          // seed user in the environment learns why the name did not move.
+          logInfo(
+            "player-one-auth: the saved seed user keeps the username it was saved with, not the environment's; removing the seed-user entry from the user roster and restarting applies the environment's username and password",
+          );
+        }
+      } else {
+        if (savedSeed) {
+          // A hash this build does not derive: the environment's seed user
+          // signs in meanwhile, and the saved one waits in the file for a
+          // build that does.
+          this.carriedRecords.push(savedSeed);
+          kept += 1;
+        }
+        if (seed.username.length > 0 && seed.password.length > 0) {
+          this.rosterPasswordUser({
+            id: SEED_USER_ID,
+            username: seed.username,
+            password: await createPasswordRecord(seed.password), // secret-scan-ok: runtime config
+            role: SEED_USER_ROLE,
+            createdAt: new Date(this.now()).toISOString(),
+          });
+        }
+      }
+
+      for (const record of saved) {
+        if (record.id === SEED_USER_ID) {
+          continue;
+        }
+        const password = passwordRecordFromStored(record.password); // secret-scan-ok: a derived key read back, never a password
+        if (!password || this.userIdsByUsername.has(normalizeUsername(record.username))) {
+          this.carriedRecords.push(record);
+          kept += 1;
+          continue;
+        }
+        this.rosterPasswordUser({ ...record, password });
+        restored += 1;
+      }
+    }
+
+    // Counts and no ids: what the file names is not this process's to echo
+    // into the log.
+    if (refused > 0 || kept > 0) {
+      logWarn(
+        `player-one-auth: user roster restored ${restored} users; refused ${refused} records as malformed or repeated, which the next change to the roster leaves out of the file; kept ${kept} records that cannot sign in here, because another user holds the name or the password hash uses other parameters, which stay in the file`,
+      );
+    }
+    if (this.platformSignIn) {
+      if (saved.length > 0) {
+        logInfo(
+          `player-one-auth: platform sign-in is on, so the ${saved.length} password users in the user roster stay in the file and none of them signs in`,
+        );
+      }
+    } else if (refused === 0 && kept === 0 && loaded.status === "loaded") {
+      logInfo(
+        `player-one-auth: user roster restored ${restored} users${this.seedUserSaved ? " and the saved seed user" : ""}`,
+      );
+    }
+  }
+
+  /**
    * Bring back the sessions the last process left, minus the ones nobody may
    * have: expired records are dropped by the load, and a record naming a user
-   * this process does not hold is dropped here. The second case is not
-   * hypothetical -- only the seed user is rebuilt at boot, so a session
-   * belonging to a user created through `/api/users` has no roster entry to
-   * come back to, and the fail-closed answer is the only safe one.
+   * this process does not hold is dropped here. Password users come back from
+   * the roster file and platform users from the platform file, so that is a
+   * user deleted, a roster that could not be read, a carried record (every
+   * password user while the platform signs people in, or one whose name or
+   * hash this build cannot sign in), or a file edited by hand. The fail-closed
+   * answer is the only safe one either way, and the session file is written
+   * without them, so a carried user who comes back later signs in afresh.
    */
   private async restoreSessions(): Promise<void> {
     const nowMs = this.now();
@@ -1640,6 +1946,17 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       const platform = platformRecord && platformRecord.user.id === record.userId ? platformRecord.platform : null;
       if (user.password === null && !platform) {
         refused = true;
+        continue;
+      }
+      // A platform half never stands on a password account: the same rule
+      // `upsertPlatformUser` applies, read from the other side. Two files that
+      // both claim one id are a hand edit or a tampered store, and the session
+      // is refused rather than handed to an account the platform did not make.
+      if (platform && user.password !== null) {
+        refused = true;
+        logWarn(
+          `player-one-auth: a platform session was refused at boot because a password account holds its user id ${user.id}`,
+        );
         continue;
       }
       if (platform && nowMs > platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS) {
@@ -1712,8 +2029,17 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         // Cleared immediately before the snapshot, with no await between them,
         // so a change made after this state was read queues its own write.
         this.sessionWritePending = false;
+        const rosterSnapshot = this.rosterWritePending ? this.rosterSnapshot() : null;
+        this.rosterWritePending = false;
         const snapshot = this.sessionSnapshot();
         const platformSnapshot = this.platformStoreInUse ? this.platformSnapshot() : null;
+        // The roster before the mirror: a session whose user the roster does
+        // not hold is refused at the next boot, so a crash between the two
+        // writes leaves a user with no session rather than a session with no
+        // user, and a deleted user's sessions can never outlive the deletion.
+        if (rosterSnapshot) {
+          await this.writeRoster(rosterSnapshot);
+        }
         await saveAuthSessions(snapshot, this.deviceBootstrapBaseDir);
         // Same chain, written after the mirror: a session the mirror does not
         // hold has no platform half to be found at the next boot.
@@ -1734,6 +2060,77 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
           );
         }
       });
+  }
+
+  /**
+   * Queue the roster file behind a change to a user: it rides the session
+   * write chain, so a change and the sessions it touches land in one ordered
+   * write, and several changes in one tick cost one write.
+   */
+  private persistRoster(): void {
+    if (this.rosterStoreHeld) {
+      if (!this.rosterHeldChanged) {
+        this.rosterHeldChanged = true;
+        logWarn(
+          "player-one-auth: user roster file could not be read at boot and is left as it is; user changes last only until the next restart",
+        );
+      }
+      return;
+    }
+    this.rosterWritePending = true;
+    this.persistSessions();
+  }
+
+  /** Its own catch, so a roster that cannot be written still lets the session mirror through. */
+  private async writeRoster(users: AuthUserRecord[]): Promise<void> {
+    try {
+      await saveAuthUsers(users, this.deviceBootstrapBaseDir);
+      this.rosterStoreBroken = false;
+    } catch (error) {
+      // The next write takes the whole roster again, so it is retried then:
+      // the next sign-in, sign-out or session refresh is enough, and
+      // `whenUsersPersisted` answers false until one lands.
+      this.rosterWritePending = true;
+      if (!this.rosterStoreBroken) {
+        this.rosterStoreBroken = true;
+        logWarn(
+          `player-one-auth: user roster write failed; user changes are in effect but not saved, and are lost if the gateway restarts before a later write lands: ${describeError(error)}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * The password users as the roster file holds them: every user with a
+   * password, which a platform user never has (`updateUser`), so platform
+   * users stay the platform file's whatever their ids look like. The seed user
+   * is written only once saved (`seedUserSaved`). The carried records follow,
+   * after the live ones so a live user keeps its name at the next boot, and
+   * minus any whose id a live user now holds (a carried seed record once the
+   * seed user is saved).
+   */
+  private rosterSnapshot(): AuthUserRecord[] {
+    const records: AuthUserRecord[] = [];
+    const written = new Set<string>();
+    for (const user of this.users.values()) {
+      if (!user.password || (user.isSeedUser && !this.seedUserSaved)) {
+        continue;
+      }
+      written.add(user.id);
+      records.push({
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        createdAt: user.createdAt,
+        password: storedPasswordHash(user.password), // secret-scan-ok: a derived key, never a password
+      });
+    }
+    for (const record of this.carriedRecords) {
+      if (!written.has(record.id)) {
+        records.push(record);
+      }
+    }
+    return records;
   }
 
   /** The maps as the file holds them: digests, user ids, expiries, nothing else. */
