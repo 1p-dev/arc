@@ -57,6 +57,9 @@ export function withSqlite<T>(file: string, readOnly: boolean, use: (db: Databas
   const existed = sidecars.map((sidecar) => lstatOrNull(sidecar) !== null);
   const db = new sqlite.DatabaseSync(file, { readOnly });
   try {
+    // The pre-flight runs before the gateway, so nothing should hold the
+    // lock; a stray process that does is waited for briefly, not raced.
+    db.exec("PRAGMA busy_timeout = 5000");
     return use(db);
   } finally {
     db.close();

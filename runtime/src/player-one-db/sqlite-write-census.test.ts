@@ -330,6 +330,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "`write-slot.ts` names 'an player-one-vault wrapper opening the same file' as a holder. It is not one: `services/vault/cmd/player-one-vault` is a Go binary that reaches the broker over a unix socket (SO_PEERCRED), and the whole Go tree imports no SQLite driver. So the gateway is the only process on this file. Three writes still fire per secret-using tool call (`getUseBinding` and `listUseBindings` write while settling expiry, `touchUseBinding`, `appendAudit`), two of them hidden inside methods that read -- 112 write sites and a synchronous `#audit` with about forty callers -- but on this evidence the pragma cannot fire, so converting them buys nothing measurable.",
     },
   ],
+  "conversions/easy-instance/steps.ts": [
+    {
+      file: "every state database (WAL checkpoint), orchestration.db (Fold path rewrite) and sessions.db (marker read)",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-by-design",
+      note: "The Easy-instance conversion's `withSqlite`: a non-gateway writer, but one that never overlaps the gateway, because the container pre-flight runs it once before the gateway starts. Read-only for checks and dry runs, writable for the checkpoints and the one-transaction Fold path rewrite. Removed with runtime/src/conversions/.",
+    },
+  ],
   "voice/telephony/line-store.ts": [
     {
       file: "phone-lines.db",
@@ -517,7 +526,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "memory/manager-sync-ops.ts": { store: "memory-store.db", route: "sync" },
   "memory/memory-schema.ts": { store: "memory-store.db", route: "sync" },
 
-  // ---- orchestration.db (52) ----
+  // ---- orchestration.db (53) ----
+  "conversions/easy-instance/steps.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "the Easy-instance conversion's one-transaction Fold path rewrite, plus WAL checkpoints of every state database, in the container pre-flight before the gateway exists, so there is no event loop to block and no other writer. Removed with runtime/src/conversions/.",
+  },
   "agents/registry/create.ts": { store: "orchestration.db", route: "sync" },
   "agents/registry/delete.ts": { store: "orchestration.db", route: "sync" },
   "agents/tags/store.ts": { store: "orchestration.db", route: "sync" },
