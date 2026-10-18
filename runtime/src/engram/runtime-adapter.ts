@@ -269,9 +269,9 @@ export function createGatewayEngramRuntimeAdapter(params: {
       return targetBindingFromMemorySpaceSnapshot(await requireSnapshot(provider(), slug));
     },
 
-    async inspectPending(slug, targetBinding) {
+    async inspectPending(slug, targetBinding, options) {
       if (!targetBinding) {
-        return toPendingWork(await provider().inspectPending({ slug }));
+        return toPendingWork(await provider().inspectPending({ slug }, options));
       }
       const snapshot = await requireSnapshot(provider(), slug);
       assertEngramTargetBinding(snapshot, targetBinding);

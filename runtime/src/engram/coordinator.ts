@@ -35,6 +35,7 @@ import {
   unclassifiedEngramFailureReason,
   engramRunErroredFailure,
 } from "./failure-classification.js";
+import { inspectPendingWithinDeadline, PendingScanDeferrals, type PendingScanResult } from "./pending-scan.js";
 import {
   ENGRAM_RUN_IDLE_LIMIT_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
@@ -148,7 +149,6 @@ const STARTUP_GRACE_MS = 5 * 60_000;
 const HEALTH_CHECK_INJECTION_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_RETRY_MS = 60 * 60_000;
-const PENDING_SCAN_TIMEOUT_MS = 15_000;
 const BASELINE_MAINTENANCE_TIMEOUT_MS = 15_000;
 const BASELINE_PROVIDER_UPGRADE_RETRY_MS = 60_000;
 const MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN = 4;
@@ -308,6 +308,7 @@ export class EngramCoordinator {
   private readonly operationLeases = new Map<string, EngramOperationLeaseState>();
   private lastScanAt: number | null = null;
   private nextScanAt: number | null = null;
+  private readonly pendingScanDeferrals = new PendingScanDeferrals(log);
   private cachedCapacity: { at: number; value: EngramCapacityDecision } | null = null;
   private cachedProviderReadiness: {
     at: number;
@@ -773,16 +774,19 @@ export class EngramCoordinator {
         continue;
       }
       try {
-        const inspectedPending = await withTimeout(
-          () => Promise.resolve(adapter.inspectPending(memory.slug)),
-          PENDING_SCAN_TIMEOUT_MS,
-          `Engram pending-work scan for ${memory.slug}`,
-        );
+        // A check past its deadline defers this Space to the next scan and
+        // goes on to the next Space; it is never a fault (pending-scan.ts).
+        const inspected = await inspectPendingWithinDeadline(adapter, memory.slug);
+        if (!inspected.ok) {
+          this.pendingScanDeferrals.defer(memory.slug, inspected.timedOutAfterMs);
+          continue;
+        }
+        this.pendingScanDeferrals.completed(memory.slug);
         const currentMemory = getEngramMemorySettings(memory.slug, this.db);
         if (!currentMemory?.sleepEnabled) {
           continue;
         }
-        const pending = withRequiredInitialCleanup(currentMemory, inspectedPending);
+        const pending = withRequiredInitialCleanup(currentMemory, inspected.pending);
         const candidate = evaluateAutomaticEngramCandidate({
           memory: currentMemory,
           pending,
@@ -3030,13 +3034,9 @@ export class EngramCoordinator {
       throw new Error("engram_memory_space_baseline_not_ready");
     }
     memory = getEngramMemorySettings(normalized, this.db)!;
-    let pending: Awaited<ReturnType<EngramRuntimeAdapter["inspectPending"]>>;
+    let inspected: PendingScanResult;
     try {
-      pending = await withTimeout(
-        () => Promise.resolve(adapter.inspectPending(normalized)),
-        PENDING_SCAN_TIMEOUT_MS,
-        `Engram pending-work scan for ${normalized}`,
-      );
+      inspected = await inspectPendingWithinDeadline(adapter, normalized);
     } catch (error) {
       const reason = `Engram pending-work scan failed during manual trigger: ${asError(error)}`;
       await this.handlePreflightFailure({
@@ -3046,7 +3046,11 @@ export class EngramCoordinator {
       });
       throw new Error(reason, { cause: error });
     }
-    pending = withRequiredInitialCleanup(memory, pending);
+    // Too slow to answer is the operator's to retry, not a fault (pending-scan.ts).
+    if (!inspected.ok) {
+      throw new Error("engram_memory_space_pending_scan_timed_out");
+    }
+    const pending = withRequiredInitialCleanup(memory, inspected.pending);
     if (!pending.hasWork) {
       throw new Error("engram_memory_space_has_no_pending_work");
     }

@@ -244,14 +244,16 @@ describe("gateway Engram runtime adapter", () => {
       getProvider: () => harness.provider,
     });
 
-    await expect(adapter.inspectPending(snapshot.slug)).resolves.toEqual({
+    // The scan's deadline reaches the provider, so a check it gives up on stops.
+    const { signal } = new AbortController();
+    await expect(adapter.inspectPending(snapshot.slug, undefined, { signal })).resolves.toEqual({
       hasWork: true,
       inboxFiles: 2,
       pendingKeys: snapshot.pending.pendingKeys,
       hasZoneWork: true,
     });
     expect(harness.inspectPending).toHaveBeenCalledOnce();
-    expect(harness.inspectPending).toHaveBeenCalledWith({ slug: snapshot.slug });
+    expect(harness.inspectPending).toHaveBeenCalledWith({ slug: snapshot.slug }, { signal });
     expect(harness.getSnapshot).not.toHaveBeenCalled();
   });
 

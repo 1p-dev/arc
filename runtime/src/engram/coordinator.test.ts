@@ -96,7 +96,7 @@ function deferred<T>() {
 }
 
 async function flushMicrotasks(): Promise<void> {
-  for (let index = 0; index < 10; index += 1) {
+  for (let index = 0; index < 20; index += 1) {
     await Promise.resolve();
   }
 }
@@ -3298,8 +3298,7 @@ describe("Engram coordinator safety loop", () => {
 
     await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
 
-    expect(inspectPending).not.toHaveBeenCalledWith("legal-memory");
-    expect(inspectPending).toHaveBeenCalledWith("travel-memory");
+    expect(inspectPending.mock.calls.map(([slug]) => slug)).toEqual(["travel-memory"]);
     expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
       sleepEnabled: false,
       faultCode: layoutFailure.code,
@@ -3396,7 +3395,7 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
   });
 
-  it("treats a pending-scan timeout as an unknown global failure", async () => {
+  it("defers a Space whose pending-work check times out and leaves a sibling's run alone", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const inspectPending = vi.fn(() => new Promise<never>(() => {}));
@@ -3411,40 +3410,33 @@ describe("Engram coordinator safety loop", () => {
       notifyOperator,
     });
     // The scan skips a Space that already has an Engram running, so the hung
-    // scan has to belong to an idle sibling. The point of the test is the blast
-    // radius: an unclassified fault on one Space fails the run on the other.
+    // check has to belong to an idle sibling. The point of the test is the blast
+    // radius. Until 2026-10-18 the timeout went to the global fail-safe and
+    // failed the run on the other Space; since the check went asynchronous a
+    // timeout is ordinary (a large inbox, a busy libuv pool), so it defers its
+    // own Space and touches nothing else (pending-scan.ts).
     const { run } = startStoredRun({ coordinator, db, slug: "travel-memory" });
     const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
 
-    const scan = internal.scanAndQueue(BASE_TIME);
+    let settled = false;
+    const scan = internal.scanAndQueue(BASE_TIME).finally(() => {
+      settled = true;
+    });
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(15_000);
+    // The scan goes on to the next Space, yielding a turn on the way.
+    for (let turn = 0; turn < 10 && !settled; turn += 1) {
+      await vi.advanceTimersToNextTimerAsync();
+    }
     await scan;
 
-    expect(abortAll).toHaveBeenCalledWith(expect.stringContaining("pending-work scan failed"));
-    expect(getEngramRun(run.id, db)).toMatchObject({
-      status: "failed",
-      error: expect.stringContaining("pending-work scan failed"),
-    });
-    // The failure episode is recorded against the Space whose run was failed,
-    // and stays unscoped: nothing is isolated, because a hung scan says nothing
-    // about the Space it hung on.
-    expect(getEngramMemorySettings("travel-memory", db)).toMatchObject({
-      sleepEnabled: true,
-      faultAt: new Date(BASE_TIME + 15_000).toISOString(),
-      faultReason: expect.stringContaining("timed out"),
-      faultScope: null,
-    });
-    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
-      sleepEnabled: true,
-      faultAt: null,
-      faultScope: null,
-    });
-    expect(notifyOperator).toHaveBeenCalledTimes(1);
-    expect(getEngramCoordinatorSettings(db)).toMatchObject({
-      consecutiveFailures: 1,
-      cooldownUntil: BASE_TIME + 15_000 + 24 * 60 * 60_000,
-    });
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(getEngramRun(run.id, db)).toMatchObject({ status: "running" });
+    for (const slug of ["legal-memory", "travel-memory"]) {
+      expect(getEngramMemorySettings(slug, db)).toMatchObject({ sleepEnabled: true, faultAt: null, faultScope: null });
+    }
+    expect(notifyOperator).not.toHaveBeenCalled();
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({ consecutiveFailures: 0, cooldownUntil: null });
   });
 
   it("continues scanning healthy siblings after isolating one permanent local scan fault", async () => {
@@ -3475,7 +3467,7 @@ describe("Engram coordinator safety loop", () => {
 
     await internal.scanAndQueue(BASE_TIME);
 
-    expect(inspectPending).toHaveBeenCalledWith("travel-memory");
+    expect(inspectPending).toHaveBeenCalledWith("travel-memory", undefined, { signal: expect.any(AbortSignal) });
     expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
       sleepEnabled: false,
       faultCode: LOCAL_PERMANENT_FAILURE.code,
