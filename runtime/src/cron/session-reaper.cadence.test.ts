@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import { CronService } from "./service.js";
 import { setupCronServiceSuite, writeCronStoreSnapshot } from "./service.test-harness.js";
+import { CRON_SESSION_REAPER_JOB } from "./service/timer.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "./session-reaper.js";
 
 /**
@@ -12,6 +19,9 @@ import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "./
  * dry-run reading the flip to live deletion waits for could not be taken. Every
  * case below runs with NO job armed, which is precisely the state the old
  * piggyback could not sweep in.
+ *
+ * The cadence is a job on the gateway's maintenance scheduler (#13), so a
+ * scheduler runs beside every case, as the gateway's does.
  */
 
 vi.mock("./session-reaper.js", async (importOriginal) => {
@@ -49,6 +59,44 @@ async function startServiceWithNoJobs() {
 }
 
 describe("cron session reaper cadence", () => {
+  let gateway: MaintenanceScheduler;
+
+  beforeEach(() => {
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+  });
+
+  afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+  });
+
+  it("is one job on the maintenance scheduler, with its cadence and no interval of its own, until the service stops", async () => {
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    sweep.mockClear();
+    const { cron, cleanup } = await startServiceWithNoJobs();
+    try {
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        [CRON_SESSION_REAPER_JOB, SWEEP_CADENCE_MS],
+      ]);
+      expect(gateway.tasks.listTasks().tasks[0]).toMatchObject({
+        label: "Scheduled task session cleanup",
+        pausable: true,
+      });
+      expect(intervals).not.toHaveBeenCalled();
+    } finally {
+      intervals.mockRestore();
+      cron.stop();
+      await cleanup();
+    }
+    expect(gateway.snapshot().jobs).toEqual([]);
+  });
+
   it("sweeps a minute after boot and every five minutes after that, with no job due", async () => {
     sweep.mockClear();
     const { cron, cleanup } = await startServiceWithNoJobs();

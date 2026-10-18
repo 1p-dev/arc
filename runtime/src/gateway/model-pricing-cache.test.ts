@@ -1,13 +1,21 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { modelKey } from "../agents/model-selection.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "./maintenance-scheduler.js";
 import {
   __resetGatewayModelPricingCacheForTest,
   collectConfiguredModelPricingRefs,
   getCachedGatewayModelPricing,
+  MODEL_PRICING_REFRESH_JOB,
   refreshGatewayModelPricingCache,
+  startGatewayModelPricingRefresh,
 } from "./model-pricing-cache.js";
 
 describe("model-pricing-cache", () => {
@@ -233,5 +241,124 @@ describe("model-pricing-cache", () => {
       cacheRead: 0,
       cacheWrite: 0,
     });
+  });
+});
+
+// The daily refresh is a job on the gateway's maintenance scheduler (#13).
+describe("the pricing refresh on the maintenance scheduler", () => {
+  const DAY = 24 * 60 * 60_000;
+  const config = {
+    agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6" } } },
+  } as unknown as PlayerOneConfig;
+  let gateway: MaintenanceScheduler;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetGatewayModelPricingCacheForTest();
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+  });
+
+  afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+    __resetGatewayModelPricingCacheForTest();
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+    vi.useRealTimers();
+  });
+
+  /** Answers with Opus's price, or with a 503 while `down` says so; counts each request. */
+  function catalogueSite(): { requests: () => number; down: (value: boolean) => void; fetch: typeof fetch } {
+    let requests = 0;
+    let down = false;
+    return {
+      requests: () => requests,
+      down: (value) => {
+        down = value;
+      },
+      fetch: withFetchPreconnect(async () => {
+        requests += 1;
+        if (down) {
+          return new Response("unavailable", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            data: [{ id: "anthropic/claude-opus-4.6", pricing: { prompt: "0.000005", completion: "0.000025" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    };
+  }
+
+  it("fetches at the scheduler's start and then once a day, until its stop takes it off", async () => {
+    const site = catalogueSite();
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    const stop = startGatewayModelPricingRefresh({ config, fetchImpl: site.fetch });
+    try {
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        [MODEL_PRICING_REFRESH_JOB, DAY],
+      ]);
+      expect(gateway.tasks.listTasks().tasks[0]).toMatchObject({ label: "Model pricing refresh", pausable: true });
+      expect(intervals).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(10);
+      expect(site.requests()).toBe(1);
+      expect(getCachedGatewayModelPricing({ provider: "anthropic", model: "claude-opus-4-6" })).toMatchObject({
+        input: 5,
+        output: 25,
+      });
+      await vi.advanceTimersByTimeAsync(DAY - 1_000);
+      expect(site.requests()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(site.requests()).toBe(2);
+
+      stop();
+      expect(gateway.snapshot().jobs).toEqual([]);
+      await vi.advanceTimersByTimeAsync(3 * DAY);
+      expect(site.requests()).toBe(2);
+    } finally {
+      intervals.mockRestore();
+      stop();
+    }
+  });
+
+  it("keeps the prices it had through a failed fetch, and tries again the next day", async () => {
+    const site = catalogueSite();
+    const stop = startGatewayModelPricingRefresh({ config, fetchImpl: site.fetch });
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      site.down(true);
+      await vi.advanceTimersByTimeAsync(DAY);
+      expect(site.requests()).toBe(2);
+      expect(gateway.snapshot().jobs[0]).toMatchObject({ lastOutcome: "failed" });
+      expect(getCachedGatewayModelPricing({ provider: "anthropic", model: "claude-opus-4-6" })).toMatchObject({
+        input: 5,
+      });
+
+      site.down(false);
+      await vi.advanceTimersByTimeAsync(DAY);
+      expect(site.requests()).toBe(3);
+      expect(gateway.snapshot().jobs[0]).toMatchObject({ lastOutcome: "ok" });
+    } finally {
+      stop();
+    }
+  });
+
+  it("replaces the job of an earlier start rather than refusing the name", () => {
+    const site = catalogueSite();
+    const left = startGatewayModelPricingRefresh({ config, fetchImpl: site.fetch });
+    const next = startGatewayModelPricingRefresh({ config, fetchImpl: site.fetch });
+    try {
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([MODEL_PRICING_REFRESH_JOB]);
+      left();
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([MODEL_PRICING_REFRESH_JOB]);
+    } finally {
+      next();
+    }
   });
 });

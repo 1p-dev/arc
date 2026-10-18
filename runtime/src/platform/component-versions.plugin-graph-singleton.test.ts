@@ -2,6 +2,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { __resetMaintenanceRegistrationsForTest, startMaintenanceScheduler } from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -44,13 +46,13 @@ vi.mock("../search/search-indexer.js", () => ({
 type PluginSdkVersions = typeof import("./component-versions.js");
 
 const SLOT = Symbol.for("player-one.platform.component-versions");
-type Slot = { foldVersion: string | undefined; searchVersion: string | undefined; refreshTimer: unknown };
+type Slot = { foldVersion: string | undefined; searchVersion: string | undefined; unregister: (() => void) | null };
 
 function slot(): Slot {
   return resolveGlobalSingleton<Slot>(SLOT, () => ({
     foldVersion: undefined,
     searchVersion: undefined,
-    refreshTimer: null,
+    unregister: null,
   }));
 }
 
@@ -139,28 +141,61 @@ describe("the component-versions cache across plugin loader module graphs", () =
     expect((await refreshThrough(pluginGraph.registerComponentVersionsRpc))?.fold).toBeUndefined();
   });
 
-  it("the refresh timer is one per process: a timer held on the slot stops a start from either graph", () => {
+  // The refresh is a job on the gateway's maintenance scheduler (#13), and the
+  // slot holds its registration.
+  it("the refresh's job is one per process: a registration held on the slot stops a start from either graph", async () => {
     vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    const gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
     const s = slot();
-    const previous = s.refreshTimer;
+    const previous = s.unregister;
+    const intervals = vi.spyOn(globalThis, "setInterval");
     try {
       // The guard reads the slot, so a sentinel is enough to prove both
-      // graphs see it; a real timer would start a refresh through the plugin
-      // graph's REAL sources.
-      s.refreshTimer = { sentinel: true };
-      const before = vi.getTimerCount();
+      // graphs see it; a real registration from the plugin graph would
+      // refresh through its REAL sources.
+      s.unregister = () => {};
       startComponentVersionRefresh();
       pluginGraph.startComponentVersionRefresh();
-      expect(vi.getTimerCount()).toBe(before);
+      expect(gateway.snapshot().jobs).toEqual([]);
 
       // Control: with the slot empty, the runtime graph's start (whose
-      // sources are doubled here) creates exactly one timer.
-      s.refreshTimer = null;
+      // sources are doubled here) registers exactly one job, and no interval.
+      s.unregister = null;
+      sources.foldVersion = "0.5.60";
       startComponentVersionRefresh();
-      expect(vi.getTimerCount()).toBe(before + 1);
-      clearInterval(s.refreshTimer as NodeJS.Timeout);
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        ["component-version-check", 5 * 60_000],
+      ]);
+      expect(gateway.tasks.listTasks().tasks[0]).toMatchObject({ label: "Component version check" });
+      expect(intervals).not.toHaveBeenCalled();
+
+      // A first refresh at the scheduler's start, then one every five minutes.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getComponentVersions().fold).toBe("0.5.60");
+      sources.foldVersion = "0.5.61";
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 1_000);
+      expect(getComponentVersions().fold).toBe("0.5.60");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getComponentVersions().fold).toBe("0.5.61");
+
+      // The start filled the slot with the job's unregister.
+      const unregister = slot().unregister;
+      expect(unregister).toBeTypeOf("function");
+      unregister?.();
+      s.unregister = null;
+      expect(gateway.snapshot().jobs).toEqual([]);
     } finally {
-      s.refreshTimer = previous;
+      intervals.mockRestore();
+      s.unregister = previous;
+      sources.foldVersion = "0.5.50";
+      void gateway.stop({ timeoutMs: 0 });
+      __resetMaintenanceRegistrationsForTest();
+      __resetPeriodicTasksForTest();
       vi.useRealTimers();
     }
   });

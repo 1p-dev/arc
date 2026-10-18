@@ -15,7 +15,9 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH, AUTH_USERS_FILE_MAX_BYTES } from "../infra/auth-users.js";
 import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
+import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
+import { __resetMaintenanceRegistrationsForTest, startMaintenanceScheduler } from "./maintenance-scheduler.js";
 import {
   PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES,
   PLAYER_ONE_AUTH_BOOTSTRAP_ROLES,
@@ -24,7 +26,9 @@ import {
   PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
   PLAYER_ONE_OIDC_FLOW_TTL_MS,
   PLAYER_ONE_OIDC_PENDING_MAX,
+  PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS,
   PLAYER_ONE_PLATFORM_SESSION_GRACE_MS,
+  PLATFORM_SESSION_REFRESH_JOB,
   createPlayerOneAuthService,
   resolvePlayerOneAuthEnvironment,
   type PlatformSessionEndedEvent,
@@ -1753,5 +1757,86 @@ describe("Player One platform sign-in sessions", () => {
     service.storeOidcCompletion("code-2", completion);
     clock += PLAYER_ONE_OIDC_COMPLETION_TTL_MS + 1;
     expect(service.takeOidcCompletion("code-2")).toBeNull();
+  });
+
+  // The refresh is a job on the gateway's maintenance scheduler (#13), with
+  // the minute it had on its own setInterval.
+  it("refreshes from the maintenance scheduler once a minute, cannot be paused there, and stop takes it off", async () => {
+    const service = await boot();
+    const calls: string[] = [];
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    const gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    const loop = service.startPlatformSessionRefresh({
+      refresh: async (refreshToken) => {
+        calls.push(refreshToken);
+        return { ok: true, tokens: { refreshToken: "rt-2", idToken: null, accessTokenExpiresAtMs: clock + 300_000 } };
+      },
+    });
+    try {
+      const user = service.upsertPlatformUser({ sub: "guid-1" })!;
+      service.generateToken(user, "browser-1", { platform: tokens({ accessTokenExpiresAtMs: clock + 1 }) });
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        [PLATFORM_SESSION_REFRESH_JOB, PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS],
+      ]);
+      expect(gateway.tasks.listTasks().tasks).toEqual([
+        expect.objectContaining({
+          name: PLATFORM_SESSION_REFRESH_JOB,
+          label: "Sign-in session refresh",
+          pausable: false,
+        }),
+      ]);
+      expect(gateway.tasks.pause(PLATFORM_SESSION_REFRESH_JOB)).toMatchObject({ ok: false });
+      // No interval of its own.
+      expect(intervals).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS - 1_000);
+      expect(calls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(calls).toEqual(["rt-1"]);
+
+      loop.stop();
+      expect(gateway.snapshot().jobs).toEqual([]);
+      clock += 300_000;
+      await vi.advanceTimersByTimeAsync(5 * PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS);
+      expect(calls).toEqual(["rt-1"]);
+    } finally {
+      intervals.mockRestore();
+      loop.stop();
+      void gateway.stop({ timeoutMs: 0 });
+      __resetMaintenanceRegistrationsForTest();
+      __resetPeriodicTasksForTest();
+      vi.useRealTimers();
+    }
+  });
+
+  it("replaces a registration a previous start left behind, rather than refusing the name", async () => {
+    const service = await boot();
+    __resetMaintenanceRegistrationsForTest();
+    const gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    const refresh = async (): Promise<PlatformRefreshOutcome> => ({ ok: false, refused: true, code: "invalid_grant" });
+    const left = service.startPlatformSessionRefresh({ refresh });
+    const next = service.startPlatformSessionRefresh({ refresh });
+    try {
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([PLATFORM_SESSION_REFRESH_JOB]);
+      // The stale loop's stop does not take the new loop's job with it.
+      left.stop();
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual([PLATFORM_SESSION_REFRESH_JOB]);
+      next.stop();
+      expect(gateway.snapshot().jobs).toEqual([]);
+    } finally {
+      next.stop();
+      await gateway.stop({ timeoutMs: 0 });
+      __resetMaintenanceRegistrationsForTest();
+    }
   });
 });

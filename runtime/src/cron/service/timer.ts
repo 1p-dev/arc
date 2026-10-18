@@ -1,7 +1,9 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { isWallClockSchedule } from "../schedule.js";
@@ -802,37 +804,54 @@ export async function sweepSessionStores(state: CronServiceState): Promise<void>
   }
 }
 
+/** The session reaper's job on the gateway's maintenance scheduler (#13). */
+export const CRON_SESSION_REAPER_JOB = "cron-session-reaper";
+
+// One registration per process, on globalThis so a second module graph shares
+// it: a start that finds one already registered (another cron service, or one
+// whose stop never ran) replaces it rather than being refused for a duplicate
+// name.
+const SESSION_REAPER_SLOT = Symbol.for("player-one.cron.session-reaper");
+
+function sessionReaperSlot(): { unregister: (() => void) | null } {
+  return resolveGlobalSingleton(SESSION_REAPER_SLOT, () => ({ unregister: null }));
+}
+
 /**
- * Arm the reaper's own cadence: a first sweep at boot + FIRST_SWEEP_DELAY_MS,
- * then one every SWEEP_CADENCE_MS, independently of whether any job is due.
- *
- * Chained timeouts rather than an interval, so a slow sweep can never overlap
- * the next one, and each timer is unref'd so it cannot hold a short-lived
- * process open. Re-arming is guarded on the timer's own identity: a `stop()` or
- * a config reload that re-armed the cadence mid-sweep replaces it, and the
- * finished sweep must not resurrect the timer it was started by.
+ * Put the reaper's own cadence on the gateway's maintenance scheduler (#13): a
+ * first sweep FIRST_SWEEP_DELAY_MS after the start, then one every
+ * SWEEP_CADENCE_MS, independently of whether any job is due, and never in the
+ * same tick as another maintenance job. The scheduler never starts a sweep
+ * over one still running, and a config reload that starts the service again
+ * replaces the registration rather than adding a second cadence.
  */
 export function startSessionReaper(state: CronServiceState) {
   stopSessionReaper(state);
-  const arm = (delayMs: number) => {
-    const timer = setTimeout(() => {
-      void sweepSessionStores(state).finally(() => {
-        if (state.reaperTimer === timer) {
-          arm(SWEEP_CADENCE_MS);
-        }
-      });
-    }, delayMs);
-    timer.unref?.();
-    state.reaperTimer = timer;
-  };
-  arm(FIRST_SWEEP_DELAY_MS);
+  const slot = sessionReaperSlot();
+  slot.unregister?.();
+  const unregister = registerMaintenanceJob({
+    name: CRON_SESSION_REAPER_JOB,
+    label: "Scheduled task session cleanup",
+    description: "Deletes the sessions of scheduled task runs once they are older than the retention period.",
+    intervalMs: SWEEP_CADENCE_MS,
+    initialDelayMs: FIRST_SWEEP_DELAY_MS,
+    run: () => sweepSessionStores(state),
+  });
+  slot.unregister = unregister;
+  state.reaperUnregister = unregister;
 }
 
 export function stopSessionReaper(state: CronServiceState) {
-  if (state.reaperTimer) {
-    clearTimeout(state.reaperTimer);
+  const unregister = state.reaperUnregister;
+  state.reaperUnregister = null;
+  if (!unregister) {
+    return;
   }
-  state.reaperTimer = null;
+  unregister();
+  const slot = sessionReaperSlot();
+  if (slot.unregister === unregister) {
+    slot.unregister = null;
+  }
 }
 
 export async function onTimer(state: CronServiceState) {

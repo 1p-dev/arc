@@ -18,6 +18,7 @@ import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { Readable } from "stream";
+import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import {
   resolveByteRange,
   satisfiedContentRange,
@@ -108,24 +109,43 @@ function getServeDir(): string {
   return resolveManagedPlayerOneTmpDir();
 }
 
-// Periodic cleanup (every 60s, guarded by globalThis)
-function ensureCleanupTimer() {
-  const g = globalThis as any;
+/** The expired-serve sweep's job on the gateway's maintenance scheduler (#13). */
+export const SERVED_FILE_CLEANUP_JOB = "served-file-cleanup";
+
+/** Ends every serve past its time, deleting the file of each one that made its own copy. */
+function sweepExpiredServes(): void {
+  const store = getStore();
+  const now = Date.now();
+  for (const [token, entry] of store) {
+    if (entry.expiresAt < now) {
+      store.delete(token);
+      releaseServedFile(entry);
+    }
+  }
+}
+
+// The sweep runs once a minute as a job on the gateway's maintenance
+// scheduler, registered on the first serve and kept for the life of the
+// process. The registration's unregister is held on globalThis, so a second
+// module graph finds it and does not register the job again.
+function ensureCleanupJob() {
+  const g = globalThis as { __serveFileCleanup?: () => void };
   if (g.__serveFileCleanup) {
     return;
   }
-  g.__serveFileCleanup = true;
-  const timer = setInterval(() => {
-    const store = getStore();
-    const now = Date.now();
-    for (const [token, entry] of store) {
-      if (entry.expiresAt < now) {
-        store.delete(token);
-        releaseServedFile(entry);
-      }
-    }
-  }, 60_000);
-  timer.unref();
+  try {
+    g.__serveFileCleanup = registerMaintenanceJob({
+      name: SERVED_FILE_CLEANUP_JOB,
+      label: "Served file cleanup",
+      description: "Ends file links whose time is up, and deletes the copies made for them.",
+      intervalMs: 60_000,
+      run: sweepExpiredServes,
+    });
+  } catch (err) {
+    // A serve must not fail because its sweep could not be scheduled: an
+    // expired link still answers 404, and the next serve tries again.
+    log.warn(`served-file sweep not scheduled: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** End a serve: delete the file only when the serve created it (#856). */
@@ -178,7 +198,7 @@ export function serveFilePath(
     ownerAgentId?: string;
   },
 ): ServedFile {
-  ensureCleanupTimer();
+  ensureCleanupJob();
   const store = getStore();
   const token =
     opts?.token && SERVE_TOKEN_RE.test(opts.token) && !store.has(opts.token)

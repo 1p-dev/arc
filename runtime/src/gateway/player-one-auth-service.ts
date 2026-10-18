@@ -40,6 +40,8 @@ import {
 } from "../infra/platform-sessions.js";
 import { logInfo, logWarn } from "../logger.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRole } from "./role-policy.js";
 
@@ -86,6 +88,19 @@ export const DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE: GatewayRole = "operator";
 export const PLAYER_ONE_PLATFORM_SESSION_GRACE_MS = 60 * 60 * 1000;
 /** How often the refresh loop ticks, and how far ahead of the access token's lapse it refreshes. */
 export const PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS = 60 * 1000;
+
+/** The platform session refresh's job on the gateway's maintenance scheduler (#13). */
+export const PLATFORM_SESSION_REFRESH_JOB = "platform-session-refresh";
+
+// One registration per process, on globalThis so a second module graph shares
+// it: a start that finds one already registered (a gateway state whose
+// listener never closed, before an in-process restart) replaces it rather
+// than being refused for a duplicate name.
+const PLATFORM_SESSION_REFRESH_SLOT = Symbol.for("player-one.gateway.platform-session-refresh");
+
+function platformSessionRefreshSlot(): { unregister: (() => void) | null } {
+  return resolveGlobalSingleton(PLATFORM_SESSION_REFRESH_SLOT, () => ({ unregister: null }));
+}
 export const PLAYER_ONE_PLATFORM_REFRESH_AHEAD_MS = 90 * 1000;
 export const PLAYER_ONE_PLATFORM_REFRESH_CONCURRENCY = 4;
 /** A sign-in flow waits this long for the auth server to send the browser back. */
@@ -244,7 +259,7 @@ export type PlatformSessionEndedListener = (event: PlatformSessionEndedEvent) =>
 export type PlatformSessionRefresher = (refreshToken: string) => Promise<PlatformRefreshOutcome>;
 
 export type PlatformSessionRefreshLoop = {
-  /** Stops the timer; a tick in flight finishes. */
+  /** Takes the job off the maintenance scheduler; a tick in flight finishes. */
   stop: () => void;
   /** One pass, now, for tests and for callers that cannot wait for the timer. */
   tick: () => Promise<void>;
@@ -1244,13 +1259,27 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
       return inFlight;
     };
-    const timer = setInterval(() => {
-      void tick();
-    }, params.intervalMs ?? PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS);
-    timer.unref?.();
+    // A job on the gateway's maintenance scheduler (#13), never in the same
+    // tick as another maintenance job. It cannot be paused: a paused refresh
+    // would end every platform session at its hour's grace.
+    const slot = platformSessionRefreshSlot();
+    slot.unregister?.();
+    const unregister = registerMaintenanceJob({
+      name: PLATFORM_SESSION_REFRESH_JOB,
+      label: "Sign-in session refresh",
+      description:
+        "Renews each Player One sign-in with the platform before it lapses, so people who signed in stay signed in.",
+      pausable: false,
+      intervalMs: params.intervalMs ?? PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS,
+      run: () => tick(),
+    });
+    slot.unregister = unregister;
     return {
       stop: () => {
-        clearInterval(timer);
+        unregister();
+        if (slot.unregister === unregister) {
+          slot.unregister = null;
+        }
       },
       tick,
     };

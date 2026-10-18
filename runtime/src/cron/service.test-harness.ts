@@ -234,7 +234,7 @@ export function createMockCronStateForJobs(params: { jobs: CronJob[]; nowMs?: nu
     store: { version: 1, jobs: params.jobs },
     running: false,
     timer: null,
-    reaperTimer: null,
+    reaperUnregister: null,
     storeLoadedAtMs: nowMs,
     storeFileMtimeMs: null,
     op: Promise.resolve(),

@@ -52,6 +52,7 @@ import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
 import { PLAYER_ONE_PACKAGE_NAME, isPlayerOnePackageName } from "../canon/package-name.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
@@ -76,7 +77,8 @@ const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 type ComponentVersionsState = {
   foldVersion: string | undefined;
   searchVersion: string | undefined;
-  refreshTimer: NodeJS.Timeout | null;
+  /** Takes the refresh's job off the maintenance scheduler; null while it is not on it. */
+  unregister: (() => void) | null;
   /** The platform version, resolved once per process (chunk 22, F4). */
   platformVersion: string | undefined;
 };
@@ -86,7 +88,7 @@ const state = resolveGlobalSingleton<ComponentVersionsState>(
   () => ({
     foldVersion: undefined,
     searchVersion: undefined,
-    refreshTimer: null,
+    unregister: null,
     platformVersion: undefined,
   }),
 );
@@ -256,20 +258,25 @@ async function refreshAllAsync(): Promise<void> {
 }
 
 /**
- * Kick off an immediate refresh of the async sources and schedule the
- * periodic refresh. Idempotent — safe to call multiple times. Called once
- * from runtime boot (`src/gateway/player-one-boot.ts`, chunk 23).
+ * Put the refresh of the async sources on the gateway's maintenance scheduler
+ * (#13): a first refresh at the scheduler's start, then one every five
+ * minutes, never in the same tick as another maintenance job. Idempotent and
+ * process-wide -- safe to call multiple times. Called once from runtime boot
+ * (`src/gateway/player-one-boot.ts`, chunk 23), and kept across an in-process
+ * restart, which hands the job on to the next scheduler.
  */
 export function startComponentVersionRefresh(): void {
-  if (state.refreshTimer) {
+  if (state.unregister) {
     return;
   }
-  void refreshAllAsync();
-  state.refreshTimer = setInterval(() => {
-    void refreshAllAsync();
-  }, REFRESH_INTERVAL_MS);
-  // Don't let this timer keep the process alive at shutdown.
-  state.refreshTimer.unref?.();
+  state.unregister = registerMaintenanceJob({
+    name: "component-version-check",
+    label: "Component version check",
+    description: "Asks Fold and the search indexer which versions they run, for Site settings and the agents.",
+    intervalMs: REFRESH_INTERVAL_MS,
+    initialDelayMs: 0,
+    run: refreshAllAsync,
+  });
 }
 
 /** Read the current cached versions. Cheap, no I/O. */

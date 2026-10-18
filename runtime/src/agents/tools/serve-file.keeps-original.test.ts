@@ -14,7 +14,13 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createServeFileTool, serveFileHttpHandler } from "./serve-file.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
+import { SERVED_FILE_CLEANUP_JOB, createServeFileTool, serveFileHttpHandler } from "./serve-file.js";
 
 // The served files sit in a workspace the agent may read (#864 checks that);
 // the workspace access layer is stubbed to say so for this test's folder.
@@ -39,6 +45,8 @@ vi.mock("./host-site.js", () => ({
 const MINUTE = 60_000;
 
 let dir: string;
+// The minute sweep is a job on the gateway's maintenance scheduler (#13).
+let gateway: MaintenanceScheduler;
 
 function resetServeFileState(): void {
   const g = globalThis as Record<string, unknown>;
@@ -89,11 +97,20 @@ beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "serve-file-keeps-original-")));
   workspace.root = dir;
   resetServeFileState();
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
   vi.setSystemTime(new Date("2026-09-24T04:12:00.000Z"));
+  __resetMaintenanceRegistrationsForTest();
+  gateway = startMaintenanceScheduler({
+    jobs: [],
+    acceptRegistrations: true,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
 });
 
 afterEach(() => {
+  void gateway.stop({ timeoutMs: 0 });
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
   vi.useRealTimers();
   resetServeFileState();
   fs.rmSync(dir, { recursive: true, force: true });
@@ -110,7 +127,7 @@ describe("serving an existing file", () => {
     expect(fetched.body.equals(bytes)).toBe(true);
 
     // Past the TTL: the minute sweep runs, then a late fetch finds it expired.
-    vi.advanceTimersByTime(6 * MINUTE);
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
     await settle();
     expect((await fetchServed(String(served.url))).status).toBe(404);
     await settle();
@@ -153,5 +170,40 @@ describe("serving content written for the serve", () => {
     }
 
     expect(fs.existsSync(tempCopy)).toBe(false);
+  });
+});
+
+describe("the expiry sweep", () => {
+  it("runs once a minute on the maintenance scheduler, ending a serve whose time is up and deleting the copy made for it", async () => {
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    try {
+      const served = await run({
+        action: "write_and_serve",
+        base64: Buffer.from("swept preview").toString("base64"),
+        filename: "swept.txt",
+        ttlMinutes: 1,
+      });
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        [SERVED_FILE_CLEANUP_JOB, MINUTE],
+      ]);
+      expect(gateway.tasks.listTasks().tasks[0]).toMatchObject({ label: "Served file cleanup" });
+      expect(intervals).not.toHaveBeenCalled();
+      const store = (globalThis as Record<string, unknown>).__serveFileStore as Map<string, { filePath: string }>;
+      const servedKey = String(served.token);
+      const tempCopy = store.get(servedKey)!.filePath;
+
+      // The first sweep finds it at the end of its minute, not past it.
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(store.has(servedKey)).toBe(true);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(store.has(servedKey)).toBe(false);
+      for (let i = 0; i < 200 && fs.existsSync(tempCopy); i += 1) {
+        await settle();
+      }
+      expect(fs.existsSync(tempCopy)).toBe(false);
+      expect(gateway.snapshot().jobs[0]).toMatchObject({ runs: 2, lastOutcome: "ok" });
+    } finally {
+      intervals.mockRestore();
+    }
   });
 });

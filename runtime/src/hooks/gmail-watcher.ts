@@ -8,6 +8,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { hasBinary } from "../agents/skills.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { ensureTailscaleEndpoint } from "./gmail-setup-utils.js";
@@ -22,7 +23,11 @@ import {
 const log = createSubsystemLogger("gmail-watcher");
 
 let watcherProcess: ChildProcess | null = null;
-let renewInterval: ReturnType<typeof setInterval> | null = null;
+/** Takes the watch renewal off the maintenance scheduler; null while it is not on it. */
+let unregisterRenewal: (() => void) | null = null;
+
+/** The watch renewal's job on the gateway's maintenance scheduler (#13). */
+export const GMAIL_WATCH_RENEWAL_JOB = "gmail-watch-renewal";
 let shuttingDown = false;
 let currentConfig: GmailHookRuntimeConfig | null = null;
 
@@ -176,14 +181,28 @@ export async function startGmailWatcher(cfg: PlayerOneConfig): Promise<GmailWatc
   shuttingDown = false;
   watcherProcess = spawnGogServe(runtimeConfig);
 
-  // Set up renewal interval
-  const renewMs = runtimeConfig.renewEveryMinutes * 60_000;
-  renewInterval = setInterval(() => {
-    if (shuttingDown) {
-      return;
-    }
-    void startGmailWatch(runtimeConfig);
-  }, renewMs);
+  // Renew on the gateway's maintenance scheduler (#13), never in the same tick
+  // as another maintenance job. It cannot be paused: a watch left to lapse
+  // stops Gmail's pushes, and new mail goes unseen. A start that finds an
+  // earlier renewal still on replaces it.
+  unregisterRenewal?.();
+  unregisterRenewal = registerMaintenanceJob({
+    name: GMAIL_WATCH_RENEWAL_JOB,
+    label: "Gmail watch renewal",
+    description: "Renews the Gmail watch before it runs out, so new mail keeps arriving.",
+    pausable: false,
+    intervalMs: runtimeConfig.renewEveryMinutes * 60_000,
+    run: async () => {
+      if (shuttingDown) {
+        return;
+      }
+      if (!(await startGmailWatch(runtimeConfig))) {
+        throw new Error("The Gmail watch could not be renewed; the gateway log has the reason.");
+      }
+    },
+    // startGmailWatch has logged why.
+    onError: () => {},
+  });
 
   log.info(`gmail watcher started for ${runtimeConfig.account} (renew every ${runtimeConfig.renewEveryMinutes}m)`);
 
@@ -196,10 +215,8 @@ export async function startGmailWatcher(cfg: PlayerOneConfig): Promise<GmailWatc
 export async function stopGmailWatcher(): Promise<void> {
   shuttingDown = true;
 
-  if (renewInterval) {
-    clearInterval(renewInterval);
-    renewInterval = null;
-  }
+  unregisterRenewal?.();
+  unregisterRenewal = null;
 
   if (watcherProcess) {
     log.info("stopping gmail watcher");

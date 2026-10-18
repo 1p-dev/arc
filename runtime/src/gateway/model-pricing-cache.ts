@@ -9,6 +9,7 @@ import {
 import { normalizeGoogleModelId, normalizeXaiModelId } from "../agents/models-config.providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 
 export type CachedModelPricing = {
   input: number;
@@ -49,15 +50,16 @@ const log = createSubsystemLogger("gateway").child("model-pricing");
 
 let cachedPricing = new Map<string, CachedModelPricing>();
 let cachedAt = 0;
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlightRefresh: Promise<void> | null = null;
+/** Takes the daily refresh off the maintenance scheduler; null while it is not on it. */
+let unregisterRefresh: (() => void) | null = null;
 
-function clearRefreshTimer(): void {
-  if (!refreshTimer) {
-    return;
-  }
-  clearTimeout(refreshTimer);
-  refreshTimer = null;
+/** The daily refresh's job on the gateway's maintenance scheduler (#13). */
+export const MODEL_PRICING_REFRESH_JOB = "model-pricing-refresh";
+
+function stopRefreshJob(): void {
+  unregisterRefresh?.();
+  unregisterRefresh = null;
 }
 
 function listLikePrimary(value: ModelListLike): string | undefined {
@@ -346,16 +348,6 @@ function resolveCatalogPricingForRef(params: {
   return undefined;
 }
 
-function scheduleRefresh(params: { config: PlayerOneConfig; fetchImpl: typeof fetch }): void {
-  clearRefreshTimer();
-  refreshTimer = setTimeout(() => {
-    refreshTimer = null;
-    void refreshGatewayModelPricingCache(params).catch((error: unknown) => {
-      log.warn(`pricing refresh failed: ${String(error)}`);
-    });
-  }, CACHE_TTL_MS);
-}
-
 export async function refreshGatewayModelPricingCache(params: {
   config: PlayerOneConfig;
   fetchImpl?: typeof fetch;
@@ -369,7 +361,6 @@ export async function refreshGatewayModelPricingCache(params: {
     if (refs.length === 0) {
       cachedPricing = new Map();
       cachedAt = Date.now();
-      clearRefreshTimer();
       return;
     }
 
@@ -398,7 +389,6 @@ export async function refreshGatewayModelPricingCache(params: {
 
     cachedPricing = nextPricing;
     cachedAt = Date.now();
-    scheduleRefresh({ config: params.config, fetchImpl });
   })();
 
   try {
@@ -408,15 +398,33 @@ export async function refreshGatewayModelPricingCache(params: {
   }
 }
 
+/**
+ * Puts the pricing refresh on the gateway's maintenance scheduler (#13): a
+ * first fetch at the scheduler's start, then one a day, never in the same tick
+ * as another maintenance job. A failed fetch keeps the prices it had and is
+ * tried again the next day. Returns the call that takes the job off; a second
+ * start replaces the first one's job.
+ */
 export function startGatewayModelPricingRefresh(params: {
   config: PlayerOneConfig;
   fetchImpl?: typeof fetch;
 }): () => void {
-  void refreshGatewayModelPricingCache(params).catch((error: unknown) => {
-    log.warn(`pricing bootstrap failed: ${String(error)}`);
+  stopRefreshJob();
+  const unregister = registerMaintenanceJob({
+    name: MODEL_PRICING_REFRESH_JOB,
+    label: "Model pricing refresh",
+    description: "Fetches current model prices from OpenRouter, for the cost estimates of the models you use.",
+    intervalMs: CACHE_TTL_MS,
+    initialDelayMs: 0,
+    run: () => refreshGatewayModelPricingCache(params),
+    onError: (error) => log.warn(`pricing refresh failed: ${String(error)}`),
   });
+  unregisterRefresh = unregister;
   return () => {
-    clearRefreshTimer();
+    unregister();
+    if (unregisterRefresh === unregister) {
+      unregisterRefresh = null;
+    }
   };
 }
 
@@ -454,7 +462,7 @@ export function clearGatewayModelPricingCache(): void {
 export function __resetGatewayModelPricingCacheForTest(): void {
   cachedPricing = new Map();
   cachedAt = 0;
-  clearRefreshTimer();
+  stopRefreshJob();
   inFlightRefresh = null;
 }
 

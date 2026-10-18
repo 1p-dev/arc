@@ -44,8 +44,8 @@ const summaryLog = createSubsystemLogger("cron-reaper");
 /**
  * Floor between two sweeps, for any caller other than the cadence timer.
  *
- * The reaper's cadence is `startSessionReaper`, which fires every
- * SWEEP_CADENCE_MS. The floor sits BELOW that on purpose: a timer that fires a
+ * The reaper's cadence is `startSessionReaper`, a job on the gateway's
+ * maintenance scheduler that runs every SWEEP_CADENCE_MS. The floor sits BELOW that on purpose: a timer that fires a
  * millisecond early, or a config reload that re-arms the cadence, must not be
  * turned away by a throttle set to the same number it is trying to keep -- a
  * throttle that never opens is the other half of what made this silent.
