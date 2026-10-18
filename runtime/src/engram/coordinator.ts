@@ -779,7 +779,7 @@ export class EngramCoordinator {
         // goes on to the next Space; it is never a fault (pending-scan.ts).
         const inspected = await inspectPendingWithinDeadline(adapter, memory.slug);
         if (!inspected.ok) {
-          const deferral = this.pendingScanDeferrals.defer(memory.slug, inspected.timedOutAfterMs);
+          const deferral = this.pendingScanDeferrals.defer(memory.slug, inspected.timedOutAfterMs, now);
           if (deferral.tellOperator) {
             await this.notifyPendingScanDeferred(memory.slug, deferral.scans, inspected.timedOutAfterMs);
           }

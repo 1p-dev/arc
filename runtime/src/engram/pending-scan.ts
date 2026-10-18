@@ -63,39 +63,63 @@ export async function inspectPendingWithinDeadline(
 type DeferralLogger = { warn: (message: string) => void; info: (message: string) => void };
 
 /**
+ * After the operator is told about a Space's deferrals, how long before a later
+ * run of deferrals for it is told again. A run ended by any completed check,
+ * and nothing stopped the next run being told: a Space cycling ten deferrals
+ * and one completion (an agent filling and draining a 25,000-file inbox) sent
+ * 131 bell notices a day, and one hovering near the deadline 20 to 48.
+ */
+export const PENDING_SCAN_DEFERRAL_NOTICE_INTERVAL_MS = 24 * 60 * 60_000;
+
+/**
  * Which Spaces' checks are being deferred, so the scan logs a deferral when it
  * starts and when it ends instead of once a minute while it lasts, and tells
  * the operator once when one has lasted `PENDING_SCAN_DEFERRAL_NOTICE_SCANS`
- * scans. Held in memory: a restart starts the count again.
+ * scans, at most once per `PENDING_SCAN_DEFERRAL_NOTICE_INTERVAL_MS` for each
+ * Space. Held in memory: a restart starts the counts again.
  */
 export class PendingScanDeferrals {
-  private readonly deferred = new Map<string, number>();
+  /** The current run of deferrals per Space, and whether the operator has been told about it. */
+  private readonly deferred = new Map<string, { scans: number; told: boolean }>();
+  /** When the operator was last told about each Space; kept when a run ends. */
+  private readonly toldAt = new Map<string, number>();
 
   constructor(private readonly logger: DeferralLogger) {}
 
   /**
    * The check for `slug` outlasted its deadline: the Space waits for the next
    * scan. True on the one deferral, in a run of them, that the operator is to
-   * be told about.
+   * be told about: the first at or past the notice count once a day has passed
+   * since the last notice for this Space.
    */
-  defer(slug: string, timedOutAfterMs: number): { scans: number; tellOperator: boolean } {
-    const scans = (this.deferred.get(slug) ?? 0) + 1;
-    this.deferred.set(slug, scans);
-    if (scans === 1) {
+  defer(slug: string, timedOutAfterMs: number, now: number): { scans: number; tellOperator: boolean } {
+    const run = this.deferred.get(slug) ?? { scans: 0, told: false };
+    run.scans += 1;
+    this.deferred.set(slug, run);
+    if (run.scans === 1) {
       this.logger.warn(
         `evt=${PENDING_SCAN_DEFERRED_EVENT} slug=${slug} timeoutMs=${timedOutAfterMs}; the Space waits for the next scan, and no other Space is affected`,
       );
     }
-    return { scans, tellOperator: scans === PENDING_SCAN_DEFERRAL_NOTICE_SCANS };
+    const lastTold = this.toldAt.get(slug);
+    const tellOperator =
+      run.scans >= PENDING_SCAN_DEFERRAL_NOTICE_SCANS &&
+      !run.told &&
+      (lastTold === undefined || now - lastTold >= PENDING_SCAN_DEFERRAL_NOTICE_INTERVAL_MS);
+    if (tellOperator) {
+      run.told = true;
+      this.toldAt.set(slug, now);
+    }
+    return { scans: run.scans, tellOperator };
   }
 
   /** The check for `slug` completed: end any deferral it was in. */
   completed(slug: string): void {
-    const scans = this.deferred.get(slug);
-    if (scans === undefined) {
+    const run = this.deferred.get(slug);
+    if (run === undefined) {
       return;
     }
     this.deferred.delete(slug);
-    this.logger.info(`evt=${PENDING_SCAN_RECOVERED_EVENT} slug=${slug} deferredScans=${scans}`);
+    this.logger.info(`evt=${PENDING_SCAN_RECOVERED_EVENT} slug=${slug} deferredScans=${run.scans}`);
   }
 }
