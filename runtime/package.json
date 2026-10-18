@@ -784,7 +784,7 @@
     "test:startup:memory": "node scripts/check-cli-startup-memory.mjs",
     "test:voicecall:closedloop": "vitest run extensions/voice-call/src/manager.test.ts extensions/voice-call/src/media-stream.test.ts src/plugins/voice-call.plugin.test.ts --maxWorkers=1",
     "test:watch": "vitest",
-    "tsgo": "node ./node_modules/@typescript/native/bin/tsc",
+    "tsgo": "node ./node_modules/@typescript/native/bin/tsc --checkers ${PLAYER_ONE_TSGO_CHECKERS:-1}",
     "tui": "node scripts/run-node.mjs tui",
     "tui:dev": "PLAYER_ONE_PROFILE=dev node scripts/run-node.mjs --dev tui",
     "typecheck": "pnpm tsgo -p tsconfig.json",

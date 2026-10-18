@@ -537,9 +537,11 @@ add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 # through (exit 143 after 4-9 minutes, no log) while the dev box finishes it in
 # under a minute. Each checker keeps its own type caches, so memory scales with
 # the pool; scripts/ci/battery-plan.sh sets PLAYER_ONE_TSGO_CHECKERS for this lane on a
-# runner. UNSET, which is every local run, adds nothing: the command is exactly
-# `pnpm tsgo`. The count of errors does not depend on how many checkers found them.
-add_tc tc-runtime     runtime             'pnpm tsgo ${PLAYER_ONE_TSGO_CHECKERS:+--checkers "$PLAYER_ONE_TSGO_CHECKERS"}'
+# runner. The tsgo script itself reads it (`--checkers ${PLAYER_ONE_TSGO_CHECKERS:-1}`),
+# so an UNSET run, which is every local run, uses one checker: a default run with
+# several peaked at 7.5 GB on the dev box (operator, 2026-10-18). The count of errors
+# does not depend on how many checkers found them.
+add_tc tc-runtime     runtime             'pnpm tsgo'
 # runtime/tsconfig.json's program reaches one module outside runtime/:
 # src/gateway/session-reader-contract.test.ts imports the search indexer's
 # check-shape.mjs, typed by its check-shape.d.mts (checked 2026-10-16 by

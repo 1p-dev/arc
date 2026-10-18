@@ -1088,7 +1088,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(yaml).toContain("BATTERY_MEM_PROBE: ${{ steps.plan.outputs.mem_probe }}");
   });
 
-  it("leaves the local tc-runtime command exactly `pnpm tsgo`", () => {
+  it("keeps the tc-runtime command exactly `pnpm tsgo`, whatever the dial", () => {
     // The dial is read from the environment when the lane runs, so the pin
     // expands the lane's REAL declaration the way test-all.sh's eval does.
     const row = sh(join(ROOT, "scripts/test-all.sh"), ["--list"])
@@ -1105,7 +1105,24 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
         .filter(Boolean);
     };
     expect(words({})).toEqual(["pnpm", "tsgo"]);
-    expect(words({ PLAYER_ONE_TSGO_CHECKERS: "2" })).toEqual(["pnpm", "tsgo", "--checkers", "2"]);
+    expect(words({ PLAYER_ONE_TSGO_CHECKERS: "2" })).toEqual(["pnpm", "tsgo"]);
+  });
+
+  // The checker pool is read by the tsgo script itself, so every caller (the
+  // lane, checks.yml, an agent typing `pnpm tsgo`) gets the same default: one
+  // checker unless the environment asks for more. A default run with several
+  // peaked at 7.5 GB on the dev box (operator, 2026-10-18).
+  it("runs tsgo with one checker unless PLAYER_ONE_TSGO_CHECKERS asks for more", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "runtime/package.json"), "utf8")) as { scripts: Record<string, string> };
+    const script = pkg.scripts.tsgo!;
+    const words = (env: Record<string, string>) => {
+      const { PLAYER_ONE_TSGO_CHECKERS: _unset, ...rest } = process.env;
+      return execFileSync("sh", ["-c", `printf "%s\\n" ${script}`], { encoding: "utf8", env: { ...rest, ...env } })
+        .split("\n")
+        .filter(Boolean);
+    };
+    expect(words({}).slice(-2)).toEqual(["--checkers", "1"]);
+    expect(words({ PLAYER_ONE_TSGO_CHECKERS: "2" }).slice(-2)).toEqual(["--checkers", "2"]);
   });
 
   it("gates the identity step on that flag, and the installer proves itself", () => {

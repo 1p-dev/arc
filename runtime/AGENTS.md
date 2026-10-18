@@ -14,8 +14,8 @@ The npm package is `player-one` and the directory is `runtime/`. Import the plug
 ## Build, test, develop
 
 - Install: `pnpm install` (Node 22+; pnpm version pinned via `packageManager`).
-- Build: `pnpm build`. Type-check: `pnpm tsgo`. Lint/format: `pnpm check`, `pnpm format:fix`.
-- **General rule: prefer the lightest mechanism that answers the question.** Heavy operations (`pnpm build`, whole test suites, anything that runs for minutes) are the exception, not the routine: verify with `pnpm tsgo` plus the specific test files a change touches (batched into one vitest invocation) and reach for a build only when something genuinely consumes `dist/` -- plugin-loader paths picking up bundled-extension edits (they execute `dist/extensions/*`, see dev-skills/router-testing) and release/deploy flows.
+- Build: `pnpm build`. Type-check: `pnpm tsgo` (one checker unless `PLAYER_ONE_TSGO_CHECKERS` says otherwise; it runs in CI, not as a routine step on the dev box). Lint/format: `pnpm check`, `pnpm format:fix`.
+- **General rule: prefer the lightest mechanism that answers the question.** Heavy operations (`pnpm build`, whole test suites, anything that runs for minutes) are the exception, not the routine: verify with the type-aware lint on the changed files (`npx oxlint --type-aware <files>`) plus the specific test files a change touches (batched into one vitest invocation) and reach for a build only when something genuinely consumes `dist/` -- plugin-loader paths picking up bundled-extension edits (they execute `dist/extensions/*`, see dev-skills/router-testing) and release/deploy flows.
 - Tests: `pnpm test` (vitest). Targeted: `pnpm test -- <path> [-t "name"]` — use the wrapper, not raw vitest (it routes config/profile/pools). Memory pressure: `PLAYER_ONE_TEST_PROFILE=low PLAYER_ONE_TEST_SERIAL_GATEWAY=1 pnpm test`.
 - Run runtime from source: `pnpm gateway:dev` (or `gateway:watch`).
 - If you change the config schema or the public plugin SDK surface, regenerate the matching baseline: `pnpm config:docs:gen` / `pnpm plugin-sdk:api:gen`.
