@@ -64,7 +64,7 @@ async function loadReaper() {
 }
 
 describe("startPassthroughReaper", () => {
-  it("starts once, announces the retention, interval, run budget and grace, and ignores a second call", async () => {
+  it("starts once, announces both retentions, the leftover reclaim, interval, run budget and grace, and ignores a second call", async () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     const reaper = await loadReaper();
     reaper.startPassthroughReaper(log);
@@ -73,7 +73,10 @@ describe("startPassthroughReaper", () => {
 
     const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
     expect(starts).toEqual([
-      ["[passthrough-reaper] starting (retention 72h, interval 10m, run budget 20s, quarantine grace 2h)"],
+      [
+        "[passthrough-reaper] starting (retention 72h, one-off retention 6h, leftover reclaim 7d, " +
+          "interval 10m, run budget 20s, quarantine grace 2h)",
+      ],
     ]);
     expect(log.warn).not.toHaveBeenCalled();
   });

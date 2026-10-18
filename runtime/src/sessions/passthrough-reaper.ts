@@ -5,7 +5,11 @@
  * Fresh runtime, catalogue, Trash, or transcript evidence preserves the chat.
  * Proven transcript generations are removed; unproven files are left alone
  * while their stale runtime/catalogue references are retired terminally. A
- * file found only by directory enumeration is never a deletion candidate.
+ * file found only by directory enumeration is never a deletion candidate of
+ * those passes. The leftover sweep (#10) is the one place that deletes what a
+ * listing found, and only what nothing else will ever remove: a preserved
+ * quarantine seven days after it was preserved, and an orphan transcript seven
+ * days after it last changed, each after every reference check (sweepLeftovers).
  */
 
 import { randomUUID } from "node:crypto";
@@ -17,7 +21,13 @@ import { relativeWithin } from "../canon/paths.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/io.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import type { SessionDbEntryReadResult as SessionStoreReadResult } from "../config/sessions/sessions-db.js";
+import { parseUsageCountedSessionIdFromFileName } from "../config/sessions/artifacts.js";
+import {
+  dbFindSessionReferences,
+  dbListQuarantinedSessionRowsPage,
+  dbListStoredSessionFilesPage,
+  type SessionDbEntryReadResult as SessionStoreReadResult,
+} from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import {
   captureChatTrashProof,
@@ -32,12 +42,116 @@ import {
   type ChatTrashTranscriptVariantProof,
 } from "../gateway/chat-trash-proof.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
+import { normalizeInputProvenance, readHttpApiSourceChannel } from "./input-provenance.js";
+import { isMidTurnMessageCustomType } from "./transcript-records.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_SESSION_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:`;
 const RETENTION_MS = 72 * 60 * 60 * 1000;
+// The one-off namespaces below (#10, operator decision 2026-10-18).
+const ONE_OFF_RETENTION_MS = 6 * 60 * 60 * 1000;
+// A preserved quarantine, or an orphan transcript, is reclaimed this long after
+// it was preserved or last changed (#10, operator decision 2026-10-18).
+const LEFTOVER_RECLAIM_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+// A one-off session's transcripts are read for a person's turn up to this size
+// each; a larger one keeps 72 hours unread (readPersonTurn).
+const PERSON_TURN_READ_MAX_BYTES = 2 * 1024 * 1024;
+
+/** What `randomUUID` writes, and nothing else: lower-case, hyphenated. */
+const UUID_SOURCE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/**
+ * The passthrough namespaces kept six hours without activity instead of 72
+ * (#10, operator decision 2026-10-18). Six hours goes only to a namespace whose
+ * sessions are provably one request each, or that no person can continue; each
+ * key is matched whole, in the exact shape its minter writes it. Everything
+ * else keeps 72 hours, so a namespace added later is safe until someone proves
+ * otherwise and adds it here.
+ *
+ * Six hours:
+ * - `openai:<uuid>`: `/v1/chat/completions` with neither a `user` field nor a
+ *   session-key header (resolveSessionKey in gateway/http-utils.ts). A fresh
+ *   UUID per request, never sent back to the caller, so no later API request
+ *   can name it. This is Fold's "summarise this file" traffic.
+ * - `openai:<uuid>:proxy:<uuid>`: the same ingress in proxy mode, which adds a
+ *   fresh UUID to every request's key (gateway/openai-http.ts).
+ * - `openresponses:<uuid>`: `/v1/responses` with no `user` or session-key
+ *   header. Its caller continues it only through `previous_response_id`, which
+ *   the gateway remembers for 30 minutes after the last response, in memory
+ *   (gateway/openresponses-http.ts), so after six hours without activity no
+ *   request can reach it.
+ * - `prepared-task:<id>`: a prepared agent task, the flowdown lint's two
+ *   reviews and summarise_file's chunks (agents/prepared-agent-task.ts). One
+ *   run, and the task deletes its session when the run ends; nothing resumes a
+ *   task after a restart, and an agent cannot send into a passthrough session.
+ *   What is left here is a task a crash interrupted.
+ * - `auto-title:<uuid>`, `summarise-file:<uuid>`, `test:<provider>/<model>`:
+ *   the browser auto-titler, the first summarise_file and the provider Test
+ *   button. Nothing mints these any more (the gateway titles a chat with one
+ *   direct completion, summarise_file runs prepared tasks, and providers.probe
+ *   makes a direct call with no session); the sessions left are each one call
+ *   that no surface lists or reopens.
+ *
+ * 72 hours:
+ * - `openai-user:<user>`, `openresponses-user:<user>`: the API caller's own
+ *   `user` value names one session for every request that sends it, which is
+ *   how an app keeps a conversation going.
+ * - `flow-runtime:<run>:<call>`: a flow run can wait for an answer and resume
+ *   later, and a call's session continuing after the wait is not ruled out.
+ * - Any key a caller names through the session-key header, any other scope and
+ *   any key without one.
+ * - `aa:<uuid>`, the operator's own chats, are never expired at all
+ *   (isOperatorPassthroughSessionKey).
+ *
+ * The session-key header lets a caller name any key, so one that copies a
+ * minted shape exactly is taken for minted.
+ *
+ * A PERSON CAN STILL REACH EVERY ONE OF THESE, so the six hours are for a
+ * session nobody has touched. Search indexes passthrough chats and opens a hit
+ * on the chat page, whose composer does not look at the key's namespace, and
+ * the agent RPC runs a turn into a passthrough session (allowPassthroughSession
+ * in gateway/server-methods/agent.ts). So a one-off key keeps 72 hours as soon
+ * as it shows anything a person did (personInvolved, read by
+ * readMetadataIdentity): a turn written through the agent RPC or chat.send,
+ * which records the catalogue's lastExternalUserAt, as the HTTP ingress never
+ * does; a pin, an archive or a title a person gave it; a project it was filed
+ * in; or a Trash row, since a person put it there and can restore it. A
+ * catalogue row made again after it was deleted has no lastExternalUserAt, so
+ * the person's turn is also looked for in the transcripts, which keep it
+ * (readPersonTurn). Opening one and reading it leaves none of these, and it
+ * keeps six hours. None of these marks moves a time the deletes compare, so
+ * they are read again as the deletes run (processCandidateAt): just before
+ * them, then the Store title under the store lock and 1p.db inside the
+ * catalogue delete's transaction.
+ */
+const ONE_OFF_SESSION_KEYS: readonly RegExp[] = [
+  new RegExp(`^agent:passthrough:openai:${UUID_SOURCE}(?::proxy:${UUID_SOURCE})?$`),
+  new RegExp(`^agent:passthrough:openresponses:${UUID_SOURCE}$`),
+  /^agent:passthrough:prepared-task:\S+$/,
+  new RegExp(`^agent:passthrough:auto-title:${UUID_SOURCE}$`),
+  new RegExp(`^agent:passthrough:summarise-file:${UUID_SOURCE}$`),
+  /^agent:passthrough:test:[^/\s]+\/\S+$/,
+];
+
+function isOneOffSessionKey(sessionKey: string): boolean {
+  return ONE_OFF_SESSION_KEYS.some((pattern) => pattern.test(sessionKey));
+}
+
+/**
+ * How long the namespace of `sessionKey` keeps a passthrough session without
+ * activity, or null for one that is never expired: an operator chat, or a key
+ * outside the passthrough namespace. A one-off key's six hours become 72 for a
+ * session a person has touched (processCandidate, personInvolved).
+ */
+export function passthroughRetentionMs(sessionKey: string): number | null {
+  if (!isReapableSessionKey(sessionKey)) {
+    return null;
+  }
+  return isOneOffSessionKey(sessionKey) ? ONE_OFF_RETENTION_MS : RETENTION_MS;
+}
 // Every ten minutes, so a backlog drains several times an hour, while a run
 // with nothing to do costs bounded scans only (#10).
 const REAP_INTERVAL_MS = 10 * 60 * 1000;
@@ -80,9 +194,35 @@ const MAX_QUARANTINE_FAILURES = 3;
 // or catalogue outage must not preserve every quarantine it touches (#10).
 const QUARANTINE_FAILURE_SPACING_MS = 60 * 60 * 1000;
 const QUARANTINE_MANIFEST_SUFFIX = ".quarantine.json";
+// The leftover sweep's share of a run (#10). Names it looks at, per kind; the
+// next run goes on from the name after the last one looked at.
+const LEFTOVER_PRESERVED_VISITS_PER_RUN = 1_000;
+const LEFTOVER_ORPHAN_VISITS_PER_RUN = 2_000;
+// Quarantine manifests read per run to learn which generations they name.
+const LEFTOVER_MANIFEST_READS_PER_RUN = 2_000;
+// Directory entries the sweep's listing takes between two turns of the event
+// loop, as the proof listing does (gateway/chat-trash-proof.ts).
+const LEFTOVER_LISTING_YIELD_EVERY = 512;
+// Generations one indexed reference lookup asks about.
+const LEFTOVER_REFERENCE_CHUNK = 200;
+// Rows one page of a reference scan reads.
+const LEFTOVER_SCAN_PAGE_ROWS = 2_000;
+// Pages of JSON blobs: Trash snapshots, and the Store rows a migration
+// quarantined.
+const LEFTOVER_TRASH_PAGE_ROWS = 200;
+const LEFTOVER_QUARANTINED_ROW_PAGE_ROWS = 200;
 
 /** The reaper's bounds, for tests that drive a run to one of them. */
 export const PASSTHROUGH_REAPER_BOUNDS = Object.freeze({
+  retentionMs: RETENTION_MS,
+  oneOffRetentionMs: ONE_OFF_RETENTION_MS,
+  leftoverReclaimAfterMs: LEFTOVER_RECLAIM_AFTER_MS,
+  personTurnReadMaxBytes: PERSON_TURN_READ_MAX_BYTES,
+  leftoverPreservedVisitsPerRun: LEFTOVER_PRESERVED_VISITS_PER_RUN,
+  leftoverOrphanVisitsPerRun: LEFTOVER_ORPHAN_VISITS_PER_RUN,
+  leftoverManifestReadsPerRun: LEFTOVER_MANIFEST_READS_PER_RUN,
+  leftoverTrashPageRows: LEFTOVER_TRASH_PAGE_ROWS,
+  leftoverQuarantinedRowPageRows: LEFTOVER_QUARANTINED_ROW_PAGE_ROWS,
   intervalMs: REAP_INTERVAL_MS,
   quarantineGraceMs: QUARANTINE_GRACE_MS,
   maxCandidatesPerBatch: MAX_CANDIDATES_PER_BATCH,
@@ -109,6 +249,7 @@ type StoreCandidatePage = {
     sessionKey: string;
     updatedAt: number;
     identity: string;
+    titleSource?: string | null;
   }[];
   scanned: number;
 };
@@ -134,6 +275,8 @@ type ReapCandidate = {
   timestampMs: number;
   storeEntry?: ReaperSessionEntry;
   corruptStoreIdentity?: { updatedAt: number; identity: string };
+  /** A corrupt Store row's titleSource column, which sits outside its data_json. */
+  corruptStoreTitleSource?: string | null;
 };
 
 type CatalogueIdentity = {
@@ -158,11 +301,25 @@ export type MetadataIdentityExpectation = {
   catalogue: CatalogueIdentity | null;
   trash: TrashIdentity | null;
   childCount: number;
+  /**
+   * Whether 1p.db shows something a person did to the chat: a turn written
+   * through the agent RPC or chat.send (the catalogue's lastExternalUserAt),
+   * a pin, an archive or a title they gave it, or a project it was filed in.
+   * Only `false` lets a one-off key keep six hours (#10), and then only when
+   * its transcripts show no person's turn either (readPersonTurn); left out,
+   * the session keeps 72.
+   */
+  personInvolved?: boolean;
 };
 
 type MetadataDeleteResult = {
   catalogueDeleted: boolean;
   trashDeleted: boolean;
+  /**
+   * Asked to keep a session a person has touched, the delete found that one
+   * had, and deleted nothing (#10).
+   */
+  personInvolved?: boolean;
 };
 
 type QuarantineObservation = {
@@ -215,11 +372,22 @@ interface Logger {
  */
 export type PassthroughReapStopReason = "backlog_empty" | "time_budget" | "visit_cap" | "batch_cap" | "source_failed";
 
+/**
+ * How the run's leftover sweep ended (#10). `complete`: it looked at what its
+ * bounds allowed and judged all of it. `partial`: the run's budget ran out, or
+ * it could not learn every quarantine manifest's generations, so some of what
+ * it looked at waits for a later run. `skipped`: no budget was left for it.
+ * `failed`: the directory could not be listed.
+ */
+export type PassthroughLeftoverSweepStatus = "complete" | "partial" | "skipped" | "failed";
+
 /** One run's totals, across every batch it did. */
 export type PassthroughReapResult = Readonly<{
   scannedStoreRows: number;
   expiredCandidates: number;
   removed: number;
+  /** Of `removed`, the sessions removed under the six-hour one-off retention. */
+  removedOneOff: number;
   deferred: number;
   /** Batches begun. The last can stop after its quarantine half. */
   batches: number;
@@ -231,23 +399,66 @@ export type PassthroughReapResult = Readonly<{
    */
   undrainedQuarantines: number;
   stopReason: PassthroughReapStopReason;
+  leftovers: PassthroughLeftoverSweepStatus;
+  /** Preserved quarantines deleted with their transcripts, seven days on. */
+  preservedReclaimed: number;
+  /** Preserved quarantines seven days old or more that were kept this run. */
+  preservedKept: number;
+  /** Orphan transcripts deleted, with their archives, seven days unchanged. */
+  orphansRemoved: number;
+  /**
+   * Transcripts seven days unchanged that nothing names and that were kept
+   * all the same: a header that is not their own, a read that failed, or a
+   * change between the checks. One something names is no orphan, and is not
+   * counted.
+   */
+  orphansKept: number;
+  /** Bytes of the files the leftover sweep deleted. */
+  leftoverBytes: number;
 }>;
+
+/**
+ * One transcript generation the leftover sweep is about to delete, as its
+ * reference checks ask about it: the generation id, the file names it has in
+ * the store directory, the absolute paths a stored `sessionFile` could name
+ * them by, in each spelling the sweep knows of, and the session keys it is
+ * known to belong to. Only a preserved quarantine knows one, from its
+ * manifest; an orphan transcript names no session.
+ */
+export type LeftoverGeneration = Readonly<{
+  id: string;
+  fileNames: readonly string[];
+  filePaths: readonly string[];
+  sessionKeys?: readonly string[];
+}>;
+
+/** A directory entry, as `fs.Dir` hands one back. */
+export type LeftoverDirectoryEntry = {
+  name: string;
+  isFile: () => boolean;
+  isSymbolicLink: () => boolean;
+};
 
 export type PassthroughReaperDependencies = {
   now: () => number;
   resolvePassthroughStorePath: () => string;
   listStoreRows: (storePath: string, offset: number, limit: number) => StoreCandidatePage;
   readStoreEntry: (storePath: string, sessionKey: string) => SessionStoreReadResult;
+  /**
+   * `keepUserTitle` makes a row whose title a person gave it a conflict, read
+   * under the store lock a title write takes (#10).
+   */
   deleteStoreEntry: (
     storePath: string,
     sessionKey: string,
-    expectation: { sessionId: string; updatedAt: number; sessionFile: string | null },
+    expectation: { sessionId: string; updatedAt: number; sessionFile: string | null; keepUserTitle?: boolean },
   ) => Promise<"deleted" | "missing" | "conflict">;
   deleteCorruptStoreEntry: (
     storePath: string,
     sessionKey: string,
-    expectation: { updatedAt: number; identity: string },
+    expectation: { updatedAt: number; identity: string; keepUserTitle?: boolean },
   ) => Promise<"deleted" | "missing" | "conflict" | "unavailable">;
+  /** Puts back a Store row the run deleted, with its title columns (#10). */
   restoreStoreEntryIfAbsent: (storePath: string, sessionKey: string, entry: ReaperSessionEntry) => Promise<boolean>;
   listExpiredCatalogueRows: (cutoffIso: string, offset: number, limit: number) => Iterable<CatalogueCandidate>;
   /**
@@ -261,11 +472,17 @@ export type PassthroughReaperDependencies = {
     limit: number,
   ) => Iterable<CatalogueCandidate>;
   captureMetadataIdentity: (sessionKey: string) => MetadataIdentityExpectation;
+  /**
+   * With `keepIfPersonInvolved`, deletes nothing when 1p.db now shows a person
+   * touched the session or it has a Trash row, read inside the delete's own
+   * transaction, and says so (#10).
+   */
   deleteMetadataExact: (
     sessionKey: string,
     expectation: MetadataIdentityExpectation,
     cutoffIso: string,
     allowTrashDelete: boolean,
+    keepIfPersonInvolved?: boolean,
   ) => MetadataDeleteResult;
   /**
    * Lists the directories a captureProof call lists, asynchronously and in
@@ -298,6 +515,34 @@ export type PassthroughReaperDependencies = {
   listDirectory: (directory: string) => Promise<string[]>;
   readTextFile: (filePath: string) => Promise<string>;
   writeTextFile: (filePath: string, content: string) => Promise<void>;
+  /**
+   * The leftover sweep's listing of the store directory, read entry by entry
+   * off the main thread, as `fs.opendir` reads (#10).
+   */
+  openDirectory: (directory: string) => Promise<AsyncIterable<LeftoverDirectoryEntry>>;
+  /**
+   * Which of `generations` an indexed point lookup finds named: a Store row in
+   * any namespace whose sessionId is the id or whose stored sessionFile is one
+   * of its file names or paths, or a passthrough catalogue row with that
+   * sessionId. Synchronous and cheap, so the sweep asks it again immediately
+   * before each delete. Throws when a store cannot be read.
+   */
+  findGenerationReferences: (generations: readonly LeftoverGeneration[]) => Set<string>;
+  /**
+   * The rest of the check, which no index answers: a stored sessionFile in any
+   * namespace and under any spelling of its directory whose file name is one of
+   * the generation's, a catalogue row of any agent with that sessionId, a
+   * Trash entry whose snapshot names the id, or a Store row a migration
+   * quarantined (sessions_quarantine) whose key is one of the generation's
+   * sessions or whose key or raw text names its id or a file name of it. Read
+   * a page at a time with a turn of the event loop between pages, once per
+   * sweep, and given up for the run, as null, when `outOfTime` says so between
+   * two pages. Throws when a store or table cannot be read.
+   */
+  scanGenerationReferences: (
+    generations: readonly LeftoverGeneration[],
+    outOfTime: () => boolean,
+  ) => Promise<Set<string> | null>;
 };
 
 function errorCode(error: unknown): string | null {
@@ -349,7 +594,9 @@ function isPassthroughSessionKey(sessionKey: string): boolean {
  * sidebar and it is never expired (operator ruling, 2026-09-04). Everything
  * else the agent serves -- Fold's file summaries, the auto-titler, provider
  * probes, the flowdown lint, the flow runtime, and any scope-less key -- expires
- * on the usual schedule.
+ * on its namespace's schedule: six hours for a session in the one-off
+ * namespaces (ONE_OFF_SESSION_KEYS) that no person has touched, and 72 for the
+ * rest (#10).
  *
  * A quarantine an older build already opened is still drained: the transcript
  * has been moved aside by then and the drain finishes what it started.
@@ -589,7 +836,34 @@ function readMetadataIdentity(sessionKey: string): MetadataIdentityExpectation {
     catalogue: catalogue ?? null,
     trash,
     childCount: children.count,
+    personInvolved: readPersonInvolved(db, sessionKey),
   };
+}
+
+/**
+ * Whether 1p.db shows something a person did to the chat (#10).
+ * lastExternalUserAt is written by the agent RPC and chat.send for an external
+ * user's turn, the chat page's among them, and never by the HTTP ingress
+ * (sessions/operator-engagement.ts reads it the same way). Two primary-key
+ * lookups.
+ */
+function readPersonInvolved(db: ReturnType<typeof getChatCatalogDb>, sessionKey: string): boolean {
+  const involvement = db
+    .prepare(
+      `SELECT EXISTS (
+                SELECT 1 FROM session_index
+                 WHERE sessionKey = ?
+                   AND (length(trim(COALESCE(lastExternalUserAt, ''))) > 0
+                        OR isPinned = 1
+                        OR isArchived = 1
+                        OR titleSource = 'user')
+              )
+           OR EXISTS (
+                SELECT 1 FROM session_projects WHERE session_key = ? AND project_id <> ?
+              ) AS involved`,
+    )
+    .get(sessionKey, sessionKey, DEFAULT_PROJECT_ID) as { involved: number };
+  return involvement.involved !== 0;
 }
 
 function captureExactMetadataIdentity(sessionKey: string): MetadataIdentityExpectation {
@@ -622,11 +896,24 @@ function deleteMetadataExact(
   expectation: MetadataIdentityExpectation,
   cutoffIso: string,
   allowTrashDelete: boolean,
+  keepIfPersonInvolved = false,
 ): MetadataDeleteResult {
   const db = getChatCatalogDb();
   const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Read under the write lock this transaction holds, so a pin, an archive,
+    // a title, a project or a Trash row that landed after the reaper last
+    // looked is seen here, and none can land between this read and the
+    // deletes. None of them moves the times the deletes below compare (#10).
+    if (
+      keepIfPersonInvolved &&
+      (readPersonInvolved(db, sessionKey) ||
+        db.prepare("SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?").get(sessionKey))
+    ) {
+      db.exec("ROLLBACK");
+      return { catalogueDeleted: false, trashDeleted: false, personInvolved: true };
+    }
     let catalogueDeleted = false;
     const catalogue = expectation.catalogue;
     const cutoffMs = toEpochMs(cutoffIso);
@@ -797,6 +1084,218 @@ export const PASSTHROUGH_CATALOGUE_QUERIES = Object.freeze({
   listCatalogueRowsPastCutoff,
 });
 
+const UUID_GLOBAL = new RegExp(UUID_SOURCE, "g");
+const UUID_EXACT = new RegExp(`^${UUID_SOURCE}$`);
+
+/** The last component of a stored path, whichever separator it was written with. */
+function storedFileName(value: string): string {
+  return value.split(/[\\/]/).at(-1) ?? value;
+}
+
+/** Every UUID-shaped string in `text`, lower-case as `randomUUID` writes them. */
+function uuidsIn(text: string): Set<string> {
+  return new Set(text.toLowerCase().match(UUID_GLOBAL) ?? []);
+}
+
+/** The default findGenerationReferences: indexed point lookups only. */
+function findGenerationReferences(generations: readonly LeftoverGeneration[]): Set<string> {
+  const referenced = new Set<string>();
+  if (generations.length === 0) {
+    return referenced;
+  }
+  const store = dbFindSessionReferences(
+    generations.map((generation) => generation.id),
+    generations.flatMap((generation) => [...generation.filePaths, ...generation.fileNames]),
+  );
+  for (const generation of generations) {
+    if (
+      store.sessionIds.has(generation.id) ||
+      [...generation.filePaths, ...generation.fileNames].some((value) => store.sessionFiles.has(value))
+    ) {
+      referenced.add(generation.id);
+    }
+  }
+  const db = getChatCatalogDb();
+  const ids = generations.map((generation) => generation.id);
+  for (let offset = 0; offset < ids.length; offset += LEFTOVER_REFERENCE_CHUNK) {
+    const chunk = ids.slice(offset, offset + LEFTOVER_REFERENCE_CHUNK);
+    const rows = db
+      .prepare(
+        `SELECT sessionId FROM session_index
+          WHERE agentId = ? AND sessionId IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(PASSTHROUGH_AGENT_ID, ...chunk) as Array<{ sessionId: string }>;
+    for (const row of rows) {
+      referenced.add(row.sessionId);
+    }
+  }
+  return referenced;
+}
+
+/** The default scanGenerationReferences: four paged reads, a yield and a look at the clock between pages. */
+async function scanGenerationReferences(
+  generations: readonly LeftoverGeneration[],
+  outOfTime: () => boolean,
+): Promise<Set<string> | null> {
+  const referenced = new Set<string>();
+  if (generations.length === 0) {
+    return referenced;
+  }
+  const ids = generations.map((generation) => generation.id);
+  const idSet = new Set(ids);
+  const idByFileName = new Map<string, string>();
+  for (const generation of generations) {
+    for (const fileName of generation.fileNames) {
+      idByFileName.set(fileName, generation.id);
+    }
+  }
+  // A stored sessionFile names its transcript under whatever spelling of the
+  // state directory it was written with (~/.openclaw, ~/.easy and ~/.1p have
+  // each been it), so only its file name is compared: any directory counts.
+  let afterFile = "";
+  for (;;) {
+    const page = dbListStoredSessionFilesPage(afterFile, LEFTOVER_SCAN_PAGE_ROWS);
+    for (const value of page) {
+      const id = idByFileName.get(storedFileName(value));
+      if (id) {
+        referenced.add(id);
+      }
+    }
+    if (page.length < LEFTOVER_SCAN_PAGE_ROWS) {
+      break;
+    }
+    afterFile = page.at(-1)!;
+    await yieldToEventLoop();
+    if (outOfTime()) {
+      return null;
+    }
+  }
+  const db = getChatCatalogDb();
+  let afterKey = "";
+  for (;;) {
+    await yieldToEventLoop();
+    if (outOfTime()) {
+      return null;
+    }
+    const rows = db
+      .prepare(
+        `SELECT sessionKey, sessionId FROM session_index
+          WHERE sessionKey > ? ORDER BY sessionKey LIMIT ?`,
+      )
+      .all(afterKey, LEFTOVER_SCAN_PAGE_ROWS) as Array<{ sessionKey: string; sessionId: string }>;
+    for (const row of rows) {
+      const sessionId = row.sessionId.trim();
+      if (idSet.has(sessionId)) {
+        referenced.add(sessionId);
+      }
+    }
+    if (rows.length < LEFTOVER_SCAN_PAGE_ROWS) {
+      break;
+    }
+    afterKey = rows.at(-1)!.sessionKey;
+  }
+  // A snapshot is searched for the UUIDs in it, each looked up among the ids,
+  // so a page costs the length of its snapshots whatever the number of ids:
+  // up to 3,000 can reach this scan in one run, and testing each id against
+  // each row made one 200-row page a stretch of 95 to 240ms (#10 review); now
+  // 2.5 to 5ms. An id that is not a UUID, which only a preserved manifest's
+  // generationId can be, takes a substring search of each snapshot, measured
+  // at 2.5 to 9ms for 1,000 such ids on a page of 2KB snapshots.
+  const otherIds = ids.filter((id) => !UUID_EXACT.test(id));
+  let afterTrash = { entityType: "", entityKey: "" };
+  for (;;) {
+    await yieldToEventLoop();
+    if (outOfTime()) {
+      return null;
+    }
+    const rows = db
+      .prepare(
+        `SELECT entityType, entityKey, snapshotJson FROM trash_index
+          WHERE (entityType, entityKey) > (?, ?)
+          ORDER BY entityType, entityKey LIMIT ?`,
+      )
+      .all(afterTrash.entityType, afterTrash.entityKey, LEFTOVER_TRASH_PAGE_ROWS) as Array<{
+      entityType: string;
+      entityKey: string;
+      snapshotJson: string;
+    }>;
+    for (const row of rows) {
+      for (const uuid of uuidsIn(row.snapshotJson)) {
+        if (idSet.has(uuid)) {
+          referenced.add(uuid);
+        }
+      }
+      for (const id of otherIds) {
+        if (row.snapshotJson.includes(id)) {
+          referenced.add(id);
+        }
+      }
+    }
+    if (rows.length < LEFTOVER_TRASH_PAGE_ROWS) {
+      break;
+    }
+    afterTrash = { entityType: rows.at(-1)!.entityType, entityKey: rows.at(-1)!.entityKey };
+  }
+  // The Store rows a sessions.db migration moved to sessions_quarantine
+  // because their data_json was not JSON. Such a row is a session the
+  // operator can still recover, so one that names a generation keeps it, as a
+  // Trash row does: by its key, when that is the session a preserved
+  // quarantine came from, or by the generation's id or a file name of it in
+  // its key or its raw text. The text does not parse, so it is searched as a
+  // snapshot is, for the UUIDs in it; an id or a file name without the id's
+  // UUID in it takes a substring search. Rows are added only when the store is
+  // opened and migrated, which happens before this scan's first read, so none
+  // appears between the scan and a delete. A table that cannot be read throws,
+  // and the sweep keeps every candidate.
+  const idsBySessionKey = new Map<string, string[]>();
+  const otherNeedles: Array<{ needle: string; id: string }> = [];
+  for (const generation of generations) {
+    for (const sessionKey of generation.sessionKeys ?? []) {
+      const key = sessionKey.trim();
+      if (key) {
+        idsBySessionKey.set(key, [...(idsBySessionKey.get(key) ?? []), generation.id]);
+      }
+    }
+    for (const value of [generation.id, ...generation.fileNames]) {
+      if (value && !uuidsIn(value).has(generation.id)) {
+        otherNeedles.push({ needle: value, id: generation.id });
+      }
+    }
+  }
+  let afterRowid = 0;
+  for (;;) {
+    await yieldToEventLoop();
+    if (outOfTime()) {
+      return null;
+    }
+    const rows = dbListQuarantinedSessionRowsPage(afterRowid, LEFTOVER_QUARANTINED_ROW_PAGE_ROWS);
+    for (const row of rows) {
+      for (const id of idsBySessionKey.get(row.sessionKey.trim()) ?? []) {
+        referenced.add(id);
+      }
+      const text = `${row.sessionKey}\n${row.dataText}`;
+      for (const uuid of uuidsIn(text)) {
+        if (idSet.has(uuid)) {
+          referenced.add(uuid);
+        }
+      }
+      for (const { needle, id } of otherNeedles) {
+        if (text.includes(needle)) {
+          referenced.add(id);
+        }
+      }
+    }
+    if (rows.length < LEFTOVER_QUARANTINED_ROW_PAGE_ROWS) {
+      break;
+    }
+    afterRowid = rows.at(-1)!.rowid;
+  }
+  return referenced;
+}
+
+/** The leftover sweep's default reference scan, for tests that time its pages. */
+export const PASSTHROUGH_LEFTOVER_QUERIES = Object.freeze({ scanGenerationReferences });
+
 const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   now: Date.now,
   resolvePassthroughStorePath: () => resolveStorePath(loadConfig().session?.store, { agentId: PASSTHROUGH_AGENT_ID }),
@@ -813,11 +1312,12 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
     SessionStore.deleteIfSessionId(storePath, sessionKey, expectation.sessionId, {
       expectedUpdatedAt: expectation.updatedAt,
       expectedSessionFile: expectation.sessionFile,
+      keepUserTitle: expectation.keepUserTitle,
     }),
   deleteCorruptStoreEntry: (storePath, sessionKey, expectation) =>
     SessionStore.deleteCorrupt(storePath, sessionKey, expectation),
   restoreStoreEntryIfAbsent: async (storePath, sessionKey, entry) => {
-    await SessionStore.mutate(storePath, sessionKey, (existing) => (existing ? undefined : entry));
+    await SessionStore.restoreIfAbsent(storePath, sessionKey, entry);
     return SessionStore.getStrict(storePath, sessionKey).state === "found";
   },
   listExpiredCatalogueRows,
@@ -836,6 +1336,11 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   listDirectory: (directory) => fs.readdir(directory),
   readTextFile: (filePath) => fs.readFile(filePath, "utf8"),
   writeTextFile: (filePath, content) => fs.writeFile(filePath, content, "utf8"),
+  // A small buffer, as the proof listing reads: Node hands buffered entries out
+  // with an array shift, so a large one is slower, not faster.
+  openDirectory: (directory) => fs.opendir(directory, { bufferSize: 1_024 }),
+  findGenerationReferences,
+  scanGenerationReferences,
 };
 
 async function canonicalDirectory(storePath: string, deps: PassthroughReaperDependencies) {
@@ -981,8 +1486,17 @@ async function removeFileBestEffort(filePath: string, deps: PassthroughReaperDep
   }
 }
 
+/**
+ * Preserve a manifest by renaming it to `<manifest>.<preservedAtMs>.<uuid>.preserved`.
+ * The time in the name is when it was preserved, for the leftover sweep's
+ * seven days (#10): a rename keeps a file's mtime, so the file cannot say. A
+ * build before #10 wrote `<manifest>.<uuid>.preserved`, with no time, and the
+ * sweep reads those by their ctime instead (preservedAtMs).
+ */
 async function retireQuarantineManifest(manifestPath: string, deps: PassthroughReaperDependencies): Promise<void> {
-  const terminalPath = `${manifestPath}.${randomUUID()}.preserved`;
+  const preservedAtMs = deps.now();
+  const stamp = Number.isFinite(preservedAtMs) && preservedAtMs > 0 ? `${Math.trunc(preservedAtMs)}.` : "";
+  const terminalPath = `${manifestPath}.${stamp}${randomUUID()}.preserved`;
   try {
     await deps.rename(manifestPath, terminalPath);
   } catch (error) {
@@ -1718,27 +2232,49 @@ async function restoreRetrySource(
   }
 }
 
+/**
+ * The run's retention cutoffs: activity before `long` has expired for every
+ * reapable key, before `oneOff` for a one-off key (ONE_OFF_SESSION_KEYS).
+ * `scan` is the later of the two, where the candidate sources stop reading.
+ */
+type RetentionCutoffs = Readonly<{
+  long: number;
+  oneOff: number;
+  scan: number;
+}>;
+
+function retentionCutoffs(now: number): RetentionCutoffs {
+  const long = now - RETENTION_MS;
+  const oneOff = now - ONE_OFF_RETENTION_MS;
+  return { long, oneOff, scan: Math.max(long, oneOff) };
+}
+
+/** The cutoff a key's activity is judged against: its namespace's retention. */
+function keyCutoff(cutoffs: RetentionCutoffs, sessionKey: string): number {
+  return isOneOffSessionKey(sessionKey) ? cutoffs.oneOff : cutoffs.long;
+}
+
 async function processCandidate(params: {
   candidate: ReapCandidate;
   now: number;
-  cutoff: number;
+  cutoffs: RetentionCutoffs;
   storePath: string;
   canonicalStoreDirectory: string;
   captureContext: ChatTrashProofCaptureContext;
   deps: PassthroughReaperDependencies;
   log: Logger;
   pendingAbsence: PendingAbsenceCheck[];
-}): Promise<{ removed: boolean; deferredReason?: string }> {
-  const { candidate, now, cutoff, storePath, canonicalStoreDirectory, captureContext, deps, log } = params;
+}): Promise<{ removed: boolean; oneOff: boolean; deferredReason?: string }> {
+  const { candidate, cutoffs, storePath, canonicalStoreDirectory, captureContext, deps } = params;
   let metadataExpectation: MetadataIdentityExpectation;
   try {
     metadataExpectation = deps.captureMetadataIdentity(candidate.sessionKey);
   } catch (error) {
-    return { removed: false, deferredReason: `metadata_read:${errorMessage(error)}` };
+    return { removed: false, oneOff: false, deferredReason: `metadata_read:${errorMessage(error)}` };
   }
 
   if (candidate.source === "catalogue" && metadataExpectation.catalogue?.agentId !== PASSTHROUGH_AGENT_ID) {
-    return { removed: false };
+    return { removed: false, oneOff: false };
   }
 
   const generationIds = new Set<string>();
@@ -1764,7 +2300,9 @@ async function processCandidate(params: {
     }
   }
 
-  const proofs = new Map<string, { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }>();
+  // Captured before any cutoff is chosen: the one-off check below reads the
+  // transcripts they found, and the cutoff then judges them.
+  const captured = new Map<string, ChatTrashProofSnapshotV1>();
   for (const generationId of generationIds) {
     try {
       const captureParams = {
@@ -1779,7 +2317,234 @@ async function processCandidate(params: {
       // The run's first capture would otherwise list the whole passthrough
       // directory in one tick. Listed here, the capture only looks names up.
       await deps.prepareProofCapture(captureParams);
-      const proof = deps.captureProof(captureParams);
+      captured.set(generationId, deps.captureProof(captureParams));
+    } catch {
+      // An unproven generation's references can still be retired exactly. Its
+      // files are left untouched and will no longer drive future sweeps.
+    }
+  }
+
+  // Every check below judges activity against this one cutoff. A one-off key
+  // keeps six hours only while nothing shows a person touched it: no Trash
+  // row, since a person put it there and can restore it from there, nothing
+  // in 1p.db (personInvolved, where only `false` counts), no title a person
+  // gave it in the Store, a corrupt row's included, and no person's turn in
+  // its transcripts (#10). The transcripts are read last, and only when the
+  // two cutoffs could judge the session differently; a generation whose
+  // transcripts could not be captured cannot be read, and keeps 72 hours.
+  // processCandidateAt reads 1p.db and the Store title again as it deletes,
+  // since none of these moves the times its deletes compare.
+  const oneOff =
+    isOneOffSessionKey(candidate.sessionKey) &&
+    !metadataExpectation.trash &&
+    metadataExpectation.personInvolved === false &&
+    (candidate.storeEntry?.titleSource ?? candidate.corruptStoreTitleSource) !== "user" &&
+    (judgedAlikeByEitherCutoff(candidate, metadataExpectation, captured, cutoffs) ||
+      (captured.size === generationIds.size &&
+        (await readPersonTurn(captured.values(), canonicalStoreDirectory, deps)) === "none"));
+  const cutoff = oneOff ? cutoffs.oneOff : cutoffs.long;
+  const outcome = await processCandidateAt({
+    ...params,
+    cutoff,
+    oneOff,
+    metadataExpectation,
+    captured,
+  });
+  return { ...outcome, oneOff: outcome.removed && oneOff };
+}
+
+/**
+ * Whether the six-hour cutoff and the 72-hour one would judge a candidate
+ * alike, so that its transcripts need not be read for a person's turn: every
+ * time the judgement compares with the cutoff, the candidate's own, its Store
+ * row's, its catalogue row's and each captured transcript's mtime, is a
+ * number older than the 72-hour cutoff, and so older than both. A positive
+ * test: a time that is not a finite number has the transcripts read.
+ */
+function judgedAlikeByEitherCutoff(
+  candidate: ReapCandidate,
+  metadataExpectation: MetadataIdentityExpectation,
+  captured: ReadonlyMap<string, ChatTrashProofSnapshotV1>,
+  cutoffs: RetentionCutoffs,
+): boolean {
+  const times = [candidate.timestampMs];
+  if (candidate.storeEntry) {
+    times.push(entryTimestamp(candidate.storeEntry));
+  }
+  if (candidate.corruptStoreIdentity) {
+    times.push(candidate.corruptStoreIdentity.updatedAt);
+  }
+  const catalogue = metadataExpectation.catalogue;
+  if (catalogue) {
+    times.push(toEpochMs(catalogue.updatedAt), toEpochMs(catalogue.deletedAt));
+  }
+  for (const proof of captured.values()) {
+    for (const generation of proof.generations) {
+      for (const variant of generation.variants) {
+        times.push(variant.mtimeMs);
+      }
+    }
+  }
+  return Number.isFinite(cutoffs.long) && times.every((time) => Number.isFinite(time) && time < cutoffs.long);
+}
+
+/**
+ * Whether a provenance a transcript records is a person's: an external user's
+ * turn that is not an app's on the HTTP API. The agent RPC and chat.send write
+ * the catalogue's lastExternalUserAt for exactly these turns, and write the
+ * same provenance onto the message, so this reads that signal back from the
+ * transcript.
+ */
+function isPersonProvenance(value: unknown): boolean {
+  return normalizeInputProvenance(value)?.kind === "external_user" && readHttpApiSourceChannel(value) === undefined;
+}
+
+function asObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/**
+ * Whether one parsed transcript line is a person's message, or one steered
+ * into a running turn: a user message, or a mid-turn record, whose provenance
+ * is a person's. Nothing more is asked of it, so a turn that carries no text
+ * still counts.
+ */
+function recordsPersonTurn(entry: unknown): boolean {
+  const record = asObject(entry);
+  const message = asObject(record?.message);
+  if (record?.type === "message" && message?.role === "user" && isPersonProvenance(message.provenance)) {
+    return true;
+  }
+  return (
+    record?.type === "custom_message" &&
+    isMidTurnMessageCustomType(record.customType) &&
+    isPersonProvenance(asObject(record.details)?.inputProvenance)
+  );
+}
+
+/**
+ * Whether a one-off session's transcripts record a person's turn (#10): a
+ * message written for an external user, or steered into a running turn for
+ * one, and not by an app on the API. The catalogue's lastExternalUserAt says
+ * the same, and no rebuild, reindex or repair writes over it, but a row made
+ * again after it was deleted does not carry it: a chat put back by an adopt
+ * or a chat import (sessions/session-restore.ts writes its row through
+ * importChats), or rows the session hooks and a reindex bring back after the
+ * catalogue was emptied. The transcript keeps the turn for as long as the
+ * session lasts.
+ *
+ * Every transcript of every generation is read: live, deleted and reset.
+ * "unknown", which keeps 72 hours, when one is not a regular file inside the
+ * store directory, is larger than PERSON_TURN_READ_MAX_BYTES, cannot be read,
+ * or has a line naming an external user that does not parse. One already gone
+ * says nothing.
+ */
+async function readPersonTurn(
+  proofs: Iterable<ChatTrashProofSnapshotV1>,
+  canonicalStoreDirectory: string,
+  deps: PassthroughReaperDependencies,
+): Promise<"person" | "none" | "unknown"> {
+  const paths = new Set<string>();
+  for (const proof of proofs) {
+    for (const generation of proof.generations) {
+      for (const variant of generation.variants) {
+        paths.add(variant.path);
+      }
+    }
+  }
+  for (const filePath of paths) {
+    // Only a regular file inside the store directory, by lstat, so no link is
+    // followed and no device or pipe is read.
+    if (!isInsideDirectory(canonicalStoreDirectory, path.resolve(filePath))) {
+      return "unknown";
+    }
+    const stat = await lstatRegularFile(filePath, deps);
+    if (stat === null) {
+      continue;
+    }
+    if (stat === "unsafe" || !(Number(stat.size) <= PERSON_TURN_READ_MAX_BYTES)) {
+      return "unknown";
+    }
+    let text: string;
+    try {
+      text = await deps.readTextFile(filePath);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") {
+        continue;
+      }
+      return "unknown";
+    }
+    if (text.length > PERSON_TURN_READ_MAX_BYTES) {
+      return "unknown";
+    }
+    for (const line of text.split("\n")) {
+      // Only a line that names an external user can be a person's turn, and
+      // the rest are not parsed.
+      if (!line.includes("external_user")) {
+        continue;
+      }
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        return "unknown";
+      }
+      if (recordsPersonTurn(entry)) {
+        return "person";
+      }
+    }
+  }
+  return "none";
+}
+
+/**
+ * Whether a session judged by the six-hour cutoff still shows nothing a person
+ * did in 1p.db and has no Trash row, read again just before the deletes (#10).
+ * A read that fails shows nothing either way, and keeps the session.
+ */
+function stillUntouchedInMetadata(sessionKey: string, deps: PassthroughReaperDependencies): boolean {
+  try {
+    const current = deps.captureMetadataIdentity(sessionKey);
+    return current.personInvolved === false && !current.trash;
+  } catch {
+    return false;
+  }
+}
+
+async function processCandidateAt(params: {
+  candidate: ReapCandidate;
+  now: number;
+  cutoff: number;
+  /**
+   * The cutoff is the six-hour one, given because nothing showed a person had
+   * touched the session. The deletes then check that again as they run.
+   */
+  oneOff: boolean;
+  metadataExpectation: MetadataIdentityExpectation;
+  captured: ReadonlyMap<string, ChatTrashProofSnapshotV1>;
+  storePath: string;
+  canonicalStoreDirectory: string;
+  deps: PassthroughReaperDependencies;
+  log: Logger;
+  pendingAbsence: PendingAbsenceCheck[];
+}): Promise<{ removed: boolean; deferredReason?: string }> {
+  const {
+    candidate,
+    now,
+    cutoff,
+    oneOff,
+    metadataExpectation,
+    captured,
+    storePath,
+    canonicalStoreDirectory,
+    deps,
+    log,
+  } = params;
+  const trash = metadataExpectation.trash;
+
+  const proofs = new Map<string, { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }>();
+  for (const [generationId, proof] of captured) {
+    try {
       const disposition = inspectProof(
         proof,
         { ...candidate, sessionId: generationId },
@@ -1788,14 +2553,25 @@ async function processCandidate(params: {
       );
       proofs.set(generationId, { proof, disposition });
     } catch {
-      // An unproven generation's references can still be retired exactly. Its
-      // files are left untouched and will no longer drive future sweeps.
+      // As a capture that failed: the generation stays unproven.
     }
   }
   if (
     [...proofs.values()].some(({ disposition }) => disposition === "fresh") ||
     hasFreshOwnedMetadata(candidate.sessionKey, metadataExpectation, cutoff)
   ) {
+    return { removed: false };
+  }
+
+  // What gave a one-off session six hours was read before the awaits above,
+  // and a pin, an archive, a title or a project filing made since moves none
+  // of the times the deletes below compare. So 1p.db is read again here,
+  // before anything is deleted, and then each delete checks again as it
+  // runs: the Store delete for a title a person gave the row, under the store
+  // lock a title write takes, and the catalogue delete for 1p.db's marks and a
+  // Trash row, inside its transaction. A session that now shows a person is
+  // kept, and the next run judges it by 72 hours (#10).
+  if (oneOff && !stillUntouchedInMetadata(candidate.sessionKey, deps)) {
     return { removed: false };
   }
 
@@ -1822,6 +2598,7 @@ async function processCandidate(params: {
         sessionId: candidate.sessionId,
         updatedAt: candidate.storeEntry!.updatedAt,
         sessionFile: candidate.sessionFile ?? null,
+        keepUserTitle: oneOff,
       });
       if (removed === "conflict") {
         return { removed: false };
@@ -1851,7 +2628,10 @@ async function processCandidate(params: {
       ) {
         return { removed: false };
       }
-      const removed = await deps.deleteCorruptStoreEntry(storePath, candidate.sessionKey, expected);
+      const removed = await deps.deleteCorruptStoreEntry(storePath, candidate.sessionKey, {
+        ...expected,
+        keepUserTitle: oneOff,
+      });
       if (removed === "conflict") {
         return { removed: false };
       }
@@ -1889,12 +2669,27 @@ async function processCandidate(params: {
       metadataExpectation,
       new Date(cutoff).toISOString(),
       allowTrashDelete,
+      oneOff,
     );
   } catch (error) {
     if (removedStoreRow) {
       await restoreRetrySource(candidate, storePath, deps, log);
     }
     return { removed: false, deferredReason: `metadata_cleanup:${errorMessage(error)}` };
+  }
+  // A person touched the session after the check above, while the Store
+  // delete waited for its lock. 1p.db kept everything and the transcripts are
+  // untouched, so a readable Store row goes back with the title the listing
+  // read, as after a failed delete, and the session is kept. A person's title
+  // written since would have refused the delete; an automatic one written
+  // since gives way to the older one. A corrupt row cannot be written back,
+  // so it stays deleted, and a later run finds the session through the
+  // catalogue (#10).
+  if (metadata.personInvolved) {
+    if (removedStoreRow) {
+      await restoreRetrySource(candidate, storePath, deps, log);
+    }
+    return { removed: false };
   }
 
   const referencesRemoved = removedStoreRow || metadata.catalogueDeleted || metadata.trashDeleted;
@@ -1985,6 +2780,7 @@ type ReapRunTotals = {
   scannedStoreRows: number;
   expiredCandidates: number;
   removed: number;
+  removedOneOff: number;
   deferred: number;
   deferredReasons: Map<string, number>;
 };
@@ -2094,7 +2890,8 @@ function takeInTurn<T>(first: readonly T[], second: readonly T[]): T[] {
  */
 async function reapCandidateBatch(params: {
   now: number;
-  cutoff: number;
+  cutoffs: RetentionCutoffs;
+  /** `cutoffs.scan`, as the catalogue's updatedAt strings are written. */
   cutoffIso: string;
   storePath: string;
   canonicalStoreDirectory: string;
@@ -2107,7 +2904,7 @@ async function reapCandidateBatch(params: {
   outOfTime: () => boolean;
   pendingAbsence: PendingAbsenceCheck[];
 }): Promise<{ stoppedOnTime: boolean }> {
-  const { now, cutoff, cutoffIso, storePath, canonicalStoreDirectory, captureContext, scanOffsets, sources } = params;
+  const { now, cutoffs, cutoffIso, storePath, canonicalStoreDirectory, captureContext, scanOffsets, sources } = params;
   const { totals, deps, log, outOfTime } = params;
   const candidates = new Map<string, ReapCandidate>();
   // Candidates the catalogue source found; the rest came from the Store.
@@ -2149,9 +2946,13 @@ async function reapCandidateBatch(params: {
         if (!isReapableSessionKey(corrupt.sessionKey)) {
           continue;
         }
-        if (corrupt.updatedAt >= cutoff) {
+        if (corrupt.updatedAt >= cutoffs.scan) {
           reachedFreshRows = true;
           break;
+        }
+        // Past the one-off cutoff but inside its own namespace's 72 hours.
+        if (corrupt.updatedAt >= keyCutoff(cutoffs, corrupt.sessionKey)) {
+          continue;
         }
         catalogueOrigin.delete(corrupt.sessionKey);
         candidates.set(corrupt.sessionKey, {
@@ -2163,6 +2964,7 @@ async function reapCandidateBatch(params: {
             updatedAt: corrupt.updatedAt,
             identity: corrupt.identity,
           },
+          corruptStoreTitleSource: corrupt.titleSource,
         });
       }
       for (const [index, { sessionKey, entry }] of rows.entries()) {
@@ -2174,10 +2976,15 @@ async function reapCandidateBatch(params: {
         const timestampMs = toEpochMs(entry.updatedAt);
         const sessionId = cleanSessionId(entry);
         // Invalid passthrough timestamps cannot establish liveness. Exact
-        // ownership/proof checks below retire them terminally.
-        if (timestampMs >= cutoff) {
+        // ownership/proof checks below retire them terminally. The rows come
+        // oldest first, so the first one fresh for every namespace ends the
+        // source; one past the one-off cutoff that keeps 72 hours is passed.
+        if (timestampMs >= cutoffs.scan) {
           reachedFreshRows = true;
           break;
+        }
+        if (timestampMs >= keyCutoff(cutoffs, sessionKey)) {
+          continue;
         }
         catalogueOrigin.delete(sessionKey);
         candidates.set(sessionKey, {
@@ -2213,6 +3020,7 @@ async function reapCandidateBatch(params: {
     }
     const timestampMs = toEpochMs(row.updatedAt);
     const sessionId = row.sessionId.trim();
+    const cutoff = keyCutoff(cutoffs, row.sessionKey);
     if (timestampMs > 0 && timestampMs >= cutoff) {
       return;
     }
@@ -2237,6 +3045,7 @@ async function reapCandidateBatch(params: {
           updatedAt: storeRead.updatedAt,
           identity: storeRead.identity,
         },
+        corruptStoreTitleSource: storeRead.titleSource,
       });
       return;
     }
@@ -2375,7 +3184,7 @@ async function reapCandidateBatch(params: {
     const outcome = await processCandidate({
       candidate,
       now,
-      cutoff,
+      cutoffs,
       storePath,
       canonicalStoreDirectory,
       captureContext,
@@ -2386,6 +3195,9 @@ async function reapCandidateBatch(params: {
     if (outcome.removed) {
       totals.removed += 1;
       removedKeys.add(candidate.sessionKey);
+    }
+    if (outcome.oneOff) {
+      totals.removedOneOff += 1;
     }
     if (outcome.deferredReason) {
       totals.deferred += 1;
@@ -2434,6 +3246,951 @@ async function reapCandidateBatch(params: {
   return { stoppedOnTime: unprocessed.size > 0 };
 }
 
+// ---------------------------------------------------------------------------
+// Leftovers: preserved quarantines and orphan transcripts (#10)
+//
+// Two kinds of file the passes above never remove (operator decisions of
+// 2026-10-18). A preserved quarantine, a manifest retireQuarantineManifest set
+// aside with the transcript it quarantined, is reclaimed seven days after it
+// was preserved. An orphan transcript, a `<uuid>.jsonl` in the store directory
+// that nothing names, is deleted after seven days without a change. Both are
+// re-checked against every reference immediately before the delete, and both
+// fail closed: a reference, a read that fails or a file that changed keeps it.
+// ---------------------------------------------------------------------------
+
+const QUARANTINE_FILE_PREFIX = ".passthrough-reaper-";
+
+/**
+ * `<manifest>.<preservedAtMs>.<uuid>.preserved` from retireQuarantineManifest,
+ * or `<manifest>.<uuid>.preserved` from a build before #10. Group 1 is the
+ * quarantined transcript's name, group 2 the time, when there is one.
+ */
+const PRESERVED_MANIFEST_NAME = new RegExp(
+  `^(\\.passthrough-reaper-.+\\.quarantine)\\.json\\.(?:(\\d{1,16})\\.)?${UUID_SOURCE}\\.preserved$`,
+);
+
+/** A transcript as the runtime names one: `<uuid>.jsonl`, the UUID its generation. */
+const ORPHAN_TRANSCRIPT_NAME = new RegExp(`^(${UUID_SOURCE})\\.jsonl$`);
+
+/** A quarantine manifest under any name it is written by: live, preserved, or a write in progress. */
+function isManifestFamilyName(name: string): boolean {
+  return (
+    name.startsWith(QUARANTINE_FILE_PREFIX) &&
+    (name.endsWith(QUARANTINE_MANIFEST_SUFFIX) ||
+      name.endsWith(".preserved") ||
+      (name.endsWith(".tmp") && name.includes(`${QUARANTINE_MANIFEST_SUFFIX}.`)))
+  );
+}
+
+/**
+ * Names keyed by the first two characters of the part that varies, so a walk
+ * can go through them in order and sort only the few hundred it reaches, not
+ * a directory of 77,000. A key is a prefix of the same length for every name,
+ * so key order and then name order is name order.
+ */
+type NameBuckets = Map<string, string[]>;
+
+function preservedBucket(name: string): string {
+  return name.slice(QUARANTINE_FILE_PREFIX.length, QUARANTINE_FILE_PREFIX.length + 2);
+}
+
+function orphanBucket(name: string): string {
+  return name.slice(0, 2);
+}
+
+function addToBucket(buckets: NameBuckets, key: string, name: string): void {
+  const names = buckets.get(key);
+  if (names) {
+    names.push(name);
+  } else {
+    buckets.set(key, [name]);
+  }
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** The names in `buckets` in order from the first after `after`, wrapping round to the start. */
+function* namesAfter(
+  buckets: NameBuckets,
+  bucketOf: (name: string) => string,
+  after: string | undefined,
+): Generator<string> {
+  const keys = [...buckets.keys()].toSorted(compareCodeUnits);
+  const sorted = (key: string): string[] => buckets.get(key)!.sort(compareCodeUnits);
+  if (after === undefined) {
+    for (const key of keys) {
+      yield* sorted(key);
+    }
+    return;
+  }
+  const startKey = bucketOf(after);
+  const start = buckets.has(startKey) ? sorted(startKey) : [];
+  for (const name of start) {
+    if (name > after) {
+      yield name;
+    }
+  }
+  for (const key of keys) {
+    if (key > startKey) {
+      yield* sorted(key);
+    }
+  }
+  for (const key of keys) {
+    if (key < startKey) {
+      yield* sorted(key);
+    }
+  }
+  for (const name of start) {
+    if (name <= after) {
+      yield name;
+    }
+  }
+}
+
+/** What one listing of the store directory found for the sweep. */
+type LeftoverListing = {
+  preserved: NameBuckets;
+  orphans: NameBuckets;
+  /** `<uuid>.jsonl.deleted.<ts>` and `.reset.<ts>` names, by generation. */
+  archives: Map<string, string[]>;
+  /** Every manifest-family name, for the generations they name. */
+  manifestFamily: string[];
+};
+
+/**
+ * List the store directory for the sweep without one long synchronous
+ * stretch: `fs.opendir` reads it off the main thread, and the loop takes
+ * LEFTOVER_LISTING_YIELD_EVERY entries between two turns of the event loop and
+ * looks at the clock as often. A directory that is not there has nothing in
+ * it. Only files and links are listed, as the proof listing lists them.
+ */
+async function listLeftovers(
+  directory: string,
+  deps: PassthroughReaperDependencies,
+  outOfTime: () => boolean,
+): Promise<
+  | { status: "listed"; listing: LeftoverListing }
+  | { status: "absent" }
+  | { status: "partial" }
+  | { status: "failed"; error: unknown }
+> {
+  const listing: LeftoverListing = {
+    preserved: new Map(),
+    orphans: new Map(),
+    archives: new Map(),
+    manifestFamily: [],
+  };
+  try {
+    const entries = await deps.openDirectory(directory);
+    let listed = 0;
+    // The iterator closes the directory when the loop ends, returns or throws.
+    for await (const entry of entries) {
+      listed += 1;
+      if (listed % LEFTOVER_LISTING_YIELD_EVERY === 0) {
+        await yieldToEventLoop();
+        if (outOfTime()) {
+          return { status: "partial" };
+        }
+      }
+      if (!entry.isFile() && !entry.isSymbolicLink()) {
+        continue;
+      }
+      const name = entry.name;
+      if (name.startsWith(QUARANTINE_FILE_PREFIX)) {
+        if (isManifestFamilyName(name)) {
+          listing.manifestFamily.push(name);
+        }
+        if (PRESERVED_MANIFEST_NAME.test(name)) {
+          addToBucket(listing.preserved, preservedBucket(name), name);
+        }
+        continue;
+      }
+      if (ORPHAN_TRANSCRIPT_NAME.test(name)) {
+        addToBucket(listing.orphans, orphanBucket(name), name);
+        continue;
+      }
+      const sessionId = parseUsageCountedSessionIdFromFileName(name);
+      if (sessionId && UUID_EXACT.test(sessionId) && name !== `${sessionId}.jsonl`) {
+        const archives = listing.archives.get(sessionId);
+        if (archives) {
+          archives.push(name);
+        } else {
+          listing.archives.set(sessionId, [name]);
+        }
+      }
+    }
+  } catch (error) {
+    return errorCode(error) === "ENOENT" ? { status: "absent" } : { status: "failed", error };
+  }
+  return { status: "listed", listing };
+}
+
+/**
+ * When a file last changed in place: the later of its mtime and its ctime. A
+ * rename keeps the mtime, so a transcript restored from quarantine or copied
+ * back keeps an old one; the ctime moves with it. NaN when either cannot be
+ * read.
+ */
+function lastChangedAt(stat: Stats): number {
+  const mtime = Number(stat.mtimeMs);
+  const ctime = Number(stat.ctimeMs);
+  return Number.isFinite(mtime) && Number.isFinite(ctime) ? Math.max(mtime, ctime) : Number.NaN;
+}
+
+/**
+ * When a preserved manifest was preserved: the later of the time in its name
+ * and its ctime. The rename that preserved it set its ctime (checked on ext4),
+ * and no later change moves a ctime back, so it is never earlier than the
+ * preservation. A manifest a build before #10 preserved has only the ctime; on
+ * a filesystem whose rename left the ctime alone it would look as old as its
+ * last write, which is why this build writes the time into the name. NaN when
+ * the ctime cannot be read.
+ */
+function preservationTime(stampMs: number, stat: Stats): number {
+  const ctime = Number(stat.ctimeMs);
+  if (!Number.isFinite(ctime)) {
+    return Number.NaN;
+  }
+  return Number.isFinite(stampMs) ? Math.max(stampMs, ctime) : ctime;
+}
+
+/** Whether `at` is `ms` or more before `now`. A positive test: a NaN anywhere keeps the file. */
+function atLeastAgo(now: number, at: number, ms: number): boolean {
+  return Number.isFinite(now) && Number.isFinite(at) && Number.isFinite(ms) && ms > 0 && now - at >= ms;
+}
+
+/**
+ * The file at `filePath` by lstat alone: a regular file and not a link. Null
+ * when it is not there; "unsafe" when it is anything else or cannot be read.
+ * The walk dates a file by this before it asks anything more of it.
+ */
+async function lstatRegularFile(
+  filePath: string,
+  deps: PassthroughReaperDependencies,
+): Promise<Stats | null | "unsafe"> {
+  let stat: Stats;
+  try {
+    stat = await deps.lstat(filePath);
+  } catch (error) {
+    return errorCode(error) === "ENOENT" ? null : "unsafe";
+  }
+  return stat.isFile() && !stat.isSymbolicLink() ? stat : "unsafe";
+}
+
+/** Whether `filePath` is its own realpath, so no link on its way leads elsewhere. */
+async function isOwnRealpath(filePath: string, deps: PassthroughReaperDependencies): Promise<boolean> {
+  try {
+    return (await deps.realpath(filePath)) === filePath;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The file at `filePath`, when the sweep may delete it: a regular file, not a
+ * link, whose realpath is the path itself. Null when it is not there;
+ * "unsafe" when it is anything else or cannot be read.
+ */
+async function regularFileAt(filePath: string, deps: PassthroughReaperDependencies): Promise<Stats | null | "unsafe"> {
+  const stat = await lstatRegularFile(filePath, deps);
+  if (stat === null || stat === "unsafe") {
+    return stat;
+  }
+  return (await isOwnRealpath(filePath, deps)) ? stat : "unsafe";
+}
+
+/** Whether nothing is at `filePath`. Anything but ENOENT says something may be. */
+async function isAbsent(filePath: string, deps: PassthroughReaperDependencies): Promise<boolean> {
+  try {
+    await deps.lstat(filePath);
+    return false;
+  } catch (error) {
+    return errorCode(error) === "ENOENT";
+  }
+}
+
+/**
+ * Whether the Store or the catalogue still names `sessionKey`, as the drain
+ * asks before it unlinks a quarantine (hasAnyMetadataReference): a Store row
+ * in any state but missing, a catalogue row or a Trash entry. A read that
+ * fails answers yes.
+ */
+function sessionKeyReferenced(sessionKey: string, storePath: string, deps: PassthroughReaperDependencies): boolean {
+  try {
+    const storeEntry = deps.readStoreEntry(storePath, sessionKey);
+    if (storeEntry.state !== "missing") {
+      return true;
+    }
+    return hasAnyMetadataReference(storeEntry, deps.captureMetadataIdentity(sessionKey));
+  } catch {
+    return true;
+  }
+}
+
+/** A preserved quarantine past its seven days, as the walk found it. */
+type PreservedCandidate = {
+  kind: "preserved";
+  preservedPath: string;
+  preserved: QuarantineObservation;
+  quarantinePath: string;
+  /** The quarantined transcript as the walk found it, or null when it was already gone. */
+  quarantine: QuarantineObservation | null;
+  liveManifestPath: string;
+  manifest: QuarantineManifestV1;
+  /** Where the quarantined transcript came from, under every spelling the sweep can name. */
+  originalPaths: string[];
+  generation: LeftoverGeneration;
+  bytes: number;
+};
+
+/** An orphan transcript seven days unchanged, as the walk found it. */
+type OrphanCandidate = {
+  kind: "orphan";
+  /** Its archives first and the transcript last, the order they are deleted in. */
+  files: Array<{ path: string; observation: QuarantineObservation }>;
+  generation: LeftoverGeneration;
+  bytes: number;
+};
+
+type LeftoverCandidate = PreservedCandidate | OrphanCandidate;
+
+/**
+ * What one look at a name found. `skipped`: not one to judge yet, or not one
+ * at all (too young, gone, not a regular file). `kept`: past its seven days
+ * and kept, by a check the walk can make itself. `candidate`: past its seven
+ * days, and every check so far says it may go.
+ */
+type LeftoverExamination<T> = { outcome: "skipped" } | { outcome: "kept" } | { outcome: "candidate"; candidate: T };
+
+// The preserved manifests already warned about as unreadable, so each is named
+// once a process (examinePreserved).
+const unreadablePreservedWarned = new Set<string>();
+
+async function examinePreserved(params: {
+  name: string;
+  directory: string;
+  storeDirectory: string;
+  now: number;
+  deps: PassthroughReaperDependencies;
+  log: Logger;
+}): Promise<LeftoverExamination<PreservedCandidate>> {
+  const { name, directory, storeDirectory, now, deps } = params;
+  const match = PRESERVED_MANIFEST_NAME.exec(name);
+  if (!match) {
+    return { outcome: "skipped" };
+  }
+  const preservedPath = path.join(directory, name);
+  const quarantinePath = path.join(directory, match[1]);
+  const stampMs = match[2] === undefined ? Number.NaN : Number(match[2]);
+  const preserved = await lstatRegularFile(preservedPath, deps);
+  if (preserved === null || preserved === "unsafe") {
+    return { outcome: "skipped" };
+  }
+  if (!atLeastAgo(now, preservationTime(stampMs, preserved), LEFTOVER_RECLAIM_AFTER_MS)) {
+    return { outcome: "skipped" };
+  }
+  // Past its seven days: from here on, anything that stops it keeps it.
+  if (!(await isOwnRealpath(preservedPath, deps))) {
+    return { outcome: "kept" };
+  }
+  let manifest: QuarantineManifestV1 | null;
+  try {
+    manifest = parseQuarantineManifest(await deps.readTextFile(preservedPath));
+  } catch {
+    manifest = null;
+  }
+  // A manifest that cannot be read names no session to check, so it stays,
+  // with its transcript, for good. Said once a process, since no run line
+  // counts a keep on its own.
+  if (!manifest) {
+    if (!unreadablePreservedWarned.has(preservedPath)) {
+      unreadablePreservedWarned.add(preservedPath);
+      params.log.warn(
+        `[passthrough-reaper] preserved quarantine manifest cannot be parsed, so it and its transcript are kept: ${preservedPath}`,
+      );
+    }
+    return { outcome: "kept" };
+  }
+  // A live manifest beside it is the drain's to judge.
+  const liveManifestPath = `${quarantinePath}.json`;
+  if (!(await isAbsent(liveManifestPath, deps))) {
+    return { outcome: "kept" };
+  }
+  const quarantine = await regularFileAt(quarantinePath, deps);
+  if (quarantine === "unsafe") {
+    return { outcome: "kept" };
+  }
+  if (
+    quarantine &&
+    (!atLeastAgo(now, lastChangedAt(quarantine), LEFTOVER_RECLAIM_AFTER_MS) ||
+      (await readTranscriptHeaderId(quarantinePath)) !== manifest.generationId)
+  ) {
+    return { outcome: "kept" };
+  }
+  // The transcript the quarantine was taken from: back at its own path, under
+  // the manifest's spelling, the store directory's or the one the walk
+  // lists, it is in use again (#10, the alias rule of c74ebb6b24).
+  const originalName = path.basename(manifest.originalPath);
+  const spelling = manifestPathSpelling(directory, manifest.originalPath);
+  const originalPaths = [
+    ...new Set(
+      [
+        spelling.originalPath,
+        path.join(directory, originalName),
+        path.join(storeDirectory, originalName),
+        manifest.originalPath,
+      ].filter((value): value is string => typeof value === "string"),
+    ),
+  ];
+  for (const originalPath of originalPaths) {
+    if (!(await isAbsent(originalPath, deps))) {
+      return { outcome: "kept" };
+    }
+  }
+  return {
+    outcome: "candidate",
+    candidate: {
+      kind: "preserved",
+      preservedPath,
+      preserved: quarantineObservation(preserved),
+      quarantinePath,
+      quarantine: quarantine ? quarantineObservation(quarantine) : null,
+      liveManifestPath,
+      manifest,
+      originalPaths,
+      generation: {
+        id: manifest.generationId,
+        fileNames: [...new Set([`${manifest.generationId}.jsonl`, originalName])],
+        filePaths: originalPaths,
+        sessionKeys: [manifest.sessionKey],
+      },
+      bytes: Number(preserved.size) + (quarantine ? Number(quarantine.size) : 0),
+    },
+  };
+}
+
+async function examineOrphan(params: {
+  name: string;
+  directory: string;
+  storeDirectory: string;
+  archives: ReadonlyMap<string, readonly string[]>;
+  now: number;
+  deps: PassthroughReaperDependencies;
+}): Promise<LeftoverExamination<OrphanCandidate>> {
+  const { name, directory, storeDirectory, archives, now, deps } = params;
+  const match = ORPHAN_TRANSCRIPT_NAME.exec(name);
+  if (!match) {
+    return { outcome: "skipped" };
+  }
+  const generationId = match[1];
+  const transcriptPath = path.join(directory, name);
+  const transcript = await lstatRegularFile(transcriptPath, deps);
+  if (transcript === null || transcript === "unsafe") {
+    return { outcome: "skipped" };
+  }
+  if (!atLeastAgo(now, lastChangedAt(transcript), LEFTOVER_RECLAIM_AFTER_MS)) {
+    return { outcome: "skipped" };
+  }
+  // Seven days unchanged: from here on, anything that stops it keeps it. A
+  // passthrough transcript says what it is in its header: a session whose id
+  // is its name.
+  if (!(await isOwnRealpath(transcriptPath, deps)) || (await readTranscriptHeaderId(transcriptPath)) !== generationId) {
+    return { outcome: "kept" };
+  }
+  // The generation's deleted and reset archives go with it, as they go with a
+  // reaped session's transcript, each under the same checks. One that fails
+  // them keeps the whole generation, as a fresh variant keeps a proof.
+  const files: OrphanCandidate["files"] = [];
+  let bytes = 0;
+  for (const archiveName of archives.get(generationId) ?? []) {
+    const archivePath = path.join(directory, archiveName);
+    const archive = await regularFileAt(archivePath, deps);
+    if (archive === null) {
+      continue;
+    }
+    if (
+      archive === "unsafe" ||
+      !atLeastAgo(now, lastChangedAt(archive), LEFTOVER_RECLAIM_AFTER_MS) ||
+      (await readTranscriptHeaderId(archivePath)) !== generationId
+    ) {
+      return { outcome: "kept" };
+    }
+    files.push({ path: archivePath, observation: quarantineObservation(archive) });
+    bytes += Number(archive.size);
+  }
+  files.push({ path: transcriptPath, observation: quarantineObservation(transcript) });
+  bytes += Number(transcript.size);
+  const fileNames = files.map((file) => path.basename(file.path));
+  return {
+    outcome: "candidate",
+    candidate: {
+      kind: "orphan",
+      files,
+      generation: {
+        id: generationId,
+        fileNames,
+        filePaths: [
+          ...new Set(files.flatMap((file) => [file.path, path.join(storeDirectory, path.basename(file.path))])),
+        ],
+      },
+      bytes,
+    },
+  };
+}
+
+// Per store directory, the generation ids each quarantine manifest names, by
+// file name, so a run reads only the manifests it has not read before. A
+// manifest's generation never changes under one name: a rewrite keeps it, and
+// preserving one gives it a new name, which is read once.
+const manifestGenerationsByDirectory = new Map<string, Map<string, ReadonlySet<string>>>();
+
+/**
+ * Every generation a quarantine manifest in the directory names, live,
+ * preserved or mid-write, or null when this run could not read them all.
+ * Each manifest's whole text is searched for UUIDs, so its cleanup proof's
+ * generations count as well as its own.
+ */
+async function manifestGenerations(
+  directory: string,
+  names: readonly string[],
+  deps: PassthroughReaperDependencies,
+  outOfTime: () => boolean,
+): Promise<Set<string> | null> {
+  let cache = manifestGenerationsByDirectory.get(directory);
+  if (!cache) {
+    cache = new Map();
+    manifestGenerationsByDirectory.set(directory, cache);
+  }
+  const listed = new Set(names);
+  for (const name of cache.keys()) {
+    if (!listed.has(name)) {
+      cache.delete(name);
+    }
+  }
+  let reads = 0;
+  for (const name of names) {
+    if (cache.has(name)) {
+      continue;
+    }
+    if (reads >= LEFTOVER_MANIFEST_READS_PER_RUN || outOfTime()) {
+      return null;
+    }
+    if (reads > 0) {
+      await yieldToEventLoop();
+    }
+    reads += 1;
+    try {
+      cache.set(name, uuidsIn(await deps.readTextFile(path.join(directory, name))));
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") {
+        return null;
+      }
+      // Drained or renamed since the listing: it names nothing now.
+      cache.set(name, new Set());
+    }
+  }
+  const generations = new Set<string>();
+  for (const name of names) {
+    for (const id of cache.get(name) ?? []) {
+      generations.add(id);
+    }
+  }
+  return generations;
+}
+
+/**
+ * Delete a preserved quarantine and its transcript, after checking again that
+ * both are as the walk found them and that nothing names the session or the
+ * generation, as the drain checks before its own unlink.
+ */
+async function reclaimPreserved(
+  candidate: PreservedCandidate,
+  storePath: string,
+  deps: PassthroughReaperDependencies,
+): Promise<boolean> {
+  const preserved = await regularFileAt(candidate.preservedPath, deps);
+  if (!preserved || preserved === "unsafe" || !sameQuarantineObservation(preserved, candidate.preserved)) {
+    return false;
+  }
+  if (candidate.quarantine) {
+    const quarantine = await regularFileAt(candidate.quarantinePath, deps);
+    if (
+      !quarantine ||
+      quarantine === "unsafe" ||
+      !sameQuarantineObservation(quarantine, candidate.quarantine) ||
+      (await readTranscriptHeaderId(candidate.quarantinePath)) !== candidate.manifest.generationId
+    ) {
+      return false;
+    }
+  } else if (!(await isAbsent(candidate.quarantinePath, deps))) {
+    return false;
+  }
+  if (!(await isAbsent(candidate.liveManifestPath, deps))) {
+    return false;
+  }
+  for (const originalPath of candidate.originalPaths) {
+    if (!(await isAbsent(originalPath, deps))) {
+      return false;
+    }
+  }
+  if (sessionKeyReferenced(candidate.manifest.sessionKey, storePath, deps)) {
+    return false;
+  }
+  try {
+    if (deps.findGenerationReferences([candidate.generation]).size > 0) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  // The transcript first: a manifest left on its own is reclaimed by the next
+  // sweep, a transcript left on its own by nothing.
+  if (candidate.quarantine) {
+    try {
+      await deps.unlink(candidate.quarantinePath);
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") {
+        return false;
+      }
+    }
+  }
+  await removeFileBestEffort(candidate.preservedPath, deps);
+  return true;
+}
+
+/**
+ * Delete an orphan transcript and its archives, after checking again that
+ * each is as the walk found it and that nothing names the generation.
+ */
+async function removeOrphan(candidate: OrphanCandidate, deps: PassthroughReaperDependencies): Promise<boolean> {
+  for (const file of candidate.files) {
+    const stat = await regularFileAt(file.path, deps);
+    if (
+      !stat ||
+      stat === "unsafe" ||
+      !sameQuarantineObservation(stat, file.observation) ||
+      (await readTranscriptHeaderId(file.path)) !== candidate.generation.id
+    ) {
+      return false;
+    }
+  }
+  try {
+    if (deps.findGenerationReferences([candidate.generation]).size > 0) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  // The transcript last: an archive left on its own is never found again, a
+  // transcript left on its own is retried by the next sweep.
+  for (const file of candidate.files) {
+    try {
+      await deps.unlink(file.path);
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** One kind's walk this run: the names looked at, in order, and the candidates among them. */
+type LeftoverWalk<T> = {
+  start: string | undefined;
+  names: string[];
+  candidates: Array<{ index: number; candidate: T }>;
+};
+
+/**
+ * Look at up to `limit` names after `start`, a turn of the event loop and a
+ * look at the clock before each, and sort them into kept and candidates.
+ */
+async function walkLeftovers<T>(params: {
+  buckets: NameBuckets;
+  bucketOf: (name: string) => string;
+  start: string | undefined;
+  limit: number;
+  outOfTime: () => boolean;
+  examine: (name: string) => Promise<LeftoverExamination<T>>;
+  onKept: () => void;
+}): Promise<{ walk: LeftoverWalk<T>; stoppedOnTime: boolean }> {
+  const walk: LeftoverWalk<T> = { start: params.start, names: [], candidates: [] };
+  for (const name of namesAfter(params.buckets, params.bucketOf, params.start)) {
+    if (walk.names.length >= params.limit) {
+      break;
+    }
+    await yieldToEventLoop();
+    if (params.outOfTime()) {
+      return { walk, stoppedOnTime: true };
+    }
+    walk.names.push(name);
+    const examined = await params.examine(name);
+    if (examined.outcome === "kept") {
+      params.onKept();
+    } else if (examined.outcome === "candidate") {
+      walk.candidates.push({ index: walk.names.length - 1, candidate: examined.candidate });
+    }
+  }
+  return { walk, stoppedOnTime: false };
+}
+
+/**
+ * Where a kind's next walk starts: after the last name this one looked at, or,
+ * when a candidate was left undecided, after the name before the first such
+ * one, so that it is looked at again next run.
+ */
+function nextWalkStart<T extends LeftoverCandidate>(
+  walk: LeftoverWalk<T>,
+  decided: ReadonlySet<LeftoverCandidate>,
+): string | undefined {
+  const firstUndecided = walk.candidates.find(({ candidate }) => !decided.has(candidate));
+  if (!firstUndecided) {
+    return walk.names.at(-1) ?? walk.start;
+  }
+  return firstUndecided.index > 0 ? walk.names[firstUndecided.index - 1] : walk.start;
+}
+
+// Per store directory, where each kind's next walk starts.
+const leftoverWalkStarts = new Map<string, { preserved?: string; orphans?: string }>();
+
+type LeftoverSweepTotals = {
+  status: PassthroughLeftoverSweepStatus;
+  preservedReclaimed: number;
+  preservedKept: number;
+  orphansRemoved: number;
+  orphansKept: number;
+  bytes: number;
+};
+
+/**
+ * The run's leftover sweep, in what is left of its budget once the batches
+ * have ended. It lists the store directory once, asynchronously; looks at up
+ * to LEFTOVER_PRESERVED_VISITS_PER_RUN preserved manifests and
+ * LEFTOVER_ORPHAN_VISITS_PER_RUN transcripts after where the last run
+ * stopped; asks the stores about every candidate together, by index and then
+ * in one paged scan; and deletes each candidate after its own final check.
+ * Every step looks at the clock first and yields between items; what the
+ * budget leaves undecided is looked at again by the next run.
+ */
+async function sweepLeftovers(params: {
+  now: number;
+  storePath: string;
+  canonicalStoreDirectory: string;
+  deps: PassthroughReaperDependencies;
+  log: Logger;
+  outOfTime: () => boolean;
+}): Promise<LeftoverSweepTotals> {
+  const { now, storePath, canonicalStoreDirectory: directory, deps, log, outOfTime } = params;
+  const totals: LeftoverSweepTotals = {
+    status: "complete",
+    preservedReclaimed: 0,
+    preservedKept: 0,
+    orphansRemoved: 0,
+    orphansKept: 0,
+    bytes: 0,
+  };
+  if (outOfTime()) {
+    totals.status = "skipped";
+    return totals;
+  }
+  const listed = await listLeftovers(directory, deps, outOfTime);
+  if (listed.status === "absent") {
+    return totals;
+  }
+  if (listed.status === "partial") {
+    totals.status = "partial";
+    return totals;
+  }
+  if (listed.status === "failed") {
+    log.warn(`[passthrough-reaper] leftover listing failed: ${errorMessage(listed.error)}`);
+    totals.status = "failed";
+    return totals;
+  }
+  const { listing } = listed;
+  // The directory as the store path spells it, which a stored sessionFile may use.
+  const storeDirectory = path.dirname(path.resolve(storePath));
+  const starts = leftoverWalkStarts.get(directory) ?? {};
+  leftoverWalkStarts.set(directory, starts);
+
+  const preservedWalk = await walkLeftovers<PreservedCandidate>({
+    buckets: listing.preserved,
+    bucketOf: preservedBucket,
+    start: starts.preserved,
+    limit: LEFTOVER_PRESERVED_VISITS_PER_RUN,
+    outOfTime,
+    examine: (name) => examinePreserved({ name, directory, storeDirectory, now, deps, log }),
+    onKept: () => {
+      totals.preservedKept += 1;
+    },
+  });
+  const orphanWalk: { walk: LeftoverWalk<OrphanCandidate>; stoppedOnTime: boolean } = preservedWalk.stoppedOnTime
+    ? { walk: { start: starts.orphans, names: [], candidates: [] }, stoppedOnTime: true }
+    : await walkLeftovers<OrphanCandidate>({
+        buckets: listing.orphans,
+        bucketOf: orphanBucket,
+        start: starts.orphans,
+        limit: LEFTOVER_ORPHAN_VISITS_PER_RUN,
+        outOfTime,
+        examine: (name) => examineOrphan({ name, directory, storeDirectory, archives: listing.archives, now, deps }),
+        onKept: () => {
+          totals.orphansKept += 1;
+        },
+      });
+  let stoppedOnTime = preservedWalk.stoppedOnTime || orphanWalk.stoppedOnTime;
+
+  // Every candidate is decided once: kept, or deleted. One left undecided,
+  // because the budget ran out or because it has to wait, is looked at again
+  // by the next run.
+  const decided = new Set<LeftoverCandidate>();
+  const waiting = new Set<LeftoverCandidate>();
+  const keep = (candidate: LeftoverCandidate): void => {
+    decided.add(candidate);
+    if (candidate.kind === "preserved") {
+      totals.preservedKept += 1;
+    } else {
+      totals.orphansKept += 1;
+    }
+  };
+  // A preserved quarantine something names is a leftover kept, and counted. A
+  // transcript something names is no orphan: an operator's chat untouched for
+  // a week is one, on every pass of the walk, and counting it would only be
+  // noise on the run line.
+  const keepNamed = (candidate: LeftoverCandidate): void => {
+    if (candidate.kind === "preserved") {
+      keep(candidate);
+    } else {
+      decided.add(candidate);
+    }
+  };
+  const all: LeftoverCandidate[] = [
+    ...preservedWalk.walk.candidates.map(({ candidate }) => candidate),
+    ...orphanWalk.walk.candidates.map(({ candidate }) => candidate),
+  ];
+  const pending = (): LeftoverCandidate[] =>
+    all.filter((candidate) => !decided.has(candidate) && !waiting.has(candidate));
+
+  // Returns false when the budget ran out first.
+  const decide = async (): Promise<boolean> => {
+    // The session a preserved quarantine came from, as the drain checks it.
+    for (const candidate of pending()) {
+      if (candidate.kind !== "preserved") {
+        continue;
+      }
+      await yieldToEventLoop();
+      if (outOfTime()) {
+        return false;
+      }
+      if (sessionKeyReferenced(candidate.manifest.sessionKey, storePath, deps)) {
+        keepNamed(candidate);
+      }
+    }
+    // An orphan must have no quarantine manifest naming its generation. The
+    // manifests are not asked about a preserved one: its siblings name its
+    // generation in their cleanup proof, and preserved siblings would keep
+    // each other for ever.
+    const orphans = pending().filter((candidate) => candidate.kind === "orphan");
+    if (orphans.length > 0) {
+      const named = await manifestGenerations(directory, listing.manifestFamily, deps, outOfTime);
+      for (const orphan of orphans) {
+        if (!named) {
+          // Not every manifest could be read this run, so the orphans wait.
+          waiting.add(orphan);
+        } else if (named.has(orphan.generation.id)) {
+          keepNamed(orphan);
+        }
+      }
+    }
+    // Every reference an index can find, a chunk at a time.
+    const indexed = pending();
+    for (let offset = 0; offset < indexed.length; offset += LEFTOVER_REFERENCE_CHUNK) {
+      await yieldToEventLoop();
+      if (outOfTime()) {
+        return false;
+      }
+      const chunk = indexed.slice(offset, offset + LEFTOVER_REFERENCE_CHUNK);
+      let referenced: Set<string>;
+      try {
+        referenced = deps.findGenerationReferences(chunk.map((candidate) => candidate.generation));
+      } catch (error) {
+        log.warn(`[passthrough-reaper] leftover reference lookup failed: ${errorMessage(error)}`);
+        chunk.forEach(keep);
+        continue;
+      }
+      for (const candidate of chunk) {
+        if (referenced.has(candidate.generation.id)) {
+          keepNamed(candidate);
+        }
+      }
+    }
+    // And what no index answers, in one paged scan for all of them.
+    const scanned = pending();
+    if (scanned.length === 0) {
+      return true;
+    }
+    if (outOfTime()) {
+      return false;
+    }
+    let referenced: Set<string> | null;
+    try {
+      referenced = await deps.scanGenerationReferences(
+        scanned.map((candidate) => candidate.generation),
+        outOfTime,
+      );
+    } catch (error) {
+      log.warn(`[passthrough-reaper] leftover reference scan failed: ${errorMessage(error)}`);
+      scanned.forEach(keep);
+      return true;
+    }
+    if (!referenced) {
+      return false;
+    }
+    for (const candidate of scanned) {
+      if (referenced.has(candidate.generation.id)) {
+        keepNamed(candidate);
+      }
+    }
+    return true;
+  };
+
+  if (all.length > 0 && !stoppedOnTime) {
+    stoppedOnTime = !(await decide());
+  }
+  if (!stoppedOnTime) {
+    for (const candidate of pending()) {
+      await yieldToEventLoop();
+      if (outOfTime()) {
+        stoppedOnTime = true;
+        break;
+      }
+      const deleted =
+        candidate.kind === "preserved"
+          ? await reclaimPreserved(candidate, storePath, deps)
+          : await removeOrphan(candidate, deps);
+      if (!deleted) {
+        keep(candidate);
+        continue;
+      }
+      decided.add(candidate);
+      totals.bytes += candidate.bytes;
+      if (candidate.kind === "preserved") {
+        totals.preservedReclaimed += 1;
+      } else {
+        totals.orphansRemoved += 1;
+      }
+    }
+  }
+
+  starts.preserved = nextWalkStart(preservedWalk.walk, decided);
+  starts.orphans = nextWalkStart(orphanWalk.walk, decided);
+  if (stoppedOnTime || waiting.size > 0) {
+    totals.status = "partial";
+  }
+  return totals;
+}
+
 /**
  * Run the passthrough retention reaper once. A run works in batches until both
  * candidate sources have been scanned to their end and every quarantine
@@ -2441,7 +4198,8 @@ async function reapCandidateBatch(params: {
  * budget, the manifest visit cap or the batch cap. Its manifest walk and its
  * candidates are both cut short by the budget, the walk at half of it while
  * candidates are left, and it yields between batches, between two candidates
- * and between two manifest visits. Exported for focused tests.
+ * and between two manifest visits. Then the leftover sweep (sweepLeftovers)
+ * has what is left of the budget. Exported for focused tests.
  */
 export async function reapPassthroughSessionsOnce(
   log: Logger,
@@ -2457,8 +4215,8 @@ export async function reapPassthroughSessionsOnce(
   const outOfTime = (): boolean => !(deps.now() < deadline);
   // Whether `ms` more work still ends inside the budget.
   const fitsInBudget = (ms: number): boolean => deps.now() + ms < deadline;
-  const cutoff = now - RETENTION_MS;
-  const cutoffIso = new Date(cutoff).toISOString();
+  const cutoffs = retentionCutoffs(now);
+  const cutoffIso = new Date(cutoffs.scan).toISOString();
   const storePath = deps.resolvePassthroughStorePath();
   const canonicalStoreDirectory = await canonicalDirectory(storePath, deps);
   const scanOffsets = candidateScanOffsets.get(storePath) ?? { store: 0, catalogue: 0 };
@@ -2473,6 +4231,7 @@ export async function reapPassthroughSessionsOnce(
     scannedStoreRows: 0,
     expiredCandidates: 0,
     removed: 0,
+    removedOneOff: 0,
     deferred: 0,
     deferredReasons: new Map(),
   };
@@ -2506,7 +4265,7 @@ export async function reapPassthroughSessionsOnce(
     const candidateHalfStartedAt = deps.now();
     const batch = await reapCandidateBatch({
       now,
-      cutoff,
+      cutoffs,
       cutoffIso,
       storePath,
       canonicalStoreDirectory,
@@ -2551,19 +4310,50 @@ export async function reapPassthroughSessionsOnce(
     }
   }
 
+  // The leftovers last, in whatever the batches left of the budget (#10). It
+  // returns rather than throws; the catch is for what it did not foresee.
+  let leftovers: LeftoverSweepTotals;
+  try {
+    leftovers = await sweepLeftovers({ now, storePath, canonicalStoreDirectory, deps, log, outOfTime });
+  } catch (error) {
+    log.warn(`[passthrough-reaper] leftover sweep failed: ${errorMessage(error)}`);
+    leftovers = {
+      status: "failed",
+      preservedReclaimed: 0,
+      preservedKept: 0,
+      orphansRemoved: 0,
+      orphansKept: 0,
+      bytes: 0,
+    };
+  }
+  // Keeps alone are not news: a leftover kept for good (a manifest that does
+  // not parse, a header that is not its own, a pair whose session is still
+  // named) is looked at again on every pass of the walk, which on a small
+  // directory is every run. Its count rides on any line written anyway.
+  const leftoversFoundWork =
+    leftovers.preservedReclaimed + leftovers.orphansRemoved > 0 ||
+    leftovers.status === "partial" ||
+    leftovers.status === "failed";
+
   // One line per run that found work or left some, so the journal shows
   // whether the reaper keeps up: any stop but backlog_empty had more than it
   // could do, or could not tell. A run that found nothing and left nothing
-  // stays quiet; the scheduler's hourly summary counts it.
+  // stays quiet; the scheduler's hourly summary counts it. The fields after
+  // elapsedMs came with #10's retention rules: the one-off removals among
+  // `removed`, and what the leftover sweep did.
   const elapsedMs = deps.now() - now;
   const undrainedQuarantines = drain.handled - drain.drained;
-  if (totals.expiredCandidates > 0 || drain.handled > 0 || stopReason !== "backlog_empty") {
+  if (totals.expiredCandidates > 0 || drain.handled > 0 || stopReason !== "backlog_empty" || leftoversFoundWork) {
     log.info(
       `[passthrough-reaper] evt=passthrough_reaper_run batches=${batches} ` +
         `candidates=${totals.expiredCandidates} removed=${totals.removed} ` +
         `drainedQuarantines=${drain.drained} undrainedQuarantines=${undrainedQuarantines} ` +
         `deferred=${totals.deferred} stopped=${stopReason} ` +
-        `elapsedMs=${Number.isFinite(elapsedMs) ? Math.round(elapsedMs) : "unknown"}`,
+        `elapsedMs=${Number.isFinite(elapsedMs) ? Math.round(elapsedMs) : "unknown"} ` +
+        `removedOneOff=${totals.removedOneOff} leftovers=${leftovers.status} ` +
+        `preservedReclaimed=${leftovers.preservedReclaimed} preservedKept=${leftovers.preservedKept} ` +
+        `orphansRemoved=${leftovers.orphansRemoved} orphansKept=${leftovers.orphansKept} ` +
+        `leftoverBytes=${leftovers.bytes}`,
     );
   }
   if (totals.deferredReasons.size > 0) {
@@ -2577,11 +4367,18 @@ export async function reapPassthroughSessionsOnce(
     scannedStoreRows: totals.scannedStoreRows,
     expiredCandidates: totals.expiredCandidates,
     removed: totals.removed,
+    removedOneOff: totals.removedOneOff,
     deferred: totals.deferred,
     batches,
     drainedQuarantines: drain.drained,
     undrainedQuarantines,
     stopReason,
+    leftovers: leftovers.status,
+    preservedReclaimed: leftovers.preservedReclaimed,
+    preservedKept: leftovers.preservedKept,
+    orphansRemoved: leftovers.orphansRemoved,
+    orphansKept: leftovers.orphansKept,
+    leftoverBytes: leftovers.bytes,
   };
 }
 
@@ -2623,6 +4420,8 @@ export function startPassthroughReaper(
 
   log.info(
     `[passthrough-reaper] starting (retention ${RETENTION_MS / 3_600_000}h, ` +
+      `one-off retention ${ONE_OFF_RETENTION_MS / 3_600_000}h, ` +
+      `leftover reclaim ${LEFTOVER_RECLAIM_AFTER_MS / 86_400_000}d, ` +
       `interval ${REAP_INTERVAL_MS / 60_000}m, run budget ${RUN_WORK_BUDGET_MS / 1_000}s, ` +
       `quarantine grace ${QUARANTINE_GRACE_MS / 3_600_000}h)`,
   );
@@ -2654,12 +4453,15 @@ export function startPassthroughReaper(
   // (the run yields between batches, between two candidates and between two
   // manifest visits, so they never share its tick) and not start it again
   // until it ends. The over-ceiling lines are the record of such a run.
+  // The leftover sweep comes after those checks and keeps to the budget on its
+  // own terms: it looks at the clock before each name, each step and each page
+  // of its reference scan, so it passes the budget by one of those at most.
   try {
     reaperState.unregister = registerMaintenanceJob({
       name: "passthrough-reaper",
       label: "Internal session cleanup",
       description:
-        "Deletes the sessions of the runtime's own model calls, such as chat titles, file summaries and provider tests, once they have gone three days without activity. Chats people started are kept.",
+        "Deletes the runtime's own model-call sessions after six hours without activity for one-off API calls such as Fold's file summaries that nobody has written in or filed, and after three days for the rest, clears leftover transcripts nothing refers to after seven days, and keeps chats people started.",
       intervalMs: REAP_INTERVAL_MS,
       initialDelayMs: 0,
       run: () => reapPassthroughSessionsOnce(log, dependencyOverrides),

@@ -2325,6 +2325,39 @@ export async function mutateSessionStoreEntry(params: {
 }
 
 /**
+ * Put back an entry deleted a moment ago, unless the key has an entry again.
+ * The title columns sit outside data_json, so the ordinary write leaves them
+ * empty on a new row. They are written from the entry under the same lock,
+ * which every title write takes, so no title can land in between (#10).
+ */
+export async function restoreSessionStoreEntryIfAbsent(params: {
+  storePath: string;
+  sessionKey: string;
+  entry: SessionEntry;
+}): Promise<SessionEntry | null> {
+  const { storePath, sessionKey, entry } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (resolved.existing) {
+      return resolved.existing;
+    }
+    const restored = await persistResolvedSessionEntry({ storePath, resolved, next: entry });
+    const title = {
+      title: entry.title ?? null,
+      titleSource: entry.titleSource ?? null,
+      titleUpdatedAt: entry.titleUpdatedAt ?? null,
+    };
+    if (
+      dbActiveFor(storePath) &&
+      (title.title !== null || title.titleSource !== null || title.titleUpdatedAt !== null)
+    ) {
+      dbRestoreTitle(storePath, resolved.normalizedKey, title);
+    }
+    return restored;
+  });
+}
+
+/**
  * Point-write one entry and run a synchronous cross-store commit check before
  * releasing the session-store lock. If the check refuses the write, restore
  * the exact previous entry (or remove a newly-created entry) under that same
@@ -2487,8 +2520,14 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
   sessionId: string;
   expectedUpdatedAt?: number;
   expectedSessionFile?: string | null;
+  /**
+   * An entry whose titleSource is `user` is a conflict. A title write moves no
+   * updatedAt, so only this check, made under the store lock as the title
+   * write is, sees a title a person gave the entry a moment ago (#10).
+   */
+  keepUserTitle?: boolean;
 }): Promise<DeleteSessionStoreEntryIfSessionIdResult> {
-  const { storePath, sessionKey, sessionId, expectedUpdatedAt, expectedSessionFile } = params;
+  const { storePath, sessionKey, sessionId, expectedUpdatedAt, expectedSessionFile, keepUserTitle } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     if (!resolved.existing) {
@@ -2499,7 +2538,8 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
     }
     if (
       (expectedUpdatedAt !== undefined && resolved.existing.updatedAt !== expectedUpdatedAt) ||
-      (expectedSessionFile !== undefined && (resolved.existing.sessionFile?.trim() || null) !== expectedSessionFile)
+      (expectedSessionFile !== undefined && (resolved.existing.sessionFile?.trim() || null) !== expectedSessionFile) ||
+      (keepUserTitle === true && resolved.existing.titleSource === "user")
     ) {
       return "conflict";
     }
@@ -2514,6 +2554,8 @@ export async function deleteCorruptSessionStoreEntryExact(params: {
   sessionKey: string;
   updatedAt: number;
   identity: string;
+  /** A row whose titleSource is `user` is a conflict, as in deleteSessionStoreEntryIfSessionId. */
+  keepUserTitle?: boolean;
 }): Promise<"deleted" | "missing" | "conflict" | "unavailable"> {
   return await withSessionStoreLock(params.storePath, async () => {
     const migration = ensureSessionStoreMigrated(params.storePath);

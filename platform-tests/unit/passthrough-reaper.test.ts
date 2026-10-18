@@ -29,10 +29,19 @@ import {
 
 import {
   PASSTHROUGH_CATALOGUE_QUERIES,
+  PASSTHROUGH_LEFTOVER_QUERIES,
   PASSTHROUGH_REAPER_BOUNDS,
+  passthroughRetentionMs,
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../runtime/src/sessions/passthrough-reaper.js";
+import { SessionStore } from "../../runtime/src/config/sessions.js";
+import {
+  closeSessionsDb,
+  dbSetTitle,
+  setSessionsDbPathForTests,
+} from "../../runtime/src/config/sessions/sessions-db.js";
+import { sessionIndexSetArchivedMany, sessionIndexSetPinned } from "../../runtime/src/chat-catalog/session-index.js";
 import {
   captureChatTrashProof,
   prepareChatTrashAbsenceCheck,
@@ -40,6 +49,8 @@ import {
   verifyCapturedChatTrashGenerationsAbsent,
 } from "../../runtime/src/gateway/chat-trash-proof.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { requireNodeSqlite } from "../../runtime/src/memory/sqlite.js";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../../runtime/src/sessions/transcript-records.js";
 import {
   upsertCompactionReport,
   type CompactionReportRecord,
@@ -149,6 +160,8 @@ function proof(params: {
   };
 }
 
+type LeftoverSweepSlot = "openDirectory" | "findGenerationReferences" | "scanGenerationReferences";
+
 function harness(params: {
   directory: string;
   storeRows?: Array<[string, Record<string, unknown>]>;
@@ -170,7 +183,9 @@ function harness(params: {
   const historyDrops: string[][] = [];
   const deletedMetadata = new Set<string>();
   const log = { info: vi.fn(), warn: vi.fn() };
-  const dependencies: PassthroughReaperDependencies = {
+  // The leftover sweep's slots are left to the defaults unless a test sets them.
+  const dependencies: Omit<PassthroughReaperDependencies, LeftoverSweepSlot> &
+    Partial<Pick<PassthroughReaperDependencies, LeftoverSweepSlot>> = {
     now: () => NOW,
     resolvePassthroughStorePath: () => path.join(params.directory, "sessions.json"),
     listStoreRows: (_storePath, offset, limit) => {
@@ -252,7 +267,7 @@ function harness(params: {
     listCatalogueRowsPastCutoff: () => [],
     captureMetadataIdentity: (sessionKey) => {
       if (deletedMetadata.has(sessionKey)) {
-        return { catalogue: null, trash: null, childCount: 0 };
+        return { catalogue: null, trash: null, childCount: 0, personInvolved: false };
       }
       const entry = store.get(sessionKey);
       const row = params.catalogueRows?.find((candidate) => candidate.sessionKey === sessionKey);
@@ -267,6 +282,7 @@ function harness(params: {
         },
         trash: null,
         childCount: 0,
+        personInvolved: false,
       };
     },
     deleteMetadataExact: (sessionKey, expectation) => {
@@ -4487,4 +4503,1725 @@ describe("quarantines whose manifests name an old spelling of the state director
       expect(new Set(probed)).toEqual(new Set([store.real, store.old]));
     },
   );
+});
+
+// ---------------------------------------------------------------------------
+// #10, the operator's retention decisions of 2026-10-18: one-off API sessions
+// keep six hours, preserved quarantines go seven days after they were
+// preserved, and orphan transcripts seven days after they last changed.
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * HOUR_MS;
+
+describe("one-off passthrough sessions keep six hours of inactivity (#10)", () => {
+  const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const OTHER_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+  const oneOffKey = (index: number) => `agent:passthrough:openai:${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`;
+
+  it("gives six hours only to the namespaces that are one request per session or that nobody can continue", () => {
+    const keys = [
+      `agent:passthrough:openai:${ID}`,
+      `agent:passthrough:openai:${ID}:proxy:${OTHER_ID}`,
+      `agent:passthrough:openresponses:${ID}`,
+      "agent:passthrough:prepared-task:lint-record-7-challenge",
+      `agent:passthrough:prepared-task:${ID}-3`,
+      `agent:passthrough:auto-title:${ID}`,
+      `agent:passthrough:summarise-file:${ID}`,
+      "agent:passthrough:test:openai/gpt-test-model",
+      // Seventy-two hours: a caller's own conversation, a flow call that can
+      // resume, a key a caller named, and anything not proven.
+      "agent:passthrough:openai-user:fold",
+      `agent:passthrough:openai-user:fold:proxy:${ID}`,
+      "agent:passthrough:openresponses-user:an-app",
+      "agent:passthrough:flow-runtime:run-1:call-2",
+      "agent:passthrough:openai:fold-summary",
+      `agent:passthrough:openai:${ID.toUpperCase()}`,
+      `agent:passthrough:openai:${ID}:extra`,
+      "agent:passthrough:openresponses:conversation-1",
+      "agent:passthrough:telegram:dm:12345",
+      "agent:passthrough:main",
+      // Never: the operator's own chat, and another agent's key.
+      `agent:passthrough:aa:${ID}`,
+      `agent:main:openai:${ID}`,
+    ];
+    const six = 6 * HOUR_MS;
+    const seventyTwo = 72 * HOUR_MS;
+
+    expect(Object.fromEntries(keys.map((key) => [key, passthroughRetentionMs(key)]))).toEqual({
+      [keys[0]]: six,
+      [keys[1]]: six,
+      [keys[2]]: six,
+      [keys[3]]: six,
+      [keys[4]]: six,
+      [keys[5]]: six,
+      [keys[6]]: six,
+      [keys[7]]: six,
+      [keys[8]]: seventyTwo,
+      [keys[9]]: seventyTwo,
+      [keys[10]]: seventyTwo,
+      [keys[11]]: seventyTwo,
+      [keys[12]]: seventyTwo,
+      [keys[13]]: seventyTwo,
+      [keys[14]]: seventyTwo,
+      [keys[15]]: seventyTwo,
+      [keys[16]]: seventyTwo,
+      [keys[17]]: seventyTwo,
+      [keys[18]]: null,
+      [keys[19]]: null,
+    });
+    expect(PASSTHROUGH_REAPER_BOUNDS).toMatchObject({ retentionMs: seventyTwo, oneOffRetentionMs: six });
+  });
+
+  it("removes a one-off Store row just past six hours and keeps one just inside, and every other namespace to 72 hours", async () => {
+    const directory = createDirectoryTree();
+    const rows: Array<[key: string, updatedAt: number]> = [
+      [oneOffKey(1), NOW - 6 * HOUR_MS + 1],
+      [oneOffKey(2), NOW - 6 * HOUR_MS - 1],
+      ["agent:passthrough:openai-user:fold", NOW - 6 * HOUR_MS - 1],
+      ["agent:passthrough:flow-runtime:run-1:call-2", NOW - 72 * HOUR_MS + 1],
+      ["agent:passthrough:openai-user:gone", NOW - 72 * HOUR_MS - 1],
+    ];
+    const state = harness({
+      directory,
+      storeRows: rows.map(([key, updatedAt], index) => [key, { sessionId: `one-off-${index}`, updatedAt }]),
+      proofByKey: new Map(
+        rows.map(([key], index) => [key, proof({ key, currentId: `one-off-${index}`, lineageStatus: "current_absent" })]),
+      ),
+    });
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect([...state.store.keys()].toSorted()).toEqual(
+      [oneOffKey(1), "agent:passthrough:openai-user:fold", "agent:passthrough:flow-runtime:run-1:call-2"].toSorted(),
+    );
+    expect(result).toMatchObject({ expiredCandidates: 2, removed: 2, removedOneOff: 1, deferred: 0 });
+  });
+
+  it("judges catalogue-only rows by the same six hours", async () => {
+    const directory = createDirectoryTree();
+    const rows: Array<[key: string, updatedAt: number]> = [
+      [oneOffKey(3), NOW - 6 * HOUR_MS + 1],
+      [oneOffKey(4), NOW - 6 * HOUR_MS - 1],
+      ["agent:passthrough:openai-user:catalogue", NOW - 6 * HOUR_MS - 1],
+    ];
+    const state = harness({
+      directory,
+      catalogueRows: rows.map(([sessionKey, updatedAt], index) => ({
+        sessionKey,
+        sessionId: `catalogue-one-off-${index}`,
+        agentId: "passthrough",
+        updatedAt: new Date(updatedAt).toISOString(),
+      })),
+      proofByKey: new Map(
+        rows.map(([key], index) => [
+          key,
+          proof({ key, currentId: `catalogue-one-off-${index}`, lineageStatus: "current_absent" }),
+        ]),
+      ),
+    });
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(state.metadataDeletes.map(([key]) => key)).toEqual([oneOffKey(4)]);
+    expect(result).toMatchObject({ removed: 1, removedOneOff: 1 });
+  });
+
+  it("keeps a one-off session in Trash for 72 hours, since a person put it there", async () => {
+    const directory = createDirectoryTree();
+    const trashed = oneOffKey(5);
+    const untrashed = oneOffKey(6);
+    const updatedAt = NOW - 7 * HOUR_MS;
+    const state = harness({
+      directory,
+      storeRows: [
+        [trashed, { sessionId: "trashed-generation", updatedAt }],
+        [untrashed, { sessionId: "untrashed-generation", updatedAt }],
+      ],
+      proofByKey: new Map([
+        [trashed, proof({ key: trashed, currentId: "trashed-generation", lineageStatus: "current_absent" })],
+        [untrashed, proof({ key: untrashed, currentId: "untrashed-generation", lineageStatus: "current_absent" })],
+      ]),
+    });
+    const captureMetadataIdentity = state.dependencies.captureMetadataIdentity;
+    state.dependencies.captureMetadataIdentity = (sessionKey) =>
+      sessionKey === trashed
+        ? {
+            catalogue: null,
+            trash: {
+              parentKey: null,
+              deletedAt: new Date(NOW - 10 * HOUR_MS).toISOString(),
+              snapshotVersion: 1,
+              snapshotJson: "{}",
+              agentId: "passthrough",
+              sessionKey: trashed,
+              currentSessionId: "trashed-generation",
+              malformed: false,
+            },
+            childCount: 0,
+          }
+        : captureMetadataIdentity(sessionKey);
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    // The control goes at seven hours; the trashed twin stays.
+    expect(state.store.has(untrashed)).toBe(false);
+    expect(state.store.has(trashed)).toBe(true);
+    expect(result).toMatchObject({ removed: 1, removedOneOff: 1 });
+  });
+
+  it("keeps 72 hours for a one-off session a person has written in, pinned, archived, titled or filed", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const db = getChatCatalogDb();
+    const sevenHours = NOW - 7 * HOUR_MS;
+    const longAgo = NOW - 72 * HOUR_MS - 1;
+    // Each kind of mark on a session seven hours idle, a control with none, a
+    // project that is only the default one, and a person's turn 72 hours ago.
+    const cases: Array<{
+      kind: string;
+      updatedAt: number;
+      catalogue?: Record<string, string | number>;
+      project?: string;
+      storeTitleSource?: string;
+      removed: boolean;
+    }> = [
+      { kind: "control", updatedAt: sevenHours, catalogue: {}, removed: true },
+      {
+        kind: "wrote",
+        updatedAt: sevenHours,
+        catalogue: { lastExternalUserAt: new Date(sevenHours).toISOString() },
+        removed: false,
+      },
+      { kind: "pinned", updatedAt: sevenHours, catalogue: { isPinned: 1 }, removed: false },
+      { kind: "archived", updatedAt: sevenHours, catalogue: { isArchived: 1 }, removed: false },
+      { kind: "titled", updatedAt: sevenHours, catalogue: { titleSource: "user" }, removed: false },
+      { kind: "filed", updatedAt: sevenHours, catalogue: {}, project: "a-person-s-project", removed: false },
+      {
+        kind: "defaultProject",
+        updatedAt: sevenHours,
+        catalogue: {},
+        project: "00000000-0000-0000-0000-000000000000",
+        removed: true,
+      },
+      { kind: "storeTitled", updatedAt: sevenHours, storeTitleSource: "user", removed: false },
+      { kind: "autoTitled", updatedAt: sevenHours, storeTitleSource: "auto", removed: true },
+      {
+        kind: "wroteLongAgo",
+        updatedAt: longAgo,
+        catalogue: { lastExternalUserAt: new Date(longAgo).toISOString() },
+        removed: true,
+      },
+    ];
+    const keyOf = (index: number) => oneOffKey(20 + index);
+    const at = new Date(NOW).toISOString();
+    db.prepare(
+      `INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+    ).run("a-person-s-project", "A person's project", at, at);
+    db.prepare(
+      `INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+    ).run("00000000-0000-0000-0000-000000000000", "Default Project", at, at);
+    cases.forEach((entry, index) => {
+      const updatedAtIso = new Date(entry.updatedAt).toISOString();
+      if (entry.catalogue) {
+        const columns = ["sessionKey", "sessionId", "agentId", "createdAt", "updatedAt", ...Object.keys(entry.catalogue)];
+        db.prepare(
+          `INSERT INTO session_index (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+        ).run(keyOf(index), `marked-${index}`, "passthrough", updatedAtIso, updatedAtIso, ...Object.values(entry.catalogue));
+      }
+      if (entry.project) {
+        db.prepare(`INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)`).run(
+          keyOf(index),
+          entry.project,
+          updatedAtIso,
+        );
+      }
+    });
+    const state = harness({
+      directory,
+      storeRows: cases.map((entry, index) => [
+        keyOf(index),
+        {
+          sessionId: `marked-${index}`,
+          updatedAt: entry.updatedAt,
+          ...(entry.storeTitleSource ? { title: "A title", titleSource: entry.storeTitleSource } : {}),
+        },
+      ]),
+      proofByKey: new Map(
+        cases.map((_, index) => [
+          keyOf(index),
+          proof({ key: keyOf(index), currentId: `marked-${index}`, lineageStatus: "current_absent" }),
+        ]),
+      ),
+    });
+    const {
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    for (const [index, entry] of cases.entries()) {
+      expect({ kind: entry.kind, removed: !state.store.has(keyOf(index)) }).toEqual({
+        kind: entry.kind,
+        removed: entry.removed,
+      });
+    }
+    // The control, the default project and the auto title went at six hours;
+    // the turn 72 hours ago went at 72.
+    expect(result).toMatchObject({ removed: 4, removedOneOff: 3, deferred: 0 });
+  });
+
+  it("keeps 72 hours for a one-off session whose transcripts record a person's turn, though 1p.db has lost it", async () => {
+    // The catalogue's lastExternalUserAt is gone, as on a row an adopt or a
+    // chat import made again: 1p.db shows nothing a person did to any of these.
+    const directory = createDirectoryTree();
+    const sevenHours = NOW - 7 * HOUR_MS;
+    const longAgo = NOW - 72 * HOUR_MS - 1;
+    const app = { kind: "external_user", sourceChannel: "openai-http", app: { name: "Fold" } };
+    const person = { kind: "external_user", sourceChannel: "webchat" };
+    const line = (record: Record<string, unknown>) => JSON.stringify(record);
+    const user = (provenance?: Record<string, unknown>) =>
+      line({
+        type: "message",
+        id: "u",
+        message: { role: "user", content: [{ type: "text", text: "Summarise this file" }], ...(provenance ? { provenance } : {}) },
+      });
+    const reply = line({ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "Done" }] } });
+    const steered = line({
+      type: "custom_message",
+      customType: MID_TURN_MESSAGE_CUSTOM_TYPE,
+      details: { displayText: "and keep it short", inputProvenance: person },
+    });
+    const cases: Array<{ kind: string; at: number; lines: string[]; archive?: string[]; removed: boolean }> = [
+      { kind: "appOnly", at: sevenHours, lines: [user(app), reply], removed: true },
+      { kind: "personReplied", at: sevenHours, lines: [user(app), reply, user(person), reply], removed: false },
+      { kind: "personSteered", at: sevenHours, lines: [user(app), steered, reply], removed: false },
+      { kind: "personInArchive", at: sevenHours, lines: [user(app), reply], archive: [user(person)], removed: false },
+      { kind: "unattributed", at: sevenHours, lines: [user(), reply], removed: true },
+      { kind: "platform", at: sevenHours, lines: [user({ kind: "internal_system", sourceChannel: "flow" }), reply], removed: true },
+      {
+        kind: "tooLargeToRead",
+        at: sevenHours,
+        lines: [user(app), line({ type: "message", id: "pad", padding: "x".repeat(PASSTHROUGH_REAPER_BOUNDS.personTurnReadMaxBytes) })],
+        removed: false,
+      },
+      { kind: "personLongAgo", at: longAgo, lines: [user(person), reply], removed: true },
+    ];
+    const keyOf = (index: number) => oneOffKey(40 + index);
+    const idOf = (index: number) => `${String(40 + index).padStart(8, "0")}-1111-4000-8000-000000000000`;
+    const transcriptOf = (index: number) => path.join(directory, `${idOf(index)}.jsonl`);
+    const archiveOf = (index: number) => `${transcriptOf(index)}.deleted.${NOW - 8 * HOUR_MS}`;
+    cases.forEach((entry, index) => {
+      const header = line({ type: "session", id: idOf(index), timestamp: "2026-07-01T00:00:00Z" });
+      writeFileSync(transcriptOf(index), `${[header, ...entry.lines].join("\n")}\n`);
+      utimesSync(transcriptOf(index), entry.at / 1_000, entry.at / 1_000);
+      if (entry.archive) {
+        writeFileSync(archiveOf(index), `${[header, ...entry.archive].join("\n")}\n`);
+        utimesSync(archiveOf(index), entry.at / 1_000, entry.at / 1_000);
+      }
+    });
+    const state = harness({
+      directory,
+      storeRows: cases.map((entry, index) => [keyOf(index), { sessionId: idOf(index), updatedAt: entry.at }]),
+      proofByKey: new Map(
+        cases.map((entry, index) => [
+          keyOf(index),
+          // Ambiguous, so no file is removed: what is judged is the session.
+          proof({
+            key: keyOf(index),
+            currentId: idOf(index),
+            lineageStatus: "ambiguous",
+            generations: [
+              {
+                sessionId: idOf(index),
+                variants: [
+                  { path: transcriptOf(index), kind: "live" as const, mtimeMs: entry.at },
+                  ...(entry.archive ? [{ path: archiveOf(index), kind: "deleted" as const, mtimeMs: entry.at }] : []),
+                ],
+              },
+            ],
+          }),
+        ]),
+      ),
+    });
+    const read: string[] = [];
+    const readTextFile = state.dependencies.readTextFile;
+    state.dependencies.readTextFile = (filePath) => {
+      read.push(filePath);
+      return readTextFile(filePath);
+    };
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    for (const [index, entry] of cases.entries()) {
+      expect({ kind: entry.kind, removed: !state.store.has(keyOf(index)) }).toEqual({
+        kind: entry.kind,
+        removed: entry.removed,
+      });
+    }
+    expect(result).toMatchObject({ removed: 4, removedOneOff: 4, deferred: 0 });
+    // Past 72 hours either cutoff removes it, so its transcript is not read;
+    // nor is one too large to read.
+    const longAgoIndex = cases.findIndex((entry) => entry.kind === "personLongAgo");
+    const tooLargeIndex = cases.findIndex((entry) => entry.kind === "tooLargeToRead");
+    expect(read).not.toContain(transcriptOf(longAgoIndex));
+    expect(read).not.toContain(transcriptOf(tooLargeIndex));
+    expect(read).toContain(archiveOf(cases.findIndex((entry) => entry.kind === "personInArchive")));
+  });
+
+  it("keeps a one-off session a person pins, archives, titles, files or trashes while its run is under way", async () => {
+    // None of these marks moves a time the deletes compare, so each is made
+    // where the run awaits something: while it captures the proofs, after it
+    // read 1p.db and before it chose six hours, and while its Store delete
+    // waits for the store lock, after the run's last look at 1p.db before it
+    // deletes anything.
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    const db = getChatCatalogDb();
+    const sevenHours = new Date(NOW - 7 * HOUR_MS).toISOString();
+    const at = new Date(NOW).toISOString();
+    db.prepare(`INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).run(
+      "a-person-s-project",
+      "A person's project",
+      at,
+      at,
+    );
+    const catalogueRow = db.prepare(`SELECT isPinned, isArchived, titleSource FROM session_index WHERE sessionKey = ?`);
+    const readRow = (key: string) =>
+      catalogueRow.get(key) as { isPinned: number; isArchived: number; titleSource: string | null } | undefined;
+    // Each mark as its writer makes it, and how to see it is still there.
+    const marks = {
+      pinned: {
+        make: (key: string) => {
+          sessionIndexSetPinned(key, true);
+        },
+        still: (key: string) => readRow(key)?.isPinned === 1,
+      },
+      archived: {
+        make: (key: string) => {
+          sessionIndexSetArchivedMany([key], true);
+        },
+        still: (key: string) => readRow(key)?.isArchived === 1,
+      },
+      titled: {
+        make: (key: string) => {
+          db.prepare(`UPDATE session_index SET title = 'A title', titleSource = 'user' WHERE sessionKey = ?`).run(key);
+        },
+        still: (key: string) => readRow(key)?.titleSource === "user",
+      },
+      filed: {
+        make: (key: string) => {
+          db.prepare(`INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)`).run(
+            key,
+            "a-person-s-project",
+            at,
+          );
+        },
+        still: (key: string) =>
+          db.prepare(`SELECT 1 FROM session_projects WHERE session_key = ? AND project_id = ?`).get(
+            key,
+            "a-person-s-project",
+          ) !== undefined,
+      },
+      trashed: {
+        make: (key: string, sessionId: string) => {
+          db.prepare(
+            `INSERT INTO trash_index (entityType, entityKey, projectId, deletedAt, snapshotVersion, snapshotJson)
+             VALUES ('chat', ?, 'default', ?, 1, ?)`,
+          ).run(key, at, JSON.stringify({ sessionKey: key, agentId: "passthrough", currentSessionId: sessionId }));
+        },
+        still: (key: string) =>
+          db.prepare(`SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?`).get(key) !== undefined,
+      },
+    };
+    type Mark = keyof typeof marks;
+    const moments = ["capture", "storeDelete"] as const;
+    const cases: Array<{ kind: string; mark?: Mark; moment?: (typeof moments)[number] }> = [
+      { kind: "control" },
+      ...moments.flatMap((moment) =>
+        (Object.keys(marks) as Mark[]).map((mark) => ({ kind: `${mark}:${moment}`, mark, moment })),
+      ),
+    ];
+    const keyOf = (index: number) => oneOffKey(60 + index);
+    const idOf = (index: number) => `marked-late-${index}`;
+    cases.forEach((_, index) => {
+      db.prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, ?, 'passthrough', ?, ?)`,
+      ).run(keyOf(index), idOf(index), sevenHours, sevenHours);
+    });
+    const state = harness({
+      directory,
+      storeRows: cases.map((_, index) => [keyOf(index), { sessionId: idOf(index), updatedAt: NOW - 7 * HOUR_MS }]),
+      proofByKey: new Map(
+        cases.map((_, index) => [
+          keyOf(index),
+          proof({ key: keyOf(index), currentId: idOf(index), lineageStatus: "current_absent" }),
+        ]),
+      ),
+    });
+    const markAt = (moment: (typeof moments)[number], key: string) => {
+      const index = cases.findIndex((_, candidate) => keyOf(candidate) === key);
+      const entry = cases[index];
+      if (entry?.mark && entry.moment === moment) {
+        marks[entry.mark].make(key, idOf(index));
+      }
+    };
+    const {
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+    const prepareProofCapture = overrides.prepareProofCapture;
+    overrides.prepareProofCapture = async (captureParams) => {
+      await prepareProofCapture(captureParams);
+      markAt("capture", captureParams.sessionKey);
+    };
+    const storeDeletes: string[] = [];
+    const deleteStoreEntry = overrides.deleteStoreEntry;
+    overrides.deleteStoreEntry = async (storePath, sessionKey, expectation) => {
+      storeDeletes.push(sessionKey);
+      const removed = await deleteStoreEntry(storePath, sessionKey, expectation);
+      markAt("storeDelete", sessionKey);
+      return removed;
+    };
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    for (const [index, entry] of cases.entries()) {
+      const key = keyOf(index);
+      expect({
+        kind: entry.kind,
+        store: state.store.has(key),
+        catalogue: readRow(key) !== undefined,
+        marked: entry.mark ? marks[entry.mark].still(key) : null,
+        storeDeleteTried: storeDeletes.includes(key),
+      }).toEqual({
+        kind: entry.kind,
+        store: entry.mark !== undefined,
+        catalogue: entry.mark !== undefined,
+        marked: entry.mark ? true : null,
+        // A mark made while the proofs were captured is seen before anything
+        // is deleted; one made during the Store delete puts the row back.
+        storeDeleteTried: entry.moment !== "capture",
+      });
+    }
+    expect(result).toMatchObject({ removed: 1, removedOneOff: 1, deferred: 0 });
+  });
+
+  it("keeps a one-off session a person titles in the Store while its delete waits, and reads a corrupt row's title", async () => {
+    // Real sessions.db and 1p.db. A title is written straight to the Store's
+    // title columns, as the store lock's title write does before its 1p.db
+    // mirror, so only the Store shows it.
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    try {
+      const storePath = path.join(directory, "sessions.json");
+      const sevenHours = NOW - 7 * HOUR_MS;
+      const longAgo = NOW - 72 * HOUR_MS - 1;
+      const cases: Array<{
+        kind: string;
+        at: number;
+        corrupt?: boolean;
+        titled?: "user";
+        titledBeforeDelete?: "user" | "auto";
+        removed: boolean;
+      }> = [
+        { kind: "control", at: sevenHours, removed: true },
+        { kind: "titledBeforeDelete", at: sevenHours, titledBeforeDelete: "user", removed: false },
+        { kind: "autoTitledBeforeDelete", at: sevenHours, titledBeforeDelete: "auto", removed: true },
+        { kind: "corruptControl", at: sevenHours, corrupt: true, removed: true },
+        { kind: "corruptTitled", at: sevenHours, corrupt: true, titled: "user", removed: false },
+        // Judged by 72 hours from the start, so its title does not keep it for good.
+        { kind: "corruptTitledLongAgo", at: longAgo, corrupt: true, titled: "user", removed: true },
+        { kind: "corruptTitledBeforeDelete", at: sevenHours, corrupt: true, titledBeforeDelete: "user", removed: false },
+      ];
+      const keyOf = (index: number) => oneOffKey(80 + index);
+      const idOf = (index: number) => `store-titled-${index}`;
+      for (const [index, entry] of cases.entries()) {
+        await SessionStore.upsert(storePath, keyOf(index), { sessionId: idOf(index), updatedAt: entry.at } as never);
+        if (entry.titled) {
+          dbSetTitle({ storePath, sessionKey: keyOf(index), title: "A title", source: entry.titled });
+        }
+      }
+      // A data_json that does not read as an entry, on a row the store has
+      // already migrated, so it stays a live corrupt row with its title
+      // columns as they are. It is JSON, an array, since the store's indexes
+      // parse data_json.
+      const { DatabaseSync } = requireNodeSqlite();
+      const raw = new DatabaseSync(path.join(root, "sessions.db"));
+      for (const [index, entry] of cases.entries()) {
+        if (entry.corrupt) {
+          raw
+            .prepare(`UPDATE sessions SET data_json = '[]', updated_at = ? WHERE agent_id = 'passthrough' AND session_key = ?`)
+            .run(entry.at, keyOf(index));
+        }
+      }
+      raw.close();
+      const state = harness({
+        directory,
+        proofByKey: new Map(
+          cases.map((_, index) => [
+            keyOf(index),
+            proof({ key: keyOf(index), currentId: idOf(index), lineageStatus: "current_absent" }),
+          ]),
+        ),
+      });
+      const {
+        listStoreRows: _useDefaultStoreListing,
+        deleteStoreEntry: _useDefaultStoreDelete,
+        deleteCorruptStoreEntry: _useDefaultCorruptDelete,
+        restoreStoreEntryIfAbsent: _useDefaultStoreRestore,
+        captureMetadataIdentity: _useDefaultIdentityGuard,
+        deleteMetadataExact: _useDefaultMetadataDelete,
+        ...overrides
+      } = state.dependencies;
+      // The title lands after the run's last read of the row, before its
+      // delete takes the store lock.
+      const titledAlready = new Set<string>();
+      overrides.readStoreEntry = (readPath, sessionKey) => {
+        const read = SessionStore.getStrict(readPath, sessionKey);
+        const source = cases[cases.findIndex((_, index) => keyOf(index) === sessionKey)]?.titledBeforeDelete;
+        if (source && !titledAlready.has(sessionKey)) {
+          titledAlready.add(sessionKey);
+          dbSetTitle({ storePath: readPath, sessionKey, title: "A title", source });
+        }
+        return read;
+      };
+
+      const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+      for (const [index, entry] of cases.entries()) {
+        const read = SessionStore.getStrict(storePath, keyOf(index));
+        const titleSource =
+          read.state === "found" ? read.entry.titleSource : read.state === "corrupt" ? read.titleSource : undefined;
+        expect({ kind: entry.kind, removed: read.state === "missing", titleSource }).toEqual({
+          kind: entry.kind,
+          removed: entry.removed,
+          titleSource: entry.removed ? undefined : "user",
+        });
+      }
+      expect(result).toMatchObject({ removed: 4, removedOneOff: 3, deferred: 0 });
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
+  });
+
+  it("puts a one-off session's Store row back with its title when a person touches it while its Store delete runs", async () => {
+    // Real sessions.db and 1p.db. The title columns sit outside data_json, so
+    // the row has to come back with them as well as with its data.
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    try {
+      const storePath = path.join(directory, "sessions.json");
+      const db = getChatCatalogDb();
+      const sevenHours = NOW - 7 * HOUR_MS;
+      const titledAt = new Date(NOW - 8 * HOUR_MS).toISOString();
+      const at = new Date(NOW).toISOString();
+      const cases: Array<{ kind: string; mark?: (key: string, sessionId: string) => void }> = [
+        { kind: "control" },
+        {
+          kind: "pinned",
+          mark: (key) => {
+            sessionIndexSetPinned(key, true);
+          },
+        },
+        {
+          kind: "trashed",
+          mark: (key, sessionId) => {
+            db.prepare(
+              `INSERT INTO trash_index (entityType, entityKey, projectId, deletedAt, snapshotVersion, snapshotJson)
+               VALUES ('chat', ?, 'default', ?, 1, ?)`,
+            ).run(key, at, JSON.stringify({ sessionKey: key, agentId: "passthrough", currentSessionId: sessionId }));
+          },
+        },
+      ];
+      const keyOf = (index: number) => oneOffKey(100 + index);
+      const idOf = (index: number) => `title-put-back-${index}`;
+      for (const [index] of cases.entries()) {
+        await SessionStore.upsert(storePath, keyOf(index), { sessionId: idOf(index), updatedAt: sevenHours } as never);
+        dbSetTitle({ storePath, sessionKey: keyOf(index), title: "Generated", source: "auto", timestamp: titledAt });
+        db.prepare(
+          `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+           VALUES (?, ?, 'passthrough', ?, ?)`,
+        ).run(keyOf(index), idOf(index), new Date(sevenHours).toISOString(), new Date(sevenHours).toISOString());
+      }
+      const state = harness({
+        directory,
+        proofByKey: new Map(
+          cases.map((_, index) => [
+            keyOf(index),
+            proof({ key: keyOf(index), currentId: idOf(index), lineageStatus: "current_absent" }),
+          ]),
+        ),
+      });
+      const {
+        listStoreRows: _useDefaultStoreListing,
+        readStoreEntry: _useDefaultStoreRead,
+        restoreStoreEntryIfAbsent: _useDefaultStoreRestore,
+        captureMetadataIdentity: _useDefaultIdentityGuard,
+        deleteMetadataExact: _useDefaultMetadataDelete,
+        ...overrides
+      } = state.dependencies;
+      // The mark lands while the Store delete holds the store lock, after the
+      // run's last look at 1p.db before it deletes anything.
+      overrides.deleteStoreEntry = async (deletePath, sessionKey, expectation) => {
+        const removed = await SessionStore.deleteIfSessionId(deletePath, sessionKey, expectation.sessionId, {
+          expectedUpdatedAt: expectation.updatedAt,
+          expectedSessionFile: expectation.sessionFile,
+          keepUserTitle: expectation.keepUserTitle,
+        });
+        const index = cases.findIndex((_, candidate) => keyOf(candidate) === sessionKey);
+        cases[index]?.mark?.(sessionKey, idOf(index));
+        return removed;
+      };
+
+      const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+      for (const [index, entry] of cases.entries()) {
+        const read = SessionStore.getStrict(storePath, keyOf(index));
+        expect({
+          kind: entry.kind,
+          store:
+            read.state === "found"
+              ? {
+                  sessionId: read.entry.sessionId,
+                  title: read.entry.title,
+                  titleSource: read.entry.titleSource,
+                  titleUpdatedAt: read.entry.titleUpdatedAt,
+                }
+              : read.state,
+          catalogue: db.prepare(`SELECT 1 FROM session_index WHERE sessionKey = ?`).get(keyOf(index)) !== undefined,
+        }).toEqual({
+          kind: entry.kind,
+          store: entry.mark
+            ? { sessionId: idOf(index), title: "Generated", titleSource: "auto", titleUpdatedAt: titledAt }
+            : "missing",
+          catalogue: entry.mark !== undefined,
+        });
+      }
+      expect(result).toMatchObject({ removed: 1, removedOneOff: 1, deferred: 0 });
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
+  });
+
+  it("reads a corrupt Store row's title when only the catalogue finds the session", async () => {
+    // Real sessions.db and 1p.db. The Store listing shows none of these rows,
+    // as when it has not reached them yet, so the catalogue source reads each
+    // Store row and judges it.
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    try {
+      const storePath = path.join(directory, "sessions.json");
+      const db = getChatCatalogDb();
+      const sevenHours = NOW - 7 * HOUR_MS;
+      const longAgo = NOW - 72 * HOUR_MS - 1;
+      const cases: Array<{ kind: string; at: number; titled?: "user"; removed: boolean }> = [
+        { kind: "control", at: sevenHours, removed: true },
+        { kind: "titled", at: sevenHours, titled: "user", removed: false },
+        // Judged by 72 hours, so it goes, and its delete is not refused for the title.
+        { kind: "titledLongAgo", at: longAgo, titled: "user", removed: true },
+      ];
+      const keyOf = (index: number) => oneOffKey(120 + index);
+      const idOf = (index: number) => `catalogue-corrupt-${index}`;
+      for (const [index, entry] of cases.entries()) {
+        await SessionStore.upsert(storePath, keyOf(index), { sessionId: idOf(index), updatedAt: entry.at } as never);
+        if (entry.titled) {
+          dbSetTitle({ storePath, sessionKey: keyOf(index), title: "A title", source: entry.titled });
+        }
+        db.prepare(
+          `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+           VALUES (?, ?, 'passthrough', ?, ?)`,
+        ).run(keyOf(index), idOf(index), new Date(entry.at).toISOString(), new Date(entry.at).toISOString());
+      }
+      // As in the test above: JSON that is not an entry, on a migrated row.
+      const { DatabaseSync } = requireNodeSqlite();
+      const raw = new DatabaseSync(path.join(root, "sessions.db"));
+      for (const [index, entry] of cases.entries()) {
+        raw
+          .prepare(`UPDATE sessions SET data_json = '[]', updated_at = ? WHERE agent_id = 'passthrough' AND session_key = ?`)
+          .run(entry.at, keyOf(index));
+      }
+      raw.close();
+      const state = harness({
+        directory,
+        proofByKey: new Map(
+          cases.map((_, index) => [
+            keyOf(index),
+            proof({ key: keyOf(index), currentId: idOf(index), lineageStatus: "current_absent" }),
+          ]),
+        ),
+      });
+      const {
+        readStoreEntry: _useDefaultStoreRead,
+        deleteCorruptStoreEntry: _useDefaultCorruptDelete,
+        listExpiredCatalogueRows: _useDefaultCatalogueListing,
+        captureMetadataIdentity: _useDefaultIdentityGuard,
+        deleteMetadataExact: _useDefaultMetadataDelete,
+        ...overrides
+      } = state.dependencies;
+      overrides.listStoreRows = () => ({ rows: [], corruptRows: [], scanned: 0 });
+
+      const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+      for (const [index, entry] of cases.entries()) {
+        expect({ kind: entry.kind, removed: SessionStore.getStrict(storePath, keyOf(index)).state === "missing" }).toEqual(
+          { kind: entry.kind, removed: entry.removed },
+        );
+      }
+      expect(result).toMatchObject({ removed: 2, removedOneOff: 1, deferred: 0 });
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
+  });
+});
+
+/** A clock eight days on: files written now are a day past seven days by their ctime. */
+const LEFTOVER_RUN_AT = Date.now() + 8 * DAY_MS;
+const SEVEN_DAYS_MS = 7 * DAY_MS;
+
+describe("leftovers: preserved quarantines and orphan transcripts (#10)", () => {
+  let sessionsDbOverrideActive = false;
+
+  afterEach(() => {
+    if (sessionsDbOverrideActive) {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+      sessionsDbOverrideActive = false;
+    }
+    vi.unstubAllEnvs();
+  });
+
+  /**
+   * A store directory with real stores behind it: sessions.db, 1p.db. Every
+   * reference check runs as it does in production, through the default
+   * dependencies; a test sets only the clock and, where it says, lstat.
+   */
+  function leftoverStore(directoryValue?: string) {
+    const directory = directoryValue ?? realpathSync(createDirectoryTree());
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    sessionsDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "1p.db"));
+    chatCatalogOverrideActive = true;
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    const storePath = path.join(directory, "sessions.json");
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const run = (at: number, overrides: Partial<PassthroughReaperDependencies> = {}) =>
+      reapPassthroughSessionsOnce(log, { now: () => at, resolvePassthroughStorePath: () => storePath, ...overrides });
+    return { directory, storePath, log, run };
+  }
+
+  /** A Store row the run sees as fresh, so it is a reference and never a candidate. */
+  async function storeRow(storePath: string, sessionKey: string, entry: { sessionId: string; sessionFile?: string }) {
+    await SessionStore.upsert(storePath, sessionKey, { ...entry, updatedAt: LEFTOVER_RUN_AT } as never);
+  }
+
+  function catalogueRow(sessionKey: string, sessionId: string, agentId = "passthrough") {
+    const at = new Date(LEFTOVER_RUN_AT).toISOString();
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(sessionKey, sessionId, agentId, at, at);
+  }
+
+  function trashRow(entityKey: string, snapshot: Record<string, unknown>) {
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO trash_index (entityType, entityKey, projectId, deletedAt, snapshotVersion, snapshotJson)
+         VALUES ('chat', ?, 'default', ?, 1, ?)`,
+      )
+      .run(entityKey, new Date(LEFTOVER_RUN_AT).toISOString(), JSON.stringify(snapshot));
+  }
+
+  /** A `<id>.jsonl` whose header names `headerId`, last changed at `changedAt` by its mtime. */
+  function orphan(directory: string, id: string, changedAt: number, header: Record<string, unknown> = {}) {
+    const filePath = path.join(directory, `${id}.jsonl`);
+    writeFileSync(
+      filePath,
+      `${JSON.stringify({ type: "session", id, timestamp: "2026-07-01T00:00:00Z", ...header })}\n`,
+    );
+    utimesSync(filePath, changedAt / 1_000, changedAt / 1_000);
+    return { filePath, mtimeMs: statSync(filePath).mtimeMs };
+  }
+
+  /**
+   * A quarantine retireQuarantineManifest preserved: the moved-aside transcript
+   * and its manifest renamed to `.preserved`, with the time in its name when
+   * `stampMs` is given, as this build writes it, or none, as builds before #10
+   * did. The manifest's mtime is the time it was first written, which the
+   * rename kept; its ctime is now.
+   */
+  function preservedPair(
+    directory: string,
+    params: {
+      name: string;
+      generationId: string;
+      stampMs?: number;
+      originalPath?: string;
+      withTranscript?: boolean;
+      sessionKey?: string;
+    },
+  ) {
+    const quarantinePath = path.join(directory, `.passthrough-reaper-${params.name}.quarantine`);
+    let observation = { size: 1, mtimeMs: EXPIRED_AT, dev: 1, ino: 1 };
+    if (params.withTranscript !== false) {
+      transcript(quarantinePath, params.generationId);
+      const stat = statSync(quarantinePath);
+      observation = { size: stat.size, mtimeMs: stat.mtimeMs, dev: stat.dev, ino: stat.ino };
+    }
+    const sessionKey = params.sessionKey ?? `agent:passthrough:openai:${params.generationId}`;
+    const stamp = params.stampMs === undefined ? "" : `${params.stampMs}.`;
+    const preservedPath = `${quarantinePath}.json.${stamp}9f9f9f9f-9f9f-4f9f-8f9f-9f9f9f9f9f9f.preserved`;
+    writeFileSync(
+      preservedPath,
+      JSON.stringify({
+        version: 1,
+        sessionKey,
+        generationId: params.generationId,
+        originalPath: params.originalPath ?? path.join(directory, `${params.generationId}.jsonl`),
+        observedAtMs: EXPIRED_AT,
+        revalidations: 0,
+        failures: 2,
+        observation,
+      }),
+    );
+    utimesSync(preservedPath, EXPIRED_AT / 1_000, EXPIRED_AT / 1_000);
+    return { quarantinePath, preservedPath, sessionKey, ctimeMs: fs.lstatSync(preservedPath).ctimeMs };
+  }
+
+  /** A UUID that sorts by `index`; `tag`, a hex digit, keeps one test's apart from another's. */
+  const uuid = (index: number, tag = "a") => `${tag}${String(index).padStart(7, "0")}-0000-4000-8000-000000000000`;
+
+  it("reclaims a preserved quarantine seven days after the time in its name, and not a millisecond before", async () => {
+    const store = leftoverStore();
+    const stampMs = LEFTOVER_RUN_AT - SEVEN_DAYS_MS;
+    const pair = preservedPair(store.directory, { name: "stamped", generationId: uuid(1), stampMs });
+    // Beside it, what must stay: a young quarantine the drain owns, and a
+    // transcript the Store holds.
+    const young = writeQuarantine({
+      directory: store.directory,
+      name: "young",
+      generationId: uuid(2),
+      observedAtMs: LEFTOVER_RUN_AT,
+      withTranscript: true,
+    });
+    const held = orphan(store.directory, uuid(3), EXPIRED_AT);
+    await storeRow(store.storePath, "agent:passthrough:openai-user:holder", { sessionId: uuid(3) });
+    const before = readdirSync(store.directory).toSorted();
+
+    const early = await store.run(stampMs + SEVEN_DAYS_MS - 1);
+
+    // Its ctime alone is a day past seven days: the time in its name holds it.
+    expect(early).toMatchObject({ leftovers: "complete", preservedReclaimed: 0, preservedKept: 0 });
+    expect(readdirSync(store.directory).toSorted()).toEqual(before);
+
+    const due = await store.run(stampMs + SEVEN_DAYS_MS + 1);
+
+    expect(due).toMatchObject({ leftovers: "complete", preservedReclaimed: 1, preservedKept: 0 });
+    expect(due.leftoverBytes).toBeGreaterThan(0);
+    // The pair, and nothing else.
+    expect(readdirSync(store.directory).toSorted()).toEqual(
+      before.filter((name) => ![path.basename(pair.preservedPath), path.basename(pair.quarantinePath)].includes(name)),
+    );
+    expect(existsSync(young.manifestPath) && existsSync(young.quarantinePath) && existsSync(held.filePath)).toBe(true);
+  });
+
+  it("dates a preserved quarantine from a build before #10, which has no time in its name, by its ctime and never its mtime", async () => {
+    const store = leftoverStore();
+    // Its mtime is when the manifest was first written, months ago; a rename
+    // kept it. The ctime is when it was preserved.
+    const pair = preservedPair(store.directory, { name: "unstamped", generationId: uuid(4) });
+
+    const early = await store.run(pair.ctimeMs + SEVEN_DAYS_MS - 1);
+
+    expect(early).toMatchObject({ preservedReclaimed: 0, preservedKept: 0 });
+    expect(existsSync(pair.preservedPath) && existsSync(pair.quarantinePath)).toBe(true);
+
+    const due = await store.run(pair.ctimeMs + SEVEN_DAYS_MS + 1);
+
+    expect(due).toMatchObject({ preservedReclaimed: 1 });
+    expect(existsSync(pair.preservedPath) || existsSync(pair.quarantinePath)).toBe(false);
+  });
+
+  it("stamps a manifest it preserves with the time it preserved it", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    // A manifest that does not parse is preserved on its first visit.
+    const quarantinePath = path.join(directory, ".passthrough-reaper-garbled.quarantine");
+    writeFileSync(`${quarantinePath}.json`, "{ not json");
+    const state = harness({ directory, proofByKey: new Map() });
+    const at = NOW + 5 * HOUR_MS;
+    state.dependencies.now = () => at;
+
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    const preserved = readdirSync(directory).filter((name) => name.endsWith(".preserved"));
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]).toMatch(
+      new RegExp(`^\\.passthrough-reaper-garbled\\.quarantine\\.json\\.${at}\\.[0-9a-f-]{36}\\.preserved$`),
+    );
+  });
+
+  it("keeps a preserved quarantine while anything names its session or its generation", async () => {
+    const store = leftoverStore();
+    const ids = Object.fromEntries(
+      [
+        "control",
+        "storeKey",
+        "catalogueKey",
+        "trashKey",
+        "storeGeneration",
+        "otherAgentCatalogue",
+        "trashSnapshot",
+        "oldSpelledSessionFile",
+        "originalBack",
+        "liveManifest",
+      ].map((kind, index) => [kind, uuid(10 + index, "b")]),
+    ) as Record<string, string>;
+    const pairs = Object.fromEntries(
+      Object.entries(ids).map(([kind, generationId]) => [
+        kind,
+        preservedPair(store.directory, { name: kind, generationId }),
+      ]),
+    );
+    await storeRow(store.storePath, pairs.storeKey.sessionKey, { sessionId: uuid(90, "c") });
+    catalogueRow(pairs.catalogueKey.sessionKey, uuid(91, "c"));
+    trashRow(pairs.trashKey.sessionKey, { agentId: "passthrough", sessionKey: pairs.trashKey.sessionKey });
+    await storeRow(store.storePath, "agent:passthrough:openai-user:repointed", { sessionId: ids.storeGeneration });
+    catalogueRow("agent:main:aa:mirror", ids.otherAgentCatalogue, "main");
+    trashRow("agent:main:aa:trashed", { agentId: "main", generationIds: [ids.trashSnapshot] });
+    await storeRow(store.storePath, "agent:passthrough:openai-user:old-spelling", {
+      sessionId: uuid(92, "c"),
+      sessionFile: path.join(path.dirname(store.directory), "..", "..", ".easy-old", `${ids.oldSpelledSessionFile}.jsonl`),
+    });
+    transcript(path.join(store.directory, `${ids.originalBack}.jsonl`), ids.originalBack);
+    // Young, so the drain only reads it.
+    writeFileSync(
+      `${pairs.liveManifest.quarantinePath}.json`,
+      quarantineManifest({
+        directory: store.directory,
+        generationId: ids.liveManifest,
+        observedAtMs: LEFTOVER_RUN_AT,
+      }),
+    );
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    expect(result).toMatchObject({ leftovers: "complete", preservedReclaimed: 1, preservedKept: 9 });
+    for (const [kind, pair] of Object.entries(pairs)) {
+      const kept = existsSync(pair.preservedPath) && existsSync(pair.quarantinePath);
+      expect({ kind, kept }).toEqual({ kind, kept: kind !== "control" });
+    }
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "keeps a preserved quarantine whose transcript is back, under the old spelling of the state directory its manifest uses",
+    async () => {
+      const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-leftover-alias-")));
+      temporaryDirectories.push(root);
+      const home = path.join(root, "home");
+      const sessions = path.join("agents", "passthrough", "sessions");
+      const real = path.join(home, ".1p", sessions);
+      mkdirSync(real, { recursive: true });
+      symlinkSync(".1p", path.join(home, ".easy"));
+      const store = leftoverStore(real);
+      const back = uuid(30, "d");
+      const gone = uuid(31, "d");
+      const kept = preservedPair(real, {
+        name: "back",
+        generationId: back,
+        originalPath: path.join(home, ".easy", sessions, `${back}.jsonl`),
+      });
+      const reclaimed = preservedPair(real, {
+        name: "gone",
+        generationId: gone,
+        originalPath: path.join(home, ".easy", sessions, `${gone}.jsonl`),
+      });
+      transcript(path.join(real, `${back}.jsonl`), back);
+
+      const result = await store.run(LEFTOVER_RUN_AT);
+
+      expect(result).toMatchObject({ preservedReclaimed: 1, preservedKept: 1 });
+      expect(existsSync(kept.preservedPath) && existsSync(kept.quarantinePath)).toBe(true);
+      expect(existsSync(reclaimed.preservedPath) || existsSync(reclaimed.quarantinePath)).toBe(false);
+    },
+  );
+
+  it("deletes an orphan transcript and its archives seven days after it last changed, and not a millisecond before", async () => {
+    const store = leftoverStore();
+    const id = uuid(40, "e");
+    const changedAt = LEFTOVER_RUN_AT - SEVEN_DAYS_MS;
+    const live = orphan(store.directory, id, changedAt);
+    const archives = [`${id}.jsonl.deleted.2026-07-02T00-00-00.000Z`, `${id}.jsonl.reset.2026-07-03T00-00-00.000Z`].map(
+      (name) => {
+        const archivePath = path.join(store.directory, name);
+        transcript(archivePath, id);
+        return archivePath;
+      },
+    );
+    // Old files that are not passthrough transcripts by their names.
+    const bystanders = [
+      "notes.jsonl",
+      `${id.toUpperCase()}.jsonl`,
+      `${id}-topic-7.jsonl`,
+      `${id}.jsonl.bak`,
+      `${id}.jsonl.lock`,
+    ].map((name) => {
+      const filePath = path.join(store.directory, name);
+      writeFileSync(filePath, `${JSON.stringify({ type: "session", id })}\n`);
+      utimesSync(filePath, EXPIRED_AT / 1_000, EXPIRED_AT / 1_000);
+      return filePath;
+    });
+
+    const early = await store.run(live.mtimeMs + SEVEN_DAYS_MS - 1);
+
+    expect(early).toMatchObject({ leftovers: "complete", orphansRemoved: 0, orphansKept: 0 });
+    expect([live.filePath, ...archives].every((filePath) => existsSync(filePath))).toBe(true);
+
+    const due = await store.run(live.mtimeMs + SEVEN_DAYS_MS + 1);
+
+    expect(due).toMatchObject({ leftovers: "complete", orphansRemoved: 1, orphansKept: 0 });
+    expect([live.filePath, ...archives].some((filePath) => existsSync(filePath))).toBe(false);
+    expect(bystanders.filter((filePath) => !existsSync(filePath))).toEqual([]);
+  });
+
+  it("holds an orphan seven days from its ctime when a rename brought it back with an old mtime", async () => {
+    const store = leftoverStore();
+    // As restoring it from quarantine would leave it: a months-old mtime.
+    const restored = orphan(store.directory, uuid(41, "e"), EXPIRED_AT);
+    const ctimeMs = fs.lstatSync(restored.filePath).ctimeMs;
+
+    const early = await store.run(ctimeMs + SEVEN_DAYS_MS - 1);
+
+    expect(early).toMatchObject({ orphansRemoved: 0, orphansKept: 0 });
+    expect(existsSync(restored.filePath)).toBe(true);
+
+    const due = await store.run(ctimeMs + SEVEN_DAYS_MS + 1);
+
+    expect(due).toMatchObject({ orphansRemoved: 1 });
+    expect(existsSync(restored.filePath)).toBe(false);
+  });
+
+  it("keeps an orphan whose header is not its own passthrough session", async () => {
+    const store = leftoverStore();
+    const otherId = orphan(store.directory, uuid(50, "f"), EXPIRED_AT, { id: uuid(59, "f") });
+    const notASession = orphan(store.directory, uuid(51, "f"), EXPIRED_AT, { type: "message" });
+    const empty = path.join(store.directory, `${uuid(52, "f")}.jsonl`);
+    writeFileSync(empty, "");
+    utimesSync(empty, EXPIRED_AT / 1_000, EXPIRED_AT / 1_000);
+    const control = orphan(store.directory, uuid(53, "f"), EXPIRED_AT);
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    expect(result).toMatchObject({ orphansRemoved: 1, orphansKept: 3 });
+    expect([otherId.filePath, notASession.filePath, empty].every((filePath) => existsSync(filePath))).toBe(true);
+    expect(existsSync(control.filePath)).toBe(false);
+  });
+
+  it("keeps an orphan while anything names its generation", async () => {
+    const store = leftoverStore();
+    const kinds = [
+      "control",
+      "storeSessionId",
+      "storeSessionFile",
+      "oldSpelledSessionFile",
+      "passthroughCatalogue",
+      "otherAgentCatalogue",
+      "trashSnapshot",
+      "liveManifest",
+      "preservedManifest",
+    ];
+    const ids = Object.fromEntries(kinds.map((kind, index) => [kind, uuid(60 + index, "a")])) as Record<string, string>;
+    const files = Object.fromEntries(
+      kinds.map((kind) => [kind, orphan(store.directory, ids[kind], EXPIRED_AT).filePath]),
+    ) as Record<string, string>;
+    await storeRow(store.storePath, "agent:passthrough:openai-user:by-id", { sessionId: ids.storeSessionId });
+    await storeRow(store.storePath, "agent:passthrough:openai-user:by-file", {
+      sessionId: uuid(95, "c"),
+      sessionFile: files.storeSessionFile,
+    });
+    await storeRow(store.storePath, "agent:passthrough:openai-user:by-old-file", {
+      sessionId: uuid(96, "c"),
+      sessionFile: path.join(path.dirname(store.directory), "..", "..", ".easy-old", `${ids.oldSpelledSessionFile}.jsonl`),
+    });
+    catalogueRow("agent:passthrough:openai-user:catalogued", ids.passthroughCatalogue);
+    catalogueRow("agent:main:aa:catalogued", ids.otherAgentCatalogue, "main");
+    trashRow("agent:main:aa:trashed", { agentId: "main", currentSessionId: ids.trashSnapshot });
+    writeQuarantine({
+      directory: store.directory,
+      name: "names-orphan",
+      generationId: ids.liveManifest,
+      observedAtMs: LEFTOVER_RUN_AT,
+      withTranscript: false,
+    });
+    preservedPair(store.directory, {
+      name: "names-orphan-preserved",
+      generationId: ids.preservedManifest,
+      stampMs: LEFTOVER_RUN_AT,
+    });
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    // Each of them is named, so none is an orphan: none is counted as kept.
+    expect(result).toMatchObject({ leftovers: "complete", orphansRemoved: 1, orphansKept: 0 });
+    for (const kind of kinds) {
+      expect({ kind, kept: existsSync(files[kind]) }).toEqual({ kind, kept: kind !== "control" });
+    }
+  });
+
+  /** The sessions.db the leftover store's runs open. */
+  function sessionsDbFile(directory: string): string {
+    return path.join(path.dirname(path.dirname(path.dirname(directory))), "sessions.db");
+  }
+
+  /**
+   * A sessions.db from before v3 holding Store rows whose data_json is not
+   * JSON. The store's own migration moves them to sessions_quarantine when a
+   * run first opens it (quarantineMalformedSessionRows), as it did on tenants.
+   */
+  function malformedStoreRows(directory: string, rows: Array<{ agentId?: string; sessionKey: string; dataJson: string }>) {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(sessionsDbFile(directory));
+    db.exec(`
+      CREATE TABLE sessions (
+        agent_id     TEXT NOT NULL,
+        session_key  TEXT NOT NULL,
+        updated_at   INTEGER NOT NULL DEFAULT 0,
+        data_json    TEXT NOT NULL,
+        PRIMARY KEY (agent_id, session_key)
+      );
+      CREATE TABLE sessions_meta (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+    `);
+    const insert = db.prepare("INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)");
+    for (const row of rows) {
+      insert.run(row.agentId ?? "passthrough", row.sessionKey, 1, row.dataJson);
+    }
+    db.close();
+  }
+
+  it("keeps an orphan and a preserved quarantine while a Store row quarantined for malformed JSON names them", async () => {
+    const store = leftoverStore();
+    const ids = {
+      control: uuid(1, "e"),
+      byId: uuid(2, "e"),
+      byFile: uuid(3, "e"),
+      preservedControl: uuid(4, "e"),
+      preservedByKey: uuid(5, "e"),
+    };
+    const files = {
+      control: orphan(store.directory, ids.control, EXPIRED_AT).filePath,
+      byId: orphan(store.directory, ids.byId, EXPIRED_AT).filePath,
+      byFile: orphan(store.directory, ids.byFile, EXPIRED_AT).filePath,
+    };
+    const stampMs = LEFTOVER_RUN_AT - SEVEN_DAYS_MS;
+    const preservedControl = preservedPair(store.directory, {
+      name: "quarantined-control",
+      generationId: ids.preservedControl,
+      stampMs,
+    });
+    // A key with no UUID in it, so only the key itself can name it.
+    const preservedByKey = preservedPair(store.directory, {
+      name: "quarantined-by-key",
+      generationId: ids.preservedByKey,
+      stampMs,
+      sessionKey: "agent:passthrough:openai-user:quarantined-session",
+    });
+    // A page and more of rows that name nothing ahead of the ones that do, so
+    // those are found on a later page.
+    const filler = Array.from({ length: PASSTHROUGH_REAPER_BOUNDS.leftoverQuarantinedRowPageRows + 50 }, (_, index) => ({
+      sessionKey: `agent:passthrough:openai-user:filler-${index}`,
+      dataJson: `{"sessionId":"${uuid(index, "f")}"`,
+    }));
+    malformedStoreRows(store.directory, [
+      ...filler,
+      { sessionKey: "agent:passthrough:openai-user:broken-by-id", dataJson: `{"sessionId":"${ids.byId}","updatedAt":` },
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:broken-by-file",
+        dataJson: `{"sessionId":"","sessionFile":"/home/node/.easy/agents/passthrough/sessions/${ids.byFile}.jsonl`,
+      },
+      { sessionKey: preservedByKey.sessionKey, dataJson: "{" },
+    ]);
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(sessionsDbFile(store.directory));
+    const quarantined = db.prepare("SELECT COUNT(*) AS count FROM sessions_quarantine").get() as { count: number };
+    db.close();
+    expect(quarantined.count).toBe(filler.length + 3);
+    expect(result).toMatchObject({
+      leftovers: "complete",
+      orphansRemoved: 1,
+      orphansKept: 0,
+      preservedReclaimed: 1,
+      preservedKept: 1,
+    });
+    expect({
+      control: existsSync(files.control),
+      byId: existsSync(files.byId),
+      byFile: existsSync(files.byFile),
+      preservedControl: existsSync(preservedControl.preservedPath),
+      preservedByKey: existsSync(preservedByKey.preservedPath) && existsSync(preservedByKey.quarantinePath),
+    }).toEqual({ control: false, byId: true, byFile: true, preservedControl: false, preservedByKey: true });
+  });
+
+  it("keeps every old orphan while sessions_quarantine cannot be read, and judges them once it can", async () => {
+    const store = leftoverStore();
+    const file = orphan(store.directory, uuid(6, "e"), EXPIRED_AT).filePath;
+    // A table by that name the page cannot read: it has no data_json.
+    const { DatabaseSync } = requireNodeSqlite();
+    const seed = new DatabaseSync(sessionsDbFile(store.directory));
+    seed.exec(`CREATE TABLE sessions_quarantine (agent_id TEXT NOT NULL, session_key TEXT NOT NULL)`);
+    seed.close();
+
+    const first = await store.run(LEFTOVER_RUN_AT);
+
+    expect(first).toMatchObject({ orphansRemoved: 0, orphansKept: 1 });
+    expect(existsSync(file)).toBe(true);
+    expect(store.log.warn).toHaveBeenCalledWith(expect.stringContaining("leftover reference scan failed"));
+
+    const repair = new DatabaseSync(sessionsDbFile(store.directory));
+    repair.exec(`DROP TABLE sessions_quarantine`);
+    repair.close();
+    const second = await store.run(LEFTOVER_RUN_AT);
+
+    expect(second).toMatchObject({ leftovers: "complete", orphansRemoved: 1 });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("stays quiet about a month-old operator chat, which its Store row names and so is no orphan", async () => {
+    const store = leftoverStore();
+    const generationId = uuid(75, "b");
+    const chat = orphan(store.directory, generationId, EXPIRED_AT);
+    // Never expired, so the batches pass it by, and untouched for a month.
+    await SessionStore.upsert(store.storePath, `agent:passthrough:aa:${uuid(76, "b")}`, {
+      sessionId: generationId,
+      sessionFile: chat.filePath,
+      updatedAt: LEFTOVER_RUN_AT - 30 * DAY_MS,
+    } as never);
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    expect(result).toMatchObject({ leftovers: "complete", orphansRemoved: 0, orphansKept: 0, stopReason: "backlog_empty" });
+    expect(existsSync(chat.filePath)).toBe(true);
+    // A run that found nothing and left nothing writes no line.
+    expect(store.log.info).not.toHaveBeenCalled();
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "keeps an orphan a Store row names through the symlink the store path is spelled with",
+    async () => {
+      const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-orphan-alias-")));
+      temporaryDirectories.push(root);
+      const home = path.join(root, "home");
+      const sessions = path.join("agents", "passthrough", "sessions");
+      const real = path.join(home, ".1p", sessions);
+      mkdirSync(real, { recursive: true });
+      symlinkSync(".1p", path.join(home, "state-link"));
+      const spelled = path.join(home, "state-link", sessions);
+      const store = leftoverStore(real);
+      // The Store's own spelling of its directory: through the link.
+      const spelledStorePath = path.join(spelled, "sessions.json");
+      const named = uuid(70, "b");
+      const unnamed = uuid(71, "b");
+      orphan(real, named, EXPIRED_AT);
+      orphan(real, unnamed, EXPIRED_AT);
+      await storeRow(spelledStorePath, "agent:passthrough:openai-user:linked", {
+        sessionId: uuid(97, "c"),
+        sessionFile: path.join(spelled, `${named}.jsonl`),
+      });
+
+      const result = await store.run(LEFTOVER_RUN_AT, { resolvePassthroughStorePath: () => spelledStorePath });
+
+      expect(result).toMatchObject({ orphansRemoved: 1, orphansKept: 0 });
+      expect(existsSync(path.join(real, `${named}.jsonl`))).toBe(true);
+      expect(existsSync(path.join(real, `${unnamed}.jsonl`))).toBe(false);
+    },
+  );
+
+  it("reports what the retention rules did on the run line, after the fields it always had", async () => {
+    const store = leftoverStore();
+    const oneOff = `agent:passthrough:openai:${uuid(80, "d")}`;
+    await SessionStore.upsert(store.storePath, oneOff, {
+      sessionId: uuid(81, "d"),
+      updatedAt: LEFTOVER_RUN_AT - 7 * HOUR_MS,
+    } as never);
+    preservedPair(store.directory, { name: "reported", generationId: uuid(82, "d") });
+    orphan(store.directory, uuid(83, "d"), EXPIRED_AT);
+    orphan(store.directory, uuid(84, "d"), EXPIRED_AT, { id: uuid(85, "d") });
+    // The real minter reads the state directory and the config home.
+    for (const name of ["PLAYER_ONE_HOME", "HOME", "USERPROFILE"]) {
+      vi.stubEnv(name, path.dirname(path.dirname(path.dirname(store.directory))));
+    }
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.dirname(path.dirname(path.dirname(store.directory))));
+
+    const result = await store.run(LEFTOVER_RUN_AT);
+
+    expect(result).toMatchObject({
+      removed: 1,
+      removedOneOff: 1,
+      leftovers: "complete",
+      preservedReclaimed: 1,
+      orphansRemoved: 1,
+      orphansKept: 1,
+    });
+    const lines = store.log.info.mock.calls.map(([line]) => String(line));
+    const runLine = lines.find((line) => line.includes("evt=passthrough_reaper_run"));
+    expect(runLine).toMatch(
+      new RegExp(
+        "^\\[passthrough-reaper\\] evt=passthrough_reaper_run batches=1 candidates=1 removed=1 " +
+          "drainedQuarantines=0 undrainedQuarantines=0 deferred=0 stopped=backlog_empty elapsedMs=\\d+ " +
+          "removedOneOff=1 leftovers=complete preservedReclaimed=1 preservedKept=0 " +
+          `orphansRemoved=1 orphansKept=1 leftoverBytes=${result.leftoverBytes}$`,
+      ),
+    );
+    expect(result.leftoverBytes).toBeGreaterThan(0);
+  });
+
+  /** A file the fake lstat calls young, so the walk looks at it and goes on. */
+  function youngStat(): fs.Stats {
+    return {
+      isFile: () => true,
+      isSymbolicLink: () => false,
+      size: 1,
+      dev: 1,
+      ino: 1,
+      mtimeMs: NOW,
+      ctimeMs: NOW,
+    } as unknown as fs.Stats;
+  }
+
+  /** A listing of `names` that does no I/O, as fs.Dir hands entries back. */
+  function fakeDirectory(names: readonly string[]) {
+    return async (_directory: string) =>
+      (async function* () {
+        for (const name of names) {
+          yield { name, isFile: () => true, isSymbolicLink: () => false };
+        }
+      })();
+  }
+
+  it("lists and looks at a bounded number of transcripts a run, yielding as it goes, and the next run goes on from there", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { leftoverOrphanVisitsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    const names = Array.from({ length: leftoverOrphanVisitsPerRun + 500 }, (_, index) => `${uuid(index, "c")}.jsonl`);
+    const state = harness({ directory, proofByKey: new Map() });
+    const ticker = macrotaskTicker();
+    // Shuffled, as a directory lists: the walk takes them in name order. The
+    // fake does no I/O, so only the sweep's own yields let a macrotask in.
+    const listing = fakeDirectory(names.toReversed());
+    const ticksAtOpen: number[] = [];
+    state.dependencies.openDirectory = async (directoryToList) => {
+      ticksAtOpen.push(ticker.read());
+      return listing(directoryToList);
+    };
+    const looked: Array<[name: string, tick: number]> = [];
+    const lstat = state.dependencies.lstat;
+    state.dependencies.lstat = async (filePath) => {
+      if (path.dirname(filePath) === directory && filePath.endsWith(".jsonl")) {
+        looked.push([path.basename(filePath), ticker.read()]);
+        return youngStat();
+      }
+      return lstat(filePath);
+    };
+
+    let first: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    let second: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    let firstLooked: Array<[string, number]>;
+    try {
+      first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      firstLooked = looked.splice(0);
+      second = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      ticker.stop();
+    }
+
+    expect(first).toMatchObject({ leftovers: "complete", orphansKept: 0 });
+    expect(second).toMatchObject({ leftovers: "complete" });
+    expect(firstLooked.map(([name]) => name)).toEqual(names.slice(0, leftoverOrphanVisitsPerRun));
+    expect(looked.map(([name]) => name)).toEqual([
+      ...names.slice(leftoverOrphanVisitsPerRun),
+      ...names.slice(0, leftoverOrphanVisitsPerRun - 500),
+    ]);
+    for (let index = 1; index < firstLooked.length; index += 1) {
+      expect(firstLooked[index][1]).toBeGreaterThan(firstLooked[index - 1][1]);
+    }
+    // The listing let one in at least every 512 of its 2,500 entries.
+    expect(firstLooked[0][1] - ticksAtOpen[0]).toBeGreaterThanOrEqual(Math.floor(names.length / 512));
+  });
+
+  it("stops on the run's work budget with transcripts left, and the next run goes on from the first it did not reach", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    const { runWorkBudgetMs } = PASSTHROUGH_REAPER_BOUNDS;
+    const names = Array.from({ length: 300 }, (_, index) => `${uuid(index, "d")}.jsonl`);
+    const state = harness({ directory, proofByKey: new Map() });
+    state.dependencies.openDirectory = fakeDirectory(names);
+    let clock = NOW;
+    state.dependencies.now = () => clock;
+    const looked: string[] = [];
+    const lstat = state.dependencies.lstat;
+    state.dependencies.lstat = async (filePath) => {
+      if (path.dirname(filePath) === directory && filePath.endsWith(".jsonl")) {
+        looked.push(path.basename(filePath));
+        // Each look costs a hundredth of the budget.
+        clock += runWorkBudgetMs / 100;
+        return youngStat();
+      }
+      return lstat(filePath);
+    };
+
+    const first = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    const firstLooked = looked.splice(0);
+    clock = NOW;
+    await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(first).toMatchObject({ leftovers: "partial", stopReason: "backlog_empty" });
+    expect(firstLooked.length).toBeGreaterThan(0);
+    expect(firstLooked.length).toBeLessThanOrEqual(100);
+    expect(looked[0]).toBe(names[firstLooked.length]);
+    expect(state.log.info).toHaveBeenCalledWith(expect.stringContaining("leftovers=partial"));
+  });
+
+  it("lists the store directory for the sweep asynchronously, letting other work in while it reads", async () => {
+    const store = leftoverStore();
+    const bystanders = 10_000;
+    for (let index = 0; index < bystanders; index += 1) {
+      writeFileSync(path.join(store.directory, `bystander-${String(index).padStart(5, "0")}.jsonl`), "");
+    }
+    orphan(store.directory, uuid(99, "e"), EXPIRED_AT);
+    const ticker = macrotaskTicker();
+    // From the drain's listing, which ends before any batch work, to the
+    // sweep's first look at a transcript, which follows its own listing.
+    let ticksAtDrainListing: number | undefined;
+    let ticksAtFirstLook: number | undefined;
+    const readdirSyncCalls = vi.spyOn(fs, "readdirSync");
+    const opendirSyncCalls = vi.spyOn(fs, "opendirSync");
+
+    let result: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      result = await store.run(LEFTOVER_RUN_AT, {
+        listDirectory: async (directory) => {
+          const names = await readdir(directory);
+          ticksAtDrainListing = ticker.read();
+          return names;
+        },
+        lstat: async (filePath) => {
+          if (filePath.endsWith(".jsonl")) {
+            ticksAtFirstLook ??= ticker.read();
+          }
+          return lstat(filePath);
+        },
+      });
+    } finally {
+      ticker.stop();
+    }
+
+    expect(result).toMatchObject({ leftovers: "complete", orphansRemoved: 1 });
+    const listedSync = [...readdirSyncCalls.mock.calls, ...opendirSyncCalls.mock.calls].filter(
+      ([listed]) => path.resolve(String(listed)) === store.directory,
+    );
+    expect(listedSync).toEqual([]);
+    // A turn of the event loop at least every 512 of its 10,002 entries.
+    expect((ticksAtFirstLook ?? 0) - (ticksAtDrainListing ?? 0)).toBeGreaterThanOrEqual(Math.floor(bystanders / 512));
+  });
+
+  /** Mid-write manifest names, which only the sweep's listing (faked here) holds: the drain never sees them. */
+  const midWriteManifest = (label: string) => `.passthrough-reaper-${label}.quarantine.json.1.tmp`;
+
+  it("keeps old orphans waiting until every listed quarantine manifest has been read, a bounded number a run", async () => {
+    const store = leftoverStore();
+    const { leftoverManifestReadsPerRun } = PASSTHROUGH_REAPER_BOUNDS;
+    const named = uuid(1, "9");
+    const control = uuid(2, "9");
+    const namedFile = orphan(store.directory, named, EXPIRED_AT).filePath;
+    const controlFile = orphan(store.directory, control, EXPIRED_AT).filePath;
+    // One more than a run reads, and the one read last names an orphan.
+    const manifests = Array.from({ length: leftoverManifestReadsPerRun + 1 }, (_, index) =>
+      midWriteManifest(`bound-${String(index).padStart(5, "0")}`),
+    );
+    const manifestNames = new Set(manifests);
+    const reads: string[] = [];
+    const overrides: Partial<PassthroughReaperDependencies> = {
+      openDirectory: fakeDirectory([...manifests, `${named}.jsonl`, `${control}.jsonl`]),
+      readTextFile: async (filePath) => {
+        const name = path.basename(filePath);
+        if (manifestNames.has(name)) {
+          reads.push(name);
+          return name === manifests.at(-1) ? JSON.stringify({ generationId: named }) : "{}";
+        }
+        return readFile(filePath, "utf8");
+      },
+    };
+
+    const first = await store.run(LEFTOVER_RUN_AT, overrides);
+
+    expect(reads).toHaveLength(leftoverManifestReadsPerRun);
+    expect(first).toMatchObject({ leftovers: "partial", orphansRemoved: 0, orphansKept: 0 });
+    expect(existsSync(namedFile) && existsSync(controlFile)).toBe(true);
+    expect(store.log.info).toHaveBeenCalledWith(expect.stringContaining("leftovers=partial"));
+
+    const second = await store.run(LEFTOVER_RUN_AT, overrides);
+
+    // Only the manifest left unread is read; it names one orphan, and the
+    // control goes.
+    expect(reads.slice(leftoverManifestReadsPerRun)).toEqual([manifests.at(-1)]);
+    expect(second).toMatchObject({ leftovers: "complete", orphansRemoved: 1, orphansKept: 0 });
+    expect(existsSync(namedFile)).toBe(true);
+    expect(existsSync(controlFile)).toBe(false);
+  });
+
+  it("keeps an old orphan while a quarantine manifest cannot be read, and judges it once it can", async () => {
+    const store = leftoverStore();
+    const id = uuid(3, "9");
+    const file = orphan(store.directory, id, EXPIRED_AT).filePath;
+    const locked = midWriteManifest("locked");
+    // Drained or renamed since the listing: it names nothing.
+    const gone = midWriteManifest("gone");
+    let readable = false;
+    const overrides: Partial<PassthroughReaperDependencies> = {
+      openDirectory: fakeDirectory([locked, gone, `${id}.jsonl`]),
+      readTextFile: async (filePath) => {
+        const name = path.basename(filePath);
+        if (name === locked) {
+          if (!readable) {
+            throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+          }
+          return "{}";
+        }
+        if (name === gone) {
+          throw Object.assign(new Error("no such file or directory"), { code: "ENOENT" });
+        }
+        return readFile(filePath, "utf8");
+      },
+    };
+
+    const first = await store.run(LEFTOVER_RUN_AT, overrides);
+
+    expect(first).toMatchObject({ leftovers: "partial", orphansRemoved: 0 });
+    expect(existsSync(file)).toBe(true);
+
+    readable = true;
+    const second = await store.run(LEFTOVER_RUN_AT, overrides);
+
+    expect(second).toMatchObject({ leftovers: "complete", orphansRemoved: 1 });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("writes no run line for leftovers it keeps for good, run after run, and names an unreadable preserved manifest once", async () => {
+    const store = leftoverStore();
+    const quarantinePath = path.join(store.directory, ".passthrough-reaper-garbled.quarantine");
+    transcript(quarantinePath, uuid(4, "9"));
+    const preservedPath = `${quarantinePath}.json.${LEFTOVER_RUN_AT - 8 * DAY_MS}.9f9f9f9f-9f9f-4f9f-8f9f-9f9f9f9f9f9f.preserved`;
+    writeFileSync(preservedPath, "{ not json");
+    // And a transcript whose header is not its own.
+    const misnamed = orphan(store.directory, uuid(5, "9"), EXPIRED_AT, { id: uuid(6, "9") }).filePath;
+
+    const results: Array<Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>> = [];
+    for (let run = 0; run < 3; run += 1) {
+      results.push(await store.run(LEFTOVER_RUN_AT + run * 10 * MINUTE_MS));
+    }
+
+    for (const result of results) {
+      expect(result).toMatchObject({
+        stopReason: "backlog_empty",
+        leftovers: "complete",
+        preservedReclaimed: 0,
+        preservedKept: 1,
+        orphansRemoved: 0,
+        orphansKept: 1,
+      });
+    }
+    expect(store.log.info).not.toHaveBeenCalled();
+    const warnings = store.log.warn.mock.calls.map(([line]) => String(line));
+    expect(warnings.filter((line) => line.includes("cannot be parsed"))).toEqual([
+      expect.stringContaining(preservedPath),
+    ]);
+    expect([preservedPath, quarantinePath, misnamed].every((filePath) => existsSync(filePath))).toBe(true);
+  });
+
+  it("reads each Trash page in a stretch that does not grow with the number of candidates", async () => {
+    leftoverStore();
+    const { leftoverTrashPageRows } = PASSTHROUGH_REAPER_BOUNDS;
+    const lower = uuid(7, "9");
+    const upper = uuid(8, "9");
+    const legacy = "legacy-generation-7";
+    const insert = getChatCatalogDb().prepare(
+      `INSERT INTO trash_index (entityType, entityKey, projectId, deletedAt, snapshotVersion, snapshotJson)
+       VALUES ('chat', ?, 'default', ?, 1, ?)`,
+    );
+    const deletedAt = new Date(LEFTOVER_RUN_AT).toISOString();
+    // Two full pages of snapshots of about 2KB, a few UUIDs each; three of
+    // them name a candidate, one in capitals.
+    for (let index = 0; index < leftoverTrashPageRows * 2; index += 1) {
+      const named = index === 10 ? legacy : index === 150 ? lower : index === 350 ? upper.toUpperCase() : uuid(index, "5");
+      insert.run(
+        `agent:main:aa:${uuid(index, "8")}`,
+        deletedAt,
+        JSON.stringify({
+          agentId: "main",
+          currentSessionId: uuid(index, "7"),
+          generationIds: [uuid(index, "6"), named],
+          padding: "x".repeat(1_800),
+        }),
+      );
+    }
+    // As many candidates as one run's walks can bring: 1,000 preserved and
+    // 2,000 orphans.
+    const ids = [
+      ...Array.from({ length: 2_997 }, (_, index) => uuid(index, "4")),
+      lower,
+      upper,
+      legacy,
+      "legacy-generation-8",
+    ];
+    const generations = ids.map((id) => ({ id, fileNames: [`${id}.jsonl`], filePaths: [] }));
+    // Once first, so opening the stores is not timed.
+    await PASSTHROUGH_LEFTOVER_QUERIES.scanGenerationReferences(generations.slice(0, 1), () => false);
+    const marks = [performance.now()];
+
+    const found = await PASSTHROUGH_LEFTOVER_QUERIES.scanGenerationReferences(generations, () => {
+      marks.push(performance.now());
+      return false;
+    });
+    marks.push(performance.now());
+
+    expect([...(found ?? [])].toSorted()).toEqual([legacy, lower, upper].toSorted());
+    // Each stretch between two looks at the clock is one page and a yield.
+    // Testing every id against every row made a page of these 140 to 240ms.
+    const stretches = marks.slice(1).map((mark, index) => mark - marks[index]);
+    expect(stretches.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...stretches)).toBeLessThan(50);
+  });
 });

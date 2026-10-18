@@ -60,12 +60,24 @@ export type SessionDbNamespacedRow = SessionDbRow & { namespace: string };
 export type SessionDbEntryReadResult =
   | { state: "found"; entry: SessionEntry }
   | { state: "missing" }
-  | { state: "corrupt"; updatedAt: number; identity: string }
+  | {
+      state: "corrupt";
+      updatedAt: number;
+      identity: string;
+      /**
+       * The row's titleSource column, which sits outside its data_json and so
+       * still reads. The passthrough reaper keeps a one-off session whose title
+       * a person gave it longer (#10).
+       */
+      titleSource?: SessionTitleSource | null;
+    }
   | { state: "unavailable" };
 export type SessionDbCorruptRow = {
   sessionKey: string;
   updatedAt: number;
   identity: string;
+  /** The row's titleSource column, as the strict read's corrupt state gives it. */
+  titleSource?: SessionTitleSource | null;
 };
 export type SessionDbListPage = {
   rows: SessionDbRow[];
@@ -1166,6 +1178,7 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
           state: "corrupt",
           updatedAt: row.updated_at,
           identity: corruptEntryIdentity(row.data_json),
+          titleSource: isSessionTitleSource(row.titleSource) ? row.titleSource : null,
         };
   } catch {
     return { state: "unavailable" };
@@ -1680,6 +1693,8 @@ export function dbDeleteCorruptEntryExact(params: {
   sessionKey: string;
   updatedAt: number;
   identity: string;
+  /** A row whose titleSource is `user` is a conflict, as a changed one is. */
+  keepUserTitle?: boolean;
 }): DeleteCorruptSessionDbEntryResult {
   const s = open();
   if (!s) {
@@ -1687,25 +1702,28 @@ export function dbDeleteCorruptEntryExact(params: {
   }
   try {
     const ns = sessionStoreNamespace(params.storePath);
-    const row = stmt(s, `SELECT updated_at, data_json FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
-      ns,
-      params.sessionKey,
-    ) as { updated_at: number; data_json: string } | undefined;
+    const row = stmt(
+      s,
+      `SELECT updated_at, data_json, titleSource FROM sessions WHERE agent_id = ? AND session_key = ?`,
+    ).get(ns, params.sessionKey) as { updated_at: number; data_json: string; titleSource: string | null } | undefined;
     if (!row) {
       return "missing";
     }
+    const keepUserTitle = params.keepUserTitle === true;
     if (
       row.updated_at !== params.updatedAt ||
       corruptEntryIdentity(row.data_json) !== params.identity ||
-      deserializeEntry(row.data_json)
+      deserializeEntry(row.data_json) ||
+      (keepUserTitle && row.titleSource === "user")
     ) {
       return "conflict";
     }
     const removed = stmt(
       s,
       `DELETE FROM sessions
-        WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?`,
-    ).run(ns, params.sessionKey, params.updatedAt, row.data_json);
+        WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?
+          AND (? = 0 OR titleSource IS NOT 'user')`,
+    ).run(ns, params.sessionKey, params.updatedAt, row.data_json, keepUserTitle ? 1 : 0);
     return Number(removed.changes ?? 0) === 1 ? "deleted" : "conflict";
   } catch {
     return "unavailable";
@@ -1819,6 +1837,7 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
         sessionKey: row.session_key,
         updatedAt: row.updated_at,
         identity: corruptEntryIdentity(row.data_json),
+        titleSource: isSessionTitleSource(row.titleSource) ? row.titleSource : null,
       });
     }
   }
@@ -2202,6 +2221,7 @@ export function dbListCombinedEntriesChunk(
         sessionKey: row.session_key,
         updatedAt: row.updated_at,
         identity: corruptEntryIdentity(row.data_json),
+        titleSource: isSessionTitleSource(row.titleSource) ? row.titleSource : null,
       });
     }
   }
@@ -2545,6 +2565,123 @@ export function dbReadEntriesBySessionIds(
     (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
   );
   return out;
+}
+
+/**
+ * Which of `sessionIds` some row's `sessionId` equals, and which of
+ * `sessionFiles` some row's stored `sessionFile` equals, in every namespace,
+ * over the two expression indexes. The passthrough reaper asks this before it
+ * deletes a transcript it found by listing a directory (#10), where a miss is
+ * taken as absence, so this throws rather than answering "none": when the
+ * store cannot be opened, and when the sessionFile index is missing.
+ */
+export function dbFindSessionReferences(
+  sessionIds: readonly string[],
+  sessionFiles: readonly string[],
+): { sessionIds: Set<string>; sessionFiles: Set<string> } {
+  const s = open();
+  if (!s) {
+    throw new Error("session_store_unavailable");
+  }
+  const lookup = (jsonPath: "$.sessionId" | "$.sessionFile", indexName: string, values: readonly string[]) => {
+    const found = new Set<string>();
+    const needles = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+    const chunkSize = 200;
+    for (let offset = 0; offset < needles.length; offset += chunkSize) {
+      const chunk = needles.slice(offset, offset + chunkSize);
+      const rows = stmt(
+        s,
+        `SELECT NULLIF(TRIM(json_extract(data_json, '${jsonPath}')), '') AS value
+           FROM sessions INDEXED BY ${indexName}
+          WHERE NULLIF(TRIM(json_extract(data_json, '${jsonPath}')), '') IN (${chunk.map(() => "?").join(", ")})`,
+      ).all(...chunk) as Array<{ value: unknown }>;
+      for (const row of rows) {
+        if (typeof row.value === "string") {
+          found.add(row.value);
+        }
+      }
+    }
+    return found;
+  };
+  return {
+    sessionIds: lookup("$.sessionId", "idx_sessions_session_id_json", sessionIds),
+    sessionFiles: lookup("$.sessionFile", "idx_sessions_session_file_json", sessionFiles),
+  };
+}
+
+/**
+ * One page of the stored `sessionFile` values that sort after `after`, in
+ * every namespace, in order, over `idx_sessions_session_file_json`. A value
+ * held by several rows can come back more than once. Throws when the store
+ * cannot be opened or the index is missing, like dbFindSessionReferences.
+ */
+export function dbListStoredSessionFilesPage(after: string, limit: number): string[] {
+  const s = open();
+  if (!s) {
+    throw new Error("session_store_unavailable");
+  }
+  const rows = stmt(
+    s,
+    `SELECT NULLIF(TRIM(json_extract(data_json, '$.sessionFile')), '') AS value
+       FROM sessions INDEXED BY idx_sessions_session_file_json
+      WHERE NULLIF(TRIM(json_extract(data_json, '$.sessionFile')), '') > ?
+      ORDER BY NULLIF(TRIM(json_extract(data_json, '$.sessionFile')), '')
+      LIMIT ?`,
+  ).all(after, limit) as Array<{ value: unknown }>;
+  return rows.flatMap((row) => (typeof row.value === "string" ? [row.value] : []));
+}
+
+/** One row of sessions_quarantine, its data_json as the raw text it was moved aside with. */
+export type SessionQuarantineRow = {
+  /** Where the next page starts. */
+  rowid: number;
+  agentId: string;
+  sessionKey: string;
+  dataText: string;
+};
+
+/** A column's value as text: a blob byte for byte, so no ASCII it holds is lost. */
+function quarantineColumnText(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value instanceof Uint8Array) {
+    return Buffer.from(value).toString("latin1");
+  }
+  return typeof value === "number" || typeof value === "bigint" ? String(value) : "";
+}
+
+/**
+ * One page of sessions_quarantine, the Store rows a migration moved aside
+ * because their data_json was not JSON (quarantineMalformedSessionRows), after
+ * rowid `afterRowid`, in rowid order. The rowid and not the key is the cursor:
+ * a value of any type sorts after itself by it, and a blob key, which sorts
+ * after every text, would otherwise hand back its own page again. No rows when
+ * no migration ever quarantined one, since the table is made only then. The
+ * passthrough reaper takes each row as a reference that keeps a transcript
+ * (#10), so this throws rather than answering "none": when the store cannot be
+ * opened, and when the table is there and cannot be read.
+ */
+export function dbListQuarantinedSessionRowsPage(afterRowid: number, limit: number): SessionQuarantineRow[] {
+  const s = open();
+  if (!s) {
+    throw new Error("session_store_unavailable");
+  }
+  const table = stmt(s, `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions_quarantine'`).get();
+  if (!table) {
+    return [];
+  }
+  const rows = stmt(
+    s,
+    `SELECT rowid AS rowid, agent_id, session_key, data_json FROM sessions_quarantine
+      WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+  ).all(afterRowid, limit) as Array<{ rowid: unknown; agent_id: unknown; session_key: unknown; data_json: unknown }>;
+  return rows.map((row) => ({
+    rowid: Number(row.rowid),
+    agentId: quarantineColumnText(row.agent_id),
+    sessionKey: quarantineColumnText(row.session_key),
+    dataText: quarantineColumnText(row.data_json),
+  }));
 }
 
 export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {

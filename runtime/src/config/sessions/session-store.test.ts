@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { SessionStore } from "./session-store.js";
-import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
+import { closeSessionsDb, dbSetTitle, setSessionsDbPathForTests } from "./sessions-db.js";
 import { getActiveSessionMaintenanceWarning } from "./store-maintenance.js";
 import { countSessionEntriesNewerThan } from "./store.js";
 import type { SessionEntry } from "./types.js";
@@ -134,6 +134,76 @@ describe("SessionStore provider", () => {
     ).toBe("deleted");
     expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({
       state: "missing",
+    });
+  });
+
+  it("keeps an entry whose title a person gave it when the delete asks, and reads a corrupt row's title (#10)", async () => {
+    await SessionStore.upsert(storePath, "agent:main:titled", entry("titled", 1));
+    await SessionStore.upsert(storePath, "agent:main:auto", entry("auto", 1));
+    await SessionStore.upsert(storePath, "agent:main:corrupt-titled", entry("corrupt-titled", 2));
+    dbSetTitle({ storePath, sessionKey: "agent:main:titled", title: "Mine", source: "user" });
+    dbSetTitle({ storePath, sessionKey: "agent:main:auto", title: "Generated", source: "auto" });
+    dbSetTitle({ storePath, sessionKey: "agent:main:corrupt-titled", title: "Mine", source: "user" });
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const database = new DatabaseSync(databasePath);
+    database
+      .prepare(`UPDATE sessions SET data_json = ? WHERE agent_id = ? AND session_key = ?`)
+      .run("[]", "main", "agent:main:corrupt-titled");
+    database.close();
+
+    // The title columns sit outside data_json, so a corrupt row's still read.
+    const strict = SessionStore.getStrict(storePath, "agent:main:corrupt-titled");
+    expect(strict).toMatchObject({ state: "corrupt", titleSource: "user" });
+    if (strict.state !== "corrupt") {
+      throw new Error("expected corrupt row");
+    }
+    expect(SessionStore.listPage(storePath, { order: "oldest", limit: 10 }).corruptRows).toEqual([
+      expect.objectContaining({ sessionKey: "agent:main:corrupt-titled", titleSource: "user" }),
+    ]);
+    const corrupt = { updatedAt: strict.updatedAt, identity: strict.identity };
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, "agent:main:titled", "titled", { keepUserTitle: true }),
+    ).toBe("conflict");
+    expect(await SessionStore.deleteIfSessionId(storePath, "agent:main:auto", "auto", { keepUserTitle: true })).toBe(
+      "deleted",
+    );
+    expect(
+      await SessionStore.deleteCorrupt(storePath, "agent:main:corrupt-titled", { ...corrupt, keepUserTitle: true }),
+    ).toBe("conflict");
+    expect(SessionStore.getStrict(storePath, "agent:main:titled")).toMatchObject({
+      state: "found",
+      entry: { titleSource: "user" },
+    });
+    // Not asked, a person's title is no conflict.
+    expect(await SessionStore.deleteIfSessionId(storePath, "agent:main:titled", "titled")).toBe("deleted");
+    expect(await SessionStore.deleteCorrupt(storePath, "agent:main:corrupt-titled", corrupt)).toBe("deleted");
+  });
+
+  it("puts a deleted entry back with its title columns, and leaves a key that has an entry again alone (#10)", async () => {
+    await SessionStore.upsert(storePath, "agent:main:titled", entry("titled", 1));
+    await SessionStore.upsert(storePath, "agent:main:taken", entry("taken", 1));
+    const titledAt = "2026-10-18T00:00:00.000Z";
+    for (const sessionKey of ["agent:main:titled", "agent:main:taken"]) {
+      dbSetTitle({ storePath, sessionKey, title: "Generated", source: "auto", timestamp: titledAt });
+    }
+    const titled = SessionStore.get(storePath, "agent:main:titled")!;
+    const taken = SessionStore.get(storePath, "agent:main:taken")!;
+    expect(await SessionStore.deleteIfSessionId(storePath, "agent:main:titled", "titled")).toBe("deleted");
+    expect(await SessionStore.deleteIfSessionId(storePath, "agent:main:taken", "taken")).toBe("deleted");
+    // The second key is written again before the restore comes.
+    await SessionStore.upsert(storePath, "agent:main:taken", entry("newer", 2));
+
+    await SessionStore.restoreIfAbsent(storePath, "agent:main:titled", titled);
+    await SessionStore.restoreIfAbsent(storePath, "agent:main:taken", taken);
+
+    expect(SessionStore.getStrict(storePath, "agent:main:titled")).toMatchObject({
+      state: "found",
+      entry: { sessionId: "titled", title: "Generated", titleSource: "auto", titleUpdatedAt: titledAt },
+    });
+    expect(SessionStore.getStrict(storePath, "agent:main:taken")).toMatchObject({
+      state: "found",
+      entry: { sessionId: "newer", title: null, titleSource: null, titleUpdatedAt: null },
     });
   });
 

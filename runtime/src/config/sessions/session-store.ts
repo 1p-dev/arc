@@ -23,6 +23,7 @@ import {
   refreshSessionTitleCache,
   reconcileSessionStoreTitle,
   recordSessionMetaFromInbound,
+  restoreSessionStoreEntryIfAbsent,
   setSessionStoreTitle,
   updateLastRoute,
   updateSessionStoreEntry,
@@ -146,6 +147,14 @@ export const SessionStore = {
     return mutateSessionStoreEntry({ storePath, sessionKey, mutate });
   },
 
+  /**
+   * Put back an entry deleted a moment ago, its title columns included, unless
+   * the key has an entry again.
+   */
+  restoreIfAbsent(storePath: string, sessionKey: string, entry: SessionEntry): Promise<SessionEntry | null> {
+    return restoreSessionStoreEntryIfAbsent({ storePath, sessionKey, entry });
+  },
+
   /** Point-write one entry and synchronously commit or restore it under one lock. */
   mutateWithCommit(params: {
     storePath: string;
@@ -179,6 +188,7 @@ export const SessionStore = {
     expectation?: {
       expectedUpdatedAt?: number;
       expectedSessionFile?: string | null;
+      keepUserTitle?: boolean;
     },
   ): ReturnType<typeof deleteSessionStoreEntryIfSessionId> {
     return deleteSessionStoreEntryIfSessionId({
@@ -193,7 +203,7 @@ export const SessionStore = {
   deleteCorrupt(
     storePath: string,
     sessionKey: string,
-    expectation: { updatedAt: number; identity: string },
+    expectation: { updatedAt: number; identity: string; keepUserTitle?: boolean },
   ): ReturnType<typeof deleteCorruptSessionStoreEntryExact> {
     return deleteCorruptSessionStoreEntryExact({
       storePath,
