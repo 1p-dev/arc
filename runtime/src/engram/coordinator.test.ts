@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  __resetMaintenanceRegistrationsForTest,
+  type MaintenanceScheduler,
+  startMaintenanceScheduler,
+} from "../gateway/maintenance-scheduler.js";
+import { __resetPeriodicTasksForTest, takePeriodicTasksSinceLastRead } from "../infra/periodic-tasks.js";
+import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
@@ -266,6 +272,10 @@ afterEach(() => {
     db.close();
   }
   releaseLeakedCoreBridge();
+  // The scan's job and the periodic names are process-wide too: a test that
+  // fails before stop() must not leave them to the next one.
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
   vi.useRealTimers();
 });
 
@@ -2962,7 +2972,8 @@ describe("Engram coordinator safety loop", () => {
       }),
       injectHealthCheck,
     );
-    adapter.listMemorySpaces = () => scan.promise;
+    const listMemorySpaces = vi.fn(() => scan.promise);
+    adapter.listMemorySpaces = listMemorySpaces;
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
@@ -2973,10 +2984,12 @@ describe("Engram coordinator safety loop", () => {
     const internal = coordinator as unknown as {
       started: boolean;
       kickHealth(): void;
+      runScheduledScan(context: { requested: boolean }): Promise<void>;
     };
     internal.started = true;
-    coordinator.kick();
+    const blockedScan = internal.runScheduledScan({ requested: false });
     await flushMicrotasks();
+    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
     vi.setSystemTime(BASE_TIME + 10 * 60_000);
     internal.kickHealth();
     await flushMicrotasks();
@@ -2985,6 +2998,7 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
     scan.resolve([]);
     await flushMicrotasks();
+    await blockedScan;
   });
 
   it("bounds a hung asynchronous inventory scan and waits an hour before retrying", async () => {
@@ -3004,14 +3018,17 @@ describe("Engram coordinator safety loop", () => {
       notifyOperator,
       getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
     });
+    // The scan's scheduled run on the maintenance scheduler, which keeps the
+    // hour's wait; an operator's Run now skips it.
     const internal = coordinator as unknown as {
       started: boolean;
-      tick(): Promise<void>;
+      runScheduledScan(context: { requested: boolean }): Promise<void>;
       resolveDispatchState(): Promise<{ pause: { paused: boolean; code: string | null } }>;
     };
+    const scheduledScan = () => internal.runScheduledScan({ requested: false });
 
     internal.started = true;
-    const scan = internal.tick();
+    const scan = scheduledScan();
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(30_000);
     await scan;
@@ -3027,12 +3044,12 @@ describe("Engram coordinator safety loop", () => {
     });
 
     vi.setSystemTime(BASE_TIME + 30_000 + 59 * 60_000);
-    await internal.tick();
+    await scheduledScan();
     expect(listMemorySpaces).toHaveBeenCalledTimes(1);
 
     const firstRetryAt = BASE_TIME + 30_000 + 60 * 60_000;
     vi.setSystemTime(firstRetryAt);
-    const repeatedScan = internal.tick();
+    const repeatedScan = scheduledScan();
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(30_000);
     await repeatedScan;
@@ -3041,7 +3058,7 @@ describe("Engram coordinator safety loop", () => {
 
     adapter.listMemorySpaces = () => [];
     vi.setSystemTime(firstRetryAt + 30_000 + 60 * 60_000);
-    await internal.tick();
+    await scheduledScan();
     await expect(internal.resolveDispatchState()).resolves.toMatchObject({
       pause: { paused: false, code: null },
     });
@@ -4149,5 +4166,239 @@ describe("Engram coordinator safety loop", () => {
     });
     expect(coordinator.cancelQueueItem(lowestPriorityId)).toBe(true);
     expect(listEngramQueue({}, db).total).toBe(204);
+  });
+});
+
+// The Memory Space scan is a job on the gateway's maintenance scheduler (#13).
+// It once rode the 5s dispatch tick as a check of nextScanAt, on a bare
+// setInterval, and its once-a-minute stall on mai (275-450ms over 15 Spaces on
+// a loaded NAS) was reported with no name.
+describe("the Memory Space scan on the maintenance scheduler", () => {
+  let gateway: MaintenanceScheduler;
+  const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+  const noWork = {
+    hasWork: false,
+    inboxFiles: 0,
+    pendingKeys: [] as string[],
+    hasZoneWork: false,
+  };
+
+  beforeEach(() => {
+    __resetMaintenanceRegistrationsForTest();
+    gateway = startMaintenanceScheduler({ jobs: [], acceptRegistrations: true, log: quiet });
+  });
+
+  afterEach(() => {
+    void gateway.stop({ timeoutMs: 0 });
+  });
+
+  async function settle(): Promise<void> {
+    for (let index = 0; index < 50; index += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  function scanAdapter(
+    slugs: readonly string[],
+    inspectPending: EngramRuntimeAdapter["inspectPending"] = vi.fn(async () => noWork),
+  ): EngramRuntimeAdapter {
+    const adapter = createAdapter(inspectPending, undefined, slugs);
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
+    return adapter;
+  }
+
+  const scanJob = () => gateway.snapshot().jobs.find((job) => job.name === "engram-memory-scan");
+
+  it("scans at start, then once a scan interval on the scheduler and never from the 5s tick, until stop takes it off", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = scanAdapter(["legal-memory"]);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    await coordinator.start();
+    await settle();
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(1);
+    expect(scanJob()).toMatchObject({ intervalMs: 60_000 });
+    expect(gateway.tasks.listTasks().tasks.find((task) => task.name === "engram-memory-scan")).toMatchObject({
+      label: "Memory Space scan",
+      description:
+        "Checks each Memory Space for new inbox notes and files to organize, and queues a sleep run when one is due.",
+      pausable: true,
+    });
+
+    // Eleven dispatch ticks go by without a scan.
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(3);
+
+    await coordinator.stop();
+    expect(scanJob()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(3);
+  });
+
+  it("holds the scheduler's queue for the whole scan, and names it in flight, as it does both 5s ticks", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    let answer = (): void => {};
+    const adapter = scanAdapter(
+      ["legal-memory"],
+      vi.fn(
+        () =>
+          new Promise<typeof noWork>((resolve) => {
+            answer = () => resolve(noWork);
+          }),
+      ),
+    );
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    await coordinator.start();
+    await settle();
+    expect(takePeriodicTasksSinceLastRead()).toContain("engram-memory-scan");
+    answer();
+    await settle();
+    expect(takePeriodicTasksSinceLastRead()).not.toContain("engram-memory-scan");
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(takePeriodicTasksSinceLastRead()).toEqual(
+      expect.arrayContaining(["engram-coordinator-tick", "engram-health-tick"]),
+    );
+
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(2);
+    expect(gateway.snapshot().running?.name).toBe("engram-memory-scan");
+    expect(takePeriodicTasksSinceLastRead()).toContain("engram-memory-scan");
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gateway.snapshot().running).toBeNull();
+    expect(scanJob()).toMatchObject({ runs: 1, lastOutcome: "ok" });
+    await coordinator.stop();
+  });
+
+  it("yields a turn of the loop between two Memory Spaces once a stretch passes its slice", async () => {
+    const db = createDb();
+    const slugs = ["space-a", "space-b", "space-c"];
+    seedSpaces(db, slugs);
+    let clock = 0;
+    const monotonic = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const turns = vi.spyOn(globalThis, "setImmediate");
+    const inspected: string[] = [];
+    const adapter = scanAdapter(
+      slugs,
+      vi.fn(async (slug: string) => {
+        inspected.push(slug);
+        // Each Space holds the loop for 30ms, past the 20ms slice.
+        clock += 30;
+        return noWork;
+      }),
+    );
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    try {
+      await coordinator.start();
+      await settle();
+      // The scan waits for its turn after the first Space.
+      expect(inspected).toEqual(["space-a"]);
+      for (let turn = 0; turn < 10 && inspected.length < slugs.length; turn += 1) {
+        await vi.advanceTimersByTimeAsync(1);
+        await settle();
+      }
+      expect(inspected).toEqual(slugs);
+      // One turn between each two Spaces, since each one fills a slice.
+      expect(turns).toHaveBeenCalledTimes(2);
+      await coordinator.stop();
+    } finally {
+      turns.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  it("control: a scan that stays inside its slice runs in one go", async () => {
+    const db = createDb();
+    const slugs = ["space-a", "space-b", "space-c"];
+    seedSpaces(db, slugs);
+    const turns = vi.spyOn(globalThis, "setImmediate");
+    const adapter = scanAdapter(slugs);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+
+    try {
+      await coordinator.start();
+      await settle();
+      expect(adapter.inspectPending).toHaveBeenCalledTimes(3);
+      expect(turns).not.toHaveBeenCalled();
+      await coordinator.stop();
+    } finally {
+      turns.mockRestore();
+    }
+  });
+
+  it("moves to a new scan interval when an operator changes it, and scans straight away", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = scanAdapter(["legal-memory"]);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    await coordinator.start();
+    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(1);
+
+    coordinator.updateSettings({ scanIntervalSeconds: 300 });
+    await settle();
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(2);
+    expect(scanJob()).toMatchObject({ intervalMs: 300_000 });
+    const snapshot = await coordinator.snapshot();
+    expect(snapshot.nextScanAt).toBe(Date.now() + 300_000);
+
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(3);
+    await coordinator.stop();
+  });
+
+  it("after a failed inventory scan, waits out the hour on schedule but scans on Run now", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = scanAdapter(["legal-memory"]);
+    const listMemorySpaces = vi.fn(() => {
+      throw new Error("orchestration store unavailable");
+    });
+    adapter.listMemorySpaces = listMemorySpaces;
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    await coordinator.start();
+    await settle();
+    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
+    expect(scanJob()?.runs).toBeGreaterThanOrEqual(9);
+
+    expect(gateway.tasks.runNow("engram-memory-scan")).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listMemorySpaces).toHaveBeenCalledTimes(2);
+    await coordinator.stop();
+  });
+
+  it("lets a scheduled scan waiting for its tick go when the coordinator stops, so the job is not left in flight", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const adapter = scanAdapter(["legal-memory"]);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    await coordinator.start();
+    await settle();
+    const internal = coordinator as unknown as { ticking: boolean };
+
+    // A dispatch tick that has not ended holds the scan back.
+    internal.ticking = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(gateway.snapshot().running?.name).toBe("engram-memory-scan");
+
+    await coordinator.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gateway.snapshot().running).toBeNull();
+    expect(adapter.inspectPending).toHaveBeenCalledTimes(1);
   });
 });

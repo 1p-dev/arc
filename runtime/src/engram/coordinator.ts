@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { registerMaintenanceJob, type MaintenanceRunContext } from "../gateway/maintenance-scheduler.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
+import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { getDiskSafeguardStatus } from "../infra/resource-monitor.js";
@@ -117,6 +119,22 @@ import type {
 const log = createSubsystemLogger("engram-coordinator");
 const ENGRAM_AGENT_ID = "engram";
 const COORDINATOR_TICK_MS = 5_000;
+/**
+ * The Memory Space scan's job on the gateway's maintenance scheduler, and the
+ * name a blocked line gives it. The scan once rode the 5s dispatch tick as a
+ * check of `nextScanAt`, on a bare `setInterval` the periodic seam never saw,
+ * so its per-minute stall (one macrotask over every Memory Space's contracts,
+ * inbox and zones) was reported with no name at all.
+ */
+const MEMORY_SPACE_SCAN_JOB = "engram-memory-scan";
+const COORDINATOR_TICK_TASK = "engram-coordinator-tick";
+const HEALTH_TICK_TASK = "engram-health-tick";
+/**
+ * How long one stretch of the scan may hold the loop before it yields a turn,
+ * between two Memory Spaces. Each Space's inspection is synchronous file
+ * reads, so the scan is bounded by yielding between Spaces, not inside one.
+ */
+const MEMORY_SPACE_SCAN_SLICE_MS = 20;
 const LAUNCH_LEASE_MS = 5 * 60_000;
 const RUN_WATCH_POLL_MS = 30_000;
 const CONTINUATION_ADOPTION_GRACE_MS = 250;
@@ -133,6 +151,16 @@ const MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN = 4;
 const TARGET_ABORT_TIMEOUT_MS = 10_000;
 
 type Timer = ReturnType<typeof setInterval>;
+
+// Monotonic, so a wall-clock step neither cuts a scan slice short nor stretches it.
+const monotonicNow = (): number => performance.now();
+
+/** One turn of the event loop: timers and I/O callbacks waiting behind the scan run first. */
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+type ScanWaiter = { resolve: () => void; reject: (error: unknown) => void };
 
 type EngramCompletionOutcome = {
   status: "completed" | "partial" | "faulted";
@@ -232,6 +260,14 @@ export class EngramCoordinator {
 
   private tickTimer: Timer | null = null;
   private healthTimer: Timer | null = null;
+  private tickInFlight: Promise<void> | null = null;
+  private healthTickInFlight: Promise<void> | null = null;
+  /** Takes the scan's job off the maintenance scheduler; null while it is not on it. */
+  private unregisterScanJob: (() => void) | null = null;
+  /** A Memory Space scan asked for and not started yet; the next tick runs it. */
+  private scanRequested = false;
+  /** Callers waiting for the scan the next tick runs. */
+  private scanWaiters: ScanWaiter[] = [];
   private unregisterCoreBridge: (() => void) | null = null;
   private started = false;
   private startedAt: number | null = null;
@@ -310,10 +346,20 @@ export class EngramCoordinator {
       await this.notifyFault(first.slug, reason, getEngramCoordinatorSettings(this.db));
     }
 
-    this.tickTimer = this.setIntervalFn(() => this.kick(), COORDINATOR_TICK_MS);
+    // Through the periodic seam, so a block while either tick is open names it.
+    this.tickTimer = this.setIntervalFn(
+      () => runPeriodicTask(COORDINATOR_TICK_TASK, () => this.startTick()),
+      COORDINATOR_TICK_MS,
+    );
     this.tickTimer.unref?.();
-    this.healthTimer = this.setIntervalFn(() => this.kickHealth(), COORDINATOR_TICK_MS);
+    this.healthTimer = this.setIntervalFn(
+      () => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()),
+      COORDINATOR_TICK_MS,
+    );
     this.healthTimer.unref?.();
+    // The first scan runs now, as it always has, and the scan's job takes the
+    // cadence from there.
+    this.scanSoon();
     this.kick();
     this.kickHealth();
   }
@@ -334,6 +380,14 @@ export class EngramCoordinator {
     if (this.healthTimer) {
       this.clearIntervalFn(this.healthTimer);
       this.healthTimer = null;
+    }
+    this.unregisterScanJob?.();
+    this.unregisterScanJob = null;
+    // No tick will start for a scan still waiting, so its callers are let go
+    // here; the scheduler's run must not stay in flight for the next coordinator.
+    this.scanRequested = false;
+    for (const waiter of this.scanWaiters.splice(0)) {
+      waiter.resolve();
     }
     const active = this.activeQueueItems();
     if (active.length > 0) {
@@ -360,23 +414,115 @@ export class EngramCoordinator {
   }
 
   kick(): void {
+    void this.startTick();
+  }
+
+  /**
+   * Starts a tick, or marks one to follow the tick in flight, and returns the
+   * tick in flight, for the periodic seam to count as open. Never rejects.
+   */
+  private startTick(): Promise<void> | undefined {
     if (!this.started) {
-      return;
+      return undefined;
     }
     if (this.ticking) {
       this.kickPending = true;
-      return;
+      return this.tickInFlight ?? undefined;
     }
     this.ticking = true;
-    void this.tick()
+    const tick = this.tick()
       .catch((error) => log.warn(`coordinator tick failed: ${asError(error)}`))
       .finally(() => {
         this.ticking = false;
+        this.tickInFlight = null;
         if (this.kickPending) {
           this.kickPending = false;
           queueMicrotask(() => this.kick());
         }
       });
+    this.tickInFlight = tick;
+    return tick;
+  }
+
+  /**
+   * Puts the Memory Space scan on the gateway's maintenance scheduler (#13) at
+   * the configured interval, its first run one interval from now, replacing
+   * the registration it had. A refused registration leaves the scans that are
+   * asked for (start, settings changes) and is logged: the coordinator keeps
+   * dispatching either way.
+   */
+  private registerScanJob(): void {
+    this.unregisterScanJob?.();
+    this.unregisterScanJob = null;
+    const intervalMs = getEngramCoordinatorSettings(this.db).scanIntervalSeconds * 1_000;
+    try {
+      this.unregisterScanJob = registerMaintenanceJob({
+        name: MEMORY_SPACE_SCAN_JOB,
+        label: "Memory Space scan",
+        description:
+          "Checks each Memory Space for new inbox notes and files to organize, and queues a sleep run when one is due.",
+        intervalMs,
+        run: (context) => this.runScheduledScan(context),
+        // The tick that ran the scan has logged its failure already.
+        onError: () => {},
+      });
+    } catch (error) {
+      log.warn(`Memory Space scan not scheduled: ${asError(error)}`);
+    }
+  }
+
+  /**
+   * A scan on the next tick, which the caller kicks, and the scan's cadence
+   * restarted from it, so the next scheduled scan is one interval after this
+   * one, which is what `nextScanAt` reports. For the first scan at start and
+   * for a change an operator makes.
+   */
+  private scanSoon(): void {
+    if (!this.started) {
+      return;
+    }
+    this.registerScanJob();
+    void runPeriodicTask(
+      MEMORY_SPACE_SCAN_JOB,
+      () => this.requestScan(),
+      () => {},
+    );
+  }
+
+  private async runScheduledScan(context: MaintenanceRunContext): Promise<void> {
+    if (!this.started) {
+      return;
+    }
+    // A failed inventory scan holds the next one off for an hour (nextScanAt),
+    // unless the operator asks for it with Run now.
+    if (
+      !context.requested &&
+      this.inventoryScanFailureReason !== null &&
+      this.nextScanAt !== null &&
+      this.now() < this.nextScanAt
+    ) {
+      return;
+    }
+    const scanned = this.requestScan();
+    this.kick();
+    await scanned;
+  }
+
+  /**
+   * Asks the next tick for a Memory Space scan, so a scan never runs beside a
+   * dispatch, and settles when a scan started after this call has finished:
+   * rejected with its failure, or resolved when the coordinator stops first.
+   * The caller kicks.
+   */
+  private requestScan(): Promise<void> {
+    if (!this.started) {
+      return Promise.resolve();
+    }
+    const done = new Promise<void>((resolve, reject) => {
+      this.scanWaiters.push({ resolve, reject });
+    });
+    this.scanRequested = true;
+    return done;
   }
 
   private invalidateModelAdmission(options: { refreshUsage?: boolean } = {}): void {
@@ -398,33 +544,52 @@ export class EngramCoordinator {
     if (!this.started) {
       return;
     }
-    const now = this.now();
-    if (this.nextScanAt === null || now >= this.nextScanAt) {
-      await this.scanAndQueue(now);
+    if (this.scanRequested) {
+      this.scanRequested = false;
+      const waiters = this.scanWaiters.splice(0);
+      try {
+        await this.scanAndQueue(this.now());
+      } catch (error) {
+        for (const waiter of waiters) {
+          waiter.reject(error);
+        }
+        throw error;
+      }
+      for (const waiter of waiters) {
+        waiter.resolve();
+      }
     }
     await this.dispatchAvailable();
     this.emitUpdate();
   }
 
   private kickHealth(): void {
+    void this.startHealthTick();
+  }
+
+  /** As `startTick`, for the health supervisor. Never rejects. */
+  private startHealthTick(): Promise<void> | undefined {
     if (!this.started || this.healthFailClosedReason) {
-      return;
+      return undefined;
     }
     if (this.healthTicking) {
       this.healthKickPending = true;
-      return;
+      return this.healthTickInFlight ?? undefined;
     }
     this.healthTicking = true;
-    void this.healthTick()
+    const tick = this.healthTick()
       .catch((error) => this.failClosedCoordinator(error, "Engram health supervisor failed and was stopped"))
       .catch((error) => log.warn(`coordinator health fail-safe failed: ${asError(error)}`))
       .finally(() => {
         this.healthTicking = false;
+        this.healthTickInFlight = null;
         if (this.healthKickPending) {
           this.healthKickPending = false;
           queueMicrotask(() => this.kickHealth());
         }
       });
+    this.healthTickInFlight = tick;
+    return tick;
   }
 
   private async healthTick(): Promise<void> {
@@ -457,7 +622,18 @@ export class EngramCoordinator {
     this.emitUpdate();
   }
 
+  /**
+   * One pass over every registered Memory Space: sync the inventory, keep each
+   * Space's baseline, and queue a sleep run for each one with work due.
+   *
+   * Each Space's inspection reads its contracts, inbox and zones
+   * synchronously, and the awaits between them settle as microtasks, so
+   * without the yield below the whole pass was one macrotask: 180-450ms over
+   * 15 Spaces on a loaded 8-core NAS, once a minute. It yields a turn between
+   * two Spaces once a stretch has held the loop for MEMORY_SPACE_SCAN_SLICE_MS.
+   */
   private async scanAndQueue(now: number): Promise<void> {
+    let sliceStartedAt = monotonicNow();
     const settings = getEngramCoordinatorSettings(this.db);
     this.lastScanAt = now;
     this.nextScanAt = now + settings.scanIntervalSeconds * 1_000;
@@ -514,6 +690,13 @@ export class EngramCoordinator {
     const activeSlugs = new Set(this.activeQueueItems().map((item) => item.slug));
     let baselineMaintenanceAttempts = 0;
     for (const memory of listEngramMemorySettings(this.db)) {
+      if (monotonicNow() - sliceStartedAt >= MEMORY_SPACE_SCAN_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStartedAt = monotonicNow();
+        if (!this.started) {
+          return;
+        }
+      }
       if (!registered.has(memory.slug)) {
         continue;
       }
@@ -2889,7 +3072,7 @@ export class EngramCoordinator {
       }
     }
     this.invalidateModelAdmission();
-    this.nextScanAt = this.now();
+    this.scanSoon();
     this.emitUpdate();
     this.kick();
     return settings;
@@ -2909,7 +3092,7 @@ export class EngramCoordinator {
    */
   resumeMemorySpace(slug: string): EngramMemorySettings {
     const settings = clearEngramMemorySpaceCooldown(slug, this.now(), this.db);
-    this.nextScanAt = this.now();
+    this.scanSoon();
     this.emitUpdate();
     this.kick();
     return settings;
@@ -2977,7 +3160,7 @@ export class EngramCoordinator {
         }
       }
     }
-    this.nextScanAt = this.now();
+    this.scanSoon();
     this.emitUpdate();
     this.kick();
     return settings;
