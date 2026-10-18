@@ -6,11 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../runtime/src/knowledge/memory-system-scaffold.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../runtime/src/memory-spaces/provider.js";
-import {
-  __testing,
-  memorySystemPendingWork,
-  pendingWorkSnapshot,
-} from "../../runtime/src/knowledge/memory-space-pending-work.js";
+import { __testing } from "../../runtime/src/knowledge/memory-space-inbox-pending.js";
+import { memorySystemPendingWork, pendingWorkSnapshot } from "../../runtime/src/knowledge/memory-space-pending-work.js";
 import type { MemorySystemRow } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   countInboxFiles,

@@ -23,19 +23,19 @@
  *   skipped, since nothing is pending there. It used to throw its
  *   `*_unreadable` code, which nothing classifies, so a file a UI delete
  *   removed mid-walk tripped the global Engram fail-safe;
- * - a zone directory listed and then swapped for a link is refused before it
- *   is read (`memory-space-zone-pending.ts`), as an inbox entry is.
+ * - each directory is opened from its parent's open descriptor and listed
+ *   through it where the platform allows (`memory-space-safe-open.ts`), so a
+ *   link swapped in under the walk is never followed, at the inbox or in a
+ *   zone (`memory-space-zone-walk.ts`); elsewhere what is reported is checked
+ *   again from the Space root.
  */
 
-import type { Dirent } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
-import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
+import { listPendingInboxEntries, type PendingInboxEntry } from "./memory-space-inbox-pending.js";
 import { organizeOnceNewFiles } from "./memory-space-zone-pending.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import {
-  isPendingInboxChild,
   memorySystemInboxPath,
   normalizeZonePath,
   readMemorySystemSleepContractAsync,
@@ -53,12 +53,7 @@ export interface ZonePendingWork {
   newFiles: string[];
 }
 
-export interface PendingInboxEntry {
-  /** Path-free direct child filename. */
-  name: string;
-  /** Exact physical file size captured by this pending-work scan. */
-  sizeBytes: number;
-}
+export type { PendingInboxEntry } from "./memory-space-inbox-pending.js";
 
 export type PendingWorkOptions = {
   /** Stops the walk between entries; the walk then throws the signal's reason. */
@@ -77,43 +72,6 @@ export interface PendingWork {
    *  we never wake the sleep agent for a system with nothing pending. */
   hasWork: boolean;
 }
-
-type PendingInboxEntryStat = {
-  isFile(): boolean;
-  isSymbolicLink(): boolean;
-  size: number;
-};
-
-/** The entry's final metadata, or null when it is gone by the time it is read. */
-async function snapshotPendingInboxEntry(
-  safeEntry: string,
-  name: string,
-  readStat: (path: string) => PendingInboxEntryStat | Promise<PendingInboxEntryStat> = lstat,
-): Promise<PendingInboxEntry | null> {
-  const unsafeCode = `engram_pending_inbox_entry_unsafe:${name}`;
-  const unreadableCode = `engram_pending_inbox_entry_unreadable:${name}`;
-  let stat: PendingInboxEntryStat;
-  try {
-    stat = await readStat(safeEntry);
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return null;
-    }
-    throw new Error(unreadableCode, { cause: error });
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(unsafeCode);
-  }
-  if (!Number.isSafeInteger(stat.size) || stat.size < 0) {
-    throw new Error(unreadableCode);
-  }
-  return { name, sizeBytes: stat.size };
-}
-
-/** The final-metadata check is the one rule that only a failing `lstat` can reach. */
-export const __testing = {
-  snapshotPendingInboxEntry,
-};
 
 function normaliseTargetRelativePath(value: string): string | null {
   const normalized = value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
@@ -156,47 +114,7 @@ async function pendingInboxEntries(
   if (targetPathIsExcluded(inboxRelative, excludedRoots)) {
     return [];
   }
-  const physicalInbox = await resolveSafeExistingPathAsync(
-    row.system_root,
-    inbox,
-    "directory",
-    "engram_pending_inbox_unsafe",
-    "engram_pending_inbox_unreadable",
-  );
-  if (!physicalInbox) {
-    return [];
-  }
-  let entries: Dirent[];
-  try {
-    entries = await readdir(physicalInbox, { withFileTypes: true });
-  } catch (error) {
-    // Gone, or replaced by a file, since its check: nothing is pending there.
-    if (isMissingPathError(error)) {
-      return [];
-    }
-    throw new Error("engram_pending_inbox_unreadable", { cause: error });
-  }
-  // One entry at a time, in directory order, so the first unsafe entry is the
-  // one reported, as it always was.
-  const pending: PendingInboxEntry[] = [];
-  for (const entry of entries.filter(isPendingInboxChild)) {
-    signal?.throwIfAborted();
-    if (!entry.isFile()) {
-      throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
-    }
-    const safeEntry = await resolveSafeExistingPathAsync(
-      row.system_root,
-      join(inbox, entry.name),
-      "file",
-      `engram_pending_inbox_entry_unsafe:${entry.name}`,
-      `engram_pending_inbox_entry_unreadable:${entry.name}`,
-    );
-    // Null: listed, then gone before its check. Nothing is pending there.
-    const snapshot = safeEntry ? await snapshotPendingInboxEntry(safeEntry, entry.name) : null;
-    if (snapshot) {
-      pending.push(snapshot);
-    }
-  }
+  const pending = await listPendingInboxEntries(row, inbox, signal);
   return pending.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 

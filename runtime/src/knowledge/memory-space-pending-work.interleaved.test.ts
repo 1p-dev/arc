@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memorySystemPendingWork, pendingWorkSnapshot } from "./memory-space-pending-work.js";
+import { __testing as safeOpenTesting, descriptorWalkAvailable } from "./memory-space-safe-open.js";
 import type { MemorySystemRow } from "./memory-systems.js";
 
 /**
@@ -21,7 +22,12 @@ import type { MemorySystemRow } from "./memory-systems.js";
  * entries instead of reading on under the next scan.
  *
  * Each case changes the Space at an exact point of the real walk, through a
- * pass-through wrapper on `node:fs/promises`.
+ * pass-through wrapper on `node:fs/promises`, and runs on both walks: through
+ * open descriptors (Linux) and by path. A descriptor path a hook sees is given
+ * as the path it names, so one hook fits both. On the descriptor walk a link
+ * swapped in at any moment is never followed, because each directory is listed
+ * through the descriptor it was opened as; by path, what is reported is
+ * checked again from the Space root.
  */
 
 const hooks = vi.hoisted(() => ({
@@ -33,16 +39,24 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
+  const { readlinkSync } = await vi.importActual<typeof fs>("node:fs");
+  /** `/proc/self/fd/<fd>/<rest>` as the path it names now; any other path as given. */
+  const named = (target: string): string => {
+    const match = /^\/proc\/self\/fd\/(\d+)(\/.*)?$/.exec(target);
+    return match ? `${readlinkSync(`/proc/self/fd/${match[1]}`)}${match[2] ?? ""}` : target;
+  };
   // Both are overloaded; the wrappers pass every argument through unchanged.
   const readdir = (async (...args: Parameters<typeof actual.readdir>) => {
-    hooks.beforeReaddir?.(String(args[0]));
+    const dir = named(String(args[0]));
+    hooks.beforeReaddir?.(dir);
     const listing = await actual.readdir(...args);
-    hooks.afterReaddir?.(String(args[0]));
+    hooks.afterReaddir?.(dir);
     return listing;
   }) as typeof actual.readdir;
   const lstat = (async (...args: Parameters<typeof actual.lstat>) => {
-    hooks.lstatted.push(String(args[0]));
-    hooks.beforeLstat?.(String(args[0]));
+    const target = named(String(args[0]));
+    hooks.lstatted.push(target);
+    hooks.beforeLstat?.(target);
     return await actual.lstat(...args);
   }) as typeof actual.lstat;
   return { ...actual, readdir, lstat };
@@ -51,13 +65,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 const dirs: string[] = [];
 
 function tempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  // Real, so a descriptor path's target compares equal to the path it was opened by.
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
   dirs.push(dir);
   return dir;
 }
 
 /** A Memory Space with its contracts, an inbox and an organize-once `user` zone. */
-function space(): { root: string; inbox: string; zone: string } {
+function layout(): { root: string; inbox: string; zone: string } {
   const root = tempDir("memory-pending-interleaved-");
   fs.mkdirSync(path.join(root, "system"), { recursive: true });
   fs.writeFileSync(path.join(root, "README.md"), "# Space\n");
@@ -84,12 +99,25 @@ afterEach(() => {
   hooks.afterReaddir = undefined;
   hooks.beforeLstat = undefined;
   hooks.lstatted.length = 0;
+  safeOpenTesting.setDescriptorWalk(undefined);
   for (const dir of dirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-describe("the pending-work walk while the Space changes under it", () => {
+/** Both walks where the platform has the descriptor walk; the path walk alone elsewhere. */
+const walks = [
+  ...(descriptorWalkAvailable() ? [{ walk: "through open descriptors", descriptor: true }] : []),
+  { walk: "by path", descriptor: false },
+];
+
+describe.each(walks)("the pending-work walk $walk while the Space changes under it", ({ descriptor }) => {
+  /** A Memory Space walked the way this block runs. */
+  const space = () => {
+    safeOpenTesting.setDescriptorWalk(descriptor);
+    return layout();
+  };
+
   it("skips an inbox entry deleted after the listing and counts the rest", async () => {
     const { root, inbox } = space();
     fs.writeFileSync(path.join(inbox, "kept.md"), "kept\n");
@@ -106,21 +134,23 @@ describe("the pending-work walk while the Space changes under it", () => {
     expect(pendingWorkSnapshot(pending)).toEqual(["inbox:kept.md"]);
   });
 
-  it("skips an inbox entry deleted between its path check and its final metadata read", async () => {
+  it("skips an inbox entry deleted just before its final metadata read", async () => {
     const { root, inbox } = space();
     const target = path.join(inbox, "late.md");
     fs.writeFileSync(target, "late\n");
+    // By path, the path check lstats it first; through the inbox's descriptor
+    // the final metadata read is the only one.
+    const finalRead = descriptor ? 1 : 2;
     let checks = 0;
     hooks.beforeLstat = (candidate) => {
-      // The path check lstats it once; the second lstat is the final metadata read.
-      if (candidate.endsWith(`${path.sep}late.md`) && ++checks === 2) {
+      if (candidate.endsWith(`${path.sep}late.md`) && ++checks === finalRead) {
         fs.rmSync(target);
       }
     };
 
     const pending = await memorySystemPendingWork(rowFor(root));
 
-    expect(checks).toBe(2);
+    expect(checks).toBe(finalRead);
     expect(pending.inboxEntries).toEqual([]);
     expect(pending.hasWork).toBe(false);
   });
@@ -190,7 +220,7 @@ describe("the pending-work walk while the Space changes under it", () => {
     expect(pending.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
   });
 
-  it("skips a zone directory replaced by a file between its recheck and its read", async () => {
+  it("skips a zone directory replaced by a file just before it is listed", async () => {
     const { root, zone } = space();
     fs.mkdirSync(path.join(zone, "sub"));
     fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
@@ -258,7 +288,12 @@ describe("the pending-work walk while the Space changes under it", () => {
   );
 });
 
-describe("a pending-work walk its caller gave up on", () => {
+describe.each(walks)("a pending-work walk $walk its caller gave up on", ({ descriptor }) => {
+  const space = () => {
+    safeOpenTesting.setDescriptorWalk(descriptor);
+    return layout();
+  };
+
   it("stops before the next inbox entry once its signal aborts", async () => {
     const { root, inbox } = space();
     for (const name of ["a.md", "b.md", "c.md", "d.md", "e.md"]) {
@@ -298,5 +333,104 @@ describe("a pending-work walk its caller gave up on", () => {
     await expect(memorySystemPendingWork(rowFor(root), [], { signal: deadline.signal })).rejects.toBe(reason);
 
     expect(listed.filter((dir) => dir.startsWith(`${fs.realpathSync(zone)}${path.sep}`))).toEqual([]);
+  });
+});
+
+describe.skipIf(!descriptorWalkAvailable())("the pending-work walk through open descriptors", () => {
+  const space = () => {
+    safeOpenTesting.setDescriptorWalk(true);
+    return layout();
+  };
+
+  it("lists a zone directory it opened, not a link swapped in for it just before its listing", async () => {
+    const { root, zone } = space();
+    const outside = tempDir("memory-pending-interleaved-outside-");
+    fs.writeFileSync(path.join(outside, "secret-name.md"), "outside\n");
+    fs.mkdirSync(path.join(zone, "sub"));
+    fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    const sub = path.join(zone, "sub");
+    let swapped = false;
+    hooks.beforeReaddir = (dir) => {
+      if (dir === sub && !swapped) {
+        swapped = true;
+        fs.renameSync(sub, path.join(root, "sub-moved"));
+        fs.symlinkSync(outside, sub, "dir");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    // Read by path, this listing is the outside directory's (#13).
+    expect(swapped).toBe(true);
+    expect(pending.organizeOnce.flatMap((entry) => entry.newFiles).toSorted()).toEqual([
+      "user/fresh.md",
+      "user/sub/inside.md",
+    ]);
+  });
+
+  it("lists the zone it opened when the zone itself is swapped for a link, and then refuses the link", async () => {
+    const { root, zone } = space();
+    const outside = tempDir("memory-pending-interleaved-outside-");
+    fs.writeFileSync(path.join(outside, "secret-name.md"), "outside\n");
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    let swapped = false;
+    hooks.afterReaddir = (dir) => {
+      if (dir === zone && !swapped) {
+        swapped = true;
+        fs.renameSync(zone, path.join(root, "memory", "user-moved"));
+        fs.symlinkSync(outside, zone, "dir");
+      }
+    };
+
+    // The listing named only fresh.md; the manifest read after it meets the link.
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow("engram_pending_manifest_unsafe:user");
+    expect(swapped).toBe(true);
+  });
+
+  it("lists an inbox it opened, not a link swapped in for it just before its listing", async () => {
+    const { root, inbox } = space();
+    const outside = tempDir("memory-pending-interleaved-outside-");
+    fs.writeFileSync(path.join(outside, "secret.md"), "outside\n");
+    fs.writeFileSync(path.join(inbox, "a.md"), "a\n");
+    let swapped = false;
+    hooks.beforeReaddir = (dir) => {
+      if (dir === inbox && !swapped) {
+        swapped = true;
+        fs.renameSync(inbox, path.join(root, "memory", "inbox-moved"));
+        fs.symlinkSync(outside, inbox, "dir");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(swapped).toBe(true);
+    expect(pending.inboxEntries).toEqual([{ name: "a.md", sizeBytes: 2 }]);
+  });
+});
+
+describe("the pending-work walk by path, where there is no descriptor walk", () => {
+  it("refuses a file a zone directory's listing named once a link was swapped in for that directory", async () => {
+    safeOpenTesting.setDescriptorWalk(false);
+    const { root, zone } = layout();
+    const outside = tempDir("memory-pending-interleaved-outside-");
+    fs.writeFileSync(path.join(outside, "secret-name.md"), "outside\n");
+    fs.mkdirSync(path.join(zone, "sub"));
+    fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+    const sub = path.join(zone, "sub");
+    let swapped = false;
+    hooks.beforeReaddir = (dir) => {
+      if (dir === sub && !swapped) {
+        swapped = true;
+        fs.rmSync(sub, { recursive: true });
+        fs.symlinkSync(outside, sub, "dir");
+      }
+    };
+
+    // The listing went through the link; the name is checked again from the
+    // Space root before it is reported, and the link on its way is refused.
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow(
+      "engram_pending_zone_entry_unsafe:user/sub/secret-name.md",
+    );
   });
 });

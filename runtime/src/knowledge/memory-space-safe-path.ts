@@ -49,14 +49,17 @@ export function isMissingPathError(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-type SafePathWalk = {
+export type SafePathWalk = {
   lexicalRoot: string;
   lexicalCandidate: string;
+  /** The names from the root down to the candidate; empty when the candidate is the root. */
+  segments: string[];
   /** Each path from the root down to the candidate, to `lstat` in order; empty when the candidate is the root. */
   steps: string[];
 };
 
-function planWalk(boundaryRoot: string, candidatePath: string, unsafeCode: string): SafePathWalk {
+/** The lexical walk from `boundaryRoot` to `candidatePath`, refused with `unsafeCode` when the candidate is not inside it. */
+export function planWalk(boundaryRoot: string, candidatePath: string, unsafeCode: string): SafePathWalk {
   const lexicalRoot = resolve(boundaryRoot);
   const lexicalCandidate = resolve(candidatePath);
   if (!isContainedPath(lexicalRoot, lexicalCandidate)) {
@@ -70,7 +73,7 @@ function planWalk(boundaryRoot: string, candidatePath: string, unsafeCode: strin
     current = join(current, segment);
     steps.push(current);
   }
-  return { lexicalRoot, lexicalCandidate, steps };
+  return { lexicalRoot, lexicalCandidate, segments, steps };
 }
 
 function refuseLink(entry: Stats, unsafeCode: string): void {

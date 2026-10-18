@@ -29,7 +29,6 @@ import {
   writeFileSync,
 } from "fs";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join, dirname, resolve } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
@@ -43,7 +42,8 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import { resolveSafeExistingPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
+import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-open.js";
+import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { MEMORY_SPACE_RECALL_READ_GUIDANCE, newMemorySpaceRecallIndex } from "./memory-system-scaffold.js";
 
@@ -1221,44 +1221,24 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
  * settings use documented defaults; an existing unsafe or malformed policy
  * must surface instead of silently widening mutation authority. */
 export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
-  const physicalPath = resolveSafeExistingPath(
+  const raw = readSafeExistingFile(
     systemRoot,
     settingsPath(systemRoot),
-    "file",
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
   );
-  if (!physicalPath) {
-    return DEFAULT_SETTINGS;
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(physicalPath, "utf8");
-  } catch (error) {
-    throw new Error("engram_sleep_settings_unreadable", { cause: error });
-  }
-  return parseSettingsForSleep(raw);
+  return raw === null ? DEFAULT_SETTINGS : parseSettingsForSleep(raw);
 }
 
 /** `readSettingsForSleep` through fs/promises, for the Engram scan: the same path checks, parse and refusals. */
 export async function readSettingsForSleepAsync(systemRoot: string): Promise<MemorySystemSettings> {
-  const physicalPath = await resolveSafeExistingPathAsync(
+  const raw = await readSafeExistingFileAsync(
     systemRoot,
     settingsPath(systemRoot),
-    "file",
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
   );
-  if (!physicalPath) {
-    return DEFAULT_SETTINGS;
-  }
-  let raw: string;
-  try {
-    raw = await readFile(physicalPath, "utf8");
-  } catch (error) {
-    throw new Error("engram_sleep_settings_unreadable", { cause: error });
-  }
-  return parseSettingsForSleep(raw);
+  return raw === null ? DEFAULT_SETTINGS : parseSettingsForSleep(raw);
 }
 
 function parseSettingsForSleep(raw: string): MemorySystemSettings {
@@ -1567,21 +1547,11 @@ export function memorySystemInboxPath(row: Pick<MemorySystemRow, "system_root" |
 type RequiredSleepContract = "README.md" | "READ.md" | "WRITE.md";
 
 export function readMemorySystemSleepContract(systemRoot: string, fileName: RequiredSleepContract): string {
-  const physicalPath = resolveSafeExistingPath(
-    systemRoot,
-    join(systemRoot, fileName),
-    "file",
-    `engram_sleep_contract_unsafe:${fileName}`,
-    `engram_sleep_contract_unreadable:${fileName}`,
-  );
-  if (!physicalPath) {
+  const raw = readSleepContractFile(systemRoot, fileName);
+  if (raw === null) {
     throw new Error(`engram_sleep_contract_missing:${fileName}`);
   }
-  try {
-    return readFileSync(physicalPath, "utf8");
-  } catch {
-    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
-  }
+  return raw;
 }
 
 /** `readMemorySystemSleepContract` through fs/promises, for the Engram scan: the same path checks and refusals. */
@@ -1589,84 +1559,47 @@ export async function readMemorySystemSleepContractAsync(
   systemRoot: string,
   fileName: RequiredSleepContract,
 ): Promise<string> {
-  const physicalPath = await resolveSafeExistingPathAsync(
+  const raw = await readSafeExistingFileAsync(
     systemRoot,
     join(systemRoot, fileName),
-    "file",
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
   );
-  if (!physicalPath) {
+  if (raw === null) {
     throw new Error(`engram_sleep_contract_missing:${fileName}`);
   }
-  try {
-    return await readFile(physicalPath, "utf8");
-  } catch {
-    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
-  }
+  return raw;
+}
+
+/**
+ * A contract file at the Space root, opened without following a link
+ * (`memory-space-safe-open.ts`), or null when there is none.
+ */
+function readSleepContractFile(systemRoot: string, fileName: string): string | null {
+  return readSafeExistingFile(
+    systemRoot,
+    join(systemRoot, fileName),
+    `engram_sleep_contract_unsafe:${fileName}`,
+    `engram_sleep_contract_unreadable:${fileName}`,
+  );
 }
 
 /** Read the optional canonical agent-search description. The raw document is
  * returned without clipping so every consumer receives the complete source. */
 export function readOptionalMemorySystemSleepSummary(systemRoot: string): string | null {
-  const fileName = "SUMMARY.md";
-  const physicalPath = resolveSafeExistingPath(
-    systemRoot,
-    join(systemRoot, fileName),
-    "file",
-    `engram_sleep_contract_unsafe:${fileName}`,
-    `engram_sleep_contract_unreadable:${fileName}`,
-  );
-  if (!physicalPath) {
-    return null;
-  }
-  try {
-    return readFileSync(physicalPath, "utf8");
-  } catch {
-    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
-  }
+  return readSleepContractFile(systemRoot, "SUMMARY.md");
 }
 
 /** Read Engram's optional compact recall index with the same containment and
  * symlink checks as the required Memory Space contracts. */
 export function readOptionalMemorySystemSleepRecall(systemRoot: string): string | null {
-  const fileName = "RECALL.md";
-  const physicalPath = resolveSafeExistingPath(
-    systemRoot,
-    join(systemRoot, fileName),
-    "file",
-    `engram_sleep_contract_unsafe:${fileName}`,
-    `engram_sleep_contract_unreadable:${fileName}`,
-  );
-  if (!physicalPath) {
-    return null;
-  }
-  try {
-    return readFileSync(physicalPath, "utf8");
-  } catch {
-    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
-  }
+  return readSleepContractFile(systemRoot, "RECALL.md");
 }
 
 /** Read Engram's optional per-space working notes with the same containment
  * and symlink checks as the required Memory Space contracts. */
 export function readOptionalMemorySystemSleepNotes(systemRoot: string): string | null {
-  const fileName = "NOTES.md";
-  const physicalPath = resolveSafeExistingPath(
-    systemRoot,
-    join(systemRoot, fileName),
-    "file",
-    `engram_sleep_contract_unsafe:${fileName}`,
-    `engram_sleep_contract_unreadable:${fileName}`,
-  );
-  if (!physicalPath) {
-    return null;
-  }
-  try {
-    return readFileSync(physicalPath, "utf8");
-  } catch {
-    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
-  }
+  return readSleepContractFile(systemRoot, "NOTES.md");
 }
 
 /** Canonical (new) inbox path. Use for WRITES. */
