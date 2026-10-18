@@ -4345,7 +4345,7 @@
           "exportName": "PluginRuntimeMemorySpaces",
           "kind": "type",
           "source": {
-            "line": 343,
+            "line": 347,
             "path": "src/memory-spaces/provider.ts"
           }
         },

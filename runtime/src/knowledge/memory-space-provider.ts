@@ -516,11 +516,11 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
         ),
       );
     },
-    async inspectPending(selector) {
+    async inspectPending(selector, options) {
       const row = requireRow(selector);
       return await withPermanentTargetFaultBoundary(row, async () => {
         const nestedRoots = resolveNestedMemorySystemRoots(row);
-        return pendingInputs(row, await memorySystemPendingWork(row, nestedRoots));
+        return pendingInputs(row, await memorySystemPendingWork(row, nestedRoots, { signal: options?.signal }));
       });
     },
     async searchContext(selector, request) {

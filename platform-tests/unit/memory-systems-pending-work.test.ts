@@ -183,7 +183,7 @@ describe("Memory Space nested organize-once zones", () => {
     expect(pendingWorkSnapshot(pending)).toEqual(["inbox:unicode.md"]);
   });
 
-  it("fails closed when final inbox metadata disappears, errors, changes type or is unsafe", async () => {
+  it("skips a gone inbox entry and fails closed on unreadable, retyped or unsafe final metadata", async () => {
     const entry = (readStat: Parameters<typeof __testing.snapshotPendingInboxEntry>[2]) =>
       __testing.snapshotPendingInboxEntry("validated.md", "validated.md", readStat);
     const regular = {
@@ -192,11 +192,13 @@ describe("Memory Space nested organize-once zones", () => {
       size: 12,
     };
 
+    // Deleted or moved since the listing: nothing is pending there, and an
+    // unreadable code would trip the global Engram fail-safe.
     await expect(
       entry(() => {
         throw Object.assign(new Error("gone"), { code: "ENOENT" });
       }),
-    ).rejects.toThrow("engram_pending_inbox_entry_unreadable:validated.md");
+    ).resolves.toBeNull();
     await expect(
       entry(() => Promise.reject(Object.assign(new Error("denied"), { code: "EACCES" }))),
     ).rejects.toThrow("engram_pending_inbox_entry_unreadable:validated.md");

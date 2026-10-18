@@ -14,8 +14,9 @@
  * - the real paths of the root and the candidate must still be contained,
  *   so a swapped root cannot carry the walk elsewhere.
  *
- * A path that does not exist resolves to `null`; a refusal throws the
- * caller's unsafe code, and any other failure its unreadable code.
+ * A path that does not exist resolves to `null`, including one that goes
+ * between the walk and the real-path check; a refusal throws the caller's
+ * unsafe code, and any other failure its unreadable code.
  */
 
 import { lstatSync, realpathSync, statSync, type Stats } from "node:fs";
@@ -63,7 +64,7 @@ function refuseLink(entry: Stats, unsafeCode: string): void {
   }
 }
 
-/** A failed walk: a missing segment is a missing path (null); a refusal stands; anything else is unreadable. */
+/** A failed walk or real-path check: a missing segment is a missing path (null); a refusal stands; anything else is unreadable. */
 function walkFailure(error: unknown, unsafeCode: string, unreadableCode: string): null {
   if ((error as NodeJS.ErrnoException).code === "ENOENT") {
     return null;
@@ -92,10 +93,6 @@ function containedPhysical(
   return physicalCandidate;
 }
 
-function physicalFailure(error: unknown, unsafeCode: string, unreadableCode: string): Error {
-  return (error as Error).message === unsafeCode ? (error as Error) : new Error(unreadableCode, { cause: error });
-}
-
 export function resolveSafeExistingPath(
   boundaryRoot: string,
   candidatePath: string,
@@ -120,7 +117,7 @@ export function resolveSafeExistingPath(
     const physicalCandidate = realpathSync(walk.lexicalCandidate);
     return containedPhysical(physicalRoot, statSync(physicalRoot), physicalCandidate, unsafeCode);
   } catch (error) {
-    throw physicalFailure(error, unsafeCode, unreadableCode);
+    return walkFailure(error, unsafeCode, unreadableCode);
   }
 }
 
@@ -149,6 +146,6 @@ export async function resolveSafeExistingPathAsync(
     const physicalCandidate = await realpath(walk.lexicalCandidate);
     return containedPhysical(physicalRoot, await stat(physicalRoot), physicalCandidate, unsafeCode);
   } catch (error) {
-    throw physicalFailure(error, unsafeCode, unreadableCode);
+    return walkFailure(error, unsafeCode, unreadableCode);
   }
 }

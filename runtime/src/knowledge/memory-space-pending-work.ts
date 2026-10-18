@@ -11,6 +11,17 @@
  * (`memory-space-safe-path.ts`), every entry `lstat`ed or typed without
  * following it, no link followed out of the Space, and the same refusal codes,
  * which `memory-space-provider.ts` classifies.
+ *
+ * Two things differ because the walk is no longer one synchronous stretch
+ * that nothing else in the process can interleave with, and takes seconds on
+ * a large inbox:
+ *
+ * - it takes the caller's AbortSignal and stops between entries, so a check
+ *   its deadline gave up on does not keep reading under the next one;
+ * - an entry listed and then gone (`ENOENT`: deleted or moved in the
+ *   meantime) is skipped, since nothing is pending there. It used to throw
+ *   its `*_unreadable` code, which nothing classifies, so a file a UI delete
+ *   removed mid-walk tripped the global Engram fail-safe.
  */
 
 import type { Dirent } from "node:fs";
@@ -46,6 +57,11 @@ export interface PendingInboxEntry {
   sizeBytes: number;
 }
 
+export type PendingWorkOptions = {
+  /** Stops the walk between entries; the walk then throws the signal's reason. */
+  signal?: AbortSignal;
+};
+
 export interface PendingWork {
   inboxFiles: number;
   /** Direct file entries of any type in the resolved inbox, sorted by filename. */
@@ -65,18 +81,22 @@ type PendingInboxEntryStat = {
   size: number;
 };
 
+/** The entry's final metadata, or null when it is gone by the time it is read. */
 async function snapshotPendingInboxEntry(
   safeEntry: string,
   name: string,
   readStat: (path: string) => PendingInboxEntryStat | Promise<PendingInboxEntryStat> = lstat,
-): Promise<PendingInboxEntry> {
+): Promise<PendingInboxEntry | null> {
   const unsafeCode = `engram_pending_inbox_entry_unsafe:${name}`;
   const unreadableCode = `engram_pending_inbox_entry_unreadable:${name}`;
   let stat: PendingInboxEntryStat;
   try {
     stat = await readStat(safeEntry);
-  } catch {
-    throw new Error(unreadableCode);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return null;
+    }
+    throw new Error(unreadableCode, { cause: error });
   }
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error(unsafeCode);
@@ -126,6 +146,7 @@ function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memory
 async function pendingInboxEntries(
   row: MemorySystemRow,
   excludedRoots: readonly string[],
+  signal: AbortSignal | undefined,
 ): Promise<PendingInboxEntry[]> {
   const inbox = memorySystemInboxPath(row);
   const inboxRelative = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
@@ -152,6 +173,7 @@ async function pendingInboxEntries(
   // one reported, as it always was.
   const pending: PendingInboxEntry[] = [];
   for (const entry of entries.filter(isPendingInboxChild)) {
+    signal?.throwIfAborted();
     if (!entry.isFile()) {
       throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
     }
@@ -162,10 +184,11 @@ async function pendingInboxEntries(
       `engram_pending_inbox_entry_unsafe:${entry.name}`,
       `engram_pending_inbox_entry_unreadable:${entry.name}`,
     );
-    if (!safeEntry) {
-      throw new Error(`engram_pending_inbox_entry_unreadable:${entry.name}`);
+    // Null: listed, then gone before its check. Nothing is pending there.
+    const snapshot = safeEntry ? await snapshotPendingInboxEntry(safeEntry, entry.name) : null;
+    if (snapshot) {
+      pending.push(snapshot);
     }
-    pending.push(await snapshotPendingInboxEntry(safeEntry, entry.name));
   }
   return pending.toSorted((left, right) => left.name.localeCompare(right.name));
 }
@@ -181,17 +204,20 @@ async function pendingInboxEntries(
 export async function memorySystemPendingWork(
   row: MemorySystemRow,
   excludedRoots: readonly string[] = [],
+  options: PendingWorkOptions = {},
 ): Promise<PendingWork> {
+  const { signal } = options;
   await readMemorySystemSleepContractAsync(row.system_root, "READ.md");
   const writeContract = await readMemorySystemSleepContractAsync(row.system_root, "WRITE.md");
   const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
   const settings = await readSettingsForSleepAsync(row.system_root);
   const inbox = memorySystemInboxPath(row);
-  const inboxEntries = await pendingInboxEntries(row, excludedRoots);
+  const inboxEntries = await pendingInboxEntries(row, excludedRoots, signal);
   const inboxFiles = inboxEntries.length;
   const memRoot = dirname(inbox);
   const organizeOnce: ZonePendingWork[] = [];
   for (const z of resolveZones(settings)) {
+    signal?.throwIfAborted();
     const policy = z.mount ? "untouched" : z.policy;
     if (policy !== "organize-once") {
       continue;
@@ -211,6 +237,7 @@ export async function memorySystemPendingWork(
       (file) =>
         zoneForPath(settings, file)?.path === zonePath &&
         !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
+      signal,
     );
     if (newFiles.length > 0) {
       organizeOnce.push({ zone: zonePath, newFiles });

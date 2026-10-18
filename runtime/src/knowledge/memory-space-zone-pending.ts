@@ -1,7 +1,9 @@
 /**
  * The organize-once half of a Memory Space's pending work: the files in one
  * zone that its `.organized.json` manifest does not list yet. Read through
- * fs/promises with the same refusals as before the scan went asynchronous
+ * fs/promises with the same refusals as before the scan went asynchronous,
+ * stopping between entries when the caller's signal aborts, and skipping a
+ * directory or manifest that is gone by the time it is read
  * (`memory-space-pending-work.ts` says why).
  */
 
@@ -10,6 +12,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isContainedPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { normalizeZonePath } from "./memory-systems.js";
+
+/** Listed, then deleted or moved before it was read: nothing is pending there. */
+function isGone(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+}
 
 /** Resolve one configured zone to its exact physical directory. Both lexical
  * and real-path containment are required so traversal and symlinked roots
@@ -51,6 +58,7 @@ async function listZoneFilesRel(
   memRoot: string,
   zonePath: string,
   ownsPath: (relativeToMemory: string) => boolean,
+  signal: AbortSignal | undefined,
 ): Promise<string[]> {
   const resolved = await resolveZoneDirectory(systemRoot, memRoot, zonePath);
   if (!resolved) {
@@ -62,10 +70,14 @@ async function listZoneFilesRel(
     let entries: Dirent[];
     try {
       entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      throw new Error(`engram_pending_zone_unreadable:${zone}`);
+    } catch (error) {
+      if (isGone(error)) {
+        return;
+      }
+      throw new Error(`engram_pending_zone_unreadable:${zone}`, { cause: error });
     }
     for (const e of entries) {
+      signal?.throwIfAborted();
       if (e.name.startsWith(".")) {
         continue;
       } // skip .organized.json + dot-dirs
@@ -127,6 +139,9 @@ async function readOrganizedManifest(systemRoot: string, memRoot: string, zonePa
   try {
     raw = await readFile(physicalManifest, "utf8");
   } catch (error) {
+    if (isGone(error)) {
+      return new Set();
+    }
     throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
   }
   try {
@@ -151,11 +166,13 @@ export async function organizeOnceNewFiles(
   memRoot: string,
   zonePath: string,
   ownsPath: (relativeToMemory: string) => boolean,
+  signal?: AbortSignal,
 ): Promise<string[]> {
-  const present = await listZoneFilesRel(systemRoot, memRoot, zonePath, ownsPath);
+  const present = await listZoneFilesRel(systemRoot, memRoot, zonePath, ownsPath, signal);
   if (present.length === 0) {
     return [];
   }
+  signal?.throwIfAborted();
   const manifest = await readOrganizedManifest(systemRoot, memRoot, zonePath);
   return present.filter((file) => !manifest.has(file));
 }

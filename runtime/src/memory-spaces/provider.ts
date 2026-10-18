@@ -332,7 +332,11 @@ export type MemorySpaceProvider = {
   maintainBaseline?: (
     request: MemorySpaceBaselineMaintenanceRequest,
   ) => Awaitable<MemorySpaceBaselineMaintenanceResult>;
-  inspectPending: (selector: MemorySpaceSelector) => Awaitable<MemorySpacePendingInputs>;
+  /** `signal` stops the check between entries; it then rejects with the signal's reason. */
+  inspectPending: (
+    selector: MemorySpaceSelector,
+    options?: { signal?: AbortSignal },
+  ) => Awaitable<MemorySpacePendingInputs>;
   searchContext: (
     selector: MemorySpaceSelector,
     request: MemorySpaceContextSearchRequest,
