@@ -11,17 +11,21 @@ import type { MemorySystemRow } from "./memory-systems.js";
  * when its caller gives up on it.
  *
  * The walk reads through fs/promises and takes seconds on a large inbox, so a
- * UI delete, an RPC or another process can move a file between the listing
- * and its check. Gone is not pending, and not a fault: the `*_unreadable`
- * codes it used to throw are unclassified and trip the global Engram
- * fail-safe. A link swapped in is still refused. And a walk its deadline gave
- * up on stops between entries instead of reading on under the next scan.
+ * UI delete, an RPC, another process or the Space's own agent can move a file
+ * between the listing and its check. Gone is not pending, and not a fault,
+ * whether the path was removed (`ENOENT`) or a directory on the way to it is
+ * now a file (`ENOTDIR`): the `*_unreadable` codes it used to throw are
+ * unclassified and trip the global Engram fail-safe. A link swapped in is
+ * still refused, for a zone directory as for an inbox entry, and a permission
+ * error still fails closed. And a walk its deadline gave up on stops between
+ * entries instead of reading on under the next scan.
  *
  * Each case changes the Space at an exact point of the real walk, through a
  * pass-through wrapper on `node:fs/promises`.
  */
 
 const hooks = vi.hoisted(() => ({
+  beforeReaddir: undefined as ((dir: string) => void) | undefined,
   afterReaddir: undefined as ((dir: string) => void) | undefined,
   beforeLstat: undefined as ((target: string) => void) | undefined,
   lstatted: [] as string[],
@@ -31,6 +35,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
   // Both are overloaded; the wrappers pass every argument through unchanged.
   const readdir = (async (...args: Parameters<typeof actual.readdir>) => {
+    hooks.beforeReaddir?.(String(args[0]));
     const listing = await actual.readdir(...args);
     hooks.afterReaddir?.(String(args[0]));
     return listing;
@@ -75,6 +80,7 @@ function rowFor(root: string): MemorySystemRow {
 }
 
 afterEach(() => {
+  hooks.beforeReaddir = undefined;
   hooks.afterReaddir = undefined;
   hooks.beforeLstat = undefined;
   hooks.lstatted.length = 0;
@@ -149,6 +155,107 @@ describe("the pending-work walk while the Space changes under it", () => {
 
     await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow("engram_pending_inbox_entry_unsafe:swapped.md");
   });
+
+  it("refuses a zone directory swapped for a link out of the Space after its parent was listed", async () => {
+    const { root, zone } = space();
+    const outside = tempDir("memory-pending-interleaved-outside-");
+    fs.writeFileSync(path.join(outside, "secret-name.md"), "outside\n");
+    fs.mkdirSync(path.join(zone, "sub"));
+    fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+    hooks.afterReaddir = (dir) => {
+      if (dir === fs.realpathSync(zone)) {
+        fs.rmSync(path.join(zone, "sub"), { recursive: true });
+        fs.symlinkSync(outside, path.join(zone, "sub"), "dir");
+      }
+    };
+
+    // Followed, the outside file's name would be reported as pending in the zone.
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow("engram_pending_zone_entry_unsafe:user/sub");
+  });
+
+  it("skips a zone directory replaced by a file after its parent was listed", async () => {
+    const { root, zone } = space();
+    fs.mkdirSync(path.join(zone, "sub"));
+    fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    hooks.afterReaddir = (dir) => {
+      if (dir === fs.realpathSync(zone)) {
+        fs.rmSync(path.join(zone, "sub"), { recursive: true });
+        fs.writeFileSync(path.join(zone, "sub"), "now a file\n");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(pending.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
+  });
+
+  it("skips a zone directory replaced by a file between its recheck and its read", async () => {
+    const { root, zone } = space();
+    fs.mkdirSync(path.join(zone, "sub"));
+    fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    const sub = path.join(fs.realpathSync(zone), "sub");
+    let swapped = false;
+    hooks.beforeReaddir = (dir) => {
+      if (dir === sub && !swapped) {
+        swapped = true;
+        fs.rmSync(sub, { recursive: true });
+        fs.writeFileSync(sub, "now a file\n");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(swapped).toBe(true);
+    expect(pending.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
+  });
+
+  it("skips the inbox's entries when the inbox is replaced by a file after its listing", async () => {
+    const { root, inbox } = space();
+    fs.writeFileSync(path.join(inbox, "a.md"), "a\n");
+    hooks.afterReaddir = (dir) => {
+      if (dir === fs.realpathSync(inbox)) {
+        fs.rmSync(inbox, { recursive: true });
+        fs.writeFileSync(inbox, "now a file\n");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(pending.inboxEntries).toEqual([]);
+    expect(pending.hasWork).toBe(false);
+  });
+
+  it("skips the inbox when it is replaced by a file between its check and its read", async () => {
+    const { root, inbox } = space();
+    fs.writeFileSync(path.join(inbox, "a.md"), "a\n");
+    const physicalInbox = fs.realpathSync(inbox);
+    hooks.beforeReaddir = (dir) => {
+      if (dir === physicalInbox && fs.statSync(physicalInbox).isDirectory()) {
+        fs.rmSync(physicalInbox, { recursive: true });
+        fs.writeFileSync(physicalInbox, "now a file\n");
+      }
+    };
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(pending.inboxEntries).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "still fails closed on an inbox it may not read",
+    async () => {
+      const { root, inbox } = space();
+      fs.writeFileSync(path.join(inbox, "a.md"), "a\n");
+      fs.chmodSync(inbox, 0o000);
+      try {
+        await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow("engram_pending_inbox_unreadable");
+      } finally {
+        fs.chmodSync(inbox, 0o755);
+      }
+    },
+  );
 });
 
 describe("a pending-work walk its caller gave up on", () => {

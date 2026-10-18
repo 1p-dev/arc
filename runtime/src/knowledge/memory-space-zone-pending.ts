@@ -7,16 +7,11 @@
  * (`memory-space-pending-work.ts` says why).
  */
 
-import type { Dirent } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import type { Dirent, Stats } from "node:fs";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { isContainedPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
+import { isContainedPath, isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { normalizeZonePath } from "./memory-systems.js";
-
-/** Listed, then deleted or moved before it was read: nothing is pending there. */
-function isGone(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
-}
 
 /** Resolve one configured zone to its exact physical directory. Both lexical
  * and real-path containment are required so traversal and symlinked roots
@@ -46,12 +41,58 @@ async function resolveZoneDirectory(
 }
 
 /**
+ * A subdirectory its parent's listing named, checked again just before it is
+ * read, because `readdir` follows a link and the listing is only as current as
+ * the moment it was taken. The walk is asynchronous and can take seconds, so an
+ * agent can swap a listed directory for a link out of the Space in between.
+ *
+ * A link in its place is refused, like a link the listing showed. Something
+ * else in its place (a regular file) or nothing at all is skipped: it was
+ * renamed under the walk, and what is there now is read on the next scan. The
+ * directory is read through its real path once that is contained in the zone,
+ * so only the one call between the check and the read is left open, as in the
+ * synchronous walk this replaced.
+ */
+async function recheckListedDirectory(
+  zoneRoot: string,
+  listedPath: string,
+  unsafeCode: string,
+  unreadableCode: string,
+): Promise<string | null> {
+  let entry: Stats;
+  let physical: string;
+  try {
+    entry = await lstat(listedPath);
+    if (entry.isSymbolicLink()) {
+      throw new Error(unsafeCode);
+    }
+    if (!entry.isDirectory()) {
+      return null;
+    }
+    physical = await realpath(listedPath);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return null;
+    }
+    if ((error as Error).message === unsafeCode) {
+      throw error;
+    }
+    throw new Error(unreadableCode, { cause: error });
+  }
+  if (!isContainedPath(zoneRoot, physical)) {
+    throw new Error(unsafeCode);
+  }
+  return physical;
+}
+
+/**
  * List every file under a zone, as paths RELATIVE TO THE MEMORY ROOT
  * (e.g. "user/finance/Q1-budget.csv") — the same shape a zone's
  * `.organized.json` manifest records. Dotfiles and dot-dirs are skipped, so
  * the manifest itself (and any `.git` noise) is ignored. An entry that is
  * neither a directory nor a regular file (a link, a junction, a socket) is
- * refused, never followed.
+ * refused, never followed, and so is a listed directory swapped for a link
+ * before it is read (`recheckListedDirectory`).
  */
 async function listZoneFilesRel(
   systemRoot: string,
@@ -71,7 +112,7 @@ async function listZoneFilesRel(
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch (error) {
-      if (isGone(error)) {
+      if (isMissingPathError(error)) {
         return;
       }
       throw new Error(`engram_pending_zone_unreadable:${zone}`, { cause: error });
@@ -87,7 +128,15 @@ async function listZoneFilesRel(
         continue;
       }
       if (e.isDirectory()) {
-        await walk(join(dir, e.name), childRel);
+        const physicalChild = await recheckListedDirectory(
+          root,
+          join(dir, e.name),
+          `engram_pending_zone_entry_unsafe:${memoryRelative}`,
+          `engram_pending_zone_unreadable:${zone}`,
+        );
+        if (physicalChild) {
+          await walk(physicalChild, childRel);
+        }
       } else if (e.isFile()) {
         out.push(memoryRelative);
       } else {
@@ -139,7 +188,7 @@ async function readOrganizedManifest(systemRoot: string, memRoot: string, zonePa
   try {
     raw = await readFile(physicalManifest, "utf8");
   } catch (error) {
-    if (isGone(error)) {
+    if (isMissingPathError(error)) {
       return new Set();
     }
     throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });

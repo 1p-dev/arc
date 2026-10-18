@@ -147,10 +147,13 @@ const cases: Array<{
     expected: () => ({ error: UNSAFE }),
   },
   {
-    name: "a missing directory below a file is unreadable, not missing",
+    // ENOTDIR: a Space's agent can turn a directory into a file under the
+    // pending-work walk, and an unreadable code is unclassified, so it reached
+    // the global Engram fail-safe. Nothing is there, as if it were deleted.
+    name: "a path below a file is missing, not unreadable",
     candidate: ({ root }) => path.join(root, "READ.md", "child.md"),
     kind: "file",
-    expected: () => ({ error: UNREADABLE }),
+    expected: () => ({ path: null }),
   },
 ];
 
@@ -175,4 +178,20 @@ describe("Memory Space safe-path resolution, both drivers", () => {
     expect(runSync(alias, target, "file")).toEqual(expected);
     await expect(runAsync(alias, target, "file")).resolves.toEqual(expected);
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a directory on the way that may not be searched is unreadable, not missing, on both drivers",
+    async () => {
+      const space = layout();
+      const memory = path.join(space.root, "memory");
+      fs.chmodSync(memory, 0o000);
+      try {
+        const target = path.join(memory, "inbox");
+        expect(runSync(space.root, target, "directory")).toEqual({ error: UNREADABLE });
+        await expect(runAsync(space.root, target, "directory")).resolves.toEqual({ error: UNREADABLE });
+      } finally {
+        fs.chmodSync(memory, 0o755);
+      }
+    },
+  );
 });

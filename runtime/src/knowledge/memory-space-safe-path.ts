@@ -15,8 +15,10 @@
  *   so a swapped root cannot carry the walk elsewhere.
  *
  * A path that does not exist resolves to `null`, including one that goes
- * between the walk and the real-path check; a refusal throws the caller's
- * unsafe code, and any other failure its unreadable code.
+ * between the walk and the real-path check, and one a directory on the way to
+ * has been replaced by something that is not a directory (`ENOTDIR`); a
+ * refusal throws the caller's unsafe code, and any other failure its
+ * unreadable code.
  */
 
 import { lstatSync, realpathSync, statSync, type Stats } from "node:fs";
@@ -32,6 +34,19 @@ export function isContainedPath(root: string, candidate: string): boolean {
   // path-comparison-allow: the boundary root against a path resolved onto it in
   // the same call -- the traversal half of `resolveSafeExistingPath`.
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * The path is not there: deleted or moved (`ENOENT`), or a directory on the way
+ * to it is now a file (`ENOTDIR`). The pending-work walk reads a Memory Space
+ * that its agent can rename under it, and either answer means nothing is
+ * pending at that path, never a fault (the `*_unreadable` codes are
+ * unclassified, and reach the global Engram fail-safe). A refused link and a
+ * permission error are neither.
+ */
+export function isMissingPathError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
 }
 
 type SafePathWalk = {
@@ -66,7 +81,7 @@ function refuseLink(entry: Stats, unsafeCode: string): void {
 
 /** A failed walk or real-path check: a missing segment is a missing path (null); a refusal stands; anything else is unreadable. */
 function walkFailure(error: unknown, unsafeCode: string, unreadableCode: string): null {
-  if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  if (isMissingPathError(error)) {
     return null;
   }
   if ((error as Error).message === unsafeCode) {

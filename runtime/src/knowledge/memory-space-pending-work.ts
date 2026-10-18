@@ -19,16 +19,19 @@
  * - it takes the caller's AbortSignal and stops between entries, so a check
  *   its deadline gave up on does not keep reading under the next one;
  * - an entry listed and then gone (`ENOENT`: deleted or moved in the
- *   meantime) is skipped, since nothing is pending there. It used to throw
- *   its `*_unreadable` code, which nothing classifies, so a file a UI delete
- *   removed mid-walk tripped the global Engram fail-safe.
+ *   meantime, or `ENOTDIR`: the directory it was in is now a file) is
+ *   skipped, since nothing is pending there. It used to throw its
+ *   `*_unreadable` code, which nothing classifies, so a file a UI delete
+ *   removed mid-walk tripped the global Engram fail-safe;
+ * - a zone directory listed and then swapped for a link is refused before it
+ *   is read (`memory-space-zone-pending.ts`), as an inbox entry is.
  */
 
 import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
-import { resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
+import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { organizeOnceNewFiles } from "./memory-space-zone-pending.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import {
@@ -93,7 +96,7 @@ async function snapshotPendingInboxEntry(
   try {
     stat = await readStat(safeEntry);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    if (isMissingPathError(error)) {
       return null;
     }
     throw new Error(unreadableCode, { cause: error });
@@ -166,8 +169,12 @@ async function pendingInboxEntries(
   let entries: Dirent[];
   try {
     entries = await readdir(physicalInbox, { withFileTypes: true });
-  } catch {
-    throw new Error("engram_pending_inbox_unreadable");
+  } catch (error) {
+    // Gone, or replaced by a file, since its check: nothing is pending there.
+    if (isMissingPathError(error)) {
+      return [];
+    }
+    throw new Error("engram_pending_inbox_unreadable", { cause: error });
   }
   // One entry at a time, in directory order, so the first unsafe entry is the
   // one reported, as it always was.
