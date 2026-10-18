@@ -42,6 +42,7 @@ import {
   verifiedEngramProgress,
   withRequiredInitialCleanup,
 } from "./policy.js";
+import { installEngramStateRevision, readEngramStateRevision } from "./state-revision.js";
 import {
   ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
   ENGRAM_SYSTEMIC_ANY_FAILURE_SPACE_LIMIT,
@@ -62,6 +63,7 @@ import {
   getActiveEngramBySession,
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
+  hasDueEngramWork,
   importLegacyEngramSettings,
   isEngramBaselineMaintenanceDue,
   listActiveEngramQueueItems,
@@ -153,6 +155,20 @@ const MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN = 4;
 const TARGET_ABORT_TIMEOUT_MS = 10_000;
 
 type Timer = ReturnType<typeof setInterval>;
+
+/**
+ * How old a provider-readiness or capacity answer may be. A start is admitted
+ * only on a "fresh" one (younger than its 30s cache). A tick with no start due
+ * and a broadcast reuse the answer held, whatever its age ("cached"), and ask
+ * only when none is held: both checks load the auth-profile store, so asking
+ * every 30s with nothing to start was a block of SQLite reads on the loop
+ * twice a minute (#13).
+ */
+type AdmissionFreshness = "fresh" | "cached";
+
+/** A provider-readiness or capacity check in flight, for the admission revision it was asked under. */
+type ReadinessFlight = { revision: number; decision: Promise<EngramProviderReadinessDecision> };
+type CapacityFlight = { revision: number; reservePercent: number; decision: Promise<EngramCapacityDecision> };
 
 // Monotonic, so a wall-clock step neither cuts a scan slice short nor stretches it.
 const monotonicNow = (): number => performance.now();
@@ -303,6 +319,19 @@ export class EngramCoordinator {
   private lastPause: EngramDispatchPause = unavailablePause("Engram coordinator is starting.");
   private updateBroadcastPending = false;
   private lastBroadcastFingerprint: string | null = null;
+  /**
+   * The 5s ticks build the status snapshot only when what it is built from has
+   * moved (#13): this counter, bumped by every explicit update for a change
+   * the store cannot see, the store's revision (`state-revision.ts`), the
+   * dispatch pause, the scan times and the in-memory faults. Every tick used to
+   * build the whole snapshot and its JSON fingerprint just to compare them.
+   */
+  private updateRevision = 0;
+  private lastSnapshotKey: string | null = null;
+  /** An update asked for while one was being built; it is built when that one settles. */
+  private updateRequested = false;
+  private readinessInFlight: ReadinessFlight | null = null;
+  private capacityInFlight: CapacityFlight | null = null;
 
   constructor(deps: EngramCoordinatorDependencies = {}) {
     this.db = deps.db ?? getPlayerOneDb();
@@ -330,6 +359,12 @@ export class EngramCoordinator {
     }
     this.stopping = false;
     this.startedAt = this.now();
+    try {
+      installEngramStateRevision(this.db);
+    } catch (error) {
+      // Without it every tick builds the snapshot to compare, as before.
+      log.warn(`Engram state revision unavailable: ${asError(error)}`);
+    }
     this.unregisterCoreBridge = registerEngramCoreBridge(this.buildCoreBridge());
     this.started = true;
 
@@ -562,7 +597,7 @@ export class EngramCoordinator {
       }
     }
     await this.dispatchAvailable();
-    this.emitUpdate();
+    this.emitUpdateIfChanged();
   }
 
   private kickHealth(): void {
@@ -621,7 +656,7 @@ export class EngramCoordinator {
       this.invalidateActiveLaunches("Engram launch lease expired before the session was prepared.");
     }
     await this.superviseHealth(now);
-    this.emitUpdate();
+    this.emitUpdateIfChanged();
   }
 
   /**
@@ -1261,7 +1296,8 @@ export class EngramCoordinator {
     if (!this.started || this.failureEpisode || this.healthFailClosedReason || this.hasAcceptedGlobalFaultIntent()) {
       return;
     }
-    const { pause, maxConcurrent } = await this.resolveDispatchState();
+    const admission: AdmissionFreshness = hasDueEngramWork(this.now(), this.db) ? "fresh" : "cached";
+    const { pause, maxConcurrent } = await this.resolveDispatchState(admission);
     this.lastPause = pause;
     if (
       pause.paused ||
@@ -1635,7 +1671,7 @@ export class EngramCoordinator {
     this.runWatchers.set(queueId, watcher);
   }
 
-  private async resolveDispatchState(): Promise<{
+  private async resolveDispatchState(admission: AdmissionFreshness = "fresh"): Promise<{
     pause: EngramDispatchPause;
     maxConcurrent: number;
   }> {
@@ -1706,23 +1742,15 @@ export class EngramCoordinator {
       };
     }
     let providerReadiness =
-      this.cachedProviderReadiness && now - this.cachedProviderReadiness.at < PROVIDER_READINESS_CACHE_MS
+      this.cachedProviderReadiness &&
+      (admission === "cached" || now - this.cachedProviderReadiness.at < PROVIDER_READINESS_CACHE_MS)
         ? this.cachedProviderReadiness.value
         : null;
     if (!providerReadiness) {
       const revision = this.modelAdmissionRevision;
-      let value: EngramProviderReadinessDecision;
-      try {
-        value = await this.providerReadinessDecision();
-      } catch {
-        value = {
-          ready: false,
-          provider: null,
-          reason: "Engram is waiting for a connected model provider.",
-        };
-      }
+      const value = await this.sharedProviderReadiness(revision);
       if (revision !== this.modelAdmissionRevision) {
-        return this.resolveDispatchState();
+        return this.resolveDispatchState(admission);
       }
       this.cachedProviderReadiness = { at: this.now(), value };
       providerReadiness = value;
@@ -1775,12 +1803,14 @@ export class EngramCoordinator {
 
     if (settings.pauseOnLowCapacity) {
       let capacity =
-        this.cachedCapacity && now - this.cachedCapacity.at < CAPACITY_CACHE_MS ? this.cachedCapacity.value : null;
+        this.cachedCapacity && (admission === "cached" || now - this.cachedCapacity.at < CAPACITY_CACHE_MS)
+          ? this.cachedCapacity.value
+          : null;
       if (!capacity) {
         const revision = this.modelAdmissionRevision;
-        const value = await this.capacityDecision(settings.capacityReservePercent);
+        const value = await this.sharedCapacity(revision, settings.capacityReservePercent);
         if (revision !== this.modelAdmissionRevision) {
-          return this.resolveDispatchState();
+          return this.resolveDispatchState(admission);
         }
         this.cachedCapacity = { at: this.now(), value };
         capacity = value;
@@ -1803,6 +1833,58 @@ export class EngramCoordinator {
       pause: { paused: false, code: null, reason: null },
       maxConcurrent: probationary || conserve ? 1 : settings.maxConcurrent,
     };
+  }
+
+  /**
+   * One readiness check at a time per admission revision: a caller that asks
+   * while one is out shares its answer, so the two 5s ticks and a status read
+   * landing together load the auth-profile store once, not three times.
+   */
+  private sharedProviderReadiness(revision: number): Promise<EngramProviderReadinessDecision> {
+    const current = this.readinessInFlight;
+    if (current?.revision === revision) {
+      return current.decision;
+    }
+    const flight: ReadinessFlight = {
+      revision,
+      decision: Promise.resolve()
+        .then(() => this.providerReadinessDecision())
+        .catch(
+          (): EngramProviderReadinessDecision => ({
+            ready: false,
+            provider: null,
+            reason: "Engram is waiting for a connected model provider.",
+          }),
+        )
+        .finally(() => {
+          if (this.readinessInFlight === flight) {
+            this.readinessInFlight = null;
+          }
+        }),
+    };
+    this.readinessInFlight = flight;
+    return flight.decision;
+  }
+
+  /** As `sharedProviderReadiness`, for the capacity check, per reserve. */
+  private sharedCapacity(revision: number, reservePercent: number): Promise<EngramCapacityDecision> {
+    const current = this.capacityInFlight;
+    if (current?.revision === revision && current.reservePercent === reservePercent) {
+      return current.decision;
+    }
+    const flight: CapacityFlight = {
+      revision,
+      reservePercent,
+      decision: Promise.resolve()
+        .then(() => this.capacityDecision(reservePercent))
+        .finally(() => {
+          if (this.capacityInFlight === flight) {
+            this.capacityInFlight = null;
+          }
+        }),
+    };
+    this.capacityInFlight = flight;
+    return flight.decision;
   }
 
   private activeQueueItems(): EngramQueueItem[] {
@@ -3185,10 +3267,23 @@ export class EngramCoordinator {
     return listEngramRuns(params, this.db);
   }
 
+  /** The status a reader asks for: admission answers no older than their cache. */
   async snapshot(params: { memoryLimit?: number; memoryOffset?: number } = {}): Promise<EngramCoordinatorSnapshot> {
-    const settings = getEngramCoordinatorSettings(this.db);
-    const resolved = await this.resolveDispatchState();
+    return (await this.buildSnapshot(params, "fresh")).snapshot;
+  }
+
+  /**
+   * The snapshot, and the key of what it was built from, taken in the same
+   * synchronous stretch as its reads, so a write that lands after them moves
+   * the key and is built next time.
+   */
+  private async buildSnapshot(
+    params: { memoryLimit?: number; memoryOffset?: number },
+    admission: AdmissionFreshness,
+  ): Promise<{ snapshot: EngramCoordinatorSnapshot; key: string | null }> {
+    const resolved = await this.resolveDispatchState(admission);
     this.lastPause = resolved.pause;
+    const settings = getEngramCoordinatorSettings(this.db);
     const memories = listEngramMemorySettings(this.db);
     const limit = Math.max(1, Math.min(200, Math.trunc(params.memoryLimit ?? 50)));
     const offset = Math.max(0, Math.trunc(params.memoryOffset ?? 0));
@@ -3225,7 +3320,7 @@ export class EngramCoordinator {
     }));
     const activeCount = countActiveEngrams(this.db);
     const queueTotal = listEngramQueue({ limit: 1 }, this.db).total;
-    return {
+    const snapshot: EngramCoordinatorSnapshot = {
       settings,
       circuit: circuitFromSettings(settings),
       pause: this.lastPause,
@@ -3241,15 +3336,60 @@ export class EngramCoordinator {
         offset,
       },
     };
+    return { snapshot, key: this.updateKey() };
   }
 
+  /** After a change the status may show: build the snapshot and broadcast it if it differs. */
   private emitUpdate(): void {
-    if (!this.broadcast || this.updateBroadcastPending) {
+    this.updateRevision += 1;
+    this.publishUpdate();
+  }
+
+  /** The 5s ticks' update: built only when something the snapshot is built from has moved. */
+  private emitUpdateIfChanged(): void {
+    if (!this.broadcast) {
+      return;
+    }
+    const key = this.updateKey();
+    if (key !== null && key === this.lastSnapshotKey) {
+      return;
+    }
+    this.publishUpdate();
+  }
+
+  /** Null when the store's revision cannot be read: the caller then builds, as it always did. */
+  private updateKey(): string | null {
+    const storeRevision = readEngramStateRevision(this.db);
+    if (storeRevision === null) {
+      return null;
+    }
+    return JSON.stringify([
+      this.updateRevision,
+      storeRevision,
+      this.lastPause,
+      this.lastScanAt,
+      this.nextScanAt,
+      this.inventoryScanFailureReason,
+      this.healthFailClosedReason,
+      this.failureEpisode !== null,
+      this.hasAcceptedGlobalFaultIntent(),
+    ]);
+  }
+
+  private publishUpdate(): void {
+    if (!this.broadcast) {
+      return;
+    }
+    if (this.updateBroadcastPending) {
+      this.updateRequested = true;
       return;
     }
     this.updateBroadcastPending = true;
-    void this.snapshot({ memoryLimit: 50 })
-      .then((snapshot) => {
+    // The broadcast only tells the UI to refetch, and the status call it makes
+    // asks for fresh admission answers, so the broadcast reuses those held.
+    void this.buildSnapshot({ memoryLimit: 50 }, "cached")
+      .then(({ snapshot, key }) => {
+        this.lastSnapshotKey = key;
         const fingerprint = JSON.stringify(snapshot);
         if (fingerprint === this.lastBroadcastFingerprint) {
           return;
@@ -3260,6 +3400,10 @@ export class EngramCoordinator {
       .catch((error) => log.warn(`Engram update broadcast failed: ${asError(error)}`))
       .finally(() => {
         this.updateBroadcastPending = false;
+        if (this.updateRequested) {
+          this.updateRequested = false;
+          this.publishUpdate();
+        }
       });
   }
 }

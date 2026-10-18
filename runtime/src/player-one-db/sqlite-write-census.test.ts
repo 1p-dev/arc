@@ -440,7 +440,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "1p.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "1p.db+orchestration.db", route: "sync" },
 
-  // ---- 1p.db (31) ----
+  // ---- 1p.db (32) ----
   "agents/session-input/store.ts": { store: "1p.db", route: "sync" },
   "chat-catalog/store.ts": { store: "1p.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "1p.db", route: "sync" },
@@ -476,6 +476,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "engram/store.ts": { store: "1p.db", route: "sync" },
+  "engram/state-revision.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "TEMP table and TEMP triggers on the coordinator's connection: the temp schema is private to the connection, so installing it takes no lock on the shared file, and the counter row is written inside the Engram write that fires it.",
+  },
   "gateway/api-keys-store.ts": { store: "1p.db", route: "sync" },
   "gateway/chat-history-index.ts": { store: "1p.db", route: "sync" },
   "gateway/compaction-reports-store.ts": { store: "1p.db", route: "sync" },

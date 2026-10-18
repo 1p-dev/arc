@@ -1487,6 +1487,29 @@ export function countActiveEngrams(db: DatabaseSync = getPlayerOneDb()): number 
   return row.count;
 }
 
+/**
+ * Whether any queued run is due now for a Memory Space that may sleep: the
+ * rows `claimNextEngram` picks from, before capacity and the minimum start
+ * interval. A coordinator with none has no start to admit, so it skips the
+ * provider readiness and capacity checks a start needs (#13).
+ */
+export function hasDueEngramWork(now = Date.now(), db: DatabaseSync = getPlayerOneDb()): boolean {
+  const at = requireTimestamp(now, "now");
+  return (
+    db
+      .prepare(
+        `SELECT 1 AS due
+           FROM engram_queue AS q
+          INNER JOIN engram_memory_settings AS memory ON memory.slug = q.slug
+          WHERE q.status = 'queued' AND q.not_before_at <= ?
+            AND memory.sleep_enabled = 1
+            AND (memory.cooldown_until IS NULL OR memory.cooldown_until <= ?)
+          LIMIT 1`,
+      )
+      .get(at, at) !== undefined
+  );
+}
+
 export function claimNextEngram(
   maxConcurrent: number,
   leaseOwner: string,
