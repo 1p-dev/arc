@@ -36,6 +36,7 @@ import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
+import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
@@ -128,6 +129,17 @@ const ORPHAN_SWEEP_CURSOR_META_KEY = "chat_history_orphan_sweep_cursor";
 
 const log = createSubsystemLogger("gateway/chat-history-index");
 const LOCATOR_CATCHUP_BATCH_SIZE = 16;
+/**
+ * Transcript bytes one catch-up slice reads and parses, on top of the row cap.
+ * Sixteen rows bound the count, not the size: one transcript line can hold a
+ * whole tool result or an inline image, and the slice reads and `JSON.parse`s
+ * each row synchronously on the gateway's loop. The row that crosses the budget
+ * is left for the next slice, except the first, so a single line larger than
+ * the budget is still read, alone, and the walk always moves.
+ */
+export const LOCATOR_CATCHUP_SLICE_MAX_BYTES = 1024 * 1024;
+/** The catch-up timer's name in the event-loop monitor's blocked lines. */
+export const SESSION_LOCATOR_CATCHUP_TASK = "session-locator-catchup";
 const LOCATOR_CATCHUP_INTERVAL_MS = 1_000;
 // The 1s cadence is for catching up fast when there is something to catch up.
 // When both lanes report idle there is nothing to be quick about, and the tick
@@ -3512,6 +3524,20 @@ function readCatchupOffsets(sessionId: string, cursorSeq: number): LocatorCatchu
     .all(...sqlParams(sessionId, cursorSeq, LOCATOR_CATCHUP_BATCH_SIZE)) as LocatorCatchupOffset[];
 }
 
+/** The rows of `offsets` one slice reads: a prefix within the byte budget, never empty. */
+function takeCatchupSliceWithinBudget(offsets: LocatorCatchupOffset[]): LocatorCatchupOffset[] {
+  let bytes = 0;
+  let count = 0;
+  for (const row of offsets) {
+    if (count > 0 && bytes + row.byteLen > LOCATOR_CATCHUP_SLICE_MAX_BYTES) {
+      break;
+    }
+    bytes += row.byteLen;
+    count += 1;
+  }
+  return offsets.slice(0, count);
+}
+
 function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): SessionLocatorCatchupSliceResult {
   const runtime = locatorCatchupRuntime();
   if ((runtime.foregroundReads.get(candidate.sessionId) ?? 0) > 0) {
@@ -3567,7 +3593,7 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
 
       const updates: LocatorCatchupUpdate[] = [];
       let expectedSeq = cursorSeq + 1;
-      for (const row of offsets) {
+      for (const row of takeCatchupSliceWithinBudget(offsets)) {
         if (!isValidCatchupOffset(row, expectedSeq, snapshot.size)) {
           throw new SessionLocatorStaleError("locator_offset_mismatch");
         }
@@ -3744,7 +3770,10 @@ function scheduleSessionLocatorCatchupSlice(): void {
         return;
       }
       try {
-        const worked = runSessionLocatorBackgroundSliceForTests();
+        // Its own backing-off chain rather than the fixed-interval maintenance
+        // scheduler, but each slice still goes through the periodic seam so a
+        // slice that holds the loop is named on the event-loop monitor's line.
+        const worked = runPeriodicTask(SESSION_LOCATOR_CATCHUP_TASK, runSessionLocatorBackgroundSliceForTests);
         runtime.idleStreak = worked ? 0 : (runtime.idleStreak ?? 0) + 1;
       } finally {
         scheduleSessionLocatorCatchupSlice();
