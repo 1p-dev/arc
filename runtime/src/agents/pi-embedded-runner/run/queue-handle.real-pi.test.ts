@@ -159,9 +159,12 @@ function createScriptedTurn() {
 
 /**
  * A turn whose first model call is held until the test ends it with
- * `outcome`, or until the run is aborted; any later call answers.
+ * `outcome`, or until the run is aborted; any later call answers. An abort
+ * ends the held call as `abortedAs`: pi-ai's providers report it as
+ * "aborted", while the OpenAI WebSocket stream (`openai-ws-stream.ts`) reports
+ * it as "error".
  */
-function createHeldCallTurn() {
+function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
   let markCallStarted!: () => void;
   const callStarted = new Promise<void>((resolve) => {
     markCallStarted = resolve;
@@ -190,7 +193,7 @@ function createHeldCallTurn() {
       }
       stream.end();
     };
-    options?.signal?.addEventListener("abort", () => finishFirstCall("aborted"), { once: true });
+    options?.signal?.addEventListener("abort", () => finishFirstCall(abortedAs), { once: true });
     markCallStarted();
     return stream;
   };
@@ -464,6 +467,50 @@ describe("a run's queue handle with the real pi session", () => {
       expect(session.agent.hasQueuedMessages()).toBe(false);
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     });
+
+    it.each([
+      [
+        "a model-fallback continuation",
+        (session: AgentSession, sessionManager: SessionManager, runAbortSignal: AbortSignal) => {
+          const entry = seedFailedTurn(session, sessionManager);
+          return () => continueFailedTurn(session, entry.idempotencyKey, runAbortSignal);
+        },
+      ],
+      [
+        "a typed system-entry turn",
+        (session: AgentSession, sessionManager: SessionManager, runAbortSignal: AbortSignal) => () =>
+          runInputSystemEntryTurn({
+            session,
+            sessionManager,
+            input: { type: "mode-change", text: "Voice call started.", idempotencyKey: "queue-handle:stopped" },
+            runAbortSignal,
+          }),
+      ],
+    ])(
+      "nor %s stopped while its provider reports the abort as an error, as the OpenAI WebSocket stream does",
+      async (_label, prepare) => {
+        const sessionManager = SessionManager.inMemory("queue-handle-aborted-as-error");
+        const turn = createHeldCallTurn("error");
+        const session = await createSession(turn, sessionManager);
+        const runAbort = new AbortController();
+        const start = prepare(session, sessionManager, runAbort.signal);
+        const handle = registerRun(session);
+
+        const run = start();
+        await turn.callStarted;
+        expect(sendRuntimeSteer("ANNOUNCE_BEFORE_STOP")).toBe(true);
+        // What the attempt's abortRun does on Stop or a run timeout: its own
+        // signal first, then the session.
+        runAbort.abort(new Error("stopped"));
+        session.agent.abort();
+        await run;
+
+        // The call ended as an error, not as aborted; the attempt's signal stops the run.
+        expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "error" });
+        expect(turn.calls).toHaveLength(1);
+        clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+      },
+    );
 
     it("but not once the run has been aborted", async () => {
       const sessionManager = SessionManager.inMemory("queue-handle-aborted");

@@ -19,10 +19,20 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-se
  *
  * An aborted run is not run again: the attempt has already stopped waiting for
  * it, and a tracked steer left queued is settled lost and requeued by its owner.
+ * The attempt's own abort signal (Stop, a run timeout, a yield) decides, because
+ * a provider's stream can report an abort as an error: the OpenAI WebSocket
+ * stream (`openai-ws-stream.ts`) rejects with `Error("aborted")` and its error
+ * path ends the message with `stopReason: "error"`, which pi takes as given. On
+ * that stopReason alone a steer still queued after Stop started another paid
+ * call, with a fresh controller, on a session about to be disposed. The aborted
+ * stopReason stays as a second guard for a session aborted without the signal.
  */
-export async function continueAgentRun(session: Pick<AgentSession, "agent">): Promise<void> {
+export async function continueAgentRun(
+  session: Pick<AgentSession, "agent">,
+  runAbortSignal?: AbortSignal,
+): Promise<void> {
   await session.agent.continue();
-  while (session.agent.hasQueuedMessages() && !endedAborted(session)) {
+  while (session.agent.hasQueuedMessages() && !runAbortSignal?.aborted && !endedAborted(session)) {
     await session.agent.continue();
   }
 }

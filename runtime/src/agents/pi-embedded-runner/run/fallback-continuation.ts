@@ -480,7 +480,12 @@ export function prepareGuardedFallbackContinuation(params: {
 }
 
 /** Continue an already-persisted turn without appending another user prompt. */
-export async function continueFailedTurn(session: AgentSession, fallbackEntryIdempotencyKey?: string): Promise<void> {
+export async function continueFailedTurn(
+  session: AgentSession,
+  fallbackEntryIdempotencyKey?: string,
+  /** The attempt's abort signal: once it aborts, a steer left queued does not start another call. */
+  runAbortSignal?: AbortSignal,
+): Promise<void> {
   stripTrailingFailedAssistantMessages(session);
   const messages = session.agent.state.messages;
   // History sanitization removes playerOneSystem before the provider seam but
@@ -509,7 +514,7 @@ export async function continueFailedTurn(session: AgentSession, fallbackEntryIde
     );
   }
 
-  await continueAgentRun(session);
+  await continueAgentRun(session, runAbortSignal);
 
   // AgentSession.prompt() waits for Pi's automatic retry chain after the core
   // Agent settles. AgentSession does not expose the same continuation wrapper,

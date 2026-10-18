@@ -4058,7 +4058,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               runId: params.runId,
               sessionAgentId,
             });
-            await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));
+            await abortable(
+              continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
+            );
           } else if (params.inputSystemEntries) {
             await abortable(
               runInputSystemEntryBatchTurn({
@@ -4066,6 +4068,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 sessionManager,
                 inputs: params.inputSystemEntries,
                 disableTools: params.disableTools,
+                runAbortSignal: runAbortController.signal,
                 onCanonicalEntry: (input, entry) => {
                   const identity = resolveEngramSessionContextCatalogIdentity({
                     agentId: sessionAgentId,
@@ -4106,6 +4109,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 sessionManager,
                 input: params.inputSystemEntry,
                 disableTools: params.disableTools,
+                runAbortSignal: runAbortController.signal,
                 onCanonicalEntry: onEngramCanonicalEntry,
               }),
             );

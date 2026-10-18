@@ -165,6 +165,8 @@ export async function runInputSystemEntryTurn(params: {
   input: InputSystemEntry;
   disableTools?: boolean;
   now?: number;
+  /** The attempt's abort signal: once it aborts, a steer left queued does not start another call. */
+  runAbortSignal?: AbortSignal;
   /** Runs once the canonical entry exists, including duplicate-repair attempts. */
   onCanonicalEntry?: (entry: { timestamp: number }) => void;
 }): Promise<InputSystemEntryTurnResult> {
@@ -181,7 +183,7 @@ export async function runInputSystemEntryTurn(params: {
   const modelEntry = params.disableTools ? withToolsUnavailableModelNotice(result.entry) : result.entry;
   params.session.agent.state.messages = [...params.session.agent.state.messages, modelEntry];
 
-  await continueAgentRun(params.session);
+  await continueAgentRun(params.session, params.runAbortSignal);
   await waitForAutomaticRetry(params.session);
   return { status: "continued", entry: result.entry };
 }
@@ -193,6 +195,8 @@ export async function runInputSystemEntryBatchTurn(params: {
   inputs: InputSystemEntry[];
   disableTools?: boolean;
   now?: number;
+  /** The attempt's abort signal: once it aborts, a steer left queued does not start another call. */
+  runAbortSignal?: AbortSignal;
   onCanonicalEntry?: (input: InputSystemEntry, entry: { timestamp: number }) => void;
 }): Promise<InputSystemEntryBatchTurnResult> {
   if (params.inputs.length === 0) {
@@ -224,7 +228,7 @@ export async function runInputSystemEntryBatchTurn(params: {
     return { status: "duplicate", entries };
   }
   params.session.agent.state.messages = [...params.session.agent.state.messages, ...modelEntries];
-  await continueAgentRun(params.session);
+  await continueAgentRun(params.session, params.runAbortSignal);
   await waitForAutomaticRetry(params.session);
   return { status: "continued", entries };
 }
