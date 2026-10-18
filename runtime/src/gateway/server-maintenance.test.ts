@@ -297,9 +297,10 @@ describe("startGatewayMaintenanceTimers", () => {
 
   // Admin > Background Tasks (#69). server.impl.ts puts this scheduler's
   // `tasks` on the request context as `maintenanceTasks`; through that seam the
-  // gateway methods answer with the gateway's own jobs and act on them. (The
-  // minimal test gateway runs no maintenance, so a booted test gateway would
-  // only ever answer "not available".)
+  // gateway methods answer with the gateway's own jobs and act on them. This
+  // case builds that context by hand to drive the controls under fake timers;
+  // that server.impl.ts really wires it is pinned on a booted gateway, full
+  // and minimal, in server.minimal-boot.test.ts.
   it("answers the maintenance.tasks methods with its own jobs through the request context", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
