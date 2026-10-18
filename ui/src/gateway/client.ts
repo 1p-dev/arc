@@ -5,6 +5,7 @@ import type {
   GatewayConfig,
   GatewayPolicy,
   GatewaySnapshot,
+  HealthSnapshot,
   HelloPayload,
   ResponseFrame,
   ServerInfo,
@@ -468,6 +469,19 @@ export class GatewayClient {
           this.openSocket(this.config);
         }
         return;
+      }
+
+      // The hello's snapshot holds the health the runtime had at connect, and a
+      // tab can stay connected for hours. Keep it the newest health the runtime
+      // has sent, before anyone hears the event: the agents monitor's full fetch
+      // takes session counts and heartbeats from here, and reading the hello's
+      // put every agent back to its connect-time numbers until the next health
+      // broadcast, which can be five minutes away.
+      if (evt.event === "health" && this._snapshot) {
+        const health = evt.payload as Partial<HealthSnapshot> | null;
+        if (health && typeof health === "object" && Array.isArray(health.agents)) {
+          this._snapshot = { ...this._snapshot, health: health as HealthSnapshot };
+        }
       }
 
       this.dispatchEvent(evt.event, evt.payload);

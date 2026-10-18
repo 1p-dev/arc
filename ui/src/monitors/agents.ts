@@ -250,7 +250,8 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       executionKind: isAgentExecutionKind(row.executionKind) ? row.executionKind : undefined,
     }));
 
-    // Merge session counts from the health snapshot if available
+    // Merge session counts from the health snapshot if available. The client
+    // keeps it at the newest health broadcast, not the one from connect.
     const snapshot = gw.snapshot;
     if (snapshot?.health?.agents) {
       const healthMap = new Map(
