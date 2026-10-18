@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
 // A mid-run custom injection. It reaches the LLM because pi converts role
 // "custom" to a user message. Runtime records stay hidden; user steers may
@@ -45,6 +46,13 @@ type EmbeddedSteerOptions = {
   /** Canonical session key supplied by an already-authorized session-scoped caller. */
   sessionKey?: string;
   onRejected?: (reason: EmbeddedSteerRejectReason) => void;
+  /**
+   * A re-offer of a steer whose first refusal was already logged: refuse
+   * without another line. The armed-steer queue re-offers until a run takes
+   * the steer, and a line per re-offer was 19,038 `reason=not_streaming` lines
+   * on mai in about six hours on 2026-10-18.
+   */
+  quietRefusal?: boolean;
 };
 
 type EmbeddedPiQueueHandle = {
@@ -212,34 +220,27 @@ export function steerEmbeddedPiMessages(
   messages: readonly EmbeddedSteerMessage[],
   opts?: EmbeddedSteerOptions,
 ): object[] | null {
+  const refuse = (reason: EmbeddedSteerRejectReason, detail = ""): null => {
+    if (!opts?.quietRefusal) {
+      diag.debug(
+        `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=${reason}${detail}`,
+      );
+    }
+    opts?.onRejected?.(reason);
+    return null;
+  };
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle || (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")) {
-    diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=no_active_run`,
-    );
-    opts?.onRejected?.("no_active_run");
-    return null;
+    return refuse("no_active_run");
   }
   if (!handle.isStreaming()) {
-    diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=not_streaming`,
-    );
-    opts?.onRejected?.("not_streaming");
-    return null;
+    return refuse("not_streaming");
   }
   if (handle.isCompacting()) {
-    diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=compacting`,
-    );
-    opts?.onRejected?.("compacting");
-    return null;
+    return refuse("compacting");
   }
   if (handle.closedToSteering) {
-    diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch (${handle.closedToSteering.replaceAll("-", " ")})`,
-    );
-    opts?.onRejected?.("origin_mismatch");
-    return null;
+    return refuse("origin_mismatch", ` (${handle.closedToSteering.replaceAll("-", " ")})`);
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
   // The origin gate is an authority check between two identified sources, and a
@@ -251,11 +252,7 @@ export function steerEmbeddedPiMessages(
   // for this session. So arm the gate only when there is something to compare.
   const hasComparableSource = Boolean(opts?.origin) || Boolean(opts?.sessionKey && activeSessionKey);
   if (hasComparableSource && !doesEmbeddedRunSourceMatch(handle, opts?.origin, activeSessionKey, opts?.sessionKey)) {
-    diag.debug(
-      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch`,
-    );
-    opts?.onRejected?.("origin_mismatch");
-    return null;
+    return refuse("origin_mismatch");
   }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
   return messages.map((item) =>
@@ -624,6 +621,7 @@ export function setActiveEmbeddedRun(
   if (!sessionId.startsWith("probe-")) {
     diag.debug(`run registered: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
   }
+  signalEmbeddedRunSteerabilityChange(sessionId);
 }
 
 export function updateActiveEmbeddedRunSnapshot(sessionId: string, snapshot: ActiveEmbeddedRunSnapshot) {
@@ -643,6 +641,7 @@ export function clearActiveEmbeddedRun(sessionId: string, handle: EmbeddedPiQueu
       diag.debug(`run cleared: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
     }
     notifyEmbeddedRunEnded(sessionId);
+    signalEmbeddedRunSteerabilityChange(sessionId);
   } else {
     diag.debug(`run clear skipped: sessionId=${sessionId} reason=handle_mismatch`);
   }

@@ -382,7 +382,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "agents/steering-armed.ts": {
     store: "not-sqlite",
     route: "sync",
-    note: "prose: an `oxlint-disable` comment saying that both loops `delete from the collection they walk`, which reads as `DELETE FROM`. The second of that exact shape, after `flowdown/runtime/provider-vault.ts`. The module is the armed-steer queue: it holds entries in a Map on a process singleton, imports only the diagnostic logger and `resolveGlobalSingleton`, opens no connection, reaches no store and executes no statement, so there is nothing to route through the write slot.",
+    note: "prose: an `oxlint-disable` comment saying that both loops `delete from the collection they walk`, which reads as `DELETE FROM`. The second of that exact shape, after `flowdown/runtime/provider-vault.ts`. The module is the armed-steer queue: it holds entries in a Map on a process singleton, imports the diagnostic logger, `resolveGlobalSingleton`, the backoff policy, the periodic-task seam and the run-steerability signal and nothing that touches a store, opens no connection, reaches no store and executes no statement, so there is nothing to route through the write slot.",
   },
   "cli/update-cli/update-command.ts": {
     store: "not-sqlite",

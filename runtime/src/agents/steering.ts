@@ -216,6 +216,10 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     lastReason = undefined;
     const refs = steerEmbeddedPiMessages(sessionId, messages, {
       ...steerOptions,
+      // The runner's own refusal line, likewise once per steer: the armed
+      // queue's re-offers are refused without one (steering-armed.ts logs
+      // how the steer ended).
+      ...(isFirstAttempt ? {} : { quietRefusal: true }),
       onRejected: (reason) => {
         lastReason = reason;
         // Only the first refusal is reported. An armed steer re-offers itself

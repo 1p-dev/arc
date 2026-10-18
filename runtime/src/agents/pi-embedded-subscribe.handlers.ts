@@ -1,3 +1,4 @@
+import { signalEmbeddedRunSteerabilityChange } from "./pi-embedded-runner/run-steerability-signal.js";
 import {
   handleAgentEnd,
   handleAgentStart,
@@ -46,12 +47,18 @@ export function createEmbeddedPiSessionEventHandler(ctx: EmbeddedPiSubscribeCont
         return;
       case "agent_start":
         handleAgentStart(ctx);
+        // A run pi started through `AgentSession.prompt` reads as streaming
+        // from here, so a steer armed for it can enter now
+        // (run-steerability-signal.ts).
+        signalEmbeddedRunSteerabilityChange(ctx.params.sessionId);
         return;
       case "auto_compaction_start":
         handleAutoCompactionStart(ctx, evt as never);
         return;
       case "auto_compaction_end":
         handleAutoCompactionEnd(ctx, evt as never);
+        // A run that refused a steer for compacting may take it now.
+        signalEmbeddedRunSteerabilityChange(ctx.params.sessionId);
         return;
       case "agent_end":
         handleAgentEnd(ctx, evt as never);

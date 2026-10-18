@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { __resetPeriodicTasksForTest, takePeriodicTasksSinceLastRead } from "../infra/periodic-tasks.js";
+import { signalEmbeddedRunSteerabilityChange } from "./pi-embedded-runner/run-steerability-signal.js";
 import {
   __testingArmedSteers,
   ARMED_STEER_MAX_WAIT_MS,
+  ARMED_STEER_SWEEP_MS,
+  ARMED_STEER_SWEEP_TASK,
   armSteerForNextRun,
   cancelArmedSteer,
 } from "./steering-armed.js";
@@ -28,6 +32,7 @@ function entry(
 
 afterEach(() => {
   __testingArmedSteers.reset();
+  vi.useRealTimers();
 });
 
 describe("armed mid-turn steers", () => {
@@ -165,5 +170,107 @@ describe("armed mid-turn steers", () => {
     __testingArmedSteers.sweep(1);
     expect(onExpired).toHaveBeenCalledTimes(1);
     expect(__testingArmedSteers.size()).toBe(0);
+  });
+});
+
+/**
+ * When the queue looks. Until 2026-10-18 it re-offered every armed steer every
+ * 50 ms for up to 120 s, and a session on mai whose run sat registered but not
+ * streaming re-offered for minutes on end. The run now signals when it may
+ * have become steerable, and the poll between signals backs off; neither may
+ * cost a delivery, a lane-quiet fallback or the 120 s expiry.
+ */
+describe("armed steer sweeping", () => {
+  function armWaiting(overrides: Partial<Parameters<typeof armSteerForNextRun>[0]> = {}) {
+    const push = vi.fn(() => false);
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", push, armedAt: Date.now(), ...overrides }));
+    return push;
+  }
+
+  it("backs off while a steer waits instead of offering it every 50 ms", () => {
+    vi.useFakeTimers();
+    const push = armWaiting();
+
+    vi.advanceTimersByTime(10_000);
+
+    // A flat 50 ms poll offers it 200 times in ten seconds. Doubling from 50 ms
+    // to the 1 s ceiling offers it 14 times.
+    expect(push.mock.calls.length).toBeLessThanOrEqual(15);
+    expect(push.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(__testingArmedSteers.size()).toBe(1);
+  });
+
+  it("offers the steer at once when its session's run signals, however far the poll has backed off", () => {
+    vi.useFakeTimers();
+    let accepting = false;
+    const push = vi.fn(() => accepting);
+    armWaiting({ push });
+    vi.advanceTimersByTime(5_000);
+    const offersBefore = push.mock.calls.length;
+
+    accepting = true;
+    // Another session's run says nothing about this one.
+    signalEmbeddedRunSteerabilityChange("session-b");
+    vi.advanceTimersByTime(1);
+    expect(push.mock.calls.length).toBe(offersBefore);
+
+    signalEmbeddedRunSteerabilityChange("session-a");
+    vi.advanceTimersByTime(1);
+    expect(push.mock.calls.length).toBe(offersBefore + 1);
+    expect(__testingArmedSteers.size()).toBe(0);
+    expect(__testingArmedSteers.hasSweeper()).toBe(false);
+  });
+
+  it("restarts the poll on a signal, so a lane that goes quiet just after its run ends is seen quickly", () => {
+    vi.useFakeTimers();
+    const onExpired = vi.fn();
+    let busy = true;
+    armWaiting({ laneBusy: () => busy, onExpired });
+    vi.advanceTimersByTime(10_000);
+
+    // The run is cleared while its lane task is still finishing.
+    signalEmbeddedRunSteerabilityChange("session-a");
+    vi.advanceTimersByTime(1);
+    expect(onExpired).not.toHaveBeenCalled();
+    busy = false;
+
+    vi.advanceTimersByTime(ARMED_STEER_SWEEP_MS);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("expires at exactly ARMED_STEER_MAX_WAIT_MS although the poll has backed off", () => {
+    vi.useFakeTimers();
+    const onExpired = vi.fn();
+    armWaiting({ onExpired });
+
+    vi.advanceTimersByTime(ARMED_STEER_MAX_WAIT_MS - 1);
+    expect(onExpired).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(__testingArmedSteers.hasSweeper()).toBe(false);
+  });
+
+  it("runs each poll as a named periodic task, so a blocked loop names it", () => {
+    vi.useFakeTimers();
+    __resetPeriodicTasksForTest();
+    armWaiting();
+
+    vi.advanceTimersByTime(ARMED_STEER_SWEEP_MS);
+
+    expect(takePeriodicTasksSinceLastRead()).toContain(ARMED_STEER_SWEEP_TASK);
+  });
+
+  it("stops listening for run signals once nothing is armed", () => {
+    vi.useFakeTimers();
+    const push = armWaiting();
+    expect(cancelArmedSteer("s1")).toBe(true);
+    const offers = push.mock.calls.length;
+
+    signalEmbeddedRunSteerabilityChange("session-a");
+    vi.advanceTimersByTime(ARMED_STEER_SWEEP_MS * 4);
+
+    expect(push.mock.calls.length).toBe(offers);
+    expect(__testingArmedSteers.hasSweeper()).toBe(false);
   });
 });
