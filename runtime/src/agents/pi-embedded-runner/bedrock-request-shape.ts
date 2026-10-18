@@ -319,8 +319,19 @@ const isUserTurn = (message: unknown): message is Json & { content: unknown[] } 
  * Removes the assistant turns' `reasoningContent` blocks; returns how many
  * went. An assistant turn left with nothing is dropped, since Converse refuses
  * one with no content (a turn cut off mid-reasoning holds only reasoning), and
- * the user turns either side of it are joined, so the history still alternates
- * as the transcript policy left it (validateAnthropicTurns).
+ * the user turns either side of it are joined, so the strip adds no pair of
+ * adjacent user turns of its own. User turns that were already adjacent are
+ * left as they came.
+ *
+ * The history does not otherwise alternate. The user-turn merge
+ * (mergeConsecutiveUserMessages, under validateAnthropicTurns) never joins a
+ * trailing-context copy (`agent-turn-context`) or a team-chat guidance entry,
+ * and pi-ai's Converse conversion neither merges nor promotes user turns, so
+ * the operator's message and its trailing-context copy already go as two user
+ * turns in a row, on every Bedrock row, Claude included. Whether Converse
+ * takes that is a live probe (amazon-bedrock.jsonc). Joining across a copy is
+ * safe here: Converse has no mid-conversation system role, so a copy joined to
+ * the next message gains no authority, and every replay joins the same way.
  */
 function stripReasoning(payload: Json): number {
   if (!Array.isArray(payload.messages)) {

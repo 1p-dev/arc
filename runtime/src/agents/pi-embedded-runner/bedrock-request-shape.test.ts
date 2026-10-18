@@ -355,7 +355,7 @@ describe("the Bedrock request shape, the pinned payloads", () => {
 
   it("drops an assistant turn the strip leaves empty, which Converse refuses, and joins the user turns either side", () => {
     // A turn cut off mid-reasoning (stopReason "length") holds only reasoning.
-    // The transcript policy left the history alternating; the strip keeps it so.
+    // The strip adds no adjacent pair of user turns of its own.
     const reasoningOnly = (): Json => {
       const payload = piPayload();
       payload.messages = [
@@ -378,6 +378,22 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     const kept = piPayload();
     shapeBedrockPayload(kept, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
     expect((kept.messages as Json[]).map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    // User turns that were already adjacent (the operator's message and its
+    // trailing-context copy, which the user-turn merge keeps apart) stay apart.
+    const adjacent = piPayload();
+    adjacent.messages = [
+      { role: "user", content: [{ text: "operator" }] },
+      { role: "user", content: [{ text: "trailing context" }] },
+      { role: "assistant", content: [{ reasoningContent: { reasoningText: { text: "thought" } } }, { text: "reply" }] },
+      { role: "user", content: [{ text: "next" }] },
+    ];
+    shapeBedrockPayload(adjacent, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
+    expect(adjacent.messages).toEqual([
+      { role: "user", content: [{ text: "operator" }] },
+      { role: "user", content: [{ text: "trailing context" }] },
+      { role: "assistant", content: [{ text: "reply" }] },
+      { role: "user", content: [{ text: "next" }] },
+    ]);
   });
 
   it("leaves an id the catalogue does not carry to pi-ai", () => {

@@ -47,7 +47,10 @@
 // Earlier reasoning: the shaper leaves the assistant turns' reasoningContent out of every request to a row that is
 // not Claude, whose unsigned replay is unproven (Kimi K3's card: Converse fails with InternalServerException when
 // one is replayed). An assistant turn that held only reasoning goes, and the user turns either side of it are
-// joined, so the history still alternates as the transcript policy left it.
+// joined, so the strip adds no adjacent pair of its own. The history does not otherwise alternate: the user-turn
+// merge never joins a trailing-context copy or a team-chat guidance entry, and pi-ai's Converse conversion merges
+// nothing, so the operator's message and its trailing-context copy already go as two user turns in a row on every
+// row here, Claude included (bedrock-request-shape.ts, stripReasoning).
 //
 // Held out, and why:
 //   - gpt-oss-120b and gpt-oss-20b: their Converse reasoning field is derived from AWS's mapping rule, not shown.
@@ -67,8 +70,9 @@
 // xhigh and max on Opus 5.5, Sonnet 5.5 and Fable 5.1 (left out until AWS's own effort table and the model cards
 // agree), the thinking-binding field on Haiku 5.5, GLM 5.3 and Nova 2 Lite cache points, and a Bedrock API key in a
 // region other than the host's AWS_REGION. Kimi K3 (added 2026-10-18) also needs its output cap, a multi-turn request
-// with and without its earlier reasoning (refused, then served), and whether reasoning_effort or reasoning_config
-// reaches it.
+// with and without its earlier reasoning (refused, then served), two adjacent user turns (the operator's message
+// plus its trailing-context copy, which every row here sends whenever a trailing context exists, so a refusal there
+// fails those turns on every row), and whether reasoning_effort or reasoning_config reaches it.
 {
   "provider": "amazon-bedrock",
   // The provider's own pages, read 2026-10-15.
