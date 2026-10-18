@@ -460,7 +460,7 @@ export class EngramCoordinator {
         name: MEMORY_SPACE_SCAN_JOB,
         label: "Memory Space scan",
         description:
-          "Checks each Memory Space for new inbox notes and files to organize, and queues a sleep run when one is due.",
+          "Checks each Memory Space for new inbox notes and files to organise, and queues a sleep run when one is due.",
         intervalMs,
         run: (context) => this.runScheduledScan(context),
         // The tick that ran the scan has logged its failure already.

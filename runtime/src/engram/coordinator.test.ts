@@ -4222,7 +4222,7 @@ describe("the Memory Space scan on the maintenance scheduler", () => {
     expect(gateway.tasks.listTasks().tasks.find((task) => task.name === "engram-memory-scan")).toMatchObject({
       label: "Memory Space scan",
       description:
-        "Checks each Memory Space for new inbox notes and files to organize, and queues a sleep run when one is due.",
+        "Checks each Memory Space for new inbox notes and files to organise, and queues a sleep run when one is due.",
       pausable: true,
     });
 
