@@ -26,6 +26,13 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
       `Finding: ${notice.code}.`,
     ].join("\n");
   }
+  if (notice.kind === "memory_scan_deferred") {
+    return [
+      `[ENGRAM_MEMORY_SCAN_DEFERRED] Memory Space ${JSON.stringify(notice.slug)} has not slept for ${notice.deferredScans} scans in a row: each time, checking its pending work took longer than ${Math.round(notice.timeoutMs / 1000)}s, and the scan put it off.`,
+      "Sleep stays on for it, and no other Memory Space is affected. The usual cause is an inbox of tens of thousands of files, or slow storage under the Space.",
+      "Review /manage/engram for status and controls.",
+    ].join("\n");
+  }
   if (notice.kind === "memory_cooldown") {
     const lines = [
       `[ENGRAM_MEMORY_COOLDOWN] Engram paused Memory Space ${JSON.stringify(notice.slug)} after a failure confined to it.`,
@@ -121,7 +128,8 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
  * in memory, and reaches the operator only if the model relays it. For most
  * notices that is enough, because they resolve themselves. A Memory Space
  * turned off for good does not (old tracker #901: a Space stayed off for days
- * with nobody told), and neither does an advisory that needs a person, so both
+ * with nobody told), and neither does an advisory that needs a person, or a
+ * Space whose check is put off on every scan while it shows as on, so these
  * also go to the operator directly, with the remediation.
  */
 export function engramOperatorBellNotice(
@@ -140,6 +148,15 @@ export function engramOperatorBellNotice(
   if (notice.kind === "memory_advisory") {
     return {
       message: [`Memory Space ${JSON.stringify(notice.slug)} needs your attention.`, notice.reason].join("\n"),
+      urgency: "normal",
+    };
+  }
+  if (notice.kind === "memory_scan_deferred") {
+    return {
+      message: [
+        `Memory Space ${JSON.stringify(notice.slug)} is not being consolidated: checking its new notes takes too long, so Engram keeps putting it off.`,
+        "To fix it: reduce its inbox (tens of thousands of files is the usual cause) or move the Space to faster storage.",
+      ].join("\n"),
       urgency: "normal",
     };
   }

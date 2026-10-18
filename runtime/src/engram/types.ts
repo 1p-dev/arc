@@ -494,6 +494,18 @@ export type EngramOperatorFaultNotice =
       slug: string;
       code: string;
       reason: string;
+    }
+  | {
+      /**
+       * A Memory Space whose pending-work check has outlasted its deadline on
+       * `PENDING_SCAN_DEFERRAL_NOTICE_SCANS` scans in a row, so it has not
+       * slept since, although Sleep shows as on (pending-scan.ts). Sent once
+       * per run of deferrals; the first check that completes ends the run.
+       */
+      kind: "memory_scan_deferred";
+      slug: string;
+      deferredScans: number;
+      timeoutMs: number;
     };
 
 export type EngramDispatchPause = {

@@ -22,6 +22,13 @@ export const PENDING_SCAN_TIMEOUT_MS = 15_000;
 export const PENDING_SCAN_DEFERRED_EVENT = "engram-pending-scan-deferred";
 export const PENDING_SCAN_RECOVERED_EVENT = "engram-pending-scan-recovered";
 
+/**
+ * Deferred scans in a row after which the operator is told: about ten minutes at
+ * the default 60 s scan interval. A Space deferred on every scan never sleeps
+ * and still shows as on, and only a person can shrink its inbox or move it.
+ */
+export const PENDING_SCAN_DEFERRAL_NOTICE_SCANS = 10;
+
 export type PendingScanResult = { ok: true; pending: EngramPendingWork } | { ok: false; timedOutAfterMs: number };
 
 /**
@@ -57,15 +64,21 @@ type DeferralLogger = { warn: (message: string) => void; info: (message: string)
 
 /**
  * Which Spaces' checks are being deferred, so the scan logs a deferral when it
- * starts and when it ends instead of once a minute while it lasts.
+ * starts and when it ends instead of once a minute while it lasts, and tells
+ * the operator once when one has lasted `PENDING_SCAN_DEFERRAL_NOTICE_SCANS`
+ * scans. Held in memory: a restart starts the count again.
  */
 export class PendingScanDeferrals {
   private readonly deferred = new Map<string, number>();
 
   constructor(private readonly logger: DeferralLogger) {}
 
-  /** The check for `slug` outlasted its deadline: the Space waits for the next scan. */
-  defer(slug: string, timedOutAfterMs: number): void {
+  /**
+   * The check for `slug` outlasted its deadline: the Space waits for the next
+   * scan. True on the one deferral, in a run of them, that the operator is to
+   * be told about.
+   */
+  defer(slug: string, timedOutAfterMs: number): { scans: number; tellOperator: boolean } {
     const scans = (this.deferred.get(slug) ?? 0) + 1;
     this.deferred.set(slug, scans);
     if (scans === 1) {
@@ -73,6 +86,7 @@ export class PendingScanDeferrals {
         `evt=${PENDING_SCAN_DEFERRED_EVENT} slug=${slug} timeoutMs=${timedOutAfterMs}; the Space waits for the next scan, and no other Space is affected`,
       );
     }
+    return { scans, tellOperator: scans === PENDING_SCAN_DEFERRAL_NOTICE_SCANS };
   }
 
   /** The check for `slug` completed: end any deferral it was in. */

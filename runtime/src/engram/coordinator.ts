@@ -778,7 +778,10 @@ export class EngramCoordinator {
         // goes on to the next Space; it is never a fault (pending-scan.ts).
         const inspected = await inspectPendingWithinDeadline(adapter, memory.slug);
         if (!inspected.ok) {
-          this.pendingScanDeferrals.defer(memory.slug, inspected.timedOutAfterMs);
+          const deferral = this.pendingScanDeferrals.defer(memory.slug, inspected.timedOutAfterMs);
+          if (deferral.tellOperator) {
+            await this.notifyPendingScanDeferred(memory.slug, deferral.scans, inspected.timedOutAfterMs);
+          }
           continue;
         }
         this.pendingScanDeferrals.completed(memory.slug);
@@ -1091,6 +1094,19 @@ export class EngramCoordinator {
       await this.notifyOperator({ kind: "memory_advisory", slug, code, reason });
     } catch (error) {
       log.warn(`Engram Memory Space advisory notification failed: ${asError(error)}`);
+    }
+  }
+
+  /**
+   * A Space put off on every scan for a while: it shows as on but does not
+   * sleep, and nothing else would say so (pending-scan.ts). Told once per run
+   * of deferrals; a failed notice never stops the scan.
+   */
+  private async notifyPendingScanDeferred(slug: string, deferredScans: number, timeoutMs: number): Promise<void> {
+    try {
+      await this.notifyOperator({ kind: "memory_scan_deferred", slug, deferredScans, timeoutMs });
+    } catch (error) {
+      log.warn(`Engram pending-scan deferral notification failed: ${asError(error)}`);
     }
   }
 

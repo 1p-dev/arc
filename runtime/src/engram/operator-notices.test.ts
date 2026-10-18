@@ -235,6 +235,22 @@ describe("Engram operator fault notices", () => {
     expect(engramOperatorBellNotice(notice)?.message).toContain("are not in its inbox");
   });
 
+  it("sends a Space deferred on every scan to the operator too, and says it has not slept", () => {
+    const notice = {
+      kind: "memory_scan_deferred" as const,
+      slug: "large-inbox-memory",
+      deferredScans: 10,
+      timeoutMs: 15_000,
+    };
+
+    const chat = formatEngramOperatorFaultNotice(notice);
+    expect(chat).toContain("[ENGRAM_MEMORY_SCAN_DEFERRED]");
+    expect(chat).toContain('"large-inbox-memory" has not slept for 10 scans in a row');
+    expect(chat).toContain("longer than 15s");
+    expect(chat).toContain("no other Memory Space is affected");
+    expect(engramOperatorBellNotice(notice)?.message).toContain("To fix it: reduce its inbox");
+  });
+
   it("keeps the self-resolving notices in the chat only", () => {
     expect(
       engramOperatorBellNotice({ kind: "coordinator_fault", reason: "inventory unavailable", retryAt: 0 }),

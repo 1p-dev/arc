@@ -5,7 +5,12 @@ import { requireNodeSqlite } from "../memory/sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { clearEngramCoreBridgeForTest } from "./adapter-registry.js";
 import { EngramCoordinator } from "./coordinator.js";
-import { PENDING_SCAN_DEFERRED_EVENT, PENDING_SCAN_RECOVERED_EVENT, PENDING_SCAN_TIMEOUT_MS } from "./pending-scan.js";
+import {
+  PENDING_SCAN_DEFERRAL_NOTICE_SCANS,
+  PENDING_SCAN_DEFERRED_EVENT,
+  PENDING_SCAN_RECOVERED_EVENT,
+  PENDING_SCAN_TIMEOUT_MS,
+} from "./pending-scan.js";
 import {
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
@@ -23,7 +28,9 @@ import type { EngramPendingWork, EngramRuntimeAdapter, EngramTargetBinding } fro
  * DNS lookups. The timeout carried no classification, so it went to the global
  * fail-safe: runs in every other Space aborted, a 24 h cooldown, the rest of
  * the scan skipped, and seven in a row disabled sleep everywhere. The walk it
- * gave up on also kept reading under the next scan's.
+ * gave up on also kept reading under the next scan's. And a Space deferred on
+ * every scan never sleeps while it shows as on, so the operator is told once
+ * it has lasted a while.
  */
 
 const logged = vi.hoisted(() => ({ lines: [] as string[] }));
@@ -220,6 +227,67 @@ describe("a pending-work check past its deadline", () => {
       `info evt=${PENDING_SCAN_RECOVERED_EVENT} slug=${SLOW} deferredScans=2`,
     ]);
     expect(listEngramQueue({}, db).items).toEqual([expect.objectContaining({ slug: SLOW, status: "queued" })]);
+  });
+
+  it("tells the operator once when a Space has been deferred for a run of scans, and again only after it recovers", async () => {
+    const db = seededDb([SLOW, HEALTHY]);
+    const { adapter, state } = adapterFor([SLOW, HEALTHY]);
+    const { notifyOperator, scan } = coordinatorWith(db, adapter);
+    const deferredNotices = () =>
+      notifyOperator.mock.calls.map(([notice]) => notice).filter((notice) => notice.kind === "memory_scan_deferred");
+    let now = BASE_TIME;
+    const deferredScan = async () => {
+      await scanPastTheDeadline(scan, now);
+      now += 60_000;
+    };
+
+    for (let scans = 1; scans < PENDING_SCAN_DEFERRAL_NOTICE_SCANS; scans += 1) {
+      await deferredScan();
+    }
+    expect(deferredNotices()).toEqual([]);
+
+    await deferredScan();
+    expect(deferredNotices()).toEqual([
+      {
+        kind: "memory_scan_deferred",
+        slug: SLOW,
+        deferredScans: PENDING_SCAN_DEFERRAL_NOTICE_SCANS,
+        timeoutMs: PENDING_SCAN_TIMEOUT_MS,
+      },
+    ]);
+
+    await deferredScan();
+    await deferredScan();
+    expect(deferredNotices()).toHaveLength(1);
+    expectCircuitUntouched(db);
+
+    // A check that completes ends the run; a new run is told about afresh.
+    state.slow = false;
+    await scan(now);
+    now += 60_000;
+    state.slow = true;
+    for (let scans = 0; scans < PENDING_SCAN_DEFERRAL_NOTICE_SCANS; scans += 1) {
+      await deferredScan();
+    }
+    expect(deferredNotices()).toHaveLength(2);
+    expect(notifyOperator.mock.calls.every(([notice]) => notice.kind === "memory_scan_deferred")).toBe(true);
+  });
+
+  it("goes on with the scan when telling the operator fails", async () => {
+    const db = seededDb([SLOW, HEALTHY]);
+    const { adapter, inspectPending } = adapterFor([SLOW, HEALTHY]);
+    const { notifyOperator, scan } = coordinatorWith(db, adapter);
+    notifyOperator.mockRejectedValue(new Error("bell unavailable"));
+
+    for (let scans = 0; scans < PENDING_SCAN_DEFERRAL_NOTICE_SCANS; scans += 1) {
+      await scanPastTheDeadline(scan, BASE_TIME + scans * 60_000);
+    }
+
+    expect(notifyOperator).toHaveBeenCalledOnce();
+    expect(inspectPending.mock.calls.filter(([slug]) => slug === HEALTHY)).toHaveLength(
+      PENDING_SCAN_DEFERRAL_NOTICE_SCANS,
+    );
+    expectCircuitUntouched(db);
   });
 
   it("refuses a manual trigger with its own code and leaves the circuit alone", async () => {
