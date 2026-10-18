@@ -131,6 +131,41 @@ describe("buildMaintenanceTasksList", () => {
     ]);
   });
 
+  // A paused task still finishing a run shows Paused, so it is one of the
+  // paused tasks and not also one of the running ones: four busy tasks used to
+  // read "3 running (1 of them running long), 2 paused".
+  it("counts each task once, by the status its row shows", () => {
+    const list = buildMaintenanceTasksList(
+      {
+        startedAt: NOW - HOUR,
+        hourStartedAt: NOW - HOUR,
+        stopped: false,
+        tasks: [
+          task("running", { status: "running", runningSince: NOW - 2_000 }),
+          task("running-long", { status: "running-long", runningSince: NOW - 40_000, runningLong: true }),
+          task("paused-finishing", {
+            status: "paused",
+            pausedAt: NOW - 1_000,
+            runningSince: NOW - 50_000,
+            runningLong: true,
+            nextDueAt: null,
+          }),
+          task("paused", { status: "paused", pausedAt: NOW - 1_000, nextDueAt: null }),
+          task("waiting"),
+        ],
+      },
+      NOW,
+    );
+
+    expect(list.summary).toMatchObject({ tasks: 5, running: 2, runningLong: 1, paused: 2 });
+    const byStatus = (status: string) => list.tasks.filter((row) => row.status === status).length;
+    expect(list.summary.running).toBe(byStatus("running") + byStatus("running-long"));
+    expect(list.summary.runningLong).toBe(byStatus("running-long"));
+    expect(list.summary.paused).toBe(byStatus("paused"));
+    // Running, paused and waiting add up to the rows.
+    expect(list.summary.running + list.summary.paused + byStatus("waiting")).toBe(list.summary.tasks);
+  });
+
   it("has no share for a window that has not started yet", () => {
     const list = buildMaintenanceTasksList({ startedAt: NOW, hourStartedAt: NOW + 5, stopped: false, tasks: [] }, NOW);
     expect(list.summary.thisHour).toEqual({

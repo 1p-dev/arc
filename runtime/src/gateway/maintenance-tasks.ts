@@ -199,14 +199,19 @@ export type MaintenanceSchedulerWindowSummary = {
   syncShare: number | null;
 };
 
+/**
+ * Each task is counted once, by the status its row shows, so the counts add up
+ * to the rows: a paused task still finishing a run is paused, not running.
+ */
 export type MaintenanceSchedulerSummary = {
   thisHour: MaintenanceSchedulerWindowSummary;
   sinceStart: MaintenanceSchedulerWindowSummary;
   tasks: number;
-  /** Tasks with a run in flight. */
+  /** Tasks whose status is `running` or `running-long`. */
   running: number;
-  /** Tasks whose run in flight is past its ceiling. */
+  /** Tasks whose status is `running-long`: a part of `running`, never added to it. */
   runningLong: number;
+  /** Tasks whose status is `paused`, including one still finishing a run. */
   paused: number;
 };
 
@@ -304,7 +309,8 @@ function summarizeWindow(
  * The `maintenance.tasks.list` answer from the scheduler's snapshot: the
  * snapshot as it is, each last-failure message cut to its limit, and the
  * scheduler's summary added up from the tasks, so it can never disagree with
- * the rows above it.
+ * the rows above it. The counts go by each row's status word, so a task is
+ * counted once.
  */
 export function buildMaintenanceTasksList(snapshot: MaintenanceTasksSnapshot, now: number): MaintenanceTasksList {
   const tasks = snapshot.tasks.map((task) =>
@@ -323,8 +329,8 @@ export function buildMaintenanceTasksList(snapshot: MaintenanceTasksSnapshot, no
       thisHour: summarizeWindow(tasks, (task) => task.thisHour, Math.max(0, now - snapshot.hourStartedAt)),
       sinceStart: summarizeWindow(tasks, (task) => task.sinceStart, Math.max(0, now - snapshot.startedAt)),
       tasks: tasks.length,
-      running: tasks.filter((task) => task.runningSince !== null).length,
-      runningLong: tasks.filter((task) => task.runningSince !== null && task.runningLong).length,
+      running: tasks.filter((task) => task.status === "running" || task.status === "running-long").length,
+      runningLong: tasks.filter((task) => task.status === "running-long").length,
       paused: tasks.filter((task) => task.status === "paused").length,
     },
   };
