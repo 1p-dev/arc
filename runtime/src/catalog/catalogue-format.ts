@@ -376,9 +376,20 @@ export type OpenAiPayloadNormalization = (typeof OPENAI_PAYLOAD_NORMALIZATIONS)[
  *   - `reasoning-config`: Amazon Nova's `reasoningConfig: {type, maxReasoningEffort}`
  *     (off is `{type: "disabled"}`; low, medium and high are the effort);
  *   - `reasoning-effort`: a top-level `reasoning_effort: <level>` (GLM 5.3 on
- *     Bedrock), with no off setting.
+ *     Bedrock), with no off setting;
+ *   - `reasoning-object-effort`: a `reasoning: {effort: <level>}` object (Kimi
+ *     K3 on Bedrock), where off is the effort `none`.
+ *
+ * A runtime that does not know a row's mechanism drops the row (the lenient
+ * read), so a row on a mechanism some released runtime lacks carries
+ * `minRuntimeVersion`, the first release that sends it: 4.0.8 for
+ * `reasoning-object-effort`.
  */
-export const BEDROCK_REASONING_MECHANISMS = ["reasoning-config", "reasoning-effort"] as const;
+export const BEDROCK_REASONING_MECHANISMS = [
+  "reasoning-config",
+  "reasoning-effort",
+  "reasoning-object-effort",
+] as const;
 export type BedrockReasoning = (typeof BEDROCK_REASONING_MECHANISMS)[number];
 
 /**
@@ -1742,6 +1753,8 @@ const BEDROCK_REASONING_LEVELS: Readonly<Record<BedrockReasoning, readonly Effor
   "reasoning-config": ["off", "low", "medium", "high"],
   // reasoning_effort: an effort only; no off setting, and no adaptive mode.
   "reasoning-effort": ["low", "medium", "high", "xhigh", "max"],
+  // reasoning.effort: none (sent for off), low, medium, high, xhigh or max; no minimal, and no adaptive mode.
+  "reasoning-object-effort": ["off", "low", "medium", "high", "xhigh", "max"],
 };
 
 /**

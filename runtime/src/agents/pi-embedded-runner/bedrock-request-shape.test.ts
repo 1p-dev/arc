@@ -20,7 +20,9 @@ const rows = curatedRowsForProvider(PROVIDER).filter((row) => row.api === "bedro
 
 type Json = Record<string, unknown>;
 
-function family(row: CuratedModel): "claude" | "reasoning-config" | "reasoning-effort" | "none" {
+type Family = "claude" | "reasoning-config" | "reasoning-effort" | "reasoning-object-effort" | "none";
+
+function family(row: CuratedModel): Family {
   if (row.compat?.anthropicAdaptiveThinking) {
     return "claude";
   }
@@ -52,6 +54,10 @@ function expectedFields(row: CuratedModel, level: EffortLevel): Json | undefined
     case "reasoning-effort":
       // model-card-zai-glm-5-3.html: "Converse API -- reasoning_effort in additionalModelRequestFields".
       return { reasoning_effort: level };
+    case "reasoning-object-effort":
+      // Kimi K3's live check (amazon-bedrock.jsonc, 2026-10-18): reasoning.effort none, low, medium, high,
+      // xhigh or max, where none is its off and produces no reasoning.
+      return { reasoning: { effort: level === "off" ? "none" : level } };
     case "none":
       return undefined;
   }
@@ -190,6 +196,27 @@ describe("the Bedrock request shape, row by row and level by level", () => {
           expect(plan?.additionalModelRequestFields).toBeUndefined();
         } else {
           expect(plan?.additionalModelRequestFields, `${row.id} ${level}`).toBeDefined();
+        }
+      }
+    }
+  });
+
+  it("writes each family's own reasoning field and no other, at every level", () => {
+    // A model can take another family's field and ignore it silently (Kimi K3
+    // with GLM's reasoning_effort, its live check), so a field that leaks
+    // across families would look like it worked.
+    const ownFields: Record<Family, readonly string[]> = {
+      claude: ["thinking", "output_config"],
+      "reasoning-config": ["reasoningConfig"],
+      "reasoning-effort": ["reasoning_effort"],
+      "reasoning-object-effort": ["reasoning"],
+      none: [],
+    };
+    for (const row of rows) {
+      for (const level of row.effort?.levels ?? []) {
+        const fields = shaped(row, level).additionalModelRequestFields as Json | undefined;
+        for (const key of Object.keys(fields ?? {})) {
+          expect(ownFields[family(row)], `${row.id} ${level}: ${key}`).toContain(key);
         }
       }
     }

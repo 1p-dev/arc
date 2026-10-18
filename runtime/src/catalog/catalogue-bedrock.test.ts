@@ -62,6 +62,12 @@ describe("the bedrock-converse-stream api in the strict read", () => {
         effort: { levels: ["low", "medium", "high", "xhigh", "max"], native: "max", default: "max" },
         compat: { bedrockReasoning: "reasoning-effort" },
       }),
+      converseRow("fixture.kimi", {
+        reasoning: true,
+        minRuntimeVersion: "4.0.8",
+        effort: { levels: ["off", "low", "medium", "high", "xhigh", "max"], native: "max", default: "max" },
+        compat: { bedrockReasoning: "reasoning-object-effort" },
+      }),
       converseRow("fixture.plain"),
     ];
     expect(errorsOf(file(models))).toEqual([]);
@@ -95,7 +101,7 @@ describe("the bedrock-converse-stream api in the strict read", () => {
   it("refuses a mechanism it does not know, one on another api, and one beside Anthropic's fields", () => {
     const at = `${PROVIDER}.models[0]`;
     expect(errorsOf(file([converseRow("fixture.x", { compat: { bedrockReasoning: "thinking-budget" } })]))).toContain(
-      `${at} (fixture.x).compat.bedrockReasoning must be one of reasoning-config, reasoning-effort, not "thinking-budget"`,
+      `${at} (fixture.x).compat.bedrockReasoning must be one of reasoning-config, reasoning-effort, reasoning-object-effort, not "thinking-budget"`,
     );
     expect(
       errorsOf(
@@ -136,6 +142,19 @@ describe("the bedrock-converse-stream api in the strict read", () => {
     expect(errorsOf(file([configRow]))).toEqual([
       `${at} "xhigh" cannot be sent by compat.bedrockReasoning "reasoning-config" (it sends off, low, medium, high)`,
     ]);
+    const objectRow = (levels: string[]) =>
+      converseRow("fixture.x", {
+        reasoning: true,
+        effort: { levels, native: "max", default: "max" },
+        compat: { bedrockReasoning: "reasoning-object-effort" },
+      });
+    const sends = "(it sends off, low, medium, high, xhigh, max)";
+    expect(errorsOf(file([objectRow(["off", "minimal", "max"])]))).toEqual([
+      `${at} "minimal" cannot be sent by compat.bedrockReasoning "reasoning-object-effort" ${sends}`,
+    ]);
+    expect(errorsOf(file([objectRow(["off", "max", "adaptive"])]))).toEqual([
+      `${at} "adaptive" cannot be sent by compat.bedrockReasoning "reasoning-object-effort" ${sends}`,
+    ]);
   });
 
   it("refuses several levels on a row that declares no way to send them", () => {
@@ -174,6 +193,43 @@ describe("the bedrock-converse-stream api in the lenient read", () => {
     }
     expect(read.value.models.map((row) => row.id)).toEqual(["fixture.plain"]);
     expect(read.ignored.join("\n")).toContain('compat.bedrockReasoning "reasoning-tokens"');
+  });
+
+  it("skips a row gated to a newer release before reading its mechanism, which that release reads", () => {
+    // reasoning-tokens, which this runtime does not know, stands for
+    // reasoning-object-effort to a runtime from 4.0.2 to 4.0.7: minRuntimeVersion
+    // has that runtime skip the row before its lenient read would drop it.
+    const models = [
+      converseRow("fixture.plain"),
+      converseRow("fixture.future", {
+        reasoning: true,
+        minRuntimeVersion: "4.0.8",
+        effort: { levels: ["low", "high"], native: "high", default: "high" },
+        compat: { bedrockReasoning: "reasoning-tokens" },
+      }),
+    ];
+    const older = readProviderFile(file(models), { provider: PROVIDER, runtimeVersion: "4.0.7", lenient: true });
+    expect(older.ok).toBe(true);
+    if (!older.ok) {
+      return;
+    }
+    expect(older.value.models.map((row) => row.id)).toEqual(["fixture.plain"]);
+    expect(older.ignored.join("\n")).not.toContain("reasoning-tokens");
+    // The release it is gated to, and a development build, read the row.
+    for (const runtimeVersion of ["4.0.8", "0.0.0-dev.20261019+abc"]) {
+      const kimi = converseRow("fixture.kimi", {
+        reasoning: true,
+        minRuntimeVersion: "4.0.8",
+        effort: { levels: ["off", "max"], native: "max", default: "max" },
+        compat: { bedrockReasoning: "reasoning-object-effort" },
+      });
+      const read = readProviderFile(file([converseRow("fixture.plain"), kimi]), { provider: PROVIDER, runtimeVersion });
+      expect(read.ok, runtimeVersion).toBe(true);
+      expect(read.ok && read.value.models.map((row) => row.id), runtimeVersion).toEqual([
+        "fixture.plain",
+        "fixture.kimi",
+      ]);
+    }
   });
 
   it("drops every row on an api this runtime does not know, as a runtime from before Converse drops these rows", () => {

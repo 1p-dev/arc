@@ -19,7 +19,13 @@
  *     token limit or sampling settings, so they go;
  *   - `compat.bedrockReasoning: "reasoning-effort"` (GLM 5.3) takes
  *     `reasoning_effort: <level>`;
+ *   - `compat.bedrockReasoning: "reasoning-object-effort"` (Kimi K3) takes
+ *     `reasoning: {effort: <level>}`, with off sent as the effort `none`;
  *   - any other row sends no reasoning field (it lists one level).
+ *
+ * Every level is written out, the row's default and native levels included,
+ * so a request never depends on what the model does with no field (Kimi K3
+ * takes GLM's `reasoning_effort` and ignores it, silently).
  *
  * It also strips what the row says the model refuses, sends a refused forced
  * tool choice as `auto`, places the row's own cache points (`params.cachePoint`)
@@ -153,13 +159,19 @@ function claudeFields(
 }
 
 /** The reasoning field a non-Claude mechanism sends at one level. */
-function mechanismFields(mechanism: BedrockReasoning, level: EffortLevel): Record<string, unknown> | undefined {
-  if (mechanism === "reasoning-config") {
-    return level === "off"
-      ? { reasoningConfig: { type: "disabled" } }
-      : { reasoningConfig: { type: "enabled", maxReasoningEffort: level } };
+function mechanismFields(mechanism: BedrockReasoning, level: EffortLevel): Record<string, unknown> {
+  switch (mechanism) {
+    case "reasoning-config":
+      return level === "off"
+        ? { reasoningConfig: { type: "disabled" } }
+        : { reasoningConfig: { type: "enabled", maxReasoningEffort: level } };
+    case "reasoning-effort":
+      return { reasoning_effort: level };
+    case "reasoning-object-effort":
+      // Kimi K3's live check (amazon-bedrock.jsonc): `none` is its off, and
+      // produces no reasoning at all.
+      return { reasoning: { effort: level === "off" ? "none" : level } };
   }
-  return { reasoning_effort: level };
 }
 
 /**
