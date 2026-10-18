@@ -14,7 +14,10 @@ function resolveAcpRuntimeErrorNextStep(error: AcpRuntimeError): string | undefi
     return "Use `/acp status` to inspect options and pass valid values.";
   }
   if (error.code === "ACP_BACKEND_UNSUPPORTED_CONTROL") {
-    return "This backend does not support that control; use a supported command.";
+    // The harness refused a control or its value. A value it once accepted can be
+    // refused later (codex's effort after the routed model changes), so the hint
+    // covers the value as well as the control.
+    return "The harness refused that control or its value, which can change with the model. Run `/acp status` to see what it accepts now, then set a supported value.";
   }
   if (error.code === "ACP_TURN_FAILED") {
     return "Retry, or use `/acp cancel` and send the message again.";
