@@ -801,6 +801,24 @@ describe("Background Tasks", () => {
     for (const cell of heading.children) expect(cell.className).not.toContain("sr-only");
   });
 
+  // A long description in the name cell stretched the row and left the other
+  // columns beside a column of text (operator, 2026-10-18): it is a row of its
+  // own across every column, in italics, and still follows the name in source
+  // order, so a phone shows it under the name.
+  it("gives a task's description a row of its own across every column, in italics", async () => {
+    serve({ ok: true, payload: list() });
+    renderPage();
+    const media = await waitFor(() => row("Media cleanup"));
+    const description = within(media).getByText("Deletes media files past their keep time.");
+    expect(description.parentElement).toBe(media);
+    expect(description.className).toContain("italic");
+    expect(description.className).toContain("[@container_bg-tasks_(min-width:52rem)]:col-span-5");
+    expect(description.className).toContain("[@container_bg-tasks_(min-width:52rem)]:row-start-2");
+    const cells = [...media.children];
+    expect(cells.indexOf(description)).toBe(1);
+    expect(within(cells[0] as HTMLElement).getByRole("heading", { name: "Media cleanup" })).toBeTruthy();
+  });
+
   // Compact h-8 buttons, 8px apart: on a touch screen each takes a press to
   // 44px high (dev-skills/ui-responsive), and keeps its look. Measured in
   // Chromium with a coarse pointer: the layer is 44px over a 32px button.

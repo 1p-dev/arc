@@ -140,6 +140,11 @@ const NOT_PAUSABLE_BUTTON =
 // A held control's reason, under the controls: across the whole row, set to its
 // right, where the controls are, once the row has its columns. No display class,
 // which would beat the `hidden` attribute.
+// Pinned to the second grid row, so the four cells after it in source order
+// still fill the first row beside the name.
+const DESCRIPTION =
+  "text-xs italic text-muted-foreground [@container_bg-tasks_(min-width:52rem)]:col-span-5 [@container_bg-tasks_(min-width:52rem)]:row-start-2";
+
 const REASON_NOTE =
   "text-xs text-muted-foreground [@container_bg-tasks_(min-width:52rem)]:col-span-5 [@container_bg-tasks_(min-width:52rem)]:text-right";
 
@@ -393,8 +398,13 @@ function TaskRow({
           </span>
           {runningFor ? <span className="text-xs text-muted-foreground">{runningFor}</span> : null}
         </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{task.description}</p>
       </div>
+
+      {/* Its own row across every column once the columns appear (operator,
+          2026-10-18), so a long description no longer stretches the name
+          cell; on a phone it stays where the source order puts it, under the
+          name. */}
+      <p className={DESCRIPTION}>{task.description}</p>
 
       <div className="text-xs text-foreground">
         <span className={CELL_LABEL}>How often </span>
