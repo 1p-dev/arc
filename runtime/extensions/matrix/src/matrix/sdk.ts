@@ -21,7 +21,11 @@ import { createMatrixCryptoFacade, type MatrixCryptoFacade } from "./sdk/crypto-
 import { MatrixDecryptBridge } from "./sdk/decrypt-bridge.js";
 import { matrixEventToRaw, parseMxc } from "./sdk/event-helpers.js";
 import { MatrixAuthedHttpClient } from "./sdk/http-client.js";
-import { persistIdbToDisk, restoreIdbFromDisk } from "./sdk/idb-persistence.js";
+import {
+  MatrixIdbSnapshotPersister,
+  restoreIdbFromDisk,
+  sweepStaleIdbSnapshotTempFiles,
+} from "./sdk/idb-persistence.js";
 import { ConsoleLogger, LogService, noop } from "./sdk/logger.js";
 import { MatrixRecoveryKeyStore } from "./sdk/recovery-key-store.js";
 import { createMatrixGuardedFetch, type HttpMethod, type QueryParams } from "./sdk/transport.js";
@@ -131,6 +135,9 @@ export type MatrixOwnDeviceDeleteResult = {
   remainingDevices: MatrixOwnDeviceInfo[];
 };
 
+/** How often the crypto store is checked for changes to persist: the most a crash can lose. */
+const IDB_PERSIST_INTERVAL_MS = 60_000;
+
 function normalizeOptionalString(value: string | null | undefined): string | null {
   const normalized = value?.trim();
   return normalized ? normalized : null;
@@ -170,6 +177,7 @@ export class MatrixClient {
   private readonly syncStore?: FileBackedMatrixSyncStore;
   private readonly idbSnapshotPath?: string;
   private readonly cryptoDatabasePrefix?: string;
+  private readonly idbPersister: MatrixIdbSnapshotPersister;
   private bridgeRegistered = false;
   private started = false;
   private cryptoBootstrapped = false;
@@ -221,6 +229,10 @@ export class MatrixClient {
     this.syncStore = opts.storagePath ? new FileBackedMatrixSyncStore(opts.storagePath) : undefined;
     this.idbSnapshotPath = opts.idbSnapshotPath;
     this.cryptoDatabasePrefix = opts.cryptoDatabasePrefix;
+    this.idbPersister = new MatrixIdbSnapshotPersister({
+      snapshotPath: opts.idbSnapshotPath,
+      databasePrefix: opts.cryptoDatabasePrefix,
+    });
     this.selfUserId = opts.userId?.trim() || null;
     this.autoBootstrapCrypto = opts.autoBootstrapCrypto !== false;
     this.recoveryKeyStore = new MatrixRecoveryKeyStore(opts.recoveryKeyPath);
@@ -370,11 +382,10 @@ export class MatrixClient {
     this.decryptBridge.stop();
     // Final persist on shutdown
     this.syncStore?.markCleanShutdown();
+    // Unconditional, changed or not, and queued behind a periodic persist
+    // that is still running, so the last snapshot written is the latest.
     this.stopPersistPromise = Promise.all([
-      persistIdbToDisk({
-        snapshotPath: this.idbSnapshotPath,
-        databasePrefix: this.cryptoDatabasePrefix,
-      }).catch(noop),
+      this.idbPersister.persist().catch(noop),
       this.syncStore?.flush().catch(noop),
     ]).then(() => undefined);
   }
@@ -429,6 +440,9 @@ export class MatrixClient {
       return;
     }
 
+    // A persist killed between writing its temp file and renaming it leaves
+    // the file behind; clear any old enough to be a dead writer's.
+    await sweepStaleIdbSnapshotTempFiles(this.idbSnapshotPath);
     // Restore persisted IndexedDB crypto store before initializing WASM crypto.
     await restoreIdbFromDisk(this.idbSnapshotPath);
 
@@ -439,18 +453,19 @@ export class MatrixClient {
       this.cryptoInitialized = true;
 
       // Persist the crypto store after successful init (captures fresh keys on first run).
-      await persistIdbToDisk({
-        snapshotPath: this.idbSnapshotPath,
-        databasePrefix: this.cryptoDatabasePrefix,
-      });
+      await this.idbPersister.persist();
 
-      // Periodically persist to capture new Olm sessions and room keys.
+      // Check periodically for new Olm sessions and room keys. A tick dumps and
+      // writes only when a record's value changed since the last persist, or
+      // the snapshot file is no longer the one this client wrote (another
+      // process's client for the account wrote its own copy over it). Rust
+      // crypto commits two write transactions on every sync, but a quiet sync
+      // leaves every record as it was, so an idle account's tick only compares
+      // a few counters and stats the file. An account receiving keys is still
+      // on disk within a minute.
       this.idbPersistTimer = setInterval(() => {
-        persistIdbToDisk({
-          snapshotPath: this.idbSnapshotPath,
-          databasePrefix: this.cryptoDatabasePrefix,
-        }).catch(noop);
-      }, 60_000);
+        this.idbPersister.persistIfChanged().catch(noop);
+      }, IDB_PERSIST_INTERVAL_MS);
     } catch (err) {
       LogService.warn("MatrixClientLite", "Failed to initialize rust crypto:", err);
     }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -171,6 +172,15 @@ function createMatrixJsClientStub(): MatrixJsClientStub {
     prevBatch: null,
   }));
   return client;
+}
+
+function openTestDatabase(name: string, upgrade?: (db: IDBDatabase) => void): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onupgradeneeded = () => upgrade?.(request.result);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
 }
 
 let matrixJsClient = createMatrixJsClientStub();
@@ -1164,26 +1174,146 @@ describe("MatrixClient crypto bootstrapping", () => {
     expect(logger?.getChild).toBeTypeOf("function");
   });
 
-  it("schedules periodic crypto snapshot persistence with fake timers", async () => {
-    vi.useFakeTimers();
+  it("persists the crypto snapshot on the interval only after the crypto store changed, and always on stop", async () => {
+    // Only the interval is faked: fake-indexeddb schedules its work on
+    // setImmediate, which has to keep running for real.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const prefix = "player-one-matrix-interval";
+    const databaseName = `${prefix}::matrix-sdk-crypto`;
+    (await openTestDatabase(databaseName, (db) => db.createObjectStore("sessions"))).close();
+    // Every dump starts with databases(), so its calls count the dumps.
     const databasesSpy = vi.spyOn(indexedDB, "databases").mockResolvedValue([]);
+    const settle = async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
 
-    const client = new MatrixClient("https://matrix.example.org", "token", undefined, undefined, {
-      encryption: true,
-      idbSnapshotPath: path.join(os.tmpdir(), "matrix-idb-interval.json"),
-      cryptoDatabasePrefix: "player-one-matrix-interval",
-    });
+    try {
+      const client = new MatrixClient("https://matrix.example.org", "token", undefined, undefined, {
+        encryption: true,
+        idbSnapshotPath: path.join(os.tmpdir(), "matrix-idb-interval.json"),
+        cryptoDatabasePrefix: prefix,
+      });
 
-    await client.start();
-    const callsAfterStart = databasesSpy.mock.calls.length;
+      await client.start();
+      expect(databasesSpy).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(databasesSpy.mock.calls.length).toBeGreaterThan(callsAfterStart);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await settle();
+      expect(databasesSpy).toHaveBeenCalledTimes(1);
 
-    client.stop();
-    const callsAfterStop = databasesSpy.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(databasesSpy.mock.calls.length).toBe(callsAfterStop);
+      const db = await openTestDatabase(databaseName);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("sessions", "readwrite");
+        tx.objectStore("sessions").put({ session: "new" }, "room-1");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() => expect(databasesSpy).toHaveBeenCalledTimes(2));
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await settle();
+      expect(databasesSpy).toHaveBeenCalledTimes(2);
+
+      await client.stopAndPersist();
+      expect(databasesSpy).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await settle();
+      expect(databasesSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      databasesSpy.mockRestore();
+      await new Promise<void>((resolve) => {
+        const request = indexedDB.deleteDatabase(databaseName);
+        request.onsuccess = () => resolve();
+        request.onerror = () => resolve();
+      });
+    }
+  });
+
+  it("clears a dead writer's temp snapshot at start, and leaves the newest dump on disk when it stops mid-persist", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const prefix = "player-one-matrix-stop-order";
+    const databaseName = `${prefix}::matrix-sdk-crypto`;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "matrix-sdk-stop-order-"));
+    const snapshotPath = path.join(tmpDir, "crypto-idb-snapshot.json");
+    // Left by a persist killed between writing its temp file and renaming it.
+    const deadWritersTemp = `${snapshotPath}.${randomUUID()}.tmp`;
+    fs.writeFileSync(deadWritersTemp, "[]", { mode: 0o600 });
+    const anHourAndAMinuteAgo = (Date.now() - 61 * 60 * 1000) / 1000;
+    fs.utimesSync(deadWritersTemp, anHourAndAMinuteAgo, anHourAndAMinuteAgo);
+    (await openTestDatabase(databaseName, (db) => db.createObjectStore("sessions"))).close();
+    const putSession = async (value: string) => {
+      const db = await openTestDatabase(databaseName);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("sessions", "readwrite");
+        tx.objectStore("sessions").put(value, "room-1");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    };
+
+    try {
+      const client = new MatrixClient("https://matrix.example.org", "token", undefined, undefined, {
+        encryption: true,
+        idbSnapshotPath: snapshotPath,
+        cryptoDatabasePrefix: prefix,
+      });
+      await client.start();
+      expect(fs.existsSync(deadWritersTemp)).toBe(false);
+      expect(fs.existsSync(snapshotPath)).toBe(true);
+
+      await putSession("periodic");
+      const realOpen = fs.promises.open.bind(fs.promises);
+      let periodicWriteReached = () => {};
+      const reached = new Promise<void>((resolve) => {
+        periodicWriteReached = resolve;
+      });
+      let releasePeriodicWrite = () => {};
+      const released = new Promise<void>((resolve) => {
+        releasePeriodicWrite = resolve;
+      });
+      vi.spyOn(fs.promises, "open").mockImplementationOnce(async (...args: Parameters<typeof fs.promises.open>) => {
+        periodicWriteReached();
+        await released;
+        return await realOpen(...args);
+      });
+      const renameSpy = vi.spyOn(fs.promises, "rename");
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      // The periodic dump holds "periodic", and its write is held.
+      let giveUp: NodeJS.Timeout | undefined;
+      await Promise.race([
+        reached,
+        new Promise<never>((_, reject) => {
+          giveUp = setTimeout(() => reject(new Error("the periodic persist never reached its write")), 5_000);
+        }),
+      ]).finally(() => clearTimeout(giveUp));
+      await putSession("final");
+      const stopped = client.stopAndPersist();
+      // A final persist that did not wait would be finished well inside this.
+      await Promise.race([stopped, new Promise<void>((resolve) => setTimeout(resolve, 250))]);
+      releasePeriodicWrite();
+      await stopped;
+      await vi.waitFor(() => expect(renameSpy).toHaveBeenCalledTimes(2));
+
+      const snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf8")) as Array<{
+        stores: Array<{ records: unknown[] }>;
+      }>;
+      expect(snapshot[0]?.stores[0]?.records).toEqual([{ key: "room-1", value: "final" }]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        const request = indexedDB.deleteDatabase(databaseName);
+        request.onsuccess = () => resolve();
+        request.onerror = () => resolve();
+      });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("reports own verification status when crypto marks device as verified", async () => {
