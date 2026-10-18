@@ -2,15 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * An armed steer logs once when it is refused and once when it leaves, not once
- * per re-offer.
+ * per re-offer, and the line it leaves with names the last refusal.
  *
  * On 2026-10-18 one session on mai held a run that sat registered but not
  * streaming for minutes at a time. Its teammate replies were armed for that run
  * (steering-armed.ts), and every 50 ms sweep re-offered them through
  * `steerEmbeddedPiMessages`, which logged each refusal: 19,038 `[diagnostic]
  * steer batch failed: ... reason=not_streaming` lines in about six hours, all
- * that one session. These drive the real steering path, the real run registry
- * and the real armed queue, with the diagnostic logger recorded.
+ * that one session. With the re-offers quiet, the first refusal is the only
+ * reason logged, and a steer armed between two runs is first refused
+ * no_active_run; the not_streaming refusals that followed were the diagnosis,
+ * so the closing line carries `lastRefusal=`. These drive the real steering
+ * path, the real run registry and the real armed queue, with the diagnostic
+ * logger recorded.
  */
 
 const loggerMocks = vi.hoisted(() => ({ lines: [] as string[] }));
@@ -38,7 +42,8 @@ vi.mock("../logging/subsystem.js", async (importOriginal) => {
 });
 
 const { resetDiagnosticStateForTest } = await import("../logging/diagnostic.js");
-const { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } = await import("./pi-embedded-runner/runs.js");
+const { __testing, beginPendingSessionTurn, clearActiveEmbeddedRun, setActiveEmbeddedRun } =
+  await import("./pi-embedded-runner/runs.js");
 const { signalEmbeddedRunSteerabilityChange } = await import("./pi-embedded-runner/run-steerability-signal.js");
 const { __testingArmedSteers, ARMED_STEER_MAX_WAIT_MS } = await import("./steering-armed.js");
 const { __testingPendingSteers } = await import("./steering-pending.js");
@@ -134,7 +139,7 @@ describe("an armed steer's log lines", () => {
     const entered = linesWith("armed steer entered a run:");
     expect(entered).toHaveLength(1);
     expect(entered[0]).toContain("steerId=steer-verdict");
-    expect(entered[0]).toMatch(/offers=\d+ waitedMs=6000[01]\b/u);
+    expect(entered[0]).toMatch(/offers=\d+ waitedMs=6000[01] lastRefusal=not_streaming$/u);
     expect(linesWith("steer batch failed:")).toHaveLength(1);
     clearActiveEmbeddedRun(SESSION_ID, run.handle, SESSION_KEY);
   });
@@ -152,6 +157,30 @@ describe("an armed steer's log lines", () => {
     expect(expired).toHaveLength(1);
     expect(expired[0]).toContain("reason=max_wait");
     expect(expired[0]).toContain(`waitedMs=${ARMED_STEER_MAX_WAIT_MS}`);
+    expect(expired[0]).toContain("lastRefusal=not_streaming");
+    clearActiveEmbeddedRun(SESSION_ID, run.handle, SESSION_KEY);
+  });
+
+  it("names the later refusal when a steer armed between runs is then refused by a run that never streams", () => {
+    // Between two turns: a turn is dispatched on the lane, no run registered yet.
+    const releaseTurn = beginPendingSessionTurn(SESSION_KEY);
+    const onExpired = vi.fn();
+
+    expect(steerReply("between", onExpired)).toBe(true);
+    const refusals = linesWith("steer batch failed:");
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toContain("reason=no_active_run");
+
+    const run = registerWarmingRun([]);
+    releaseTurn();
+    vi.advanceTimersByTime(ARMED_STEER_MAX_WAIT_MS);
+
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(linesWith("steer batch failed:")).toHaveLength(1);
+    const expired = linesWith("armed steer expired:");
+    expect(expired).toHaveLength(1);
+    expect(expired[0]).toContain("reason=max_wait");
+    expect(expired[0]).toContain("lastRefusal=not_streaming");
     clearActiveEmbeddedRun(SESSION_ID, run.handle, SESSION_KEY);
   });
 });

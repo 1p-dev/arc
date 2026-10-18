@@ -40,7 +40,8 @@ import { onEmbeddedRunSteerabilityChange } from "./pi-embedded-runner/run-steera
  * flat 50 ms poll whose every refused re-offer logged a line: 19,038 `steer batch
  * failed ... reason=not_streaming` on mai in about six hours, from one session
  * whose run sat registered but not streaming. A steer now logs once when armed
- * and once when it leaves, with how many times it was offered.
+ * and once when it leaves, with how many times it was offered and why the
+ * last offer was refused.
  *
  * State lives in a process singleton for the same reason the pending-steer
  * registry does: the bundler may emit this module into more than one chunk, and
@@ -76,6 +77,12 @@ export type ArmedSteer = {
   push: () => boolean;
   /** Whether a run on this session is still running or queued. */
   laneBusy: () => boolean;
+  /**
+   * Why the last offer was refused (`not_streaming`, `no_active_run`, ...). A
+   * re-offer is refused without a line of its own, so the line the steer
+   * leaves with carries it.
+   */
+  lastRefusal?: () => string | undefined;
   /** Nothing collected it: the caller falls back to its own queued turn. */
   onExpired?: () => void;
   armedAt: number;
@@ -174,7 +181,11 @@ function removeEntry(entry: ArmedSteer): void {
 
 /** How the steer's wait reads in the one line it leaves with. */
 function waitSummary(entry: ArmedSteer, now: number): string {
-  return `offers=${state.offers.get(entry) ?? 0} waitedMs=${Math.max(0, now - entry.armedAt)}`;
+  const lastRefusal = entry.lastRefusal?.();
+  return (
+    `offers=${state.offers.get(entry) ?? 0} waitedMs=${Math.max(0, now - entry.armedAt)}` +
+    (lastRefusal ? ` lastRefusal=${lastRefusal}` : "")
+  );
 }
 
 function expire(entry: ArmedSteer, reason: string, now: number): void {

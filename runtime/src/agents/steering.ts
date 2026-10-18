@@ -210,6 +210,12 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   const { sessionId, messages, steerOptions, steerId, nextRun } = params;
   let attempts = 0;
   let lastReason: MidTurnSteerRejectReason | undefined;
+  // Unlike `lastReason`, kept past a later attempt: the armed queue's re-offers
+  // log nothing, so the line a steer leaves with names the last refusal. On mai
+  // on 2026-10-18 a steer armed between runs was refused no_active_run, then
+  // not_streaming by the next run until max_wait; with quiet re-offers only the
+  // first reason would have been logged, and the second was the diagnosis.
+  let lastRefusal: MidTurnSteerRejectReason | undefined;
   const push = (): boolean => {
     attempts += 1;
     const isFirstAttempt = attempts === 1;
@@ -222,6 +228,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
       ...(isFirstAttempt ? {} : { quietRefusal: true }),
       onRejected: (reason) => {
         lastReason = reason;
+        lastRefusal = reason;
         // Only the first refusal is reported. An armed steer re-offers itself
         // every sweep, and reporting each one is the log storm #627 removed.
         if (isFirstAttempt) {
@@ -272,6 +279,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     sessionId,
     push,
     laneBusy: () => isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
+    lastRefusal: () => lastRefusal,
     ...(nextRun.onExpired ? { onExpired: nextRun.onExpired } : {}),
     armedAt: Date.now(),
   });
