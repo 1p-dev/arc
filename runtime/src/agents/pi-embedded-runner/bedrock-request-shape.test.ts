@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runtimeSatisfiesMinimum } from "../../catalog/catalogue-format.js";
 import { curatedRowsForProvider, type CuratedModel, type EffortLevel } from "../../catalog/curated-models.js";
 import {
   BedrockEndpointRefusedError,
@@ -170,7 +171,9 @@ function multiTurnPayload(): Json {
 describe("the Bedrock request shape, row by row and level by level", () => {
   it("has a row of every family the catalogue carries", () => {
     expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows.map(family))).toEqual(new Set(["claude", "reasoning-config", "reasoning-effort", "none"]));
+    expect(new Set(rows.map(family))).toEqual(
+      new Set(["claude", "reasoning-config", "reasoning-effort", "reasoning-object-effort", "none"]),
+    );
   });
 
   for (const row of rows) {
@@ -219,6 +222,18 @@ describe("the Bedrock request shape, row by row and level by level", () => {
           expect(ownFields[family(row)], `${row.id} ${level}: ${key}`).toContain(key);
         }
       }
+    }
+  });
+
+  it("gates every row on reasoning-object-effort to 4.0.8, so a runtime from before the mechanism skips the row", () => {
+    // 4.0.2 to 4.0.7 know Converse rows but not this mechanism: they would drop
+    // the row in the lenient read, and minRuntimeVersion has them skip it first.
+    const gated = rows.filter((row) => family(row) === "reasoning-object-effort");
+    expect(gated.length).toBeGreaterThan(0);
+    for (const row of gated) {
+      expect(row.minRuntimeVersion, row.id).toBeDefined();
+      expect(runtimeSatisfiesMinimum(row.minRuntimeVersion!, "4.0.8"), row.id).toBe(true);
+      expect(runtimeSatisfiesMinimum("4.0.7", row.minRuntimeVersion!), row.id).toBe(false);
     }
   });
 
@@ -351,12 +366,33 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     shapeBedrockPayload(payload, plan);
     expect(replayedReasoning(payload)).toBe(0);
     expect(payload.messages).toEqual(withoutReasoning(multiTurnPayload().messages as Json[]));
-    // No reasoning field (one level, max), no cache point (implicit caching only
-    // on Converse), and the forced tool choice goes as auto.
-    expect(payload.additionalModelRequestFields).toBeUndefined();
+    // Its default effort written out, no cache point (Converse refuses one), and
+    // the forced tool choice goes as auto.
+    expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "max" } });
     expect(cachePoints(payload)).toEqual([]);
     expect((payload.toolConfig as Json).toolChoice).toEqual({ auto: {} });
     expect(payload.inferenceConfig).toEqual({ maxTokens: 4096, temperature: 0.7, topP: 0.9 });
+  });
+
+  it("Kimi K3: reasoning.effort at each level, off sent as none, and its default written out", () => {
+    // The live check (amazon-bedrock.jsonc, 2026-10-18): none produces no
+    // reasoning, and with no field the model reasons at about max.
+    const kimi = row("global.moonshotai.kimi-k3");
+    const fieldsAt = (level?: string) =>
+      planBedrockRequest({ provider: PROVIDER, id: kimi.id, ...(level ? { thinkingLevel: level } : {}) })
+        ?.additionalModelRequestFields;
+    expect(fieldsAt("off")).toEqual({ reasoning: { effort: "none" } });
+    for (const level of ["low", "medium", "high", "xhigh", "max"]) {
+      expect(fieldsAt(level), level).toEqual({ reasoning: { effort: level } });
+    }
+    // No level is the row's default, max, sent rather than left to the model.
+    expect(kimi.effort?.default).toBe("max");
+    expect(fieldsAt()).toEqual({ reasoning: { effort: "max" } });
+    // Levels it does not list clamp to one it does: minimal to low, adaptive to the default.
+    expect(fieldsAt("minimal")).toEqual({ reasoning: { effort: "low" } });
+    expect(fieldsAt("adaptive")).toEqual({ reasoning: { effort: "max" } });
+    // The protocol proxy's least effort is off, which goes as none.
+    expect(bedrockLeastEffortLevel(PROVIDER, kimi.id)).toBe("off");
   });
 
   it("keeps a Claude row's signed reasoning in the same history, and strips it from every other row", () => {

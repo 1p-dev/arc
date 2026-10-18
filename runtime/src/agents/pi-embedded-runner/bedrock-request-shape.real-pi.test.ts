@@ -239,7 +239,7 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
         ],
       },
     ]);
-    expect(out.input.additionalModelRequestFields).toBeUndefined();
+    expect(out.input.additionalModelRequestFields).toEqual({ reasoning: { effort: "max" } });
     // The row's output cap goes on every request (the row's comment).
     expect((out.input.inferenceConfig as { maxTokens?: number }).maxTokens).toBe(model.maxTokens);
   });
@@ -252,6 +252,24 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
     const outputCap = (out.input.inferenceConfig as { maxTokens?: number }).maxTokens;
     expect(outputCap).toBeGreaterThan(0);
     expect(outputCap).toBeLessThanOrEqual(128_000);
+  });
+
+  it("Kimi K3 at each level: reasoning.effort, off as none, and none of GLM's or Claude's fields", async () => {
+    // The live check (global.moonshotai.kimi-k3 on Converse in us-east-1, 2026-10-18): reasoning.effort takes
+    // none to max, and GLM's reasoning_effort and Claude's thinking are accepted and silently ignored.
+    const model = bedrockModel("global.moonshotai.kimi-k3");
+    for (const [level, effort] of [
+      ["off", "none"],
+      ["low", "low"],
+      ["medium", "medium"],
+      ["high", "high"],
+      ["xhigh", "xhigh"],
+      ["max", "max"],
+    ] as const) {
+      sent = [];
+      const out = await run(model, level);
+      expect(out.input.additionalModelRequestFields, level).toEqual({ reasoning: { effort } });
+    }
   });
 
   it("keeps Claude Opus 5.5's signed reasoning in the same history", async () => {
@@ -355,6 +373,13 @@ describe("Bedrock simple completions through pi-ai's real Converse adapter", () 
     expect(sent[0].region).toBe("us-east-2");
     expect(sent[0].token).toBe(key);
     expect(sent[0].input.additionalModelRequestFields).toEqual({ reasoningConfig: { type: "disabled" } });
+  });
+
+  it("runs a Kimi K3 one-shot completion with no level at its off setting, reasoning.effort none", async () => {
+    const model = prepareModelForSimpleCompletion({ model: bedrockModel("global.moonshotai.kimi-k3") });
+    const message = await completeSimple(model, context, { maxTokens: 100 });
+    expect(message.errorMessage).toBeUndefined();
+    expect(sent[0].input.additionalModelRequestFields).toEqual({ reasoning: { effort: "none" } });
   });
 
   it("signs a keyless one-shot completion with the host's credentials, sending no bearer token", async () => {

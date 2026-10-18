@@ -41,9 +41,8 @@
 // Effort is what the request can carry on this path (agents/pi-embedded-runner/bedrock-request-shape.ts writes it):
 // Claude takes Anthropic's thinking and output_config fields in additionalModelRequestFields; Nova 2 Lite takes
 // reasoningConfig (compat.bedrockReasoning "reasoning-config"); GLM 5.3 takes reasoning_effort ("reasoning-effort");
-// a row with neither lists one level: off on Mistral Large 3 and DeepSeek V3.2, max on Kimi K3. Kimi K3 does take a
-// reasoning field on Converse, reasoning.effort (none to max, found by its live check below, and not on its card),
-// but no mechanism here writes it yet, so its request carries none and it reasons at about max, its depth with none.
+// Kimi K3 takes reasoning.effort ("reasoning-object-effort", none to max, found by its live check below and not on
+// its card); a row with none of these lists one level: off on Mistral Large 3 and DeepSeek V3.2.
 //
 // Earlier reasoning: the shaper leaves the assistant turns' reasoningContent out of every request to a row that is
 // not Claude, whose unsigned replay is unproven. Kimi K3's card says Converse fails with InternalServerException when
@@ -82,7 +81,7 @@
 //   - reasoning: additionalModelRequestFields {"reasoning": {"effort": "<level>"}} takes none, low, medium, high,
 //     xhigh and max (the model's own validation error lists exactly those). none produces no reasoning, and with no
 //     field it reasons at about max. {"reasoning_effort": "low"} and {"thinking": {"type": "disabled"}} are accepted
-//     silently and ignored. Writing reasoning.effort needs a new shaper mechanism, which is a separate change.
+//     silently and ignored, so the row takes compat.bedrockReasoning "reasoning-object-effort" (revision 187).
 //   - earlier reasoning replayed on text turns is accepted; tool-use turns were not tried.
 //   - caching: a cachePoint is refused in user messages and in the system block ("This model doesn't support the
 //     cachePoint field"), and an identical 1,536-token prompt sent twice reported 0 cache-read tokens both times, so
@@ -409,6 +408,11 @@
     {
       "id": "global.moonshotai.kimi-k3",
       "name": "Kimi K3",
+      // compat.bedrockReasoning "reasoning-object-effort" is sent from 4.0.8. Runtimes 4.0.2 to 4.0.7 drop a row whose
+      // mechanism they do not know, and this makes them skip it before reading it; one before 4.0.2 drops every row
+      // on api "bedrock-converse-stream". The row is neither recommended nor a successor, so nothing else goes with
+      // it, and an older runtime leaves a pin on it in place (model-routing-check.ts, Amazon Bedrock).
+      "minRuntimeVersion": "4.0.8",
       "family": "kimi-k3",
       "api": "bedrock-converse-stream",
       "reasoning": true,
@@ -424,25 +428,28 @@
       // because the catalogue requires all four cost fields on a row that carries a cost (catalogue-format.ts,
       // COST_FIELDS).
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
-      // Grades: the model's own (moonshot.jsonc, opencode-go.jsonc): Artificial Analysis v4.3.2, 2026-09-24, power 8,
-      // Kimi K3 max index 43.6; speed 0 at max, its one level, 74.58 s for 500 tokens on Kimi, borrowed.
+      // Grades: the model's own (moonshot.jsonc): Artificial Analysis v4.3.2, 2026-09-24, power 8, Kimi K3 max index
+      // 43.6 at the default, max; speed 0 at low, the effort a pick runs it at (pickEffort), 69.65 s for 500 tokens
+      // on Kimi, borrowed. No powerOff: nothing measures K3 with its reasoning off.
       "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "amazon-bedrock-kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       // The card names no reasoning control, and AWS's model parameters pages have none for Moonshot
       // (model-parameters.html, read 2026-10-18), but the live check (header) found one: additionalModelRequestFields
-      // {"reasoning": {"effort": "<level>"}}, levels none, low, medium, high, xhigh and max, where none produces no
-      // reasoning. {"reasoning_effort": "low"} and {"thinking": {"type": "disabled"}} are accepted silently and
-      // ignored; the reasoning_config an AWS blog post (23 Sep 2026) names was not tried. compat.bedrockReasoning has
-      // no mechanism that writes reasoning.effort, so that is a separate change, and until it lands the row keeps one
-      // level and sends no reasoning field. That level is max, because with no field the model reasons at about max
-      // (the live check).
+      // {"reasoning": {"effort": "<level>"}}, levels none, low, medium, high, xhigh and max (the model's validation
+      // error lists exactly these). none produces no reasoningContent at all (10 output tokens for a sum, against 55
+      // at low and 78 at max), and low gave about half max's reasoning. With no field it reasons at about max, so
+      // native is max. {"reasoning_effort": "low"} (GLM 5.3's shape) and {"thinking": {"type": "disabled"}} are
+      // accepted silently and ignored; the reasoning_config an AWS blog post (23 Sep 2026) names was not tried. So
+      // compat.bedrockReasoning "reasoning-object-effort", which sends off as none. medium, high and xhigh are the
+      // levels that error lists; how deep each reasons between low and max was not measured.
       "effort": {
-        "levels": ["max"],
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
         "native": "max",
         "default": "max",
-        "note": "Always reasons; Bedrock documents no effort control on Converse, so the request carries none and the model's own default depth applies.",
+        "note": "Reasons by default; reasoning.effort none (off) to max, default max.",
       },
+      "compat": { "bedrockReasoning": "reasoning-object-effort" },
       // The card's Global source regions (header, "Regions"). Re-read the card before publishing.
       "params": {
         "bedrockRegions": [
@@ -486,8 +493,8 @@
       "forcedToolChoice": false,
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship: 1M context, vision, always reasoning",
-      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It always reasons; Bedrock documents no effort control on its Converse API. No PDF or HTML attachments on this route. $3/$15 per 1M tokens with $0.30 cache reads.",
+      "tagline": "Moonshot's open-weight flagship: 1M context, vision, reasoning",
+      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html (read 2026-10-15): Nova 2

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 186,
+  "revision": 187,
   "news": null,
   "newsHistory": [
     {
@@ -187,8 +187,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "5aa5aed3b37ae8c9727879e7494a5b0678f4005e24f3e2d46dd4c5335053ccd3",
-      "url": "amazon-bedrock.5aa5aed3b37ae8c9.json"
+      "sha256": "ae20f90614be32dd611b86b1b165a9f6e674d2eb7f5be5efc2e0cb160a627fa0",
+      "url": "amazon-bedrock.ae20f90614be32dd.json"
     },
     {
       "id": "elevenlabs",
@@ -12179,6 +12179,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "global.moonshotai.kimi-k3",
       "name": "Kimi K3",
+      "minRuntimeVersion": "4.0.8",
       "family": "kimi-k3",
       "api": "bedrock-converse-stream",
       "reasoning": true,
@@ -12206,11 +12207,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
           "max"
         ],
         "native": "max",
         "default": "max",
-        "note": "Always reasons; Bedrock documents no effort control on Converse, so the request carries none and the model's own default depth applies."
+        "note": "Reasons by default; reasoning.effort none (off) to max, default max."
+      },
+      "compat": {
+        "bedrockReasoning": "reasoning-object-effort"
       },
       "params": {
         "bedrockRegions": [
@@ -12250,8 +12259,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship: 1M context, vision, always reasoning",
-      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It always reasons; Bedrock documents no effort control on its Converse API. No PDF or HTML attachments on this route. $3/$15 per 1M tokens with $0.30 cache reads.",
+      "tagline": "Moonshot's open-weight flagship: 1M context, vision, reasoning",
+      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
     },
     {
