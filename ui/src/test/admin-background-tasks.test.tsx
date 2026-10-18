@@ -15,7 +15,10 @@ import {
   nextRunText,
   rowControls,
   runningForText,
+  schedulerCountsText,
   timingsText,
+  windowLabel,
+  windowSummaryText,
 } from "@/pages/admin/background-tasks/model";
 
 /**
@@ -75,8 +78,8 @@ function task(name: string, overrides: Partial<MaintenanceTask> = {}): Maintenan
 const TASKS = (): MaintenanceTask[] => [
   task("media-cleanup", { label: "Media cleanup", description: "Deletes media files past their keep time." }),
   task("gateway-health-refresh", {
-    label: "Channel and provider health check",
-    description: "Checks every channel and provider.",
+    label: "Channel health check",
+    description: "Probes every connected channel account.",
     pausable: false,
     intervalMs: 60_000,
   }),
@@ -219,6 +222,39 @@ describe("the page's words", () => {
     expect(timingsText(timings())).toBe("No runs");
   });
 
+  // `running` counts every task with a run in flight, the ones running long
+  // among them: one task running long is one task, not two.
+  it("counts a task running long once, as part of the running ones", () => {
+    const counts = (running: number, runningLong: number, paused = 1) =>
+      schedulerCountsText({ tasks: 4, running, runningLong, paused });
+    expect(counts(1, 1)).toBe("4 tasks: 1 running long, 1 paused");
+    expect(counts(2, 1)).toBe("4 tasks: 2 running (1 of them running long), 1 paused");
+    expect(counts(1, 0, 0)).toBe("4 tasks: 1 running, 0 paused");
+    expect(counts(0, 0, 0)).toBe("4 tasks: 0 running, 0 paused");
+    expect(schedulerCountsText({ tasks: 1, running: 0, runningLong: 0, paused: 0 })).toBe("1 task: 0 running, 0 paused");
+  });
+
+  // "This hour" is the window since the scheduler's last hourly summary, not
+  // the clock hour, and the event loop's share is of the time it has run: two
+  // minutes after a roll, 1.2s is 1% of those two minutes, not of an hour.
+  it("names each window by the time it covers, and gives the share of that time", () => {
+    const window = (windowMs: number, syncMs = 0) => ({
+      windowMs,
+      runs: 3,
+      failures: 0,
+      totalMs: 2_000,
+      syncMs,
+      syncShare: windowMs > 0 ? syncMs / windowMs : null,
+    });
+    expect(windowLabel(window(2 * 60_000), "hour")).toBe("This hour (the last 2m)");
+    expect(windowSummaryText(window(2 * 60_000, 1_200))).toBe(
+      "3 runs, 0 failed, 2.0s of maintenance, 1.2s on the event loop (1.0% of that time)",
+    );
+    expect(windowLabel(window(2_000), "hour")).toBe("This hour (just begun)");
+    expect(windowLabel(window(2 * 60 * 60_000 + 4 * 60_000), "start")).toBe("Since start (2h ago)");
+    expect(windowLabel(window(1_000), "start")).toBe("Since start (just now)");
+  });
+
   it("offers Resume on a paused task, no Pause on an unpausable one, and holds Run now while it runs", () => {
     expect(rowControls(task("a"))).toEqual({ pause: "pause", runNowDisabledReason: null });
     expect(rowControls(task("a", { pausedAt: NOW })).pause).toBe("resume");
@@ -330,10 +366,10 @@ describe("Background Tasks", () => {
   it("gives the health check no Pause, says why, and keeps its Run now", async () => {
     serve({ ok: true, payload: list() });
     renderPage();
-    const health = await waitFor(() => row("Channel and provider health check"));
+    const health = await waitFor(() => row("Channel health check"));
     expect(within(health).queryByRole("button", { name: /^Pause/ })).toBeNull();
     expect(within(health).getByText("Can't be paused")).toBeTruthy();
-    const runNow = within(health).getByRole("button", { name: "Run now: Channel and provider health check" });
+    const runNow = within(health).getByRole("button", { name: "Run now: Channel health check" });
     expect(runNow.getAttribute("aria-disabled")).toBe("false");
   });
 
@@ -341,10 +377,13 @@ describe("Background Tasks", () => {
     serve({ ok: true, payload: list() });
     renderPage();
     const scheduler = await waitFor(() => screen.getByRole("region", { name: "Scheduler" }));
-    expect(within(scheduler).getByText("4 tasks, 1 running, 1 running long, 1 paused")).toBeTruthy();
+    // The fixture's one task in flight is running long: one task, counted once.
+    expect(within(scheduler).getByText("4 tasks: 1 running long, 1 paused")).toBeTruthy();
+    expect(within(scheduler).getByText("This hour (the last 30m):")).toBeTruthy();
     expect(
-      within(scheduler).getByText("16 runs, 0 failed, 1.9s of maintenance, 160ms on the event loop (under 0.1% of the hour)"),
+      within(scheduler).getByText("16 runs, 0 failed, 1.9s of maintenance, 160ms on the event loop (under 0.1% of that time)"),
     ).toBeTruthy();
+    expect(within(scheduler).getByText("Since start (2h ago):")).toBeTruthy();
   });
 
   it("pauses a task from its row and shows it paused, with Resume in place of Pause", async () => {
@@ -488,10 +527,52 @@ describe("Background Tasks", () => {
     expect(room?.className).toContain("[container-name:bg-tasks]");
     expect(room).toContainElement(media);
     expect(media.className).toContain(
-      "[@container_bg-tasks_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_auto]",
+      "[@container_bg-tasks_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_12rem]",
     );
     // The page's own rows; the shared page header above them is not this page's to change.
     const classes = [...room!.querySelectorAll("[class]")].flatMap((el) => (el.getAttribute("class") ?? "").split(/\s+/));
     expect(classes.filter((name) => /^(sm|md|lg|xl):/.test(name))).toEqual([]);
+  });
+
+  // The heading row and each task row are separate grids, so they line up
+  // only when no track sizes itself to its row's content: an `auto` controls
+  // track was as wide as each row's buttons (and 0 under the heading), and
+  // How often, Last run and Next run sat up to 190px left of their headings.
+  it("gives the heading row and every task row the same fixed tracks, so each column sits under its heading", async () => {
+    serve({ ok: true, payload: list() });
+    const { container } = renderPage();
+    await waitFor(() => row("Media cleanup"));
+    const heading = container.querySelector("[data-controls-heading]")!.parentElement!;
+    expect(heading.getAttribute("aria-hidden")).toBe("true");
+    const template = (el: Element) =>
+      (el.getAttribute("class") ?? "").split(/\s+/).find((name) => name.includes(":grid-cols-["));
+    const tracks = template(heading)!.replace(/^.*grid-cols-\[(.*)\]$/, "$1").split("_");
+    expect(tracks).toHaveLength(5);
+    for (const track of tracks) expect(track).toMatch(/^(minmax\(0,1fr\)|\d+(\.\d+)?rem)$/);
+    for (const label of ["Media cleanup", "Channel health check", "Chat index sweep", "Usage retention prune"]) {
+      expect(template(row(label))).toBe(template(heading));
+    }
+    // The controls column's heading cell is in the grid, not lifted out of it by sr-only.
+    expect(heading.children).toHaveLength(5);
+    for (const cell of heading.children) expect(cell.className).not.toContain("sr-only");
+  });
+
+  // Compact h-8 buttons, 8px apart: on a touch screen each takes a press to
+  // 44px high (dev-skills/ui-responsive), and keeps its look. Measured in
+  // Chromium with a coarse pointer: the layer is 44px over a 32px button.
+  it("gives every row button a finger's reach on a touch screen and keeps it compact", async () => {
+    serve({ ok: true, payload: list() });
+    renderPage();
+    await waitFor(() => row("Media cleanup"));
+    const buttons = screen.getAllByRole("button", { name: /^(Pause|Resume|Run now)/ });
+    expect(buttons.length).toBe(7);
+    for (const button of buttons) {
+      expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(["relative", "h-8"]));
+      const reach = button.querySelector("[data-touch-reach]");
+      expect(reach?.getAttribute("aria-hidden")).toBe("true");
+      expect(reach?.className.split(/\s+/)).toEqual(
+        expect.arrayContaining(["absolute", "inset-x-0", "-inset-y-[7px]", "hidden", "[@media(pointer:coarse)]:block"]),
+      );
+    }
   });
 });

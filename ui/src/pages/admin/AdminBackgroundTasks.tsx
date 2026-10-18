@@ -28,9 +28,11 @@ import {
   nextRunText,
   rowControls,
   runningForText,
+  schedulerCountsText,
   STATUS_WORDS,
   statusClasses,
   timingsText,
+  windowLabel,
   windowSummaryText,
 } from "./background-tasks/model";
 
@@ -61,8 +63,11 @@ const BACKGROUND_TASKS_ASSIST = defineAssist({
     "the runtime restarts (a run already going finishes first). Run now queues one run next, even for a paused task, " +
     "but never while another task's run holds the queue (a run past its time limit lets the others go ahead, so a " +
     "Run now may start beside it). Right after a Run now, a task that is due goes first, so Run now never holds the " +
-    "schedule off. The channel and provider health check cannot be paused, because it runs the channel checks and " +
-    "keeps the health every client is shown, but it can be run now. The page refreshes itself every few seconds.",
+    "schedule off. The channel health check cannot be paused, because it runs the channel checks and keeps the " +
+    "health every client is shown, but it can be run now. \"This hour\" is the time since the scheduler's last " +
+    "hourly summary, which rolls an hour after the one before rather than on the clock hour, so the page says how " +
+    "much time it covers, and the event loop's share is of that time. \"Since start\" is since the runtime last " +
+    "started. The page refreshes itself every few seconds.",
   panel: { title: "Background Tasks", placeholder: "Ask about a background task…" },
   prompts: [
     {
@@ -100,8 +105,16 @@ function errorMessage(err: unknown, fallback: string): string {
 // is the `bg-tasks` size container; under 52rem of it each row stacks, with
 // each cell's label shown. The variant is spelled out in every class, since
 // Tailwind only builds the classes it finds written whole.
+//
+// Every row is a grid of its own, so the heading row and the task rows share
+// their columns only because every track has a fixed width: an `auto` controls
+// track sized itself to each row's buttons (Pause, Resume, or "Can't be
+// paused", beside Run now), and the fraction column before it took what was
+// left, so How often, Last run and Next run moved from row to row and away from
+// their headings. 12rem holds the widest pair, "Can't be paused" and Run now
+// (183px in Inter).
 const ROW_GRID =
-  "grid grid-cols-1 gap-x-4 gap-y-1.5 [@container_bg-tasks_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_auto] [@container_bg-tasks_(min-width:52rem)]:items-start";
+  "grid grid-cols-1 gap-x-4 gap-y-1.5 [@container_bg-tasks_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_8.5rem_8rem_8rem_12rem] [@container_bg-tasks_(min-width:52rem)]:items-start";
 const CELL_LABEL =
   "text-[10px] font-medium uppercase tracking-wide text-muted-foreground [@container_bg-tasks_(min-width:52rem)]:sr-only";
 // A control the operator cannot use right now stays focusable and says so
@@ -109,6 +122,13 @@ const CELL_LABEL =
 // disabled drops focus to the page, and a keyboard user who pressed Pause would
 // start again from the top instead of landing on Resume.
 const HELD = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+// The row's buttons keep the compact h-8 look, and on a touch screen an
+// invisible layer inside each takes a press 6px above and below it, to the
+// 44px a finger needs (dev-skills/ui-responsive), so a tap meant for Run now
+// that lands just off it does not miss. The layer is placed from inside the
+// 1px outline, hence 7px. Not sideways: the buttons are 8px apart.
+const ROW_BUTTON = cn("relative h-8 text-xs", HELD);
+const TOUCH_REACH = "absolute inset-x-0 -inset-y-[7px] hidden [@media(pointer:coarse)]:block";
 
 export default function AdminBackgroundTasks() {
   useAssistDefinition(BACKGROUND_TASKS_ASSIST, "page");
@@ -244,17 +264,17 @@ function TaskRows({
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-sm font-semibold text-foreground">Scheduler</h2>
           <span className="text-xs text-muted-foreground">
-            {summary.tasks} tasks, {summary.running} running, {summary.runningLong} running long, {summary.paused} paused
+            {schedulerCountsText(summary)}
           </span>
         </div>
         <dl className="mt-1 grid gap-x-6 gap-y-0.5 text-xs text-muted-foreground [@container_bg-tasks_(min-width:40rem)]:grid-cols-2">
           <div>
-            <dt className="inline font-medium text-foreground">This hour: </dt>
-            <dd className="inline">{windowSummaryText(summary.thisHour, "hour")}</dd>
+            <dt className="inline font-medium text-foreground">{windowLabel(summary.thisHour, "hour")}: </dt>
+            <dd className="inline">{windowSummaryText(summary.thisHour)}</dd>
           </div>
           <div>
-            <dt className="inline font-medium text-foreground">Since start: </dt>
-            <dd className="inline">{windowSummaryText(summary.sinceStart, "start")}</dd>
+            <dt className="inline font-medium text-foreground">{windowLabel(summary.sinceStart, "start")}: </dt>
+            <dd className="inline">{windowSummaryText(summary.sinceStart)}</dd>
           </div>
         </dl>
       </section>
@@ -275,7 +295,8 @@ function TaskRows({
             <span>How often</span>
             <span>Last run</span>
             <span>Next run</span>
-            <span className="sr-only">Controls</span>
+            {/* The controls column's heading: empty, but in the grid, so it holds its track as the rows do. */}
+            <span data-controls-heading />
           </div>
           <ul aria-label="Background tasks" className="divide-y divide-border border-t border-border">
             {list.tasks.map((task) => (
@@ -356,13 +377,14 @@ function TaskRow({
           <Button
             variant="outline"
             size="sm"
-            className={cn("h-8 text-xs", HELD)}
+            className={ROW_BUTTON}
             aria-disabled={busy}
             aria-label={`${ACTION_WORDS[pause].button} ${task.label}`}
             onClick={() => {
               if (!busy) onAct(task, pause);
             }}
           >
+            <span aria-hidden="true" data-touch-reach className={TOUCH_REACH} />
             {ACTION_WORDS[pause].button}
           </Button>
         ) : (
@@ -376,7 +398,7 @@ function TaskRow({
         <Button
           variant="outline"
           size="sm"
-          className={cn("h-8 text-xs", HELD)}
+          className={ROW_BUTTON}
           aria-disabled={runNowHeld}
           title={runNowDisabledReason ?? undefined}
           // The visible words first, so a voice command "click Run now" finds it (WCAG 2.5.3).
@@ -385,6 +407,7 @@ function TaskRow({
             if (!runNowHeld) onAct(task, "runNow");
           }}
         >
+          <span aria-hidden="true" data-touch-reach className={TOUCH_REACH} />
           {ACTION_WORDS.runNow.button}
         </Button>
       </div>

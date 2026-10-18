@@ -153,15 +153,47 @@ export function formatShare(share: number | null): string {
   return `${(share * 100).toFixed(1)}%`;
 }
 
-/** The scheduler summary's line for one window. */
-export function windowSummaryText(summary: MaintenanceSchedulerWindowSummary, of: "hour" | "start"): string {
-  const share = of === "hour" ? "of the hour" : "of the time since start";
+/**
+ * The scheduler summary's name for one window, with how much time it covers.
+ * "This hour" is the window since the scheduler's last hourly summary line
+ * (`evt=maintenance_summary`), which rolls an hour after the one before on the
+ * scheduler's own clock, not on the hour, so two minutes after a roll it holds
+ * two minutes of runs. "Since start" begins when the runtime last started. The
+ * span is the window's own `windowMs`, the time its share is a share of.
+ */
+export function windowLabel(summary: MaintenanceSchedulerWindowSummary, of: "hour" | "start"): string {
+  if (of === "start") {
+    return summary.windowMs < 5 * SECOND ? "Since start (just now)" : `Since start (${formatDurationSpan(summary.windowMs, "elapsed")} ago)`;
+  }
+  return summary.windowMs < 5 * SECOND
+    ? "This hour (just begun)"
+    : `This hour (the last ${formatDurationSpan(summary.windowMs, "elapsed")})`;
+}
+
+/** The scheduler summary's line for one window. The share is of the window's own time, not of a whole hour. */
+export function windowSummaryText(summary: MaintenanceSchedulerWindowSummary): string {
   return [
     plural(summary.runs, "run", "runs"),
     `${summary.failures} failed`,
     `${formatRunDuration(summary.totalMs)} of maintenance`,
-    `${formatRunDuration(summary.syncMs)} on the event loop (${formatShare(summary.syncShare)} ${share})`,
+    `${formatRunDuration(summary.syncMs)} on the event loop (${formatShare(summary.syncShare)} of that time)`,
   ].join(", ");
+}
+
+/**
+ * The scheduler row's counts. The runtime counts every task with a run in
+ * flight as running, the ones running long among them, so the line says the
+ * second as part of the first and never adds a task twice.
+ */
+export function schedulerCountsText(summary: { tasks: number; running: number; runningLong: number; paused: number }): string {
+  const { running, runningLong } = summary;
+  const runningPart =
+    runningLong === 0
+      ? `${running} running`
+      : runningLong >= running
+        ? `${running} running long`
+        : `${running} running (${runningLong} of them running long)`;
+  return `${plural(summary.tasks, "task", "tasks")}: ${runningPart}, ${summary.paused} paused`;
 }
 
 /** Which controls a row offers, and why one is held. */
