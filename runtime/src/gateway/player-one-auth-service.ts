@@ -86,8 +86,24 @@ export const DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE: GatewayRole = "operator";
  * at most one hour).
  */
 export const PLAYER_ONE_PLATFORM_SESSION_GRACE_MS = 60 * 60 * 1000;
-/** How often the refresh loop ticks, and how far ahead of the access token's lapse it refreshes. */
+/** How often the refresh loop ticks. */
 export const PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS = 60 * 1000;
+/**
+ * How far ahead of the access token's lapse a session is refreshed. Nothing
+ * ends when the access token lapses, so this only sets how often a healthy
+ * session is confirmed, and each refresh is a call to the platform.
+ */
+export const PLAYER_ONE_PLATFORM_REFRESH_AHEAD_MS = 90 * 1000;
+/**
+ * How far ahead of the hour's lapse (`PLAYER_ONE_PLATFORM_SESSION_GRACE_MS`) a
+ * session is refreshed, whatever its access token says. The lapse ends the
+ * session, and the loop is a job on the maintenance queue, so a pass can wait
+ * behind another job holding the queue up to its ceiling (the longest today
+ * is the channel restart check's 90 s). This window holds several passes, so
+ * a pass held up that long, or one the platform failed to answer, still
+ * leaves another before the lapse.
+ */
+export const PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS = 5 * 60 * 1000;
 
 /** The platform session refresh's job on the gateway's maintenance scheduler (#13). */
 export const PLATFORM_SESSION_REFRESH_JOB = "platform-session-refresh";
@@ -101,7 +117,6 @@ const PLATFORM_SESSION_REFRESH_SLOT = Symbol.for("player-one.gateway.platform-se
 function platformSessionRefreshSlot(): { unregister: (() => void) | null } {
   return resolveGlobalSingleton(PLATFORM_SESSION_REFRESH_SLOT, () => ({ unregister: null }));
 }
-export const PLAYER_ONE_PLATFORM_REFRESH_AHEAD_MS = 90 * 1000;
 export const PLAYER_ONE_PLATFORM_REFRESH_CONCURRENCY = 4;
 /** A sign-in flow waits this long for the auth server to send the browser back. */
 export const PLAYER_ONE_OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
@@ -1261,7 +1276,8 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     };
     // A job on the gateway's maintenance scheduler (#13), never in the same
     // tick as another maintenance job. It cannot be paused: a paused refresh
-    // would end every platform session at its hour's grace.
+    // would end every platform session at its hour's grace. A pass can wait
+    // behind another job, which `PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS` allows for.
     const slot = platformSessionRefreshSlot();
     slot.unregister?.();
     const unregister = registerMaintenanceJob({
@@ -1307,9 +1323,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * browser next asks; the survivors that the platform has not refused are
    * refreshed when due. Due is either the access token lapsing within
    * `refreshAheadMs`, or the hour since the last confirmation running out
-   * within it: the platform decides how long its access tokens live, and a
-   * healthy session must not end by the hour rule for want of a refresh
-   * nobody asked for while an access token that outlives the hour still stood.
+   * within `PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS`: the platform decides how
+   * long its access tokens live, and a healthy session must not end by the
+   * hour rule for want of a refresh nobody asked for while an access token
+   * that outlives the hour still stood.
    */
   private async refreshPlatformSessions(params: {
     refresh: PlatformSessionRefresher;
@@ -1329,7 +1346,8 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
       const accessTokenDue = record.platform.accessTokenExpiresAtMs - now <= params.refreshAheadMs;
       const confirmationDue =
-        record.platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - now <= params.refreshAheadMs;
+        record.platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - now <=
+        PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS;
       if (!accessTokenDue && !confirmationDue) {
         continue;
       }

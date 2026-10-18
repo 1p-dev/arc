@@ -17,7 +17,11 @@ import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH, AUTH_USERS_FILE_MAX_BYT
 import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
-import { __resetMaintenanceRegistrationsForTest, startMaintenanceScheduler } from "./maintenance-scheduler.js";
+import {
+  __resetMaintenanceRegistrationsForTest,
+  registerMaintenanceJob,
+  startMaintenanceScheduler,
+} from "./maintenance-scheduler.js";
 import {
   PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES,
   PLAYER_ONE_AUTH_BOOTSTRAP_ROLES,
@@ -26,6 +30,7 @@ import {
   PLAYER_ONE_OIDC_COMPLETION_TTL_MS,
   PLAYER_ONE_OIDC_FLOW_TTL_MS,
   PLAYER_ONE_OIDC_PENDING_MAX,
+  PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS,
   PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS,
   PLAYER_ONE_PLATFORM_SESSION_GRACE_MS,
   PLATFORM_SESSION_REFRESH_JOB,
@@ -1422,10 +1427,13 @@ describe("Player One platform sign-in sessions", () => {
       await loop.tick();
       expect(calls).toEqual([]);
 
-      // Due: the hour since the sign-in runs out within 90 seconds, whatever
-      // the access token says. Without this the loop's own validity pass would
-      // end a healthy session while the platform was up.
-      clock = signedInAt + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - 90_000;
+      // Due: the hour since the sign-in runs out within the confirmation
+      // window, whatever the access token says. Without this the loop's own
+      // validity pass would end a healthy session while the platform was up.
+      clock = signedInAt + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS - 1;
+      await loop.tick();
+      expect(calls).toEqual([]);
+      clock += 1;
       await loop.tick();
       expect(calls).toEqual([clock]);
       const confirmedAt = clock;
@@ -1433,7 +1441,7 @@ describe("Player One platform sign-in sessions", () => {
       expect(service.validateToken(token)?.id).toBe("guid-1");
 
       // The next one counts from that confirmation, not from the access token.
-      clock = confirmedAt + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - 90_001;
+      clock = confirmedAt + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS - PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS - 1;
       await loop.tick();
       expect(calls).toEqual([confirmedAt]);
       clock += 1;
@@ -1807,6 +1815,93 @@ describe("Player One platform sign-in sessions", () => {
       expect(calls).toEqual(["rt-1"]);
     } finally {
       intervals.mockRestore();
+      loop.stop();
+      void gateway.stop({ timeoutMs: 0 });
+      __resetMaintenanceRegistrationsForTest();
+      __resetPeriodicTasksForTest();
+      vi.useRealTimers();
+    }
+  });
+
+  // The pass waits its turn on the maintenance queue, so the hour's window has
+  // to outlast the longest hold a job ahead of it can give.
+  it("confirms a session before its hour runs out when the pass waits behind a job holding the queue to its ceiling", async () => {
+    const service = await createPlayerOneAuthService({
+      env: {},
+      platformSignIn: true,
+      deviceBootstrapBaseDir: baseDir,
+      now: () => Date.now(),
+      bootstrapIssuer: async () => null,
+    });
+    booted.push(service);
+    const events: PlatformSessionEndedEvent[] = [];
+    service.onPlatformSessionEnded((event) => {
+      events.push(event);
+    });
+    const confirmations: number[] = [];
+    const twoHours = 2 * 60 * 60 * 1000;
+    // The longest ceiling a maintenance job has today: the channel restart check's.
+    const queueHoldMs = 90_000;
+    vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    const gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    const loop = service.startPlatformSessionRefresh({
+      refresh: async () => {
+        confirmations.push(Date.now());
+        return {
+          ok: true,
+          tokens: { refreshToken: "rt-2", idToken: null, accessTokenExpiresAtMs: Date.now() + twoHours },
+        };
+      },
+    });
+    const start = Date.now();
+    const hold: { release?: () => void; unregister?: () => void } = {};
+    try {
+      // Passes run a whole number of intervals after the start. Sign in at the
+      // worst phase: one pass lands a millisecond before the hour's window
+      // opens, so the next one, which the held queue delays, is the first due.
+      await vi.advanceTimersByTimeAsync(
+        (PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS + 1) % PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS,
+      );
+      const user = service.upsertPlatformUser({ sub: "guid-1" })!;
+      const token = service.generateToken(user, "browser-1", {
+        platform: tokens({ accessTokenExpiresAtMs: Date.now() + twoHours }),
+      });
+      const lapseAt = Date.now() + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS;
+      const lastPassBefore = lapseAt - PLAYER_ONE_PLATFORM_CONFIRM_AHEAD_MS - 1;
+      expect((lastPassBefore - start) % PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS).toBe(0);
+      await vi.advanceTimersByTimeAsync(lastPassBefore - Date.now());
+      expect(confirmations).toEqual([]);
+
+      // A job falls due just ahead of the next pass and holds the queue to its ceiling.
+      hold.unregister = registerMaintenanceJob({
+        name: "slow-sweep",
+        label: "Slow sweep",
+        description: "Holds the queue.",
+        intervalMs: twoHours,
+        initialDelayMs: PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS - 1,
+        ceilingMs: queueHoldMs,
+        run: () =>
+          new Promise<void>((resolve) => {
+            hold.release = resolve;
+          }),
+      });
+      await vi.advanceTimersByTimeAsync(lapseAt + 1 - Date.now());
+
+      expect(confirmations).toHaveLength(1);
+      expect(confirmations[0]).toBeGreaterThanOrEqual(
+        lastPassBefore + PLAYER_ONE_PLATFORM_REFRESH_INTERVAL_MS - 1 + queueHoldMs,
+      );
+      expect(confirmations[0]).toBeLessThan(lapseAt);
+      expect(service.validateToken(token)?.id).toBe("guid-1");
+      expect(events).toEqual([]);
+    } finally {
+      hold.release?.();
+      hold.unregister?.();
       loop.stop();
       void gateway.stop({ timeoutMs: 0 });
       __resetMaintenanceRegistrationsForTest();
