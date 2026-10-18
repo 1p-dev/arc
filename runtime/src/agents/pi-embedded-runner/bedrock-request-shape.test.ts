@@ -120,6 +120,47 @@ const replayedReasoning = (payload: Json): number =>
     .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
     .filter((block) => block && typeof block === "object" && "reasoningContent" in block).length;
 
+const isReasoningBlock = (block: unknown): boolean =>
+  Boolean(block) && typeof block === "object" && "reasoningContent" in (block as Json);
+
+/** The history with every reasoning block taken out and nothing else changed. */
+const withoutReasoning = (messages: Json[]): Json[] =>
+  messages.map((message) => ({
+    ...message,
+    content: (message.content as unknown[]).filter((block) => !isReasoningBlock(block)),
+  }));
+
+/** Two earlier user turns answered with reasoning, then the current tool loop, as pi-ai converts them. */
+function multiTurnPayload(): Json {
+  const payload = piPayload();
+  payload.messages = [
+    { role: "user", content: [{ text: "first question" }] },
+    {
+      role: "assistant",
+      content: [{ reasoningContent: { reasoningText: { text: "thinking one", signature: "s1" } } }, { text: "one" }],
+    },
+    { role: "user", content: [{ text: "second question" }] },
+    {
+      role: "assistant",
+      content: [
+        { reasoningContent: { reasoningText: { text: "thinking two", signature: "s2" } } },
+        { text: "looking it up" },
+        { toolUse: { toolUseId: "t1", name: "lookup", input: { q: "x" } } },
+      ],
+    },
+    { role: "user", content: [{ toolResult: { toolUseId: "t1", content: [{ text: "found" }], status: "success" } }] },
+    {
+      role: "assistant",
+      content: [
+        { reasoningContent: { reasoningText: { text: "thinking three", signature: "s3" } } },
+        { toolUse: { toolUseId: "t2", name: "lookup", input: { q: "y" } } },
+      ],
+    },
+    { role: "user", content: [{ toolResult: { toolUseId: "t2", content: [{ text: "found" }], status: "success" } }] },
+  ];
+  return payload;
+}
+
 describe("the Bedrock request shape, row by row and level by level", () => {
   it("has a row of every family the catalogue carries", () => {
     expect(rows.length).toBeGreaterThan(0);
@@ -269,6 +310,34 @@ describe("the Bedrock request shape, the pinned payloads", () => {
       expect(payload.additionalModelRequestFields, id).toBeUndefined();
       expect(cachePoints(payload), id).toEqual([]);
       expect(replayedReasoning(payload), id).toBe(0);
+    }
+  });
+
+  it("Kimi K3: no earlier turn's reasoning reaches it, which Converse fails on, and nothing else in the history changes", () => {
+    // model-card-moonshot-ai-kimi-k3.html (read 2026-10-18): "a failure
+    // (InternalServerException) when reasoning content from earlier turns is
+    // included in a multi-turn request ... remove reasoning blocks from prior turns."
+    const kimi = row("global.moonshotai.kimi-k3");
+    const payload = multiTurnPayload();
+    const plan = planBedrockRequest({ provider: PROVIDER, id: kimi.id })!;
+    expect(plan.stripReplayedReasoning).toBe(true);
+    shapeBedrockPayload(payload, plan);
+    expect(replayedReasoning(payload)).toBe(0);
+    expect(payload.messages).toEqual(withoutReasoning(multiTurnPayload().messages as Json[]));
+    // No reasoning field (one level, max), no cache point (implicit caching only
+    // on Converse), and the forced tool choice goes as auto.
+    expect(payload.additionalModelRequestFields).toBeUndefined();
+    expect(cachePoints(payload)).toEqual([]);
+    expect((payload.toolConfig as Json).toolChoice).toEqual({ auto: {} });
+    expect(payload.inferenceConfig).toEqual({ maxTokens: 4096, temperature: 0.7, topP: 0.9 });
+  });
+
+  it("keeps a Claude row's signed reasoning in the same history, and strips it from every other row", () => {
+    for (const candidate of rows) {
+      const payload = multiTurnPayload();
+      shapeBedrockPayload(payload, planBedrockRequest({ provider: PROVIDER, id: candidate.id })!);
+      const replays = family(candidate) === "claude" && candidate.thinkingBinding !== "prefix";
+      expect(replayedReasoning(payload), candidate.id).toBe(replays ? 3 : 0);
     }
   });
 

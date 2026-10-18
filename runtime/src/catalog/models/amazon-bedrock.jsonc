@@ -11,7 +11,7 @@
 //
 // Prices are Bedrock's own Standard-tier rates, not the model makers'. An id's prefix says which endpoint it names:
 //   - `global.` is the Global cross-Region inference profile, priced at the Global rate. A Geo profile (`us.`, `eu.`)
-//     costs 1.1 times that for Claude 5.x, GLM 5.3 and Nova 2 Lite, which is why no row names one.
+//     costs 1.1 times that for Claude 5.x, GLM 5.3, Kimi K3 and Nova 2 Lite, which is why no row names one.
 //   - a bare id is In-Region, priced at the us-east-1, us-east-2 and us-west-2 rate, which is the same in all three.
 // Claude's cacheWrite is the one-hour write, because those rows send one-hour cache points (params.cachePoint).
 // Where AWS lists no cache-write price, cacheWrite is the input price, not 0: on Converse, inputTokens counts "only the
@@ -31,6 +31,9 @@
 //   - GLM 5.3, whose Global price was read for the US source regions only.
 //   - Sonnet 5.5, for which AWS's price data gives no Global rate from Asia Pacific (Tokyo) or (Osaka), though its
 //     card lists Global as served there: its list is the card's Global regions less those two.
+//   - Kimi K3, whose card lists Global as served from 32 source regions and not from Mexico (Central), though AWS's
+//     price data (AmazonBedrock, version 20261016210806) prices its Global profile there at the same rate as
+//     everywhere else: its list is the card's.
 // The other Claude Global rows (Opus 5.5, Fable 5.1, Haiku 5.5) cost the same from every commercial region in AWS's
 // price data ($4 / $20 for Opus 5.5 from Frankfurt and Tokyo too), so they carry no list. No Global profile is served in AWS GovCloud or China, so a host there lists nothing.
 // EU and AP residency rows (`eu.` and `apac.` profiles, regional In-Region prices) are a later change.
@@ -38,7 +41,13 @@
 // Effort is what the request can carry on this path (agents/pi-embedded-runner/bedrock-request-shape.ts writes it):
 // Claude takes Anthropic's thinking and output_config fields in additionalModelRequestFields; Nova 2 Lite takes
 // reasoningConfig (compat.bedrockReasoning "reasoning-config"); GLM 5.3 takes reasoning_effort ("reasoning-effort");
-// a row with neither lists one level.
+// a row with neither lists one level: off on Mistral Large 3 and DeepSeek V3.2, max on Kimi K3, which always reasons
+// and whose card documents no reasoning field on Converse.
+//
+// Earlier reasoning: the shaper leaves the assistant turns' reasoningContent out of every request to a row that is
+// not Claude, whose unsigned replay is unproven (Kimi K3's card: Converse fails with InternalServerException when
+// one is replayed). An assistant turn that held only reasoning goes, and the user turns either side of it are
+// joined, so the history still alternates as the transcript policy left it.
 //
 // Held out, and why:
 //   - gpt-oss-120b and gpt-oss-20b: their Converse reasoning field is derived from AWS's mapping rule, not shown.
@@ -47,8 +56,8 @@
 //     customers can't adopt" a Legacy model (model-lifecycle.html).
 //   - Qwen3: AWS documents no request field that switches its thinking, and its 2507 and Next releases split thinking
 //     and instruct into separate models; a binary off/on row needs a probe that proves the switch.
-//   - Kimi K3: Converse fails when earlier reasoning is replayed (its card). Grok 4.7: effort only on the Responses
-//     API. GPT-6.1 Sol: no documented Converse effort field. Magistral: no documented control.
+//   - Grok 4.7: effort only on the Responses API. GPT-6.1 Sol: no documented Converse effort field. Magistral: no
+//     documented control.
 //   - Nova Pro, Lite and Micro: superseded by Nova 2 Lite.
 //
 // Live probe pending (2026-10-15): no AWS credential exists on the development machine, so no row here has been
@@ -57,7 +66,9 @@
 // real credential: every listed level of every row,
 // xhigh and max on Opus 5.5, Sonnet 5.5 and Fable 5.1 (left out until AWS's own effort table and the model cards
 // agree), the thinking-binding field on Haiku 5.5, GLM 5.3 and Nova 2 Lite cache points, and a Bedrock API key in a
-// region other than the host's AWS_REGION.
+// region other than the host's AWS_REGION. Kimi K3 (added 2026-10-18) also needs its output cap, a multi-turn request
+// with and without its earlier reasoning (refused, then served), and whether reasoning_effort or reasoning_config
+// reaches it.
 {
   "provider": "amazon-bedrock",
   // The provider's own pages, read 2026-10-15.
@@ -350,6 +361,102 @@
       "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
       "description": "GLM-5.3 on Amazon Bedrock, through the Global cross-Region inference profile: Z.ai's open-weight flagship for complex software engineering and long-horizon agent tasks. 1M-token context, 128K output, reasoning always on with effort low to max. $1.68/$5.28 per 1M tokens. AWS limits access to eligible customers, so an account AWS has not enabled for it is refused.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-3.html",
+    },
+    // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html (read 2026-10-18):
+    // Kimi K3, launched on Bedrock 18 Sep 2026, "at least 45 day EOL Notice will be provided"; "Context window: 1M
+    // tokens"; text and image in, text out, no video; cross-Region only (the card's In-Region column is not-supported
+    // in every region), so the Global profile global.moonshotai.kimi-k3, callable from us-east-1, us-east-2 and
+    // us-west-2. "Converse has known limitations with this model, including a failure (InternalServerException) when
+    // reasoning content from earlier turns is included in a multi-turn request ... and rejection of attached document
+    // inputs such as PDF and HTML. To use Converse for multi-turn requests, remove reasoning blocks from prior turns."
+    // The Bedrock shaper does that for every row that is not Claude (bedrock-request-shape.ts,
+    // stripReplayedReasoning), so this row needs no field of its own. "Converse doesn't support explicit caching for
+    // this model": implicit caching only, so no cache point.
+    // Price (the card's Pricing table, Global CRIS; aws.amazon.com/bedrock/pricing, Moonshot AI, "Kimi 3"; AWS's
+    // AmazonBedrock price data, version 20261016210806, usage types moonshotai.kimi-k3-mantle-*-global-standard; all
+    // read 2026-10-18): $3 / $15, cache read $0.30, 30-minute cache write $3.75, the same from every commercial source
+    // region. US CRIS and IN CRIS $3.30 / $16.50, cache read $0.33, write $4.125. Priority is 1.75 times and Flex 0.5
+    // times the Standard rate (the card); Converse takes them as serviceTier {type}, which the fast-mode wrapper does
+    // not write, so no `fast`. US batch $1.65 / $8.25 (the price data).
+    {
+      "id": "global.moonshotai.kimi-k3",
+      "name": "Kimi K3",
+      "family": "kimi-k3",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      // Not on the card: the Kimi K2.5 and K2 Thinking cards print "Max output tokens: 16K", K3's prints none. 131072
+      // is Moonshot's own default output (moonshot.jsonc). pi-ai sends it as inferenceConfig.maxTokens on every
+      // Converse request, so a lower cap on Bedrock would refuse every request: the Meme session checks it live on the
+      // operator's Bedrock account after this revision is published (orchestrator, 2026-10-18).
+      "maxTokens": 131072,
+      // cacheWrite is the listed 30-minute write. Converse gets implicit caching only, and AWS does not say whether an
+      // implicit write is billed at that rate (the launch post ties the higher write rate to explicit mode); the row
+      // carries the listed price, as GLM 5.3's does.
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+      // Grades: the model's own (moonshot.jsonc, opencode-go.jsonc): Artificial Analysis v4.3.2, 2026-09-24, power 8,
+      // Kimi K3 max index 43.6; speed 0 at max, its one level, 74.58 s for 500 tokens on Kimi, borrowed.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "amazon-bedrock-kimi-k3",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // The card names no reasoning control, and AWS's model parameters pages have none for Moonshot
+      // (model-parameters.html, read 2026-10-18). An AWS blog post (23 Sep 2026) names a reasoning_config field with
+      // no wire shape, which is not documentation, so it is not sent. One level, and no compat.bedrockReasoning: the
+      // request carries no reasoning field. "max" is Moonshot's own default depth (moonshot.jsonc), unverified on
+      // Bedrock.
+      "effort": {
+        "levels": ["max"],
+        "native": "max",
+        "default": "max",
+        "note": "Always reasons; Bedrock documents no effort control on Converse, so the request carries none and the model's own default depth applies.",
+      },
+      // The card's Global source regions (header, "Regions"). Re-read the card before publishing.
+      "params": {
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-1",
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-northeast-3",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "me-central-1",
+          "me-south-1",
+          "af-south-1",
+          "sa-east-1",
+        ],
+      },
+      // Converse's ToolChoice reference (API_runtime_ToolChoice.html, read 2026-10-18): "tool: The Model must request
+      // the specified tool. Only supported by Anthropic Claude 3 and Amazon Nova models." So a forced choice goes as
+      // auto rather than being refused, until the live probe shows this model takes `tool` (and `any`).
+      "forcedToolChoice": false,
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tagline": "Moonshot's open-weight flagship: 1M context, vision, always reasoning",
+      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It always reasons; Bedrock documents no effort control on its Converse API. No PDF or HTML attachments on this route. $3/$15 per 1M tokens with $0.30 cache reads.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html (read 2026-10-15): Nova 2
     // Lite, launched 2 Dec 2025, EOL no sooner than 2 Dec 2026; 1M context, 64K output; text, image and video in (no

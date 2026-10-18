@@ -77,9 +77,83 @@ const context: Context = {
   messages: [{ role: "user", content: "hello", timestamp: 0 }],
 };
 
-async function run(model: Model<Api>, level: string | undefined, options: Record<string, unknown> = {}): Promise<Sent> {
+/**
+ * Two earlier user turns answered with reasoning, the current tool loop, and a
+ * turn cut off mid-reasoning (it holds only a thinking block), all by `model`
+ * itself, so pi-ai keeps the thinking blocks as thinking.
+ */
+function multiTurnContext(model: Model<Api>, signature?: string): Context {
+  const by = { api: model.api, provider: model.provider, model: model.id, timestamp: 0 };
+  const usage = {
+    input: 1,
+    output: 1,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 2,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const thinking = (text: string) => ({
+    type: "thinking" as const,
+    thinking: text,
+    ...(signature ? { thinkingSignature: signature } : {}),
+  });
+  return {
+    systemPrompt: "You are helpful.",
+    tools: [{ name: "lookup", description: "Look something up.", parameters: { type: "object", properties: {} } }],
+    messages: [
+      { role: "user", content: "first question", timestamp: 0 },
+      {
+        role: "assistant",
+        content: [thinking("thinking one"), { type: "text", text: "one" }],
+        stopReason: "stop",
+        usage,
+        ...by,
+      },
+      { role: "user", content: "second question", timestamp: 0 },
+      {
+        role: "assistant",
+        content: [
+          thinking("thinking two"),
+          { type: "text", text: "looking it up" },
+          { type: "toolCall", id: "t1", name: "lookup", arguments: { q: "x" } },
+        ],
+        stopReason: "toolUse",
+        usage,
+        ...by,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "t1",
+        toolName: "lookup",
+        content: [{ type: "text", text: "found" }],
+        isError: false,
+        timestamp: 0,
+      },
+      { role: "assistant", content: [thinking("thinking three")], stopReason: "length", usage, ...by },
+      { role: "user", content: "go on", timestamp: 0 },
+    ],
+  } as unknown as Context;
+}
+
+/** Every `reasoningContent` block in a sent Converse request, in order. */
+function reasoningBlocks(input: Record<string, unknown>): unknown[] {
+  return ((input.messages ?? []) as Array<{ content?: unknown[] }>)
+    .flatMap((message) => message.content ?? [])
+    .filter(
+      (block): block is { reasoningContent: unknown } =>
+        typeof block === "object" && block !== null && "reasoningContent" in block,
+    )
+    .map((block) => block.reasoningContent);
+}
+
+async function run(
+  model: Model<Api>,
+  level: string | undefined,
+  options: Record<string, unknown> = {},
+  history: Context = context,
+): Promise<Sent> {
   const wrapped = createBedrockRequestShapeWrapper(streamSimple as unknown as StreamFn, level);
-  const stream = wrapped(model, context, { reasoning: level, ...options } as Parameters<StreamFn>[2]);
+  const stream = wrapped(model, history, { reasoning: level, ...options } as Parameters<StreamFn>[2]);
   const message = await (
     stream as unknown as { result: () => Promise<{ stopReason: string; errorMessage?: string }> }
   ).result();
@@ -125,6 +199,59 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
   it("DeepSeek V3.2: no reasoning field at all", async () => {
     const out = await run(bedrockModel("deepseek.v3.2"), "off");
     expect(out.input.additionalModelRequestFields).toBeUndefined();
+  });
+
+  it("Kimi K3: a multi-turn history reaches it without its earlier reasoning, which pi-ai alone would replay", async () => {
+    // model-card-moonshot-ai-kimi-k3.html (read 2026-10-18): Converse fails with
+    // InternalServerException "when reasoning content from earlier turns is
+    // included in a multi-turn request".
+    const id = "global.moonshotai.kimi-k3";
+    const model = bedrockModel(id);
+    const history = multiTurnContext(model);
+    // pi-ai on its own replays each earlier thinking block as unsigned reasoningContent.
+    await (
+      streamSimple(model, history, { reasoning: "max" }) as unknown as { result: () => Promise<unknown> }
+    ).result();
+    expect(sent).toHaveLength(1);
+    expect(reasoningBlocks(sent[0].input)).toEqual([
+      { reasoningText: { text: "thinking one" } },
+      { reasoningText: { text: "thinking two" } },
+      { reasoningText: { text: "thinking three" } },
+    ]);
+    // Through the shaper: none of it, and every other block in place.
+    sent = [];
+    const out = await run(model, "max", {}, history);
+    expect(reasoningBlocks(out.input)).toEqual([]);
+    expect(out.input.messages).toEqual([
+      { role: "user", content: [{ text: "first question" }] },
+      { role: "assistant", content: [{ text: "one" }] },
+      { role: "user", content: [{ text: "second question" }] },
+      {
+        role: "assistant",
+        content: [{ text: "looking it up" }, { toolUse: { toolUseId: "t1", name: "lookup", input: { q: "x" } } }],
+      },
+      // The turn cut off mid-reasoning goes, and the user turns either side of it are joined.
+      {
+        role: "user",
+        content: [
+          { toolResult: { toolUseId: "t1", content: [{ text: "found" }], status: "success" } },
+          { text: "go on" },
+        ],
+      },
+    ]);
+    expect(out.input.additionalModelRequestFields).toBeUndefined();
+    // The row's output cap goes on every request (the row's comment).
+    expect((out.input.inferenceConfig as { maxTokens?: number }).maxTokens).toBe(model.maxTokens);
+  });
+
+  it("keeps Claude Opus 5.5's signed reasoning in the same history", async () => {
+    const model = bedrockModel("global.anthropic.claude-opus-5-5");
+    const out = await run(model, "high", {}, multiTurnContext(model, "sig"));
+    expect(reasoningBlocks(out.input)).toEqual([
+      { reasoningText: { text: "thinking one", signature: "sig" } },
+      { reasoningText: { text: "thinking two", signature: "sig" } },
+      { reasoningText: { text: "thinking three", signature: "sig" } },
+    ]);
   });
 
   it("sends a Bedrock API key to the region of the endpoint even when the host's AWS_REGION names another", async () => {

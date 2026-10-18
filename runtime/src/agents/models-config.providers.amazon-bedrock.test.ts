@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { curatedRowsForProvider } from "../catalog/curated-models.js";
+import { curatedBedrockRegions, curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { curatedModelDefinitionsForProvider } from "../plugins/provider-curated-models.js";
@@ -25,6 +25,42 @@ import { mergeProviders, mergeWithExistingProviderSecrets } from "./models-confi
 import { resolveImplicitBedrockProvider } from "./models-config.providers.js";
 
 const BEDROCK = "amazon-bedrock";
+
+/** The regions Kimi K3's Bedrock card lists Global as served from (read 2026-10-18). */
+const KIMI_K3_CARD_REGIONS = [
+  "us-east-1",
+  "us-east-2",
+  "us-west-1",
+  "us-west-2",
+  "ca-central-1",
+  "ca-west-1",
+  "eu-central-1",
+  "eu-central-2",
+  "eu-north-1",
+  "eu-south-1",
+  "eu-south-2",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "ap-east-2",
+  "ap-northeast-1",
+  "ap-northeast-2",
+  "ap-northeast-3",
+  "ap-south-1",
+  "ap-south-2",
+  "ap-southeast-1",
+  "ap-southeast-2",
+  "ap-southeast-3",
+  "ap-southeast-4",
+  "ap-southeast-5",
+  "ap-southeast-6",
+  "ap-southeast-7",
+  "il-central-1",
+  "me-central-1",
+  "me-south-1",
+  "af-south-1",
+  "sa-east-1",
+];
 
 function catalogueIds(): string[] {
   const ids = curatedModelDefinitionsForProvider(BEDROCK).map((model) => model.id);
@@ -129,19 +165,33 @@ describe("the implicit Amazon Bedrock provider", () => {
     for (const id of usOnly) {
       expect(regionsOf.get(id), id).toEqual(["us-east-1", "us-east-2", "us-west-2"]);
     }
+    // Kimi K3: the Global source regions its card lists
+    // (model-card-moonshot-ai-kimi-k3.html, read 2026-10-18), which leave out
+    // Mexico (Central), where the Claude Global rows are listed.
+    const kimi = "global.moonshotai.kimi-k3";
+    expect(regionsOf.get(kimi)).toEqual(KIMI_K3_CARD_REGIONS);
     for (const region of ["eu-west-1", "eu-central-1", "ap-southeast-2", "ap-northeast-1", "ap-northeast-3"]) {
       const listed = ids({ AWS_REGION: region });
       expect(listed.length, region).toBeGreaterThan(0);
+      // A Claude Global row, or another Global row that names this region; never a US-only row.
       expect(
-        listed.every((id) => id.startsWith("global.anthropic.")),
+        listed.filter((id) => !id.startsWith("global.anthropic.") && !regionsOf.get(id)?.includes(region)),
         region,
-      ).toBe(true);
+      ).toEqual([]);
+      expect(
+        listed.filter((id) => usOnly.includes(id)),
+        region,
+      ).toEqual([]);
+      expect(listed, region).toContain(kimi);
       // Every listed row holds in this region: it names no regions, or names this one.
       expect(
         listed.filter((id) => regionsOf.get(id) && !regionsOf.get(id)?.includes(region)),
         region,
       ).toEqual([]);
     }
+    const mexico = ids({ AWS_REGION: "mx-central-1" });
+    expect(mexico.length).toBeGreaterThan(0);
+    expect(mexico).not.toContain(kimi);
     // Sonnet 5.5 has no Global price from Tokyo or Osaka in AWS's price data.
     for (const region of ["ap-northeast-1", "ap-northeast-3"]) {
       expect(ids({ AWS_REGION: region }), region).not.toContain("global.anthropic.claude-sonnet-5-5");
@@ -215,10 +265,15 @@ describe("the implicit Amazon Bedrock provider", () => {
       resolveImplicitBedrockProvider({ config: cfg, env: { HOME: home, ...env } });
     // pi-ai leaves an AWS_PROFILE host's region to the SDK, which reads the
     // profile's: the rows are listed there, so Nova, GLM, Mistral and DeepSeek
-    // (US regions only) are not offered to a host whose requests go to eu-west-1.
+    // (US regions only) are not offered to a host whose requests go to eu-west-1,
+    // and a row that names its regions is offered only where it names eu-west-1.
     const prod = provider({ AWS_PROFILE: "prod" });
     expect(bedrockRegionFromBaseUrl(prod?.baseUrl)).toBe("eu-west-1");
-    expect(prod?.models?.every((model) => model.id.startsWith("global.anthropic."))).toBe(true);
+    expect(prod?.models?.length).toBeGreaterThan(0);
+    expect(
+      prod?.models?.every((model) => curatedBedrockRegions(BEDROCK, model.id)?.includes("eu-west-1") ?? true),
+    ).toBe(true);
+    expect(prod?.models?.map((model) => model.id)).not.toContain("global.zai.glm-5.3");
     expect(bedrockRegionFromBaseUrl(provider({ AWS_PROFILE: "default" })?.baseUrl)).toBe("us-west-2");
     // An explicit region wins over the profile's, as it does in pi-ai.
     expect(bedrockRegionFromBaseUrl(provider({ AWS_PROFILE: "prod", AWS_REGION: "us-east-2" })?.baseUrl)).toBe(
