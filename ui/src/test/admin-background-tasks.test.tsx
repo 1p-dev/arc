@@ -1,19 +1,22 @@
 /** @vitest-environment jsdom */
 
 import { readFileSync } from "node:fs";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import * as api from "@/gateway/maintenanceTasksApi";
 import type { MaintenanceTask, MaintenanceTasksList, MaintenanceTaskTimings } from "@/gateway/maintenanceTasksApi";
 import {
+  BACKGROUND_TASKS_POLL_MS,
   formatEvery,
   formatRunDuration,
   formatShare,
   lastRunText,
   nextRunText,
+  NOT_PAUSABLE_REASON,
   rowControls,
   runningForText,
   schedulerCountsText,
@@ -34,11 +37,12 @@ const state = vi.hoisted(() => ({
     request: vi.fn(async (_method: string, _params?: Record<string, unknown>): Promise<unknown> => ({ ok: false })),
   },
   toast: { success: vi.fn(), error: vi.fn() },
+  status: "connected" as string,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
-  useGatewayStatus: () => ({ status: "connected", error: null }),
+  useGatewayStatus: () => ({ status: state.status, error: null }),
 }));
 vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({
@@ -147,13 +151,36 @@ function serve(
   });
 }
 
+const page = () => (
+  <MemoryRouter initialEntries={["/admin/background-tasks"]}>
+    <AdminBackgroundTasks />
+  </MemoryRouter>
+);
+
 function renderPage() {
-  return render(
-    <MemoryRouter initialEntries={["/admin/background-tasks"]}>
-      <AdminBackgroundTasks />
-    </MemoryRouter>,
-  );
+  return render(page());
 }
+
+/** How many times the page has read the list. */
+function listReads(): number {
+  return state.gateway.request.mock.calls.filter(([method]) => method === "maintenance.tasks.list").length;
+}
+
+/** The arguments of the page's latest `useVisiblePolling` call: the refresh, whether it is on, and how often. */
+function lastPoll(): Parameters<typeof useVisiblePolling> {
+  const call = vi.mocked(useVisiblePolling).mock.calls.at(-1);
+  if (!call) throw new Error("the page never called useVisiblePolling");
+  return call;
+}
+
+const UNAVAILABLE = {
+  ok: false,
+  error: {
+    code: "UNAVAILABLE",
+    message: "Background tasks are not available here.",
+    details: { reason: "maintenance_tasks_unavailable" },
+  },
+} as const;
 
 function row(label: string): HTMLElement {
   return screen.getByRole("listitem", { name: label });
@@ -165,6 +192,8 @@ beforeEach(() => {
   state.gateway.request.mockReset();
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  state.status = "connected";
+  vi.mocked(useVisiblePolling).mockClear();
 });
 
 afterEach(() => {
@@ -273,6 +302,10 @@ type RuntimeContract = {
   MAINTENANCE_TASKS_PAUSE_METHOD: string;
   MAINTENANCE_TASKS_RESUME_METHOD: string;
   MAINTENANCE_TASKS_RUN_NOW_METHOD: string;
+  buildMaintenanceTasksList: (
+    snapshot: Pick<MaintenanceTasksList, "startedAt" | "hourStartedAt" | "stopped" | "tasks">,
+    now: number,
+  ) => MaintenanceTasksList;
 };
 
 // The runtime's own module, loaded through import.meta.glob as
@@ -304,6 +337,51 @@ describe("the UI's copy of the runtime contract", () => {
       contract?.MAINTENANCE_TASKS_RESUME_METHOD,
       contract?.MAINTENANCE_TASKS_RUN_NOW_METHOD,
     ]);
+  });
+});
+
+// The runtime adds the scheduler row's counts up; the page says them. Four busy
+// tasks, one of them paused while it finishes a run, read "3 running (1 of them
+// running long), 2 paused" when that task was counted as running and paused.
+describe("the scheduler row's counts, as the runtime adds them up", () => {
+  const contract = Object.values(CONTRACT_MODULES)[0];
+
+  it("count each task once, by the status its row shows", async () => {
+    const busy = [
+      task("running", { label: "Running task", status: "running", runningSince: NOW - 2_000, nextDueAt: null }),
+      task("running-long", {
+        label: "Long task",
+        status: "running-long",
+        runningSince: NOW - 40_000,
+        runningLong: true,
+        nextDueAt: null,
+      }),
+      task("paused-finishing", {
+        label: "Paused finishing",
+        status: "paused",
+        pausedAt: NOW - 1_000,
+        runningSince: NOW - 50_000,
+        runningLong: true,
+        nextDueAt: null,
+      }),
+      task("paused", { label: "Paused task", status: "paused", pausedAt: NOW - 1_000, nextDueAt: null }),
+    ];
+    const answer = contract!.buildMaintenanceTasksList(
+      { startedAt: NOW - 60 * 60_000, hourStartedAt: NOW - 30 * 60_000, stopped: false, tasks: busy },
+      NOW,
+    );
+    expect(schedulerCountsText(answer.summary)).toBe("4 tasks: 2 running (1 of them running long), 2 paused");
+
+    serve({ ok: true, payload: answer });
+    renderPage();
+    const scheduler = await waitFor(() => screen.getByRole("region", { name: "Scheduler" }));
+    expect(within(scheduler).getByText("4 tasks: 2 running (1 of them running long), 2 paused")).toBeTruthy();
+    // The rows say the same: two Running or Running long, two Paused, one of which is finishing a run.
+    const words = ["Running task", "Long task", "Paused finishing", "Paused task"].map(
+      (label) => within(row(label)).getByText(/^(Waiting|Running|Running long|Paused)$/).textContent,
+    );
+    expect(words).toEqual(["Running", "Running long", "Paused", "Paused"]);
+    expect(within(row("Paused finishing")).getByText(/^finishing a run/)).toBeTruthy();
   });
 });
 
@@ -372,6 +450,165 @@ describe("Background Tasks", () => {
     expect(within(health).getByText("Can't be paused")).toBeTruthy();
     const runNow = within(health).getByRole("button", { name: "Run now: Channel health check" });
     expect(runNow.getAttribute("aria-disabled")).toBe("false");
+  });
+
+  // The reason used to be a hover title, which keyboard, touch and screen-reader
+  // users never get. It is the control's description, so a screen reader says it
+  // on focus, and a press (a tap, a click, Enter or Space) shows it under the row's
+  // controls and hides it again.
+  it("explains on a press why the health check can't be paused, and to a screen reader on focus", async () => {
+    serve({ ok: true, payload: list() });
+    const { container } = renderPage();
+    const health = await waitFor(() => row("Channel health check"));
+    const cant = within(health).getByRole("button", { name: "Can't be paused", description: NOT_PAUSABLE_REASON });
+    expect(NOT_PAUSABLE_REASON).toBe(
+      "Other parts of the runtime depend on this task, so it cannot be paused. Run now still works.",
+    );
+    expect(cant.getAttribute("aria-expanded")).toBe("false");
+    // As tall as the row's buttons, so the same layer reaches 44px under a finger.
+    expect(cant.className.split(/\s+/)).toEqual(expect.arrayContaining(["relative", "h-8"]));
+    expect(cant.querySelector("[data-touch-reach]")?.getAttribute("aria-hidden")).toBe("true");
+    const note = document.getElementById(cant.getAttribute("aria-describedby")!)!;
+    expect(health).toContainElement(note);
+    expect(note.hidden).toBe(true);
+
+    fireEvent.click(cant);
+    expect(cant.getAttribute("aria-expanded")).toBe("true");
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe(NOT_PAUSABLE_REASON);
+    fireEvent.click(cant);
+    expect(note.hidden).toBe(true);
+    // Nothing on the page explains itself only in a title.
+    expect(container.querySelectorAll("[data-background-tasks-room] [title]")).toHaveLength(0);
+  });
+
+  it("says why Run now is held while a run is in flight, on focus and on a press, and sends nothing", async () => {
+    serve({ ok: true, payload: list() });
+    renderPage();
+    const sweep = await waitFor(() => row("Chat index sweep"));
+    const runNow = within(sweep).getByRole("button", {
+      name: "Run now: Chat index sweep",
+      description: "It is running now, and a task never runs twice at once.",
+    });
+    expect(runNow.getAttribute("aria-disabled")).toBe("true");
+    const note = document.getElementById(runNow.getAttribute("aria-describedby")!)!;
+    expect(sweep).toContainElement(note);
+    expect(note.hidden).toBe(true);
+
+    runNow.focus();
+    fireEvent.click(runNow);
+    expect(note.hidden).toBe(false);
+    expect(document.activeElement).toBe(runNow);
+    expect(state.gateway.request).not.toHaveBeenCalledWith("maintenance.tasks.runNow", expect.anything());
+    // A Run now that is free has nothing to explain.
+    expect(within(row("Media cleanup")).getByRole("button", { name: "Run now: Media cleanup" }).hasAttribute("aria-describedby")).toBe(
+      false,
+    );
+  });
+
+  it("says a queued Run now is queued, and drops the reason once the task is free again", async () => {
+    serve({ ok: true, payload: list() }, { "maintenance.tasks.runNow": (current) => ({ ...current, runNowRequestedAt: NOW }) });
+    renderPage();
+    await waitFor(() => row("Media cleanup"));
+    const runNow = within(row("Media cleanup")).getByRole("button", { name: "Run now: Media cleanup" });
+    fireEvent.click(runNow);
+    await waitFor(() =>
+      expect(
+        within(row("Media cleanup")).getByRole("button", {
+          name: "Run now: Media cleanup",
+          description: "It is already queued to run next.",
+        }),
+      ).toBe(runNow),
+    );
+    // The read the page makes after a control has landed too.
+    await waitFor(() => expect(listReads()).toBe(2));
+    fireEvent.click(runNow);
+    expect(within(row("Media cleanup")).getByText("It is already queued to run next.").hidden).toBe(false);
+    expect(state.gateway.request.mock.calls.filter(([method]) => method === "maintenance.tasks.runNow")).toHaveLength(1);
+
+    // The run started and finished: the next read has the task free, and the reason goes.
+    serve({ ok: true, payload: list() });
+    await act(async () => lastPoll()[0]());
+    await waitFor(() => expect(runNow.hasAttribute("aria-describedby")).toBe(false));
+    expect(within(row("Media cleanup")).queryByText("It is already queued to run next.")).toBeNull();
+
+    // Queued again later, the reason waits to be asked for rather than showing at once.
+    const queued = TASKS().map((each) => (each.name === "media-cleanup" ? { ...each, runNowRequestedAt: NOW } : each));
+    serve({ ok: true, payload: list(queued) });
+    await act(async () => lastPoll()[0]());
+    await waitFor(() => expect(runNow.hasAttribute("aria-describedby")).toBe(true));
+    expect(within(row("Media cleanup")).getByText("It is already queued to run next.").hidden).toBe(true);
+  });
+
+  // Below the width where the heading row shows, the Scheduler's bottom rule
+  // and the list's top rule had nothing between them and drew two hairlines
+  // 12px apart. The list draws its top rule only where the heading row stands
+  // between the two.
+  it("draws one rule between the scheduler and the tasks where the heading row is hidden", async () => {
+    serve({ ok: true, payload: list() });
+    const { container } = renderPage();
+    await waitFor(() => row("Media cleanup"));
+    const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
+    const scheduler = screen.getByRole("region", { name: "Scheduler" });
+    const tasks = screen.getByRole("list", { name: "Background tasks" });
+    const heading = container.querySelector("[data-controls-heading]")!.parentElement!;
+    expect(classes(scheduler)).toContain("border-b");
+    expect(classes(tasks)).not.toContain("border-t");
+    expect(classes(heading)).toEqual(expect.arrayContaining(["hidden", "[@container_bg-tasks_(min-width:52rem)]:grid"]));
+    expect(classes(tasks)).toContain("[@container_bg-tasks_(min-width:52rem)]:border-t");
+  });
+
+  it("polls every five seconds while the runtime reports its tasks", async () => {
+    serve({ ok: true, payload: list() });
+    renderPage();
+    await waitFor(() => row("Media cleanup"));
+    const [poll, enabled, intervalMs] = lastPoll();
+    expect(enabled).toBe(true);
+    expect(intervalMs).toBe(BACKGROUND_TASKS_POLL_MS);
+    expect(BACKGROUND_TASKS_POLL_MS).toBe(5_000);
+    const reads = listReads();
+    await act(async () => poll());
+    expect(listReads()).toBe(reads + 1);
+  });
+
+  // "Not available" is the runtime's standing answer, so asking every five
+  // seconds only repeats it. Coming back to the page asks again.
+  it("stops polling while background tasks are not available, and asks again on a remount", async () => {
+    serve(UNAVAILABLE);
+    const first = renderPage();
+    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
+    expect(vi.mocked(useVisiblePolling).mock.calls[0]?.[1]).toBe(true);
+    expect(lastPoll().slice(1)).toEqual([false, BACKGROUND_TASKS_POLL_MS]);
+    expect(listReads()).toBe(1);
+
+    first.unmount();
+    renderPage();
+    await waitFor(() => expect(listReads()).toBe(2));
+    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
+  });
+
+  it("keeps the last rows while disconnected, says they are the last answer, and holds the controls", async () => {
+    serve({ ok: true, payload: list() });
+    const view = renderPage();
+    await waitFor(() => row("Media cleanup"));
+
+    state.status = "reconnecting";
+    view.rerender(page());
+    expect(screen.getByRole("status").textContent).toContain(
+      "Not connected to the runtime. The rows below are from the last answer, and the controls wait until it is back.",
+    );
+    expect(lastPoll()[1]).toBe(false);
+    const pause = within(row("Media cleanup")).getByRole("button", { name: "Pause Media cleanup" });
+    expect(pause.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(pause);
+    expect(state.gateway.request).not.toHaveBeenCalledWith("maintenance.tasks.pause", expect.anything());
+
+    const reads = listReads();
+    state.status = "connected";
+    view.rerender(page());
+    await waitFor(() => expect(listReads()).toBe(reads + 1));
+    expect(screen.queryByText(/Not connected to the runtime/)).toBeNull();
+    expect(lastPoll()[1]).toBe(true);
   });
 
   it("adds the scheduler up in one row above the tasks", async () => {
@@ -461,14 +698,7 @@ describe("Background Tasks", () => {
   });
 
   it("says plainly when the runtime has no background tasks to report", async () => {
-    serve({
-      ok: false,
-      error: {
-        code: "UNAVAILABLE",
-        message: "Background tasks are not available here.",
-        details: { reason: "maintenance_tasks_unavailable" },
-      },
-    });
+    serve(UNAVAILABLE);
     renderPage();
     await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
     expect(screen.queryByRole("list", { name: "Background tasks" })).toBeNull();

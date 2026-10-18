@@ -26,6 +26,7 @@ import {
   formatEvery,
   lastRunText,
   nextRunText,
+  NOT_PAUSABLE_REASON,
   rowControls,
   runningForText,
   schedulerCountsText,
@@ -42,7 +43,9 @@ import {
  * on the row, and one row for the scheduler as a whole. Just rows: no charts,
  * no cards, no panels (operator, 2026-10-17). It reads `maintenance.tasks.list`
  * on arrival and every five seconds while the tab is visible; the list is small
- * and made for this page, and no event says a task ran.
+ * and made for this page, and no event says a task ran. A runtime that answers
+ * that it has no tasks to report is not asked again every five seconds: only a
+ * reconnect or coming back to the page asks again.
  */
 const BACKGROUND_TASKS_ASSIST = defineAssist({
   id: "admin-background-tasks",
@@ -129,6 +132,16 @@ const HELD = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 // 1px outline, hence 7px. Not sideways: the buttons are 8px apart.
 const ROW_BUTTON = cn("relative h-8 text-xs", HELD);
 const TOUCH_REACH = "absolute inset-x-0 -inset-y-[7px] hidden [@media(pointer:coarse)]:block";
+// "Can't be paused" reads as the plain words it was, with a dotted underline
+// saying a press explains it. It is as tall as the row's buttons, so the same
+// layer takes a finger's press to 44px, and the global focus ring draws round it.
+const NOT_PAUSABLE_BUTTON =
+  "relative inline-flex h-8 items-center rounded-sm text-xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground";
+// A held control's reason, under the controls: across the whole row, set to its
+// right, where the controls are, once the row has its columns. No display class,
+// which would beat the `hidden` attribute.
+const REASON_NOTE =
+  "text-xs text-muted-foreground [@container_bg-tasks_(min-width:52rem)]:col-span-5 [@container_bg-tasks_(min-width:52rem)]:text-right";
 
 export default function AdminBackgroundTasks() {
   useAssistDefinition(BACKGROUND_TASKS_ASSIST, "page");
@@ -161,7 +174,10 @@ export default function AdminBackgroundTasks() {
   useEffect(() => {
     if (connected) void refresh();
   }, [connected, refresh]);
-  useVisiblePolling(() => void refresh(), connected, BACKGROUND_TASKS_POLL_MS);
+  // "Not available" is the runtime's standing answer (a gateway started without
+  // maintenance), not a passing failure, so the page stops asking; the connect
+  // effect above asks again on a reconnect, which may be a different runtime.
+  useVisiblePolling(() => void refresh(), connected && state.kind !== "unavailable", BACKGROUND_TASKS_POLL_MS);
 
   const act = useCallback(
     async (task: MaintenanceTask, action: MaintenanceTaskAction) => {
@@ -224,6 +240,7 @@ export default function AdminBackgroundTasks() {
             list={state.list}
             now={Date.now() + state.skewMs}
             error={state.error}
+            offline={!connected}
             pending={pending}
             onAct={act}
           />
@@ -237,19 +254,28 @@ function TaskRows({
   list,
   now,
   error,
+  offline,
   pending,
   onAct,
 }: {
   list: MaintenanceTasksList;
   now: number;
   error: string | null;
+  /** The connection to the runtime is down: nothing refreshes and no control can reach it. */
+  offline: boolean;
   pending: Record<string, MaintenanceTaskAction>;
   onAct: (task: MaintenanceTask, action: MaintenanceTaskAction) => void;
 }) {
   const { summary } = list;
   return (
     <div className="space-y-3 [container-name:bg-tasks] [container-type:inline-size]" data-background-tasks-room>
-      {error ? (
+      {offline ? (
+        <Notice role="status" tone="warning">
+          <NoticeText>
+            Not connected to the runtime. The rows below are from the last answer, and the controls wait until it is back.
+          </NoticeText>
+        </Notice>
+      ) : error ? (
         <Notice role="status" tone="warning">
           <NoticeText>{error} The rows below are from the last answer.</NoticeText>
         </Notice>
@@ -298,14 +324,20 @@ function TaskRows({
             {/* The controls column's heading: empty, but in the grid, so it holds its track as the rows do. */}
             <span data-controls-heading />
           </div>
-          <ul aria-label="Background tasks" className="divide-y divide-border border-t border-border">
+          {/* The Scheduler section's rule closes it; the list draws its own top
+              rule only where the heading row stands between the two, so a
+              stacked layout shows one line, not two 12px apart. */}
+          <ul
+            aria-label="Background tasks"
+            className="divide-y divide-border border-border [@container_bg-tasks_(min-width:52rem)]:border-t"
+          >
             {list.tasks.map((task) => (
               <TaskRow
                 key={task.name}
                 task={task}
                 now={now}
                 pending={pending[task.name] ?? null}
-                stopped={list.stopped}
+                held={list.stopped || offline}
                 onAct={onAct}
               />
             ))}
@@ -320,21 +352,34 @@ function TaskRow({
   task,
   now,
   pending,
-  stopped,
+  held,
   onAct,
 }: {
   task: MaintenanceTask;
   now: number;
   pending: MaintenanceTaskAction | null;
-  stopped: boolean;
+  /** Every control waits: the scheduler has stopped, or the runtime is out of reach. The notice above says which. */
+  held: boolean;
   onAct: (task: MaintenanceTask, action: MaintenanceTaskAction) => void;
 }) {
   const headingId = `background-task-${task.name}`;
+  const pauseReasonId = `${headingId}-pause-reason`;
+  const runNowReasonId = `${headingId}-run-now-reason`;
   const lastRun = lastRunText(task, now);
   const runningFor = runningForText(task, now);
   const { pause, runNowDisabledReason } = rowControls(task);
-  const busy = pending !== null || stopped;
+  const busy = pending !== null || held;
   const runNowHeld = busy || runNowDisabledReason !== null;
+  // A held control says why on demand, to every way of reaching it, not only
+  // in a hover title, which keyboard, touch and screen-reader users never get.
+  // The reason is each control's accessible description at all times (a
+  // description may point at hidden text), and a press shows it under the
+  // controls: a press on a held Run now, or on "Can't be paused", which toggles it.
+  const [pauseReasonShown, setPauseReasonShown] = useState(false);
+  const [runNowReasonShown, setRunNowReasonShown] = useState(false);
+  useEffect(() => {
+    if (runNowDisabledReason === null) setRunNowReasonShown(false);
+  }, [runNowDisabledReason]);
 
   return (
     <li aria-labelledby={headingId} className={cn(ROW_GRID, "py-3")}>
@@ -388,29 +433,45 @@ function TaskRow({
             {ACTION_WORDS[pause].button}
           </Button>
         ) : (
-          <span
-            className="text-xs text-muted-foreground"
-            title="Other parts of the runtime depend on this task, so it cannot be paused. Run now still works."
+          <button
+            type="button"
+            className={NOT_PAUSABLE_BUTTON}
+            aria-expanded={pauseReasonShown}
+            aria-describedby={pauseReasonId}
+            onClick={() => setPauseReasonShown((shown) => !shown)}
           >
+            <span aria-hidden="true" data-touch-reach className={TOUCH_REACH} />
             Can't be paused
-          </span>
+          </button>
         )}
         <Button
           variant="outline"
           size="sm"
           className={ROW_BUTTON}
           aria-disabled={runNowHeld}
-          title={runNowDisabledReason ?? undefined}
+          aria-describedby={runNowDisabledReason !== null ? runNowReasonId : undefined}
           // The visible words first, so a voice command "click Run now" finds it (WCAG 2.5.3).
           aria-label={`${ACTION_WORDS.runNow.button}: ${task.label}`}
           onClick={() => {
             if (!runNowHeld) onAct(task, "runNow");
+            else if (runNowDisabledReason !== null) setRunNowReasonShown(true);
           }}
         >
           <span aria-hidden="true" data-touch-reach className={TOUCH_REACH} />
           {ACTION_WORDS.runNow.button}
         </Button>
       </div>
+
+      {pause === null ? (
+        <p id={pauseReasonId} hidden={!pauseReasonShown} className={REASON_NOTE} data-reason-note>
+          {NOT_PAUSABLE_REASON}
+        </p>
+      ) : null}
+      {runNowDisabledReason !== null ? (
+        <p id={runNowReasonId} hidden={!runNowReasonShown} className={REASON_NOTE} data-reason-note>
+          {runNowDisabledReason}
+        </p>
+      ) : null}
 
       <dl className="grid gap-x-6 gap-y-0.5 text-xs text-muted-foreground [@container_bg-tasks_(min-width:40rem)]:grid-cols-2 [@container_bg-tasks_(min-width:52rem)]:col-span-5">
         <div>

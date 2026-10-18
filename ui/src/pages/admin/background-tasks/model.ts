@@ -181,9 +181,10 @@ export function windowSummaryText(summary: MaintenanceSchedulerWindowSummary): s
 }
 
 /**
- * The scheduler row's counts. The runtime counts every task with a run in
- * flight as running, the ones running long among them, so the line says the
- * second as part of the first and never adds a task twice.
+ * The scheduler row's counts. The runtime counts each task once, by the status
+ * its row shows: running counts the rows that say Running or Running long, the
+ * second among the first, so the line says it as part of them; a paused task
+ * still finishing a run is one of the paused ones.
  */
 export function schedulerCountsText(summary: { tasks: number; running: number; runningLong: number; paused: number }): string {
   const { running, runningLong } = summary;
@@ -195,6 +196,9 @@ export function schedulerCountsText(summary: { tasks: number; running: number; r
         : `${running} running (${runningLong} of them running long)`;
   return `${plural(summary.tasks, "task", "tasks")}: ${runningPart}, ${summary.paused} paused`;
 }
+
+/** Why a task offers no Pause, shown when the operator presses "Can't be paused". */
+export const NOT_PAUSABLE_REASON = "Other parts of the runtime depend on this task, so it cannot be paused. Run now still works.";
 
 /** Which controls a row offers, and why one is held. */
 export function rowControls(task: MaintenanceTask): {
