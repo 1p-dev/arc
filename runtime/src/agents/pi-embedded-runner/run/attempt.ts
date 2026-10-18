@@ -176,13 +176,7 @@ import {
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
 import { isRunToolPlanActive } from "../run-tool-plan.js";
-import {
-  clearActiveEmbeddedRun,
-  createEmbeddedRunSourceId,
-  type EmbeddedPiQueueHandle,
-  setActiveEmbeddedRun,
-  updateActiveEmbeddedRunSnapshot,
-} from "../runs.js";
+import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
 import { prepareSessionManagerForRun } from "../session-manager-init.js";
@@ -266,6 +260,7 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { createEmbeddedRunQueueHandle, isAgentSessionStreaming } from "./queue-handle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
@@ -3525,34 +3520,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         getCompactionCount,
       } = subscription;
 
-      const queueHandle: EmbeddedPiQueueHandle = {
-        queueMessage: async (text: string) => {
-          await activeSession.steer(text);
-        },
-        // Mid-run injection: reaches the LLM (pi converts custom -> user) and
-        // persists as one custom_message. Player One's readers may project its clean
-        // details.displayText while the model-facing content stays hidden.
-        // Mirrors the sessions_yield steer. Returns
-        // the exact object pushed onto pi's steering queue -- pi re-emits it by
-        // reference at the drain seam and steering-pending.ts uses identity to
-        // detect the drain.
-        steerCustom: (message) => {
-          const msg = {
-            role: "custom" as const,
-            customType: message.customType,
-            content: message.content,
-            display: message.display ?? false,
-            details: message.details,
-            timestamp: Date.now(),
-          };
-          activeSession.agent.steer(msg);
-          return msg;
-        },
-        steerMessage: (message) => {
-          activeSession.agent.steer(message);
-          return message;
-        },
-        isStreaming: () => activeSession.isStreaming,
+      const queueHandle = createEmbeddedRunQueueHandle({
+        session: activeSession,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,
         origin: params.origin ?? {
@@ -3564,13 +3533,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // The owner's one turn in a chat another instance opened holds the
         // owner's tools, and a scheduled task's run in an existing chat is the
         // job's run, so no other message joins either mid-turn (`runs.ts`).
-        ...(params.ownerAuthoritySource === "owner-turn"
-          ? { closedToSteering: "owner-turn" as const }
-          : params.closedToSteering
-            ? { closedToSteering: params.closedToSteering }
-            : {}),
-      };
-      queueHandle.sourceId = createEmbeddedRunSourceId(queueHandle.origin);
+        closedToSteering: params.ownerAuthoritySource === "owner-turn" ? "owner-turn" : params.closedToSteering,
+      });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 
       let abortWarnTimer: NodeJS.Timeout | undefined;
@@ -3617,7 +3581,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             abortRun(true);
             if (!abortWarnTimer) {
               abortWarnTimer = setTimeout(() => {
-                if (!activeSession.isStreaming) {
+                if (!isAgentSessionStreaming(activeSession)) {
                   return;
                 }
                 if (!isProbeSession) {

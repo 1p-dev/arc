@@ -7,7 +7,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
  * ended, or it was cleared.
  *
  * `steerEmbeddedPiMessages` (`runs.ts`) decides steerability on the spot, from
- * pi's own `isStreaming` getter and the subscription's compaction state, so
+ * pi's own streaming flags (`run/queue-handle.ts`) and the subscription's compaction state, so
  * nothing outside the run can see the answer change except through the events
  * that change it. The armed-steer queue (`steering-armed.ts`) used to find out
  * by re-offering every 50 ms for up to 120 s, and every refusal logged a line:

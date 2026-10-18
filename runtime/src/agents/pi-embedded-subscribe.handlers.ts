@@ -47,9 +47,9 @@ export function createEmbeddedPiSessionEventHandler(ctx: EmbeddedPiSubscribeCont
         return;
       case "agent_start":
         handleAgentStart(ctx);
-        // A run pi started through `AgentSession.prompt` reads as streaming
-        // from here, so a steer armed for it can enter now
-        // (run-steerability-signal.ts).
+        // A run reads as streaming from here, whether pi started it through
+        // `AgentSession.prompt` or `agent.continue()` (run/queue-handle.ts),
+        // so a steer armed for it can enter now (run-steerability-signal.ts).
         signalEmbeddedRunSteerabilityChange(ctx.params.sessionId);
         return;
       case "auto_compaction_start":
