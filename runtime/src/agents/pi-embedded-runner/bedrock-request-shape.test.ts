@@ -284,14 +284,31 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     }
   });
 
-  it("drops an assistant turn left empty by the reasoning strip, which Converse refuses", () => {
-    const payload = piPayload();
-    (payload.messages as Json[])[1] = {
-      role: "assistant",
-      content: [{ reasoningContent: { reasoningText: { text: "only thought" } } }],
+  it("drops an assistant turn the strip leaves empty, which Converse refuses, and joins the user turns either side", () => {
+    // A turn cut off mid-reasoning (stopReason "length") holds only reasoning.
+    // The transcript policy left the history alternating; the strip keeps it so.
+    const reasoningOnly = (): Json => {
+      const payload = piPayload();
+      payload.messages = [
+        { role: "user", content: [{ text: "first" }] },
+        { role: "assistant", content: [{ reasoningContent: { reasoningText: { text: "only thought" } } }] },
+        { role: "user", content: [{ text: "second" }, { cachePoint: { type: "default" } }] },
+      ];
+      return payload;
     };
-    shapeBedrockPayload(payload, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
-    expect((payload.messages as Json[]).map((message) => message.role)).toEqual(["user", "user"]);
+    const deepseek = reasoningOnly();
+    shapeBedrockPayload(deepseek, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
+    expect(deepseek.messages).toEqual([{ role: "user", content: [{ text: "first" }, { text: "second" }] }]);
+    // A row with cache points keeps its one message point at the end of the joined turn.
+    const nova = reasoningOnly();
+    shapeBedrockPayload(nova, planBedrockRequest({ provider: PROVIDER, id: "global.amazon.nova-2-lite-v1:0" })!);
+    expect(nova.messages).toEqual([
+      { role: "user", content: [{ text: "first" }, { text: "second" }, { cachePoint: { type: "default" } }] },
+    ]);
+    // A turn that keeps any block stays, and nothing is joined.
+    const kept = piPayload();
+    shapeBedrockPayload(kept, planBedrockRequest({ provider: PROVIDER, id: "deepseek.v3.2" })!);
+    expect((kept.messages as Json[]).map((message) => message.role)).toEqual(["user", "assistant", "user"]);
   });
 
   it("leaves an id the catalogue does not carry to pi-ai", () => {

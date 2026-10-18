@@ -24,7 +24,8 @@
  * It also strips what the row says the model refuses, sends a refused forced
  * tool choice as `auto`, places the row's own cache points (`params.cachePoint`)
  * in place of pi's, and keeps earlier reasoning out of a request where a replay
- * is unproven (every row that is not Claude) or could be refused (a Claude row
+ * is unproven (every row that is not Claude; Kimi K3's card says Converse
+ * fails with InternalServerException on one) or could be refused (a Claude row
  * that binds its thinking blocks to the prefix: until a live probe shows
  * Bedrock takes the binding field, its blocks are not replayed).
  *
@@ -311,24 +312,40 @@ function placeCachePoints(payload: Json, plan: BedrockCachePointPlan | undefined
   }
 }
 
-/** Removes the assistant turns' `reasoningContent` blocks; returns how many went. */
+const isUserTurn = (message: unknown): message is Json & { content: unknown[] } =>
+  isObject(message) && message.role === "user" && Array.isArray(message.content);
+
+/**
+ * Removes the assistant turns' `reasoningContent` blocks; returns how many
+ * went. An assistant turn left with nothing is dropped, since Converse refuses
+ * one with no content (a turn cut off mid-reasoning holds only reasoning), and
+ * the user turns either side of it are joined, so the history still alternates
+ * as the transcript policy left it (validateAnthropicTurns).
+ */
 function stripReasoning(payload: Json): number {
   if (!Array.isArray(payload.messages)) {
     return 0;
   }
   let stripped = 0;
+  let droppedTurn = false;
   const kept: unknown[] = [];
   for (const message of payload.messages as unknown[]) {
-    if (!isObject(message) || message.role !== "assistant" || !Array.isArray(message.content)) {
-      kept.push(message);
+    if (isObject(message) && message.role === "assistant" && Array.isArray(message.content)) {
+      const content = message.content.filter((block) => !(isObject(block) && "reasoningContent" in block));
+      stripped += message.content.length - content.length;
+      droppedTurn = content.length === 0;
+      if (!droppedTurn) {
+        kept.push({ ...message, content });
+      }
       continue;
     }
-    const content = message.content.filter((block) => !(isObject(block) && "reasoningContent" in block));
-    stripped += message.content.length - content.length;
-    // Converse refuses an assistant turn with no content.
-    if (content.length > 0) {
-      kept.push({ ...message, content });
+    const previous = kept.at(-1);
+    if (droppedTurn && isUserTurn(message) && isUserTurn(previous)) {
+      kept[kept.length - 1] = { ...previous, content: [...previous.content, ...message.content] };
+    } else {
+      kept.push(message);
     }
+    droppedTurn = false;
   }
   payload.messages = kept;
   return stripped;
