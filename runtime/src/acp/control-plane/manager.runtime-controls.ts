@@ -214,8 +214,10 @@ export async function applyManagerRuntimeControls(params: {
         ...options,
         backendExtras: {
           ...extras,
-          // ACPX maps this compatibility key to the Codex adapter's
-          // `reasoning_effort` option. Keep effort separate from the model ID.
+          // The ACP effort category. The acpx backend sends it under the
+          // codex adapter's own option id (`reasoning_effort`); acpx itself
+          // renames it only for the legacy adapter. Keep effort separate from
+          // the model ID.
           // The routed entry's own level when the operator wrote one; high,
           // the platform's resting effort for autonomous work, otherwise.
           thought_level: routedThinking ?? "high",
