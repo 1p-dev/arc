@@ -41,16 +41,19 @@
 // Effort is what the request can carry on this path (agents/pi-embedded-runner/bedrock-request-shape.ts writes it):
 // Claude takes Anthropic's thinking and output_config fields in additionalModelRequestFields; Nova 2 Lite takes
 // reasoningConfig (compat.bedrockReasoning "reasoning-config"); GLM 5.3 takes reasoning_effort ("reasoning-effort");
-// a row with neither lists one level: off on Mistral Large 3 and DeepSeek V3.2, max on Kimi K3, which always reasons
-// and whose card documents no reasoning field on Converse.
+// a row with neither lists one level: off on Mistral Large 3 and DeepSeek V3.2, max on Kimi K3. Kimi K3 does take a
+// reasoning field on Converse, reasoning.effort (none to max, found by its live check below, and not on its card),
+// but no mechanism here writes it yet, so its request carries none and it reasons at about max, its depth with none.
 //
 // Earlier reasoning: the shaper leaves the assistant turns' reasoningContent out of every request to a row that is
-// not Claude, whose unsigned replay is unproven (Kimi K3's card: Converse fails with InternalServerException when
-// one is replayed). An assistant turn that held only reasoning goes, and the user turns either side of it are
-// joined, so the strip adds no adjacent pair of its own. The history does not otherwise alternate: the user-turn
-// merge never joins a trailing-context copy or a team-chat guidance entry, and pi-ai's Converse conversion merges
-// nothing, so the operator's message and its trailing-context copy already go as two user turns in a row on every
-// row here, Claude included (bedrock-request-shape.ts, stripReasoning).
+// not Claude, whose unsigned replay is unproven. Kimi K3's card says Converse fails with InternalServerException when
+// one is replayed, but its live check had a replay on text turns accepted (tool-use turns were not tried); the strip
+// stays for it, because it is harmless and cheaper (142 input tokens against 185 with the reasoning replayed). An
+// assistant turn that held only reasoning goes, and the user turns either side of it are joined, so the strip adds
+// no adjacent pair of its own. The history does not otherwise alternate: the user-turn merge never joins a
+// trailing-context copy or a team-chat guidance entry, and pi-ai's Converse conversion merges nothing, so the
+// operator's message and its trailing-context copy already go as two user turns in a row on every row here, Claude
+// included (bedrock-request-shape.ts, stripReasoning).
 //
 // Held out, and why:
 //   - gpt-oss-120b and gpt-oss-20b: their Converse reasoning field is derived from AWS's mapping rule, not shown.
@@ -63,16 +66,32 @@
 //     documented control.
 //   - Nova Pro, Lite and Micro: superseded by Nova 2 Lite.
 //
-// Live probe pending (2026-10-15): no AWS credential exists on the development machine, so no row here has been
-// dispatched for real. Each is wired from the documents above and pinned by tests on the dispatched payload. Before
-// Bedrock is called working, scripts/probe-bedrock.ts runs (`node --import tsx scripts/probe-bedrock.ts --live`) with a
-// real credential: every listed level of every row,
+// Live probe pending (2026-10-15): no AWS credential exists on the development machine, so apart from Kimi K3's live
+// check (below) no row here has been dispatched for real. Each is wired from the documents above and pinned by tests
+// on the dispatched payload. Before Bedrock is called working, scripts/probe-bedrock.ts runs
+// (`node --import tsx scripts/probe-bedrock.ts --live`) with a real credential: every listed level of every row,
 // xhigh and max on Opus 5.5, Sonnet 5.5 and Fable 5.1 (left out until AWS's own effort table and the model cards
-// agree), the thinking-binding field on Haiku 5.5, GLM 5.3 and Nova 2 Lite cache points, and a Bedrock API key in a
-// region other than the host's AWS_REGION. Kimi K3 (added 2026-10-18) also needs its output cap, a multi-turn request
-// with and without its earlier reasoning (refused, then served), two adjacent user turns (the operator's message
-// plus its trailing-context copy, which every row here sends whenever a trailing context exists, so a refusal there
-// fails those turns on every row), and whether reasoning_effort or reasoning_config reaches it.
+// agree), the thinking-binding field on Haiku 5.5, GLM 5.3 and Nova 2 Lite cache points, a Bedrock API key in a
+// region other than the host's AWS_REGION, and two adjacent user turns on every row but Kimi K3 (the operator's
+// message plus its trailing-context copy, which every row here sends whenever a trailing context exists, so a refusal
+// there fails those turns on that row).
+//
+// Kimi K3's live check (global.moonshotai.kimi-k3 on Converse in us-east-1, 2026-10-18, by the Meme session on the
+// operator's AWS account, 19 calls):
+//   - output cap: maxTokens 131072 is refused ("exceeds the model limit of 128000"); 128000 and 127999 are accepted.
+//   - reasoning: additionalModelRequestFields {"reasoning": {"effort": "<level>"}} takes none, low, medium, high,
+//     xhigh and max (the model's own validation error lists exactly those). none produces no reasoning, and with no
+//     field it reasons at about max. {"reasoning_effort": "low"} and {"thinking": {"type": "disabled"}} are accepted
+//     silently and ignored. Writing reasoning.effort needs a new shaper mechanism, which is a separate change.
+//   - earlier reasoning replayed on text turns is accepted; tool-use turns were not tried.
+//   - caching: a cachePoint is refused in user messages and in the system block ("This model doesn't support the
+//     cachePoint field"), and an identical 1,536-token prompt sent twice reported 0 cache-read tokens both times, so
+//     no implicit cache read was seen.
+//   - two adjacent user turns are accepted.
+//   - the us. Geo profile exists and answers in us-east-1; no row names it (prices, above).
+//   - usage reports inputTokens, outputTokens, totalTokens, cacheReadInputTokens and cacheWriteInputTokens.
+// Still open for Kimi K3: a replay on tool-use turns, a forced tool choice, sampling parameters, and multi-step
+// agentic work with its reasoning stripped between tool calls.
 {
   "provider": "amazon-bedrock",
   // The provider's own pages, read 2026-10-15.
@@ -374,8 +393,13 @@
     // reasoning content from earlier turns is included in a multi-turn request ... and rejection of attached document
     // inputs such as PDF and HTML. To use Converse for multi-turn requests, remove reasoning blocks from prior turns."
     // The Bedrock shaper does that for every row that is not Claude (bedrock-request-shape.ts,
-    // stripReplayedReasoning), so this row needs no field of its own. "Converse doesn't support explicit caching for
-    // this model": implicit caching only, so no cache point.
+    // stripReplayedReasoning), so this row needs no field of its own. The live check (header) had a replay on text
+    // turns accepted and did not try tool-use turns; the strip stays, as it is harmless and cheaper (142 input tokens
+    // against 185 with the reasoning replayed). "Converse doesn't support explicit caching for this model", and the
+    // live check agrees: a cachePoint is refused in user messages and in the system block ("This model doesn't
+    // support the cachePoint field"). It saw no implicit cache read either: the same 1,536-token prompt sent twice
+    // reported 0 cache-read tokens both times. That is one sample of two calls, which cannot rule out a size or timing
+    // threshold for implicit caching. So no cache point.
     // Price (the card's Pricing table, Global CRIS; aws.amazon.com/bedrock/pricing, Moonshot AI, "Kimi 3"; AWS's
     // AmazonBedrock price data, version 20261016210806, usage types moonshotai.kimi-k3-mantle-*-global-standard; all
     // read 2026-10-18): $3 / $15, cache read $0.30, 30-minute cache write $3.75, the same from every commercial source
@@ -390,14 +414,15 @@
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1000000,
-      // Not on the card: the Kimi K2.5 and K2 Thinking cards print "Max output tokens: 16K", K3's prints none. 131072
-      // is Moonshot's own default output (moonshot.jsonc). pi-ai sends it as inferenceConfig.maxTokens on every
-      // Converse request, so a lower cap on Bedrock would refuse every request: the Meme session checks it live on the
-      // operator's Bedrock account after this revision is published (orchestrator, 2026-10-18).
-      "maxTokens": 131072,
-      // cacheWrite is the listed 30-minute write. Converse gets implicit caching only, and AWS does not say whether an
-      // implicit write is billed at that rate (the launch post ties the higher write rate to explicit mode); the row
-      // carries the listed price, as GLM 5.3's does.
+      // The live check (header; Converse in us-east-1, 2026-10-18): maxTokens 131072 is refused ("exceeds the model
+      // limit of 128000"), and 128000 and 127999 are accepted. The card prints no output cap. pi-ai sends the row's
+      // value as inferenceConfig.maxTokens on every Converse request, so revision 185's 131072 (Moonshot's own default,
+      // moonshot.jsonc) failed every request on this row.
+      "maxTokens": 128000,
+      // cacheRead and cacheWrite are AWS's listed rates (the write is the 30-minute one). No cache point is accepted,
+      // and no cache read was seen in the live check (above), so the cache rates are not expected to apply. They stay
+      // because the catalogue requires all four cost fields on a row that carries a cost (catalogue-format.ts,
+      // COST_FIELDS).
       "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
       // Grades: the model's own (moonshot.jsonc, opencode-go.jsonc): Artificial Analysis v4.3.2, 2026-09-24, power 8,
       // Kimi K3 max index 43.6; speed 0 at max, its one level, 74.58 s for 500 tokens on Kimi, borrowed.
@@ -405,10 +430,13 @@
       "tokenizerFamily": "amazon-bedrock-kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       // The card names no reasoning control, and AWS's model parameters pages have none for Moonshot
-      // (model-parameters.html, read 2026-10-18). An AWS blog post (23 Sep 2026) names a reasoning_config field with
-      // no wire shape, which is not documentation, so it is not sent. One level, and no compat.bedrockReasoning: the
-      // request carries no reasoning field. "max" is Moonshot's own default depth (moonshot.jsonc), unverified on
-      // Bedrock.
+      // (model-parameters.html, read 2026-10-18), but the live check (header) found one: additionalModelRequestFields
+      // {"reasoning": {"effort": "<level>"}}, levels none, low, medium, high, xhigh and max, where none produces no
+      // reasoning. {"reasoning_effort": "low"} and {"thinking": {"type": "disabled"}} are accepted silently and
+      // ignored; the reasoning_config an AWS blog post (23 Sep 2026) names was not tried. compat.bedrockReasoning has
+      // no mechanism that writes reasoning.effort, so that is a separate change, and until it lands the row keeps one
+      // level and sends no reasoning field. That level is max, because with no field the model reasons at about max
+      // (the live check).
       "effort": {
         "levels": ["max"],
         "native": "max",

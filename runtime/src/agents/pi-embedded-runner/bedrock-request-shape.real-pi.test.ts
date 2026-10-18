@@ -244,6 +244,16 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
     expect((out.input.inferenceConfig as { maxTokens?: number }).maxTokens).toBe(model.maxTokens);
   });
 
+  it("Kimi K3: no request asks for more than 128000 output tokens, the most Bedrock accepts for it", async () => {
+    // The live check (global.moonshotai.kimi-k3 on Converse in us-east-1, 2026-10-18): maxTokens 131072
+    // is refused, "exceeds the model limit of 128000", and 128000 is accepted. pi-ai sends the row's cap
+    // on every request, so revision 185's 131072 failed every request.
+    const out = await run(bedrockModel("global.moonshotai.kimi-k3"), "max");
+    const outputCap = (out.input.inferenceConfig as { maxTokens?: number }).maxTokens;
+    expect(outputCap).toBeGreaterThan(0);
+    expect(outputCap).toBeLessThanOrEqual(128_000);
+  });
+
   it("keeps Claude Opus 5.5's signed reasoning in the same history", async () => {
     const model = bedrockModel("global.anthropic.claude-opus-5-5");
     const out = await run(model, "high", {}, multiTurnContext(model, "sig"));
