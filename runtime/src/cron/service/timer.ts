@@ -1,6 +1,7 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
+import { runPeriodicTask } from "../../infra/periodic-tasks.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -694,6 +695,28 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
   }
 }
 
+/** The cron timer's name in the event-loop monitor's blocked lines. */
+export const CRON_TIMER_TASK = "cron-timer";
+
+/**
+ * One pass of the cron timer, through the periodic-task seam, so a pass that
+ * holds the event loop (the store reload, the due-job scan, the persist) is
+ * named on the monitor's blocked line. The timer stays off the maintenance
+ * scheduler by design: it re-arms for the next job's own time, not a fixed
+ * interval. A pass that runs jobs stays open while they run, which the
+ * monitor reports as wall time, not as a holder. Not `async`: see armTimer.
+ */
+function runCronTimerPass(state: CronServiceState): void {
+  // The seam settles the pass and hands a rejection to the logger below.
+  void runPeriodicTask(
+    CRON_TIMER_TASK,
+    () => onTimer(state),
+    (err) => {
+      state.deps.log.error({ err: String(err) }, "cron: timer tick failed");
+    },
+  );
+}
+
 export function armTimer(state: CronServiceState) {
   if (state.timer) {
     clearTimeout(state.timer);
@@ -732,9 +755,7 @@ export function armTimer(state: CronServiceState) {
   // Vitest's fake-timer helpers can await async callbacks, which would block
   // tests that simulate long-running jobs. Runtime behavior is unchanged.
   state.timer = setTimeout(() => {
-    void onTimer(state).catch((err) => {
-      state.deps.log.error({ err: String(err) }, "cron: timer tick failed");
-    });
+    runCronTimerPass(state);
   }, clampedDelay);
   state.deps.log.debug({ nextAt, delayMs: clampedDelay, clamped: delay > MAX_TIMER_DELAY_MS }, "cron: timer armed");
 }
@@ -744,9 +765,7 @@ function armRunningRecheckTimer(state: CronServiceState) {
     clearTimeout(state.timer);
   }
   state.timer = setTimeout(() => {
-    void onTimer(state).catch((err) => {
-      state.deps.log.error({ err: String(err) }, "cron: timer tick failed");
-    });
+    runCronTimerPass(state);
   }, MAX_TIMER_DELAY_MS);
 }
 
