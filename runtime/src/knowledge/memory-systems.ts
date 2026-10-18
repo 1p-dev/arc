@@ -21,7 +21,6 @@
 import {
   appendFileSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -30,11 +29,12 @@ import {
   writeFileSync,
 } from "fs";
 import { randomUUID } from "node:crypto";
-import { join, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { readFile } from "node:fs/promises";
+import { join, dirname, resolve } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
+import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
@@ -43,12 +43,9 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { resolveSafeExistingPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
-import {
-  MEMORY_SPACE_RECALL_READ_GUIDANCE,
-  newMemorySpaceRecallIndex,
-  writeContractRequiresEngramCleanup,
-} from "./memory-system-scaffold.js";
+import { MEMORY_SPACE_RECALL_READ_GUIDANCE, newMemorySpaceRecallIndex } from "./memory-system-scaffold.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -197,7 +194,7 @@ export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
   return settings.zones && settings.zones.length > 0 ? settings.zones : DEFAULT_ZONES;
 }
 
-function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string): MemoryZone | null {
+export function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string): MemoryZone | null {
   const target = normalizeZonePath(relPathUnderMemory.replace(/^[\\/]+/, ""));
   if (!target) {
     return null;
@@ -1077,13 +1074,13 @@ export interface ScanReport {
 // Settings (per-system, on-disk at system/settings.json)
 // ---------------------------------------------------------------------------
 
-function settingsPath(systemRoot: string): string {
+export function settingsPath(systemRoot: string): string {
   return join(systemRoot, "system", "settings.json");
 }
 
 /** Parse + validate settings.json `zones`. Drops malformed entries; returns
  *  null when none survive (caller falls back to DEFAULT_ZONES). */
-function normalizeZonePath(raw: unknown): string | null {
+export function normalizeZonePath(raw: unknown): string | null {
   if (typeof raw !== "string") {
     return null;
   }
@@ -1224,10 +1221,9 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
  * settings use documented defaults; an existing unsafe or malformed policy
  * must surface instead of silently widening mutation authority. */
 export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
-  const lexicalPath = settingsPath(systemRoot);
   const physicalPath = resolveSafeExistingPath(
     systemRoot,
-    lexicalPath,
+    settingsPath(systemRoot),
     "file",
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
@@ -1235,15 +1231,42 @@ export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
   if (!physicalPath) {
     return DEFAULT_SETTINGS;
   }
+  let raw: string;
+  try {
+    raw = readFileSync(physicalPath, "utf8");
+  } catch (error) {
+    throw new Error("engram_sleep_settings_unreadable", { cause: error });
+  }
+  return parseSettingsForSleep(raw);
+}
 
+/** `readSettingsForSleep` through fs/promises, for the Engram scan: the same path checks, parse and refusals. */
+export async function readSettingsForSleepAsync(systemRoot: string): Promise<MemorySystemSettings> {
+  const physicalPath = await resolveSafeExistingPathAsync(
+    systemRoot,
+    settingsPath(systemRoot),
+    "file",
+    "engram_sleep_settings_unsafe",
+    "engram_sleep_settings_unreadable",
+  );
+  if (!physicalPath) {
+    return DEFAULT_SETTINGS;
+  }
+  let raw: string;
+  try {
+    raw = await readFile(physicalPath, "utf8");
+  } catch (error) {
+    throw new Error("engram_sleep_settings_unreadable", { cause: error });
+  }
+  return parseSettingsForSleep(raw);
+}
+
+function parseSettingsForSleep(raw: string): MemorySystemSettings {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(physicalPath, "utf8")) as unknown;
+    parsed = JSON.parse(raw) as unknown;
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new Error("engram_sleep_settings_invalid_json", { cause: error });
-    }
-    throw new Error("engram_sleep_settings_unreadable", { cause: error });
+    throw new Error("engram_sleep_settings_invalid_json", { cause: error });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("engram_sleep_settings_invalid");
@@ -1541,10 +1564,9 @@ export function memorySystemInboxPath(row: Pick<MemorySystemRow, "system_root" |
   return join(row.system_root, "inbox");
 }
 
-export function readMemorySystemSleepContract(
-  systemRoot: string,
-  fileName: "README.md" | "READ.md" | "WRITE.md",
-): string {
+type RequiredSleepContract = "README.md" | "READ.md" | "WRITE.md";
+
+export function readMemorySystemSleepContract(systemRoot: string, fileName: RequiredSleepContract): string {
   const physicalPath = resolveSafeExistingPath(
     systemRoot,
     join(systemRoot, fileName),
@@ -1557,6 +1579,28 @@ export function readMemorySystemSleepContract(
   }
   try {
     return readFileSync(physicalPath, "utf8");
+  } catch {
+    throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
+  }
+}
+
+/** `readMemorySystemSleepContract` through fs/promises, for the Engram scan: the same path checks and refusals. */
+export async function readMemorySystemSleepContractAsync(
+  systemRoot: string,
+  fileName: RequiredSleepContract,
+): Promise<string> {
+  const physicalPath = await resolveSafeExistingPathAsync(
+    systemRoot,
+    join(systemRoot, fileName),
+    "file",
+    `engram_sleep_contract_unsafe:${fileName}`,
+    `engram_sleep_contract_unreadable:${fileName}`,
+  );
+  if (!physicalPath) {
+    throw new Error(`engram_sleep_contract_missing:${fileName}`);
+  }
+  try {
+    return await readFile(physicalPath, "utf8");
   } catch {
     throw new Error(`engram_sleep_contract_unreadable:${fileName}`);
   }
@@ -1650,7 +1694,7 @@ export function foldIndexedRoot(systemRoot: string): string {
  * folder named like a note (`x.md`) is still offered, so the scan refuses it
  * as an unsafe entry rather than passing over it.
  */
-function isPendingInboxChild(entry: { name: string; isDirectory(): boolean }): boolean {
+export function isPendingInboxChild(entry: { name: string; isDirectory(): boolean }): boolean {
   return !entry.name.startsWith(".") && (!entry.isDirectory() || entry.name.endsWith(".md"));
 }
 
@@ -1665,393 +1709,6 @@ export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_r
   } catch {
     return 0;
   }
-}
-
-/**
- * List every file under a zone, as paths RELATIVE TO THE MEMORY ROOT
- * (e.g. "user/finance/Q1-budget.csv") — the same shape a zone's
- * `.organized.json` manifest records. Dotfiles and dot-dirs are skipped, so
- * the manifest itself (and any `.git` noise) is ignored.
- */
-function listZoneFilesRel(
-  systemRoot: string,
-  memRoot: string,
-  zonePath: string,
-  ownsPath: (relativeToMemory: string) => boolean = () => true,
-): string[] {
-  const resolved = resolveZoneDirectory(systemRoot, memRoot, zonePath);
-  if (!resolved) {
-    return [];
-  }
-  const { zone, root } = resolved;
-  const out: string[] = [];
-  const walk = (dir: string, rel: string): void => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      throw new Error(`engram_pending_zone_unreadable:${zone}`);
-    }
-    for (const e of entries) {
-      if (e.name.startsWith(".")) {
-        continue;
-      } // skip .organized.json + dot-dirs
-      const childRel = rel ? `${rel}/${e.name}` : e.name;
-      const memoryRelative = `${zone}/${childRel}`;
-      if (!ownsPath(memoryRelative)) {
-        continue;
-      }
-      if (e.isDirectory()) {
-        walk(join(dir, e.name), childRel);
-      } else if (e.isFile()) {
-        out.push(memoryRelative);
-      } else {
-        throw new Error(`engram_pending_zone_entry_unsafe:${memoryRelative}`);
-      }
-    }
-  };
-  walk(root, "");
-  return out;
-}
-
-function isContainedPath(root: string, candidate: string): boolean {
-  // path-comparison-allow: the boundary root against a path resolved onto it
-  // in the same call -- the symlink/traversal half of `resolveSafeExistingPath`.
-  const rel = relative(root, candidate);
-  // path-comparison-allow: the boundary root against a path resolved onto it in
-  // the same call -- the traversal half of `resolveSafeExistingPath`.
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-function resolveSafeExistingPath(
-  boundaryRoot: string,
-  candidatePath: string,
-  expectedType: "directory" | "file",
-  unsafeCode: string,
-  unreadableCode: string,
-): string | null {
-  const lexicalRoot = resolve(boundaryRoot);
-  const lexicalCandidate = resolve(candidatePath);
-  if (!isContainedPath(lexicalRoot, lexicalCandidate)) {
-    throw new Error(unsafeCode);
-  }
-  const relativePath = relative(lexicalRoot, lexicalCandidate);
-  const segments = relativePath ? relativePath.split(sep).filter(Boolean) : [];
-  let current = lexicalRoot;
-  let finalStat: ReturnType<typeof lstatSync> | undefined;
-  try {
-    if (segments.length === 0) {
-      finalStat = statSync(lexicalRoot);
-    } else {
-      for (const segment of segments) {
-        current = join(current, segment);
-        finalStat = lstatSync(current);
-        if (finalStat.isSymbolicLink()) {
-          throw new Error(unsafeCode);
-        }
-      }
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return null;
-    }
-    if ((error as Error).message === unsafeCode) {
-      throw error;
-    }
-    throw new Error(unreadableCode, { cause: error });
-  }
-  if (!finalStat || (expectedType === "file" ? !finalStat.isFile() : !finalStat.isDirectory())) {
-    throw new Error(unsafeCode);
-  }
-  try {
-    const physicalRoot = realpathSync(lexicalRoot);
-    const physicalCandidate = realpathSync(lexicalCandidate);
-    if (!statSync(physicalRoot).isDirectory() || !isContainedPath(physicalRoot, physicalCandidate)) {
-      throw new Error(unsafeCode);
-    }
-    return physicalCandidate;
-  } catch (error) {
-    if ((error as Error).message === unsafeCode) {
-      throw error;
-    }
-    throw new Error(unreadableCode, { cause: error });
-  }
-}
-
-/** Resolve one configured zone to its exact physical directory. Both lexical
- * and real-path containment are required so traversal and symlinked roots
- * cannot make a zone scan escape the Memory Space's indexed root. */
-function resolveZoneDirectory(
-  systemRoot: string,
-  memRoot: string,
-  zonePath: string,
-): { zone: string; root: string; lexicalRoot: string } | null {
-  const zone = normalizeZonePath(zonePath);
-  if (!zone) {
-    throw new Error("engram_pending_zone_path_invalid");
-  }
-  const lexicalMemoryRoot = resolve(memRoot);
-  const lexicalZoneRoot = resolve(lexicalMemoryRoot, ...zone.split("/"));
-  if (!isContainedPath(lexicalMemoryRoot, lexicalZoneRoot)) {
-    throw new Error(`engram_pending_zone_unsafe:${zone}`);
-  }
-  const physicalZoneRoot = resolveSafeExistingPath(
-    systemRoot,
-    lexicalZoneRoot,
-    "directory",
-    `engram_pending_zone_unsafe:${zone}`,
-    `engram_pending_zone_unreadable:${zone}`,
-  );
-  return physicalZoneRoot ? { zone, root: physicalZoneRoot, lexicalRoot: lexicalZoneRoot } : null;
-}
-
-/** Collect every string value anywhere in a parsed JSON value (recursively). */
-function collectStringsDeep(v: unknown, out: Set<string>): void {
-  if (typeof v === "string") {
-    out.add(v);
-  } else if (Array.isArray(v)) {
-    for (const x of v) {
-      collectStringsDeep(x, out);
-    }
-  } else if (v && typeof v === "object") {
-    for (const x of Object.values(v)) {
-      collectStringsDeep(x, out);
-    }
-  }
-}
-
-/** Read the set of already-handled paths from a zone's `.organized.json`
- *  manifest. Tolerant of shape — the engram agent isn't schema-pinned, so it
- *  may write `["user/x.md", ...]` or `[{ original, filed, ... }, ...]`. We
- *  treat any path string mentioned anywhere in the file as "handled", so a
- *  file's current (filed) path matching marks it settled. A missing manifest
- *  is empty; an existing invalid or unsafe manifest fails preflight. */
-function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: string): Set<string> {
-  const resolved = resolveZoneDirectory(systemRoot, memRoot, zonePath);
-  if (!resolved) {
-    return new Set();
-  }
-  const p = join(resolved.lexicalRoot, ".organized.json");
-  const physicalManifest = resolveSafeExistingPath(
-    systemRoot,
-    p,
-    "file",
-    `engram_pending_manifest_unsafe:${resolved.zone}`,
-    `engram_pending_manifest_unreadable:${resolved.zone}`,
-  );
-  if (!physicalManifest) {
-    return new Set();
-  }
-  try {
-    const set = new Set<string>();
-    collectStringsDeep(JSON.parse(readFileSync(physicalManifest, "utf8")), set);
-    return set;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`, { cause: error });
-    }
-    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
-  }
-}
-
-export interface ZonePendingWork {
-  /** Zone folder under memory/ (e.g. "user"). */
-  zone: string;
-  /** Files present in the zone but NOT yet in its `.organized.json` manifest,
-   *  as memory-root-relative paths — what an organize-once pass would file. */
-  newFiles: string[];
-}
-
-export interface PendingInboxEntry {
-  /** Path-free direct child filename. */
-  name: string;
-  /** Exact physical file size captured by this pending-work scan. */
-  sizeBytes: number;
-}
-
-export interface PendingWork {
-  inboxFiles: number;
-  /** Direct file entries of any type in the resolved inbox, sorted by filename. */
-  inboxEntries: PendingInboxEntry[];
-  /** organize-once zones holding unmanifested (freshly-dropped) files. */
-  organizeOnce: ZonePendingWork[];
-  /** The exact first-sleep marker remains in WRITE.md. */
-  cleanupDue: boolean;
-  /** True when the engram agent has anything to do — the pre-spawn guard, so
-   *  we never wake the sleep agent for a system with nothing pending. */
-  hasWork: boolean;
-}
-
-type PendingInboxEntryStat = {
-  isFile(): boolean;
-  isSymbolicLink(): boolean;
-  size: number;
-};
-
-function snapshotPendingInboxEntry(
-  safeEntry: string,
-  name: string,
-  readStat: (path: string) => PendingInboxEntryStat = lstatSync,
-): PendingInboxEntry {
-  const unsafeCode = `engram_pending_inbox_entry_unsafe:${name}`;
-  const unreadableCode = `engram_pending_inbox_entry_unreadable:${name}`;
-  let stat: PendingInboxEntryStat;
-  try {
-    stat = readStat(safeEntry);
-  } catch {
-    throw new Error(unreadableCode);
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(unsafeCode);
-  }
-  if (!Number.isSafeInteger(stat.size) || stat.size < 0) {
-    throw new Error(unreadableCode);
-  }
-  return { name, sizeBytes: stat.size };
-}
-
-export const __testing = {
-  snapshotPendingInboxEntry,
-};
-
-function normaliseTargetRelativePath(value: string): string | null {
-  const normalized = value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-  if (!normalized || normalized === ".") {
-    return null;
-  }
-  const segments = normalized.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
-    return null;
-  }
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-}
-
-function targetPathIsExcluded(targetRelativePath: string, excludedRoots: readonly string[]): boolean {
-  const target = normaliseTargetRelativePath(targetRelativePath);
-  if (!target) {
-    return false;
-  }
-  return excludedRoots.some((rootValue) => {
-    const root = normaliseTargetRelativePath(rootValue);
-    // path-comparison-allow: two already-normalised target-RELATIVE strings.
-    return !!root && (target === root || target.startsWith(`${root}/`));
-  });
-}
-
-function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memoryRelativePath: string): string {
-  const memoryRootRelative = relative(resolve(systemRoot), resolve(memoryRoot)).replaceAll("\\", "/");
-  return memoryRootRelative && memoryRootRelative !== "."
-    ? `${memoryRootRelative}/${memoryRelativePath}`
-    : memoryRelativePath;
-}
-
-function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly string[]): PendingInboxEntry[] {
-  const inbox = memorySystemInboxPath(row);
-  const inboxRelative = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
-  if (targetPathIsExcluded(inboxRelative, excludedRoots)) {
-    return [];
-  }
-  const physicalInbox = resolveSafeExistingPath(
-    row.system_root,
-    inbox,
-    "directory",
-    "engram_pending_inbox_unsafe",
-    "engram_pending_inbox_unreadable",
-  );
-  if (!physicalInbox) {
-    return [];
-  }
-  let entries;
-  try {
-    entries = readdirSync(physicalInbox, { withFileTypes: true });
-  } catch {
-    throw new Error("engram_pending_inbox_unreadable");
-  }
-  return entries
-    .filter(isPendingInboxChild)
-    .map((entry) => {
-      if (!entry.isFile()) {
-        throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
-      }
-      const safeEntry = resolveSafeExistingPath(
-        row.system_root,
-        join(inbox, entry.name),
-        "file",
-        `engram_pending_inbox_entry_unsafe:${entry.name}`,
-        `engram_pending_inbox_entry_unreadable:${entry.name}`,
-      );
-      if (!safeEntry) {
-        throw new Error(`engram_pending_inbox_entry_unreadable:${entry.name}`);
-      }
-      return snapshotPendingInboxEntry(safeEntry, entry.name);
-    })
-    .toSorted((left, right) => left.name.localeCompare(right.name));
-}
-
-/**
- * Deterministic, agent-free answer to "does this memory system need a sleep
- * pass right now?". That means: the first-sleep cleanup marker, a non-empty
- * inbox (curated work), or an organize-once zone (e.g. `user/`) holding files
- * not yet in its `.organized.json` manifest (a fresh drop). Sharded and
- * untouched zones never count. The scheduler uses this both to trigger runs
- * and to skip spawning the agent when there is genuinely nothing to do.
- */
-export function memorySystemPendingWork(row: MemorySystemRow, excludedRoots: readonly string[] = []): PendingWork {
-  readMemorySystemSleepContract(row.system_root, "READ.md");
-  const writeContract = readMemorySystemSleepContract(row.system_root, "WRITE.md");
-  const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
-  const settings = readSettingsForSleep(row.system_root);
-  const inbox = memorySystemInboxPath(row);
-  const inboxEntries = pendingInboxEntries(row, excludedRoots);
-  const inboxFiles = inboxEntries.length;
-  const memRoot = dirname(inbox);
-  const organizeOnce: ZonePendingWork[] = [];
-  for (const z of resolveZones(settings)) {
-    const policy = z.mount ? "untouched" : z.policy;
-    if (policy !== "organize-once") {
-      continue;
-    }
-    const zonePath = normalizeZonePath(z.path);
-    if (!zonePath) {
-      throw new Error("engram_pending_zone_path_invalid");
-    }
-    const targetZonePath = targetRelativeMemoryPath(row.system_root, memRoot, zonePath);
-    if (targetPathIsExcluded(targetZonePath, excludedRoots)) {
-      continue;
-    }
-    const present = listZoneFilesRel(
-      row.system_root,
-      memRoot,
-      zonePath,
-      (file) =>
-        zoneForPath(settings, file)?.path === zonePath &&
-        !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
-    );
-    if (present.length === 0) {
-      continue;
-    }
-    const manifest = readOrganizedManifest(row.system_root, memRoot, zonePath);
-    const newFiles = present.filter((f) => !manifest.has(f));
-    if (newFiles.length > 0) {
-      organizeOnce.push({ zone: zonePath, newFiles });
-    }
-  }
-  return {
-    inboxFiles,
-    inboxEntries,
-    organizeOnce,
-    cleanupDue,
-    hasWork: inboxFiles > 0 || organizeOnce.length > 0 || cleanupDue,
-  };
-}
-
-/** Stable keys used to prove whether a sleep pass actually consumed work. */
-export function pendingWorkSnapshot(pending: PendingWork): string[] {
-  return [
-    ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
-    ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `zone:${zone.zone}:${name}`)),
-    ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
-  ].toSorted();
 }
 
 /** The agent that owns each registered agent workspace. One query per sweep;

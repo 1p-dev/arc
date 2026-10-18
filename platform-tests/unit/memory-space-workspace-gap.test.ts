@@ -66,13 +66,6 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", async () => {
       ),
     ),
     memorySystemInboxPath: vi.fn(() => path.join(mocks.row.system_root, "memory", "inbox")),
-    memorySystemPendingWork: vi.fn(() => ({
-      hasWork: false,
-      inboxFiles: 0,
-      inboxEntries: [],
-      organizeOnce: [],
-    })),
-    pendingWorkSnapshot: vi.fn(() => []),
     readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
     readOptionalMemorySystemSleepSummary: vi.fn(() => null),
     readOptionalMemorySystemSleepRecall: vi.fn(() => null),
@@ -88,6 +81,17 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", async () => {
     resolveZones: vi.fn(() => [{ path: "inbox", policy: "curated" }]),
   };
 });
+
+// Its own double, as the pending-work check is its own module (see memory-space-provider.test.ts).
+vi.mock("../../runtime/src/knowledge/memory-space-pending-work.js", () => ({
+  memorySystemPendingWork: vi.fn(async () => ({
+    hasWork: false,
+    inboxFiles: 0,
+    inboxEntries: [],
+    organizeOnce: [],
+  })),
+  pendingWorkSnapshot: vi.fn(() => []),
+}));
 
 vi.mock("../../runtime/src/context-sources/service.js", () => ({
   resolveMemorySystemFoldSourceId: vi.fn(() => "fold:client-notes"),

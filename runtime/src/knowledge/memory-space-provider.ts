@@ -34,12 +34,11 @@ import {
 } from "../workspaces/files.js";
 import { workspaceList } from "../workspaces/manager.js";
 import { repairMemorySpaceContainer } from "./memory-space-container.js";
+import { memorySystemPendingWork, pendingWorkSnapshot, type PendingWork } from "./memory-space-pending-work.js";
 import {
   getMemorySystem,
   listMemorySystems,
   memorySystemInboxPath,
-  memorySystemPendingWork,
-  pendingWorkSnapshot,
   readMemorySystemSleepContract,
   readOptionalMemorySystemSleepNotes,
   readOptionalMemorySystemSleepRecall,
@@ -48,7 +47,6 @@ import {
   resolveNestedMemorySystemRoots,
   resolveZones,
   type MemorySystemRow,
-  type PendingWork,
 } from "./memory-systems.js";
 
 const TEXT_MIME_PREFIXES = [
@@ -372,7 +370,7 @@ function indexedRoot(row: MemorySystemRow): string {
 async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
   const settings = readSettingsForSleep(row.system_root);
   const nestedRoots = resolveNestedMemorySystemRoots(row);
-  const pending = pendingInputs(row, memorySystemPendingWork(row, nestedRoots));
+  const pending = pendingInputs(row, await memorySystemPendingWork(row, nestedRoots));
   const address = await workspaceAddress(row);
   const foldSourceId = resolveMemorySystemFoldSourceId(row);
   if (!foldSourceId) {
@@ -520,9 +518,9 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
     },
     async inspectPending(selector) {
       const row = requireRow(selector);
-      return await withPermanentTargetFaultBoundary(row, () => {
+      return await withPermanentTargetFaultBoundary(row, async () => {
         const nestedRoots = resolveNestedMemorySystemRoots(row);
-        return pendingInputs(row, memorySystemPendingWork(row, nestedRoots));
+        return pendingInputs(row, await memorySystemPendingWork(row, nestedRoots));
       });
     },
     async searchContext(selector, request) {

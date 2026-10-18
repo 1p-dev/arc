@@ -68,20 +68,6 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   memorySystemInboxPath: vi.fn(() =>
     mocks.row.is_legacy_engram ? join(mocks.root, "inbox") : join(mocks.root, "memory", "inbox"),
   ),
-  memorySystemPendingWork: vi.fn(() => ({
-    hasWork: true,
-    inboxFiles: 2,
-    inboxEntries: [
-      { name: "flight.md", sizeBytes: 128 },
-      { name: "hotel.md", sizeBytes: 256 },
-    ],
-    organizeOnce: [{ zone: "user", newFiles: ["user/visa.pdf"] }],
-  })),
-  pendingWorkSnapshot: vi.fn(() => [
-    "inbox:flight.md",
-    "inbox:hotel.md",
-    "zone:user:user/visa.pdf",
-  ]),
   readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
   readOptionalMemorySystemSleepSummary: vi.fn(() => "Canonical travel summary.\n"),
   readOptionalMemorySystemSleepRecall: vi.fn(() => "# Recall\n\n## Core\n"),
@@ -110,6 +96,26 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
         { path: "user", policy: "organize-once" },
       ],
   ),
+}));
+
+// The pending-work check is its own module, so it has its own double: left on
+// the memory-systems seam it would go inert, and the provider would run the
+// real scan against the mocked registry.
+vi.mock("../../runtime/src/knowledge/memory-space-pending-work.js", () => ({
+  memorySystemPendingWork: vi.fn(async () => ({
+    hasWork: true,
+    inboxFiles: 2,
+    inboxEntries: [
+      { name: "flight.md", sizeBytes: 128 },
+      { name: "hotel.md", sizeBytes: 256 },
+    ],
+    organizeOnce: [{ zone: "user", newFiles: ["user/visa.pdf"] }],
+  })),
+  pendingWorkSnapshot: vi.fn(() => [
+    "inbox:flight.md",
+    "inbox:hotel.md",
+    "zone:user:user/visa.pdf",
+  ]),
 }));
 
 vi.mock("../../runtime/src/context-sources/service.js", () => ({

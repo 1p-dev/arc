@@ -131,8 +131,10 @@ const COORDINATOR_TICK_TASK = "engram-coordinator-tick";
 const HEALTH_TICK_TASK = "engram-health-tick";
 /**
  * How long one stretch of the scan may hold the loop before it yields a turn,
- * between two Memory Spaces. Each Space's inspection is synchronous file
- * reads, so the scan is bounded by yielding between Spaces, not inside one.
+ * between two Memory Spaces. A Space's pending-work check reads through
+ * fs/promises and yields on its own, but the inventory, the nested-root check
+ * and the baseline around it are still synchronous, so the scan also yields
+ * between Spaces.
  */
 const MEMORY_SPACE_SCAN_SLICE_MS = 20;
 const LAUNCH_LEASE_MS = 5 * 60_000;
@@ -626,11 +628,12 @@ export class EngramCoordinator {
    * One pass over every registered Memory Space: sync the inventory, keep each
    * Space's baseline, and queue a sleep run for each one with work due.
    *
-   * Each Space's inspection reads its contracts, inbox and zones
-   * synchronously, and the awaits between them settle as microtasks, so
-   * without the yield below the whole pass was one macrotask: 180-450ms over
-   * 15 Spaces on a loaded 8-core NAS, once a minute. It yields a turn between
-   * two Spaces once a stretch has held the loop for MEMORY_SPACE_SCAN_SLICE_MS.
+   * Each Space's inspection once read its contracts, inbox and zones
+   * synchronously, and the awaits between them settled as microtasks, so the
+   * whole pass was one macrotask: 180-450ms over 15 Spaces on a loaded 8-core
+   * NAS, once a minute. The pending-work check now reads through fs/promises;
+   * what stays synchronous around it is bounded by yielding a turn between two
+   * Spaces once a stretch has held the loop for MEMORY_SPACE_SCAN_SLICE_MS.
    */
   private async scanAndQueue(now: number): Promise<void> {
     let sliceStartedAt = monotonicNow();

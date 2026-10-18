@@ -1,0 +1,161 @@
+/**
+ * The organize-once half of a Memory Space's pending work: the files in one
+ * zone that its `.organized.json` manifest does not list yet. Read through
+ * fs/promises with the same refusals as before the scan went asynchronous
+ * (`memory-space-pending-work.ts` says why).
+ */
+
+import type { Dirent } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { isContainedPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
+import { normalizeZonePath } from "./memory-systems.js";
+
+/** Resolve one configured zone to its exact physical directory. Both lexical
+ * and real-path containment are required so traversal and symlinked roots
+ * cannot make a zone scan escape the Memory Space's indexed root. */
+async function resolveZoneDirectory(
+  systemRoot: string,
+  memRoot: string,
+  zonePath: string,
+): Promise<{ zone: string; root: string; lexicalRoot: string } | null> {
+  const zone = normalizeZonePath(zonePath);
+  if (!zone) {
+    throw new Error("engram_pending_zone_path_invalid");
+  }
+  const lexicalMemoryRoot = resolve(memRoot);
+  const lexicalZoneRoot = resolve(lexicalMemoryRoot, ...zone.split("/"));
+  if (!isContainedPath(lexicalMemoryRoot, lexicalZoneRoot)) {
+    throw new Error(`engram_pending_zone_unsafe:${zone}`);
+  }
+  const physicalZoneRoot = await resolveSafeExistingPathAsync(
+    systemRoot,
+    lexicalZoneRoot,
+    "directory",
+    `engram_pending_zone_unsafe:${zone}`,
+    `engram_pending_zone_unreadable:${zone}`,
+  );
+  return physicalZoneRoot ? { zone, root: physicalZoneRoot, lexicalRoot: lexicalZoneRoot } : null;
+}
+
+/**
+ * List every file under a zone, as paths RELATIVE TO THE MEMORY ROOT
+ * (e.g. "user/finance/Q1-budget.csv") — the same shape a zone's
+ * `.organized.json` manifest records. Dotfiles and dot-dirs are skipped, so
+ * the manifest itself (and any `.git` noise) is ignored. An entry that is
+ * neither a directory nor a regular file (a link, a junction, a socket) is
+ * refused, never followed.
+ */
+async function listZoneFilesRel(
+  systemRoot: string,
+  memRoot: string,
+  zonePath: string,
+  ownsPath: (relativeToMemory: string) => boolean,
+): Promise<string[]> {
+  const resolved = await resolveZoneDirectory(systemRoot, memRoot, zonePath);
+  if (!resolved) {
+    return [];
+  }
+  const { zone, root } = resolved;
+  const out: string[] = [];
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    let entries: Dirent[];
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      throw new Error(`engram_pending_zone_unreadable:${zone}`);
+    }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) {
+        continue;
+      } // skip .organized.json + dot-dirs
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      const memoryRelative = `${zone}/${childRel}`;
+      if (!ownsPath(memoryRelative)) {
+        continue;
+      }
+      if (e.isDirectory()) {
+        await walk(join(dir, e.name), childRel);
+      } else if (e.isFile()) {
+        out.push(memoryRelative);
+      } else {
+        throw new Error(`engram_pending_zone_entry_unsafe:${memoryRelative}`);
+      }
+    }
+  };
+  await walk(root, "");
+  return out;
+}
+
+/** Collect every string value anywhere in a parsed JSON value (recursively). */
+function collectStringsDeep(v: unknown, out: Set<string>): void {
+  if (typeof v === "string") {
+    out.add(v);
+  } else if (Array.isArray(v)) {
+    for (const x of v) {
+      collectStringsDeep(x, out);
+    }
+  } else if (v && typeof v === "object") {
+    for (const x of Object.values(v)) {
+      collectStringsDeep(x, out);
+    }
+  }
+}
+
+/** Read the set of already-handled paths from a zone's `.organized.json`
+ *  manifest. Tolerant of shape — the engram agent isn't schema-pinned, so it
+ *  may write `["user/x.md", ...]` or `[{ original, filed, ... }, ...]`. We
+ *  treat any path string mentioned anywhere in the file as "handled", so a
+ *  file's current (filed) path matching marks it settled. A missing manifest
+ *  is empty; an existing invalid or unsafe manifest fails preflight. */
+async function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: string): Promise<Set<string>> {
+  const resolved = await resolveZoneDirectory(systemRoot, memRoot, zonePath);
+  if (!resolved) {
+    return new Set();
+  }
+  const physicalManifest = await resolveSafeExistingPathAsync(
+    systemRoot,
+    join(resolved.lexicalRoot, ".organized.json"),
+    "file",
+    `engram_pending_manifest_unsafe:${resolved.zone}`,
+    `engram_pending_manifest_unreadable:${resolved.zone}`,
+  );
+  if (!physicalManifest) {
+    return new Set();
+  }
+  let raw: string;
+  try {
+    raw = await readFile(physicalManifest, "utf8");
+  } catch (error) {
+    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
+  }
+  try {
+    const set = new Set<string>();
+    collectStringsDeep(JSON.parse(raw), set);
+    return set;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`, { cause: error });
+    }
+    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
+  }
+}
+
+/**
+ * The files under a zone that its manifest does not list, as memory-root-relative
+ * paths in directory order. `ownsPath` keeps out what belongs to a deeper zone
+ * or a nested Memory Space; the manifest is read only when the zone holds files.
+ */
+export async function organizeOnceNewFiles(
+  systemRoot: string,
+  memRoot: string,
+  zonePath: string,
+  ownsPath: (relativeToMemory: string) => boolean,
+): Promise<string[]> {
+  const present = await listZoneFilesRel(systemRoot, memRoot, zonePath, ownsPath);
+  if (present.length === 0) {
+    return [];
+  }
+  const manifest = await readOrganizedManifest(systemRoot, memRoot, zonePath);
+  return present.filter((file) => !manifest.has(file));
+}
