@@ -41,10 +41,11 @@ export const getHandshakeTimeoutMs = () => {
 // same tick, whatever their periods. Before it, every job owned a `setInterval`
 // created in the same tick at boot, so any two coincided at each multiple of the
 // LCM of their periods, and prime periods (67s for the orphan index sweep, 71s
-// for the dedupe sweep, against the 60s refresh) were the workaround that made
-// the coincidences rarer. The scheduler made that workaround unnecessary, and
-// both sweeps now run every minute (operator, 2026-10-18). Sharing the health
-// refresh's minute is safe: jobs that fall due together run one after another,
+// for the dedupe sweep, against what was then a 60s refresh) were the workaround
+// that made the coincidences rarer. The scheduler made that workaround
+// unnecessary: both sweeps run every minute and the health refresh every five
+// minutes (operator, 2026-10-18), so every fifth minute all three fall due
+// together. That is safe: jobs that fall due together run one after another,
 // earliest due first and ties in declaration order, each from a fresh timer and
 // only once the job before it has finished. A new job needs no period chosen to
 // dodge the others.
@@ -55,7 +56,20 @@ export const getHandshakeTimeoutMs = () => {
 // from it (tickIntervalMs * 2), so clients scale themselves and no hardcoded 30s
 // assumption breaks.
 export const TICK_INTERVAL_MS = 31_000;
-export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
+// "Channel health check" (`gateway-health-refresh`): probes every channel
+// account and rebuilds the agent and session summaries that clients are sent.
+// Every five minutes (operator, 2026-10-18). Every client connect also starts a
+// probed refresh (`ws-connection/message-handler.ts`).
+//
+// It is also how old a cached snapshot the `health` RPC serves without waiting
+// (`server-methods/health.ts`), on purpose: the cache is current for as long as
+// this job is keeping it warm. A shorter window was tried the same day and
+// reverted. The connect's probed refresh is in flight when a new connection's
+// first `health` call arrives, and a call that finds the cache too old joins
+// it, so past a one-minute window every `1p health`, `1p status --all` and
+// `1p gateway status` waited for every channel probe in turn (up to 10s each)
+// for four minutes in five, instead of answering at once.
+export const HEALTH_REFRESH_INTERVAL_MS = 300_000;
 // "Request and reply cleanup" (`gateway-dedupe-sweep`). Nothing in it is
 // deadline-sensitive: the dedupe TTL is five minutes, and the abort sweep is a
 // backstop for run expiry (the entry already carries a 60s grace over the run's

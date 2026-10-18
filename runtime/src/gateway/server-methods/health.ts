@@ -13,6 +13,10 @@ export const healthHandlers: GatewayRequestHandlers = {
     const wantsProbe = params?.probe === true;
     const now = Date.now();
     const cached = getHealthCache();
+    // The cache is current while the channel health check is keeping it warm,
+    // so it is served for one period of that job. Waiting sooner is not free:
+    // every connect starts a probed refresh, a call that waits joins it, and a
+    // new connection's `health` call would then sit through every channel probe.
     if (!wantsProbe && cached && now - cached.ts < HEALTH_REFRESH_INTERVAL_MS) {
       respond(true, cached, undefined, { cached: true });
       void refreshHealthSnapshot({ probe: false }).catch((err) =>

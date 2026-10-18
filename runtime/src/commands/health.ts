@@ -220,8 +220,10 @@ const NON_SESSION_KEYS = ["global", "unknown"] as const;
 const RECENT_SESSION_LIMIT = 5;
 
 const buildSessionSummary = (storePath: string) => {
-  // The health snapshot refreshes on a 60s timer, so this must not scale with
-  // the store. An earlier revision streamed every row to derive these two
+  // The health snapshot refreshes on a timer (every five minutes since
+  // 2026-10-18, every minute before), on every client connect and behind the
+  // `health` RPC, so this must not scale with the store. An earlier revision
+  // streamed every row to derive these two
   // values; that still deserialized every entry blob, and on a 6k-session store
   // it parsed ~20 MB of JSON per refresh and blocked the event loop for 200-500ms.
   // Take the count from SQL and deserialize only the rows actually shown.

@@ -112,8 +112,10 @@ export function startGatewayMaintenanceTimers(params: {
   // run through the queue, in declaration order.
   const jobs: MaintenanceJob[] = [];
 
-  // periodic health refresh to keep cached snapshot warm. The first run, at
-  // start, primes the cache so the first client gets a snapshot without waiting.
+  // periodic health refresh to keep cached snapshot warm, every five minutes
+  // (operator, 2026-10-18). The first run, at start, primes the cache so the
+  // first client gets a snapshot without waiting. The `health` RPC serves the
+  // cache for one period of this job (HEALTH_REFRESH_INTERVAL_MS).
   let healthRefreshRuns = 0;
   jobs.push({
     name: "gateway-health-refresh",

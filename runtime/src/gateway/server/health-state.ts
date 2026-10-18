@@ -30,7 +30,8 @@ const logHealthState = createSubsystemLogger("gateway/health");
  * Budget for the refresh's synchronous work. The refresh runs on a timer for the
  * life of the runtime, so anything slow in its blocking phases surfaces to users
  * as a mid-reply hiccup. Above this budget the cost is worth a line; below it the
- * refresh stays silent, which keeps a once-a-minute timer out of the log.
+ * refresh stays silent, which keeps a timer that runs every five minutes, and a
+ * refresh on every client connect, out of the log.
  *
  * The line exists because the event-loop monitor reports only that something
  * blocked, never what: a stall was attributed to this refresh for two months on

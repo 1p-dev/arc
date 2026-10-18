@@ -3,8 +3,10 @@ import { createFeishuClient, type FeishuClientCredentials } from "./client.js";
 import type { FeishuProbeResult } from "./types.js";
 
 /** Cache probe results to reduce repeated health-check calls.
- * Gateway health checks call probeFeishu() every minute; without caching this
- * burns ~43,200 calls/month, easily exceeding Feishu's free-tier quota.
+ * Gateway health checks call probeFeishu() every five minutes and again on every
+ * client connect; without caching, the timer alone burns ~8,640 calls/month
+ * (~43,200 when it ran every minute), and connects add more, which can exceed
+ * Feishu's free-tier quota.
  * Successful bot info is effectively static, while failures are cached briefly
  * to avoid hammering the API during transient outages. */
 const probeCache = new Map<string, { result: FeishuProbeResult; expiresAt: number }>();

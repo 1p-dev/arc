@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The health snapshot refreshes on a 60 second timer, so its session summary
- * must stay O(1) in the size of the session store. An earlier revision derived
- * the same two values by streaming every row, which deserialized each entry
- * blob: on a 6k-session store that parsed ~20 MB of JSON per refresh and
- * blocked the runtime's only thread for 200-500ms, once a minute, forever.
+ * The health snapshot refreshes on a timer (every five minutes since
+ * 2026-10-18, every minute before), on every client connect and behind the
+ * `health` RPC, so its session summary must stay O(1) in the size of the
+ * session store. An earlier revision derived the same two values by streaming
+ * every row, which deserialized each entry blob: on a 6k-session store that
+ * parsed ~20 MB of JSON per refresh and blocked the runtime's only thread for
+ * 200-500ms, once a minute, forever.
  *
  * These tests pin the shape of the reads, not just the returned values. A
  * correctness-only test would still pass if someone reintroduced a full scan,

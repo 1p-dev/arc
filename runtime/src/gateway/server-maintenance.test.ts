@@ -248,8 +248,16 @@ describe("startGatewayMaintenanceTimers", () => {
         "usage-retention-prune",
       ].toSorted(),
     );
-    // Serialized, the refresh still keeps its one-minute cadence.
-    expect(recorder.runs.get("gateway-health-refresh")).toBeGreaterThanOrEqual(360);
+    // Serialized, every job keeps its cadence: the refresh its five minutes, the
+    // two sweeps their minute.
+    const sixHoursMs = 6 * 60 * 60_000;
+    expect(recorder.runs.get("gateway-health-refresh")).toBeGreaterThanOrEqual(sixHoursMs / HEALTH_REFRESH_INTERVAL_MS);
+    expect(recorder.runs.get("gateway-dedupe-sweep")).toBeGreaterThanOrEqual(
+      sixHoursMs / MAINTENANCE_SWEEP_INTERVAL_MS,
+    );
+    expect(recorder.runs.get("chat-index-orphan-sweep")).toBeGreaterThanOrEqual(
+      sixHoursMs / ORPHAN_INDEX_SWEEP_INTERVAL_MS,
+    );
 
     stopMaintenanceTimers(timers);
   });
@@ -516,15 +524,16 @@ describe("startGatewayMaintenanceTimers", () => {
 
     await vi.advanceTimersByTimeAsync(2 * TICK_INTERVAL_MS);
     expect(broadcast.mock.calls.filter(([event]) => event === "tick")).toHaveLength(2);
-    // Past its ceiling the queue moved on: the usage prune made its boot run and
-    // the health refresh is on its cadence again.
+    // Past its ceiling the queue moved on: the usage prune made its boot run.
     expect(pruneUsageEventsMock).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(2);
     expect(timers.maintenance.snapshot().jobs.find((job) => job.name === "managed-temp-sweep")).toMatchObject({
       overrunning: true,
       runs: 0,
     });
 
+    // And the health refresh keeps its cadence behind the stuck sweep.
+    await vi.advanceTimersByTimeAsync(HEALTH_REFRESH_INTERVAL_MS - 2 * TICK_INTERVAL_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(10 * HEALTH_REFRESH_INTERVAL_MS);
     expect(refresh).toHaveBeenCalledTimes(12);
     expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
@@ -532,17 +541,34 @@ describe("startGatewayMaintenanceTimers", () => {
     stopMaintenanceTimers(timers);
   });
 
+  // The operator's periods (2026-10-18): the channel health check every five
+  // minutes, the two sweeps every minute. Background Tasks shows each job's
+  // period from these rows.
+  it("runs the channel health check every five minutes and both sweeps every minute", async () => {
+    vi.useFakeTimers();
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
+
+    const intervals = new Map(timers.maintenance.tasks.listTasks().tasks.map((task) => [task.name, task.intervalMs]));
+    expect(intervals.get("gateway-health-refresh")).toBe(5 * 60_000);
+    expect(intervals.get("gateway-dedupe-sweep")).toBe(60_000);
+    expect(intervals.get("chat-index-orphan-sweep")).toBe(60_000);
+
+    stopMaintenanceTimers(timers);
+  });
+
   // Both sweeps used to run on prime periods (71 s and 67 s) so that their own
-  // setIntervals would rarely fire in the same tick as the 60 s health refresh.
-  // On the scheduler they run every minute (operator, 2026-10-18), in the
-  // refresh's own minute. Here all three fall due at the same moment, a minute
-  // after boot (on this fake clock the boot refresh starts at the scheduler's
-  // start), so the tie goes in declaration order: the refresh, then each sweep,
-  // each only once the job before it has finished and never in the tick it
-  // finished in. On a real clock the boot refresh starts a little after the
-  // scheduler, so the sweeps may go first; what is pinned for both is that the
-  // three never overlap or share a tick.
-  it("runs both sweeps a minute after boot, in the health refresh's minute but after it, never in its tick", async () => {
+  // setIntervals would rarely fire in the same tick as what was then a 60 s
+  // health refresh. On the scheduler they run every minute and the refresh every
+  // five minutes (operator, 2026-10-18). In the first four minutes the sweeps run
+  // on their own. In the fifth all three fall due at the same moment (on this
+  // fake clock the boot refresh starts at the scheduler's start), so the tie
+  // goes in declaration order: the refresh, then each sweep, each only once the
+  // job before it has finished and never in the tick it finished in. On a real
+  // clock the boot refresh starts a little after the scheduler, so the sweeps
+  // may go first; what is pinned for both is that the three never overlap or
+  // share a tick.
+  it("runs both sweeps every minute, and in the health refresh's minute after it, never in its tick", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
     const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
@@ -561,28 +587,36 @@ describe("startGatewayMaintenanceTimers", () => {
     deps.chatRunBuffers.set(runId, "buffer");
     deps.chatDeltaSentAt.set(runId, Date.now() - ABORTED_RUN_TTL_MS - 1);
     const bootAt = Date.now();
+    const advanceTo = (sinceBootMs: number) => vi.advanceTimersByTimeAsync(bootAt + sinceBootMs - Date.now());
+    const names = () => recorder.starts.map((start) => start.name);
+    const sweeps = ["gateway-dedupe-sweep", "chat-index-orphan-sweep"];
 
     const timers = startGatewayMaintenanceTimers(deps);
 
-    await vi.advanceTimersByTimeAsync(HEALTH_REFRESH_INTERVAL_MS - 1);
-    expect(recorder.starts.map((start) => start.name)).toEqual(["gateway-health-refresh"]);
+    await advanceTo(MAINTENANCE_SWEEP_INTERVAL_MS - 1);
+    expect(names()).toEqual(["gateway-health-refresh"]);
     expect(deps.chatRunBuffers.has(runId)).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(1 + 5 * SETTLE_MS);
-    const firstMinute = recorder.starts.slice(1);
-    expect(firstMinute.map((start) => start.name)).toEqual([
-      "gateway-health-refresh",
-      "gateway-dedupe-sweep",
-      "chat-index-orphan-sweep",
-    ]);
-    for (const start of firstMinute) {
+    // The first minute: the sweeps run, and the refresh is not due.
+    await advanceTo(MAINTENANCE_SWEEP_INTERVAL_MS + SETTLE_MS);
+    expect(names()).toEqual(["gateway-health-refresh", ...sweeps]);
+    expect(deps.chatRunBuffers.has(runId)).toBe(false);
+
+    // Minutes two to four: the sweeps again, once a minute, still on their own.
+    await advanceTo(HEALTH_REFRESH_INTERVAL_MS - 1);
+    expect(names()).toEqual(["gateway-health-refresh", ...sweeps, ...sweeps, ...sweeps, ...sweeps]);
+
+    // The fifth minute: all three.
+    await advanceTo(HEALTH_REFRESH_INTERVAL_MS + 5 * SETTLE_MS);
+    const fifthMinute = recorder.starts.slice(9);
+    expect(fifthMinute.map((start) => start.name)).toEqual(["gateway-health-refresh", ...sweeps]);
+    for (const start of fifthMinute) {
       expect(start.at - bootAt).toBeGreaterThanOrEqual(HEALTH_REFRESH_INTERVAL_MS);
-      expect(start.at - bootAt).toBeLessThan(2 * HEALTH_REFRESH_INTERVAL_MS);
+      expect(start.at - bootAt).toBeLessThan(HEALTH_REFRESH_INTERVAL_MS + MAINTENANCE_SWEEP_INTERVAL_MS);
     }
     // The refresh ran for 1.5 s, and each sweep waited for it.
-    expect(firstMinute[1].at - firstMinute[0].at).toBeGreaterThanOrEqual(1_500);
+    expect(fifthMinute[1].at - fifthMinute[0].at).toBeGreaterThanOrEqual(1_500);
     expect(recorder.violations).toEqual([]);
-    expect(deps.chatRunBuffers.has(runId)).toBe(false);
 
     stopMaintenanceTimers(timers);
   });

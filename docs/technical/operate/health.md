@@ -23,7 +23,7 @@ All four are served by the runtime process on its own port, 18789 by default. `/
 
 The three probe-stage routes accept `GET` and `HEAD` only and answer anything else with 405 and an `Allow` header; `/health` accepts `GET`, answers `OPTIONS` with a 204 preflight, and rejects `HEAD` with 405. The route table is in `runtime/src/gateway/server-http.ts`; the warm-up handler is in `runtime/src/gateway/player-one-auth-http.ts`.
 
-Over the WebSocket protocol there are three more. `health.ready` kicks warm-up if it is still idle and reports `ready`, `status`, `error`, `elapsedMs`, `uptime` and `memoryMB`. `health` returns the full channel and session snapshot, cached for a short interval unless you pass `probe: true` to force a live probe. `status` returns the summary, with sensitive detail only for a caller holding `operator.admin`.
+Over the WebSocket protocol there are three more. `health.ready` kicks warm-up if it is still idle and reports `ready`, `status`, `error`, `elapsedMs`, `uptime` and `memoryMB`. `health` returns the full channel and session snapshot, served from a cache up to five minutes old unless you pass `probe: true` to force a live probe. The channel health check refreshes that cache, with probes, every five minutes, so its channel results are from the last check. `status` returns the summary, with sensitive detail only for a caller holding `operator.admin`.
 
 ### Wiring the probes
 
