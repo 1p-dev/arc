@@ -8,7 +8,7 @@ import {
   maintainMemorySpaceBaseline,
   memorySpaceRootFingerprint,
 } from "../memory-spaces/baseline.js";
-import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
+import { MemorySpacePermanentFaultError, MemorySpaceTransientFaultError } from "../memory-spaces/provider.js";
 import type {
   MemorySpaceDescriptor,
   MemorySpacePendingInputs,
@@ -35,6 +35,7 @@ import {
 import { workspaceList } from "../workspaces/manager.js";
 import { repairMemorySpaceContainer } from "./memory-space-container.js";
 import { memorySystemPendingWork, pendingWorkSnapshot, type PendingWork } from "./memory-space-pending-work.js";
+import { spaceLocalUnreadableFault } from "./memory-space-unreadable-fault.js";
 import {
   getMemorySystem,
   listMemorySystems,
@@ -270,21 +271,19 @@ function permanentTargetFaultDetails(
   return null;
 }
 
-async function withPermanentTargetFaultBoundary<T>(
-  row: MemorySystemRow,
-  operation: () => T | PromiseLike<T>,
-): Promise<T> {
+/** Classify what a target-local operation throws: permanent, Space-local and transient (`memory-space-unreadable-fault.ts`), or left for the global path. */
+async function withTargetFaultBoundary<T>(row: MemorySystemRow, operation: () => T | PromiseLike<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof MemorySpacePermanentFaultError) {
+    if (error instanceof MemorySpacePermanentFaultError || error instanceof MemorySpaceTransientFaultError) {
       throw error;
     }
     const details = permanentTargetFaultDetails(row, error);
     if (details) {
       throw new MemorySpacePermanentFaultError(details);
     }
-    throw error;
+    throw spaceLocalUnreadableFault(row.slug, error) ?? error;
   }
 }
 
@@ -505,11 +504,11 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
     listSpaces: () => listMemorySystems().map(descriptor),
     async getSnapshot(selector) {
       const row = rowForSelector(selector);
-      return row ? await withPermanentTargetFaultBoundary(row, () => snapshot(row)) : null;
+      return row ? await withTargetFaultBoundary(row, () => snapshot(row)) : null;
     },
     async maintainBaseline(request) {
       const row = requireRow(request.selector);
-      return await withPermanentTargetFaultBoundary(row, () =>
+      return await withTargetFaultBoundary(row, () =>
         withMutationLocks(
           MEMORY_SPACE_BASELINE_LOCK_PATHS.map((relativePath) => mutationLockKey(row, relativePath)),
           () => maintainMemorySpaceBaseline(row, request.expectedIdentity),
@@ -518,7 +517,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
     },
     async inspectPending(selector, options) {
       const row = requireRow(selector);
-      return await withPermanentTargetFaultBoundary(row, async () => {
+      return await withTargetFaultBoundary(row, async () => {
         const nestedRoots = resolveNestedMemorySystemRoots(row);
         return pendingInputs(row, await memorySystemPendingWork(row, nestedRoots, { signal: options?.signal }));
       });

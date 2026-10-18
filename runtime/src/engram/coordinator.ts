@@ -82,6 +82,7 @@ import {
   recordEngramCheckpoint,
   recordEngramFailureEpisode,
   recordEngramMemorySpaceCooldown,
+  recordEngramMemorySpaceScanCooldown,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
   recoverEngramLeases,
@@ -894,6 +895,11 @@ export class EngramCoordinator {
         await this.failUnscoped(input.slug, isolationReason, failure);
         return false;
       }
+    }
+    // Confined to this Space but retryable, such as a file the gateway may not
+    // read (#13): park this Space alone, as a run's own fault would be.
+    if (isParkableMemorySpaceFailure(failure)) {
+      return await this.parkMemorySpace({ slug: input.slug, trigger: input.trigger }, reason, failure);
     }
     if (input.trigger) {
       await this.failSuspicious(input.trigger, reason, "failed", failure ?? undefined);
@@ -2037,7 +2043,12 @@ export class EngramCoordinator {
       // alone, and let the systemic counter decide whether enough Spaces have
       // failed the same way to pause everyone (#775).
       this.clearRunGuards(trigger.id);
-      await this.parkMemorySpace(trigger, outcome.message, outcome.failure, outcome.pendingSnapshotAfter ?? null);
+      await this.parkMemorySpace(
+        { slug: trigger.slug, trigger },
+        outcome.message,
+        outcome.failure,
+        outcome.pendingSnapshotAfter ?? null,
+      );
       return;
     }
     if (!isPermanentMemorySpaceFailure(outcome.failure)) {
@@ -2159,7 +2170,11 @@ export class EngramCoordinator {
    * run failed, which is a different failure from a model skipping a call.
    */
   private async failUnverifiedCompletion(trigger: EngramQueueItem, reason: string): Promise<void> {
-    await this.parkMemorySpace(trigger, reason, engramUnverifiedCompletionFailure(trigger.slug));
+    await this.parkMemorySpace(
+      { slug: trigger.slug, trigger },
+      reason,
+      engramUnverifiedCompletionFailure(trigger.slug),
+    );
   }
 
   /**
@@ -2168,60 +2183,66 @@ export class EngramCoordinator {
    * backed-off cooldown, stop its own session and tell the operator. The
    * coordinator row and the sibling runs are left alone, unless this park
    * makes the fault systemic: then the store has already taken the global
-   * path in the same transaction and this finishes it.
+   * path in the same transaction and this finishes it. Without a `trigger`
+   * (a check that failed before any run, #13) there is no run to settle or
+   * session to stop, and a Space already parked is left as it is.
    *
    * Every step that cannot be confirmed escalates to the global path exactly
    * as the permanent-fault isolation does, so the fail-closed guarantee is
-   * never weaker than before.
+   * never weaker than before. True when the fault stayed confined to this
+   * Space (or nothing needed doing); false when it went global.
    */
   private async parkMemorySpace(
-    trigger: EngramQueueItem,
+    target: { slug: string; trigger?: EngramQueueItem },
     reason: string,
     failure: EngramFailureClassification,
     pendingSnapshotAfter: readonly string[] | null = null,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const { slug, trigger } = target;
     if (this.failureEpisode) {
       await this.failureEpisode;
-      return;
+      return false;
     }
     let parked: EngramMemorySpaceParkResult;
     try {
-      parked = recordEngramMemorySpaceCooldown(
-        { triggerQueueId: trigger.id, reason, failure, pendingSnapshotAfter, now: this.now() },
-        this.db,
-      );
+      parked = trigger
+        ? recordEngramMemorySpaceCooldown(
+            { triggerQueueId: trigger.id, reason, failure, pendingSnapshotAfter, now: this.now() },
+            this.db,
+          )
+        : recordEngramMemorySpaceScanCooldown({ slug, failure, now: this.now() }, this.db);
     } catch (error) {
-      await this.failSuspicious(
-        trigger,
-        `Engram could not park Memory Space ${JSON.stringify(trigger.slug)}: ${asError(error)}`,
-        "failed",
-        failure,
-      );
-      return;
+      const parkFailure = `Engram could not park Memory Space ${JSON.stringify(slug)}: ${asError(error)}`;
+      if (trigger) {
+        await this.failSuspicious(trigger, parkFailure, "failed", failure);
+      } else {
+        await this.failUnscoped(slug, parkFailure, failure);
+      }
+      return false;
     }
     if (!parked.applied || parked.cooldownUntil === null || parked.signature === null) {
-      return;
+      return true;
     }
     if (parked.systemic) {
-      await this.finishSystemicPause(trigger.slug, failure, parked.signature, parked.systemic);
-      return;
+      await this.finishSystemicPause(slug, failure, parked.signature, parked.systemic);
+      return false;
     }
-    if (trigger.sessionKey) {
+    if (trigger?.sessionKey) {
       try {
         await this.abortSessionsBounded(reason, new Set([trigger.sessionKey]), "Engram target-local session abort");
       } catch (error) {
         await this.failUnscoped(
-          trigger.slug,
+          slug,
           `Engram could not confirm termination of a parked Memory Space's session: ${asError(error)}`,
           failure,
         );
-        return;
+        return false;
       }
     }
     try {
       await this.notifyOperator({
         kind: "memory_cooldown",
-        slug: trigger.slug,
+        slug,
         reason,
         cooldownUntil: parked.cooldownUntil,
         failure,
@@ -2237,6 +2258,7 @@ export class EngramCoordinator {
     }
     this.emitUpdate();
     this.kick();
+    return true;
   }
 
   /**

@@ -45,6 +45,35 @@ export class MemorySpacePermanentFaultError extends Error {
   }
 }
 
+/** Provider-side signal for a fault confined to one Memory Space that a person
+ * can fix and that may clear by itself, such as a file the gateway may not
+ * read. Engram parks that Space alone for a backed-off cooldown, as it does for
+ * any `memory_space` fault that is not certainly permanent, instead of taking
+ * the global safety path; the fault stays retryable. */
+export class MemorySpaceTransientFaultError extends Error {
+  readonly engramFailure: {
+    scope: "memory_space";
+    permanence: "transient";
+    category: string;
+    code: string;
+    reason: string;
+    remediation: string;
+  };
+
+  constructor(
+    details: Omit<MemorySpaceTransientFaultError["engramFailure"], "scope" | "permanence">,
+    options?: { cause?: unknown },
+  ) {
+    super(details.reason, options);
+    this.name = "MemorySpaceTransientFaultError";
+    this.engramFailure = {
+      scope: "memory_space",
+      permanence: "transient",
+      ...details,
+    };
+  }
+}
+
 export type MemorySpaceSelector = { id: string } | { slug: string };
 
 export type MemorySpaceZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";
