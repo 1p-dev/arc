@@ -4118,3 +4118,373 @@ describe("passthrough reaper throughput (#10)", () => {
     expect(state.historyDrops).toEqual([["rereferenced-generation-1"]]);
   });
 });
+
+/**
+ * The state directory was renamed twice under live installs, each older name
+ * left behind as a symlink: on mai ~/.easy and ~/.openclaw point at ~/.1p. A
+ * quarantine made before a rename names its paths under the old name, while
+ * the reaper walks the realpath. Such a manifest drains exactly as one written
+ * under the canonical spelling, and every refusal holds under either (#10).
+ */
+describe("quarantines whose manifests name an old spelling of the state directory (#10)", () => {
+  const OLD_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const NEW_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+  function renamedStateDirectory() {
+    // Realpathed, so the directory the reaper walks is the fixture's own.
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-renamed-")));
+    temporaryDirectories.push(root);
+    const home = path.join(root, "home");
+    const sessions = path.join("agents", "passthrough", "sessions");
+    const real = path.join(home, ".1p", sessions);
+    mkdirSync(real, { recursive: true });
+    writeFileSync(path.join(real, ".keep"), "");
+    // The old name as the rename left it: a relative link beside the new one.
+    symlinkSync(".1p", path.join(home, ".easy"));
+    // Not the store under any spelling: a directory of its own, and a link to it.
+    const elsewhere = path.join(root, "elsewhere");
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, path.join(home, ".elsewhere"));
+    return {
+      home,
+      real,
+      old: path.join(home, ".easy", sessions),
+      outside: [elsewhere, path.join(home, ".elsewhere")],
+    };
+  }
+
+  /** A transcript an earlier build moved aside, with the paths its manifest names spelled under `spelling`. */
+  function movedAside(params: {
+    real: string;
+    spelling: string;
+    name: string;
+    generationId?: string;
+    originalName?: string;
+  }) {
+    const generationId = params.generationId ?? OLD_ID;
+    const fileName = `.passthrough-reaper-${params.name}.quarantine`;
+    const quarantinePath = transcript(path.join(params.real, fileName), generationId);
+    const stat = statSync(quarantinePath);
+    const originalName = params.originalName ?? `${generationId}.jsonl`;
+    return {
+      generationId,
+      quarantinePath,
+      manifestPath: `${quarantinePath}.json`,
+      spelledQuarantinePath: path.join(params.spelling, fileName),
+      originalPath: path.join(params.real, originalName),
+      spelledOriginalPath: path.join(params.spelling, originalName),
+      observation: { size: stat.size, mtimeMs: stat.mtimeMs, dev: stat.dev, ino: stat.ino },
+    };
+  }
+
+  function withOtherCandidates(snapshot: ChatTrashProofSnapshotV1, otherCandidates: string[]) {
+    return {
+      ...snapshot,
+      generations: snapshot.generations.map((generation) => ({
+        ...generation,
+        candidatePaths: [...generation.candidatePaths, ...otherCandidates],
+      })),
+    };
+  }
+
+  /**
+   * Its manifest, as the earlier build wrote it. `cleanup` makes it the one
+   * that owns the proof; `otherCandidates` are candidate paths the proof also
+   * names, as the minter adds the legacy `<configHome>/sessions` one to each.
+   */
+  function writeManifest(
+    quarantine: ReturnType<typeof movedAside>,
+    params: {
+      observedAtMs: number;
+      cleanup?: { variants: string[]; siblings: string[]; otherCandidates?: string[] };
+    },
+  ): string {
+    const sessionKey = `agent:passthrough:openai:${quarantine.generationId}`;
+    const cleanup = params.cleanup && {
+      proof: withOtherCandidates(
+        proof({
+          key: sessionKey,
+          currentId: quarantine.generationId,
+          generations: [
+            {
+              sessionId: quarantine.generationId,
+              variants: params.cleanup.variants.map((variant) => ({
+                path: variant,
+                kind: variant.includes(".deleted.") ? ("deleted" as const) : ("live" as const),
+              })),
+            },
+          ],
+        }),
+        params.cleanup.otherCandidates ?? [],
+      ),
+      siblingQuarantinePaths: params.cleanup.siblings,
+    };
+    writeFileSync(
+      quarantine.manifestPath,
+      JSON.stringify({
+        version: 1,
+        sessionKey,
+        generationId: quarantine.generationId,
+        originalPath: quarantine.spelledOriginalPath,
+        observedAtMs: params.observedAtMs,
+        revalidations: 0,
+        failures: 0,
+        observation: quarantine.observation,
+        ...(cleanup ? { cleanup } : {}),
+      }),
+    );
+    return sessionKey;
+  }
+
+  function drainingHarness(real: string, at: number) {
+    const state = harness({ directory: real, proofByKey: new Map() });
+    state.dependencies.now = () => at;
+    state.dependencies.captureMetadataIdentity = noMetadata;
+    return state;
+  }
+
+  it.runIf(process.platform !== "win32")(
+    "drains a mature quarantine whose manifest names the old spelling, and removes its transcript",
+    async () => {
+      const store = renamedStateDirectory();
+      const quarantine = movedAside({ real: store.real, spelling: store.old, name: "renamed" });
+      writeManifest(quarantine, {
+        observedAtMs: NOW,
+        cleanup: { variants: [quarantine.spelledOriginalPath], siblings: [quarantine.spelledQuarantinePath] },
+      });
+      const state = drainingHarness(store.real, NOW + 3 * HOUR_MS);
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(result).toMatchObject({
+        drainedQuarantines: 1,
+        undrainedQuarantines: 0,
+        stopReason: "backlog_empty",
+      });
+      expect(existsSync(quarantine.quarantinePath)).toBe(false);
+      expect(existsSync(quarantine.manifestPath)).toBe(false);
+      expect(readdirSync(store.real)).toEqual([".keep"]);
+      expect(state.historyDrops).toEqual([[OLD_ID]]);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "waits for a sibling spelled under the old name while its manifest exists, and drains once it has gone",
+    async () => {
+      const store = renamedStateDirectory();
+      const drainAt = NOW + 3 * HOUR_MS;
+      // Two variants of one generation moved aside together: the deleted
+      // archive first, then the live transcript, which owns the cleanup.
+      const sibling = movedAside({
+        real: store.real,
+        spelling: store.old,
+        name: "a-deleted",
+        originalName: `${OLD_ID}.jsonl.deleted.1784000000000`,
+      });
+      const owner = movedAside({ real: store.real, spelling: store.old, name: "b-live" });
+      writeManifest(sibling, { observedAtMs: drainAt - 10 * MINUTE_MS });
+      writeManifest(owner, {
+        observedAtMs: NOW,
+        cleanup: {
+          variants: [sibling.spelledOriginalPath, owner.spelledOriginalPath],
+          siblings: [sibling.spelledQuarantinePath, owner.spelledQuarantinePath],
+        },
+      });
+      const everyFile = [sibling, owner].flatMap(({ quarantinePath, manifestPath }) => [
+        quarantinePath,
+        manifestPath,
+      ]);
+
+      // The sibling is still inside its grace, so its manifest is there.
+      const waiting = drainingHarness(store.real, drainAt);
+      const first = await reapPassthroughSessionsOnce(waiting.log, waiting.dependencies);
+
+      expect(first).toMatchObject({ drainedQuarantines: 0, undrainedQuarantines: 1 });
+      expect(everyFile.filter((file) => existsSync(file))).toEqual(everyFile);
+      expect(waiting.historyDrops).toEqual([]);
+
+      // Past the sibling's grace it drains, and the owner after it in the same run.
+      const draining = drainingHarness(store.real, drainAt + 3 * HOUR_MS);
+      const second = await reapPassthroughSessionsOnce(draining.log, draining.dependencies);
+
+      expect(second).toMatchObject({ drainedQuarantines: 2, undrainedQuarantines: 0 });
+      expect(readdirSync(store.real)).toEqual([".keep"]);
+      expect(draining.historyDrops).toEqual([[OLD_ID]]);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "still refuses a sibling that is outside the store under every spelling",
+    async () => {
+      const store = renamedStateDirectory();
+      // One manifest for each way out: the outside directory by its own name,
+      // and through a link. Each lists its own quarantine first, under the old
+      // name, so the refusal cannot hide behind a wait on itself.
+      const refused = store.outside.map((outside, index) => {
+        const quarantine = movedAside({
+          real: store.real,
+          spelling: store.old,
+          name: `outside-${index}`,
+          generationId: index === 0 ? OLD_ID : NEW_ID,
+        });
+        writeManifest(quarantine, {
+          observedAtMs: NOW,
+          cleanup: {
+            variants: [quarantine.spelledOriginalPath],
+            siblings: [
+              quarantine.spelledQuarantinePath,
+              path.join(outside, `.passthrough-reaper-elsewhere-${index}.quarantine`),
+            ],
+          },
+        });
+        return quarantine;
+      });
+      const state = drainingHarness(store.real, NOW + 3 * HOUR_MS);
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(result).toMatchObject({ drainedQuarantines: 0, undrainedQuarantines: 2 });
+      // Preserved: each transcript stays aside, and its manifest is retired.
+      for (const quarantine of refused) {
+        expect(existsSync(quarantine.quarantinePath)).toBe(true);
+        expect(existsSync(quarantine.manifestPath)).toBe(false);
+      }
+      expect(readdirSync(store.real).filter((name) => name.endsWith(".preserved"))).toHaveLength(2);
+      expect(state.historyDrops).toEqual([]);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "restores a quarantine whose session is referenced again to the canonical original path",
+    async () => {
+      const store = renamedStateDirectory();
+      const quarantine = movedAside({ real: store.real, spelling: store.old, name: "owned" });
+      const sessionKey = writeManifest(quarantine, {
+        observedAtMs: NOW,
+        cleanup: { variants: [quarantine.spelledOriginalPath], siblings: [quarantine.spelledQuarantinePath] },
+      });
+      const state = drainingHarness(store.real, NOW + 3 * HOUR_MS);
+      // A live writer holds the session again, so it is owed its transcript back.
+      state.store.set(sessionKey, { sessionId: OLD_ID, updatedAt: LIVE_AT });
+      // While the old name points at the store both spellings land in one
+      // place. It moves on to another directory as the drain reads the Store,
+      // after the manifest was read: the restore must go where the store is.
+      const decoy = path.join(store.home, ".decoy", "agents", "passthrough", "sessions");
+      mkdirSync(decoy, { recursive: true });
+      const readStoreEntry = state.dependencies.readStoreEntry;
+      let moved = false;
+      state.dependencies.readStoreEntry = (storePath, key) => {
+        if (!moved) {
+          moved = true;
+          const next = path.join(store.home, ".easy-next");
+          symlinkSync(".decoy", next);
+          renameSync(next, path.join(store.home, ".easy"));
+        }
+        return readStoreEntry(storePath, key);
+      };
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(moved).toBe(true);
+      expect(result).toMatchObject({ drainedQuarantines: 0, undrainedQuarantines: 1 });
+      expect(readFileSync(quarantine.originalPath, "utf8")).toContain(OLD_ID);
+      expect(existsSync(quarantine.quarantinePath)).toBe(false);
+      expect(existsSync(quarantine.manifestPath)).toBe(false);
+      expect(readdirSync(decoy)).toEqual([]);
+      expect(state.historyDrops).toEqual([]);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "confirms an old-spelled proof against the batch's one listing, under the walked directory's spelling",
+    async () => {
+      const store = renamedStateDirectory();
+      // Drained in one batch: a quarantine an earlier build made under the old
+      // name, and one made under the canonical name.
+      const old = movedAside({ real: store.real, spelling: store.old, name: "old", generationId: OLD_ID });
+      const current = movedAside({
+        real: store.real,
+        spelling: store.real,
+        name: "current",
+        generationId: NEW_ID,
+      });
+      for (const quarantine of [old, current]) {
+        writeManifest(quarantine, {
+          observedAtMs: NOW,
+          cleanup: { variants: [quarantine.spelledOriginalPath], siblings: [quarantine.spelledQuarantinePath] },
+        });
+      }
+      const state = drainingHarness(store.real, NOW + 3 * HOUR_MS);
+      // The real absence check, against its real listing.
+      state.dependencies.verifyAbsence = verifyCapturedChatTrashGenerationsAbsent;
+      const listedDirectories: string[][] = [];
+      state.dependencies.prepareAbsenceCheck = async (snapshots) => {
+        const listing = await prepareChatTrashAbsenceCheck(snapshots);
+        listedDirectories.push([...listing.namesByDirectory.keys()]);
+        return listing;
+      };
+      const readdirSyncCalls = vi.spyOn(fs, "readdirSync");
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      const listedSynchronously = readdirSyncCalls.mock.calls.filter(([directory]) =>
+        [store.real, store.old].includes(path.resolve(String(directory))),
+      ).length;
+      readdirSyncCalls.mockRestore();
+
+      expect(result).toMatchObject({ drainedQuarantines: 2, undrainedQuarantines: 0 });
+      expect(state.historyDrops.flat().toSorted()).toEqual([OLD_ID, NEW_ID]);
+      // One listing, of one directory, under the spelling the walk uses.
+      expect(listedDirectories).toEqual([[store.real]]);
+      expect(listedSynchronously).toBe(0);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "asks the filesystem about the store once for an old-spelled manifest, and not at all for a canonical one",
+    async () => {
+      const store = renamedStateDirectory();
+      // The candidate every proof also names, which is never inside the store.
+      const legacy = path.join(store.home, ".1p", "sessions");
+      const current = movedAside({
+        real: store.real,
+        spelling: store.real,
+        name: "current",
+        generationId: NEW_ID,
+      });
+      const old = movedAside({ real: store.real, spelling: store.old, name: "old", generationId: OLD_ID });
+      for (const quarantine of [current, old]) {
+        writeManifest(quarantine, {
+          observedAtMs: NOW,
+          cleanup: {
+            variants: [quarantine.spelledOriginalPath],
+            siblings: [quarantine.spelledQuarantinePath],
+            otherCandidates: [path.join(legacy, `${quarantine.generationId}.jsonl`)],
+          },
+        });
+      }
+      const state = drainingHarness(store.real, NOW + 3 * HOUR_MS);
+      // The real absence check, so every probe in the run is the code's own.
+      state.dependencies.prepareAbsenceCheck = prepareChatTrashAbsenceCheck;
+      state.dependencies.verifyAbsence = verifyCapturedChatTrashGenerationsAbsent;
+      const realpathSyncCalls = vi.spyOn(fs, "realpathSync");
+      const existsSyncCalls = vi.spyOn(fs, "existsSync");
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+      const asked = (calls: unknown[][]) =>
+        calls
+          .map(([target]) => path.resolve(String(target)))
+          .filter((target) => target === store.home || target.startsWith(`${store.home}${path.sep}`));
+      const realpathed = asked(realpathSyncCalls.mock.calls);
+      const probed = asked(existsSyncCalls.mock.calls);
+      realpathSyncCalls.mockRestore();
+      existsSyncCalls.mockRestore();
+
+      expect(result).toMatchObject({ drainedQuarantines: 2, undrainedQuarantines: 0 });
+      expect(state.historyDrops.flat().toSorted()).toEqual([OLD_ID, NEW_ID]);
+      // One fallback, for the directory the old-spelled originalPath is in:
+      // the store directory and the old name, each resolved once.
+      expect(realpathed).toEqual([store.real, store.old]);
+      expect(new Set(probed)).toEqual(new Set([store.real, store.old]));
+    },
+  );
+});

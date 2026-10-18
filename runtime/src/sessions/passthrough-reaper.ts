@@ -172,6 +172,11 @@ type QuarantineObservation = {
   ino: number;
 };
 
+/**
+ * Its paths are spelled as the store directory was when it was written, which
+ * an older manifest can name by a name the directory no longer has. The drain
+ * compares and probes them only through manifestPathSpelling.
+ */
 type QuarantineManifestV1 = {
   version: 1;
   sessionKey: string;
@@ -365,6 +370,119 @@ function isReapableSessionKey(sessionKey: string): boolean {
 function isInsideDirectory(directory: string, filePath: string): boolean {
   const relative = relativeWithin(directory, filePath);
   return relative !== null && relative.length > 0;
+}
+
+/**
+ * `filePath` spelled under `canonicalDirectory`, the realpath the manifest walk
+ * lists, or null when it is not written in resolved form or its parent is not
+ * inside that directory by `parentWithin`'s rule.
+ *
+ * The state directory has moved under live installs (~/.openclaw, then ~/.easy,
+ * now ~/.1p, each older name left behind as a symlink), and a quarantine
+ * manifest keeps the paths it was written with. Compared as strings with the
+ * paths the walk builds, such a manifest never recognised its own quarantine
+ * among its siblings and waited on itself for ever (#10).
+ *
+ * Only the parent is asked about: the last component is kept as written, so a
+ * symlink there is judged by the checks that follow and never followed here.
+ * The joined path is under `canonicalDirectory` by construction, so whether it
+ * is strictly inside is a question of strings.
+ */
+function canonicalEntryPath(
+  canonicalDirectory: string,
+  filePath: string,
+  parentWithin: (parent: string) => string | null,
+): string | null {
+  if (path.resolve(filePath) !== filePath) {
+    return null;
+  }
+  const parent = parentWithin(path.dirname(filePath));
+  if (parent === null) {
+    return null;
+  }
+  const canonical = path.join(canonicalDirectory, parent, path.basename(filePath));
+  const relative = relativeWithin(canonicalDirectory, canonical, { realpath: false });
+  return relative !== null && relative.length > 0 ? canonical : null;
+}
+
+/**
+ * Every path one quarantine manifest names, spelled under `canonicalDirectory`
+ * (canonicalEntryPath), so a manifest written under any alias drains exactly
+ * as one written under the canonical spelling. The drain reads its paths
+ * through this once and compares and probes only these spellings.
+ *
+ * The filesystem is asked about one directory at most: the one originalPath
+ * is in, with relativeWithin's realpath fallback, the containment rule
+ * isInsideDirectory uses. Its remainder is reused for every other path written
+ * in that same directory, which holds a manifest's sibling quarantines and its
+ * proof's store paths, since each quarantine is minted beside its transcript.
+ * A manifest under the canonical spelling places it lexically and makes no
+ * system call; one under an old name pays one fallback per visit.
+ *
+ * A path in any other directory is asked about by its own rule. A sibling
+ * keeps containment's realpath fallback, so one outside the store under every
+ * spelling is null and cleanupSiblingsState still reports "unsafe". A proof
+ * path is placed lexically only and otherwise stays as written: every proof
+ * carries the legacy `<configHome>/sessions` candidate, which is never inside
+ * the store, and a fallback for it on every visit would only be thrown away.
+ * A proof path under some other alias of the store therefore keeps its
+ * spelling, and the absence check lists that directory under it, as it did
+ * before any proof was respelled.
+ */
+function manifestPathSpelling(
+  canonicalDirectory: string,
+  writtenOriginalPath: string,
+): {
+  originalPath: string | null;
+  sibling: (filePath: string) => string | null;
+  proofPath: (filePath: string) => string;
+} {
+  const originalParent = path.dirname(writtenOriginalPath);
+  let originalRemainder: string | null | undefined;
+  const parentWithin =
+    (realpath: boolean) =>
+    (parent: string): string | null => {
+      if (parent !== originalParent) {
+        return relativeWithin(canonicalDirectory, parent, { realpath });
+      }
+      if (originalRemainder === undefined) {
+        originalRemainder = relativeWithin(canonicalDirectory, parent);
+      }
+      return originalRemainder;
+    };
+  const contained = parentWithin(true);
+  const lexical = parentWithin(false);
+  return {
+    originalPath: canonicalEntryPath(canonicalDirectory, writtenOriginalPath, contained),
+    sibling: (filePath) => canonicalEntryPath(canonicalDirectory, filePath, contained),
+    proofPath: (filePath) => canonicalEntryPath(canonicalDirectory, filePath, lexical) ?? filePath,
+  };
+}
+
+/**
+ * A manifest's cleanup proof with its paths spelled by `spell`
+ * (manifestPathSpelling). A batch's absence checks share one listing keyed by
+ * directory, so a proof under an old spelling would have the directory listed
+ * a second time. The parse does not look inside a proof, so one whose shape is
+ * not a snapshot's goes on as written, for the absence check to refuse as it
+ * always has.
+ */
+function canonicalProofPaths(
+  proof: ChatTrashProofSnapshotV1,
+  spell: (filePath: string) => string,
+): ChatTrashProofSnapshotV1 {
+  try {
+    return {
+      ...proof,
+      generations: proof.generations.map((generation) => ({
+        ...generation,
+        candidatePaths: generation.candidatePaths.map(spell),
+        variants: generation.variants.map((variant) => ({ ...variant, path: spell(variant.path) })),
+      })),
+    };
+  } catch {
+    return proof;
+  }
 }
 
 type ProofDisposition = "deletable" | "fresh" | "unproven";
@@ -1104,16 +1222,19 @@ async function restoreForOwnedReference(params: {
   }
 }
 
+/**
+ * Whether every other quarantine of the manifest's proof is gone. Each sibling
+ * comes spelled under the store directory, or null for one outside it under
+ * every spelling, so the manifest knows its own quarantine however its paths
+ * were written, and still waits for a sibling written under another name.
+ */
 async function cleanupSiblingsState(params: {
-  manifest: QuarantineManifestV1;
+  siblingQuarantinePaths: readonly (string | null)[];
   quarantinePath: string;
-  canonicalStoreDirectory: string;
   deps: PassthroughReaperDependencies;
 }): Promise<"ready" | "wait" | "unsafe"> {
-  const siblings = params.manifest.cleanup?.siblingQuarantinePaths ?? [];
-  for (const siblingRaw of siblings) {
-    const sibling = path.resolve(siblingRaw);
-    if (sibling !== siblingRaw || !isInsideDirectory(params.canonicalStoreDirectory, sibling)) {
+  for (const sibling of params.siblingQuarantinePaths) {
+    if (sibling === null) {
       return "unsafe";
     }
     if (sibling === params.quarantinePath) {
@@ -1184,14 +1305,24 @@ async function drainQuarantineManifest(params: {
     return "handled";
   }
 
-  const originalPath = path.resolve(manifest.originalPath);
-  if (originalPath !== manifest.originalPath || !isInsideDirectory(canonicalStoreDirectory, originalPath)) {
+  // Every path the manifest names is read under the spelling of the directory
+  // the walk lists, and only those spellings are compared or probed from here
+  // on. The manifest keeps its own spelling: a rewrite below writes it as it
+  // was read (#10).
+  const spelling = manifestPathSpelling(canonicalStoreDirectory, manifest.originalPath);
+  const originalPath = spelling.originalPath;
+  if (originalPath === null) {
     await retireQuarantineManifest(manifestPath, deps);
     return "handled";
   }
   if (now - manifest.observedAtMs < QUARANTINE_GRACE_MS) {
     return "skipped";
   }
+  // Past the grace, so a young manifest never pays for its proof's paths.
+  const cleanup = manifest.cleanup && {
+    proof: canonicalProofPaths(manifest.cleanup.proof, spelling.proofPath),
+    siblingQuarantinePaths: manifest.cleanup.siblingQuarantinePaths.map(spelling.sibling),
+  };
 
   let stat: Awaited<ReturnType<typeof fs.lstat>>;
   try {
@@ -1279,9 +1410,8 @@ async function drainQuarantineManifest(params: {
   let siblingState: "ready" | "wait" | "unsafe";
   try {
     siblingState = await cleanupSiblingsState({
-      manifest,
+      siblingQuarantinePaths: cleanup?.siblingQuarantinePaths ?? [],
       quarantinePath,
-      canonicalStoreDirectory,
       deps,
     });
   } catch {
@@ -1347,8 +1477,8 @@ async function drainQuarantineManifest(params: {
     }
     await deps.unlink(quarantinePath);
     await removeFileBestEffort(manifestPath, deps);
-    if (manifest.cleanup) {
-      params.pendingAbsence.push({ proof: manifest.cleanup.proof, label: "delayed" });
+    if (cleanup) {
+      params.pendingAbsence.push({ proof: cleanup.proof, label: "delayed" });
     }
     return "drained";
   } catch {
