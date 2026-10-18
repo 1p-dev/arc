@@ -260,7 +260,7 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
-import { createEmbeddedRunQueueHandle, isAgentSessionStreaming } from "./queue-handle.js";
+import { createEmbeddedRunQueueHandle, isAgentSessionStreaming, resolveRunSteeringClosure } from "./queue-handle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
@@ -3530,10 +3530,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           to: params.messageTo,
           threadId: params.messageThreadId,
         },
-        // The owner's one turn in a chat another instance opened holds the
-        // owner's tools, and a scheduled task's run in an existing chat is the
-        // job's run, so no other message joins either mid-turn (`runs.ts`).
-        closedToSteering: params.ownerAuthoritySource === "owner-turn" ? "owner-turn" : params.closedToSteering,
+        // An owner turn, a scheduled task's run and a passive system-entry
+        // turn take no other message mid-turn (`resolveRunSteeringClosure`).
+        closedToSteering: resolveRunSteeringClosure(params),
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 

@@ -5,6 +5,7 @@ import {
   type EmbeddedRunOrigin,
   type EmbeddedRunSteeringClosure,
 } from "../runs.js";
+import type { RunEmbeddedPiAgentParams } from "./params.js";
 
 /**
  * Whether pi is running a turn on `session` that a mid-turn steer can join.
@@ -26,6 +27,40 @@ import {
  */
 export function isAgentSessionStreaming(session: Pick<AgentSession, "isStreaming" | "agent">): boolean {
   return session.isStreaming || session.agent.state.isStreaming;
+}
+
+/**
+ * Why the attempt's run takes no mid-turn message, or undefined when it takes
+ * them (`runs.ts` `EmbeddedRunSteeringClosure`). The owner's one turn in a chat
+ * another instance opened holds the owner's tools, a scheduled task's run in an
+ * existing chat is the job's run, and a typed system-entry turn run without
+ * tools or with its reply hidden would answer a message that joined it without
+ * tools, or not at all; so no other message joins any of them mid-turn, and
+ * each waits for a turn of its own. A model-fallback continuation of an
+ * ordinary turn, and a system-entry turn with tools and a visible reply, stay
+ * open.
+ */
+export function resolveRunSteeringClosure(
+  params: Pick<
+    RunEmbeddedPiAgentParams,
+    | "ownerAuthoritySource"
+    | "closedToSteering"
+    | "inputSystemEntry"
+    | "inputSystemEntries"
+    | "disableTools"
+    | "suppressAssistantDisplay"
+  >,
+): EmbeddedRunSteeringClosure | undefined {
+  if (params.ownerAuthoritySource === "owner-turn") {
+    return "owner-turn";
+  }
+  if (params.closedToSteering) {
+    return params.closedToSteering;
+  }
+  const systemEntryTurn = params.inputSystemEntry !== undefined || (params.inputSystemEntries?.length ?? 0) > 0;
+  return systemEntryTurn && (params.disableTools || params.suppressAssistantDisplay)
+    ? "passive-system-entry"
+    : undefined;
 }
 
 /**

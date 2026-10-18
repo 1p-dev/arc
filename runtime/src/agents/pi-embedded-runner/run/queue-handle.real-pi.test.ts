@@ -12,12 +12,12 @@ import type { TeamChatRecord } from "../../../sessions/team-chat.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
 import { __testingPendingSteers } from "../../steering-pending.js";
-import { steerIntoActiveRun } from "../../steering.js";
+import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../../steering.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
-import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../runs.js";
+import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
-import { createEmbeddedRunQueueHandle } from "./queue-handle.js";
+import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure } from "./queue-handle.js";
 
 /**
  * A run pi starts through `agent.continue()` takes a mid-turn steer like any
@@ -248,12 +248,17 @@ function seedFailedTurn(session: AgentSession, sessionManager: SessionManager) {
 }
 
 /** Register the run the way the attempt does, before pi starts it. */
-function registerRun(session: AgentSession, isCompacting: () => boolean = () => false) {
+function registerRun(
+  session: AgentSession,
+  isCompacting: () => boolean = () => false,
+  options: { closedToSteering?: EmbeddedRunSteeringClosure; provider?: string } = {},
+) {
   const handle = createEmbeddedRunQueueHandle({
     session,
     isCompacting,
     abort: () => {},
-    origin: { provider: "webchat" },
+    origin: { provider: options.provider ?? "webchat" },
+    closedToSteering: options.closedToSteering,
   });
   setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "general");
   return handle;
@@ -322,6 +327,38 @@ async function armedReplyAcrossRun(
   return turn.calls;
 }
 
+/** A webchat message from the same chat, as chat.ts's mid-turn steer sends it: refused reason or "pushed". */
+function offerWebchatMessage(text: string): string | undefined {
+  let refusal: string | undefined;
+  const pushed = steerIntoActiveRun(SESSION_ID, text, {
+    source: "user",
+    steerId: `user-${text}`,
+    displayText: text,
+    origin: { provider: "webchat" },
+    sessionKey: SESSION_KEY,
+    onRejected: (reason) => {
+      refusal = reason;
+    },
+  });
+  return pushed ? "pushed" : refusal;
+}
+
+/** A work-bearing timer callback from the session-input drain: refused reason or "pushed". */
+function offerTimerCallback(text: string): string | undefined {
+  let refusal: string | undefined;
+  const pushed = steerSystemEntryIntoActiveRun(
+    SESSION_ID,
+    { type: "timer-callback", text, idempotencyKey: `timer:${text}` },
+    {
+      sessionKey: SESSION_KEY,
+      onRejected: (reason) => {
+        refusal = reason;
+      },
+    },
+  );
+  return pushed ? "pushed" : refusal;
+}
+
 afterEach(() => {
   __testingArmedSteers.reset();
   __testingPendingSteers.reset();
@@ -379,6 +416,61 @@ describe("a run's queue handle with the real pi session", () => {
 
     expect(calls).toHaveLength(2);
     expect(calls[1]?.some((text) => text.includes("REPLY_FROM_MAIN"))).toBe(true);
+  });
+
+  describe("a typed system-entry turn run without tools or with its reply hidden", () => {
+    it.each([
+      ["without tools", { disableTools: true }],
+      ["with its reply hidden, as the voice prime is", { suppressAssistantDisplay: true }],
+    ])("is closed to mid-turn messages when it runs %s, so each keeps a turn of its own", async (_label, passive) => {
+      const sessionManager = SessionManager.inMemory("queue-handle-passive");
+      const turn = createScriptedTurn();
+      const session = await createSession(turn, sessionManager);
+      const input = {
+        type: "mode-change" as const,
+        text: "Voice call started.",
+        idempotencyKey: "queue-handle:passive",
+      };
+      const closure = resolveRunSteeringClosure({ inputSystemEntry: input, ...passive });
+      // Registered as the voice prime is: its own origin, on the chat's session key.
+      const handle = registerRun(session, () => false, { closedToSteering: closure, provider: "voice" });
+
+      const run = runInputSystemEntryTurn({ session, sessionManager, input, disableTools: passive.disableTools });
+      await turn.toolStarted;
+      // Before the closure each was pushed into this turn: the user's text and
+      // the callback reached a model call with no tools, or a hidden reply.
+      expect(closure).toBe("passive-system-entry");
+      expect(offerWebchatMessage("USER_MESSAGE")).toBe("origin_mismatch");
+      expect(offerTimerCallback("TIMER_WORK")).toBe("origin_mismatch");
+      expect(offerNow("TEAMMATE_REPLY")).toBe("origin_mismatch");
+      turn.releaseTool();
+      await run;
+
+      expect(turn.calls.flat().some((text) => /USER_MESSAGE|TIMER_WORK|TEAMMATE_REPLY/u.test(text))).toBe(false);
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+
+    it("leaves a system-entry turn with tools and a visible reply, and a fallback continuation, open", () => {
+      const input = { type: "timer-callback" as const, text: "Check the build.", idempotencyKey: "queue-handle:open" };
+      expect(resolveRunSteeringClosure({ inputSystemEntry: input })).toBeUndefined();
+      expect(resolveRunSteeringClosure({ inputSystemEntries: [input] })).toBeUndefined();
+      // An ordinary turn's fallback continuation carries no system-entry input.
+      expect(resolveRunSteeringClosure({ disableTools: true })).toBeUndefined();
+      expect(resolveRunSteeringClosure({ suppressAssistantDisplay: true })).toBeUndefined();
+      expect(resolveRunSteeringClosure({ inputSystemEntries: [input], disableTools: true })).toBe(
+        "passive-system-entry",
+      );
+      expect(
+        resolveRunSteeringClosure({ inputSystemEntry: input, disableTools: true, ownerAuthoritySource: "owner-turn" }),
+      ).toBe("owner-turn");
+      expect(
+        resolveRunSteeringClosure({
+          inputSystemEntry: input,
+          suppressAssistantDisplay: true,
+          closedToSteering: "scheduled-task",
+        }),
+      ).toBe("scheduled-task");
+    });
   });
 
   it("refuses a steer before a continuation run starts, while it compacts and once it has ended", async () => {

@@ -38,8 +38,14 @@ export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "com
  *   (`sessionTarget` `current` or `session:<key>`). Its run is the job's run,
  *   timed and judged by the job, so a message that joined it would keep it
  *   going past its own answer and be cut off with it at the job's timeout.
+ * - `passive-system-entry`: a typed system-entry turn run without tools or
+ *   with its reply hidden, such as the voice prime (`mode-change`, no
+ *   delivery). A message that joined it would be handled without tools, or
+ *   answered into a hidden reply that is never delivered, so the user's
+ *   message would look unanswered and a work-bearing callback would lose its
+ *   tools (`engram/runtime-policy.ts`).
  */
-export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task";
+export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task" | "passive-system-entry";
 
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
