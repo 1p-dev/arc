@@ -99,9 +99,12 @@ export type CaptureChatTrashProofParams = {
   captureContext?: ChatTrashProofCaptureContext;
 };
 
+/**
+ * One directory's listing, indexed. Each list holds names in name order; the
+ * maps are only ever read with `get`, so the order of their keys means nothing.
+ */
 type DirectoryInventory = {
   directory: string;
-  names: string[];
   namesByCandidateBase: Map<string, string[]>;
   namesBySessionId: Map<string, string[]>;
   resetNamesByTimestamp: Map<number, string[]>;
@@ -119,7 +122,10 @@ export type ChatTrashProofCaptureContext = {
   readonly stats: ChatTrashProofCaptureStats;
 };
 
-/** Reuse immutable directory listings across one proof-capture pass. */
+/**
+ * Reuse immutable directory listings across one proof-capture pass.
+ * prepareChatTrashProofCapture fills it without blocking the event loop.
+ */
 export function createChatTrashProofCaptureContext(): ChatTrashProofCaptureContext {
   return {
     inventories: new Map(),
@@ -484,6 +490,86 @@ function createEvidence(): MutableEvidence {
   };
 }
 
+/** An inventory being filled, with the lists that hold more than one name. */
+type InventoryBuild = {
+  inventory: DirectoryInventory;
+  indexedNames: number;
+  sharedLists: string[][];
+};
+
+function newInventoryBuild(directory: string): InventoryBuild {
+  return {
+    inventory: {
+      directory,
+      namesByCandidateBase: new Map(),
+      namesBySessionId: new Map(),
+      resetNamesByTimestamp: new Map(),
+    },
+    indexedNames: 0,
+    sharedLists: [],
+  };
+}
+
+function addInventoryName<K>(build: InventoryBuild, map: Map<K, string[]>, key: K, name: string): void {
+  const names = map.get(key);
+  if (!names) {
+    map.set(key, [name]);
+    return;
+  }
+  names.push(name);
+  if (names.length === 2) {
+    build.sharedLists.push(names);
+  }
+}
+
+/** Index one listed file name. Its lists stay in listing order until they are sorted. */
+function indexInventoryName(build: InventoryBuild, name: string): void {
+  const { inventory } = build;
+  build.indexedNames += 1;
+  const sessionId = parseUsageCountedSessionIdFromFileName(name);
+  if (sessionId) {
+    addInventoryName(build, inventory.namesBySessionId, sessionId, name);
+  }
+  const deletedMarker = name.lastIndexOf(".deleted.");
+  const resetMarker = name.lastIndexOf(".reset.");
+  const archiveMarker = Math.max(deletedMarker, resetMarker);
+  addInventoryName(
+    build,
+    inventory.namesByCandidateBase,
+    archiveMarker > 0 ? name.slice(0, archiveMarker) : name,
+    name,
+  );
+  const resetTimestamp = parseSessionArchiveTimestamp(name, "reset");
+  if (resetTimestamp !== null) {
+    addInventoryName(build, inventory.resetNamesByTimestamp, resetTimestamp, name);
+  }
+}
+
+/**
+ * Name order for a list filled from readdirSync. Until #10 the whole listing
+ * was sorted with this and the lists filled from it; sorting each list on its
+ * own gives the same lists, ties included, because the sort is stable and a
+ * stable sort leaves any subset of the listing in the order a stable sort of
+ * that subset alone gives. On a passthrough directory of 107,000 entries
+ * nearly every list holds one name, so a few short lists are sorted instead
+ * of the whole directory.
+ */
+function compareNames(left: string, right: string): number {
+  return left.localeCompare(right);
+}
+
+/**
+ * The same order for a list filled in any listing order. readdirSync's
+ * listing comes back in byte order (libuv sorts it with strcmp), so names the
+ * collation ties stay in byte order, and this breaks ties the same way. A
+ * name's UTF-8 is its bytes on disk unless they were not valid UTF-8, which
+ * leaves a U+FFFD in it; the asynchronous inventory hands such a directory
+ * back to the synchronous scan.
+ */
+function compareNamesFromAnyListing(left: string, right: string): number {
+  return left.localeCompare(right) || Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}
+
 function scanDirectory(
   directoryValue: string,
   inventories: Map<string, DirectoryInventory>,
@@ -498,48 +584,92 @@ function scanDirectory(
     }
     return existing;
   }
-  const inventory: DirectoryInventory = {
-    directory,
-    names: [],
-    namesByCandidateBase: new Map(),
-    namesBySessionId: new Map(),
-    resetNamesByTimestamp: new Map(),
-  };
+  const build = newInventoryBuild(directory);
+  const inventory = build.inventory;
   inventories.set(directory, inventory);
   try {
-    inventory.names = fs
+    const names = fs
       .readdirSync(directory, { withFileTypes: true })
       .filter((entry) => entry.isFile() || entry.isSymbolicLink())
-      .map((entry) => entry.name)
-      .toSorted((left, right) => left.localeCompare(right));
+      .map((entry) => entry.name);
     if (stats) {
       stats.directoryScans += 1;
-      stats.indexedNames += inventory.names.length;
+      stats.indexedNames += names.length;
     }
-    const addName = <K>(map: Map<K, string[]>, key: K, name: string): void => {
-      const names = map.get(key) ?? [];
-      names.push(name);
-      map.set(key, names);
-    };
-    for (const name of inventory.names) {
-      const sessionId = parseUsageCountedSessionIdFromFileName(name);
-      if (sessionId) {
-        addName(inventory.namesBySessionId, sessionId, name);
-      }
-      const deletedMarker = name.lastIndexOf(".deleted.");
-      const resetMarker = name.lastIndexOf(".reset.");
-      const archiveMarker = Math.max(deletedMarker, resetMarker);
-      addName(inventory.namesByCandidateBase, archiveMarker > 0 ? name.slice(0, archiveMarker) : name, name);
-      const resetTimestamp = parseSessionArchiveTimestamp(name, "reset");
-      if (resetTimestamp !== null) {
-        addName(inventory.resetNamesByTimestamp, resetTimestamp, name);
-      }
+    for (const name of names) {
+      indexInventoryName(build, name);
+    }
+    for (const list of build.sharedLists) {
+      list.sort(compareNames);
     }
   } catch (error) {
     inventory.scanError = error;
     addProbeError(evidence, directory, "readdir", error);
   }
   return inventory;
+}
+
+// Entries the asynchronous inventory indexes, and shared lists it sorts,
+// between two turns of the event loop: well under a millisecond of work each.
+const INVENTORY_YIELD_EVERY = 512;
+// Entries one asynchronous read hands back; the read runs off the main thread.
+// Much larger is slower, not faster: Node hands buffered entries out with an
+// array shift, and 16,384 took a 107,000-entry listing from 0.3s to 1.3s.
+const INVENTORY_READ_BUFFER = 1_024;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/**
+ * The inventory scanDirectory builds, built without blocking the event loop:
+ * the directory is read asynchronously, and the indexing and sorting yield
+ * every INVENTORY_YIELD_EVERY entries or lists. Null when the listing fails at
+ * any point, so a failure is never kept as a partial inventory and the
+ * synchronous scan records it with exactly the evidence it always has; null
+ * too for a name that was not valid UTF-8, whose byte order this listing
+ * cannot recover.
+ */
+async function buildDirectoryInventoryAsync(directory: string): Promise<InventoryBuild | null> {
+  const build = newInventoryBuild(directory);
+  try {
+    const handle = await fs.promises.opendir(directory, { bufferSize: INVENTORY_READ_BUFFER });
+    let listed = 0;
+    // The iterator closes the handle when the loop ends, returns or throws.
+    for await (const entry of handle) {
+      if (entry.isFile() || entry.isSymbolicLink()) {
+        if (entry.name.includes("\uFFFD")) {
+          return null;
+        }
+        indexInventoryName(build, entry.name);
+      }
+      listed += 1;
+      if (listed % INVENTORY_YIELD_EVERY === 0) {
+        await yieldToEventLoop();
+      }
+    }
+  } catch {
+    return null;
+  }
+  for (let index = 0; index < build.sharedLists.length; index += 1) {
+    if (index > 0 && index % INVENTORY_YIELD_EVERY === 0) {
+      await yieldToEventLoop();
+    }
+    build.sharedLists[index].sort(compareNamesFromAnyListing);
+  }
+  return build;
+}
+
+function transcriptCandidatePaths(params: CaptureChatTrashProofParams, sessionId: string): string[] {
+  return resolveSessionTranscriptCandidates(
+    sessionId,
+    params.storePath,
+    sessionId === params.currentSessionId ? params.sessionFile : undefined,
+    params.agentId,
+  )
+    .map(canonicalPath)
+    .filter((candidate, index, values) => values.indexOf(candidate) === index)
+    .toSorted((left, right) => left.localeCompare(right));
 }
 
 function resolveCandidates(
@@ -549,15 +679,7 @@ function resolveCandidates(
   evidence: MutableEvidence,
   captureContext?: ChatTrashProofCaptureContext,
 ): string[] {
-  const candidates = resolveSessionTranscriptCandidates(
-    sessionId,
-    params.storePath,
-    sessionId === params.currentSessionId ? params.sessionFile : undefined,
-    params.agentId,
-  )
-    .map(canonicalPath)
-    .filter((candidate, index, values) => values.indexOf(candidate) === index)
-    .toSorted((left, right) => left.localeCompare(right));
+  const candidates = transcriptCandidatePaths(params, sessionId);
   for (const candidate of candidates) {
     scanDirectory(path.dirname(candidate), inventories, evidence, captureContext?.stats);
   }
@@ -721,12 +843,7 @@ function resolveLineageStatus(params: {
   return "complete";
 }
 
-/**
- * Capture immutable filesystem evidence for one chat generation and every
- * predecessor that can be proven through reset archive timestamps and headers.
- * The helper never mutates transcripts, indexes, or session-store state.
- */
-export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams): ChatTrashProofSnapshotV1 {
+function normaliseCaptureParams(paramsValue: CaptureChatTrashProofParams): CaptureChatTrashProofParams {
   const params: CaptureChatTrashProofParams = {
     ...paramsValue,
     sessionKey: cleanRequired(paramsValue.sessionKey, "session_key"),
@@ -740,7 +857,62 @@ export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams):
   if (Boolean(params.parentKey) !== Boolean(params.parentRelation)) {
     throw new Error("parent_key_and_relation_must_be_provided_together");
   }
+  return params;
+}
 
+/**
+ * List, without one long synchronous stretch, the directories that
+ * captureChatTrashProof with the same params lists as it starts, and leave
+ * their inventories in `params.captureContext`, where that call then finds
+ * them. A directory of 107,000 entries took 260 to 280ms to list in one tick
+ * on a tenant; this reads it off the main thread and indexes it in short
+ * stretches (#10).
+ *
+ * It only ever saves the capture work. The inventory is the one the
+ * synchronous scan builds, the same names in the same lists in the same
+ * order. A directory whose listing fails is left out, so the capture lists it
+ * itself and records the failure exactly as before; so is one that predecessor
+ * generations reach and the current one does not. It never throws: params the
+ * capture refuses are left for the capture to refuse.
+ */
+export async function prepareChatTrashProofCapture(paramsValue: CaptureChatTrashProofParams): Promise<void> {
+  const captureContext = paramsValue.captureContext;
+  if (!captureContext) {
+    return;
+  }
+  let directories: Set<string>;
+  try {
+    const params = normaliseCaptureParams(paramsValue);
+    directories = new Set(
+      transcriptCandidatePaths(params, params.currentSessionId).map((candidate) =>
+        canonicalPath(path.dirname(candidate)),
+      ),
+    );
+  } catch {
+    return;
+  }
+  for (const directory of directories) {
+    if (captureContext.inventories.has(directory)) {
+      continue;
+    }
+    const build = await buildDirectoryInventoryAsync(directory);
+    // A capture that listed the directory meanwhile made the pass's inventory.
+    if (!build || captureContext.inventories.has(directory)) {
+      continue;
+    }
+    captureContext.inventories.set(directory, build.inventory);
+    captureContext.stats.directoryScans += 1;
+    captureContext.stats.indexedNames += build.indexedNames;
+  }
+}
+
+/**
+ * Capture immutable filesystem evidence for one chat generation and every
+ * predecessor that can be proven through reset archive timestamps and headers.
+ * The helper never mutates transcripts, indexes, or session-store state.
+ */
+export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams): ChatTrashProofSnapshotV1 {
+  const params = normaliseCaptureParams(paramsValue);
   const evidence = createEvidence();
   const inventories = params.captureContext?.inventories ?? new Map<string, DirectoryInventory>();
   const knownPathsByGeneration = new Map<string, Set<string>>();
@@ -1049,15 +1221,18 @@ export type ChatTrashAbsenceVerification = Readonly<{
 }>;
 
 /**
- * Prove that every captured generation has no live, deleted, or reset variant
- * left in any directory/candidate represented by the immutable snapshot.
+ * The names a set of absence checks needs from each of their directories,
+ * listed once for all of them by prepareChatTrashAbsenceCheck.
  */
-export function verifyCapturedChatTrashGenerationsAbsent(
-  snapshot: ChatTrashProofSnapshotV1,
-): ChatTrashAbsenceVerification {
-  const evidence = createEvidence();
-  const remaining = new Set<string>();
-  const generationIds = new Set(snapshot.generationIds);
+export type ChatTrashAbsenceListing = Readonly<{
+  /** The generations the listing looked for. */
+  generationIds: ReadonlySet<string>;
+  /** Per directory it listed, the files and links whose names carry one of them. */
+  namesByDirectory: ReadonlyMap<string, readonly string[]>;
+}>;
+
+/** The paths and directories an absence check of `snapshot` looks at. */
+function absenceTargets(snapshot: ChatTrashProofSnapshotV1): { exactPaths: Set<string>; directories: Set<string> } {
   const directories = new Set<string>();
   const exactPaths = new Set<string>();
   for (const generation of snapshot.generations) {
@@ -1070,6 +1245,97 @@ export function verifyCapturedChatTrashGenerationsAbsent(
       directories.add(canonicalPath(path.dirname(variant.path)));
     }
   }
+  return { exactPaths, directories };
+}
+
+/**
+ * The names in `directory` that carry one of `generationIds`, read without one
+ * long synchronous stretch, as buildDirectoryInventoryAsync reads. Null when
+ * the listing fails, so the absence check lists the directory itself and
+ * records the failure exactly as before.
+ */
+async function listGenerationNamesAsync(
+  directory: string,
+  generationIds: ReadonlySet<string>,
+): Promise<string[] | null> {
+  const names: string[] = [];
+  try {
+    const handle = await fs.promises.opendir(directory, { bufferSize: INVENTORY_READ_BUFFER });
+    let listed = 0;
+    for await (const entry of handle) {
+      if (entry.isFile() || entry.isSymbolicLink()) {
+        const sessionId = parseUsageCountedSessionIdFromFileName(entry.name);
+        if (sessionId && generationIds.has(sessionId)) {
+          names.push(entry.name);
+        }
+      }
+      listed += 1;
+      if (listed % INVENTORY_YIELD_EVERY === 0) {
+        await yieldToEventLoop();
+      }
+    }
+  } catch {
+    return null;
+  }
+  return names;
+}
+
+/**
+ * List, once and without one long synchronous stretch, every directory the
+ * absence checks of `snapshots` look at, so each check can use the listing
+ * instead of reading a directory synchronously of its own. The reaper confirms
+ * a batch's removals this way: on a passthrough directory of 107,000 entries
+ * one synchronous listing took 120 to 160ms, once for every drained
+ * quarantine (#10).
+ *
+ * Take it after the files have been removed: it is evidence of absence only
+ * from the moment it starts. It never throws; a directory whose listing fails
+ * is left out, and the check then lists it itself.
+ */
+export async function prepareChatTrashAbsenceCheck(
+  snapshots: readonly ChatTrashProofSnapshotV1[],
+): Promise<ChatTrashAbsenceListing> {
+  const generationIds = new Set<string>();
+  const directories = new Set<string>();
+  for (const snapshot of snapshots) {
+    for (const sessionId of snapshot.generationIds) {
+      generationIds.add(sessionId);
+    }
+    for (const directory of absenceTargets(snapshot).directories) {
+      directories.add(directory);
+    }
+  }
+  const namesByDirectory = new Map<string, readonly string[]>();
+  for (const directory of directories) {
+    const names = await listGenerationNamesAsync(directory, generationIds);
+    if (names) {
+      namesByDirectory.set(directory, names);
+    }
+  }
+  return { generationIds, namesByDirectory };
+}
+
+/**
+ * Prove that every captured generation has no live, deleted, or reset variant
+ * left in any directory/candidate represented by the immutable snapshot.
+ *
+ * With a `listing` from prepareChatTrashAbsenceCheck that covers the
+ * snapshot's generations, a directory it listed is read from it rather than
+ * listed again here; one it could not list is listed here, as before. The
+ * exact paths are always stat'ed here.
+ */
+export function verifyCapturedChatTrashGenerationsAbsent(
+  snapshot: ChatTrashProofSnapshotV1,
+  listing?: ChatTrashAbsenceListing,
+): ChatTrashAbsenceVerification {
+  const evidence = createEvidence();
+  const remaining = new Set<string>();
+  const generationIds = new Set(snapshot.generationIds);
+  const { exactPaths, directories } = absenceTargets(snapshot);
+  const listed =
+    listing && snapshot.generationIds.every((sessionId) => listing.generationIds.has(sessionId))
+      ? listing.namesByDirectory
+      : undefined;
 
   for (const filePath of exactPaths) {
     try {
@@ -1081,22 +1347,24 @@ export function verifyCapturedChatTrashGenerationsAbsent(
     }
   }
   for (const directory of directories) {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(directory, { withFileTypes: true });
-    } catch (error) {
-      addProbeError(evidence, directory, "readdir", error);
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isFile() && !entry.isSymbolicLink()) {
+    let names = listed?.get(directory);
+    if (!names) {
+      try {
+        names = fs
+          .readdirSync(directory, { withFileTypes: true })
+          .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+          .map((entry) => entry.name);
+      } catch (error) {
+        addProbeError(evidence, directory, "readdir", error);
         continue;
       }
-      const parsedSessionId = parseUsageCountedSessionIdFromFileName(entry.name);
+    }
+    for (const name of names) {
+      const parsedSessionId = parseUsageCountedSessionIdFromFileName(name);
       if (!parsedSessionId || !generationIds.has(parsedSessionId)) {
         continue;
       }
-      remaining.add(canonicalPath(path.join(directory, entry.name)));
+      remaining.add(canonicalPath(path.join(directory, name)));
     }
   }
   const capturedGenerationsAbsent = remaining.size === 0 && evidence.probeErrors.length === 0;

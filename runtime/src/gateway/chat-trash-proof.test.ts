@@ -2,11 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSessionArchiveTimestamp } from "../config/sessions/artifacts.js";
+import {
+  formatSessionArchiveTimestamp,
+  parseSessionArchiveTimestamp,
+  parseUsageCountedSessionIdFromFileName,
+} from "../config/sessions/artifacts.js";
 import {
   captureChatTrashProof,
   createChatTrashProofCaptureContext,
   dropCapturedChatTrashHistoryIndexes,
+  prepareChatTrashAbsenceCheck,
+  prepareChatTrashProofCapture,
   restoreCapturedDeletedChatTranscript,
   verifyCapturedChatTrashGenerationsAbsent,
   verifyChatTrashProofIdentity,
@@ -531,5 +537,380 @@ describe("chat Trash transcript proof", () => {
     expect(main.generations[0]?.variants).toEqual([
       expect.objectContaining({ kind: "live", path: fs.realpathSync(mainLive) }),
     ]);
+  });
+});
+
+/**
+ * A directory inventory exactly as scanDirectory built it before #10: the
+ * whole listing sorted with localeCompare, then the lists filled from it in
+ * that order. Both new builds are held to it.
+ */
+function inventoryBeforeIssue10(directory: string) {
+  const names = fs
+    .readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+    .map((entry) => entry.name)
+    .toSorted((left, right) => left.localeCompare(right));
+  const inventory = {
+    directory,
+    namesByCandidateBase: new Map<string, string[]>(),
+    namesBySessionId: new Map<string, string[]>(),
+    resetNamesByTimestamp: new Map<number, string[]>(),
+  };
+  const addName = <K>(map: Map<K, string[]>, key: K, name: string): void => {
+    const list = map.get(key) ?? [];
+    list.push(name);
+    map.set(key, list);
+  };
+  for (const name of names) {
+    const sessionId = parseUsageCountedSessionIdFromFileName(name);
+    if (sessionId) {
+      addName(inventory.namesBySessionId, sessionId, name);
+    }
+    const deletedMarker = name.lastIndexOf(".deleted.");
+    const resetMarker = name.lastIndexOf(".reset.");
+    const archiveMarker = Math.max(deletedMarker, resetMarker);
+    addName(inventory.namesByCandidateBase, archiveMarker > 0 ? name.slice(0, archiveMarker) : name, name);
+    const resetTimestamp = parseSessionArchiveTimestamp(name, "reset");
+    if (resetTimestamp !== null) {
+      addName(inventory.resetNamesByTimestamp, resetTimestamp, name);
+    }
+  }
+  return inventory;
+}
+
+type ComparableInventory = {
+  directory: string;
+  namesByCandidateBase: Map<string, string[]>;
+  namesBySessionId: Map<string, string[]>;
+  resetNamesByTimestamp: Map<number, string[]>;
+  scanError?: unknown;
+};
+
+/** Each map as its entries in key order, since nothing reads a map's key order. */
+function comparable(inventory: ComparableInventory | undefined) {
+  if (!inventory) {
+    return undefined;
+  }
+  const entries = <K>(map: Map<K, string[]>) =>
+    [...map].toSorted(([left], [right]) => (String(left) < String(right) ? -1 : String(left) > String(right) ? 1 : 0));
+  const scanError = inventory.scanError as { code?: unknown; message?: unknown } | undefined;
+  return {
+    directory: inventory.directory,
+    namesByCandidateBase: entries(inventory.namesByCandidateBase),
+    namesBySessionId: entries(inventory.namesBySessionId),
+    resetNamesByTimestamp: entries(inventory.resetNamesByTimestamp),
+    scanError: scanError === undefined ? undefined : { code: scanError.code, message: scanError.message },
+  };
+}
+
+function withoutCaptureTime(snapshot: ChatTrashProofSnapshotV1) {
+  return { ...snapshot, capturedAt: "" };
+}
+
+const RESET_AT_CURRENT = `.jsonl.reset.${formatSessionArchiveTimestamp(Date.parse(CURRENT_CREATED_AT))}`;
+
+/**
+ * The awkward cases the inventory meets. Reset archives timestamped at the
+ * current header, so the capture reads every one of them in list order and
+ * records an issue or probe error for each in that order: names whose
+ * collation order differs from their byte order (case, accents, digits,
+ * punctuation), names the collation ties (a soft hyphen it ignores, NFC
+ * against NFD), names with no session id, a symlink and a directory. Lists
+ * that share a base or a session id, a marker at the start of a name, and
+ * fillers enough to span several stretches of the asynchronous build.
+ */
+function seedAwkwardDirectory(): { legacyDir: string } {
+  const legacyDir = path.join(homeDir, ".1p", "sessions");
+  writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
+  writeTranscript(deletedArchivePath(sessionsDir, CURRENT_ID), CURRENT_ID, CURRENT_CREATED_AT);
+  writeTranscript(deletedArchivePath(legacyDir, CURRENT_ID), CURRENT_ID, CURRENT_CREATED_AT);
+  writeTranscript(path.join(sessionsDir, `${PREVIOUS_ID}${RESET_AT_CURRENT}`), PREVIOUS_ID, PREVIOUS_CREATED_AT);
+  writeTranscript(path.join(sessionsDir, `${PREVIOUS_ID}.jsonl`), PREVIOUS_ID, PREVIOUS_CREATED_AT);
+  const awkwardPrefixes = ["Zeta", "alpha", "Alpha", "ab", "a­b", "é", "é", "10", "9", "_x", "-x", "x y", "­"];
+  for (const prefix of awkwardPrefixes) {
+    // Headers that name another session: each one is an issue in the proof.
+    writeTranscript(path.join(sessionsDir, `${prefix}${RESET_AT_CURRENT}`), OLDEST_ID, OLDEST_CREATED_AT);
+  }
+  fs.writeFileSync(path.join(sessionsDir, RESET_AT_CURRENT), "");
+  fs.writeFileSync(
+    path.join(sessionsDir, `.reset.${formatSessionArchiveTimestamp(Date.parse(CURRENT_CREATED_AT))}`),
+    "",
+  );
+  fs.mkdirSync(path.join(sessionsDir, `directory${RESET_AT_CURRENT}`));
+  if (process.platform !== "win32") {
+    fs.symlinkSync(path.join(sessionsDir, `${PREVIOUS_ID}.jsonl`), path.join(sessionsDir, `link${RESET_AT_CURRENT}`));
+  }
+  for (let index = 0; index < 1_500; index += 1) {
+    fs.writeFileSync(path.join(sessionsDir, `filler-${String(index).padStart(4, "0")}.jsonl`), "");
+  }
+  return { legacyDir };
+}
+
+describe("chat Trash proof inventory built without blocking (#10)", () => {
+  const captureParams = () => ({
+    sessionKey: "agent:main:aa:inventory",
+    agentId: "main",
+    currentSessionId: CURRENT_ID,
+    storePath,
+  });
+
+  it("builds the inventory the synchronous scan builds, and the scan before #10 built", async () => {
+    const { legacyDir } = seedAwkwardDirectory();
+    const reference = inventoryBeforeIssue10(sessionsDir);
+    // The fixture does what it says: one list where collation and byte order
+    // disagree, and names in it that the collation ties.
+    const resetList = reference.resetNamesByTimestamp.get(Date.parse(CURRENT_CREATED_AT)) ?? [];
+    expect(resetList.length).toBeGreaterThan(10);
+    expect(resetList).not.toEqual(
+      resetList.toSorted((left, right) => Buffer.compare(Buffer.from(left), Buffer.from(right))),
+    );
+    expect(resetList.some((name, index) => index > 0 && name.localeCompare(resetList[index - 1]) === 0)).toBe(true);
+
+    const cold = createChatTrashProofCaptureContext();
+    const coldSnapshot = captureChatTrashProof({ ...captureParams(), captureContext: cold });
+    const prepared = createChatTrashProofCaptureContext();
+    await prepareChatTrashProofCapture({ ...captureParams(), captureContext: prepared });
+    const listedByPreparation = [...prepared.inventories.keys()];
+    const readdir = vi.spyOn(fs, "readdirSync");
+    const preparedSnapshot = captureChatTrashProof({ ...captureParams(), captureContext: prepared });
+
+    expect(listedByPreparation).toEqual(expect.arrayContaining([path.resolve(sessionsDir), path.resolve(legacyDir)]));
+    // The capture found both listed: it read no directory itself.
+    expect(readdir).not.toHaveBeenCalled();
+    for (const directory of [sessionsDir, legacyDir]) {
+      const expected = comparable(inventoryBeforeIssue10(path.resolve(directory)));
+      expect(comparable(cold.inventories.get(path.resolve(directory)))).toEqual(expected);
+      expect(comparable(prepared.inventories.get(path.resolve(directory)))).toEqual(expected);
+    }
+    expect([...prepared.inventories.keys()].toSorted()).toEqual([...cold.inventories.keys()].toSorted());
+    expect(prepared.stats).toEqual(cold.stats);
+    // The same evidence in the same order: the issues follow the list order.
+    expect(coldSnapshot.issues.length).toBeGreaterThan(10);
+    expect(withoutCaptureTime(preparedSnapshot)).toEqual(withoutCaptureTime(coldSnapshot));
+  });
+
+  it("leaves a directory it cannot list to the capture, which records the failure as before", async () => {
+    const blocker = path.join(root, "blocker");
+    fs.writeFileSync(blocker, "");
+    // Not a directory, and a legacy directory that does not exist.
+    const params = { ...captureParams(), storePath: path.join(blocker, "sessions.json") };
+    writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
+
+    const coldSnapshot = captureChatTrashProof({ ...params, captureContext: createChatTrashProofCaptureContext() });
+    const prepared = createChatTrashProofCaptureContext();
+    await prepareChatTrashProofCapture({ ...params, captureContext: prepared });
+    const listedByPreparation = [...prepared.inventories.keys()];
+    const preparedSnapshot = captureChatTrashProof({ ...params, captureContext: prepared });
+
+    expect(listedByPreparation).toEqual([path.resolve(sessionsDir)]);
+    expect(coldSnapshot.probeErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: path.resolve(blocker), operation: "readdir", code: "ENOTDIR" }),
+      ]),
+    );
+    expect(coldSnapshot.missing).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: path.resolve(homeDir, ".1p", "sessions"), operation: "readdir" }),
+      ]),
+    );
+    expect(withoutCaptureTime(preparedSnapshot)).toEqual(withoutCaptureTime(coldSnapshot));
+  });
+
+  it.runIf(process.platform === "linux")(
+    "leaves a directory holding a name that is not UTF-8 to the synchronous scan",
+    async () => {
+      writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
+      // Its bytes cannot be recovered from the decoded name, nor so its byte order.
+      fs.writeFileSync(
+        Buffer.concat([Buffer.from(`${sessionsDir}/`), Buffer.from([0xff, 0xfe]), Buffer.from(".jsonl")]),
+        "",
+      );
+      fs.writeFileSync(path.join(sessionsDir, "��.jsonl"), "");
+
+      const coldSnapshot = captureChatTrashProof({
+        ...captureParams(),
+        captureContext: createChatTrashProofCaptureContext(),
+      });
+      const prepared = createChatTrashProofCaptureContext();
+      await prepareChatTrashProofCapture({ ...captureParams(), captureContext: prepared });
+      const listedByPreparation = [...prepared.inventories.keys()];
+      const preparedSnapshot = captureChatTrashProof({ ...captureParams(), captureContext: prepared });
+
+      expect(listedByPreparation).not.toContain(path.resolve(sessionsDir));
+      expect(comparable(prepared.inventories.get(path.resolve(sessionsDir)))).toEqual(
+        comparable(inventoryBeforeIssue10(path.resolve(sessionsDir))),
+      );
+      expect(withoutCaptureTime(preparedSnapshot)).toEqual(withoutCaptureTime(coldSnapshot));
+    },
+  );
+
+  it("lets the event loop run every few hundred entries while it lists a directory", async () => {
+    writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
+    for (let index = 0; index < 3_000; index += 1) {
+      fs.writeFileSync(path.join(sessionsDir, `filler-${String(index).padStart(4, "0")}.jsonl`), "");
+    }
+    // Count the entries handed out between two turns of the event loop.
+    const realOpendir = fs.promises.opendir.bind(fs.promises);
+    let sinceTurn = 0;
+    let longestStretch = 0;
+    let listed = 0;
+    vi.spyOn(fs.promises, "opendir").mockImplementation((async (
+      directory: fs.PathLike,
+      options?: fs.OpenDirOptions,
+    ) => {
+      const handle = await realOpendir(directory, options);
+      return {
+        async *[Symbol.asyncIterator]() {
+          for await (const entry of handle) {
+            listed += 1;
+            sinceTurn += 1;
+            longestStretch = Math.max(longestStretch, sinceTurn);
+            yield entry;
+          }
+        },
+      } as unknown as fs.Dir;
+    }) as typeof fs.promises.opendir);
+    let turning = true;
+    const turn = () => {
+      sinceTurn = 0;
+      if (turning) {
+        setImmediate(turn);
+      }
+    };
+    setImmediate(turn);
+    let finished = false;
+    let immediateRanFirst: boolean | undefined;
+    setImmediate(() => {
+      immediateRanFirst = !finished;
+    });
+    const captureContext = createChatTrashProofCaptureContext();
+
+    try {
+      await prepareChatTrashProofCapture({ ...captureParams(), captureContext });
+      finished = true;
+    } finally {
+      turning = false;
+    }
+
+    expect(captureContext.inventories.has(path.resolve(sessionsDir))).toBe(true);
+    expect(listed).toBeGreaterThan(3_000);
+    expect(immediateRanFirst).toBe(true);
+    expect(longestStretch).toBeLessThanOrEqual(512);
+  });
+});
+
+describe("chat Trash absence checks against one shared listing (#10)", () => {
+  function removedLineage(): ChatTrashProofSnapshotV1 {
+    seedThreeGenerationLineage();
+    const snapshot = capture();
+    for (const generation of snapshot.generations) {
+      for (const variant of generation.variants) {
+        fs.rmSync(variant.path);
+      }
+    }
+    return snapshot;
+  }
+
+  const listedSynchronously = (calls: unknown[][], directory: string) =>
+    calls.filter(([listed]) => path.resolve(String(listed)) === path.resolve(directory)).length;
+
+  // A reset archive of a captured generation that is none of the proof's
+  // exact paths, so only a listing of the directory can find it.
+  const unseenArchive = () => resetArchivePath(sessionsDir, PREVIOUS_ID, "2026-07-19T00:00:00.000Z");
+
+  it("gives the synchronous check's verdict without listing a directory the listing read", async () => {
+    const snapshot = removedLineage();
+    const referenceAbsent = verifyCapturedChatTrashGenerationsAbsent(snapshot);
+    const listing = await prepareChatTrashAbsenceCheck([snapshot]);
+    let readdir = vi.spyOn(fs, "readdirSync");
+    const absent = verifyCapturedChatTrashGenerationsAbsent(snapshot, listing);
+    const absentListings = listedSynchronously(readdir.mock.calls, sessionsDir);
+    readdir.mockRestore();
+
+    writeTranscript(unseenArchive(), PREVIOUS_ID, PREVIOUS_CREATED_AT);
+    const referencePresent = verifyCapturedChatTrashGenerationsAbsent(snapshot);
+    const laterListing = await prepareChatTrashAbsenceCheck([snapshot]);
+    readdir = vi.spyOn(fs, "readdirSync");
+    const present = verifyCapturedChatTrashGenerationsAbsent(snapshot, laterListing);
+
+    expect(listing.namesByDirectory.has(path.resolve(sessionsDir))).toBe(true);
+    expect(absent).toEqual(referenceAbsent);
+    expect(absent.ok).toBe(true);
+    expect(present).toEqual(referencePresent);
+    expect(present.remainingPaths).toContain(fs.realpathSync(unseenArchive()));
+    expect([absentListings, listedSynchronously(readdir.mock.calls, sessionsDir)]).toEqual([0, 0]);
+  });
+
+  it("lists for itself a directory the listing could not read, and one listed for other generations", async () => {
+    const snapshot = removedLineage();
+    writeTranscript(unseenArchive(), PREVIOUS_ID, PREVIOUS_CREATED_AT);
+    const reference = verifyCapturedChatTrashGenerationsAbsent(snapshot);
+    expect(reference.remainingPaths).toEqual([fs.realpathSync(unseenArchive())]);
+    // A listing that looked for another generation has no names to give.
+    const foreign = await prepareChatTrashAbsenceCheck([
+      { ...snapshot, generationIds: ["44444444-4444-4444-8444-444444444444"] },
+    ]);
+    const realOpendir = fs.promises.opendir.bind(fs.promises);
+    vi.spyOn(fs.promises, "opendir").mockImplementation((async (directory, options) => {
+      if (path.resolve(String(directory)) === path.resolve(sessionsDir)) {
+        throw Object.assign(new Error("denied"), { code: "EACCES" });
+      }
+      return realOpendir(directory, options);
+    }) as typeof fs.promises.opendir);
+    const unreadable = await prepareChatTrashAbsenceCheck([snapshot]);
+    const readdir = vi.spyOn(fs, "readdirSync");
+
+    expect(foreign.namesByDirectory.get(path.resolve(sessionsDir))).toEqual([]);
+    expect(unreadable.namesByDirectory.has(path.resolve(sessionsDir))).toBe(false);
+    expect(verifyCapturedChatTrashGenerationsAbsent(snapshot, foreign)).toEqual(reference);
+    expect(verifyCapturedChatTrashGenerationsAbsent(snapshot, unreadable)).toEqual(reference);
+    expect(listedSynchronously(readdir.mock.calls, sessionsDir)).toBe(2);
+  });
+
+  it("lets the event loop run every few hundred entries while it lists a directory", async () => {
+    const snapshot = removedLineage();
+    for (let index = 0; index < 3_000; index += 1) {
+      fs.writeFileSync(path.join(sessionsDir, `filler-${String(index).padStart(4, "0")}.jsonl`), "");
+    }
+    // Count the entries handed out between two turns of the event loop.
+    const realOpendir = fs.promises.opendir.bind(fs.promises);
+    let sinceTurn = 0;
+    let longestStretch = 0;
+    let listed = 0;
+    vi.spyOn(fs.promises, "opendir").mockImplementation((async (
+      directory: fs.PathLike,
+      options?: fs.OpenDirOptions,
+    ) => {
+      const handle = await realOpendir(directory, options);
+      return {
+        async *[Symbol.asyncIterator]() {
+          for await (const entry of handle) {
+            listed += 1;
+            sinceTurn += 1;
+            longestStretch = Math.max(longestStretch, sinceTurn);
+            yield entry;
+          }
+        },
+      } as unknown as fs.Dir;
+    }) as typeof fs.promises.opendir);
+    let turning = true;
+    const turn = () => {
+      sinceTurn = 0;
+      if (turning) {
+        setImmediate(turn);
+      }
+    };
+    setImmediate(turn);
+    let listing: Awaited<ReturnType<typeof prepareChatTrashAbsenceCheck>>;
+    try {
+      listing = await prepareChatTrashAbsenceCheck([snapshot]);
+    } finally {
+      turning = false;
+    }
+
+    expect(listing.namesByDirectory.has(path.resolve(sessionsDir))).toBe(true);
+    expect(listed).toBeGreaterThanOrEqual(3_000);
+    expect(longestStretch).toBeLessThanOrEqual(512);
   });
 });

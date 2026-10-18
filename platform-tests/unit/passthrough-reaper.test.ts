@@ -33,7 +33,12 @@ import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../runtime/src/sessions/passthrough-reaper.js";
-import { captureChatTrashProof } from "../../runtime/src/gateway/chat-trash-proof.js";
+import {
+  captureChatTrashProof,
+  prepareChatTrashAbsenceCheck,
+  prepareChatTrashProofCapture,
+  verifyCapturedChatTrashGenerationsAbsent,
+} from "../../runtime/src/gateway/chat-trash-proof.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   upsertCompactionReport,
@@ -270,6 +275,11 @@ function harness(params: {
       deletedMetadata.add(sessionKey);
       return { catalogueDeleted: expectation.catalogue !== null, trashDeleted: false };
     },
+    // The fake captureProof below reads no directory, so there is nothing to
+    // list first. A test that drives the real minter drives this one with it.
+    prepareProofCapture: async () => {},
+    // The fake verifyAbsence below reads no directory either.
+    prepareAbsenceCheck: () => prepareChatTrashAbsenceCheck([]),
     captureProof: ((captureParams: { sessionKey: string; currentSessionId: string }) => {
       const snapshot =
         params.proofByGeneration?.get(
@@ -2343,7 +2353,9 @@ describe("passthrough reaping through a symlinked state directory", () => {
         storeRows: [[key, { sessionId: SYMLINKED_ID, updatedAt: EXPIRED_AT, sessionFile: spelledFile }]],
         proofByKey: new Map(),
       });
-      // The real minter, driven by the reaper's own storePath.
+      // The real minter, driven by the reaper's own storePath, and the listing
+      // the reaper does before it.
+      state.dependencies.prepareProofCapture = prepareChatTrashProofCapture;
       state.dependencies.captureProof = captureChatTrashProof;
 
       const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
@@ -2366,6 +2378,7 @@ describe("passthrough reaping through a symlinked state directory", () => {
         storeRows: [[key, { sessionId: SYMLINKED_ID, updatedAt: EXPIRED_AT, sessionFile: live }]],
         proofByKey: new Map(),
       });
+      state.dependencies.prepareProofCapture = prepareChatTrashProofCapture;
       state.dependencies.captureProof = captureChatTrashProof;
 
       const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
@@ -2392,6 +2405,7 @@ describe("passthrough reaping through a symlinked state directory", () => {
         proofByKey: new Map(),
       });
       const mint = captureChatTrashProof;
+      state.dependencies.prepareProofCapture = prepareChatTrashProofCapture;
       state.dependencies.captureProof = ((params: Parameters<typeof captureChatTrashProof>[0]) => {
         const snapshot = mint(params);
         // Between the proof and the sweep: `sessions` becomes a symlink.
@@ -3126,6 +3140,66 @@ describe("passthrough reaper throughput (#10)", () => {
     for (let index = 1; index < manifestNames.length; index += 1) {
       expect(ticksAtManifestReads[index]).toBeGreaterThan(ticksAtManifestReads[index - 1]);
     }
+  });
+
+  it("lists the passthrough directory for its proofs asynchronously, never in one synchronous call", async () => {
+    // The real minter resolves candidates from the state directory and the
+    // config home, so both point into the fixture.
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "player-one-passthrough-inventory-")));
+    temporaryDirectories.push(root);
+    const home = path.join(root, "home");
+    const directory = path.join(home, ".1p", "agents", "passthrough", "sessions");
+    mkdirSync(directory, { recursive: true });
+    for (const name of ["PLAYER_ONE_HOME", "HOME", "USERPROFILE"]) {
+      vi.stubEnv(name, home);
+    }
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, ".1p"));
+    // A busy tenant's directory holds the transcripts of many other sessions.
+    for (let index = 0; index < 3_000; index += 1) {
+      writeFileSync(path.join(directory, `bystander-${String(index).padStart(4, "0")}.jsonl`), "");
+    }
+    const sessionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const key = "agent:passthrough:openai:inventory";
+    const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]],
+      proofByKey: new Map(),
+    });
+    state.dependencies.prepareProofCapture = prepareChatTrashProofCapture;
+    const ticker = macrotaskTicker();
+    // From the candidate's first step, all synchronous before #10, to its proof.
+    let ticksAtCandidate: number | undefined;
+    let ticksAtProof: number | undefined;
+    const captureMetadataIdentity = state.dependencies.captureMetadataIdentity;
+    state.dependencies.captureMetadataIdentity = (sessionKey) => {
+      ticksAtCandidate ??= ticker.read();
+      return captureMetadataIdentity(sessionKey);
+    };
+    state.dependencies.captureProof = ((params: Parameters<typeof captureChatTrashProof>[0]) => {
+      const snapshot = captureChatTrashProof(params);
+      ticksAtProof ??= ticker.read();
+      return snapshot;
+    }) as typeof captureChatTrashProof;
+    const readdirSyncCalls = vi.spyOn(fs, "readdirSync");
+
+    let result: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      ticker.stop();
+      vi.unstubAllEnvs();
+    }
+
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(existsSync(live)).toBe(false);
+    expect(
+      readdirSyncCalls.mock.calls.filter(([listed]) => path.resolve(String(listed)) === directory),
+    ).toEqual([]);
+    // Other macrotasks ran while it was listed: one at least every 512 of its
+    // 3,001 entries.
+    expect(ticksAtCandidate).toBeDefined();
+    expect((ticksAtProof ?? 0) - (ticksAtCandidate ?? 0)).toBeGreaterThanOrEqual(5);
   });
 
   it("counts one quarantine failure an hour, so a short outage preserves nothing", async () => {
@@ -3897,11 +3971,21 @@ describe("passthrough reaper throughput (#10)", () => {
       ]);
     }
     const state = harness({ directory, storeRows, proofByKey: new Map() });
+    state.dependencies.prepareProofCapture = prepareChatTrashProofCapture;
     state.dependencies.captureProof = captureChatTrashProof;
-    // One EMFILE on the capture's listing of the directory, as a busy gateway
-    // can meet.
+    // One EMFILE on each way a proof lists the directory, as a busy gateway can
+    // meet: the asynchronous listing, then the capture's own.
     const emfile = () =>
       Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+    const opendir = fs.promises.opendir.bind(fs.promises);
+    let opendirFailed = false;
+    vi.spyOn(fs.promises, "opendir").mockImplementation((async (target, options) => {
+      if (!opendirFailed && path.resolve(String(target)) === directory) {
+        opendirFailed = true;
+        throw emfile();
+      }
+      return opendir(target, options);
+    }) as typeof fs.promises.opendir);
     const readdirSyncOriginal = fs.readdirSync.bind(fs);
     let readdirSyncFailed = false;
     vi.spyOn(fs, "readdirSync").mockImplementation(((target: fs.PathLike, options?: unknown) => {
@@ -3919,7 +4003,7 @@ describe("passthrough reaper throughput (#10)", () => {
       vi.unstubAllEnvs();
     }
 
-    expect(readdirSyncFailed).toBe(true);
+    expect([opendirFailed, readdirSyncFailed]).toEqual([true, true]);
     expect(result).toMatchObject({ expiredCandidates: count, removed: count, deferred: 0 });
     // The candidate that met the failure is unproven, so its references went
     // and its transcript stayed. Every later one listed the directory afresh.
@@ -3927,5 +4011,110 @@ describe("passthrough reaper throughput (#10)", () => {
     expect(readdirSync(directory).filter((name) => name.endsWith(".quarantine"))).toHaveLength(
       count - 1,
     );
+  });
+
+  it("confirms a batch's drained quarantines against one asynchronous listing of a large directory", async () => {
+    const directory = realpathSync(createDirectoryTree());
+    // A busy tenant's directory: tens of thousands of other sessions' files.
+    const bystanders = 20_000;
+    for (let index = 0; index < bystanders; index += 1) {
+      writeFileSync(path.join(directory, `bystander-${String(index).padStart(5, "0")}.jsonl`), "");
+    }
+    const count = 40;
+    const storeRows: Array<[string, Record<string, unknown>]> = [];
+    const proofs = new Map<string, ChatTrashProofSnapshotV1>();
+    for (let index = 0; index < count; index += 1) {
+      const key = `agent:passthrough:openai:confirm-${String(index).padStart(2, "0")}`;
+      const sessionId = `confirm-generation-${index}`;
+      const live = transcript(path.join(directory, `${sessionId}.jsonl`), sessionId);
+      storeRows.push([key, { sessionId, updatedAt: EXPIRED_AT, sessionFile: live }]);
+      proofs.set(
+        key,
+        proof({
+          key,
+          currentId: sessionId,
+          generations: [{ sessionId, variants: [{ path: live, kind: "live" }] }],
+        }),
+      );
+    }
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    // The reaper quarantines every transcript, each with its cleanup proof.
+    const quarantined = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    expect(quarantined).toMatchObject({ expiredCandidates: count, removed: count });
+    expect(state.historyDrops).toEqual([]);
+
+    // Past the grace, with the real absence check and its real listing.
+    state.dependencies.now = () => NOW + 2 * HOUR_MS + MINUTE_MS;
+    state.dependencies.captureMetadataIdentity = noMetadata;
+    state.dependencies.verifyAbsence = verifyCapturedChatTrashGenerationsAbsent;
+    let listings = 0;
+    state.dependencies.prepareAbsenceCheck = async (snapshots) => {
+      listings += 1;
+      return prepareChatTrashAbsenceCheck(snapshots);
+    };
+    // Each check drops its indexes a turn of the event loop after the last.
+    const ticker = macrotaskTicker();
+    const ticksAtDrops: number[] = [];
+    const dropHistoryIndexes = state.dependencies.dropHistoryIndexes;
+    state.dependencies.dropHistoryIndexes = (...args) => {
+      ticksAtDrops.push(ticker.read());
+      return dropHistoryIndexes(...args);
+    };
+    const readdirSyncCalls = vi.spyOn(fs, "readdirSync");
+
+    let drained: Awaited<ReturnType<typeof reapPassthroughSessionsOnce>>;
+    try {
+      drained = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+    } finally {
+      ticker.stop();
+    }
+    const listedSynchronously = readdirSyncCalls.mock.calls.filter(
+      ([listed]) => path.resolve(String(listed)) === directory,
+    ).length;
+    readdirSyncCalls.mockRestore();
+
+    // Counted rather than timed, so a slow or loaded machine cannot fail it:
+    // the listing's own stretches of 512 entries are pinned in
+    // chat-trash-proof.test.ts.
+    expect(drained).toMatchObject({ drainedQuarantines: count, stopReason: "backlog_empty" });
+    expect(state.historyDrops).toHaveLength(count);
+    expect(listedSynchronously).toBe(0);
+    expect(listings).toBe(1);
+    for (let index = 1; index < count; index += 1) {
+      expect(ticksAtDrops[index]).toBeGreaterThan(ticksAtDrops[index - 1]);
+    }
+  });
+
+  it("keeps the history indexes of a removal whose session is referenced again before its batch confirms it", async () => {
+    const directory = createDirectoryTree();
+    const { storeRows, proofs, keys } = expiredBacklog(2, "rereferenced");
+    const state = harness({ directory, storeRows, proofByKey: proofs });
+    // While the batch runs on, a writer lists the first session in the
+    // catalogue again.
+    const relisted = new Set<string>();
+    const deleteMetadataExact = state.dependencies.deleteMetadataExact;
+    state.dependencies.deleteMetadataExact = (sessionKey, ...rest) => {
+      if (sessionKey === keys[1]) relisted.add(keys[0]);
+      return deleteMetadataExact(sessionKey, ...rest);
+    };
+    const captureMetadataIdentity = state.dependencies.captureMetadataIdentity;
+    state.dependencies.captureMetadataIdentity = (sessionKey) =>
+      relisted.has(sessionKey)
+        ? {
+            catalogue: {
+              sessionId: "a-new-generation",
+              agentId: "passthrough",
+              updatedAt: new Date(NOW).toISOString(),
+              deletedAt: null,
+            },
+            trash: null,
+            childCount: 0,
+          }
+        : captureMetadataIdentity(sessionKey);
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(result).toMatchObject({ expiredCandidates: 2, removed: 2, deferred: 0 });
+    expect(state.historyDrops).toEqual([["rereferenced-generation-1"]]);
   });
 });

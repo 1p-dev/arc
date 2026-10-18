@@ -23,7 +23,10 @@ import {
   captureChatTrashProof,
   createChatTrashProofCaptureContext,
   dropCapturedChatTrashHistoryIndexes,
+  prepareChatTrashAbsenceCheck,
+  prepareChatTrashProofCapture,
   verifyCapturedChatTrashGenerationsAbsent,
+  type ChatTrashAbsenceListing,
   type ChatTrashProofSnapshotV1,
   type ChatTrashProofCaptureContext,
   type ChatTrashTranscriptVariantProof,
@@ -259,7 +262,20 @@ export type PassthroughReaperDependencies = {
     cutoffIso: string,
     allowTrashDelete: boolean,
   ) => MetadataDeleteResult;
+  /**
+   * Lists the directories a captureProof call lists, asynchronously and in
+   * short stretches, into its capture context, so the synchronous capture finds
+   * them already listed rather than blocking the event loop on a large
+   * directory (#10).
+   */
+  prepareProofCapture: typeof prepareChatTrashProofCapture;
   captureProof: typeof captureChatTrashProof;
+  /**
+   * Lists, once and asynchronously, the directories a batch's absence checks
+   * look at, after the batch has removed their files, so no check lists the
+   * passthrough directory synchronously of its own (#10).
+   */
+  prepareAbsenceCheck: typeof prepareChatTrashAbsenceCheck;
   verifyAbsence: typeof verifyCapturedChatTrashGenerationsAbsent;
   dropHistoryIndexes: typeof dropCapturedChatTrashHistoryIndexes;
   unlink: (filePath: string) => Promise<void>;
@@ -690,7 +706,9 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   listCatalogueRowsPastCutoff,
   captureMetadataIdentity: captureExactMetadataIdentity,
   deleteMetadataExact,
+  prepareProofCapture: prepareChatTrashProofCapture,
   captureProof: captureChatTrashProof,
+  prepareAbsenceCheck: prepareChatTrashAbsenceCheck,
   verifyAbsence: verifyCapturedChatTrashGenerationsAbsent,
   dropHistoryIndexes: dropCapturedChatTrashHistoryIndexes,
   unlink: fs.unlink,
@@ -1129,6 +1147,17 @@ async function cleanupSiblingsState(params: {
  */
 type QuarantineVisitOutcome = "skipped" | "handled" | "drained";
 
+/**
+ * A removal whose history indexes go once the files are proven absent. The
+ * batch that made it confirms all of its removals together, against one
+ * listing taken after the last of them (confirmAbsencesAndDropHistory).
+ */
+type PendingAbsenceCheck = {
+  proof: ChatTrashProofSnapshotV1;
+  /** Which removal it follows, for its log lines. */
+  label: "post-delete" | "delayed";
+};
+
 async function drainQuarantineManifest(params: {
   manifestPath: string;
   quarantinePath: string;
@@ -1136,9 +1165,9 @@ async function drainQuarantineManifest(params: {
   storePath: string;
   canonicalStoreDirectory: string;
   deps: PassthroughReaperDependencies;
-  log: Logger;
+  pendingAbsence: PendingAbsenceCheck[];
 }): Promise<QuarantineVisitOutcome> {
-  const { manifestPath, quarantinePath, now, storePath, canonicalStoreDirectory, deps, log } = params;
+  const { manifestPath, quarantinePath, now, storePath, canonicalStoreDirectory, deps } = params;
   let manifest: QuarantineManifestV1;
   try {
     const parsed = parseQuarantineManifest(await deps.readTextFile(manifestPath));
@@ -1319,21 +1348,7 @@ async function drainQuarantineManifest(params: {
     await deps.unlink(quarantinePath);
     await removeFileBestEffort(manifestPath, deps);
     if (manifest.cleanup) {
-      try {
-        const postStore = deps.readStoreEntry(storePath, manifest.sessionKey);
-        const postMetadata = deps.captureMetadataIdentity(manifest.sessionKey);
-        if (postStore.state === "missing" && !postMetadata.catalogue && !postMetadata.trash) {
-          const absence = deps.verifyAbsence(manifest.cleanup.proof);
-          if (absence.capturedGenerationsAbsent && absence.probeErrors.length === 0) {
-            const history = deps.dropHistoryIndexes(manifest.cleanup.proof);
-            if (!history.ok) {
-              log.warn("[passthrough-reaper] delayed history-index cleanup was incomplete");
-            }
-          }
-        }
-      } catch (error) {
-        log.warn(`[passthrough-reaper] delayed history-index cleanup failed: ${errorMessage(error)}`);
-      }
+      params.pendingAbsence.push({ proof: manifest.cleanup.proof, label: "delayed" });
     }
     return "drained";
   } catch {
@@ -1344,6 +1359,59 @@ async function drainQuarantineManifest(params: {
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/**
+ * Drop the history indexes of a batch's removals whose files are proven
+ * absent. Each check used to list the passthrough directory synchronously of
+ * its own, 120 to 160ms on a tenant's 107,000 entries, once for every drained
+ * quarantine (#10). The batch now lists it once, asynchronously and after its
+ * last removal, and each check reads the listing; a directory the listing
+ * could not read is listed by the check itself, as before. A removal whose
+ * session has a reference again keeps its indexes, as before. One check a
+ * turn of the event loop, since a drop writes to its database. The checks do
+ * not look at the run's clock, so the last batch's checks run past the budget
+ * (startPassthroughReaper says by how much).
+ */
+async function confirmAbsencesAndDropHistory(params: {
+  checks: readonly PendingAbsenceCheck[];
+  storePath: string;
+  deps: PassthroughReaperDependencies;
+  log: Logger;
+}): Promise<void> {
+  const { checks, storePath, deps, log } = params;
+  if (checks.length === 0) {
+    return;
+  }
+  let listing: ChatTrashAbsenceListing | undefined;
+  try {
+    listing = await deps.prepareAbsenceCheck(checks.map((check) => check.proof));
+  } catch {
+    // Each check then lists for itself, as it did before.
+    listing = undefined;
+  }
+  for (const [index, { proof, label }] of checks.entries()) {
+    if (index > 0) {
+      await yieldToEventLoop();
+    }
+    try {
+      const storeEntry = deps.readStoreEntry(storePath, proof.sessionKey);
+      const metadata = deps.captureMetadataIdentity(proof.sessionKey);
+      if (storeEntry.state !== "missing" || metadata.catalogue || metadata.trash) {
+        continue;
+      }
+      const absence = deps.verifyAbsence(proof, listing);
+      if (!absence.capturedGenerationsAbsent || absence.probeErrors.length > 0) {
+        continue;
+      }
+      const history = deps.dropHistoryIndexes(proof);
+      if (!history.ok) {
+        log.warn(`[passthrough-reaper] ${label} history-index cleanup was incomplete`);
+      }
+    } catch (error) {
+      log.warn(`[passthrough-reaper] ${label} history-index cleanup failed: ${errorMessage(error)}`);
+    }
+  }
 }
 
 // The last manifest each store directory's walk visited, so the next run starts
@@ -1430,6 +1498,7 @@ async function drainMatureQuarantines(params: {
   deps: PassthroughReaperDependencies;
   log: Logger;
   outOfTime: () => boolean;
+  pendingAbsence: PendingAbsenceCheck[];
 }): Promise<void> {
   const { run, canonicalStoreDirectory } = params;
   if (!hasManifestsLeft(run)) {
@@ -1482,7 +1551,7 @@ async function drainMatureQuarantines(params: {
       storePath: params.storePath,
       canonicalStoreDirectory,
       deps: params.deps,
-      log: params.log,
+      pendingAbsence: params.pendingAbsence,
     });
     if (outcome !== "skipped") {
       handledThisBatch += 1;
@@ -1528,6 +1597,7 @@ async function processCandidate(params: {
   captureContext: ChatTrashProofCaptureContext;
   deps: PassthroughReaperDependencies;
   log: Logger;
+  pendingAbsence: PendingAbsenceCheck[];
 }): Promise<{ removed: boolean; deferredReason?: string }> {
   const { candidate, now, cutoff, storePath, canonicalStoreDirectory, captureContext, deps, log } = params;
   let metadataExpectation: MetadataIdentityExpectation;
@@ -1567,7 +1637,7 @@ async function processCandidate(params: {
   const proofs = new Map<string, { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }>();
   for (const generationId of generationIds) {
     try {
-      const proof = deps.captureProof({
+      const captureParams = {
         sessionKey: candidate.sessionKey,
         agentId: PASSTHROUGH_AGENT_ID,
         currentSessionId: generationId,
@@ -1575,7 +1645,11 @@ async function processCandidate(params: {
         sessionFile: generationId === candidate.sessionId ? candidate.sessionFile : undefined,
         captureContext,
         ...proofParent(candidate.storeEntry),
-      });
+      };
+      // The run's first capture would otherwise list the whole passthrough
+      // directory in one tick. Listed here, the capture only looks names up.
+      await deps.prepareProofCapture(captureParams);
+      const proof = deps.captureProof(captureParams);
       const disposition = inspectProof(
         proof,
         { ...candidate, sessionId: generationId },
@@ -1731,18 +1805,7 @@ async function processCandidate(params: {
     if (fileResult.historyDeferred) {
       continue;
     }
-    try {
-      const absence = deps.verifyAbsence(proof);
-      if (!absence.capturedGenerationsAbsent || absence.probeErrors.length > 0) {
-        continue;
-      }
-      const history = deps.dropHistoryIndexes(proof);
-      if (!history.ok) {
-        log.warn("[passthrough-reaper] post-delete history-index cleanup was incomplete");
-      }
-    } catch (error) {
-      log.warn(`[passthrough-reaper] post-delete history-index cleanup failed: ${errorMessage(error)}`);
-    }
+    params.pendingAbsence.push({ proof, label: "post-delete" });
   }
   return { removed: referencesRemoved || removedTranscript };
 }
@@ -1912,6 +1975,7 @@ async function reapCandidateBatch(params: {
   deps: PassthroughReaperDependencies;
   log: Logger;
   outOfTime: () => boolean;
+  pendingAbsence: PendingAbsenceCheck[];
 }): Promise<{ stoppedOnTime: boolean }> {
   const { now, cutoff, cutoffIso, storePath, canonicalStoreDirectory, captureContext, scanOffsets, sources } = params;
   const { totals, deps, log, outOfTime } = params;
@@ -2187,6 +2251,7 @@ async function reapCandidateBatch(params: {
       captureContext,
       deps,
       log,
+      pendingAbsence: params.pendingAbsence,
     });
     if (outcome.removed) {
       totals.removed += 1;
@@ -2283,12 +2348,16 @@ export async function reapPassthroughSessionsOnce(
   };
   // One directory inventory for the run, as there was one per sweep before.
   // Without it a large backlog rescans and sorts the same passthrough
-  // transcript directory once per candidate.
+  // transcript directory once per candidate. The run's first candidate lists
+  // it, asynchronously (prepareProofCapture), and a run with no candidate never
+  // does. A listing that failed is not kept: the next capture lists again.
   const captureContext = createChatTrashProofCaptureContext();
   // A batch's candidate half starts only while the last one would still fit in
   // what is left of the budget, so a run seldom has to cut one short.
   let lastCandidateHalfMs = 0;
   let batches = 0;
+  // The batch's removals whose history indexes wait for their absence check.
+  const pendingAbsence: PendingAbsenceCheck[] = [];
 
   const reapBatch = async (): Promise<PassthroughReapStopReason | null> => {
     await drainMatureQuarantines({
@@ -2299,6 +2368,7 @@ export async function reapPassthroughSessionsOnce(
       deps,
       log,
       outOfTime: walkOutOfTime,
+      pendingAbsence,
     });
     if (candidatesLeft() && !fitsInBudget(lastCandidateHalfMs)) {
       return "time_budget";
@@ -2317,6 +2387,7 @@ export async function reapPassthroughSessionsOnce(
       deps,
       log,
       outOfTime,
+      pendingAbsence,
     });
     lastCandidateHalfMs = Math.max(0, deps.now() - candidateHalfStartedAt);
     if (batch.stoppedOnTime) {
@@ -2342,6 +2413,8 @@ export async function reapPassthroughSessionsOnce(
   while (stopReason === null) {
     batches += 1;
     stopReason = await reapBatch();
+    // Every batch, the last included, confirms what it removed.
+    await confirmAbsencesAndDropHistory({ checks: pendingAbsence.splice(0), storePath, deps, log });
     if (stopReason === null) {
       // Never two batches in one tick, so the loop polls I/O between them.
       await yieldToEventLoop();
@@ -2432,8 +2505,21 @@ export function startPassthroughReaper(
   // run keeps to a 20s work budget: its manifest walk and its candidate loop
   // look at the clock before every item, the walk stopping at half the budget
   // while candidates are left, and the candidates the budget leaves
-  // unprocessed wait for the next run. So a run passes its budget by one item
-  // at most, and ends inside the 30s ceiling unless that item is very slow.
+  // unprocessed wait for the next run. What follows the last item does not
+  // look at the clock: the last batch's absence checks, one asynchronous
+  // listing and then one check for each quarantine the batch drained (up to
+  // 500) and for each transcript generation its candidates removed (usually
+  // one a candidate, up to 500 candidates). A check is a Store read, the
+  // catalogue and Trash reads of the identity check, a stat of its own paths
+  // and, once they are gone, one commit to 1p.db a generation for its history
+  // indexes. So a run passes its budget by one item and those checks: a
+  // fraction of a second when the removed chats have no history indexes, as
+  // internal ones seldom do, and seconds when hundreds of them do (a commit
+  // took 3.5 to 6.5ms on the development box), so the run still ends inside
+  // the 30s ceiling. Where the listing could not read the
+  // directory, each check lists it itself, as every check did before #10, 120
+  // to 160ms a check on a directory of 100,000 entries, and such a run can end
+  // well past the ceiling.
   // The scheduler would then report the run, let the other jobs run beside it
   // (the run yields between batches, between two candidates and between two
   // manifest visits, so they never share its tick) and not start it again
