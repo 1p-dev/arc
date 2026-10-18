@@ -59,7 +59,7 @@ const BACKGROUND_TASKS_ASSIST = defineAssist({
     "its status (Waiting, Running, Running long when a run has gone past its time limit, or Paused), and its runs, " +
     "failures and timings this hour and since the runtime started, with the last failure's message. The first row " +
     "adds the scheduler up: total maintenance time, the part that held the runtime's event loop and its share of the " +
-    "hour, and how many tasks are running long or paused. Pause stops a task's scheduled runs until it is resumed or " +
+    "time covered, and how many tasks are running long or paused. Pause stops a task's scheduled runs until it is resumed or " +
     "the runtime restarts (a run already going finishes first). Run now queues one run next, even for a paused task, " +
     "but never while another task's run holds the queue (a run past its time limit lets the others go ahead, so a " +
     "Run now may start beside it). Right after a Run now, a task that is due goes first, so Run now never holds the " +

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import * as api from "@/gateway/maintenanceTasksApi";
 import type { MaintenanceTask, MaintenanceTasksList, MaintenanceTaskTimings } from "@/gateway/maintenanceTasksApi";
 import {
@@ -190,7 +191,7 @@ describe("the page's words", () => {
     expect(formatRunDuration(3_840_000)).toBe("1h 4m");
   });
 
-  it("never rounds a real share of the hour to nothing", () => {
+  it("never rounds a real share of the time to nothing", () => {
     expect(formatShare(null)).toBe("—");
     expect(formatShare(0)).toBe("0%");
     expect(formatShare(0.00005)).toBe("under 0.1%");
@@ -384,6 +385,19 @@ describe("Background Tasks", () => {
       within(scheduler).getByText("16 runs, 0 failed, 1.9s of maintenance, 160ms on the event loop (under 0.1% of that time)"),
     ).toBeTruthy();
     expect(within(scheduler).getByText("Since start (2h ago):")).toBeTruthy();
+  });
+
+  // The page's assistant reads the summary, not the rows, so the summary must
+  // say what the scheduler row says: the event loop's share is of the time the
+  // window covers, which after a roll is minutes, not an hour.
+  it("tells the page's assistant the event loop's share is of the time covered, never of an hour", async () => {
+    serve({ ok: true, payload: list() });
+    renderPage();
+    await waitFor(() => screen.getByRole("region", { name: "Scheduler" }));
+    const summary = vi.mocked(useAssistDefinition).mock.calls.at(-1)?.[0].summary ?? "";
+    expect(summary).toContain("the part that held the runtime's event loop and its share of the time covered");
+    expect(summary).toContain("the event loop's share is of that time");
+    expect(summary).not.toMatch(/of (the|an) hour/);
   });
 
   it("pauses a task from its row and shows it paused, with Resume in place of Pause", async () => {
