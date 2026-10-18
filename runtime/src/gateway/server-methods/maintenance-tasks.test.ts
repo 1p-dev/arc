@@ -143,7 +143,7 @@ async function call(
 
 const TASKS = () => [
   view("media-cleanup", { label: "Media cleanup" }),
-  view("gateway-health-refresh", { label: "Channel and provider health check", pausable: false }),
+  view("gateway-health-refresh", { label: "Channel health check", pausable: false }),
   view("chat-index-orphan-sweep", { runningSince: NOW - 2_000 }),
 ];
 

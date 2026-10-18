@@ -348,7 +348,7 @@ describe("startGatewayMaintenanceTimers", () => {
       expect(task.description).toMatch(/^[A-Z].*\.$/);
     }
     expect(listed.tasks[0]).toMatchObject({
-      label: "Channel and provider health check",
+      label: "Channel health check",
       status: "waiting",
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },

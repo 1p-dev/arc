@@ -117,7 +117,11 @@ export function startGatewayMaintenanceTimers(params: {
   let healthRefreshRuns = 0;
   jobs.push({
     name: "gateway-health-refresh",
-    label: "Channel and provider health check",
+    // Issue #69 calls this "the channel and provider health check", but it checks
+    // no model provider: the snapshot is channel probes plus agent and session
+    // summaries (commands/health.ts), and provider sign-ins are the separate,
+    // pausable "Sign-in token check". The label says what the task does.
+    label: "Channel health check",
     description:
       "Probes every connected channel account and refreshes the health that clients are shown for channels, agents and sessions.",
     // Not pausable (#69): the channel probes run inside this refresh, and the

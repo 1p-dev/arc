@@ -25,9 +25,9 @@
  *   a pause is persisted, and an in-process restart starts every task unpaused.
  *   A run in flight cannot be pre-empted, so it finishes; nothing starts after
  *   it. A Run now still queued when the task is paused is dropped: the pause is
- *   the later request. A task declared not pausable (the channel and provider
- *   health check: the channel probes run inside it, and the health every client
- *   is shown is the snapshot it keeps) is refused with `not_pausable`.
+ *   the later request. A task declared not pausable (the channel health
+ *   check: the channel probes run inside it, and the health every client is
+ *   shown is the snapshot it keeps) is refused with `not_pausable`.
  * - **Resume** lets a paused task run on its schedule again. A run that fell due
  *   while it was paused is made once, at the next free turn of the queue, never
  *   replayed once per missed interval: the same coalescing as a run missed while
