@@ -40,7 +40,7 @@
  *   that was a Run now, the earliest due task goes first, and a second Run now
  *   waits for it. Each Run now still runs, and it is told it was asked
  *   for, so a task that keeps its own minimum gap between runs (the database
- *   maintenance, the chat index cleanup) does the work rather than skipping it.
+ *   maintenance) does the work rather than skipping it.
  *   It works on a paused task too, which runs once and stays paused, and on a
  *   task that is not pausable. A task with a run in flight is refused with
  *   `already_running`, since a task never overlaps itself, and that includes a
