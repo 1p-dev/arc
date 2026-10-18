@@ -2,7 +2,7 @@
 
 Behavioural ruleset for the availability family: [RULES.md](RULES.md).
 
-One file per fact. Each module in this directory is the single owner of one fact the platform depends on: a vocabulary, a policy table, a comparator family, a derivation, or a shared name, path, header, limit or default. That covers the models / providers / accounts / auth domain and also the platform's paths, wire headers, product, package and default names, channel ids and legacy spellings. Everything else imports from here, and a shared literal typed twice is a bug; a copy that physically cannot import (a patched dist, a UI mirror across the wire, an extension cut off from `src/`) carries a parity test in this directory that fails the build when it drifts.
+One file per fact. Each module in this directory is the single owner of one fact the platform depends on: a vocabulary, a policy table, a comparator family, a derivation, or a shared name, path, header, limit or default. The canon covers the models / providers / accounts / auth domain and the facts the operator has ruled in one at a time since: paths, wire headers, product, package, CLI and default names, channel ids and legacy spellings. It grows fact by fact on operator ruling, never by default ([PLAN.md](../../../planning/single-source-of-truth/PLAN.md) section 8). Everything else imports from here; a copy that physically cannot import (a patched dist, a UI mirror across the wire, an extension cut off from `src/`) carries a parity test in this directory that fails the build when it drifts.
 
 | Module | The fact it owns |
 | --- | --- |
