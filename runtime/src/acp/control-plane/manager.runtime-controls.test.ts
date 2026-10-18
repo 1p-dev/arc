@@ -6,9 +6,11 @@ import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { applyManagerRuntimeControls } from "./manager.runtime-controls.js";
 import type { SessionAcpMeta } from "./manager.types.js";
+import type { CachedRuntimeState } from "./runtime-cache.js";
 
 function createControlRuntime() {
   const setMode = vi.fn(async () => {});
@@ -166,5 +168,116 @@ describe("applyManagerRuntimeControls codex effort from the harness rule's entry
 
   it("keeps the platform's high when the entry carries no level", async () => {
     expect(await thoughtLevelFor(["openai-codex/fake-codex-model"])).toBe("high");
+  });
+});
+
+describe("applyManagerRuntimeControls when the harness refuses a control", () => {
+  // The acpx backend types an agent's refusal (JSON-RPC -32601/-32602) as
+  // ACP_BACKEND_UNSUPPORTED_CONTROL. The harness then keeps its own setting
+  // for a default it refused, and the default is not sent again; on mai codex-acp's refusal
+  // of `thought_level` arrived as a bare acpx exit instead, read as a dead
+  // queue owner, and every turn re-sent all three controls (2026-10-18).
+  const refused = () =>
+    new AcpRuntimeError("ACP_BACKEND_UNSUPPORTED_CONTROL", "codex rejected session/set_config_option: Invalid params");
+
+  function refusingRuntime(refuse: { mode?: boolean; keys?: string[] }) {
+    const created = createControlRuntime();
+    created.setMode.mockImplementation(async () => {
+      if (refuse.mode) {
+        throw refused();
+      }
+    });
+    created.setConfigOption.mockImplementation((async (input: { key: string }) => {
+      if (refuse.keys?.includes(input.key)) {
+        throw refused();
+      }
+    }) as () => Promise<void>);
+    return created;
+  }
+
+  function cachedState(): CachedRuntimeState {
+    return { runtime: {} as AcpRuntime, handle, backend: "acpx", agent: "codex", mode: "persistent" };
+  }
+
+  async function applyTwice(params: { runtime: AcpRuntime; meta: SessionAcpMeta; cached: CachedRuntimeState }) {
+    for (let turn = 0; turn < 2; turn += 1) {
+      await applyManagerRuntimeControls({
+        cfg,
+        sessionKey: handle.sessionKey,
+        runtime: params.runtime,
+        handle,
+        meta: params.meta,
+        getCachedRuntimeState: () => params.cached,
+        platform: "linux",
+      });
+    }
+  }
+
+  it("keeps codex at its own effort when the platform's default is refused, and does not send it again", async () => {
+    const { runtime, setMode, setConfigOption } = refusingRuntime({ keys: ["thought_level"] });
+    const cached = cachedState();
+    await applyTwice({ runtime, meta: codexMeta({ runtimeOptions: { model: "fake-codex-model" } }), cached });
+    const keys = (setConfigOption.mock.calls as unknown as Array<[{ key: string }]>).map(([input]) => input.key);
+    // Once each, on the first turn only: the second finds the signature stored.
+    expect(keys.toSorted()).toEqual(["model", "thought_level"]);
+    expect(setMode).toHaveBeenCalledTimes(1);
+    expect(cached.appliedControlSignature).toBeDefined();
+  });
+
+  it("keeps codex's own sandbox when the platform's default mode is refused", async () => {
+    const { runtime, setMode, setConfigOption } = refusingRuntime({ mode: true });
+    const cached = cachedState();
+    await applyTwice({ runtime, meta: codexMeta(), cached });
+    expect(setMode).toHaveBeenCalledTimes(1);
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "thought_level", value: "high" }));
+    expect(cached.appliedControlSignature).toBeDefined();
+  });
+
+  it("aborts the turn when the harness refuses an effort the operator set", async () => {
+    const { runtime } = refusingRuntime({ keys: ["thought_level"] });
+    const cached = cachedState();
+    await expect(
+      applyManagerRuntimeControls({
+        cfg,
+        sessionKey: handle.sessionKey,
+        runtime,
+        handle,
+        meta: codexMeta({ runtimeOptions: { backendExtras: { thought_level: "max" } } }),
+        getCachedRuntimeState: () => cached,
+        platform: "linux",
+      }),
+    ).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
+    expect(cached.appliedControlSignature).toBeUndefined();
+  });
+
+  it("aborts the turn when the harness refuses a mode the operator set", async () => {
+    const { runtime } = refusingRuntime({ mode: true });
+    await expect(
+      applyManagerRuntimeControls({
+        cfg,
+        sessionKey: handle.sessionKey,
+        runtime,
+        handle,
+        meta: codexMeta({ runtimeOptions: { runtimeMode: "read-only" } }),
+        getCachedRuntimeState: () => null,
+        platform: "linux",
+      }),
+    ).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
+  });
+
+  it("still skips the controls for the turn after a bare acpx exit, and tries them again next turn", async () => {
+    const { runtime, setConfigOption } = createControlRuntime();
+    setConfigOption.mockImplementation((async (input: { key: string }) => {
+      if (input.key === "thought_level") {
+        throw new AcpRuntimeError("ACP_TURN_FAILED", "acpx exited with code 1");
+      }
+    }) as () => Promise<void>);
+    const cached = cachedState();
+    await applyTwice({ runtime, meta: codexMeta(), cached });
+    const sent = (setConfigOption.mock.calls as unknown as Array<[{ key: string }]>).filter(
+      ([input]) => input.key === "thought_level",
+    );
+    expect(sent).toHaveLength(2);
+    expect(cached.appliedControlSignature).toBeUndefined();
   });
 });

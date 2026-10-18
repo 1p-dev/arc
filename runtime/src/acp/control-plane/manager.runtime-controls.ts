@@ -23,6 +23,11 @@ import {
 
 const log = createSubsystemLogger("acp/runtime-controls");
 
+/** The runtime refused a control outright, as opposed to failing to send it. */
+function isRefusedControl(error: unknown): error is AcpRuntimeError {
+  return error instanceof AcpRuntimeError && error.code === "ACP_BACKEND_UNSUPPORTED_CONTROL";
+}
+
 export async function resolveManagerRuntimeCapabilities(params: {
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;
@@ -204,6 +209,12 @@ export async function applyManagerRuntimeControls(params: {
   if (options.model) {
     options = { ...options, model: harnessModelIdFor(params.meta.agent, options.model) };
   }
+  // Controls the session did not set itself: the platform's defaults and the
+  // level on the routed entry. A harness that refuses one keeps its own
+  // setting and the turn runs, as with a refused routed model below; a
+  // refused control the session set aborts the turn.
+  let defaultedMode = false;
+  const defaultedConfigKeys = new Set<string>();
   if (params.meta.agent === "codex") {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
@@ -223,6 +234,7 @@ export async function applyManagerRuntimeControls(params: {
           thought_level: routedThinking ?? "high",
         },
       };
+      defaultedConfigKeys.add("thought_level");
     }
     // Codex's own inner sandbox (bubblewrap) cannot run inside a tenant
     // container: bwrap needs user/net-namespace privileges the unprivileged
@@ -235,6 +247,7 @@ export async function applyManagerRuntimeControls(params: {
     // value. An explicit per-session runtimeMode always wins.
     if (!normalizeText(options.runtimeMode) && platform === "linux") {
       options = { ...options, runtimeMode: "agent-full-access" };
+      defaultedMode = true;
     }
   }
   // The signature is taken from the model ASKED for, so the advertised-model
@@ -291,10 +304,21 @@ export async function applyManagerRuntimeControls(params: {
               control: "session/set_mode",
             });
           }
-          await params.runtime.setMode({
-            handle: params.handle,
-            mode: runtimeMode,
-          });
+          try {
+            await params.runtime.setMode({
+              handle: params.handle,
+              mode: runtimeMode,
+            });
+          } catch (err) {
+            if (!defaultedMode || !isRefusedControl(err)) {
+              throw err;
+            }
+            log.warn("harness refused the platform's default mode; keeping its own", {
+              backend,
+              mode: runtimeMode,
+              error: err.message,
+            });
+          }
         }
 
         if (configOptions.length > 0) {
@@ -340,6 +364,17 @@ export async function applyManagerRuntimeControls(params: {
                 });
                 continue;
               }
+              if (defaultedConfigKeys.has(key) && isRefusedControl(err)) {
+                // Not sent again while the controls stay the same: the
+                // signature below is stored as for an accepted one.
+                log.warn("harness refused the default for a config option; keeping its own", {
+                  backend,
+                  key,
+                  value,
+                  error: err.message,
+                });
+                continue;
+              }
               throw err;
             }
           }
@@ -356,8 +391,9 @@ export async function applyManagerRuntimeControls(params: {
     // re-apply recorded options itself. Failing the whole turn here turned a
     // recoverable state into "acpx exited with code 1". Skip the controls for
     // this turn (signature stays unset, so they are retried next turn) and
-    // let the prompt run. Deterministic failures (unsupported control/key)
-    // still abort the turn.
+    // let the prompt run. Deterministic failures (unsupported control/key,
+    // and a harness refusing a control the operator set, which the runtime
+    // types as ACP_BACKEND_UNSUPPORTED_CONTROL) still abort the turn.
     const message = error instanceof Error ? error.message : String(error);
     if (
       error instanceof AcpRuntimeError &&
