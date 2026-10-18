@@ -192,7 +192,7 @@ describe("startPeriodicTask", () => {
 
     startPeriodicTask({
       name: "gateway-dedupe-sweep",
-      intervalMs: 71_000,
+      intervalMs: 60_000,
       run: () => {
         clock += 205;
       },

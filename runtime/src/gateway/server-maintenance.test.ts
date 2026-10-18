@@ -4,7 +4,12 @@ import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import { __resetMaintenanceRegistrationsForTest, registerMaintenanceJob } from "./maintenance-scheduler.js";
 import type { MaintenanceTasksList } from "./maintenance-tasks.js";
-import { HEALTH_REFRESH_INTERVAL_MS, MAINTENANCE_SWEEP_INTERVAL_MS, TICK_INTERVAL_MS } from "./server-constants.js";
+import {
+  HEALTH_REFRESH_INTERVAL_MS,
+  MAINTENANCE_SWEEP_INTERVAL_MS,
+  ORPHAN_INDEX_SWEEP_INTERVAL_MS,
+  TICK_INTERVAL_MS,
+} from "./server-constants.js";
 import type * as ServerMaintenance from "./server-maintenance.js";
 
 const defaultTempCleanupResult = () => ({ removed: 0, skipped: 0, failed: 0 });
@@ -15,7 +20,7 @@ const reapStaleManagedTempEntriesMock = vi.fn(async () => defaultTempCleanupResu
 // Every job body is a mock, so these tests never touch a real usage database,
 // chat index or routing store, and a job's duration is whatever the test says.
 const pruneUsageEventsMock = vi.fn(() => defaultUsagePruneResult());
-const runOrphanIndexSweepMock = vi.fn(async (_opts?: { requested?: boolean }) => {});
+const runOrphanIndexSweepMock = vi.fn(async () => {});
 const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 
@@ -130,6 +135,8 @@ function createJobRecorder() {
   const active = new Set<string>();
   const violations: string[] = [];
   const runs = new Map<string, number>();
+  /** Every start in order, with its fake wall time. */
+  const starts: Array<{ name: string; at: number }> = [];
   let lastBoundary: { after: string; passed: boolean } | null = null;
   const markBoundary = (after: string) => {
     const boundary = { after, passed: false };
@@ -147,6 +154,7 @@ function createJobRecorder() {
     }
     active.add(name);
     runs.set(name, (runs.get(name) ?? 0) + 1);
+    starts.push({ name, at: Date.now() });
     markBoundary(`${name} started`);
   };
   const end = (name: string) => {
@@ -162,7 +170,7 @@ function createJobRecorder() {
     begin(name);
     end(name);
   };
-  return { violations, runs, timed, instant };
+  return { violations, runs, starts, timed, instant };
 }
 
 function restoreDefaultImplementations() {
@@ -420,22 +428,27 @@ describe("startGatewayMaintenanceTimers", () => {
     stopMaintenanceTimers(timers);
   });
 
-  // The orphan sweep keeps a minute between passes, which a history read has
-  // usually just used, so a Run now that did not say so would find the gate
-  // shut and report a fresh "OK" for a pass that never happened.
-  it("tells the chat index sweep when a run is the operator's Run now", async () => {
+  // The minute the orphan sweep keeps between passes holds back history reads
+  // only: every run of the job, scheduled or the operator's Run now, makes a
+  // pass of its own (chat-history-index-guards.test.ts pins that side), so the
+  // job has nothing to tell the sweep about the run. It runs once a minute, and
+  // once more on each Run now.
+  it("runs the chat index sweep every minute and on the operator's Run now", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
     const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
     const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
 
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(runOrphanIndexSweepMock).not.toHaveBeenCalled();
     expect(timers.maintenance.tasks.runNow("chat-index-orphan-sweep").ok).toBe(true);
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
-    expect(runOrphanIndexSweepMock.mock.calls).toEqual([[{ requested: true }]]);
+    expect(runOrphanIndexSweepMock).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(runOrphanIndexSweepMock.mock.calls.slice(1)).toContainEqual([{ requested: false }]);
+    // The Run now's run is a normal run: the next is due a minute after it.
+    await vi.advanceTimersByTimeAsync(5 * ORPHAN_INDEX_SWEEP_INTERVAL_MS);
+    expect(runOrphanIndexSweepMock).toHaveBeenCalledTimes(6);
+    expect(runOrphanIndexSweepMock.mock.calls.every((args) => args.length === 0)).toBe(true);
     stopMaintenanceTimers(timers);
   });
 
@@ -519,21 +532,56 @@ describe("startGatewayMaintenanceTimers", () => {
     stopMaintenanceTimers(timers);
   });
 
-  it("does not run the sweep on the health refresh's cadence", async () => {
+  // Both sweeps used to run on prime periods (71 s and 67 s) so that their own
+  // setIntervals would rarely fire in the same tick as the 60 s health refresh.
+  // On the scheduler they run every minute (operator, 2026-10-18), in the
+  // refresh's own minute. Here all three fall due at the same moment, a minute
+  // after boot (on this fake clock the boot refresh starts at the scheduler's
+  // start), so the tie goes in declaration order: the refresh, then each sweep,
+  // each only once the job before it has finished and never in the tick it
+  // finished in. On a real clock the boot refresh starts a little after the
+  // scheduler, so the sweeps may go first; what is pinned for both is that the
+  // three never overlap or share a tick.
+  it("runs both sweeps a minute after boot, in the health refresh's minute but after it, never in its tick", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
     const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    const recorder = createJobRecorder();
     const deps = createMaintenanceTimerDeps();
+    const healthRefresh = recorder.timed("gateway-health-refresh", 1_500);
+    deps.refreshGatewayHealthSnapshot = async () => {
+      await healthRefresh();
+      return { ok: true } as HealthSummary;
+    };
+    const dedupe = new IterationObservingMap<string, never>();
+    dedupe.onIterate = () => recorder.instant("gateway-dedupe-sweep");
+    deps.dedupe = dedupe;
+    runOrphanIndexSweepMock.mockImplementation(recorder.timed("chat-index-orphan-sweep", 500));
     const runId = "run-orphaned";
     deps.chatRunBuffers.set(runId, "buffer");
     deps.chatDeltaSentAt.set(runId, Date.now() - ABORTED_RUN_TTL_MS - 1);
+    const bootAt = Date.now();
 
     const timers = startGatewayMaintenanceTimers(deps);
 
-    await vi.advanceTimersByTimeAsync(HEALTH_REFRESH_INTERVAL_MS + SETTLE_MS);
+    await vi.advanceTimersByTimeAsync(HEALTH_REFRESH_INTERVAL_MS - 1);
+    expect(recorder.starts.map((start) => start.name)).toEqual(["gateway-health-refresh"]);
     expect(deps.chatRunBuffers.has(runId)).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(MAINTENANCE_SWEEP_INTERVAL_MS - HEALTH_REFRESH_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(1 + 5 * SETTLE_MS);
+    const firstMinute = recorder.starts.slice(1);
+    expect(firstMinute.map((start) => start.name)).toEqual([
+      "gateway-health-refresh",
+      "gateway-dedupe-sweep",
+      "chat-index-orphan-sweep",
+    ]);
+    for (const start of firstMinute) {
+      expect(start.at - bootAt).toBeGreaterThanOrEqual(HEALTH_REFRESH_INTERVAL_MS);
+      expect(start.at - bootAt).toBeLessThan(2 * HEALTH_REFRESH_INTERVAL_MS);
+    }
+    // The refresh ran for 1.5 s, and each sweep waited for it.
+    expect(firstMinute[1].at - firstMinute[0].at).toBeGreaterThanOrEqual(1_500);
+    expect(recorder.violations).toEqual([]);
     expect(deps.chatRunBuffers.has(runId)).toBe(false);
 
     stopMaintenanceTimers(timers);

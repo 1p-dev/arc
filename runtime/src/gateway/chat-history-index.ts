@@ -76,6 +76,7 @@ import {
   runSessionCompactionReportRepairSlice,
   upsertCompactionReportFromEntry,
 } from "./compaction-reports-store.js";
+import { ORPHAN_INDEX_SWEEP_INTERVAL_MS } from "./server-constants.js";
 
 function sqlParams(...values: unknown[]): SQLInputValue[] {
   return values.map((value) => (value === undefined ? null : value)) as SQLInputValue[];
@@ -109,14 +110,10 @@ const MAX_INDEX_HEADER_PAGE_LIMIT = 1000;
 const MAX_INDEX_HEADER_ID_LOOKUP = 4096;
 const INDEX_HEADER_ID_QUERY_CHUNK = 256;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
-// Minimum spacing between sweeps, from either trigger. Lowered from 5 min when
-// the timer landed: the batch stays at 16 (a bigger one is a main-thread block
-// waiting to happen), so throughput comes from firing more often, not harder.
-const ORPHAN_SWEEP_INTERVAL_MS = 60 * 1000;
 /** Enough ids to recognise what went, without turning one line into a list. */
 const ORPHAN_SWEEP_LOG_SAMPLE = 5;
 // Where the last slice stopped. In `player_one_meta` rather than in memory: the walk
-// takes ~304 passes to cross a tenant-sized table, which at one pass per 67s is
+// takes ~304 passes to cross a tenant-sized table, which at one pass a minute is
 // hours, and a cursor that lives only in the process starts again from the
 // lowest sessionId on every boot. A box that restarts more often than a full
 // cycle then sweeps the head of the table repeatedly and the tail never (#554).
@@ -233,10 +230,20 @@ interface MessageOffsetRuntimeCache {
   truncationRanges: Map<string, SessionTranscriptTruncationDetails[]>;
   certifiedAppendHits: number;
   fallbackPrefixBytesHashed: number;
+  /**
+   * Before this, a history read does not start an orphan sweep pass. Every pass,
+   * whichever trigger made it, sets it ORPHAN_INDEX_SWEEP_INTERVAL_MS (the
+   * maintenance job's own period, one minute) ahead, so while the job keeps its
+   * cadence a read adds a pass only when the job has fallen behind. The job's
+   * runs never wait for it: the scheduler owns their cadence
+   * (`runOrphanIndexSweep`). The gap was lowered from 5 min when the timer
+   * landed: the batch stays at 16 (a bigger one is a main-thread block waiting
+   * to happen), so throughput comes from firing more often, not harder.
+   */
   nextOrphanSweepAt?: number;
   /**
-   * The pass still walking, if any. A timer or a history read that finds one
-   * skips its turn; the forced test entry waits for it instead.
+   * The pass still walking, if any. A history read that finds one skips its
+   * turn; the maintenance job's runs and the test entry wait for it instead.
    */
   orphanSweepInFlight?: Promise<void>;
 }
@@ -1649,9 +1656,12 @@ function writeOrphanSweepCursor(cursor: string): void {
 }
 
 /**
- * One bounded pass. `force` makes it inside the minute it keeps between passes;
- * `throwOnFailure` hands a failure to the caller, as the maintenance job wants
- * (Background Tasks counts it), where a history read swallows it.
+ * One bounded pass. Without `force` (a history read) it is skipped inside the
+ * minute after any pass; `force` (the maintenance job, the test entry) makes it
+ * regardless. Either way it is skipped while another pass is walking, so a
+ * forced caller waits for that pass first. `throwOnFailure` hands a failure to
+ * the caller, as the maintenance job wants (Background Tasks counts it), where a
+ * history read swallows it.
  */
 async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = false): Promise<void> {
   const state = runtimeCache();
@@ -1669,7 +1679,9 @@ async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = fal
   state.orphanSweepInFlight = new Promise<void>((resolve) => {
     passDone = resolve;
   });
-  state.nextOrphanSweepAt = now + ORPHAN_SWEEP_INTERVAL_MS;
+  // Set by every pass, forced or not, so reads stay a minute behind whichever
+  // trigger went last.
+  state.nextOrphanSweepAt = now + ORPHAN_INDEX_SWEEP_INTERVAL_MS;
 
   try {
     const db = getPlayerOneDb();
@@ -1756,21 +1768,26 @@ async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = fal
  * off. The read-driven trigger is kept as well, because it is free clearance
  * wherever the box is already active.
  */
-export async function runOrphanIndexSweep(opts: { requested?: boolean } = {}): Promise<void> {
+export async function runOrphanIndexSweep(): Promise<void> {
   // Awaited, so the maintenance scheduler knows when the pass has finished: it
   // holds its queue for the pass (up to the job's ceiling) and never starts the
   // sweep over it. A pass that fails rejects, so Background Tasks shows it.
-  if (opts.requested) {
-    // The operator's Run now (#69) makes a pass of its own, as the test entry
-    // below does: after any pass a history read started, and inside the minute
-    // between passes, which a read has usually just used. The loop and the call
-    // run in one turn, so no read-driven pass can start between them.
-    while (runtimeCache().orphanSweepInFlight) {
-      await runtimeCache().orphanSweepInFlight;
-    }
-    return pruneMissingIndexesBestEffort(true, true);
+  //
+  // Every run makes a pass of its own, a scheduled run as much as the operator's
+  // Run now (#69). The scheduler owns this job's cadence (one run a minute), so
+  // the minute between passes holds back only history reads. A scheduled run
+  // that started a little under a minute after the last pass (queued behind a
+  // slower job the minute before, or just after a history read made a pass)
+  // used to find that gate shut and report a fresh OK for a pass it never made.
+  // A pass still walking is waited for, never walked beside and never skipped:
+  // a skip reports OK too, and a pass stuck on a stalled mount then shows on
+  // Background Tasks as running long rather than as a run of no-ops every
+  // minute. The loop and the call run in one turn, so no read-driven pass can
+  // start between them.
+  while (runtimeCache().orphanSweepInFlight) {
+    await runtimeCache().orphanSweepInFlight;
   }
-  return pruneMissingIndexesBestEffort(false, true);
+  return pruneMissingIndexesBestEffort(true, true);
 }
 
 /**
@@ -1787,11 +1804,12 @@ export async function settleOrphanIndexSweepForTests(): Promise<void> {
 
 /**
  * Test-only deterministic entry point for the bounded orphan sweep. It waits
- * for a pass already walking and then makes its own. Skipping, as the timer
- * does, made it a silent no-op whenever the read-path trigger had fired first:
- * once a test file runs past `ORPHAN_SWEEP_INTERVAL_MS`, which it does on a slow
- * disk (the battery's ZFS volume on mai, 2026-10-15), a history read starts a
- * pass and the forced one returned without looking.
+ * for a pass already walking and then makes its own, as the maintenance job's
+ * runs do, but swallows a failure as a history read does. Skipping made it a
+ * silent no-op whenever the read-path trigger had fired first: once a test file
+ * runs past `ORPHAN_INDEX_SWEEP_INTERVAL_MS`, which it does on a slow disk (the
+ * battery's ZFS volume on mai, 2026-10-15), a history read starts a pass and
+ * the forced one returned without looking.
  */
 export async function pruneMissingChatHistoryIndexesForTests(): Promise<void> {
   await settleOrphanIndexSweepForTests();

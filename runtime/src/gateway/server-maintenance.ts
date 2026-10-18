@@ -322,15 +322,16 @@ export function startGatewayMaintenanceTimers(params: {
   // trigger that does not depend on anyone being logged in; the read-driven one
   // stays, because it is free clearance wherever the box is already busy. The
   // sweep hands back its pass, so the queue holds for it (up to the ceiling) and
-  // never starts the sweep over a pass still going. A Run now makes its pass
-  // even inside the minute the sweep keeps between passes, which a history read
-  // may have just used, and a pass that fails says so on Background Tasks.
+  // never starts the sweep over a pass still going. Every run, scheduled or Run
+  // now, makes a pass of its own: the minute the sweep keeps between passes holds
+  // back only history reads, so a run is never skipped because a read just made
+  // a pass. A pass that fails says so on Background Tasks.
   jobs.push({
     name: "chat-index-orphan-sweep",
     label: "Chat index cleanup",
     description: "Removes chat history index entries whose chat no longer exists.",
     intervalMs: ORPHAN_INDEX_SWEEP_INTERVAL_MS,
-    run: ({ requested }) => runOrphanIndexSweep({ requested }),
+    run: () => runOrphanIndexSweep(),
   });
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;

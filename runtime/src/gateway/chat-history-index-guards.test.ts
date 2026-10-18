@@ -44,6 +44,7 @@ import {
   runOrphanIndexSweep,
   settleOrphanIndexSweepForTests,
 } from "./chat-history-index.js";
+import { ORPHAN_INDEX_SWEEP_INTERVAL_MS } from "./server-constants.js";
 import { archiveFileOnDisk as archiveSessionFile } from "./session-archive.fs.js";
 import { archiveFileOnDisk as archiveGatewaySessionFile } from "./session-utils.fs.js";
 
@@ -191,7 +192,8 @@ describe("chat history index guards", () => {
     readHistoryPage("parked-pass", transcriptPath, { limit: 50 });
     expect(indexedRowCount("chat_history_index", "parked-pass")).toBe(1);
 
-    // A process with no sweep behind it, so the timer's pass is due now.
+    // A process with no pass in flight, so the scheduled pass reaches its stat
+    // at once instead of waiting for one a history read started.
     forgetRuntimeCache();
     let releaseStat!: () => void;
     const statGate = new Promise<void>((resolve) => {
@@ -215,22 +217,130 @@ describe("chat history index guards", () => {
     expect(indexedRowCount("chat_history_offsets", "parked-pass")).toBe(0);
   });
 
-  // Background Tasks' Run now (#69): the sweep keeps a minute between passes,
-  // and a history read has usually just used it, so the job's run had found the
-  // gate shut and was shown as a fresh successful run that did nothing. And a
-  // pass that failed was swallowed, so its row could never show the failure.
-  it("makes a pass of its own on the operator's Run now, inside the minute a read just used", async () => {
+  // The maintenance job owns its cadence (the scheduler's, one run a minute), and
+  // the minute the sweep keeps between passes holds back history reads only. A
+  // scheduled run that started a little under a minute after a read's pass (a
+  // read that came first, or the job queued behind a slower one the minute
+  // before) used to find that gate shut and report a fresh OK for a pass it
+  // never made, and so did the operator's Run now (#69). With the timer on the
+  // same minute as the gate, a box whose chats are read often would lose nearly
+  // every scheduled run that way: once one read gets in first, the reads' passes
+  // keep landing just ahead of the job's.
+  it("makes a scheduled pass of its own right after a read-triggered pass, inside the minute the read used", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const readAt = new Date("2026-10-18T00:00:00.000Z").getTime();
+      vi.setSystemTime(readAt);
+      forgetRuntimeCache();
+      writeTranscript(2);
+      const otherPath = path.join(tmpDir, "other.jsonl");
+      writeTranscript(2, otherPath);
+      // A process with no pass behind it, so this read starts one, and the
+      // minute starts with it.
+      readHistoryPage("scheduled-pass", transcriptPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+      fs.rmSync(transcriptPath);
+
+      // Just under a minute later the gate is still shut: a read of another chat
+      // leaves the row.
+      vi.setSystemTime(readAt + ORPHAN_INDEX_SWEEP_INTERVAL_MS - 1);
+      readHistoryPage("other-chat", otherPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+      expect(indexedRowCount("chat_history_index", "scheduled-pass")).toBe(1);
+
+      // The scheduled run does not wait for it.
+      await runOrphanIndexSweep();
+      expect(indexedRowCount("chat_history_index", "scheduled-pass")).toBe(0);
+      expect(indexedRowCount("chat_history_index", "other-chat")).toBe(1);
+
+      // Nor does a second run inside that minute, a Run now straight after it.
+      writeTranscript(2);
+      readHistoryPage("asked-pass", transcriptPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+      fs.rmSync(transcriptPath);
+      await runOrphanIndexSweep();
+      expect(indexedRowCount("chat_history_index", "asked-pass")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a history read's pass back for a minute after a scheduled pass, then lets it run", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const readAt = new Date("2026-10-18T00:00:00.000Z").getTime();
+      vi.setSystemTime(readAt);
+      forgetRuntimeCache();
+      writeTranscript(2);
+      const otherPath = path.join(tmpDir, "other.jsonl");
+      writeTranscript(2, otherPath);
+      readHistoryPage("read-held", transcriptPath, { limit: 50 });
+      readHistoryPage("other-chat", otherPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+
+      // Half way through the read's minute, so the gap that follows can only be
+      // the scheduled pass's own.
+      const scheduledAt = readAt + ORPHAN_INDEX_SWEEP_INTERVAL_MS / 2;
+      vi.setSystemTime(scheduledAt);
+      await runOrphanIndexSweep();
+      fs.rmSync(transcriptPath);
+
+      // Past the read's minute but inside the scheduled pass's, a read starts none.
+      vi.setSystemTime(scheduledAt + ORPHAN_INDEX_SWEEP_INTERVAL_MS - 1);
+      readHistoryPage("other-chat", otherPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+      expect(indexedRowCount("chat_history_index", "read-held")).toBe(1);
+
+      // Once that minute is up, the next read does, and its pass finds the orphan.
+      vi.setSystemTime(scheduledAt + ORPHAN_INDEX_SWEEP_INTERVAL_MS);
+      readHistoryPage("other-chat", otherPath, { limit: 50 });
+      await settleOrphanIndexSweepForTests();
+      expect(indexedRowCount("chat_history_index", "read-held")).toBe(0);
+      expect(indexedRowCount("chat_history_index", "other-chat")).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never walks two passes at once: a scheduled pass waits for a read's, and a read skips while one walks", async () => {
     writeTranscript(2);
-    readHistoryPage("asked-pass", transcriptPath, { limit: 50 });
+    readHistoryPage("one-walker", transcriptPath, { limit: 50 });
     await settleOrphanIndexSweepForTests();
-    fs.rmSync(transcriptPath);
 
-    // The scheduled pass finds the gate shut by the read and leaves the row.
-    await runOrphanIndexSweep();
-    expect(indexedRowCount("chat_history_index", "asked-pass")).toBe(1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let stats = 0;
+    let releaseStat!: () => void;
+    const statGate = new Promise<void>((resolve) => {
+      releaseStat = resolve;
+    });
+    statOverride.impl = () => {
+      stats += 1;
+      return statGate.then(() => ({}));
+    };
+    try {
+      vi.setSystemTime(new Date("2026-10-18T00:00:00.000Z"));
+      // No pass behind it, so this read starts one, which parks on its stat.
+      forgetRuntimeCache();
+      readHistoryPage("one-walker", transcriptPath, { limit: 50 });
+      expect(stats).toBe(1);
 
-    await runOrphanIndexSweep({ requested: true });
-    expect(indexedRowCount("chat_history_index", "asked-pass")).toBe(0);
+      const scheduled = runOrphanIndexSweep();
+      // Past the read's minute, so only the pass still walking can hold this
+      // read back.
+      vi.setSystemTime(Date.now() + ORPHAN_INDEX_SWEEP_INTERVAL_MS + 1);
+      readHistoryPage("one-walker", transcriptPath, { limit: 50 });
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(stats, "neither the scheduled pass nor the read may walk beside the parked pass").toBe(1);
+
+      releaseStat();
+      await scheduled;
+      expect(stats, "the scheduled pass makes its own once the read's has finished").toBe(2);
+    } finally {
+      statOverride.impl = null;
+      vi.useRealTimers();
+    }
   });
 
   it("rejects when the timer's pass fails, while a history read's pass still swallows it", async () => {
@@ -239,7 +349,7 @@ describe("chat history index guards", () => {
     await settleOrphanIndexSweepForTests();
     getPlayerOneDb().exec("DROP TABLE chat_history_index");
 
-    await expect(runOrphanIndexSweep({ requested: true })).rejects.toThrow(/chat_history_index/);
+    await expect(runOrphanIndexSweep()).rejects.toThrow(/chat_history_index/);
     await expect(pruneMissingChatHistoryIndexesForTests()).resolves.toBeUndefined();
   });
 
