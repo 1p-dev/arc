@@ -76,6 +76,7 @@ function createIdleSession(messages: unknown[] = []) {
     agent: {
       state,
       continue: vi.fn(async () => undefined),
+      hasQueuedMessages: () => false,
     },
     waitForRetry: vi.fn(async () => undefined),
   } as unknown as AgentSession;

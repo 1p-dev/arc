@@ -53,6 +53,7 @@ function createHarness(messages: AgentMessage[]) {
       },
       steer: steerAgent,
       continue: continueRun,
+      hasQueuedMessages: () => false,
     },
     waitForRetry,
   } as unknown as AgentSession;
@@ -293,6 +294,7 @@ describe("fallback continuation", () => {
           },
         },
         continue: continueRun,
+        hasQueuedMessages: () => false,
       },
       waitForRetry,
     } as unknown as AgentSession;

@@ -1,0 +1,33 @@
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+
+/**
+ * Run pi's `agent.continue()` for a turn that does not start through
+ * `AgentSession.prompt`, and take any message still queued when it ends.
+ *
+ * A model-fallback continuation (`continueFailedTurn`) and a typed system-entry
+ * turn (`input-system-entry.ts`) start this way, and their run handle takes a
+ * mid-turn steer whenever pi's agent loop is running (`queue-handle.ts`). pi
+ * drains its steering queue only at a tool-call seam: a model call that ends in
+ * an error or an abort returns from the loop without reading it again, and a
+ * steer pushed while pi's `agent_end` listeners run lands after the last read.
+ * `AgentSession.prompt` covers both by running the agent again while
+ * `agent.hasQueuedMessages()` (the tail of pi's `_handlePostAgentRun`), and this
+ * does the same, so a steer accepted into one of these runs reaches the model
+ * instead of being left in the queue of a session about to be disposed. That
+ * matters most for an untracked runtime steer (subagent announce, disk
+ * safeguard), which has no lost-steer fallback of its own.
+ *
+ * An aborted run is not run again: the attempt has already stopped waiting for
+ * it, and a tracked steer left queued is settled lost and requeued by its owner.
+ */
+export async function continueAgentRun(session: Pick<AgentSession, "agent">): Promise<void> {
+  await session.agent.continue();
+  while (session.agent.hasQueuedMessages() && !endedAborted(session)) {
+    await session.agent.continue();
+  }
+}
+
+function endedAborted(session: Pick<AgentSession, "agent">): boolean {
+  const last = session.agent.state.messages.at(-1);
+  return last?.role === "assistant" && last.stopReason === "aborted";
+}

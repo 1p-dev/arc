@@ -157,9 +157,50 @@ function createScriptedTurn() {
   return { probeTool, streamFn, toolStarted, releaseTool, calls };
 }
 
+/**
+ * A turn whose first model call is held until the test ends it with
+ * `outcome`, or until the run is aborted; any later call answers.
+ */
+function createHeldCallTurn() {
+  let markCallStarted!: () => void;
+  const callStarted = new Promise<void>((resolve) => {
+    markCallStarted = resolve;
+  });
+  let finishFirstCall: (outcome: "stop" | "error" | "aborted") => void = () => {};
+  const calls: string[][] = [];
+  const streamFn: StreamFn = (_model, context, options) => {
+    calls.push(context.messages.map(messageText));
+    const stream = createAssistantMessageEventStream();
+    if (calls.length > 1) {
+      const message = assistant([{ type: "text", text: "FINAL_OK" }], "stop");
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    }
+    let finished = false;
+    finishFirstCall = (outcome) => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      if (outcome === "stop") {
+        stream.push({ type: "done", reason: "stop", message: assistant([{ type: "text", text: "FIRST_OK" }], "stop") });
+      } else {
+        stream.push({ type: "error", reason: outcome, error: { ...assistant([], outcome), errorMessage: outcome } });
+      }
+      stream.end();
+    };
+    options?.signal?.addEventListener("abort", () => finishFirstCall("aborted"), { once: true });
+    markCallStarted();
+    return stream;
+  };
+  const finish = (outcome: "stop" | "error" | "aborted") => finishFirstCall(outcome);
+  return { streamFn, callStarted, finish, calls };
+}
+
 const sessions: AgentSession[] = [];
 
-async function createSession(turn: ReturnType<typeof createScriptedTurn>, sessionManager: SessionManager) {
+async function createSession(turn: { streamFn: StreamFn; probeTool?: ToolDefinition }, sessionManager: SessionManager) {
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   const resourceLoader = new DefaultResourceLoader({
     cwd: process.cwd(),
@@ -175,7 +216,7 @@ async function createSession(turn: ReturnType<typeof createScriptedTurn>, sessio
     modelRuntime: (await createTestModelRuntime(model)).runtime,
     model,
     noTools: "builtin",
-    customTools: [turn.probeTool],
+    customTools: turn.probeTool ? [turn.probeTool] : [],
     resourceLoader,
     sessionManager,
     settingsManager,
@@ -240,6 +281,11 @@ function offerNow(text: string): string | undefined {
     },
   });
   return pushed ? "pushed" : refusal;
+}
+
+/** A runtime steer (subagent announce, disk safeguard): untracked, with no fallback once accepted. */
+function sendRuntimeSteer(text: string): boolean {
+  return steerIntoActiveRun(SESSION_ID, text, { source: "runtime" });
 }
 
 /**
@@ -354,5 +400,87 @@ describe("a run's queue handle with the real pi session", () => {
     expect(session.agent.state.isStreaming).toBe(false);
     expect(offerNow("after")).toBe("not_streaming");
     clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+  });
+
+  describe("a steer still queued when a continue() run ends reaches the model", () => {
+    const startContinuation = (session: AgentSession, sessionManager: SessionManager) => {
+      const entry = seedFailedTurn(session, sessionManager);
+      return () => continueFailedTurn(session, entry.idempotencyKey);
+    };
+    const startSystemEntryTurn = (session: AgentSession, sessionManager: SessionManager) => () =>
+      runInputSystemEntryTurn({
+        session,
+        sessionManager,
+        input: { type: "mode-change", text: "Voice call started.", idempotencyKey: "queue-handle:held" },
+      });
+
+    it.each([
+      ["a model-fallback continuation", startContinuation],
+      ["a typed system-entry turn", startSystemEntryTurn],
+    ])("when %s's final model call ends in an error", async (_label, prepare) => {
+      const sessionManager = SessionManager.inMemory("queue-handle-error-end");
+      const turn = createHeldCallTurn();
+      const session = await createSession(turn, sessionManager);
+      const start = prepare(session, sessionManager);
+      const handle = registerRun(session);
+
+      const run = start();
+      await turn.callStarted;
+      // Accepted during the model call, after the loop's last steering read.
+      expect(sendRuntimeSteer("ANNOUNCE_FROM_CHILD")).toBe(true);
+      turn.finish("error");
+      await run;
+
+      // pi's loop returns on the error without reading the queue again.
+      expect(turn.calls).toHaveLength(2);
+      expect(turn.calls[0]?.some((text) => text.includes("ANNOUNCE_FROM_CHILD"))).toBe(false);
+      expect(turn.calls[1]?.some((text) => text.includes("ANNOUNCE_FROM_CHILD"))).toBe(true);
+      expect(session.agent.hasQueuedMessages()).toBe(false);
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+
+    it("when the steer is pushed while pi's agent_end listeners run", async () => {
+      const sessionManager = SessionManager.inMemory("queue-handle-agent-end");
+      const turn = createHeldCallTurn();
+      const session = await createSession(turn, sessionManager);
+      const start = startContinuation(session, sessionManager);
+      const handle = registerRun(session);
+      let accepted: boolean | undefined;
+      const unsubscribe = session.agent.subscribe((event) => {
+        if (event.type === "agent_end" && accepted === undefined) {
+          accepted = sendRuntimeSteer("ANNOUNCE_AT_AGENT_END");
+        }
+      });
+
+      const run = start();
+      await turn.callStarted;
+      turn.finish("stop");
+      await run;
+      unsubscribe();
+
+      expect(accepted).toBe(true);
+      expect(turn.calls).toHaveLength(2);
+      expect(turn.calls[1]?.some((text) => text.includes("ANNOUNCE_AT_AGENT_END"))).toBe(true);
+      expect(session.agent.hasQueuedMessages()).toBe(false);
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+
+    it("but not once the run has been aborted", async () => {
+      const sessionManager = SessionManager.inMemory("queue-handle-aborted");
+      const turn = createHeldCallTurn();
+      const session = await createSession(turn, sessionManager);
+      const start = startContinuation(session, sessionManager);
+      const handle = registerRun(session);
+
+      const run = start();
+      await turn.callStarted;
+      expect(sendRuntimeSteer("ANNOUNCE_BEFORE_STOP")).toBe(true);
+      session.agent.abort();
+      await run;
+
+      expect(turn.calls).toHaveLength(1);
+      expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
   });
 });

@@ -38,6 +38,7 @@ function createSession(messages: unknown[] = []) {
       state,
       prompt,
       continue: continueTurn,
+      hasQueuedMessages: () => false,
     },
     waitForRetry,
   } as unknown as AgentSession;

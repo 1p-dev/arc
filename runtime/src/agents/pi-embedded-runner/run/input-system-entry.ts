@@ -6,6 +6,7 @@ import {
   type InputSystemEntry,
   type SystemEntryAgentMessage,
 } from "../../../sessions/system-entry.js";
+import { continueAgentRun } from "./continue-agent-run.js";
 
 export const SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE = "[Tool availability] No tools are available on this turn.";
 
@@ -180,7 +181,7 @@ export async function runInputSystemEntryTurn(params: {
   const modelEntry = params.disableTools ? withToolsUnavailableModelNotice(result.entry) : result.entry;
   params.session.agent.state.messages = [...params.session.agent.state.messages, modelEntry];
 
-  await params.session.agent.continue();
+  await continueAgentRun(params.session);
   await waitForAutomaticRetry(params.session);
   return { status: "continued", entry: result.entry };
 }
@@ -223,7 +224,7 @@ export async function runInputSystemEntryBatchTurn(params: {
     return { status: "duplicate", entries };
   }
   params.session.agent.state.messages = [...params.session.agent.state.messages, ...modelEntries];
-  await params.session.agent.continue();
+  await continueAgentRun(params.session);
   await waitForAutomaticRetry(params.session);
   return { status: "continued", entries };
 }

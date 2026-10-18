@@ -10,6 +10,7 @@ import {
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
+import { continueAgentRun } from "./continue-agent-run.js";
 
 function formatModelRef(provider: string, model: string): string {
   return [provider.trim(), model.trim()].filter(Boolean).join("/");
@@ -508,7 +509,7 @@ export async function continueFailedTurn(session: AgentSession, fallbackEntryIde
     );
   }
 
-  await session.agent.continue();
+  await continueAgentRun(session);
 
   // AgentSession.prompt() waits for Pi's automatic retry chain after the core
   // Agent settles. AgentSession does not expose the same continuation wrapper,
