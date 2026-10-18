@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HealthSummary } from "../commands/health.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
+import { __resetGatewayMediaRetentionForTest, readGatewayMediaRetention } from "../media/gateway-retention.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import { __resetMaintenanceRegistrationsForTest, registerMaintenanceJob } from "./maintenance-scheduler.js";
 import type { MaintenanceTasksList } from "./maintenance-tasks.js";
@@ -198,6 +199,7 @@ describe("startGatewayMaintenanceTimers", () => {
     restoreDefaultImplementations();
     __resetPeriodicTasksForTest();
     __resetMaintenanceRegistrationsForTest();
+    __resetGatewayMediaRetentionForTest();
   });
 
   // The structural property #13 asks for. Every job used to own a setInterval
@@ -677,6 +679,28 @@ describe("startGatewayMaintenanceTimers", () => {
     expect(timers.maintenance.snapshot().jobs.map((job) => job.name)).not.toContain("media-cleanup");
 
     stopMaintenanceTimers(timers);
+  });
+
+  // The standalone media host (media/server.ts, media/store.ts) reads this mark
+  // and leaves the media sweep to the gateway, so its two-minute sweeps never
+  // delete gateway media early nor sweep what media-cleanup sweeps. The mark outlives
+  // the scheduler, because an in-process restart is still a gateway process.
+  it("marks the media directory as the gateway's, with the configured TTL or none, for the life of the process", async () => {
+    vi.useFakeTimers();
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    expect(readGatewayMediaRetention()).toBeNull();
+
+    const withTtl = startGatewayMaintenanceTimers({
+      ...createMaintenanceTimerDeps(),
+      mediaCleanupTtlMs: MEDIA_CLEANUP_TTL_MS,
+    });
+    expect(readGatewayMediaRetention()).toEqual({ ttlMs: MEDIA_CLEANUP_TTL_MS });
+    stopMaintenanceTimers(withTtl);
+    expect(readGatewayMediaRetention()).toEqual({ ttlMs: MEDIA_CLEANUP_TTL_MS });
+
+    const withoutTtl = startGatewayMaintenanceTimers({ ...createMaintenanceTimerDeps() });
+    expect(readGatewayMediaRetention()).toEqual({ ttlMs: null });
+    stopMaintenanceTimers(withoutTtl);
   });
 
   it("runs startup media cleanup and repeats it hourly", async () => {

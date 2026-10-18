@@ -6,6 +6,7 @@ import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries } from "../infra/managed-temp.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
+import { markGatewayMediaRetention } from "../media/gateway-retention.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
@@ -337,6 +338,13 @@ export function startGatewayMaintenanceTimers(params: {
   });
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
+  // The media directory is the gateway's in this process, with or without a
+  // TTL: with one, the job below sweeps it; without, the gateway deletes no
+  // media by age. The standalone media host reads this and leaves the sweep to
+  // the gateway: its cleanup timer stands down and a save skips its sweep,
+  // where either would otherwise delete gateway media after two minutes, long
+  // before media.ttlHours, and sweep what this job already sweeps.
+  markGatewayMediaRetention({ ttlMs: typeof mediaCleanupTtlMs === "number" ? mediaCleanupTtlMs : null });
   if (typeof mediaCleanupTtlMs === "number") {
     // Like the temp sweep, no in-flight guard: the scheduler never starts a job
     // over its own run, and a failure is thrown on to it.

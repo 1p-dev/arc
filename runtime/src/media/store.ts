@@ -9,6 +9,7 @@ import { SafeOpenError, readLocalFileSafely } from "../infra/fs-safe.js";
 import { resolvePinnedHostname } from "../infra/net/ssrf.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { resolveConfigDir } from "../utils.js";
+import { readGatewayMediaRetention } from "./gateway-retention.js";
 import { detectMime, extensionForMime } from "./mime.js";
 
 const resolveMediaDir = () => path.join(resolveConfigDir(), "media");
@@ -339,7 +340,14 @@ export async function saveMediaSource(
   const baseDir = resolveMediaDir();
   const dir = subdir ? path.join(baseDir, subdir) : baseDir;
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  await cleanOldMedia(DEFAULT_TTL_MS, { recursive: false });
+  // The standalone media host's save-time sweep, with the same two-minute TTL
+  // as its timer (media/server.ts). Where the gateway owns media retention
+  // (gateway-retention.ts) it is skipped like the timer: the gateway's
+  // media-cleanup job sweeps this directory with media.ttlHours, or keeps
+  // everything when none is set.
+  if (!readGatewayMediaRetention()) {
+    await cleanOldMedia(DEFAULT_TTL_MS, { recursive: false });
+  }
   const baseId = crypto.randomUUID();
   if (looksLikeUrl(source)) {
     const tempDest = path.join(dir, `${baseId}.tmp`);
