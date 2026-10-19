@@ -746,7 +746,9 @@ export type LockCandidateSweep = {
  */
 export async function sweepDeadLockCandidates(
   filePath: string,
-  options: { staleMs: number },
+  // `signal` stops the sweep between candidates, never between a candidate's
+  // proof and its removal; the rest wait for the next sweep.
+  options: { staleMs: number; signal?: AbortSignal },
 ): Promise<LockCandidateSweep> {
   const lockPath = resolveFileLockPath(await resolveNormalizedFilePath(filePath));
   const dir = path.dirname(lockPath);
@@ -766,6 +768,7 @@ export async function sweepDeadLockCandidates(
     readLockRecord(resolveReclaimBarrierPath(lockPath)),
   ]);
   for (const name of names) {
+    options.signal?.throwIfAborted();
     const candidatePath = path.join(dir, name);
     const read = await readLockRecord(candidatePath);
     if (read.kind === "missing") {

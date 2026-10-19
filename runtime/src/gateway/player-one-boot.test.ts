@@ -224,7 +224,7 @@ import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import { BOOT_JOB_EVENTS, createBootJobs } from "./boot-jobs.js";
+import { BOOT_JOB_EVENTS, type BootJobsStopResult, createBootJobs } from "./boot-jobs.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -375,16 +375,30 @@ describe("runPlayerOneBootSequence", () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
     const bootJobs = quietBootJobs();
     runPlayerOneBootSequence({ cfg: cfgWithWorkspace(), log, bootJobs });
-    const stopped = bootJobs.stop({ timeoutMs: 60_000 });
-    // Past every delay, the 45 s ones included: a pass that ignored the stop
-    // would run here.
-    for (let i = 0; i < 200; i += 1) {
+    // No deadline on the fake clock. The walk below moves it far faster than
+    // the real dynamic imports and file reads a stopped job may still be
+    // finishing, so a fake deadline names jobs that were only slow: on a
+    // loaded battery runner the walk spent its sixty fake seconds in about 90
+    // real milliseconds, with agent-profile-hydration and the lock-candidate
+    // sweep still finishing their imports and reads. Every job settles once it
+    // has seen the signal; the real-time bound is reached only by one that
+    // ignores it.
+    let result: BootJobsStopResult | undefined;
+    void bootJobs.stop({ timeoutMs: Number.POSITIVE_INFINITY }).then((stopped) => {
+      result = stopped;
+    });
+    const giveUpAt = performance.now() + 30_000;
+    // Past every delay, the 45 s ones included, and on until the stop has
+    // settled: a pass that ignored the stop would run here.
+    for (let i = 0; (i < 200 || result === undefined) && performance.now() < giveUpAt; i += 1) {
       await vi.advanceTimersByTimeAsync(500);
       await new Promise((resolve) => setImmediate(resolve));
     }
 
-    await expect(stopped).resolves.toEqual({ timedOut: false, running: [] });
-    for (const step of ["core-memory", "context-sources", "wait-for-fold", "legacy-model-keys"]) {
+    expect(result, "a boot job ignored the stop and never settled").toEqual({ timedOut: false, running: [] });
+    // profiles-load: hydration checks the signal after its imports, not only
+    // before each write, so the stop ends it there.
+    for (const step of ["core-memory", "context-sources", "wait-for-fold", "legacy-model-keys", "profiles-load"]) {
       expect(stepMocks.order, `${step} ran after the stop`).not.toContain(step);
     }
     // Stopped, not failed: no job reports a failure, and no step logs one.

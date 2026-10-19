@@ -642,10 +642,11 @@ function describeLockOwner(owner: { hostname: string; pid: number }): string {
  * prove dead is still named. Never throws: a sweep that cannot read is only a
  * missed cleanup.
  */
-export async function sweepDeadConfigLockCandidates(configPath: string): Promise<void> {
+export async function sweepDeadConfigLockCandidates(configPath: string, signal?: AbortSignal): Promise<void> {
   try {
     const sweep = await sweepDeadLockCandidates(await canonicalizeConfigPath(configPath), {
       staleMs: CONFIG_LOCK_STALE_MS,
+      signal,
     });
     for (const removed of sweep.removed) {
       log.info(
@@ -658,6 +659,10 @@ export async function sweepDeadConfigLockCandidates(configPath: string): Promise
       );
     }
   } catch (error) {
+    // Stopped by the gateway's close (`gateway/boot-jobs.ts`), not failed.
+    if (signal?.aborted) {
+      throw error;
+    }
     log.warn(`config lock candidate sweep failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

@@ -137,6 +137,25 @@ describe("sweeping dead owner candidates beside a lock", () => {
     expect(fs.readdirSync(dir).filter((name) => name.includes(".candidate-"))).toEqual([]);
   });
 
+  it("removes nothing it has not reached once its signal aborts, and leaves those for the next sweep", async () => {
+    const hour = 60 * 60 * 1000;
+    const deadPod = writeCandidate("dead-pod", { hostname: "tenant-dead-pod-xyz", pid: 142 }, 24 * hour);
+    const deadLocal = writeCandidate("dead-local", { hostname: os.hostname(), pid: 2_147_483_000 }, hour);
+    // The gateway's close (gateway/boot-jobs.ts), already given.
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(sweepDeadLockCandidates(target, { staleMs: STALE_MS, signal: controller.signal })).rejects.toBe(
+      controller.signal.reason,
+    );
+
+    expect(fs.existsSync(deadPod)).toBe(true);
+    expect(fs.existsSync(deadLocal)).toBe(true);
+    // The next sweep, unstopped, removes both.
+    const sweep = await sweepDeadLockCandidates(target, { staleMs: STALE_MS });
+    expect(sweep.removed.map((entry) => entry.path).toSorted()).toEqual([deadLocal, deadPod].toSorted());
+  });
+
   it("finds nothing to do where there is nothing", async () => {
     expect(await sweepDeadLockCandidates(target, { staleMs: STALE_MS })).toEqual({ removed: [], kept: [] });
   });

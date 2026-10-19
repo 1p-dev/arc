@@ -180,8 +180,8 @@ export function runPlayerOneBootSequence({
   // Dead owner-candidate files beside the config's write lock, from a pod or a
   // process killed mid-acquire: removed when provably dead, named when not.
   // Background, and never fatal (#879).
-  bootJobs.start("config-lock:sweep-candidates", () =>
-    bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath())),
+  bootJobs.start("config-lock:sweep-candidates", (signal) =>
+    bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath(), signal)),
   );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
   // Then check the published catalogue in the background, now and every 30
@@ -316,11 +316,15 @@ export function runPlayerOneBootSequence({
   bootJobs.start("agent-profile-hydration", (signal) =>
     bootRun("agent-profile-hydration", async () => {
       try {
+        // The signal after every await, not only before each write: a close
+        // that lands during the imports or the reads ends the pass there,
+        // rather than after it has read and listed everything for nothing.
         signal.throwIfAborted();
         const { listPersistedAgentProfiles, writeAgentProfile } = await import("../agents/agent-registry.js");
         const { BUILTIN_PROFILES } = await import("../agents/registry/builtin-profiles.js");
+        signal.throwIfAborted();
 
-        const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
+        const raw = await fs.readFile(resolvePlayerOneConfigPath(), { encoding: "utf-8", signal });
         const config = composeAgentsIntoConfig(JSON.parse(raw));
         const registeredAgentIds = new Set<string>([
           resolveDefaultAgentId(config),
@@ -335,14 +339,16 @@ export function runPlayerOneBootSequence({
         const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
         let pluginState: Record<string, unknown> = {};
         try {
-          pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
+          pluginState = JSON.parse(await fs.readFile(pluginStatePath, { encoding: "utf-8", signal }));
         } catch {
           /* first run */
         }
+        signal.throwIfAborted();
         const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
 
         // 1. Load existing profiles from disk
         const persistedProfiles = await listPersistedAgentProfiles();
+        signal.throwIfAborted();
         const persistedIds = new Set(persistedProfiles.map((p: any) => p.agentId));
 
         // 2. Seed builtins that have no profile.json yet
