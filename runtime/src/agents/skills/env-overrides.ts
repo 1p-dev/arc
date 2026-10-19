@@ -1,6 +1,11 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
-import { isDangerousHostEnvVarName, isOutboundTrustEnvVarName } from "../../infra/host-env-security.js";
+import { isChildProgramSteeringEnvVarName } from "../../infra/child-program-env.js";
+import {
+  isDangerousHostEnvOverrideVarName,
+  isDangerousHostEnvVarName,
+  isOutboundTrustEnvVarName,
+} from "../../infra/host-env-security.js";
 import { isRuntimeLocationEnvVarName } from "../../infra/runtime-location-env.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAwsDispatchEnvName } from "../amazon-bedrock-region.js";
@@ -106,10 +111,16 @@ function isSkillRefusedAwsEnvName(key: string): boolean {
 // config file, the credential stores, the code the gateway loads or
 // the programs it runs are refused too: a skill pointing PLAYER_ONE_STATE_DIR
 // at its workspace made the next config read load that workspace's .env, and
-// what dotenv added outlived the skill's revert.
+// what dotenv added outlived the skill's revert. And because every child the
+// gateway spawns inherits that process.env, the exec policy's override names
+// (GIT_SSH_COMMAND, GIT_CONFIG_*, NPM_CONFIG_*, EDITOR, PAGER and the rest) and
+// the names that steer the programs the gateway runs (PYTHONUSERBASE,
+// GIT_TEMPLATE_DIR, the package indexes) are refused as config env refuses them.
 function isAlwaysBlockedSkillEnvKey(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
+    isDangerousHostEnvOverrideVarName(key) ||
+    isChildProgramSteeringEnvVarName(key) ||
     isOutboundTrustEnvVarName(key) ||
     isRuntimeLocationEnvVarName(key) ||
     isSkillRefusedAwsEnvName(key) ||

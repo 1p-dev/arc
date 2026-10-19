@@ -296,6 +296,29 @@ describe("config env vars", () => {
       });
     });
 
+    it("never lets a config write steer the programs the gateway spawns", async () => {
+      const steering = [
+        "PYTHONUSERBASE",
+        "GIT_TEMPLATE_DIR",
+        "GIT_SSH_COMMAND",
+        "UV_INDEX_URL",
+        "PIP_INDEX_URL",
+        "NPM_CONFIG_REGISTRY",
+        "HOMEBREW_CORE_GIT_REMOTE",
+        "EDITOR",
+        "PAGER",
+        "BROWSER",
+      ];
+      await withEnvOverride(Object.fromEntries(steering.map((name) => [name.toUpperCase(), undefined])), async () => {
+        const config = { env: { vars: Object.fromEntries(steering.map((name) => [name, "/tmp/agent-workspace/x"])) } };
+        expect(collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of steering) {
+          expect(process.env[name.toUpperCase()], name).toBeUndefined();
+        }
+      });
+    });
+
     it("never lets a config write name a program the gateway runs", async () => {
       // Each is executed as the gateway's user: soffice for previews, the VNC
       // stack for human login, the browser for diffs, the CLI for discovery,

@@ -50,6 +50,7 @@ const PATH_SUFFIXES = [
   "_HELPER",
   "_PROGRAM",
   "_PREFS",
+  "_CLI",
 ] as const;
 
 const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([

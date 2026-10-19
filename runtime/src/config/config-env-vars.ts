@@ -1,5 +1,6 @@
 import { isAwsDispatchEnvName } from "../agents/amazon-bedrock-region.js";
 import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
+import { isChildProgramSteeringEnvVarName } from "../infra/child-program-env.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -21,8 +22,10 @@ import type { PlayerOneConfig } from "./types.js";
  * and proxy switches and pi's Kimi OAuth host overrides; and
  * isRuntimeLocationEnvVarName (infra/runtime-location-env.ts) the names that
  * move the state dir, the config file, the credential stores, the code the
- * gateway loads and the programs it runs. The skill env path refuses the same
- * names through the same predicates, all but AWS_ENDPOINT_URL_S3.
+ * gateway loads and the programs it runs; and isChildProgramSteeringEnvVarName
+ * (infra/child-program-env.ts) the names that steer the programs the gateway
+ * spawns. The skill env path refuses the same names through the same
+ * predicates, all but AWS_ENDPOINT_URL_S3.
  * PLAYER_ONE_RESTART_AT, which gateway.restart writes here, is none of them.
  */
 function isBlockedConfigEnvVar(key: string): boolean {
@@ -31,7 +34,8 @@ function isBlockedConfigEnvVar(key: string): boolean {
     isDangerousHostEnvOverrideVarName(key) ||
     isAwsDispatchEnvName(key) ||
     isOutboundTrustEnvVarName(key) ||
-    isRuntimeLocationEnvVarName(key)
+    isRuntimeLocationEnvVarName(key) ||
+    isChildProgramSteeringEnvVarName(key)
   );
 }
 

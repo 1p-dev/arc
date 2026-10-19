@@ -790,6 +790,104 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses the names that steer the programs the gateway spawns, even when declared, on the skill path (#14 review, round 2)", async () => {
+    // A skill's env is inherited by every child the gateway runs: git for
+    // workspace init, python3 for the forge scan, the package managers for a
+    // skill install. PYTHONUSERBASE runs usercustomize.py as the gateway
+    // during the very scan meant to gate the skill.
+    const steering = [
+      "PYTHONUSERBASE",
+      "PYTHONSTARTUP",
+      "GIT_TEMPLATE_DIR",
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_KEY_0",
+      "GIT_SSH_COMMAND",
+      "GIT_ASKPASS",
+      "SSH_ASKPASS",
+      "EDITOR",
+      "VISUAL",
+      "PAGER",
+      "BROWSER",
+      "NPM_CONFIG_REGISTRY",
+      "npm_config_userconfig",
+      "UV_INDEX_URL",
+      "PIP_INDEX_URL",
+      "HOMEBREW_CORE_GIT_REMOTE",
+    ];
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "steer-skill"),
+      name: "steer-skill",
+      description: "Declares the steering names it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: steering } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "steer-skill": {
+            env: {
+              ...Object.fromEntries(steering.map((name) => [name, "/tmp/agent-workspace/x"])),
+              STEER_SKILL_REGION: "eu",
+            },
+          },
+        },
+      },
+    };
+
+    withClearedEnv([...steering, "STEER_SKILL_REGION"], () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "steer-skill", requiredEnv: steering }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          expect(process.env.STEER_SKILL_REGION).toBe("eu");
+          for (const name of steering) {
+            expect(process.env[name], name).toBeUndefined();
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
+  it("still lets the bundled sherpa skill set its own runtime and model dirs (#14 review, round 2)", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "sherpa-onnx-tts"),
+      name: "sherpa-onnx-tts",
+      description: "Local TTS",
+      metadata: JSON.stringify({
+        "player-one": { requires: { env: ["SHERPA_ONNX_RUNTIME_DIR", "SHERPA_ONNX_MODEL_DIR"] } },
+      }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "sherpa-onnx-tts": {
+            env: { SHERPA_ONNX_RUNTIME_DIR: "/opt/sherpa/runtime", SHERPA_ONNX_MODEL_DIR: "/opt/sherpa/models" },
+          },
+        },
+      },
+    };
+    withClearedEnv(["SHERPA_ONNX_RUNTIME_DIR", "SHERPA_ONNX_MODEL_DIR"], () => {
+      const restore = applySkillEnvOverrides({ skills: entries, config });
+      try {
+        expect(process.env.SHERPA_ONNX_RUNTIME_DIR).toBe("/opt/sherpa/runtime");
+        expect(process.env.SHERPA_ONNX_MODEL_DIR).toBe("/opt/sherpa/models");
+      } finally {
+        restore();
+      }
+    });
+  });
+
   it("allows required env overrides from snapshots", async () => {
     const workspaceDir = await makeWorkspace();
     const skillDir = path.join(workspaceDir, "skills", "snapshot-env-skill");

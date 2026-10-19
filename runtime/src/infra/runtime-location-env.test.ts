@@ -23,6 +23,7 @@ describe("isRuntimeLocationEnvVarName", () => {
     "CLOUDSDK_PYTHON",
     "PLAYER_ONE_SOME_FUTURE_LAUNCHER",
     "player_one_some_future_runner",
+    "PLAYER_ONE_SOME_FUTURE_CLI",
     // The rule, for a name nobody has listed yet, in any case.
     "PLAYER_ONE_SOME_FUTURE_TOOL_PATH",
     "player_one_some_future_tool_bin",
