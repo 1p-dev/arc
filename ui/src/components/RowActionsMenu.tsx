@@ -271,6 +271,7 @@ export function RowActionsDropdown({
   trigger,
   modal,
   arrow,
+  arrowPadding,
   contentClassName,
   sheetTitle,
 }: {
@@ -287,6 +288,8 @@ export function RowActionsDropdown({
   modal?: boolean;
   /** Draw the pointer nub on the menu (see DropdownMenuContent). */
   arrow?: boolean;
+  /** How close to the menu's ends the nub may sit (DropdownMenuContent's default when unset). */
+  arrowPadding?: number;
   /** Replaces the default `w-44` content width class. */
   contentClassName?: string;
   /**
@@ -396,6 +399,8 @@ export function RowActionsDropdown({
         align={align}
         side={side}
         arrow={arrow}
+        // Only when given: an explicit undefined would replace the content's own default.
+        {...(arrowPadding === undefined ? {} : { arrowPadding })}
         className={contentClassName ?? "w-44"}
         // See RowActionsContextMenu: an inline editor the action opened keeps
         // its focus; otherwise focus comes back to the dots, the row, or the

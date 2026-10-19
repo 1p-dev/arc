@@ -84,6 +84,16 @@ interface FilePreviewPaneProps {
 
 const EVENT_DEBOUNCE_MS = 250;
 
+/**
+ * The file menu's nub, the one every dropdown wears (DropdownMenuContent's
+ * `arrow`, planning/ui-shell B45), pointing at the dots. The nub keeps clear
+ * of the menu's ends only by the menu's 14px corner radius rather than the
+ * default 40px: the dots sit near the panel's right edge (the last button of
+ * the floating pill, a few buttons from the band's end), where the window's
+ * edge holds the menu back and Radix hides a nub it cannot centre.
+ */
+const FILE_MENU_NUB = { arrow: true, arrowPadding: 14 } as const;
+
 export default function FilePreviewPane({
   target,
   mode,
@@ -777,6 +787,7 @@ export default function FilePreviewPane({
             ariaLabel={`Actions for ${fileName}`}
             // As wide as its rows: "Download as PDF" can carry what the host is missing beside it.
             contentClassName="w-max min-w-44"
+            {...FILE_MENU_NUB}
             trigger={
               <button type="button" className={PANEL_BAND_BUTTON} title="More actions" aria-label="More actions">
                 <MoreVertical className="h-4 w-4" />
@@ -828,6 +839,7 @@ export default function FilePreviewPane({
             items={fileActions}
             ariaLabel={`Actions for ${fileName}`}
             contentClassName="w-max min-w-44"
+            {...FILE_MENU_NUB}
             trigger={
               <button
                 type="button"

@@ -32,8 +32,16 @@ vi.mock("@/components/right-panel/preview-pill-position", () => ({
 }));
 vi.mock("@/components/workspace/FileViewer", () => ({ default: () => <div data-testid="file-viewer" /> }));
 vi.mock("@/components/RowActionsMenu", () => ({
-  RowActionsDropdown: ({ items }: { items: Array<{ key: string; label: string; disabled?: boolean; hint?: string }> }) => (
-    <ul data-testid="file-menu">
+  RowActionsDropdown: ({
+    items,
+    arrow,
+    arrowPadding,
+  }: {
+    items: Array<{ key: string; label: string; disabled?: boolean; hint?: string }>;
+    arrow?: boolean;
+    arrowPadding?: number;
+  }) => (
+    <ul data-testid="file-menu" data-arrow={String(arrow)} data-arrow-padding={String(arrowPadding)}>
       {items.map((item) => (
         <li key={item.key} data-disabled={item.disabled ? "true" : "false"} data-hint={item.hint ?? ""}>
           {item.label}
@@ -108,6 +116,14 @@ describe("the preview's file menu", () => {
     await renderFile("slides/deck.pptx");
     expect(menuItems()[0]).toEqual({ label: "Download as PDF", disabled: false, hint: "" });
     expect(menuItems().map((item) => item.label)).not.toContain("Print");
+  });
+
+  it("wears the shared nub, kept clear of the menu's ends by its corner radius alone", async () => {
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: base64("# Notes\n"), mimeType: "text/markdown" });
+    await renderFile("docs/notes.md");
+    const menu = screen.getByTestId("file-menu");
+    expect(menu.getAttribute("data-arrow")).toBe("true");
+    expect(menu.getAttribute("data-arrow-padding")).toBe("14");
   });
 
   it("offers nothing new for a file that does not convert", async () => {
