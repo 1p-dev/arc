@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
+import { withTimeout } from "../../infra/timeout.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
@@ -455,23 +456,6 @@ function sleepUnlessAborted(delayMs: number, signal: AbortSignal): Promise<boole
   });
 }
 
-async function withTimeout(promise: Promise<void>, timeoutMs: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    await Promise.race([
-      promise,
-      new Promise<void>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("failure notice timed out")), timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps) {
   const owner = randomUUID();
   const now = deps.now ?? Date.now;
@@ -584,7 +568,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
   const deadLetter = async (item: QueuedSessionInput, attempts: number): Promise<void> => {
     try {
-      await withTimeout(deps.appendFailureNotice(item, attempts), deadLetterTimeoutMs);
+      // Stop waiting only: the notice writer takes no signal, so it may still land late.
+      await withTimeout(() => deps.appendFailureNotice(item, attempts), {
+        timeoutMs: deadLetterTimeoutMs,
+        label: "failure notice",
+      });
     } catch (error) {
       deps.logger.warn(
         `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(error)}`,

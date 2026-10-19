@@ -767,6 +767,38 @@ describe("session input delivery service", () => {
     expect(harness.service.deliver(good).status).toBe("processed");
   });
 
+  it("drops a failing head even when its failure notice never finishes, once the notice's deadline passes", async () => {
+    const runTurn = vi.fn(async () => {
+      throw new Error("permanent adapter failure");
+    });
+    const appendFailureNotice = vi.fn(() => new Promise<void>(() => {}));
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+      appendFailureNotice,
+      deadLetterTimeoutMs: 100,
+    });
+    harnesses.push(harness);
+    const stuck = {
+      sessionKey: "agent:main:notice",
+      idempotencyKey: "stuck-1",
+      input: { kind: "user" as const, text: "stuck" },
+    };
+    harness.service.deliver(stuck);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      harness.advance(2);
+      await harness.service.drainNow();
+      await harness.service.waitForIdle();
+    }
+
+    expect(appendFailureNotice).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(0);
+    expect(harness.service.deliver(stuck).status).toBe("dropped");
+    expect(harness.deps.logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("failure notice timed out after 100ms"),
+    );
+  });
+
   it("does not let a blocked chat prevent another chat from completing", async () => {
     const blocked = deferred();
     const runTurn = vi.fn(async (item: { sessionKey: string }) => {

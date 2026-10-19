@@ -1,5 +1,6 @@
 import type { Context, Model, OpenAICompletionsOptions, Tool } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
+import { withTimeout } from "../infra/timeout.js";
 import { inferParamBFromIdOrName } from "../shared/model-param-b.js";
 import { complete, getEnvApiKey } from "./pi-api-registry.js";
 
@@ -160,16 +161,6 @@ function isFreeOpenRouterModel(entry: OpenRouterModelMeta): boolean {
   return entry.pricing.prompt === 0 && entry.pricing.completion === 0;
 }
 
-async function withTimeout<T>(timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(controller.abort.bind(controller), timeoutMs);
-  try {
-    return await fn(controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function fetchOpenRouterModels(fetchImpl: typeof fetch): Promise<OpenRouterModelMeta[]> {
   const res = await fetchImpl(OPENROUTER_MODELS_URL, {
     headers: { Accept: "application/json" },
@@ -248,14 +239,17 @@ async function probeTool(model: OpenAIModel, apiKey: string, timeoutMs: number):
   };
   const startedAt = Date.now();
   try {
-    const message = await withTimeout(timeoutMs, (signal) =>
-      complete(model, context, {
-        apiKey,
-        maxTokens: 256,
-        temperature: 0,
-        toolChoice: "required",
-        signal,
-      } satisfies OpenAICompletionsOptions),
+    // The deadline aborts the request and stops waiting even if the provider ignores the signal.
+    const message = await withTimeout(
+      (signal) =>
+        complete(model, context, {
+          apiKey,
+          maxTokens: 256,
+          temperature: 0,
+          toolChoice: "required",
+          signal,
+        } satisfies OpenAICompletionsOptions),
+      { timeoutMs, label: "tool probe" },
     );
 
     const hasToolCall = message.content.some((block) => block.type === "toolCall");
@@ -292,13 +286,15 @@ async function probeImage(model: OpenAIModel, apiKey: string, timeoutMs: number)
   };
   const startedAt = Date.now();
   try {
-    await withTimeout(timeoutMs, (signal) =>
-      complete(model, context, {
-        apiKey,
-        maxTokens: 16,
-        temperature: 0,
-        signal,
-      } satisfies OpenAICompletionsOptions),
+    await withTimeout(
+      (signal) =>
+        complete(model, context, {
+          apiKey,
+          maxTokens: 16,
+          temperature: 0,
+          signal,
+        } satisfies OpenAICompletionsOptions),
+      { timeoutMs, label: "image probe" },
     );
     return { ok: true, latencyMs: Date.now() - startedAt };
   } catch (err) {

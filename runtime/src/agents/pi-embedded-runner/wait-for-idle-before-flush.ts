@@ -1,3 +1,5 @@
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
+
 type IdleAwareAgent = {
   waitForIdle?: (() => Promise<void>) | undefined;
 };
@@ -18,25 +20,13 @@ async function waitForAgentIdleBestEffort(
     return false;
   }
 
-  const idleResolved = Symbol("idle");
-  const idleTimedOut = Symbol("timeout");
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    const outcome = await Promise.race([
-      waitForIdle.call(agent).then(() => idleResolved),
-      new Promise<symbol>((resolve) => {
-        timeoutHandle = setTimeout(() => resolve(idleTimedOut), timeoutMs);
-        timeoutHandle.unref?.();
-      }),
-    ]);
-    return outcome === idleTimedOut;
-  } catch {
-    // Best-effort during cleanup.
+    // Stop waiting only: waitForIdle takes no signal.
+    await withTimeout(() => waitForIdle.call(agent), { timeoutMs, label: "agent idle wait" });
     return false;
-  } finally {
-    if (timeoutHandle) {
-      clearTimeout(timeoutHandle);
-    }
+  } catch (error) {
+    // The deadline is the answer; any other failure is best-effort during cleanup.
+    return TimeoutError.is(error);
   }
 }
 
