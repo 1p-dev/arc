@@ -9,17 +9,6 @@ const mocks = vi.hoisted(() => ({
   radiusRefresh: vi.fn(),
 }));
 
-vi.mock("@earendil-works/pi-ai/providers/openai-codex", () => ({
-  openaiCodexProvider: () => ({
-    auth: {
-      oauth: {
-        refresh: mocks.refresh,
-        toAuth: mocks.toAuth,
-      },
-    },
-  }),
-}));
-
 vi.mock("@earendil-works/pi-ai/providers/github-copilot", () => ({
   githubCopilotProvider: () => ({
     auth: {
@@ -50,16 +39,27 @@ vi.mock("@earendil-works/pi-ai/providers/radius", () => ({
   }),
 }));
 
+// xAI is the vehicle for the generic cases: its refresh is owned by the xai
+// plugin, and pi's flow is only this fallback. The runtime owns Anthropic's and
+// Codex's refresh, so pi's flow refuses them (pi-oauth-refresh-guard.test.ts).
 vi.mock("@earendil-works/pi-ai/providers/xai", () => ({
-  xaiProvider: () => {
-    throw new Error("xAI provider module unavailable");
+  xaiProvider: () => ({
+    auth: {
+      oauth: {
+        refresh: mocks.refresh,
+        toAuth: mocks.toAuth,
+      },
+    },
+  }),
+}));
+
+vi.mock("@earendil-works/pi-ai/providers/openrouter", () => ({
+  openrouterProvider: () => {
+    throw new Error("OpenRouter provider module unavailable");
   },
 }));
 
-import {
-  describeOAuthRefreshExchangeError,
-  isTerminalOAuthRefreshExchangeError,
-} from "./auth-profiles/oauth-refresh-failure.js";
+import { describeOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
 import { __testing, refreshPiOAuthCredential } from "./pi-native-providers.js";
 
 const PI_OAUTH_REFRESH_FAILURE = Symbol.for("player-one.pi-oauth-refresh-failure.v1");
@@ -97,10 +97,10 @@ describe("refreshPiOAuthCredential", () => {
       expires,
       accountId: "account-from-refresh",
     });
-    mocks.toAuth.mockRejectedValueOnce(new Error("Failed to extract accountId from token"));
+    mocks.toAuth.mockRejectedValueOnce(new Error("toAuth must not run after a rotation"));
 
     await expect(
-      refreshPiOAuthCredential("openai-codex", {
+      refreshPiOAuthCredential("xai", {
         access: "old-access-token",
         refresh: "one-time-refresh-token",
         expires: Date.now() - 60_000,
@@ -119,19 +119,18 @@ describe("refreshPiOAuthCredential", () => {
   });
 
   it("surfaces a native provider load failure instead of reporting no refresh handler", async () => {
-    const error = await refreshPiOAuthCredential("xai", {
+    const error = await refreshPiOAuthCredential("openrouter", {
       access: "old-access-token",
       refresh: "one-time-refresh-token",
       expires: Date.now() - 60_000,
     }).catch((cause: unknown) => cause);
 
-    expect(error).toMatchObject({ message: "xai OAuth refresh provider could not be loaded" });
+    expect(error).toMatchObject({ message: "openrouter OAuth refresh provider could not be loaded" });
     expect(error).not.toHaveProperty("oauthRefreshCredentialConsumed");
     expect(error).not.toHaveProperty("oauthRefreshCredentialRejected");
   });
 
   it.each([
-    ["openai-codex", new SyntaxError("Unexpected end of JSON input")],
     ["xai", new Error("Invalid xAI OAuth response field: access_token")],
     ["xai", new Error("xAI OAuth returned invalid JSON (HTTP 200)")],
   ])("recognizes a consumed malformed 2xx for %s", (provider, error) => {
@@ -158,10 +157,10 @@ describe("refreshPiOAuthCredential", () => {
   });
 
   it("marks a malformed successful token response as consumed", async () => {
-    mocks.refresh.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
+    mocks.refresh.mockRejectedValueOnce(new Error("xAI OAuth returned invalid JSON (HTTP 200)"));
 
     await expect(
-      refreshPiOAuthCredential("openai-codex", {
+      refreshPiOAuthCredential("xai", {
         access: "old-access-token",
         refresh: "one-time-refresh-token",
         expires: Date.now() - 60_000,
@@ -178,7 +177,7 @@ describe("refreshPiOAuthCredential", () => {
     });
 
     await expect(
-      refreshPiOAuthCredential("openai-codex", {
+      refreshPiOAuthCredential("xai", {
         access: "old-access-token",
         refresh: "one-time-refresh-token",
         expires: Date.now() - 60_000,
@@ -195,7 +194,7 @@ describe("refreshPiOAuthCredential", () => {
     });
 
     await expect(
-      refreshPiOAuthCredential("openai-codex", {
+      refreshPiOAuthCredential("xai", {
         access: "old-access-token",
         refresh: "existing-refresh-token",
         expires: Date.now() - 60_000,
@@ -219,7 +218,7 @@ describe("refreshPiOAuthCredential", () => {
     });
 
     await expect(
-      refreshPiOAuthCredential("openai-codex", {
+      refreshPiOAuthCredential("xai", {
         access: "old-access-token",
         refresh: "one-time-refresh-token",
         expires: Date.now() - 60_000,
@@ -265,9 +264,9 @@ describe("refreshPiOAuthCredential", () => {
       }),
     );
 
-    const error = await refreshPiOAuthCredential("openai-codex", {
-      access: "old-codex-token",
-      refresh: "codex-refresh-token",
+    const error = await refreshPiOAuthCredential("xai", {
+      access: "old-xai-token",
+      refresh: "xai-refresh-token",
       expires: Date.now() - 60_000,
     }).catch((cause: unknown) => cause);
 
@@ -348,116 +347,8 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     vi.restoreAllMocks();
   });
 
-  // Anthropic left this suite with #14: its refresh is runtime-owned and pi's
-  // own flow refuses it (pi-oauth-refresh-guard.test.ts).
-  async function loadActualRefreshFlow(_provider: "openai-codex") {
-    const { openaiCodexProvider } = await vi.importActual<
-      typeof import("@earendil-works/pi-ai/providers/openai-codex")
-    >("@earendil-works/pi-ai/providers/openai-codex");
-    return openaiCodexProvider().auth.oauth!;
-  }
-
-  async function refreshThroughGateway(params: { provider: "openai-codex"; body: string }): Promise<unknown> {
-    const flow = await loadActualRefreshFlow(params.provider);
-    mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(params.body, {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }),
-    ) as typeof fetch;
-    return await refreshPiOAuthCredential(params.provider, {
-      access: `expired-${params.provider}-token`,
-      refresh: `${params.provider}-refresh-token`,
-      expires: Date.now() - 60_000,
-    }).catch((cause: unknown) => cause);
-  }
-
-  it.each([
-    {
-      provider: "openai-codex" as const,
-      body: JSON.stringify({
-        error: "invalid_grant",
-        error_description: "Refresh token rejected",
-      }),
-    },
-  ])("preserves an exact $provider invalid_grant response", async ({ provider, body }) => {
-    const error = await refreshThroughGateway({ provider, body });
-
-    expect(error).toMatchObject({
-      oauthRefreshCredentialRejected: true,
-      oauthRefreshStage: "credential_exchange",
-      status: 400,
-      oauthErrorCode: "invalid_grant",
-    });
-    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
-    expect(describeOAuthRefreshExchangeError(error)).toEqual({
-      code: "invalid_grant",
-      httpStatus: 400,
-    });
-    expect(__testing.readPiOAuthRefreshFailureMetadata((error as Error).cause)).toEqual({
-      stage: "credential_exchange",
-      response: "rejected",
-      status: 400,
-      oauthErrorCode: "invalid_grant",
-    });
-  });
-
-  it.each([
-    {
-      provider: "openai-codex" as const,
-      body: JSON.stringify({ error: { message: "invalid_grant: refresh token rejected" } }),
-      shape: "nested prose",
-    },
-    {
-      provider: "openai-codex" as const,
-      body: "invalid_grant: refresh token rejected",
-      shape: "plain response body",
-    },
-  ])("keeps $provider $shape transient without an exact code field", async ({ provider, body }) => {
-    const error = await refreshThroughGateway({ provider, body });
-
-    expect(error).not.toHaveProperty("oauthRefreshCredentialRejected");
-    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
-    expect(describeOAuthRefreshExchangeError(error)).toEqual({
-      code: "provider_rejected",
-      httpStatus: 400,
-    });
-    expect(__testing.readPiOAuthRefreshFailureMetadata(error)).toEqual({
-      stage: "credential_exchange",
-      response: "rejected",
-      status: 400,
-    });
-  });
-
-  it("marks a malformed Codex 2xx consumed without retaining its access token in the error", async () => {
-    const flow = await loadActualRefreshFlow("openai-codex");
-    mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
-    globalThis.fetch = vi.fn(async () =>
-      Response.json({
-        access_token: "fresh-access-token-that-must-not-leak", // secret-scan-ok: synthetic redaction fixture
-        expires_in: 3600,
-      }),
-    ) as typeof fetch;
-
-    const error = await refreshPiOAuthCredential("openai-codex", {
-      access: "expired-codex-token",
-      refresh: "codex-refresh-token",
-      expires: Date.now() - 60_000,
-    }).catch((cause: unknown) => cause);
-
-    expect(error).toMatchObject({ oauthRefreshCredentialConsumed: true });
-    expect((error as Error).cause).toMatchObject({
-      message: "OpenAI Codex token refresh response missing fields",
-    });
-    expect(String((error as Error).cause)).not.toContain("fresh-access-token-that-must-not-leak");
-    expect(__testing.readPiOAuthRefreshFailureMetadata((error as Error).cause)).toEqual({
-      stage: "credential_exchange",
-      response: "invalid_success",
-      status: 200,
-    });
-  });
+  // Anthropic and Codex left this suite with #14: their refresh is
+  // runtime-owned and pi's own flow refuses it (pi-oauth-refresh-guard.test.ts).
 
   it("distinguishes GitHub primary credential rejection from a post-exchange models 401", async () => {
     const { githubCopilotProvider } = await vi.importActual<

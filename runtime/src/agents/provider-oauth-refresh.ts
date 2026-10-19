@@ -3,6 +3,7 @@ import { refreshAnthropicTokens } from "./anthropic-oauth-refresh.js";
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import { refreshChutesTokens } from "./chutes-oauth.js";
+import { refreshOpenAICodexTokens } from "./openai-codex-oauth-refresh.js";
 import { isPiOAuthProviderId, refreshPiOAuthCredential } from "./pi-native-providers.js";
 import type { RuntimeOwnedPiOAuthRefreshProvider } from "./pi-oauth-refresh-guard.js";
 
@@ -30,6 +31,7 @@ type RuntimeOAuthRefreshHandler = (params: {
 const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "chutes", RuntimeOAuthRefreshHandler> = {
   anthropic: refreshAnthropicTokens,
   chutes: refreshChutesTokens,
+  "openai-codex": refreshOpenAICodexTokens,
 };
 
 function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {

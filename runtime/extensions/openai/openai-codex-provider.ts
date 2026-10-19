@@ -4,7 +4,6 @@ import {
   ensureAuthProfileStore,
   listProfilesForProvider,
   type OAuthCredential,
-  type ResolvedOAuthCredential,
 } from "player-one/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
 import { loginOpenAICodexOAuth } from "player-one/plugin-sdk/provider-auth-login";
@@ -48,21 +47,6 @@ function normalizeCodexTransport(model: ProviderRuntimeModel): ProviderRuntimeMo
     ...model,
     api,
     baseUrl,
-  };
-}
-
-async function refreshOpenAICodexOAuthCredential(cred: ResolvedOAuthCredential) {
-  const { getOAuthApiKey } = await import("./openai-codex-provider.runtime.js");
-  const refreshed = await getOAuthApiKey("openai-codex", cred);
-  if (!refreshed) {
-    throw new Error("OpenAI Codex OAuth refresh returned no credentials.");
-  }
-  return {
-    ...cred,
-    ...refreshed.newCredentials,
-    type: "oauth" as const,
-    provider: PROVIDER_ID,
-    email: cred.email,
   };
 }
 
@@ -154,7 +138,6 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
     },
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
     fetchUsageSnapshot: async (ctx) => await fetchCodexUsage(ctx.token, ctx.accountId, ctx.timeoutMs, ctx.fetchFn),
-    refreshOAuth: async (cred) => await refreshOpenAICodexOAuthCredential(cred),
     // augmentModelCatalog is owned by the player-one plugin
     // (plugin/src/openai-codex-catalog.ts).
   };

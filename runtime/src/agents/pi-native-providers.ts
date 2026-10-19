@@ -65,8 +65,6 @@ function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolea
   }
   const message = errorMessage(error);
   switch (provider) {
-    case "openai-codex":
-      return error instanceof SyntaxError || /OpenAI Codex token refresh response missing fields/i.test(message);
     case "xai":
       return (
         /Invalid xAI OAuth response field/i.test(message) ||

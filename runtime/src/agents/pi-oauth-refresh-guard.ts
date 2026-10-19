@@ -17,7 +17,7 @@ const log = createSubsystemLogger("agents/pi-oauth-refresh-guard");
  * holding a spent token. So every pi provider object the runtime hands out has
  * that method replaced for the providers listed here.
  */
-export const RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS = ["anthropic"] as const;
+export const RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS = ["anthropic", "openai-codex"] as const;
 
 export type RuntimeOwnedPiOAuthRefreshProvider = (typeof RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)[number];
 

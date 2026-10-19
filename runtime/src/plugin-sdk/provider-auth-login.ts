@@ -8,6 +8,3 @@ const bindProviderAuthLoginRuntime = createLazyRuntimeMethodBinder(loadProviderA
 export const githubCopilotLoginCommand = bindProviderAuthLoginRuntime((runtime) => runtime.githubCopilotLoginCommand);
 export const loginChutes = bindProviderAuthLoginRuntime((runtime) => runtime.loginChutes);
 export const loginOpenAICodexOAuth = bindProviderAuthLoginRuntime((runtime) => runtime.loginOpenAICodexOAuth);
-export const refreshPiOAuthCredential =
-  /* secret-scan-ok: runtime function binding */
-  bindProviderAuthLoginRuntime((runtime) => runtime.refreshPiOAuthCredential);
