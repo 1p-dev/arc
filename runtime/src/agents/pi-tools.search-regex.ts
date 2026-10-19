@@ -19,12 +19,41 @@
  *
  * The worker is started from source text (`eval`), as in
  * `player-one-db/sqlite-snapshot.ts`, so it needs no build entry of its own.
+ *
+ * A worker is a thread at full CPU for up to the search's deadline, so the
+ * process holds at most MAX_CONCURRENT_REGEX_SEARCHES of them, counted in a
+ * process-wide singleton (a plugin bundle's copy of this module shares it),
+ * and each runs under WORKER_RESOURCE_LIMITS. A search that finds no free slot
+ * is told so at once and the tool matches it as literal text: waiting would
+ * spend the search's own deadline behind somebody else's pattern.
  */
 import { Worker } from "node:worker_threads";
-import { TimeoutError, withTimeout } from "../infra/timeout.js";
+import { TimeoutError } from "../infra/timeout.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { SearchBudget, SearchLineMatcher } from "./pi-tools.search-match.js";
 
 const REGEX_FLAGS = "i";
+
+/** The most regex searches holding a worker at once, across the process. */
+export const MAX_CONCURRENT_REGEX_SEARCHES = 2;
+
+/**
+ * Each worker's heap and stack. A search sends one file at a time, at most
+ * 512 KB of text with every line clipped to 4096 characters; 131,072 short
+ * lines matched in 47 ms under these limits (2026-10-19).
+ */
+export const WORKER_RESOURCE_LIMITS = Object.freeze({
+  maxOldGenerationSizeMb: 32,
+  maxYoungGenerationSizeMb: 8,
+  stackSizeMb: 4,
+});
+
+const REGEX_SLOTS_KEY = Symbol.for("player-one.agents.sandbox-search.regex-slots");
+
+/** Built on first use: the count of regex searches holding a slot now. */
+function regexSlots(): { held: number } {
+  return resolveGlobalSingleton(REGEX_SLOTS_KEY, () => ({ held: 0 }));
+}
 
 /** The worker body: plain CommonJS, run as an `eval` worker. */
 const REGEX_WORKER_SOURCE = `
@@ -74,27 +103,38 @@ function askWorker(worker: Worker, request: MatchRequest): Promise<number[]> {
 function ignoreIdleWorkerError(): void {}
 
 /**
- * A case-insensitive regex matcher whose pattern runs in a worker thread, or
- * `ok: false` for a pattern RegExp refuses. Compiling on this thread parses
- * the pattern without running it, so the refusal costs nothing.
+ * A case-insensitive regex matcher whose pattern runs in a worker thread. Not
+ * ok for a pattern RegExp refuses (compiling on this thread parses the pattern
+ * without running it, so the refusal costs nothing), or when every regex slot
+ * is held. An ok matcher holds a slot until `close`.
  */
 export function createRegexLineMatcher(
   source: string,
   budget: SearchBudget,
-): { ok: true; matcher: SearchLineMatcher } | { ok: false } {
+): { ok: true; matcher: SearchLineMatcher } | { ok: false; reason: "invalid" | "busy" } {
   let pattern: RegExp;
   try {
     pattern = new RegExp(source, REGEX_FLAGS);
   } catch {
-    return { ok: false };
+    return { ok: false, reason: "invalid" };
   }
+  const slots = regexSlots();
+  if (slots.held >= MAX_CONCURRENT_REGEX_SEARCHES) {
+    return { ok: false, reason: "busy" };
+  }
+  slots.held += 1;
   const workerData = { source: pattern.source, flags: pattern.flags };
   let worker: Worker | undefined;
+  let closed = false;
 
   const start = (): Worker => {
     // Not unref'd: a one-shot run whose only pending work is this search would
     // exit under it. The tool closes the matcher when the search ends.
-    const started = new Worker(REGEX_WORKER_SOURCE, { eval: true, workerData });
+    const started = new Worker(REGEX_WORKER_SOURCE, {
+      eval: true,
+      workerData,
+      resourceLimits: WORKER_RESOURCE_LIMITS,
+    });
     started.on("error", ignoreIdleWorkerError);
     started.once("exit", () => {
       if (worker === started) {
@@ -105,7 +145,7 @@ export function createRegexLineMatcher(
     return started;
   };
 
-  const close = async (): Promise<void> => {
+  const stopWorker = async (): Promise<void> => {
     const active = worker;
     worker = undefined;
     if (active) {
@@ -115,28 +155,34 @@ export function createRegexLineMatcher(
 
   const matcher: SearchLineMatcher = {
     match: async (texts, maxHits) => {
-      if (budget.spent()) {
+      if (closed || budget.spent()) {
         return { indices: [], stopped: true };
       }
       const active = worker ?? start();
       try {
-        const indices = await withTimeout(() => askWorker(active, { texts, maxHits }), {
-          timeoutMs: budget.remainingMs(),
-          signal: budget.signal,
-          label: "sandbox_search regex",
-        });
+        const indices = await budget.within(() => askWorker(active, { texts, maxHits }));
         return { indices, stopped: false };
       } catch (error) {
         // The worker may still be inside the pattern: stop it rather than let
         // it burn a core for an answer nobody is waiting for.
-        await close();
+        await stopWorker();
         if (TimeoutError.is(error) || budget.signal?.aborted) {
           return { indices: [], stopped: true };
         }
         throw error;
       }
     },
-    close,
+    close: async () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      try {
+        await stopWorker();
+      } finally {
+        slots.held -= 1;
+      }
+    },
   };
   return { ok: true, matcher };
 }

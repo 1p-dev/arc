@@ -4,10 +4,11 @@ import {
   createLiteralLineMatcher,
   createSearchBudget,
   MAX_SEARCH_LINE_CHARS,
+  type SearchBudget,
   type SearchLineMatcher,
 } from "./pi-tools.search-match.js";
 import { createRegexLineMatcher } from "./pi-tools.search-regex.js";
-import { FILE_SCAN_CAP, scanFiles, type SearchScanResult } from "./pi-tools.search-scan.js";
+import { listSearchFiles, scanFiles, type SearchScanResult } from "./pi-tools.search-scan.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -50,6 +51,8 @@ const SEARCH_DEADLINE_MS = 10_000;
 
 const REGEX_UNAVAILABLE_NOTE =
   "Regular expressions are not available here: the query was matched as literal text (case-insensitive).";
+const REGEX_BUSY_NOTE =
+  "Regular expressions are busy on this instance right now, so the query was matched as literal text (case-insensitive): try the pattern again shortly.";
 const NO_HITS_NOTE =
   "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.";
 
@@ -94,17 +97,48 @@ type SandboxSearchToolParams = {
   now?: () => number;
 };
 
+type ChosenMatcher = { matcher: SearchLineMatcher; matchedAs: "literal" | "regex"; fallbackNote?: string };
+
+/**
+ * The matcher a search runs with: regex when it was asked for, offered and a
+ * slot is free, literal text otherwise, with the sentence saying why. Null for
+ * a pattern RegExp refuses.
+ */
+function chooseMatcher(params: {
+  query: string;
+  regexRequested: boolean;
+  allowRegex: boolean;
+  budget: SearchBudget;
+}): ChosenMatcher | null {
+  const { query, budget } = params;
+  if (params.regexRequested && params.allowRegex) {
+    const compiled = createRegexLineMatcher(query, budget);
+    if (compiled.ok) {
+      return { matcher: compiled.matcher, matchedAs: "regex" };
+    }
+    if (compiled.reason === "invalid") {
+      return null;
+    }
+    return { matcher: createLiteralLineMatcher(query, budget), matchedAs: "literal", fallbackNote: REGEX_BUSY_NOTE };
+  }
+  return {
+    matcher: createLiteralLineMatcher(query, budget),
+    matchedAs: "literal",
+    ...(params.regexRequested ? { fallbackNote: REGEX_UNAVAILABLE_NOTE } : {}),
+  };
+}
+
 /** The sentences a result carries beside its hits, joined into its `note`. */
 function resultNotes(params: {
-  regexIgnored: boolean;
+  fallbackNote: string | undefined;
   timedOut: boolean;
   usedRegex: boolean;
   deadlineMs: number;
   scan: SearchScanResult;
 }): string[] {
   const notes: string[] = [];
-  if (params.regexIgnored) {
-    notes.push(REGEX_UNAVAILABLE_NOTE);
+  if (params.fallbackNote) {
+    notes.push(params.fallbackNote);
   }
   if (params.timedOut) {
     notes.push(
@@ -152,8 +186,9 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
       if (!query.trim()) {
         return jsonResult({ ok: false, error: "missing_query", message: "query is required" });
       }
-      // The schema says so too, but providers that strip `maxLength` never
-      // show it to the model, and the HTTP invoke path reaches execute directly.
+      // The schema says so too, but some providers strip `maxLength` before
+      // the model sees it, and argument validation is the runner's: any other
+      // caller of execute would bring the query here unchecked.
       if (query.length > MAX_SEARCH_QUERY_CHARS) {
         return jsonResult({
           ok: false,
@@ -163,7 +198,6 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
       }
       const subPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
       const regexRequested = args.regex === true;
-      const useRegex = regexRequested && allowRegex;
       const limit = Math.min(
         MAX_LIMIT,
         Math.max(1, Number.isFinite(Number(args.limit)) ? Math.floor(Number(args.limit)) : DEFAULT_LIMIT),
@@ -192,51 +226,36 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
       }
 
       const budget = createSearchBudget({ timeoutMs: deadlineMs, now, signal });
-      let matcher: SearchLineMatcher;
-      if (useRegex) {
-        const compiled = createRegexLineMatcher(query, budget);
-        if (!compiled.ok) {
-          return jsonResult({
-            ok: false,
-            error: "invalid_regex",
-            message: `not a valid regular expression: ${query}`,
-          });
-        }
-        matcher = compiled.matcher;
-      } else {
-        matcher = createLiteralLineMatcher(query, budget);
+      const chosen = chooseMatcher({ query, regexRequested, allowRegex, budget });
+      if (!chosen) {
+        return jsonResult({
+          ok: false,
+          error: "invalid_regex",
+          message: `not a valid regular expression: ${query}`,
+        });
       }
+      const { matcher } = chosen;
 
       try {
-        let files: string[];
-        try {
-          files = await params.bridge.listFiles({
-            dir: subPath ?? ".",
-            cwd: params.root,
-            maxFiles: FILE_SCAN_CAP,
-            signal,
-          });
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: "list_failed",
-            message: (err as Error)?.message ?? "failed to enumerate workspace files",
-          });
+        const workspace = { root: params.root, bridge: params.bridge };
+        const listing = await listSearchFiles(workspace, subPath ?? ".", budget);
+        if (!listing.ok) {
+          return jsonResult({ ok: false, error: "list_failed", message: listing.message });
         }
 
-        const scan = await scanFiles({ workspace: params, files, matcher, budget, limit });
+        const scan = await scanFiles({ workspace, files: listing.files, matcher, budget, limit });
         const timedOut = scan.stopped && signal?.aborted !== true;
         const notes = resultNotes({
-          regexIgnored: regexRequested && !allowRegex,
+          fallbackNote: chosen.fallbackNote,
           timedOut,
-          usedRegex: useRegex,
+          usedRegex: chosen.matchedAs === "regex",
           deadlineMs,
           scan,
         });
         return jsonResult({
           ok: true,
           query,
-          matchedAs: useRegex ? "regex" : "literal",
+          matchedAs: chosen.matchedAs,
           hits: scan.hits,
           filesScanned: scan.filesScanned,
           truncated: scan.truncated,

@@ -4,8 +4,10 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_SEARCH_LINE_CHARS } from "./pi-tools.search-match.js";
+import { createSearchBudget, MAX_SEARCH_LINE_CHARS } from "./pi-tools.search-match.js";
+import { createRegexLineMatcher, MAX_CONCURRENT_REGEX_SEARCHES } from "./pi-tools.search-regex.js";
 import { createSandboxedSearchTool, MAX_SEARCH_QUERY_CHARS } from "./pi-tools.search.js";
+import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
 
 type SearchHit = { path: string; line: number; text: string; match: "name" | "content" };
@@ -20,7 +22,7 @@ type SearchResult = {
   longLinesClipped?: number;
   note?: string;
 };
-type ToolSeams = { deadlineMs?: number; now?: () => number };
+type ToolSeams = { deadlineMs?: number; now?: () => number; bridge?: SandboxFsBridge };
 
 function parseResult(result: AgentToolResult<unknown>): SearchResult {
   const block = result.content[0] as { text?: string } | undefined;
@@ -286,6 +288,43 @@ describe("sandbox_search", () => {
       expect(result.hits!.length).toBeLessThan(150);
       expect(result.timedOut).toBeUndefined();
     });
+
+    it.each(TOOLS)(
+      "a %s search stops at its deadline while a bridge read hangs, even one that ignores its signal",
+      async (_kind, makeTool) => {
+        fs.writeFileSync(path.join(root, "a.txt"), "needle\n");
+        fs.writeFileSync(path.join(root, "b.txt"), "needle\n");
+        const host = createHostSandboxFsBridge(root);
+        const bridge: SandboxFsBridge = {
+          ...host,
+          readFile: (args) => (args.filePath === "b.txt" ? new Promise<Buffer>(() => {}) : host.readFile(args)),
+        };
+
+        const startedAt = performance.now();
+        const result = parseResult(await makeTool({ bridge, deadlineMs: 300 }).execute("t", { query: "needle" }));
+        expect(performance.now() - startedAt).toBeLessThan(3_000);
+        expect(result.ok).toBe(true);
+        expect(result.timedOut).toBe(true);
+      },
+      10_000,
+    );
+
+    it.each(TOOLS)(
+      "a %s search stops at its deadline while the bridge's listing hangs",
+      async (_kind, makeTool) => {
+        const bridge: SandboxFsBridge = {
+          ...createHostSandboxFsBridge(root),
+          listFiles: () => new Promise<string[]>(() => {}),
+        };
+
+        const result = parseResult(await makeTool({ bridge, deadlineMs: 300 }).execute("t", { query: "needle" }));
+        expect(result.ok).toBe(true);
+        expect(result.timedOut).toBe(true);
+        expect(result.hits).toEqual([]);
+        expect(result.filesScanned).toBe(0);
+      },
+      10_000,
+    );
   });
 
   describe("an unjailed agent keeps regex, run off the gateway's thread", () => {
@@ -296,6 +335,27 @@ describe("sandbox_search", () => {
       expect(result.matchedAs).toBe("regex");
       const contentHits = result.hits!.filter((h) => h.match === "content" && h.path === "log.txt");
       expect(contentHits.map((h) => h.line)).toEqual([1, 3]);
+    });
+
+    it("matches literal text, and says why, while every regex place on the instance is held", async () => {
+      fs.writeFileSync(path.join(root, "log.txt"), "error code \\d+ as written\nerror code 42\n");
+      const budget = createSearchBudget({ timeoutMs: 10_000, now: Date.now });
+      const holders = Array.from({ length: MAX_CONCURRENT_REGEX_SEARCHES }, () =>
+        createRegexLineMatcher("held", budget),
+      );
+      try {
+        const busy = parseResult(await unjailedTool().execute("t", { query: "error code \\d+", regex: true }));
+        expect(busy.ok).toBe(true);
+        expect(busy.matchedAs).toBe("literal");
+        expect(busy.note).toContain("busy");
+        expect(busy.hits!.map((h) => h.line)).toEqual([1]);
+      } finally {
+        await Promise.all(holders.map((holder) => (holder.ok ? holder.matcher.close() : undefined)));
+      }
+
+      const free = parseResult(await unjailedTool().execute("t", { query: "error code \\d+", regex: true }));
+      expect(free.matchedAs).toBe("regex");
+      expect(free.hits!.map((h) => h.line)).toEqual([2]);
     });
 
     it("returns an error for an invalid regex", async () => {

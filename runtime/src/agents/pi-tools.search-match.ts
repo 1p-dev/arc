@@ -11,8 +11,10 @@
  * hold half a megabyte of text, and a check between files lets one file run
  * for as long as its lines take. The clock is read directly rather than
  * through a timer, because no timer can fire while this loop holds the
- * thread.
+ * thread. Anything the search awaits (the bridge's listing and reads, the
+ * regex worker) runs through `within`, so the deadline ends the wait too.
  */
+import { withTimeout } from "../infra/timeout.js";
 
 /** The longest line a matcher sees. The rest of a longer line is not searched. */
 export const MAX_SEARCH_LINE_CHARS = 4096;
@@ -24,6 +26,12 @@ export type SearchBudget = {
   remainingMs(): number;
   /** True once the deadline has passed or the caller has cancelled. */
   spent(): boolean;
+  /**
+   * Await `work` for no longer than the budget has left. Rejects with a
+   * TimeoutError at the deadline, or the caller's reason on a cancel, even when
+   * the work ignores the signal it is handed.
+   */
+  within<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T>;
 };
 
 /** A search's wall-clock budget, measured on `now` from the moment it is made. */
@@ -39,6 +47,7 @@ export function createSearchBudget(params: {
     signal,
     remainingMs,
     spent: () => signal?.aborted === true || remainingMs() <= 0,
+    within: (work) => withTimeout(work, { timeoutMs: remainingMs(), signal, label: "sandbox_search" }),
   };
 }
 

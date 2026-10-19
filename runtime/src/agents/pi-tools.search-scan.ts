@@ -26,18 +26,23 @@ function isBinary(buffer: Buffer): boolean {
   return false;
 }
 
-/** A file's lines, or null when its content is not searched (not a regular file, too large, unreadable, binary). */
+/**
+ * A file's lines, or null when its content is not searched (not a regular
+ * file, too large, unreadable, binary, or the budget ran out while the bridge
+ * read it; the walk sees the budget spent before its next file).
+ */
 async function readSearchableLines(
   workspace: SearchWorkspace,
   rel: string,
-  signal: AbortSignal | undefined,
+  budget: SearchBudget,
 ): Promise<string[] | null> {
+  const { bridge, root } = workspace;
   try {
-    const stat = await workspace.bridge.stat({ filePath: rel, cwd: workspace.root, signal });
+    const stat = await budget.within((signal) => bridge.stat({ filePath: rel, cwd: root, signal }));
     if (!stat || stat.type !== "file" || stat.size > MAX_FILE_BYTES) {
       return null;
     }
-    const buffer = await workspace.bridge.readFile({ filePath: rel, cwd: workspace.root, signal });
+    const buffer = await budget.within((signal) => bridge.readFile({ filePath: rel, cwd: root, signal }));
     return isBinary(buffer) ? null : buffer.toString("utf8").split("\n");
   } catch {
     return null;
@@ -52,6 +57,29 @@ export type SearchScanResult = {
   stopped: boolean;
   longLinesClipped: number;
 };
+
+/**
+ * List the files under `dir`, or what the listing failed with. A listing the
+ * budget cut short is an empty one, and the walk then reports itself stopped.
+ */
+export async function listSearchFiles(
+  workspace: SearchWorkspace,
+  dir: string,
+  budget: SearchBudget,
+): Promise<{ ok: true; files: string[] } | { ok: false; message: string }> {
+  const { bridge, root } = workspace;
+  try {
+    const files = await budget.within(
+      async (signal) => (await bridge.listFiles?.({ dir, cwd: root, maxFiles: FILE_SCAN_CAP, signal })) ?? [],
+    );
+    return { ok: true, files };
+  } catch (err) {
+    if (budget.spent()) {
+      return { ok: true, files: [] };
+    }
+    return { ok: false, message: (err as Error)?.message ?? "failed to enumerate workspace files" };
+  }
+}
 
 /** Match every file against `matcher`, within `limit` hits and the search's budget. */
 export async function scanFiles(params: {
@@ -78,7 +106,7 @@ export async function scanFiles(params: {
     filesScanned += 1;
     // Text 0 is the file's name and text i its line i, so an index is the
     // hit's line number, and a name hit is line 0 as it always was.
-    const lines = (await readSearchableLines(params.workspace, rel, budget.signal)) ?? [];
+    const lines = (await readSearchableLines(params.workspace, rel, budget)) ?? [];
     const texts = [rel];
     for (const line of lines) {
       const clipped = clipSearchLine(line);
@@ -98,6 +126,8 @@ export async function scanFiles(params: {
       break;
     }
   }
+  // A listing the budget cut short arrives empty, with nothing left to stop.
+  stopped ||= files.length === 0 && budget.spent();
   const truncated = files.length >= FILE_SCAN_CAP || hits.length >= limit || stopped;
   return { hits, filesScanned, truncated, stopped, longLinesClipped };
 }
