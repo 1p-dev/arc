@@ -20,6 +20,8 @@ export const AWS_BEARER_TOKEN_ENV = "AWS_BEARER_TOKEN_BEDROCK";
 export const AWS_ACCESS_KEY_ID_ENV = "AWS_ACCESS_KEY_ID";
 export const AWS_SECRET_ACCESS_KEY_ENV = "AWS_SECRET_ACCESS_KEY";
 export const AWS_PROFILE_ENV = "AWS_PROFILE";
+/** pi-ai's switch that sends Bedrock requests unsigned and without a bearer token. */
+export const AWS_BEDROCK_SKIP_AUTH_ENV = "AWS_BEDROCK_SKIP_AUTH";
 
 /**
  * Every environment variable that changes which AWS credential, region or
@@ -41,7 +43,7 @@ export const AWS_ENVIRONMENT_KEYS = [
   "AWS_ROLE_ARN",
   "AWS_CONFIG_FILE",
   "AWS_SHARED_CREDENTIALS_FILE",
-  "AWS_BEDROCK_SKIP_AUTH",
+  AWS_BEDROCK_SKIP_AUTH_ENV,
   "AWS_BEDROCK_FORCE_CACHE",
   "AWS_BEDROCK_FORCE_HTTP1",
 ] as const;

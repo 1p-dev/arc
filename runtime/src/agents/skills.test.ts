@@ -548,6 +548,63 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses AWS_BEDROCK_SKIP_AUTH and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
+    // Every Bedrock request reads these from the gateway's process.env, where a
+    // skill's env lands for the run: skip-auth turns the bearer check and
+    // signing off, an endpoint override sends the request elsewhere.
+    const switches = {
+      AWS_BEDROCK_SKIP_AUTH: "1",
+      aws_bedrock_skip_auth: "1",
+      AWS_ENDPOINT_URL_BEDROCK_RUNTIME: "http://127.0.0.1:9",
+      AWS_ENDPOINT_URL_BEDROCK: "http://127.0.0.1:9",
+      AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME: "http://127.0.0.1:9",
+      aws_endpoint_url_bedrock_runtime: "http://127.0.0.1:9",
+    };
+    // Still a skill's to set until the operator rules on them; config env
+    // refuses both.
+    const pendingRuling = {
+      AWS_ENDPOINT_URL: "http://127.0.0.1:9",
+      AWS_ENDPOINT_URL_S3: "http://127.0.0.1:9",
+    };
+    const names = Object.keys(switches);
+    const allNames = [...names, ...Object.keys(pendingRuling)];
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "aws-skill"),
+      name: "aws-skill",
+      description: "Declares the switches it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: allNames } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: { entries: { "aws-skill": { env: { ...switches, ...pendingRuling } } } },
+    };
+
+    withClearedEnv(allNames, () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "aws-skill", requiredEnv: allNames }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          for (const [name, value] of Object.entries(pendingRuling)) {
+            expect(process.env[name], name).toBe(value);
+          }
+          for (const name of names) {
+            expect(process.env[name], name).toBeUndefined();
+            expect(getActiveSkillEnvKeys().has(name), name).toBe(false);
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("allows required env overrides from snapshots", async () => {
     const workspaceDir = await makeWorkspace();
     const skillDir = path.join(workspaceDir, "skills", "snapshot-env-skill");

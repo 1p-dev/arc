@@ -1,4 +1,4 @@
-import { isAwsEndpointOverrideEnvName } from "../agents/amazon-bedrock-region.js";
+import { isAwsEndpointOverrideEnvName, isBedrockDispatchEnvName } from "../agents/amazon-bedrock-region.js";
 import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
@@ -18,7 +18,7 @@ import type { PlayerOneConfig } from "./types.js";
  * env block, and loadConfig copies it into process.env).
  */
 function isAwsDispatchSwitch(key: string): boolean {
-  return isAwsEndpointOverrideEnvName(key) || key.toUpperCase() === "AWS_BEDROCK_SKIP_AUTH";
+  return isAwsEndpointOverrideEnvName(key) || isBedrockDispatchEnvName(key);
 }
 
 /**

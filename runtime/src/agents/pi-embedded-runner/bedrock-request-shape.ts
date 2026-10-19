@@ -67,7 +67,7 @@ import {
   BedrockEndpointRefusedError,
   bedrockRegionFromBaseUrl,
 } from "../amazon-bedrock-region.js";
-import { AWS_BEARER_TOKEN_ENV } from "../aws-credentials.js";
+import { AWS_BEARER_TOKEN_ENV, AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { AMBIENT_AUTH_MARKER, streamSimple } from "../pi-api-registry.js";
 import { type AnthropicThinkingPlan, planAnthropicThinking } from "./anthropic-request-shape.js";
@@ -458,7 +458,7 @@ export function bedrockCallOptions<T extends { env?: Record<string, string>; api
   if (isPlaceholderApiKey(next.apiKey)) {
     delete next.apiKey;
   }
-  const skipAuth = piEnvValue(next.env, "AWS_BEDROCK_SKIP_AUTH") === "1";
+  const skipAuth = piEnvValue(next.env, AWS_BEDROCK_SKIP_AUTH_ENV) === "1";
   const bearer = !skipAuth && Boolean(next.bearerToken || next.apiKey || piEnvValue(next.env, AWS_BEARER_TOKEN_ENV));
   const region = bedrockRegionFromBaseUrl(model.baseUrl);
   if (bearer) {
