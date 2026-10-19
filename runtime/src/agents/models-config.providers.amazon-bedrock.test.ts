@@ -62,6 +62,9 @@ const KIMI_K3_CARD_REGIONS = [
   "sa-east-1",
 ];
 
+/** The source regions Kimi K3's Bedrock card lists for its US Geo profile, us.moonshotai.kimi-k3 (read 2026-10-19). */
+const KIMI_K3_US_GEO_REGIONS = ["us-east-1", "us-east-2", "us-west-1", "us-west-2", "ca-central-1", "ca-west-1"];
+
 function catalogueIds(): string[] {
   const ids = curatedModelDefinitionsForProvider(BEDROCK).map((model) => model.id);
   expect(ids.length).toBeGreaterThan(0);
@@ -183,6 +186,7 @@ describe("the implicit Amazon Bedrock provider", () => {
         region,
       ).toEqual([]);
       expect(listed, region).toContain(kimi);
+      expect(listed, region).not.toContain("us.moonshotai.kimi-k3");
       // Every listed row holds in this region: it names no regions, or names this one.
       expect(
         listed.filter((id) => regionsOf.get(id) && !regionsOf.get(id)?.includes(region)),
@@ -203,6 +207,34 @@ describe("the implicit Amazon Bedrock provider", () => {
         resolveImplicitBedrockProvider({ env: { AWS_PROFILE: "fixture", AWS_REGION: region } }),
         region,
       ).toBeNull();
+    }
+  });
+
+  it("lists Kimi K3 twice, Global and US, in the US Geo profile's source regions, and the Global row only elsewhere", () => {
+    const ids = (region: string) =>
+      resolveImplicitBedrockProvider({ env: { AWS_PROFILE: "fixture", AWS_REGION: region } })?.models?.map(
+        (model) => model.id,
+      ) ?? [];
+    const kimiRows = (region: string) => ids(region).filter((id) => id.endsWith(".moonshotai.kimi-k3"));
+    // The US Geo profile's source regions (model-card-moonshot-ai-kimi-k3.html,
+    // Geo: US, read 2026-10-19), all priced at the US CRIS rate in AWS's price data.
+    expect(curatedBedrockRegions(BEDROCK, "us.moonshotai.kimi-k3")).toEqual(KIMI_K3_US_GEO_REGIONS);
+    for (const region of KIMI_K3_US_GEO_REGIONS) {
+      expect(kimiRows(region), region).toEqual(["global.moonshotai.kimi-k3", "us.moonshotai.kimi-k3"]);
+    }
+    // Everywhere else the card serves Global from, Global only; the India Geo
+    // profile has no row, so Mumbai and Hyderabad list Global only too.
+    for (const region of KIMI_K3_CARD_REGIONS.filter((region) => !KIMI_K3_US_GEO_REGIONS.includes(region))) {
+      expect(kimiRows(region), region).toEqual(["global.moonshotai.kimi-k3"]);
+    }
+    expect(kimiRows("mx-central-1")).toEqual([]);
+    // The two rows are told apart by name, and the US row bills at the Geo
+    // rate, 1.1 times the Global one (the card's Pricing table).
+    const usRow = curatedRowsForProvider(BEDROCK).find((row) => row.id === "us.moonshotai.kimi-k3");
+    const globalRow = curatedRowsForProvider(BEDROCK).find((row) => row.id === "global.moonshotai.kimi-k3");
+    expect(usRow?.name).not.toBe(globalRow?.name);
+    for (const field of ["input", "output", "cacheRead", "cacheWrite"] as const) {
+      expect(usRow?.cost?.[field], field).toBeCloseTo((globalRow?.cost?.[field] ?? Number.NaN) * 1.1, 6);
     }
   });
 

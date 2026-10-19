@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 187,
+  "revision": 188,
   "news": null,
   "newsHistory": [
     {
@@ -187,8 +187,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "ae20f90614be32dd611b86b1b165a9f6e674d2eb7f5be5efc2e0cb160a627fa0",
-      "url": "amazon-bedrock.ae20f90614be32dd.json"
+      "sha256": "18af17d47c2c143a5ce4c5496db2fb4083913580c9f7b87aa0db1ca5fb9a4641",
+      "url": "amazon-bedrock.18af17d47c2c143a.json"
     },
     {
       "id": "elevenlabs",
@@ -12261,6 +12261,67 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's open-weight flagship: 1M context, vision, reasoning",
       "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
+    },
+    {
+      "id": "us.moonshotai.kimi-k3",
+      "name": "Kimi K3 (US)",
+      "minRuntimeVersion": "4.0.8",
+      "family": "kimi-k3",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 3.3,
+        "output": 16.5,
+        "cacheRead": 0.33,
+        "cacheWrite": 4.125
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 8
+      },
+      "tokenizerFamily": "amazon-bedrock-kimi-k3",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Reasons by default; reasoning.effort none (off) to max, default max."
+      },
+      "compat": {
+        "bedrockReasoning": "reasoning-object-effort"
+      },
+      "params": {
+        "bedrockRegions": [
+          "us-east-1",
+          "us-east-2",
+          "us-west-1",
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
+        ]
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-07-16",
+      "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. Bedrock reports too few input tokens for this profile, so the cost and context use shown for it leave out most of the input.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
     },
     {

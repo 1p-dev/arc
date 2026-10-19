@@ -395,6 +395,40 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     expect(bedrockLeastEffortLevel(PROVIDER, kimi.id)).toBe("off");
   });
 
+  it("Kimi K3 (US): the Global row's model, so its row and its request match the Global row's at every level", () => {
+    // us.moonshotai.kimi-k3 is the US Geo profile of the same model (the
+    // model card, read 2026-10-19). Only where it is served, what it costs and
+    // how it is named and described may differ, so an edit to one row's
+    // mechanism, limits or caching that misses the other fails here.
+    const global = row("global.moonshotai.kimi-k3");
+    const us = row("us.moonshotai.kimi-k3");
+    const technical = (model: CuratedModel): Json => {
+      const copy = structuredClone(model) as unknown as Json;
+      for (const field of ["id", "name", "cost", "tagline", "description"]) {
+        delete copy[field];
+      }
+      delete (copy.params as Json).bedrockRegions;
+      return copy;
+    };
+    expect(technical(us)).toEqual(technical(global));
+    const withoutRef = (id: string, level?: string) => {
+      const plan = planBedrockRequest({ provider: PROVIDER, id, ...(level ? { thinkingLevel: level } : {}) });
+      expect(plan, `${id} ${level}`).toBeDefined();
+      const { ref, ...rest } = plan!;
+      expect(ref).toBe(`${PROVIDER}/${id}`);
+      return rest;
+    };
+    for (const level of [undefined, ...(us.effort?.levels ?? []), "minimal", "adaptive"]) {
+      expect(withoutRef(us.id, level), String(level)).toEqual(withoutRef(global.id, level));
+    }
+    const payload = multiTurnPayload();
+    shapeBedrockPayload(payload, planBedrockRequest({ provider: PROVIDER, id: us.id })!);
+    const reference = multiTurnPayload();
+    shapeBedrockPayload(reference, planBedrockRequest({ provider: PROVIDER, id: global.id })!);
+    expect(payload).toEqual(reference);
+    expect(bedrockLeastEffortLevel(PROVIDER, us.id)).toBe(bedrockLeastEffortLevel(PROVIDER, global.id));
+  });
+
   it("keeps a Claude row's signed reasoning in the same history, and strips it from every other row", () => {
     for (const candidate of rows) {
       const payload = multiTurnPayload();
