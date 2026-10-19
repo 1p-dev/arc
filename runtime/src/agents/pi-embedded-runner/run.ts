@@ -2221,6 +2221,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   const fallbackThinking = pickFallbackThinkingLevel({
                     message: errorText,
                     attempted: attemptedThinking,
+                    failoverReason: promptFailoverReason,
                   });
                   if (fallbackThinking) {
                     log.warn(
@@ -2253,9 +2254,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   throw promptError;
                 }
 
+                const preliminaryAssistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
                 const fallbackThinking = pickFallbackThinkingLevel({
                   message: lastAssistant?.errorMessage,
                   attempted: attemptedThinking,
+                  failoverReason: preliminaryAssistantFailoverReason,
                 });
                 if (fallbackThinking && !aborted) {
                   log.warn(`unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`);
@@ -2267,7 +2270,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
                 const billingFailure = isBillingAssistantError(lastAssistant);
                 const failoverFailure = isFailoverAssistantError(lastAssistant);
-                const preliminaryAssistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
                 const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
                 const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
 
