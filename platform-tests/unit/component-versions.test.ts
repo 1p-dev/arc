@@ -28,18 +28,34 @@ vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
   getPlayerOneBuildInfo: () => ({ version: "0.0.0", commit: "" }),
 }));
 
-const { buildComponentVersionsSection, getComponentVersions, registerComponentVersionsRpc } =
-  await import("../../runtime/src/platform/component-versions.js");
+const {
+  buildComponentVersionsSection,
+  getComponentVersions,
+  registerComponentVersionsRpc,
+  startComponentVersionRefresh,
+} = await import("../../runtime/src/platform/component-versions.js");
 const { resolveGlobalSingleton } = await import("../../runtime/src/shared/global-singleton.js");
+const { __resetMaintenanceRegistrationsForTest, startMaintenanceScheduler } =
+  await import("../../runtime/src/gateway/maintenance-scheduler.js");
+const { __resetPeriodicTasksForTest } = await import("../../runtime/src/infra/periodic-tasks.js");
 
-/** The cache slot is one per process; a test that starts the timer hands it back. */
-function stopRefreshTimerForTests(): void {
-  const slot = resolveGlobalSingleton<{ refreshTimer: NodeJS.Timeout | null }>(
+const SILENT_LOG = { info: () => {}, warn: () => {}, error: () => {} };
+
+/**
+ * The refresh is a job on the maintenance scheduler (#13), and its
+ * registration is one per process, held on the module's slot. A test that
+ * starts the refresh takes the job off again and forgets every maintenance
+ * registration, so no later case finds the job, or the guard, still set.
+ */
+function stopRefreshForTests(): void {
+  const slot = resolveGlobalSingleton<{ unregister: (() => void) | null }>(
     Symbol.for("player-one.platform.component-versions"),
-    () => ({ refreshTimer: null }),
+    () => ({ unregister: null }),
   );
-  if (slot.refreshTimer) clearInterval(slot.refreshTimer);
-  slot.refreshTimer = null;
+  slot.unregister?.();
+  slot.unregister = null;
+  __resetMaintenanceRegistrationsForTest();
+  __resetPeriodicTasksForTest();
 }
 
 /** Drive one refresh through the RPC, which awaits refreshAllAsync by design. */
@@ -175,37 +191,52 @@ describe("the ## Component versions block", () => {
 
   it("a second boot pass in one process (the plugin's register() runs more than once) is a no-op and never throws", async () => {
     vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
     try {
-      const { startComponentVersionRefresh } = await import("../../runtime/src/platform/component-versions.js");
       const methods: string[] = [];
       const api = { registerGatewayMethod: (name: string) => methods.push(name) } as never;
-      const before = vi.getTimerCount();
+      // A second registration of the refresh's job would throw here; the next
+      // case pins that it is one job. The RPC registration is the plugin api's
+      // to dedupe, as it was when the plugin registered it per pass.
       expect(() => {
         startComponentVersionRefresh();
         registerComponentVersionsRpc(api);
         startComponentVersionRefresh();
         registerComponentVersionsRpc(api);
       }).not.toThrow();
-      // One timer for the process; the RPC registration is the plugin api's to
-      // dedupe, as it was when the plugin registered it per pass.
-      expect(vi.getTimerCount()).toBeLessThanOrEqual(before + 1);
       expect(methods).toEqual(["platform.versions", "platform.versions"]);
     } finally {
-      stopRefreshTimerForTests();
+      stopRefreshForTests();
       vi.useRealTimers();
     }
   });
 
-  it("the refresh timer starts once and is unref'd, and a second start is a no-op", async () => {
+  // Since b4ba5a9f58 (#13) the refresh owns no timer: the start registers a
+  // maintenance job, which waits for the gateway's scheduler and runs on that
+  // scheduler's timer. The unregister on the slot is the once-per-process guard.
+  it("starting the refresh twice registers one maintenance job, component-version-check, and arms no timer of its own", async () => {
     vi.useFakeTimers();
+    __resetMaintenanceRegistrationsForTest();
+    let gateway: ReturnType<typeof startMaintenanceScheduler> | undefined;
     try {
-      const { startComponentVersionRefresh } = await import("../../runtime/src/platform/component-versions.js");
       const before = vi.getTimerCount();
       startComponentVersionRefresh();
       startComponentVersionRefresh();
-      expect(vi.getTimerCount()).toBe(before + 1);
+      // No scheduler takes registrations yet, so the job is held and nothing is armed.
+      expect(vi.getTimerCount()).toBe(before);
+
+      gateway = startMaintenanceScheduler({ jobs: [], acceptRegistrations: true, log: SILENT_LOG });
+      expect(gateway.snapshot().jobs.map((job) => [job.name, job.intervalMs])).toEqual([
+        ["component-version-check", 5 * 60_000],
+      ]);
+      expect(gateway.tasks.listTasks().tasks.map((task) => task.name)).toEqual(["component-version-check"]);
+
+      // A start while the job is on the running scheduler adds nothing either.
+      startComponentVersionRefresh();
+      expect(gateway.snapshot().jobs.map((job) => job.name)).toEqual(["component-version-check"]);
     } finally {
-      stopRefreshTimerForTests();
+      await gateway?.stop({ timeoutMs: 0 });
+      stopRefreshForTests();
       vi.useRealTimers();
     }
   });
