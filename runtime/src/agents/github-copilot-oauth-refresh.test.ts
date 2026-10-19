@@ -88,6 +88,29 @@ describe("refreshGitHubCopilotTokens", () => {
     expect(isTerminalOAuthRefreshExchangeError(expired)).toBe(false);
   });
 
+  it.each([
+    ["an interior newline", "FAKE-GH\nTOKEN"],
+    ["a carriage return and header", "FAKE-GH\r\nX-Injected: 1"],
+    ["a tab", "FAKE\tGH"],
+    ["an interior space", "FAKE GH"],
+    ["a non-ASCII letter", "FAKE-GH-T\u00f6KEN"],
+    ["a NUL", "FAKE\u0000GH"],
+  ])("refuses a stored token with %s before building the header, without echoing it", async (_shape, token) => {
+    const fetchFn = vi.fn(async () => jsonResponse(200, { token: "t", expires_at: 2e9 }));
+    const error = await refreshGitHubCopilotTokens({
+      credential: { ...stored, refresh: token },
+      fetchFn: fetchFn as never,
+    }).catch((cause: unknown) => cause);
+
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(Error);
+    expect(JSON.stringify({ message: (error as Error).message, cause: String((error as Error).cause) })).not.toContain(
+      "FAKE",
+    );
+    // A token that cannot be sent never will be: only a new sign-in fixes it.
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
   it("classifies GitHub's 401 Bad credentials as a dead credential", async () => {
     const error = await failure(
       jsonResponse(401, { message: "Bad credentials", documentation_url: "https://docs.github.com/rest" }),

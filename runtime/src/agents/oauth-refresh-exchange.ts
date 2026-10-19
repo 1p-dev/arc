@@ -241,6 +241,33 @@ export function bufferedExpiry(params: {
   return params.expiresAtMs - Math.min(params.bufferMs, remaining / 2);
 }
 
+/**
+ * A stored refresh token that cannot be put on the wire at all. Only a new
+ * sign-in fixes it, so it is terminal; the message never carries the token.
+ */
+export class OAuthRefreshStoredCredentialError extends Error {
+  readonly oauthRefreshCredentialRejected = true;
+
+  constructor(label: string) {
+    super(`${label} OAuth credential holds a refresh token that cannot be sent`);
+    this.name = "OAuthRefreshStoredCredentialError";
+  }
+}
+
+/**
+ * The stored refresh token for a request that carries it in a header. A control
+ * character or a non-ASCII byte makes undici's Headers throw with the whole
+ * header value, token included, in its message, which would then travel as the
+ * refresh failure's cause; refuse it first, with a constant message.
+ */
+export function requireHeaderSafeRefreshToken(credential: { refresh?: string }, label: string): string {
+  const token = requireStoredRefreshToken(credential, label); // secret-scan-ok: runtime value
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new OAuthRefreshStoredCredentialError(label);
+  }
+  return token;
+}
+
 /** The stored refresh token, or a plain error when the credential has none. */
 export function requireStoredRefreshToken(credential: { refresh?: string }, label: string): string {
   const refreshToken = credential.refresh?.trim(); // secret-scan-ok: runtime value

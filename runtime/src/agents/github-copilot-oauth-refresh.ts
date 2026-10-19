@@ -8,7 +8,7 @@ import {
   parseOAuthRefreshJson,
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
-  requireStoredRefreshToken,
+  requireHeaderSafeRefreshToken,
 } from "./oauth-refresh-exchange.js";
 
 // Refresh a GitHub Copilot OAuth credential at our own seam (#14), with pi's
@@ -64,7 +64,8 @@ export async function refreshGitHubCopilotTokens(params: {
   now?: () => number;
   signal?: AbortSignal;
 }): Promise<OAuthRefreshUpdate> {
-  const githubToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
+  // It goes in the Authorization header, so it must be header-safe first.
+  const githubToken = requireHeaderSafeRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
   const domain = copilotEnterpriseDomain(params.credential.enterpriseUrl) ?? DEFAULT_DOMAIN;
 
   const response = await requestOAuthRefresh({
