@@ -110,6 +110,20 @@ describe("agent protected path policy", () => {
     ["AWS config", () => path.join(homeDir, ".aws", "config")],
     ["AWS credentials", () => path.join(homeDir, ".aws", "credentials")],
     ["AWS SSO token cache", () => path.join(homeDir, ".aws", "sso", "cache", "token.json")],
+    // The per-user config of programs the gateway runs for itself (#14 review, round 4).
+    ["git global config", () => path.join(homeDir, ".gitconfig")],
+    ["git credentials store", () => path.join(homeDir, ".git-credentials")],
+    ["git XDG config", () => path.join(homeDir, ".config", "git", "config")],
+    ["npm user config", () => path.join(homeDir, ".npmrc")],
+    ["yarn berry config", () => path.join(homeDir, ".yarnrc.yml")],
+    ["bun config", () => path.join(homeDir, ".bunfig.toml")],
+    ["pip XDG config", () => path.join(homeDir, ".config", "pip", "pip.conf")],
+    ["pip legacy config", () => path.join(homeDir, ".pip", "pip.conf")],
+    ["pip macOS config", () => path.join(homeDir, "Library", "Application Support", "pip", "pip.conf")],
+    ["uv config", () => path.join(homeDir, ".config", "uv", "uv.toml")],
+    ["pnpm rc", () => path.join(homeDir, ".config", "pnpm", "rc")],
+    ["go env", () => path.join(homeDir, ".config", "go", "env")],
+    ["homebrew env", () => path.join(homeDir, ".config", "homebrew", "brew.env")],
     ["backup parts", () => path.join(stateDir, "jobs", "backups", "exports", "e1", "export-e1-part-001.zip")],
     ["restore uploads", () => path.join(stateDir, "jobs", "backups", "imports", "i1", ".incoming", "u1.part")],
     ["backup working copies", () => path.join(stateDir, "jobs", "backups", "tmp", "instance-1", "rows-1p.db")],
@@ -129,6 +143,28 @@ describe("agent protected path policy", () => {
       policy.writeFile({ path: target, operation: "write", data: "blocked", mkdir: true }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("protects tool config under a host-set XDG_CONFIG_HOME, and leaves other home files writable (#14 round 4)", async () => {
+    const xdg = path.join(externalDir, "xdg");
+    env.XDG_CONFIG_HOME = xdg;
+    const policy = createPolicy();
+
+    for (const target of [path.join(xdg, "git", "config"), path.join(xdg, "uv", "uv.toml")]) {
+      await expect(
+        policy.writeFile({ path: target, operation: "write", data: "x\n", mkdir: true }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    }
+    // Neighbours that no program the gateway runs reads stay the agent's.
+    for (const target of [
+      path.join(homeDir, "notes.txt"),
+      path.join(homeDir, ".config", "some-other-app", "settings.json"),
+      path.join(xdg, "some-other-app", "settings.json"),
+    ]) {
+      await expect(policy.assertPath({ path: target, operation: "write" }), target).resolves.toMatchObject({
+        exists: false,
+      });
+    }
   });
 
   it("blocks the AWS files the host names instead of ~/.aws, and nothing else beside them (#14)", async () => {

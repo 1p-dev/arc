@@ -25,6 +25,7 @@ import {
 } from "./fs-safe.js";
 import { resolveManagedPlayerOneTmpDir } from "./managed-temp.js";
 import { isNotFoundPathError, isPathInside } from "./path-guards.js";
+import { gatewayToolConfigPaths } from "./tool-config-paths.js";
 
 export type AgentFileOperation =
   | "read"
@@ -250,20 +251,43 @@ function resolveUploadSessionsDir(): string | null {
  * and skill env (agents/aws-credentials.ts), and this keeps the files
  * themselves out of the file tools' reach (#14 security review).
  */
+/** The homes a program the gateway starts may read per-user files under: HOME and the OS home. */
+function resolveGatewayUserHomes(params: { env: NodeJS.ProcessEnv; homedir: () => string }): string[] {
+  return [...new Set([params.env.HOME?.trim(), params.homedir()].filter((home): home is string => Boolean(home)))];
+}
+
 function resolveAwsSharedFileSpecs(params: {
   env: NodeJS.ProcessEnv;
   homedir: () => string;
 }): InternalProtectedPathSpec[] {
-  const homes = new Set([params.env.HOME?.trim(), params.homedir()].filter((home): home is string => Boolean(home)));
+  const homes = resolveGatewayUserHomes(params);
   const files = [params.env[AWS_CONFIG_FILE_ENV]?.trim(), params.env[AWS_SHARED_CREDENTIALS_FILE_ENV]?.trim()].filter(
     (file): file is string => Boolean(file),
   );
   return [
-    ...[...homes].map((home) => treePathSpec(path.join(home, ".aws"), "AWS profiles and credentials")),
+    ...homes.map((home) => treePathSpec(path.join(home, ".aws"), "AWS profiles and credentials")),
     ...files.map((file) =>
       exactPathSpec(resolveInputPath(file, process.cwd(), params.homedir), "AWS profiles and credentials"),
     ),
   ];
+}
+
+/**
+ * The per-user config of the programs the gateway runs for itself (git, the
+ * package managers, pip; infra/tool-config-paths.ts), under HOME and the OS
+ * home and a host-set XDG_CONFIG_HOME, out of the file tools' reach as ~/.aws is.
+ */
+function resolveToolConfigSpecs(params: {
+  env: NodeJS.ProcessEnv;
+  homedir: () => string;
+}): InternalProtectedPathSpec[] {
+  const xdg = params.env.XDG_CONFIG_HOME?.trim();
+  const { trees, files } = gatewayToolConfigPaths({
+    homes: resolveGatewayUserHomes(params),
+    xdgConfigHome: xdg ? path.resolve(xdg) : undefined,
+  });
+  const label = "tool configuration the gateway's programs read";
+  return [...trees.map((tree) => treePathSpec(tree, label)), ...files.map((file) => exactPathSpec(file, label))];
 }
 
 /** `<cwd>/.env`, or null when the working directory is gone. */
@@ -344,6 +368,7 @@ function buildDefaultProtectedPathSpecs(params: {
       ? [exactPathSpec(resolveInputPath(rcloneConfig, process.cwd(), params.homedir), "workspace sync credentials")]
       : []),
     ...resolveAwsSharedFileSpecs(params),
+    ...resolveToolConfigSpecs(params),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
     // A backup's parts and manifest before download or move, a restore's
     // uploaded parts and the files read from them, and the working copies an
