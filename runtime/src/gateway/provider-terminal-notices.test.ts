@@ -3,6 +3,10 @@ import {
   __testing as terminalEventsTesting,
   announceOAuthTerminalTransition,
 } from "../agents/auth-profiles/oauth-terminal-events.js";
+import {
+  __testing as transientStreakTesting,
+  announceOAuthTransientStreak,
+} from "../agents/auth-profiles/oauth-transient-streak.js";
 import type { AuthProfileStore, OAuthRefreshFailureState } from "../agents/auth-profiles/types.js";
 import {
   describeTerminalAccount,
@@ -31,6 +35,7 @@ function terminal(hash: string): OAuthRefreshFailureState {
 describe("provider terminal notices (#453)", () => {
   afterEach(() => {
     terminalEventsTesting.reset();
+    transientStreakTesting.reset();
   });
 
   it("labels the account like the provider list does", () => {
@@ -69,6 +74,64 @@ describe("provider terminal notices (#453)", () => {
         atMs: 0,
       }),
     ).toBe("some-new-provider (default)");
+  });
+
+  it("tells the operator once when a sign-in has failed transiently for a day (#14)", () => {
+    const append = vi.fn(async (_entry: Record<string, unknown>) => ({ ok: true }) as const);
+    const uninstall = installProviderTerminalNotices({
+      append: append as never,
+      resolveSessionKey: () => "agent:main:main",
+    });
+    const since = 1_700_000_000_000;
+    const notified: OAuthRefreshFailureState = {
+      credentialHash: "aabbccdd11223344aabbccdd11223344",
+      kind: "transient",
+      attemptCount: 26,
+      failedAt: since + 25 * 3_600_000,
+      retryAt: since + 26 * 3_600_000,
+      firstFailedAt: since,
+      transientNoticeAt: since + 25 * 3_600_000,
+    };
+
+    announceOAuthTransientStreak({
+      store: store("FRANK"),
+      profileId: "anthropic:acct-1",
+      previous: undefined,
+      next: notified,
+    });
+    // The next failure of the same run carries the notice: no second card.
+    announceOAuthTransientStreak({
+      store: store("FRANK"),
+      profileId: "anthropic:acct-1",
+      previous: notified,
+      next: { ...notified, attemptCount: 27, failedAt: since + 26 * 3_600_000 },
+    });
+
+    expect(append).toHaveBeenCalledTimes(1);
+    const entry = append.mock.calls[0][0];
+    expect(entry).toMatchObject({
+      sessionKey: "agent:main:main",
+      type: "connection-status",
+      severity: "warn",
+      // The same rollup as the terminal card, which replaces it if the
+      // provider later says the sign-in is dead.
+      rollupKey: "provider-auth:anthropic:acct-1",
+      idempotencyKey: `provider-transient:anthropic:acct-1:aabbccdd11223344:${since}`,
+      data: {
+        source: "provider-auth",
+        status: "failed",
+        provider: "Claude (FRANK)",
+        providerId: "anthropic",
+        profileId: "anthropic:acct-1",
+        failingSinceMs: since,
+      },
+    });
+    expect(String(entry.text)).toBe(
+      "Claude (FRANK) has not been able to refresh its sign-in for 25 hours. The provider has not said the sign-in " +
+        "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under Settings -> Providers.",
+    );
+    expect(JSON.stringify(entry.data)).not.toContain("aabbccdd11223344");
+    uninstall();
   });
 
   it("writes one durable card per dead credential on the main session", () => {

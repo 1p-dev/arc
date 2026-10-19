@@ -2,6 +2,10 @@ import {
   onOAuthTerminalCredential,
   type OAuthTerminalCredentialEvent,
 } from "../agents/auth-profiles/oauth-terminal-events.js";
+import {
+  onOAuthTransientStreak,
+  type OAuthTransientStreakEvent,
+} from "../agents/auth-profiles/oauth-transient-streak.js";
 import { describeOAuthRefreshFailure } from "../canon/oauth-refresh-codes.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
@@ -26,7 +30,7 @@ const log = createSubsystemLogger("agents/auth");
  * event already carries the operator name or the sign-in email as
  * `accountLabel`, and the profile id is the canon's own last resort.
  */
-export function describeTerminalAccount(event: OAuthTerminalCredentialEvent): string {
+export function describeTerminalAccount(event: OAuthTerminalCredentialEvent | OAuthTransientStreakEvent): string {
   return describeProviderAccount({
     provider: event.provider,
     profileId: event.profileId,
@@ -46,9 +50,72 @@ export function formatProviderTerminalNotice(event: OAuthTerminalCredentialEvent
   );
 }
 
+/** "25 hours" under two days, then whole days: how long a run has failed. */
+function describeFailingFor(ms: number): string {
+  const hours = Math.max(1, Math.floor(ms / 3_600_000));
+  if (hours < 48) {
+    return `${hours} hours`;
+  }
+  return `${Math.floor(hours / 24)} days`;
+}
+
+export function formatProviderTransientStreakNotice(event: OAuthTransientStreakEvent): string {
+  return (
+    `${describeTerminalAccount(event)} has not been able to refresh its sign-in for ` +
+    `${describeFailingFor(event.atMs - event.failingSinceMs)}. The provider has not said the sign-in ` +
+    "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under " +
+    "Settings -> Providers."
+  );
+}
+
 /**
- * Subscribe terminal-credential events to main-session transcript notices.
- * Returns the unsubscribe disposer (credentialDegradationUnsub pattern).
+ * The once-a-day-in notice for a credential that keeps failing transiently
+ * (#14 operator ruling, 2026-10-19). Same card, same session and same rollup
+ * as the terminal notice, so a later terminal card replaces it.
+ */
+function writeTransientStreakNotice(
+  event: OAuthTransientStreakEvent,
+  append: typeof appendBootSystemEntry,
+  resolveSessionKey: () => string,
+): void {
+  try {
+    void append({
+      sessionKey: resolveSessionKey(),
+      type: "connection-status",
+      severity: "warn",
+      text: formatProviderTransientStreakNotice(event),
+      rollupKey: `provider-auth:${event.profileId}`,
+      // One card per run of failures, durable across restarts: the persisted
+      // state stops a second announcement, and this key stops a second card
+      // if the store write that recorded the first one did not land.
+      idempotencyKey: `provider-transient:${event.profileId}:${event.credentialHash.slice(0, 16)}:${event.failingSinceMs}`, // secret-scan-ok: hash prefix only
+      data: {
+        source: "provider-auth",
+        status: "failed",
+        provider: describeTerminalAccount(event),
+        providerId: event.provider,
+        profileId: event.profileId,
+        failingSinceMs: event.failingSinceMs,
+      },
+    })
+      .then((result) => {
+        if (!result.ok) {
+          log.warn(`provider transient refresh notice not written: ${result.error ?? "unknown"}`);
+        }
+      })
+      .catch((err: unknown) => {
+        log.warn(`provider transient refresh notice not written: ${String(err)}`);
+      });
+  } catch (err) {
+    // Fail open: a notice failure must never affect the refresh path.
+    log.warn(`provider transient refresh notice failed: ${String(err)}`);
+  }
+}
+
+/**
+ * Subscribe terminal-credential events, and day-long transient failures, to
+ * main-session transcript notices. Returns the unsubscribe disposer
+ * (credentialDegradationUnsub pattern).
  */
 export function installProviderTerminalNotices(deps?: {
   append?: typeof appendBootSystemEntry;
@@ -56,7 +123,10 @@ export function installProviderTerminalNotices(deps?: {
 }): () => void {
   const append = deps?.append ?? appendBootSystemEntry;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
-  return onOAuthTerminalCredential((event) => {
+  const transientUnsub = onOAuthTransientStreak((event) =>
+    writeTransientStreakNotice(event, append, resolveSessionKey),
+  );
+  const terminalUnsub = onOAuthTerminalCredential((event) => {
     try {
       void append({
         sessionKey: resolveSessionKey(),
@@ -93,4 +163,8 @@ export function installProviderTerminalNotices(deps?: {
       log.warn(`provider terminal notice failed: ${String(err)}`);
     }
   });
+  return () => {
+    terminalUnsub();
+    transientUnsub();
+  };
 }

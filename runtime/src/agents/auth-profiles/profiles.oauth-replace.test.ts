@@ -267,6 +267,8 @@ describe("OAuth refresh exchange failure classification", () => {
       kind: "terminal",
       attemptCount: 2,
       failedAt: 2_000,
+      // The run of failures began at the first one (#14).
+      firstFailedAt: 1_000,
     });
   });
 
@@ -890,6 +892,7 @@ describe("refreshOAuthProfileWithLock", () => {
       kind: "terminal",
       attemptCount: 1,
       failedAt: Date.now(),
+      firstFailedAt: Date.now(),
     });
     expect(state.credentialHash).toMatch(/^[a-f0-9]{64}$/);
     expect(JSON.stringify(state)).not.toContain("current-refresh");

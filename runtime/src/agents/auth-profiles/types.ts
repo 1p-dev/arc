@@ -70,6 +70,18 @@ export type OAuthRefreshFailureState = {
   failedAt: number;
   /** Transient failures may be retried at or after this timestamp. */
   retryAt?: number;
+  /**
+   * When this credential's current run of failed refreshes began; a success or
+   * a new credential starts a new one. States an older build wrote lack it, and
+   * their run counts from `failedAt`.
+   */
+  firstFailedAt?: number;
+  /**
+   * When the operator was told this run of transient failures had lasted a day
+   * (#14, oauth-transient-streak.ts). Set once per run and persisted, so a
+   * restart neither repeats the notice nor forgets it was sent.
+   */
+  transientNoticeAt?: number;
 };
 
 /** Per-profile usage statistics for round-robin and cooldown tracking */

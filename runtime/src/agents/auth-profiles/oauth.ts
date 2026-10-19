@@ -32,6 +32,7 @@ import {
 } from "./oauth-refresh-failure.js";
 import { applyOAuthRefreshPostPersistSideEffects } from "./oauth-refresh-post-persist.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
+import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
@@ -521,6 +522,12 @@ async function refreshOAuthTokenOwned(
           oauthRefreshFailure: failureState,
         };
         announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: failureState,
+        });
+        announceOAuthTransientStreak({
           store,
           profileId: params.profileId,
           previous: existingStats?.oauthRefreshFailure,

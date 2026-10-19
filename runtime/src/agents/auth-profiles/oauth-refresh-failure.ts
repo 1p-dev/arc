@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { OAUTH_REFRESH_CREDENTIAL_HASH_SALT } from "../../canon/legacy-names.js";
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
+import { isTransientStreakNoticeDue } from "./oauth-transient-streak.js";
 import type { OAuthRefreshFailureState, ResolvedOAuthCredential } from "./types.js";
 
 const OAUTH_REFRESH_BACKOFF_MS = [60_000, 5 * 60_000, 25 * 60_000, 60 * 60_000] as const;
@@ -353,7 +354,27 @@ export function computeOAuthRefreshInFlightState(params: {
     ...(terminalBeforeAttempt && params.existing?.code ? { code: params.existing.code } : {}),
     attemptCount: previousAttempts + 1,
     failedAt: params.now,
+    // The checkpoint replaces the failure state for the attempt, so it carries
+    // the run of failures through it: a failure after it continues that run.
+    ...(sameCredential ? failureRunOf(params.existing) : {}),
   };
+}
+
+/** The run-of-failures fields a same-credential state hands on (#14). */
+function failureRunOf(
+  existing: OAuthRefreshFailureState | undefined,
+): Pick<OAuthRefreshFailureState, "firstFailedAt" | "transientNoticeAt"> {
+  if (!existing) {
+    return {};
+  }
+  const notice = existing.transientNoticeAt === undefined ? {} : { transientNoticeAt: existing.transientNoticeAt };
+  // A checkpoint with no run behind it is a first attempt: nothing has failed.
+  if (existing.kind === "in_flight" && existing.firstFailedAt === undefined) {
+    return notice;
+  }
+  // An older build's failure state has no firstFailedAt; its run counts from failedAt.
+  const firstFailedAt = existing.firstFailedAt ?? existing.failedAt;
+  return { ...(Number.isFinite(firstFailedAt) ? { firstFailedAt } : {}), ...notice };
 }
 
 /** Compute persisted failure state without retaining the provider error. */
@@ -380,14 +401,28 @@ export function computeOAuthRefreshFailureState(params: {
     isTerminalOAuthRefreshExchangeError(params.error) ||
     (sameCredential && (params.existing?.kind === "terminal" || params.existing?.terminalBeforeAttempt === true));
   const code = params.code ?? (terminal && sameCredential ? params.existing?.code : undefined);
+  // The run of failures goes on for the same credential and starts now for a
+  // new one. Once a transient run has lasted a day, the first failure past
+  // that mark records the notice (oauth-transient-streak.ts announces it), and
+  // the record travels with the run, so it is sent once.
+  const run = sameCredential ? failureRunOf(params.existing) : {};
+  const firstFailedAt = run.firstFailedAt ?? params.now;
+  const kind = terminal ? "terminal" : "transient";
+  const transientNoticeAt =
+    run.transientNoticeAt ??
+    (isTransientStreakNoticeDue({ kind, firstFailedAt, transientNoticeAt: undefined, now: params.now })
+      ? params.now
+      : undefined);
 
   return {
     credentialHash: params.credentialHash,
-    kind: terminal ? "terminal" : "transient",
+    kind,
     ...(terminal && code ? { code } : {}),
     attemptCount,
     failedAt: params.now,
     ...(terminal ? {} : { retryAt: params.now + calculateOAuthRefreshBackoffMs(attemptCount) }),
+    firstFailedAt,
+    ...(transientNoticeAt === undefined ? {} : { transientNoticeAt }),
   };
 }
 

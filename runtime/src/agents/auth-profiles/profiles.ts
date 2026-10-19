@@ -31,6 +31,7 @@ import {
   type OAuthRefreshFailureScope,
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
+import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -957,6 +958,12 @@ async function refreshOAuthProfileOwned(
           oauthRefreshFailure: committedFailure,
         };
         announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: committedFailure,
+        });
+        announceOAuthTransientStreak({
           store,
           profileId: params.profileId,
           previous: existingStats?.oauthRefreshFailure,
