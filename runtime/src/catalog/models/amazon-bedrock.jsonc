@@ -92,10 +92,11 @@
 //   - earlier reasoning replayed on text turns is accepted; tool-use turns were not tried.
 //   - caching: a cachePoint is refused in user messages and in the system block ("This model doesn't support the
 //     cachePoint field"), and an identical 1,536-token prompt sent twice reported 0 cache-read tokens both times, so
-//     no implicit cache read was seen.
+//     no implicit cache read was seen. On 2026-10-19 a 2,011-token prompt wrote no cache on it either (both cache
+//     fields 0), where the US Geo profile caches on its own (its row).
 //   - two adjacent user turns are accepted.
 //   - the us. Geo profile exists and answers in us-east-1; since revision 188 it has its own row, Kimi K3 (US),
-//     whose comment records the second live check: fast, but its usage under-reports input.
+//     whose comment records two more checks: it is fast, and it reports most of a prompt in the cache fields.
 //   - usage reports inputTokens, outputTokens, totalTokens, cacheReadInputTokens and cacheWriteInputTokens.
 // Still open for Kimi K3: a replay on tool-use turns, a forced tool choice, sampling parameters, and multi-step
 // agentic work with its reasoning stripped between tool calls.
@@ -416,10 +417,10 @@
     // Second live check (us-east-1, 2026-10-19, the Meme session): revision 187's reasoning.effort is accepted and
     // "none" removes the reasoning block. The Global profile was very slow that day: with a 2k-token system prompt and
     // one tool, a call took 57 to 85 s (Bedrock's own latencyMs 23 to 56 s, the rest queueing), and two calls passed
-    // a 180 s read timeout. The US Geo profile us.moonshotai.kimi-k3 answered the same requests in 1.6 to 3.7 s, but
-    // reported inputTokens 7 on every response whatever the prompt (Global reports the true count), so input billed
-    // from its usage would be under-counted. This row stays Global; the US Geo profile has its own row below, Kimi K3
-    // (US) (operator, 2026-10-19).
+    // a 180 s read timeout. The US Geo profile us.moonshotai.kimi-k3 answered the same requests in 1.6 to 3.7 s. It
+    // reported inputTokens 7 on every response, which that check took for an under-count; a third check (the US
+    // row) found the rest of the prompt in its cache fields, so its usage is whole. This row stays Global; the US Geo
+    // profile has its own row below, Kimi K3 (US) (operator, 2026-10-19).
     {
       "id": "global.moonshotai.kimi-k3",
       "name": "Kimi K3",
@@ -528,25 +529,29 @@
     // moonshotai.kimi-k3-mantle-*-standard, read 2026-10-19 for all six source regions): $3.30 / $16.50, cache read
     // $0.33, 30-minute cache write $4.125, 1.1 times the Global rate and the same from all six. The Global row's
     // reading of the pricing page (2026-10-18) gives the same US CRIS rate. No cache point is accepted on Converse,
-    // so the cache rates are not expected to apply (the Global row says why they stay).
+    // but this profile caches on its own (below), so here the cache rates apply.
     // The second live check (us-east-1, 2026-10-19, the Meme session, the Global row's requests: a 2k-token system
     // prompt and one tool): this profile answered in 1.6 to 3.7 s, where the Global profile took 57 to 85 s that day
-    // and twice passed a 180 s read timeout. But every response reported inputTokens 7, whatever the prompt, where
-    // the Global profile reports the true count. pi-ai prices a turn from Converse's usage as it streams
-    // (calculateCost), so the cost shown and recorded for a turn on this row counts 7 input tokens, not the prompt:
-    // it under-counts input, which is most of a long agentic turn's cost. The context gauge and the compaction
-    // warning size the thread from the same usage (derivePromptTokens, with no plausibility check), so they read a
-    // thread on this row as almost empty. pi-ai's estimateContextTokens (the last reply's usage plus an estimate of
-    // what follows) drives the maxTokens clamp and the output-allowance pause before dispatch
-    // (output-allowance-guard.ts). It reads the reply's totalTokens first, so it is fooled too unless this profile's
-    // totalTokens is true. If it is fooled, that pause never fires on this row, and the provider's overflow error,
-    // the demand-driven trigger every row relies on, is the only one left. The tool-result context guard is not
-    // fooled: it drops a measured size under half its own character estimate (MIN_PLAUSIBLE_MEASURED_TO_ESTIMATE in
-    // tool-result-context-guard.ts), so on a long thread it trims on the estimate. Nothing corrects the usage: no
-    // row field adjusts a response's usage, and the Bedrock shaper changes only the request. Not checked: whether
-    // totalTokens or cacheReadInputTokens are true on this profile.
-    // Speed stays the Global row's borrowed 0: the check timed short answers on our own account, and the runbook lets
-    // such timings cap a borrowed grade, never raise it.
+    // and twice passed a 180 s read timeout. Every response reported inputTokens 7, whatever the prompt, which that
+    // check took for an under-count.
+    // The third (us-east-1, 2026-10-19, the Meme session, aws bedrock-runtime converse, one 7,392-character prompt at
+    // reasoning.effort low and maxTokens 64) shows it is not one: this profile caches a prompt on its own, with no
+    // cache point sent, and reports the cached part in the cache fields. A first call gave inputTokens 7,
+    // cacheWriteInputTokens 2004, cacheReadInputTokens 0, outputTokens 48 and totalTokens 2059 (878 ms); the same
+    // prompt again gave inputTokens 7, cacheReadInputTokens 2004, cacheWriteInputTokens 0, outputTokens 40 and
+    // totalTokens 2051 (751 ms); the Global profile gave inputTokens 2011, both cache fields 0, outputTokens 64 and
+    // totalTokens 2075 (23,876 ms). So on both profiles totalTokens is input, output and both cache fields, and the
+    // prompt is 2011 tokens on either. Every reader counts the cache fields: pi-ai's Converse stream copies all five
+    // (bedrock-converse-stream.js, handleMetadata) and prices cacheRead and cacheWrite at this row's cache rates
+    // (calculateCost); the context gauge, the compaction warning and the tool-result context guard size the prompt
+    // as input plus both cache fields (derivePromptTokens, agents/usage.ts); and pi-ai's estimateContextTokens,
+    // behind the maxTokens clamp and the output-allowance pause (output-allowance-guard.ts), reads totalTokens, or
+    // those four fields summed when it is absent. So a turn on this row is sized in full and costed at AWS's rates,
+    // a first sending mostly at the cache-write price and a repeat mostly at the cache-read price. Compaction reads
+    // the first reply's cache fields as the provider's count of the fixed prompt (providerImmutablePrefixTokens), as
+    // it does on a Claude row. bedrock-request-shape.real-pi.test.ts pins these readers on the measured usage.
+    // Speed stays the Global row's borrowed 0: the checks timed short answers on our own account, and the runbook
+    // lets such timings cap a borrowed grade, never raise it.
     {
       "id": "us.moonshotai.kimi-k3",
       "name": "Kimi K3 (US)",
@@ -562,8 +567,8 @@
       "cost": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
       // The Global row's grades and evidence: the same model, timed on Kimi's own API.
       "grades": { "power": 8, "speed": 0 },
-      // The Global row's family: the same model and tokenizer. A thread measured on this row carries the wrong
-      // count either way, and a count too low never refuses a model or a request.
+      // The Global row's family: the same model and tokenizer. The third live check (above) counted one prompt as
+      // 2011 tokens on both profiles, so a count taken on one is exact for the other.
       "tokenizerFamily": "amazon-bedrock-kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -581,7 +586,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
-      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. Bedrock reports too few input tokens for this profile, so the cost and context use shown for it leave out most of the input.",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: the first time it sees a prompt, most of it is billed as a cache write ($4.125 per 1M tokens), and when the same prompt comes again, as a cache read ($0.33 per 1M).",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html (read 2026-10-15): Nova 2

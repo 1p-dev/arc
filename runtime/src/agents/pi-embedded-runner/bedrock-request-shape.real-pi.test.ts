@@ -1,8 +1,10 @@
 import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Context, Model, Usage } from "@earendil-works/pi-ai";
+import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { estimateUsageCost } from "../../utils/usage-format.js";
 import {
   buildPlayerOneCompactorRequest,
   resolveCompactorReasoningLevel,
@@ -11,6 +13,7 @@ import {
 import { AWS_SDK_CREDENTIALS_MARKER } from "../model-auth-markers.js";
 import { completeSimple, streamSimple } from "../pi-api-registry.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
+import { derivePromptTokens, normalizeUsage } from "../usage.js";
 import { createBedrockRequestShapeWrapper, planBedrockRequest } from "./bedrock-request-shape.js";
 
 // pi-ai's real Converse adapter, driven through `streamSimple` as an agent run
@@ -21,9 +24,12 @@ import { createBedrockRequestShapeWrapper, planBedrockRequest } from "./bedrock-
 type Sent = { input: Record<string, unknown>; region: string; token?: string };
 
 let sent: Sent[] = [];
+/** The usage the stream's closing metadata event reports, as Converse names it. */
+let converseUsage: Record<string, number>;
 
 beforeEach(() => {
   sent = [];
+  converseUsage = { inputTokens: 3, outputTokens: 1, totalTokens: 4 };
   vi.spyOn(BedrockRuntimeClient.prototype, "send").mockImplementation(async function (
     this: BedrockRuntimeClient,
     command: unknown,
@@ -44,7 +50,7 @@ beforeEach(() => {
       yield { contentBlockDelta: { contentBlockIndex: 0, delta: { text: "ok" } } };
       yield { contentBlockStop: { contentBlockIndex: 0 } };
       yield { messageStop: { stopReason: "end_turn" } };
-      yield { metadata: { usage: { inputTokens: 3, outputTokens: 1, totalTokens: 4 } } };
+      yield { metadata: { usage: converseUsage } };
     }
     return { $metadata: { httpStatusCode: 200 }, stream: events() } as never;
   });
@@ -355,6 +361,75 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
       sent = [];
       const out = await run(bedrockModel("deepseek.v3.2"), "off", marker ? { apiKey: marker } : {});
       expect(out.token, String(marker)).toBeUndefined();
+    }
+  });
+});
+
+describe("Bedrock usage through pi-ai's real Converse adapter", () => {
+  // The third live check (us.moonshotai.kimi-k3 and global.moonshotai.kimi-k3 on Converse in us-east-1,
+  // 2026-10-19, the Meme session, one 7,392-character prompt): the US Geo profile caches the prompt on its own and
+  // reports it in the cache fields, inputTokens 7 every time; the Global profile reports it as inputTokens 2011.
+  const promptTokens = 2011;
+  const firstCall = {
+    inputTokens: 7,
+    outputTokens: 48,
+    totalTokens: 2059,
+    cacheReadInputTokens: 0,
+    cacheWriteInputTokens: 2004,
+  };
+  const repeatCall = {
+    inputTokens: 7,
+    outputTokens: 40,
+    totalTokens: 2051,
+    cacheReadInputTokens: 2004,
+    cacheWriteInputTokens: 0,
+  };
+
+  async function reply(model: Model<Api>, reported: Record<string, number>): Promise<AssistantMessage> {
+    converseUsage = reported;
+    const wrapped = createBedrockRequestShapeWrapper(streamSimple as unknown as StreamFn, "low");
+    const stream = wrapped(model, context, { reasoning: "low" } as Parameters<StreamFn>[2]);
+    const message = await (stream as unknown as { result: () => Promise<AssistantMessage> }).result();
+    expect(message.errorMessage).toBeUndefined();
+    return message;
+  }
+
+  it("Kimi K3 (US): a prompt reported in the cache fields counts in full for every context reader, at the cache prices", async () => {
+    const model = bedrockModel("us.moonshotai.kimi-k3");
+    const cost = model.cost;
+    for (const reported of [firstCall, repeatCall]) {
+      const message = await reply(model, reported);
+      const label = reported === firstCall ? "first call" : "repeat";
+      expect(message.usage, label).toMatchObject({
+        input: reported.inputTokens,
+        output: reported.outputTokens,
+        cacheRead: reported.cacheReadInputTokens,
+        cacheWrite: reported.cacheWriteInputTokens,
+        totalTokens: reported.totalTokens, // secret-scan-ok -- token count
+      });
+
+      // The context gauge, the compaction warning and the tool-result context guard.
+      expect(derivePromptTokens(normalizeUsage(message.usage)), label).toBe(promptTokens);
+
+      // pi-ai's estimateContextTokens, through the maxTokens clamp the output-allowance pause reads: the reply
+      // takes as much room as the same prompt reported as input, whether it reads totalTokens or sums the fields.
+      const window = { ...model, contextWindow: 20_000 };
+      const room = (usage: Usage) =>
+        clampMaxTokensToContext(window, { ...context, messages: [...context.messages, { ...message, usage }] }, 20_000);
+      const asInput = room({ ...message.usage, input: promptTokens, cacheRead: 0, cacheWrite: 0, totalTokens: 0 });
+      expect(room(message.usage), label).toBe(asInput);
+      expect(room({ ...message.usage, totalTokens: 0 }), label).toBe(asInput);
+      expect(room({ ...message.usage, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }), label).toBeGreaterThan(asInput);
+
+      // Cost: pi-ai's, recorded with the reply, and ours, recomputed from the usage, both at the row's cache rates.
+      const expected =
+        (reported.inputTokens * cost.input +
+          reported.outputTokens * cost.output +
+          reported.cacheReadInputTokens * cost.cacheRead +
+          reported.cacheWriteInputTokens * cost.cacheWrite) /
+        1_000_000;
+      expect(message.usage.cost.total, label).toBeCloseTo(expected, 12);
+      expect(estimateUsageCost({ usage: normalizeUsage(message.usage), cost }), label).toBeCloseTo(expected, 12);
     }
   });
 });
