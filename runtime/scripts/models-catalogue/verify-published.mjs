@@ -13,8 +13,10 @@
 //     built, and the landing page (/) shows this revision;
 //   - the index carries an ETag, and a request sending it as If-None-Match gets
 //     304, so an instance's 30-minute check costs a 304 and nothing more.
-// The index is retried for up to a minute, in case a cache in between still
-// holds the old one. Requests go one at a time, well inside nginx's rate limit.
+// The index is retried for up to three minutes, in case a cache in between
+// still holds the old one. A minute was not enough on 2026-10-19: revision 188's
+// run saw the old index for its whole minute, and the new one was served a few
+// minutes later. Requests go one at a time, well inside nginx's rate limit.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -43,7 +45,7 @@ for (let attempt = 1; ; attempt++) {
   if (index.response.status === 200 && index.bytes.equals(signedIndex)) {
     break;
   }
-  if (attempt === 12) {
+  if (attempt === 36) {
     console.error(
       `::error::${indexUrl} is not the index this run published (HTTP ${index.response.status}, ${index.bytes.length} bytes served, ${signedIndex.length} signed)`,
     );
