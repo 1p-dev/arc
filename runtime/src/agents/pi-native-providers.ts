@@ -1,4 +1,5 @@
 import type { Api, OAuthCredentials, Provider } from "@earendil-works/pi-ai";
+import type { RadiusProviderFactory } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { guardPiOAuthRefresh, refusePiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
 
 export const PI_OAUTH_PROVIDER_IDS = [
@@ -106,6 +107,23 @@ export function loadPiNativeRuntimeProviders(): Promise<readonly Provider[]> {
     ),
   ]);
   return runtimeProvidersPromise;
+}
+
+let radiusProviderFactoryPromise: Promise<RadiusProviderFactory> | undefined;
+
+/**
+ * pi's model runtime builds a Radius provider for every models.json entry with
+ * `oauth: "radius"` through this factory (configureRadiusProviders), and its
+ * default, pi's own radiusProvider, keeps pi's refresh. Every provider built
+ * here refuses it, as the native providers do (#14), whatever id the entry has.
+ */
+export function loadPiRadiusProviderFactory(): Promise<RadiusProviderFactory> {
+  radiusProviderFactoryPromise ??= import("@earendil-works/pi-ai/providers/radius").then(
+    ({ radiusProvider }) =>
+      (options) =>
+        refusePiOAuthRefresh(options.id ?? "radius", radiusProvider(options)),
+  );
+  return radiusProviderFactoryPromise;
 }
 
 export function isPiOAuthProviderId(provider: string): provider is PiOAuthProviderId {

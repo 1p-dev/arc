@@ -19,7 +19,7 @@ import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
-import { loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
+import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
@@ -458,12 +458,17 @@ export async function discoverModels(
   // provider auth behavior only; it is not a second source of picker rows.
   // Omitting either injection activates Pi's lazy stock providers/all fallback.
   // Network model refresh stays off, matching the old models.json-only path.
-  const nativeProviders = await loadPiNativeRuntimeProviders();
+  const [nativeProviders, radiusProviderFactory] = await Promise.all([
+    loadPiNativeRuntimeProviders(),
+    loadPiRadiusProviderFactory(),
+  ]);
   const runtime = await ModelRuntime.create({
     credentials,
     modelsPath: path.join(agentDir, "models.json"),
     allowModelNetwork: false,
     nativeProviders,
+    // Radius providers pi builds from models.json refuse pi's refresh too (#14).
+    radiusProviderFactory,
     apiProviderResolver: options.apiProviderResolver ?? getApiProvider,
     ...(deferInitialRefresh ? { deferInitialRefresh: true } : {}),
   });

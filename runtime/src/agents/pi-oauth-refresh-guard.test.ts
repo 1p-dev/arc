@@ -167,4 +167,23 @@ describe("pi's model registry", () => {
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+  it("cannot refresh through a Radius provider it builds from models.json", async () => {
+    // pi builds these through ModelRuntime's radiusProviderFactory
+    // (configureRadiusProviders); its default keeps pi's own refresh.
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-oauth-refresh-guard-radius-"));
+    fs.writeFileSync(
+      path.join(agentDir, "models.json"),
+      JSON.stringify({ providers: { "team-radius": { baseUrl: "https://radius.example/v1", oauth: "radius" } } }),
+    );
+    const store = new AuthProfilesCredentialStore({
+      "team-radius": { type: "oauth", access: "old-access", refresh: "old-refresh", expires: Date.now() - 60_000 },
+    });
+    const registry = await discoverModels(store, agentDir, { refreshProviderDiscovery: false });
+
+    const error = await registry.modelRuntime.getAuth("team-radius").catch((cause: unknown) => cause);
+
+    expect(causeChain(error).some((cause) => cause instanceof PiOAuthRefreshRefusedError)).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await expect(store.read("team-radius")).resolves.toMatchObject({ refresh: "old-refresh" });
+  });
 });
