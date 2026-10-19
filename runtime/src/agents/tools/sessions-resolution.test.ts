@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SESSIONS_LIST_MAX_LIMIT } from "../../gateway/sessions-list-paging.js";
 const callGatewayMock = vi.fn();
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
@@ -322,6 +323,38 @@ describe("listSpawnedSessionKeys failure signaling", () => {
     await expect(listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" })).resolves.toEqual(
       new Set(["agent:main:subagent:a", "agent:main:subagent:b"]),
     );
+  });
+
+  it("follows the cursor when its limit is above one gateway page", async () => {
+    // The gateway clamps a page to SESSIONS_LIST_MAX_LIMIT. Without paging, a
+    // limit above it stopped at the first page and the tree check reported a
+    // spawned session on a later page as hidden from its own requester.
+    const limit = 2 * SESSIONS_LIST_MAX_LIMIT + 200;
+    const calls: Array<Record<string, unknown>> = [];
+    let next = 0;
+    __testing.setDepsForTest({
+      callGateway: (async (opts: { params: Record<string, unknown> }) => {
+        calls.push(opts.params);
+        const size = Math.min(Number(opts.params.limit), SESSIONS_LIST_MAX_LIMIT);
+        const sessions = Array.from({ length: size }, () => ({ key: `agent:main:subagent:${next++}` }));
+        return { sessions, nextCursor: `after-${next}` };
+      }) as never,
+    });
+    const keys = await listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main", limit });
+    expect(keys?.size).toBe(limit);
+    expect(keys?.has(`agent:main:subagent:${limit - 1}`)).toBe(true);
+    expect(calls.map((params) => params.limit)).toEqual([SESSIONS_LIST_MAX_LIMIT, SESSIONS_LIST_MAX_LIMIT, 200]);
+    expect(calls.map((params) => params.cursor)).toEqual([
+      undefined,
+      `after-${SESSIONS_LIST_MAX_LIMIT}`,
+      `after-${2 * SESSIONS_LIST_MAX_LIMIT}`,
+    ]);
+
+    // The default (the gateway's page bound) stays one call, full page or not.
+    calls.length = 0;
+    await listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ limit: SESSIONS_LIST_MAX_LIMIT, spawnedBy: "agent:main:main" });
   });
 
   it("returns null (not an empty set) when the gateway listing fails", async () => {

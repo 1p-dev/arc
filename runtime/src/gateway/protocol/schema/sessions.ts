@@ -3,9 +3,22 @@ import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
   {
+    /**
+     * Rows in this page. Absent means `SESSIONS_LIST_DEFAULT_LIMIT` (100), and a
+     * larger value is clamped to `SESSIONS_LIST_MAX_LIMIT` (500): no call returns
+     * the whole store. Follow `nextCursor` for the rest.
+     */
     limit: Type.Optional(Type.Integer({ minimum: 1 })),
     /** Skip the first N matching sessions (for pagination with `limit`). */
     skip: Type.Optional(Type.Integer({ minimum: 0 })),
+    /**
+     * The previous page's `nextCursor`, opaque. Resumes after that page's last
+     * row in the listing's own order (most recently updated first), so sessions
+     * created while a caller pages are neither repeated nor shift a page. A
+     * session updated while a caller pages moves to the front and is not
+     * revisited by that walk. Ignored by a `key` point query.
+     */
+    cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
     activeMinutes: Type.Optional(Type.Integer({ minimum: 1 })),
     includeGlobal: Type.Optional(Type.Boolean()),
     includeUnknown: Type.Optional(Type.Boolean()),

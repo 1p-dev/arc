@@ -124,6 +124,7 @@ import {
   readSessionMessages,
   type SessionGroupTraversalProgress,
 } from "../session-utils.js";
+import { decodeSessionsListCursor } from "../sessions-list-paging.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
@@ -1064,12 +1065,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const p = params;
+    if (p.cursor !== undefined && !decodeSessionsListCursor(p.cursor)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid sessions.list cursor: pass back a nextCursor unchanged"),
+      );
+      return;
+    }
     const cfg = loadConfig();
     // Filtered, ordered, counted and paged in SQL: only the rows this listing
-    // returns are deserialised (#727). Still cooperative -- an unfiltered
-    // listing (the UI's reindex path sends no filters at all) must not starve
-    // chat.history.page and friends while it builds rows, which was the visible
-    // half of issue #372.
+    // returns are deserialised (#727), and a page is bounded whatever the
+    // caller asks for (`sessions-list-paging.ts`). Still cooperative, so a
+    // full page with stale usage fields never starves chat.history.page and
+    // friends while it builds rows, which was the visible half of issue #372.
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
     respond(true, result, undefined);
   },

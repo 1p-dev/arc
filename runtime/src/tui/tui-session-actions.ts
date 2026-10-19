@@ -212,34 +212,13 @@ export function createSessionActions(context: SessionActionContext) {
 
   const runRefreshSessionInfo = async () => {
     try {
-      const resolveListAgentId = () => {
-        if (state.currentSessionKey === "global" || state.currentSessionKey === "unknown") {
-          return undefined;
-        }
-        const parsed = parseAgentSessionKey(state.currentSessionKey);
-        return parsed?.agentId ? normalizeAgentId(parsed.agentId) : state.currentAgentId;
-      };
-      const listAgentId = resolveListAgentId();
-      const result = await client.listSessions({
-        includeGlobal: false,
-        includeUnknown: false,
-        agentId: listAgentId,
-      });
-      const normalizeMatchKey = (key: string) => parseAgentSessionKey(key)?.rest ?? key;
-      const currentMatchKey = normalizeMatchKey(state.currentSessionKey);
-      const entry = result.sessions.find((row) => {
-        // Exact match
-        if (row.key === state.currentSessionKey) {
-          return true;
-        }
-        // Also match canonical keys like "agent:default:main" against "main"
-        return normalizeMatchKey(row.key) === currentMatchKey;
-      });
-      if (entry?.key && entry.key !== state.currentSessionKey) {
-        updateAgentFromSessionKey(entry.key);
-        state.currentSessionKey = entry.key;
-        updateHeader();
-      }
+      // A point query for the one session the footer describes. This used to
+      // list every session of the agent (no limit) and search the result for
+      // the current key, on every refresh; the key is already canonical
+      // (`resolveTuiSessionKey` prefixes the agent), so the gateway answers it
+      // with one keyed lookup.
+      const result = await client.listSessions({ key: state.currentSessionKey });
+      const entry = result.sessions.find((row) => row.key === state.currentSessionKey);
       applySessionInfo({
         entry,
         defaults: result.defaults,

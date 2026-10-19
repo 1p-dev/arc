@@ -110,6 +110,10 @@ export type GatewaySessionList = {
       lastMessagePreview?: string;
     }
   >;
+  /** Total sessions matching the filter, across every page. */
+  total?: number;
+  /** Present when more sessions match: pass it back as `cursor`. */
+  nextCursor?: string;
 };
 
 export type GatewayAgentsList = {
@@ -233,7 +237,9 @@ export class GatewayChatClient {
 
   async listSessions(opts?: SessionsListParams) {
     return await this.client.request<GatewaySessionList>("sessions.list", {
+      key: opts?.key,
       limit: opts?.limit,
+      cursor: opts?.cursor,
       activeMinutes: opts?.activeMinutes,
       includeGlobal: opts?.includeGlobal,
       includeUnknown: opts?.includeUnknown,

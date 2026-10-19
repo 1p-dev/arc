@@ -30,7 +30,8 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   };
 });
 
-import { createSessionsListTool } from "./sessions-list-tool.js";
+import { SESSIONS_LIST_MAX_LIMIT } from "../../gateway/sessions-list-paging.js";
+import { createSessionsListTool, SESSIONS_LIST_TOOL_MAX_LIMIT } from "./sessions-list-tool.js";
 import { createSessionsSendTool } from "./sessions-send-tool.js";
 
 const MAIN_AGENT_SESSION_KEY = "agent:main:main";
@@ -309,6 +310,43 @@ describe("sessions_list transcriptPath resolution", () => {
       containsPath: expectedSessionsDir,
       sessionId: "sess-worker-template",
     });
+  });
+});
+
+describe("sessions_list paging", () => {
+  beforeEach(() => {
+    callGatewayMock.mockReset();
+    callGatewayMock.mockResolvedValue({
+      path: "/tmp/sessions.json",
+      total: 900,
+      sessions: [{ key: "agent:main:main", kind: "direct" }],
+      nextCursor: "next-page",
+    });
+  });
+
+  function listParams(): Record<string, unknown> {
+    const call = callGatewayMock.mock.calls.find(([opts]) => (opts as { method?: string }).method === "sessions.list");
+    return (call?.[0] as { params?: Record<string, unknown> } | undefined)?.params ?? {};
+  }
+
+  it("clamps a limit above the tool's maximum, and keeps one inside it", async () => {
+    await createMainSessionsListTool().execute("call1", { limit: 5_000 });
+    expect(listParams().limit).toBe(SESSIONS_LIST_TOOL_MAX_LIMIT);
+    callGatewayMock.mockClear();
+    await createMainSessionsListTool().execute("call1", { limit: 7 });
+    expect(listParams().limit).toBe(7);
+  });
+
+  it("hands the next page's cursor to the model and takes it back", async () => {
+    const result = await createMainSessionsListTool().execute("call1", {});
+    expect(result.details).toMatchObject({ total: 900, nextCursor: "next-page" });
+    callGatewayMock.mockClear();
+    await createMainSessionsListTool().execute("call1", { cursor: "next-page" });
+    expect(listParams().cursor).toBe("next-page");
+  });
+
+  it("fits one tool page in one gateway page", () => {
+    expect(SESSIONS_LIST_TOOL_MAX_LIMIT).toBeLessThanOrEqual(SESSIONS_LIST_MAX_LIMIT);
   });
 });
 

@@ -8,6 +8,7 @@ import { helpText, parseCommand } from "./commands.js";
 import type { ChatLog } from "./components/chat-log.js";
 import { createFilterableSelectList, createSearchableSelectList, createSettingsList } from "./components/selectors.js";
 import type { GatewayChatClient } from "./gateway-chat.js";
+import { loadSessionPickerRows } from "./tui-session-picker-pages.js";
 import { formatStatusSummary } from "./tui-status-summary.js";
 import type { AgentSummary, GatewayStatusSummary, TuiOptions, TuiStateAccess } from "./tui-types.js";
 
@@ -145,13 +146,12 @@ export function createCommandHandlers(context: CommandHandlerContext) {
 
   const openSessionSelector = async () => {
     try {
-      const result = await client.listSessions({
-        includeGlobal: false,
-        includeUnknown: false,
-        includeDerivedTitles: true,
-        includeLastMessage: true,
-        agentId: state.currentAgentId,
-      });
+      const result = await loadSessionPickerRows(client, { agentId: state.currentAgentId });
+      if (result.truncated) {
+        chatLog.addSystem(
+          `Showing the ${result.sessions.length} most recent of ${result.total} sessions. Open an older one with /session <key>.`,
+        );
+      }
       const items = result.sessions.map((session) => {
         const title = session.derivedTitle ?? session.displayName;
         const formattedKey = formatSessionKey(session.key);

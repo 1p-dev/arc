@@ -71,7 +71,11 @@ import {
 } from "../shared/avatar-policy.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
-import { readLatestSessionUsageFromTranscript, readSessionTitleFieldsFromTranscript } from "./session-utils.fs.js";
+import {
+  readLatestSessionUsageFromTranscript,
+  readSessionTitleFieldsFromTranscript,
+  type TranscriptReadBudget,
+} from "./session-utils.fs.js";
 import {
   canonicalizeSessionKeyForAgent,
   canonicalizeSpawnedByForAgent,
@@ -88,6 +92,13 @@ import type {
   GatewaySessionsDefaults,
   SessionsListResult,
 } from "./session-utils.types.js";
+import {
+  decodeSessionsListCursor,
+  encodeSessionsListCursor,
+  resolveSessionsListLimit,
+  SESSIONS_LIST_USAGE_READS_PER_PAGE,
+  type SessionsListPosition,
+} from "./sessions-list-paging.js";
 
 // The lookup cluster lives in its own leaf so that writers needing only
 // `loadSessionEntry` (system-entry above all) do not pull this hub's listing and
@@ -398,6 +409,7 @@ function resolveTranscriptUsageFallback(params: {
   storePath: string;
   fallbackProvider?: string;
   fallbackModel?: string;
+  budget?: TranscriptReadBudget;
 }): {
   estimatedCostUsd?: number;
   totalTokens?: number;
@@ -410,7 +422,13 @@ function resolveTranscriptUsageFallback(params: {
   }
   const parsed = parseAgentSessionKey(params.key);
   const agentId = parsed?.agentId ? normalizeAgentId(parsed.agentId) : resolveDefaultAgentId(params.cfg);
-  const snapshot = readLatestSessionUsageFromTranscript(entry.sessionId, params.storePath, entry.sessionFile, agentId);
+  const snapshot = readLatestSessionUsageFromTranscript(
+    entry.sessionId,
+    params.storePath,
+    entry.sessionFile,
+    agentId,
+    params.budget,
+  );
   if (!snapshot) {
     return null;
   }
@@ -906,6 +924,11 @@ export function buildGatewaySessionRow(params: {
   includeLastMessage?: boolean;
   includeRelationships?: boolean;
   includeTranscriptUsageFallback?: boolean;
+  /**
+   * Shared by every row of one listing, so the call as a whole parses at most
+   * this many uncached transcripts for the usage fallback.
+   */
+  transcriptUsageBudget?: TranscriptReadBudget;
   /** Bulk callers pass this to avoid per-row store and runs-snapshot scans. */
   relationshipIndex?: SessionRelationshipIndex;
 }): GatewaySessionRow {
@@ -967,6 +990,7 @@ export function buildGatewaySessionRow(params: {
           storePath,
           fallbackProvider: modelProvider,
           fallbackModel: model,
+          budget: params.transcriptUsageBudget,
         })
       : null;
   const totalTokens =
@@ -1513,10 +1537,11 @@ const LIST_SESSIONS_ROWS_PER_YIELD = 64;
  * Rows read from SQLite between yields while materialising a page.
  *
  * Larger than the row-building batch because a chunk is one statement plus a
- * `JSON.parse` per row, far cheaper than building a row; small enough that an
- * unbounded listing over a large store never holds the loop for long. Each
- * chunk is a complete statement resumed by cursor, so nothing is left open
- * across the yield.
+ * `JSON.parse` per row, far cheaper than building a row. Above
+ * `SESSIONS_LIST_MAX_LIMIT`, so a page is normally one statement; the loop
+ * that walks chunks remains for the page a cross-namespace key collision
+ * leaves short. Each chunk is a complete statement resumed by cursor, so
+ * nothing is left open across the yield.
  */
 const LIST_SESSIONS_CHUNK_ROWS = 512;
 
@@ -1590,10 +1615,20 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
       return entry?.label === label;
     });
 
+  const after = readListCursor(opts.cursor);
   const relationshipIndex = buildSessionRelationshipIndex(store);
+  // Newest first BEFORE building, so the transcript budget is spent on the rows
+  // a first page returns rather than on whatever the map iterates first. This
+  // path still builds every row (search and sort read built fields), which is
+  // why it is only the fallback for a store SQLite cannot serve.
+  const usageBudget: TranscriptReadBudget = { remaining: SESSIONS_LIST_USAGE_READS_PER_PAGE };
+  const orderedEntries = filteredEntries.toSorted(
+    ([keyA, entryA], [keyB, entryB]) =>
+      (entryB?.updatedAt ?? 0) - (entryA?.updatedAt ?? 0) || compareKeysDesc(keyA, keyB),
+  );
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
-  for (const [key, entry] of filteredEntries) {
+  for (const [key, entry] of orderedEntries) {
     rows.push(
       buildGatewaySessionRow({
         cfg,
@@ -1604,6 +1639,7 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
         now,
         includeDerivedTitles,
         includeLastMessage,
+        transcriptUsageBudget: usageBudget,
         relationshipIndex,
       }),
     );
@@ -1614,7 +1650,9 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
     }
   }
 
-  let sessions = rows.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  // The listing order, with the key as the tie-break so a cursor position is
+  // exact: `updatedAt DESC, key DESC`.
+  let sessions = rows.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || compareKeysDesc(a.key, b.key));
 
   if (searchRaw) {
     let matcher: (text: string) => boolean;
@@ -1653,15 +1691,19 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
 
   const total = sessions.length;
 
+  if (after) {
+    sessions = sessions.filter((s) => isAfterPosition(s.updatedAt ?? 0, s.key, after));
+  }
+
   const skipN = typeof opts.skip === "number" && Number.isFinite(opts.skip) ? Math.max(0, Math.floor(opts.skip)) : 0;
   if (skipN > 0) {
     sessions = sessions.slice(skipN);
   }
 
-  if (typeof opts.limit === "number" && Number.isFinite(opts.limit)) {
-    const limit = Math.max(1, Math.floor(opts.limit));
-    sessions = sessions.slice(0, limit);
-  }
+  const limit = resolveSessionsListLimit(opts.limit);
+  const more = sessions.length > limit;
+  sessions = sessions.slice(0, limit);
+  const last = sessions.at(-1);
 
   return {
     ts: now,
@@ -1670,7 +1712,39 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
     count: sessions.length,
     defaults: getSessionDefaults(cfg),
     sessions,
+    // No store namespace on this path: the position is the canonical key.
+    ...(more && last
+      ? {
+          nextCursor: encodeSessionsListCursor({ updatedAt: last.updatedAt ?? 0, namespace: "", sessionKey: last.key }),
+        }
+      : {}),
   };
+}
+
+/** Descending string order for the listing's key tie-break. */
+function compareKeysDesc(a: string, b: string): number {
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
+/** Whether a row sorts strictly after `position` in `updatedAt DESC, key DESC`. */
+function isAfterPosition(updatedAt: number, key: string, position: SessionsListPosition): boolean {
+  return updatedAt < position.updatedAt || (updatedAt === position.updatedAt && key < position.sessionKey);
+}
+
+/**
+ * The position a caller's `cursor` names. The RPC handler rejects a malformed
+ * cursor before it gets here (`decodeSessionsListCursor`), so one that fails to
+ * decode now is a direct caller's bug, not input to answer.
+ */
+function readListCursor(cursor: unknown): SessionsListPosition | undefined {
+  if (typeof cursor !== "string" || !cursor) {
+    return undefined;
+  }
+  const position = decodeSessionsListCursor(cursor);
+  if (!position) {
+    throw new Error("sessions.list: cursor is not one this listing minted");
+  }
+  return position;
 }
 
 export function listSessionsFromStore(params: ListSessionsFromStoreParams): SessionsListResult {
@@ -1753,10 +1827,21 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
  * a yield between them, and the relationship index is built ONCE for the page.
  * Per-row registry lookups are the thing to never reintroduce here -- see
  * `buildPageRelationshipIndex`.
+ *
+ * Bounds: a page is at most `SESSIONS_LIST_MAX_LIMIT` rows (no `limit` means
+ * `SESSIONS_LIST_DEFAULT_LIMIT`), and the page's rows share one budget of
+ * uncached transcript parses for the usage fallback. A caller that needs more
+ * rows follows `nextCursor`, a keyset position in the recency index, so a page
+ * is a seek rather than an `OFFSET` walk and inserts never shift it.
  */
 export async function listSessionsPageCooperatively(params: {
   cfg: PlayerOneConfig;
   opts: import("./protocol/index.js").SessionsListParams;
+  /**
+   * False for a caller that never reads the usage fields (the session-index
+   * rebuild), so a listing reads no transcript for usage at all.
+   */
+  includeTranscriptUsageFallback?: boolean;
 }): Promise<SessionsListResult> {
   const { cfg, opts } = params;
   const targets = resolveGatewaySessionStoreTargets(cfg);
@@ -1832,8 +1917,8 @@ export async function listSessionsPageCooperatively(params: {
       : (updatedAfterOpt ?? activeCutoff);
 
   const skip = typeof opts.skip === "number" && Number.isFinite(opts.skip) ? Math.max(0, Math.floor(opts.skip)) : 0;
-  const limit =
-    typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.max(1, Math.floor(opts.limit)) : undefined;
+  const limit = resolveSessionsListLimit(opts.limit);
+  const after = readListCursor(opts.cursor);
 
   const search = typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined;
   const filter = {
@@ -1854,17 +1939,16 @@ export async function listSessionsPageCooperatively(params: {
 
   const total = countCombinedSessionEntries({ targets, filter });
 
-  // Materialise the page in chunks, yielding between them. An unfiltered
-  // listing is every session the tenant has (6,119 on mai), and deserialising
-  // all of them in one synchronous call is a block of the shared event loop
-  // whatever the per-row cost is: the cooperative yield has to cover the page
-  // read, not just the row building after it.
+  // Materialise the page in chunks, yielding between them. Each chunk is a
+  // complete statement resumed by cursor, so nothing is held open across a
+  // yield; the last chunk asks for exactly what the page still needs, which
+  // leaves `cursor` on the page's last row.
   const combined: Record<string, SessionEntry> = {};
   const order: string[] = [];
-  let cursor: SessionCombinedCursor | undefined;
+  let cursor: SessionCombinedCursor | undefined = after;
   let skipRemaining = skip;
   for (;;) {
-    const remaining = limit === undefined ? LIST_SESSIONS_CHUNK_ROWS : limit - order.length;
+    const remaining = limit - order.length;
     if (remaining <= 0) {
       break;
     }
@@ -1904,14 +1988,28 @@ export async function listSessionsPageCooperatively(params: {
     await setImmediatePromise();
   }
 
+  // A full page says nothing about whether a row follows it, so look: one
+  // indexed seek past the page's last row. A cross-namespace key collision
+  // (two stored rows, one canonical key) can put the older twin on the next
+  // page; the newer one is what this page returned, as the merge decides.
+  let nextCursor: string | undefined;
+  if (cursor && order.length >= limit) {
+    const probe = listCombinedSessionEntriesChunk({ targets, filter, page: { limit: 1, after: cursor } });
+    if (probe.rows.length > 0 || probe.corruptRows.length > 0) {
+      nextCursor = encodeSessionsListCursor(cursor);
+    }
+  }
+
   // ONE relationship index for the whole page, not a lookup per row. The runs
   // half comes from the registry's own bulk view; the store half is the indexed
   // reverse lookup that replaces the pass over the whole map.
   const relationshipIndex = await buildPageRelationshipIndex(cfg, targets, order);
 
+  const usageBudget: TranscriptReadBudget = { remaining: SESSIONS_LIST_USAGE_READS_PER_PAGE };
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
   for (const key of order) {
+    const budgetBefore = usageBudget.remaining;
     rows.push(
       buildGatewaySessionRow({
         cfg,
@@ -1924,11 +2022,15 @@ export async function listSessionsPageCooperatively(params: {
         now,
         includeDerivedTitles: opts.includeDerivedTitles === true,
         includeLastMessage: opts.includeLastMessage === true,
+        includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
+        transcriptUsageBudget: usageBudget,
         relationshipIndex,
       }),
     );
     rowsSinceYield += 1;
-    if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD) {
+    // A whole-transcript parse is the costly stretch of a row, so a row that
+    // did one hands the loop back at once rather than at the batch boundary.
+    if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD || usageBudget.remaining !== budgetBefore) {
       rowsSinceYield = 0;
       await setImmediatePromise();
     }
@@ -1941,6 +2043,7 @@ export async function listSessionsPageCooperatively(params: {
     count: rows.length,
     defaults: getSessionDefaults(cfg),
     sessions: rows,
+    ...(nextCursor ? { nextCursor } : {}),
   };
 }
 

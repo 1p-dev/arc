@@ -1308,11 +1308,19 @@ export function clearSessionUsageCacheForTests() {
   sessionUsageCache.clear();
 }
 
+/**
+ * How many uncached whole-transcript parses a caller still allows. One listing
+ * shares one budget across its rows (`SESSIONS_LIST_USAGE_READS_PER_PAGE`), so
+ * the number of transcripts a single call reads is bounded whatever the page.
+ */
+export type TranscriptReadBudget = { remaining: number };
+
 export function readLatestSessionUsageFromTranscript(
   sessionId: string,
   storePath: string | undefined,
   sessionFile?: string,
   agentId?: string,
+  budget?: TranscriptReadBudget,
 ): SessionTranscriptUsageSnapshot | null {
   const filePath = findExistingTranscriptPath(sessionId, storePath, sessionFile, agentId);
   if (!filePath) {
@@ -1330,6 +1338,14 @@ export function readLatestSessionUsageFromTranscript(
       sessionUsageCache.delete(filePath);
       sessionUsageCache.set(filePath, cached);
       return cached.snapshot ? { ...cached.snapshot } : null;
+    }
+    // Spent: answer "unknown" rather than read. Nothing is cached, so a later
+    // call with budget left reads this file then.
+    if (budget) {
+      if (budget.remaining <= 0) {
+        return null;
+      }
+      budget.remaining -= 1;
     }
     const chunk = fs.readFileSync(fd, "utf-8");
     const snapshot = extractLatestUsageFromTranscriptChunk(chunk);

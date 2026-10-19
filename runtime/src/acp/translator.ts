@@ -508,8 +508,12 @@ export class AcpGatewayAgent implements Agent {
   }
 
   async unstable_listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
+    // One gateway page per ACP page: the gateway clamps `limit` and hands back
+    // an opaque cursor, which is exactly ACP's own `cursor` / `nextCursor`
+    // contract, so it passes through untouched.
     const limit = readNumber(params._meta, ["limit"]) ?? 100;
-    const result = await this.gateway.request<SessionsListResult>("sessions.list", { limit });
+    const cursor = typeof params.cursor === "string" && params.cursor ? params.cursor : undefined;
+    const result = await this.gateway.request<SessionsListResult>("sessions.list", { limit, cursor });
     const cwd = params.cwd ?? process.cwd();
     return {
       sessions: result.sessions.map((session) => ({
@@ -523,7 +527,7 @@ export class AcpGatewayAgent implements Agent {
           channel: session.channel,
         },
       })),
-      nextCursor: null,
+      nextCursor: result.nextCursor ?? null,
     };
   }
 

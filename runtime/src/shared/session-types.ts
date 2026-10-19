@@ -31,6 +31,8 @@ export type SessionsListResultBase<TDefaults, TRow> = {
   count: number;
   defaults: TDefaults;
   sessions: TRow[];
+  /** Present when more sessions match: pass it back as `cursor` for the next page. */
+  nextCursor?: string;
 };
 
 export type SessionsPatchResultBase<TEntry> = {

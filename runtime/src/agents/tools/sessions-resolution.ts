@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../../config/sessions/main-session.js";
 import { callGateway } from "../../gateway/call.js";
+import { SESSIONS_LIST_MAX_LIMIT } from "../../gateway/sessions-list-paging.js";
 import { isAcpSessionKey, normalizeMainKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { looksLikeSessionId } from "../../sessions/session-id.js";
 
@@ -90,6 +91,13 @@ export function resolveInternalSessionKey(params: {
 }
 
 /**
+ * How many of the requester's most recent spawned sessions the tree check
+ * reads by default. Equal to the gateway's page bound, so the default is one
+ * `sessions.list` call; a larger `limit` pages by cursor.
+ */
+const SPAWNED_SESSION_KEYS_DEFAULT_LIMIT = SESSIONS_LIST_MAX_LIMIT;
+
+/**
  * Sessions spawned by the requester, or null when the runtime listing failed.
  * Callers must fail closed on null, but should say "could not verify" rather
  * than presenting a transient runtime error as a visibility-policy denial.
@@ -99,23 +107,44 @@ export async function listSpawnedSessionKeys(params: {
   limit?: number;
 }): Promise<Set<string> | null> {
   const limit =
-    typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.max(1, Math.floor(params.limit)) : 500;
+    typeof params.limit === "number" && Number.isFinite(params.limit)
+      ? Math.max(1, Math.floor(params.limit))
+      : SPAWNED_SESSION_KEYS_DEFAULT_LIMIT;
+  const keys = new Set<string>();
+  let read = 0;
+  let cursor: string | undefined;
   try {
-    const list = await sessionsResolutionDeps.callGateway<{ sessions: Array<{ key?: unknown }> }>({
-      method: "sessions.list",
-      params: {
-        includeGlobal: false,
-        includeUnknown: false,
-        limit,
-        spawnedBy: params.requesterSessionKey,
-      },
-    });
-    const sessions = Array.isArray(list?.sessions) ? list.sessions : [];
-    const keys = sessions
-      .map((entry) => (typeof entry?.key === "string" ? entry.key : ""))
-      .map((value) => value.trim())
-      .filter(Boolean);
-    return new Set(keys);
+    // The gateway returns at most SESSIONS_LIST_MAX_LIMIT rows a call, so a
+    // limit above that follows the cursor rather than silently stopping at one
+    // page, which would hide a spawned session from its own requester.
+    do {
+      const list = await sessionsResolutionDeps.callGateway<{
+        sessions: Array<{ key?: unknown }>;
+        nextCursor?: unknown;
+      }>({
+        method: "sessions.list",
+        params: {
+          includeGlobal: false,
+          includeUnknown: false,
+          limit: Math.min(SESSIONS_LIST_MAX_LIMIT, limit - read),
+          spawnedBy: params.requesterSessionKey,
+          cursor,
+        },
+      });
+      const sessions = Array.isArray(list?.sessions) ? list.sessions : [];
+      read += sessions.length;
+      for (const entry of sessions) {
+        const key = typeof entry?.key === "string" ? entry.key.trim() : "";
+        if (key) {
+          keys.add(key);
+        }
+      }
+      // An empty page ends the walk whatever it claims, so a misbehaving
+      // gateway cannot spin this loop.
+      cursor =
+        sessions.length > 0 && typeof list?.nextCursor === "string" && list.nextCursor ? list.nextCursor : undefined;
+    } while (cursor && read < limit);
+    return keys;
   } catch {
     return null;
   }

@@ -19,10 +19,21 @@ import {
   stripToolMessages,
 } from "./sessions-helpers.js";
 
+/**
+ * The most sessions one call returns to the model. A larger `limit` is
+ * clamped, and the rest come by `cursor`: every row lands in the model's
+ * context, and `messageLimit` turns each row into a history read. Under the
+ * gateway's own page bound (`SESSIONS_LIST_MAX_LIMIT`), so one gateway page
+ * always fills one tool page.
+ */
+export const SESSIONS_LIST_TOOL_MAX_LIMIT = 100;
+const SESSIONS_LIST_TOOL_DEFAULT_LIMIT = 20;
+
 const SessionsListToolSchema = Type.Object({
   kinds: Type.Optional(Type.Array(Type.String())),
   agentId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
+  cursor: Type.Optional(Type.String()),
   skip: Type.Optional(Type.Number({ minimum: 0 })),
   activeMinutes: Type.Optional(Type.Number({ minimum: 1 })),
   updatedAfter: Type.Optional(Type.Union([Type.Number(), Type.String()])),
@@ -67,9 +78,11 @@ export function createSessionsListTool(opts?: {
       "`includeDerivedTitles` to RETURN the saved `title` and the gateway `derivedTitle` " +
       "on each row (a file read per row); it does not widen what `search` matches. " +
       "`regex: true` to treat `search` as a case-insensitive regular expression. " +
-      "Paginate with `limit` (default 20, any value accepted) and `skip` (offset). " +
-      "The result includes `total` (matching sessions before pagination) and `count` " +
-      "(sessions in this page) so callers can detect further pages (`skip + count < total`). " +
+      `Paginate with \`limit\` (default ${SESSIONS_LIST_TOOL_DEFAULT_LIMIT}, at most ${SESSIONS_LIST_TOOL_MAX_LIMIT}; ` +
+      "a larger value is clamped) and `cursor`: when the result has `nextCursor`, more " +
+      "sessions match, and passing it back as `cursor` returns the next page. `skip` is " +
+      "an offset that applies after the cursor. The result also includes `total` " +
+      "(matching sessions) and `count` (sessions in this page). " +
       "`messageLimit` attaches the last N messages per session.",
     parameters: SessionsListToolSchema,
     execute: async (_toolCallId, args) => {
@@ -93,7 +106,10 @@ export function createSessionsListTool(opts?: {
       const allowedKinds = allowedKindsList.length ? new Set(allowedKindsList) : undefined;
 
       const limit =
-        typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.max(1, Math.floor(params.limit)) : 20;
+        typeof params.limit === "number" && Number.isFinite(params.limit)
+          ? Math.min(SESSIONS_LIST_TOOL_MAX_LIMIT, Math.max(1, Math.floor(params.limit)))
+          : SESSIONS_LIST_TOOL_DEFAULT_LIMIT;
+      const cursor = typeof params.cursor === "string" && params.cursor.trim() ? params.cursor.trim() : undefined;
       const skip =
         typeof params.skip === "number" && Number.isFinite(params.skip)
           ? Math.max(0, Math.floor(params.skip))
@@ -120,10 +136,12 @@ export function createSessionsListTool(opts?: {
         sessions: Array<SessionListRow>;
         path: string;
         total?: number;
+        nextCursor?: string;
       }>({
         method: "sessions.list",
         params: {
           limit,
+          cursor,
           skip,
           activeMinutes,
           includeGlobal: !restrictToSpawned,
@@ -319,10 +337,12 @@ export function createSessionsListTool(opts?: {
       }
 
       const serverTotal = typeof list?.total === "number" ? list.total : undefined;
+      const nextCursor = typeof list?.nextCursor === "string" && list.nextCursor ? list.nextCursor : undefined;
       return jsonResult({
         total: serverTotal,
         count: rows.length,
         sessions: rows,
+        ...(nextCursor ? { nextCursor } : {}),
       });
     },
   };

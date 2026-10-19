@@ -26,6 +26,7 @@ import {
   loadCombinedSessionStoreForGateway,
   resolveGatewaySessionStoreTargets,
 } from "./session-utils.js";
+import { SESSIONS_LIST_DEFAULT_LIMIT, SESSIONS_LIST_MAX_LIMIT } from "./sessions-list-paging.js";
 import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
 
 /**
@@ -396,7 +397,22 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   });
 });
 
-describe("an unbounded listing costs no more per row than the whole-map read did", () => {
+/**
+ * Every session, the only way a caller can now get it: a cursor walk at the
+ * maximum page size. Before paging this was one unbounded `sessions.list {}`.
+ */
+async function walkEveryPage(): Promise<{ count: number }> {
+  let count = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await listSessionsPageCooperatively({ cfg, opts: { limit: SESSIONS_LIST_MAX_LIMIT, cursor } });
+    count += page.count;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { count };
+}
+
+describe("walking every page costs no more per row than the whole-map read did", () => {
   /**
    * The regression this guards, found on mai at 6,149 rows: `sessions.list {}`
    * went from 791 ms to 3,959 ms, about 0.65 ms per returned row against 0.13
@@ -419,15 +435,18 @@ describe("an unbounded listing costs no more per row than the whole-map read did
   }
 
   test("per-row cost is at most the whole-map implementation's", async () => {
-    const after = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    const after = await perRowMs(walkEveryPage);
     const before = await perRowMs(async () => {
       const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
-      return await listSessionsFromStoreCooperatively({
+      const result = await listSessionsFromStoreCooperatively({
         cfg,
         storePath,
         store,
         opts: {},
       });
+      // The map path builds every matching row before it pages, so its cost is
+      // per row of the store (`total`), not per row returned.
+      return { count: result.total };
     });
     // The defect was 5x. The paged read is not free per row for an UNBOUNDED
     // listing: it reads the page in cursor-resumed chunks with a yield between
@@ -446,7 +465,9 @@ describe("an unbounded listing costs no more per row than the whole-map read did
 
   test("per-row cost does not grow with page size", async () => {
     const small = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: { limit: 200 } }));
-    const large = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    const large = await perRowMs(() =>
+      listSessionsPageCooperatively({ cfg, opts: { limit: SESSIONS_LIST_MAX_LIMIT } }),
+    );
     expect(large).toBeLessThanOrEqual(small * 2);
   });
 
@@ -461,7 +482,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     perChild.mockRestore();
   });
 
-  test("an unbounded listing yields, so no single stretch blocks the loop", async () => {
+  test("a walk of every page yields, so no single stretch blocks the loop", async () => {
     // The longest gap between macrotask turns while the listing runs. A
     // synchronous page materialisation shows up here as one long stretch even
     // though the total is unchanged.
@@ -487,7 +508,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
       };
       setTimeout(tick, 0);
       const started = performance.now();
-      await listSessionsPageCooperatively({ cfg, opts: {} });
+      await walkEveryPage();
       const totalMs = performance.now() - started;
       stop = true;
       return { longestGapMs, totalMs };
@@ -507,14 +528,17 @@ describe("an unbounded listing costs no more per row than the whole-map read did
   });
 
   for (const limit of [undefined, 200, 1000] as const) {
-    test(`limit ${limit ?? "absent"} returns a consistent page and total`, async () => {
+    test(`limit ${limit ?? "absent"} returns a consistent, bounded page and total`, async () => {
       const result = await listSessionsPageCooperatively({
         cfg,
         opts: limit === undefined ? {} : { limit },
       });
       expect(result.total).toBeGreaterThan(SESSION_COUNT);
       expect(result.count).toBe(result.sessions.length);
-      expect(result.count).toBe(limit === undefined ? result.total : Math.min(limit, result.total));
+      expect(result.count).toBe(
+        limit === undefined ? SESSIONS_LIST_DEFAULT_LIMIT : Math.min(limit, SESSIONS_LIST_MAX_LIMIT, result.total),
+      );
+      expect(result.nextCursor).toBeTypeOf("string");
       expect(new Set(result.sessions.map((session) => session.key)).size).toBe(result.count);
       for (let i = 1; i < result.sessions.length; i++) {
         expect(result.sessions[i - 1].updatedAt ?? 0).toBeGreaterThanOrEqual(result.sessions[i].updatedAt ?? 0);
