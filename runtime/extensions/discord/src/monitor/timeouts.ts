@@ -2,6 +2,7 @@ import {
   DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS,
   DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
 } from "player-one/plugin-sdk/config-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 
 // The defaults live in core (src/config/discord-timeout-defaults.ts) because
 // core's schema help documents them, and core may not import an extension.
@@ -81,7 +82,6 @@ export async function runDiscordTaskWithTimeout(params: {
   const mergedAbortSignal = mergeAbortSignals([...(params.abortSignals ?? []), timeoutAbortController?.signal]);
 
   let timedOut = false;
-  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
   const runPromise = params.run(mergedAbortSignal).catch((error) => {
     if (!timedOut) {
       throw error;
@@ -93,26 +93,30 @@ export async function runDiscordTaskWithTimeout(params: {
     params.onErrorAfterTimeout?.(error);
   });
 
-  try {
-    if (!params.timeoutMs) {
-      await runPromise;
-      return false;
-    }
-    const timeoutPromise = new Promise<"timeout">((resolve) => {
-      timeoutHandle = setTimeout(() => resolve("timeout"), params.timeoutMs);
-      timeoutHandle.unref?.();
-    });
-    const result = await Promise.race([runPromise.then(() => "completed" as const), timeoutPromise]);
-    if (result === "timeout") {
-      timedOut = true;
-      timeoutAbortController?.abort();
-      params.onTimeout(params.timeoutMs);
-      return true;
-    }
+  if (!params.timeoutMs) {
+    await runPromise;
     return false;
-  } finally {
-    if (timeoutHandle) {
-      clearTimeout(timeoutHandle);
+  }
+  // The wait runs under withTimeout; the task's own signal stays the merged one
+  // above and is aborted with a plain AbortError, which is how the handlers and
+  // the agent runs they start read an abort, and what onAbortAfterTimeout expects.
+  let deadline: AbortSignal | undefined;
+  try {
+    await withTimeout(
+      (signal) => {
+        deadline = signal;
+        return runPromise;
+      },
+      { timeoutMs: params.timeoutMs, label: "Discord task" },
+    );
+    return false;
+  } catch (error) {
+    if (!deadline?.aborted || error !== deadline.reason) {
+      throw error;
     }
+    timedOut = true;
+    timeoutAbortController?.abort();
+    params.onTimeout(params.timeoutMs);
+    return true;
   }
 }

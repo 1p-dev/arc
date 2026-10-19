@@ -4,6 +4,7 @@ import { HttpsProxyAgent } from "https-proxy-agent";
 import type { DiscordAccountConfig } from "player-one/plugin-sdk/config-runtime";
 import { danger } from "player-one/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
+import { TimeoutError, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import WebSocket from "ws";
 
@@ -156,38 +157,26 @@ async function fetchDiscordGatewayInfoWithTimeout(params: {
   timeoutMs?: number;
 }): Promise<APIGatewayBotInfo> {
   const timeoutMs = Math.max(1, params.timeoutMs ?? DISCORD_GATEWAY_INFO_TIMEOUT_MS);
-  const abortController = new AbortController();
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
-      abortController.abort();
-      reject(
-        createGatewayMetadataError({
-          detail: `Discord API /gateway/bot timed out after ${timeoutMs}ms`,
-          transient: true,
-          cause: new Error("gateway metadata timeout"),
-        }),
-      );
-    }, timeoutMs);
-    timeoutId.unref?.();
-  });
-
   try {
-    return await Promise.race([
-      fetchDiscordGatewayInfo({
-        token: params.token,
-        fetchImpl: params.fetchImpl,
-        fetchInit: {
-          ...params.fetchInit,
-          signal: abortController.signal,
-        },
-      }),
-      timeoutPromise,
-    ]);
-  } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
+    return await withTimeout(
+      (signal) =>
+        fetchDiscordGatewayInfo({
+          token: params.token, // secret-scan-ok: the bot token passed through, not a literal
+          fetchImpl: params.fetchImpl,
+          fetchInit: { ...params.fetchInit, signal },
+        }),
+      { timeoutMs, label: "Discord API /gateway/bot" },
+    );
+  } catch (error) {
+    if (!TimeoutError.is(error)) {
+      throw error;
     }
+    // Reconnect handling reads a transient metadata error, so the deadline becomes one.
+    throw createGatewayMetadataError({
+      detail: `Discord API /gateway/bot timed out after ${timeoutMs}ms`,
+      transient: true,
+      cause: error,
+    });
   }
 }
 
