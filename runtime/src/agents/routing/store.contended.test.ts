@@ -6,7 +6,7 @@ import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   holdWriteLockFromAnotherProcess,
   reportMeasurement,
-  startLoopLagProbe,
+  startLoopHoldProbe,
   type WriteLockHolder,
 } from "../../player-one-db/contended-write.test-helpers.js";
 import {
@@ -38,6 +38,12 @@ import {
  */
 
 const HOLD_MS = 1_500;
+
+/**
+ * The longest the loop may be held while a write waits. Well under `HOLD_MS`,
+ * so a wait inside the C call cannot pass, and far over the few milliseconds a
+ * cooperative wait holds it for.
+ */
 const BLOCK_CEILING_MS = 400;
 
 describe("routing.db writes under cross-process contention", () => {
@@ -77,7 +83,7 @@ describe("routing.db writes under cross-process contention", () => {
     // into one asynchronous export and the RED arm became the statement
     // itself.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     let threw: unknown;
     try {
@@ -106,45 +112,44 @@ describe("routing.db writes under cross-process contention", () => {
 
     reportMeasurement("the raw route upsert on the pragma CONTROL", {
       spent,
-      worstBlock: probe.worst(),
-      ticks: probe.ticks(),
+      held: probe.worstHoldMs(),
+      lag: probe.worstLagMs(),
       threw: threw ? "yes" : "no",
     });
 
     expect(spent).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.worst()).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.ticks()).toBeLessThan(10);
+    // SQLite sleeps through the wait rather than spinning, and the probe still
+    // counts it as held: the instrument sees the defect this file is for.
+    expect(probe.worstHoldMs()).toBeGreaterThan(HOLD_MS / 2);
   });
 
   it("setSessionRoute waits it out without stopping the loop", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     await setSessionRoute("agent:main:contended", { list: "fast" });
     const spent = Date.now() - started;
     await probe.settle();
 
-    reportMeasurement("setSessionRoute", { spent, worstBlock: probe.worst(), ticks: probe.ticks() });
+    reportMeasurement("setSessionRoute", { spent, held: probe.worstHoldMs(), lag: probe.worstLagMs() });
 
     // The route still lands: the tolerance for contention is unchanged.
     expect(getSessionRoute("agent:main:contended")).toBeTruthy();
     expect(spent).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
-    expect(probe.ticks()).toBeGreaterThan(10);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 
   it("deleteSessionRoutingRows waits it out without stopping the loop", { timeout: 60_000 }, async () => {
     await setSessionRoute("agent:main:doomed", { list: "fast" });
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     await deleteSessionRoutingRows("agent:main:doomed");
     await probe.settle();
 
-    reportMeasurement("deleteSessionRoutingRows", { worstBlock: probe.worst(), ticks: probe.ticks() });
+    reportMeasurement("deleteSessionRoutingRows", { held: probe.worstHoldMs(), lag: probe.worstLagMs() });
 
     expect(getSessionRoute("agent:main:doomed")).toBeUndefined();
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
-    expect(probe.ticks()).toBeGreaterThan(10);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 
   it("CONTROL: the maintenance pass on the pragma stops the loop on its checkpoint", { timeout: 60_000 }, async () => {
@@ -153,7 +158,7 @@ describe("routing.db writes under cross-process contention", () => {
     // blocker in this store: a timer callback nothing is waiting for, able to
     // stop the runtime for the whole of the pragma's tolerance.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     maintainRoutingStore();
     const spent = Date.now() - started;
@@ -161,21 +166,20 @@ describe("routing.db writes under cross-process contention", () => {
 
     reportMeasurement("maintainRoutingStore CONTROL", {
       spent,
-      worstBlock: probe.worst(),
-      ticks: probe.ticks(),
+      held: probe.worstHoldMs(),
+      lag: probe.worstLagMs(),
     });
 
-    expect(probe.worst()).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.ticks()).toBeLessThan(10);
+    expect(probe.worstHoldMs()).toBeGreaterThan(HOLD_MS / 2);
   });
 
   it("maintainRoutingStoreAsync keeps the loop alive through the same pass", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const result = await maintainRoutingStoreAsync();
     await probe.settle();
 
-    reportMeasurement("maintainRoutingStoreAsync", { worstBlock: probe.worst(), ticks: probe.ticks() });
+    reportMeasurement("maintainRoutingStoreAsync", { held: probe.worstHoldMs(), lag: probe.worstLagMs() });
 
     // The pass still reports its counts: the shape of the answer is unchanged.
     expect(result).toEqual({
@@ -183,8 +187,7 @@ describe("routing.db writes under cross-process contention", () => {
       sweptSessionRows: expect.any(Number),
       agedUnavailable: expect.any(Number),
     });
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
-    expect(probe.ticks()).toBeGreaterThan(10);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 
   it("an unavailable store still refuses rather than reporting success", { timeout: 30_000 }, async () => {
@@ -204,11 +207,11 @@ describe("routing.db writes under cross-process contention", () => {
   });
 
   it("uncontended writes are unchanged", { timeout: 30_000 }, async () => {
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     await setSessionRoute("agent:main:quiet", { list: "fast" });
     await maintainRoutingStoreAsync();
     await probe.settle();
     expect(getSessionRoute("agent:main:quiet")).toBeTruthy();
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   holdWriteLockFromAnotherProcess,
   reportMeasurement,
-  startLoopLagProbe,
+  startLoopHoldProbe,
   type WriteLockHolder,
 } from "../player-one-db/contended-write.test-helpers.js";
 import {
@@ -30,9 +30,9 @@ import {
 const HOLD_MS = 1_500;
 
 /**
- * The block a busy wait of `HOLD_MS` produces, with room for the scheduler.
- * Well under `HOLD_MS`, so the RED case cannot pass by luck, and well over
- * what a single uncontended upsert costs.
+ * The longest the loop may be held while the stamp waits. Well under
+ * `HOLD_MS`, so a wait inside the C call cannot pass, and well over what a
+ * single uncontended upsert costs.
  */
 const BLOCK_CEILING_MS = 400;
 
@@ -73,7 +73,7 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     // every existing double of this module names, and four gateway tests
     // recorded "Number of calls: 0" while the real write went past them.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     let threw: unknown;
     try {
@@ -96,19 +96,20 @@ describe("recordExternalUserActivity under cross-process write contention", () =
 
     reportMeasurement("the raw upsert on the pragma CONTROL", {
       spent,
-      worstBlock: probe.worst(),
-      ticks: probe.ticks(),
+      held: probe.worstHoldMs(),
+      lag: probe.worstLagMs(),
       threw: threw ? "yes" : "no",
     });
 
     expect(spent).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.worst()).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.ticks()).toBeLessThan(10);
+    // SQLite sleeps through the wait rather than spinning, and the probe still
+    // counts it as held: the instrument sees the defect this file is for.
+    expect(probe.worstHoldMs()).toBeGreaterThan(HOLD_MS / 2);
   });
 
   it("waits out the competing writer without stopping the event loop", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:contended",
@@ -119,8 +120,8 @@ describe("recordExternalUserActivity under cross-process write contention", () =
 
     reportMeasurement("recordExternalUserActivity", {
       spent,
-      worstBlock: probe.worst(),
-      ticks: probe.ticks(),
+      held: probe.worstHoldMs(),
+      lag: probe.worstLagMs(),
     });
 
     // The stamp still lands: the tolerance for contention is unchanged.
@@ -132,14 +133,11 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     // It waited for the holder rather than failing fast...
     expect(spent).toBeGreaterThan(HOLD_MS / 2);
     // ...and it waited in JavaScript, not inside the C call.
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
-    // A blocked loop cannot dispatch a timer: the tick count is the control
-    // that the probe was alive at all, and a readiness probe with it.
-    expect(probe.ticks()).toBeGreaterThan(10);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 
   it("an uncontended stamp is unchanged", { timeout: 30_000 }, async () => {
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:uncontended",
@@ -149,7 +147,7 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     await probe.settle();
     expect(activityAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(spent).toBeLessThan(1_000);
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 
   it("a long contention inside the budget still lands, off the loop", { timeout: 60_000 }, async () => {
@@ -158,7 +156,7 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     // on the old path meant a 4000 ms stopped process and a failed readiness
     // probe -- still ends in a written row, and now with the loop alive.
     holder = await holdWriteLockFromAnotherProcess(dbFile, 4_000);
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:long",
       agentId: "main",
@@ -166,12 +164,11 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     await probe.settle();
 
     reportMeasurement("recordExternalUserActivity 4s holder", {
-      worstBlock: probe.worst(),
-      ticks: probe.ticks(),
+      held: probe.worstHoldMs(),
+      lag: probe.worstLagMs(),
     });
 
     expect(activityAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
-    expect(probe.ticks()).toBeGreaterThan(50);
+    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
   });
 });

@@ -1,86 +1,28 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { performance } from "node:perf_hooks";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import {
+  holdWriteLockFromAnotherProcess,
+  startLoopHoldProbe,
+  type WriteLockHolder,
+} from "./contended-write.test-helpers.js";
 import { DEFAULT_WRITE_SLOT_BUDGET_MS, isSqliteBusyError, runSqliteWrite } from "./write-slot.js";
 
 // The lock is held from a SEPARATE PROCESS, for the reason
 // `agents/store-busy-timeout.test.ts` gives: these opens are synchronous, so a
 // second connection in this process could never release its lock while this
 // thread sat inside the wait. The test would deadlock and prove the opposite
-// of what it claims.
+// of what it claims. The held-loop probe, and why it does not read a late tick
+// as a hold, are in `contended-write.test-helpers.ts`.
 
 const BUSY_TIMEOUT_MS = 5_000;
 
-function lockScript(file: string, marker: string, holdMs: number): string {
-  return `
-    const { DatabaseSync } = require("node:sqlite");
-    const fs = require("node:fs");
-    const db = new DatabaseSync(${JSON.stringify(file)});
-    db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("CREATE TABLE IF NOT EXISTS lock_probe (k TEXT PRIMARY KEY);");
-    db.exec("BEGIN IMMEDIATE;");
-    db.exec("INSERT OR REPLACE INTO lock_probe (k) VALUES ('held');");
-    fs.writeFileSync(${JSON.stringify(marker)}, "held");
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${holdMs});
-    db.exec("COMMIT;");
-    db.close();
-  `;
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * The measure that matters: the longest time the loop was HELD between two
- * ticks of an interval, not how late the interval ran.
- *
- * A late tick is not proof of a hold. On a busy machine the loop can sit idle
- * in its poll with the timer due while the thread waits for a CPU, and the tick
- * then runs late with nothing in this process holding anything. That is how a
- * loaded battery runner read a 651 ms gap against the old 300 ms ceiling on
- * wall-clock lag (run 39267402957), with the cooperative wait intact.
- *
- * So each gap is counted as the loop's active time from
- * `performance.eventLoopUtilization()`: the time it spent anywhere but waiting
- * in its poll. Waiting there, CPU starvation included, is idle and does not
- * count. A synchronous wait does count, whatever it is made of: a busy-wait
- * burns the time on the thread, SQLite's `busy_timeout` and `Atomics.wait`
- * sleep through it, and all three keep the loop out of its poll. Thread CPU
- * time would miss the two sleeps, and a sleep is the defect this file is for.
- *
- * A thread stopped by the scheduler in the middle of a callback still counts,
- * which is what the margin is for: the cooperative wait holds the loop for a
- * few milliseconds at a time, a blocking one for the whole contention. How
- * often the interval ticked is not asserted, because that counts the runner's
- * spare CPU rather than anything the wait did.
- *
- * `stop` takes a last reading, so a hold after the final tick is counted too.
- */
-function startLoopHoldProbe(checkMs = 25): { worstHoldMs: () => number; stop: () => void } {
-  let worstHoldMs = 0;
-  let last = performance.eventLoopUtilization();
-  const read = () => {
-    const now = performance.eventLoopUtilization();
-    worstHoldMs = Math.max(worstHoldMs, performance.eventLoopUtilization(now, last).active);
-    last = now;
-  };
-  const handle = setInterval(read, checkMs);
-  return {
-    worstHoldMs: () => worstHoldMs,
-    stop: () => {
-      clearInterval(handle);
-      read();
-    },
-  };
-}
-
 describe("runSqliteWrite", () => {
   let root: string;
-  let holder: ChildProcess | null = null;
+  let holder: WriteLockHolder | null = null;
   let db: DatabaseSync | null = null;
 
   beforeEach(() => {
@@ -88,7 +30,7 @@ describe("runSqliteWrite", () => {
   });
 
   afterEach(() => {
-    holder?.kill();
+    holder?.stop();
     holder = null;
     try {
       db?.close();
@@ -117,22 +59,6 @@ describe("runSqliteWrite", () => {
     return { file, conn };
   }
 
-  /** Start the holder and return once its lock is genuinely taken. */
-  async function holdWriteLock(file: string, holdMs: number): Promise<void> {
-    const marker = `${file}.locked`;
-    holder = spawn(process.execPath, ["-e", lockScript(file, marker, holdMs)], { stdio: "ignore" });
-    const deadline = Date.now() + 10_000;
-    while (!fs.existsSync(marker)) {
-      if (Date.now() > deadline) {
-        throw new Error("the lock holder never took its lock");
-      }
-      if (holder.exitCode !== null) {
-        throw new Error(`the lock holder exited early (${holder.exitCode})`);
-      }
-      await sleep(20);
-    }
-  }
-
   /** The write both halves of the comparison perform. */
   function writeOneRow(conn: DatabaseSync): void {
     conn.exec("BEGIN IMMEDIATE");
@@ -155,13 +81,12 @@ describe("runSqliteWrite", () => {
     const { file, conn } = openStore();
     db = conn;
     const holdMs = 1_500;
-    await holdWriteLock(file, holdMs);
+    holder = await holdWriteLockFromAnotherProcess(file, holdMs);
 
     const probe = startLoopHoldProbe();
     // Synchronous, exactly as every store's writers do it today.
     writeOneRow(conn);
-    await sleep(100);
-    probe.stop();
+    await probe.settle();
 
     // The whole hold lands in one unbroken block, although SQLite spends it
     // asleep rather than on the CPU: the probe counts a sleep as a hold. Asserted
@@ -173,14 +98,13 @@ describe("runSqliteWrite", () => {
     const { file, conn } = openStore();
     db = conn;
     const holdMs = 1_500;
-    await holdWriteLock(file, holdMs);
+    holder = await holdWriteLockFromAnotherProcess(file, holdMs);
 
     const probe = startLoopHoldProbe();
     const started = Date.now();
     await runSqliteWrite({ db: conn, busyTimeoutMs: BUSY_TIMEOUT_MS, run: () => writeOneRow(conn) });
     const waited = Date.now() - started;
-    await sleep(100);
-    probe.stop();
+    await probe.settle();
 
     // It really did wait for the holder rather than racing past it...
     expect(waited).toBeGreaterThan(holdMs * 0.6);

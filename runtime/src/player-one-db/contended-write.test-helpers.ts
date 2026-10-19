@@ -1,20 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
+import { performance } from "node:perf_hooks";
 
 /**
  * The two instruments every contended-write test in this tree needs: a real
  * cross-process holder of a database file's WAL writer lock, and a probe that
- * measures the event loop the way production measures it.
+ * says how long the event loop was held while a write waited for it.
  *
- * Four suites had already written their own copies of both by the time this
- * lane censused the class (`player-one-db/write-slot.test.ts`,
- * `config/sessions/sessions-db-write-slot.test.ts`,
- * `sessions/session-project-change.initial-contended.test.ts`,
- * `infra/domain-events/store.contended.test.ts`). This module is the fifth
- * copy's replacement, so that a lane converting the next store writes the
- * measurement rather than the scaffolding. The existing four are deliberately
- * left alone: rewriting a passing guard to share a helper is churn, and each
- * carries the reasoning for the store it covers.
+ * The `*.contended.test.ts` suites for routing, the chat catalogue, domain
+ * events and kept ask outcomes, and `write-slot.test.ts`, take both from here.
+ * Older suites that still carry their own copies, with a wall-clock lag probe,
+ * are `config/sessions/sessions-db-write-slot.test.ts` and the
+ * `sessions/session-project-change.*contended.test.ts` files.
  *
  * The lock is held from a SEPARATE PROCESS, always, and the reason is not
  * fastidiousness. These writes are synchronous, so a second connection inside
@@ -73,45 +70,72 @@ export async function holdWriteLockFromAnotherProcess(file: string, holdMs: numb
   };
 }
 
-export type LoopLagProbe = {
-  worst: () => number;
-  ticks: () => number;
+export type LoopHoldProbe = {
+  /** The longest time the loop was held between two readings. Assert on this. */
+  worstHoldMs: () => number;
+  /**
+   * The worst wall-clock lateness of a tick. For reports only: it also counts
+   * the time the thread waited for a CPU, so asserting on it measures the
+   * runner (a 651 ms tick on a loaded battery runner, with nothing held).
+   */
+  worstLagMs: () => number;
+  /** Let an overdue tick land, then stop, taking a last reading. */
   settle: () => Promise<void>;
-  stop: () => void;
 };
 
 /**
- * A `setInterval` cannot fire while the loop is blocked, so the gap between its
- * ticks beyond the interval IS the block -- the same quantity
- * `infra/event-loop-monitor.ts` reports as `[event-loop] blocked for Nms`.
+ * How long the event loop was HELD between two ticks of an interval, which is
+ * not how late the interval ran.
  *
- * Read it through `settle()`, never by stopping the probe the instant the call
- * returns. A loop stopped for the WHOLE span dispatched no tick at all, so
- * `worst` is still 0 and only the tick count says what happened: a ceiling on
- * `worst` alone passes a total stall. Settling lets the overdue tick land and
- * stamp the gap, so both readings are true.
+ * A late tick is not proof of a hold. On a busy machine the loop can sit idle
+ * in its poll with the timer due while its thread waits for a CPU, and the tick
+ * then runs late with nothing in this process holding anything. The old
+ * wall-clock probe failed `write-slot.test.ts` that way on a loaded battery
+ * runner (651 ms against a 300 ms ceiling, run 39267402957) with the
+ * cooperative wait intact.
+ *
+ * So each gap is counted as the loop's active time from
+ * `performance.eventLoopUtilization()`: the time it spent anywhere but waiting
+ * in its poll. Waiting there, CPU starvation included, is idle and does not
+ * count. A synchronous wait does count, whatever it is made of: a busy-wait
+ * burns the time on the thread, SQLite's `busy_timeout` and `Atomics.wait`
+ * sleep through it, and all three keep the loop out of its poll. Thread CPU
+ * time would miss the two sleeps, and the sleep inside `busy_timeout` is the
+ * defect these suites exist for.
+ *
+ * A thread stopped by the scheduler in the middle of a callback still counts,
+ * which is what a ceiling's margin is for: a cooperative wait holds the loop
+ * for a few milliseconds at a time, a blocking one for the whole contention.
+ * How often the interval ticked is not offered, because it counts the runner's
+ * spare CPU rather than anything the code did.
+ *
+ * The last reading is taken when the probe stops, so a loop held for the whole
+ * span, with no tick dispatched at all, still reports the hold.
  */
-export function startLoopLagProbe(checkMs = 25): LoopLagProbe {
-  let worst = 0;
-  let ticks = 0;
-  let last = Date.now();
+export function startLoopHoldProbe(checkMs = 25): LoopHoldProbe {
+  let worstHoldMs = 0;
+  let worstLagMs = 0;
+  let lastUtilization = performance.eventLoopUtilization();
+  let lastTickAt = performance.now();
+  const read = () => {
+    const utilization = performance.eventLoopUtilization();
+    worstHoldMs = Math.max(worstHoldMs, performance.eventLoopUtilization(utilization, lastUtilization).active);
+    lastUtilization = utilization;
+  };
   const handle = setInterval(() => {
-    const now = Date.now();
-    const lag = now - last - checkMs;
-    last = now;
-    ticks += 1;
-    if (lag > worst) {
-      worst = lag;
-    }
+    read();
+    const now = performance.now();
+    worstLagMs = Math.max(worstLagMs, now - lastTickAt - checkMs);
+    lastTickAt = now;
   }, checkMs);
   return {
-    worst: () => worst,
-    ticks: () => ticks,
+    worstHoldMs: () => Math.round(worstHoldMs),
+    worstLagMs: () => Math.round(worstLagMs),
     settle: async () => {
       await sleep(checkMs * 3);
       clearInterval(handle);
+      read();
     },
-    stop: () => clearInterval(handle),
   };
 }
 
