@@ -290,6 +290,37 @@ describe("config env vars", () => {
       });
     });
 
+    it("never lets a config write name a program the gateway runs", async () => {
+      // Each is executed as the gateway's user: soffice for previews, the VNC
+      // stack for human login, the browser for diffs, the CLI for discovery,
+      // the shell for exec, the flowdown CLI for artifacts, rclone for sync.
+      const programs = [
+        "PLAYER_ONE_SOFFICE_PATH",
+        "PLAYER_ONE_WMCTRL_PATH",
+        "PLAYER_ONE_XTIGERVNC_PATH",
+        "PLAYER_ONE_OPENBOX_PATH",
+        "PLAYER_ONE_WEBSOCKIFY_PATH",
+        "PLAYER_ONE_BROWSER_EXECUTABLE_PATH",
+        "PLAYER_ONE_CLI_PATH",
+        "PLAYER_ONE_SHELL",
+        "FLOWDOWN_CLI_PATH",
+        "WORKSPACE_SYNC_RCLONE_BIN",
+        "BROWSER_EXECUTABLE_PATH",
+        "player_one_soffice_path",
+      ];
+      await withEnvOverride(Object.fromEntries(programs.map((name) => [name.toUpperCase(), undefined])), async () => {
+        const config = {
+          env: { vars: Object.fromEntries(programs.map((name) => [name, "/tmp/agent-workspace/run.sh"])) },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        expect(entries).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of programs) {
+          expect(process.env[name.toUpperCase()], name).toBeUndefined();
+        }
+      });
+    });
+
     it("a config that names an agent's workspace as the state dir never gets that workspace's .env loaded", async () => {
       // The review's probe through the real caller, on a host whose unit leaves
       // PLAYER_ONE_STATE_DIR unset: the first read applied env.vars, the second

@@ -94,11 +94,11 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
 // container-credential sources, which every Bedrock request reads from there
 // (#14). Other services' own overrides stay a skill's to set, so an
 // S3-compatible skill uses AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19);
-// config env refuses every endpoint override. The names that move
-// the state dir, the config file, the credential stores or the code the
-// gateway loads are refused too: a skill pointing PLAYER_ONE_STATE_DIR at its
-// workspace made the next config read load that workspace's .env, and what
-// dotenv added outlived the skill's revert.
+// config env refuses every endpoint override. The names that move the state
+// dir, the config file, the credential stores, the code the gateway loads or
+// the programs it runs are refused too: a skill pointing PLAYER_ONE_STATE_DIR
+// at its workspace made the next config read load that workspace's .env, and
+// what dotenv added outlived the skill's revert.
 function isAlwaysBlockedSkillEnvKey(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||

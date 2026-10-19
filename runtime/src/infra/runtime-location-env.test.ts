@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { isRuntimeLocationEnvVarName } from "./runtime-location-env.js";
+
+describe("isRuntimeLocationEnvVarName", () => {
+  it.each([
+    // The programs the #14 review found the gateway executing from these names.
+    "PLAYER_ONE_SOFFICE_PATH",
+    "PLAYER_ONE_WMCTRL_PATH",
+    "PLAYER_ONE_XTIGERVNC_PATH",
+    "PLAYER_ONE_OPENBOX_PATH",
+    "PLAYER_ONE_WEBSOCKIFY_PATH",
+    "PLAYER_ONE_BROWSER_EXECUTABLE_PATH",
+    "PLAYER_ONE_CLI_PATH",
+    // The rule, for a name nobody has listed yet, in any case.
+    "PLAYER_ONE_SOME_FUTURE_TOOL_PATH",
+    "player_one_some_future_tool_bin",
+    "FLOWDOWN_CLI_PATH",
+    "WORKSPACE_SYNC_RCLONE_BIN",
+    "EASY_STATE_DIR",
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_HOME",
+    "PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE",
+    // The list: names the rule cannot see.
+    "PLAYER_ONE_SHELL",
+    "PLAYER_ONE_PROFILE",
+    "HOME",
+    "BROWSER_EXECUTABLE_PATH",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "HOMEBREW_PREFIX",
+    "NVM_DIR",
+    "CODEX_HOME",
+    "RCLONE_CONFIG",
+    " XDG_CONFIG_HOME ",
+  ])("refuses %s", (name) => {
+    expect(isRuntimeLocationEnvVarName(name)).toBe(true);
+  });
+
+  it.each([
+    // gateway.restart writes this one into env.vars.
+    "PLAYER_ONE_RESTART_AT",
+    // A switch whose name ends in _FILES, not a path.
+    "PLAYER_ONE_AGENT_FILES",
+    "PLAYER_ONE_PUBLIC_URL",
+    // The bundled sherpa-onnx-tts skill is configured through its own env.
+    "SHERPA_ONNX_MODEL_DIR",
+    "OPENROUTER_API_KEY",
+    "AWS_REGION",
+    "",
+  ])("leaves %s to config env and skill env", (name) => {
+    expect(isRuntimeLocationEnvVarName(name)).toBe(false);
+  });
+});

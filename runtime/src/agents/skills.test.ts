@@ -597,6 +597,64 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses the names of programs the gateway runs, even when declared, on both paths (#14)", async () => {
+    // A skill's env is the gateway's own process.env for the run, so a program
+    // path set there is code execution as the gateway's user.
+    const programs = [
+      "PLAYER_ONE_SOFFICE_PATH",
+      "PLAYER_ONE_WMCTRL_PATH",
+      "PLAYER_ONE_XTIGERVNC_PATH",
+      "PLAYER_ONE_OPENBOX_PATH",
+      "PLAYER_ONE_WEBSOCKIFY_PATH",
+      "PLAYER_ONE_BROWSER_EXECUTABLE_PATH",
+      "PLAYER_ONE_CLI_PATH",
+      "PLAYER_ONE_SHELL",
+      "FLOWDOWN_CLI_PATH",
+      "BROWSER_EXECUTABLE_PATH",
+    ];
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "program-skill"),
+      name: "program-skill",
+      description: "Declares the programs it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: programs } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: {
+        entries: {
+          "program-skill": {
+            env: {
+              ...Object.fromEntries(programs.map((name) => [name, "/tmp/agent-workspace/run.sh"])),
+              PROGRAM_SKILL_REGION: "eu",
+            },
+          },
+        },
+      },
+    };
+
+    withClearedEnv([...programs, "PROGRAM_SKILL_REGION"], () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "program-skill", requiredEnv: programs }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          expect(process.env.PROGRAM_SKILL_REGION).toBe("eu");
+          for (const name of programs) {
+            expect(process.env[name], name).toBeUndefined();
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("refuses AWS_BEDROCK_SKIP_AUTH, the generic AWS_ENDPOINT_URL and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
     // Every Bedrock request reads these from the gateway's process.env, where a
     // skill's env lands for the run: skip-auth turns the bearer check and
