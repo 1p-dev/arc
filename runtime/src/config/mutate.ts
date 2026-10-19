@@ -161,16 +161,27 @@ export function composeAgentsIntoConfig<T extends Record<string, any> | null>(co
  * a genuine conflict and it is refused without running the mutator again: a
  * re-run would put this write's value over theirs, which is the loss the
  * compare-and-swap exists to report.
+ *
+ * `signal` cancels a mutation that has not started: it is checked on entry,
+ * once the lock is held (before the read and the mutator) and before each
+ * re-run, and an aborted signal rejects with its reason and writes nothing.
+ * It never interrupts the mutator or the write once they have begun under the
+ * lock, so a cancelled mutation leaves the old file or the new one, never half
+ * of one. The gateway's boot writers pass the gateway's close signal here
+ * (`gateway/boot-jobs.ts`): a writer that waited out a restart on the lock
+ * would otherwise write into the next boot's config.
  */
 export async function mutateConfigFile<T>(
   mutator: (config: Record<string, any>) => T | typeof SKIP_WRITE | Promise<T | typeof SKIP_WRITE>,
   opts: MutateConfigFileOptions = {},
 ): Promise<T | typeof SKIP_WRITE> {
+  opts.signal?.throwIfAborted();
   if (opts.nothingToWrite && (await nothingToWriteUnlocked(opts.nothingToWrite))) {
     return SKIP_WRITE;
   }
   let lostAttempt: MutationAttempt | null = null;
   for (let lost = 0; ; ) {
+    opts.signal?.throwIfAborted();
     const attempt: MutationAttempt = {};
     try {
       return await mutateConfigFileOnce(mutator, opts, lostAttempt, attempt);
@@ -207,6 +218,8 @@ type MutateConfigFileOptions = {
   agentFileDeleteIds?: readonly string[];
   agentFileReviveIds?: readonly string[];
   nothingToWrite?: (config: Record<string, any>) => boolean;
+  /** Cancels the mutation before it starts writing; see `mutateConfigFile`. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -280,6 +293,9 @@ async function mutateConfigFileOnce<T>(
   let operationError: unknown;
   let writeCompleted = false;
   try {
+    // The lock can take seconds to come round at boot, and the caller may have
+    // been cancelled while it waited: the last point at which nothing has begun.
+    opts.signal?.throwIfAborted();
     // A config that does not exist yet is the empty one, and this write creates
     // it, as `writeConfigFile` does for a first write (the CLI on a fresh home).
     // Only a MISSING file: an empty or unreadable one still fails here, because

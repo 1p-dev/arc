@@ -415,6 +415,71 @@ describe("mutateConfigFile on a config that does not exist yet", () => {
   });
 });
 
+describe("mutateConfigFile with a signal (the gateway's close)", () => {
+  it("writes nothing when the signal aborts while it waits for the lock, and leaves the lock free", async () => {
+    const before = snapshotPersistedFiles();
+    const holder = await acquireConfigLock(5000, "holder");
+    const controller = new AbortController();
+    const mutator = vi.fn((config: { tools?: unknown }) => {
+      config.tools = { deny: ["whatsapp_login"] };
+      return true;
+    });
+    const queued = mutateConfigFile(mutator, { label: "tools-denied", signal: controller.signal });
+    const outcome = queued.then(
+      () => "wrote",
+      (error: unknown) => error,
+    );
+
+    controller.abort();
+    await holder();
+
+    expect(await outcome).toBe(controller.signal.reason);
+    expect(mutator).not.toHaveBeenCalled();
+    expect(snapshotPersistedFiles()).toEqual(before);
+    // The lock it took and gave back is free for the next writer.
+    const next = await acquireConfigLock(1000, "next");
+    await next();
+  });
+
+  it("writes nothing when the signal had already aborted", async () => {
+    const before = snapshotPersistedFiles();
+    const mutator = vi.fn(() => true);
+
+    await expect(mutateConfigFile(mutator, { signal: AbortSignal.abort() })).rejects.toThrow();
+
+    expect(mutator).not.toHaveBeenCalled();
+    expect(snapshotPersistedFiles()).toEqual(before);
+  });
+
+  it("finishes a write that had begun when the signal aborts: the whole new file, never part of one", async () => {
+    const controller = new AbortController();
+    let entered = () => {};
+    const inMutator = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writing = mutateConfigFile(
+      async (config) => {
+        entered();
+        await held;
+        config.tools = { deny: ["whatsapp_login"] };
+        return "added";
+      },
+      { label: "tools-denied", signal: controller.signal },
+    );
+
+    await inMutator;
+    controller.abort();
+    release();
+
+    await expect(writing).resolves.toBe("added");
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8"))).toMatchObject({ tools: { deny: ["whatsapp_login"] } });
+  });
+});
+
 describe("mutateConfigFile after a lost compare-and-swap", () => {
   /**
    * A writer that does not take the lock -- a hand edit, an older tool -- can
