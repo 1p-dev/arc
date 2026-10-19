@@ -55,7 +55,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     const dir = named(String(args[0]));
     hooks.beforeReaddir?.(dir);
     const real = await actual.opendir(...args);
-    const listed: Array<NonNullable<Awaited<ReturnType<typeof real.read>>>> = [];
+    // fs.Dir#read is overloaded (its callback form returns void), so the entry
+    // type is named rather than taken from ReturnType.
+    const listed: fs.Dirent[] = [];
     try {
       for (let entry = await real.read(); entry !== null; entry = await real.read()) {
         listed.push(entry);
