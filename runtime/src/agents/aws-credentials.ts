@@ -28,11 +28,18 @@ export const AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV = "AWS_CONTAINER_CREDENT
 export const AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV = "AWS_CONTAINER_CREDENTIALS_FULL_URI";
 export const AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV = "AWS_CONTAINER_AUTHORIZATION_TOKEN";
 export const AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV = "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE";
+export const AWS_EC2_METADATA_SERVICE_ENDPOINT_ENV = "AWS_EC2_METADATA_SERVICE_ENDPOINT";
+export const AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE_ENV = "AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE";
+export const AWS_WEB_IDENTITY_TOKEN_FILE_ENV = "AWS_WEB_IDENTITY_TOKEN_FILE";
+export const AWS_ROLE_ARN_ENV = "AWS_ROLE_ARN";
+export const AWS_ROLE_SESSION_NAME_ENV = "AWS_ROLE_SESSION_NAME";
 
 /**
  * The names that decide where the AWS SDK reads its profiles and credentials
- * from: the shared config and credentials files, and the container
- * credentials endpoint with the token it presents there. A profile can carry
+ * from: the shared config and credentials files, the container credentials
+ * endpoint with the token it presents there, the instance metadata endpoint,
+ * and the web-identity token file with the role it is exchanged for (the
+ * nested STS client sends the token to that role's account). A profile can carry
  * `endpoint_url`, or name a `[services]` section that does, and the SDK sends
  * Bedrock requests there; bedrock-request-shape.ts checks only the endpoint
  * environment variables. A credentials source of the writer's choosing also
@@ -41,7 +48,11 @@ export const AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV = "AWS_CONTAINER_AUTHORI
  * write may not set them (agents/skills/env-overrides.ts,
  * config/config-env-vars.ts); only the host does (#14 security review).
  * AWS_PROFILE is not among them: once the files are the host's, it picks only
- * among the host's profiles.
+ * among the host's profiles. Nor are the credential values themselves
+ * (AWS_ACCESS_KEY_ID and the rest): a skill may hand its own commands an AWS
+ * key, and while skill env shares the gateway's process.env that key also
+ * reaches the gateway's own AWS calls, an accepted risk until it no longer
+ * does.
  */
 const AWS_SDK_SOURCE_ENV_KEYS: ReadonlySet<string> = new Set([
   AWS_CONFIG_FILE_ENV,
@@ -50,6 +61,11 @@ const AWS_SDK_SOURCE_ENV_KEYS: ReadonlySet<string> = new Set([
   AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV,
   AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV,
   AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV,
+  AWS_EC2_METADATA_SERVICE_ENDPOINT_ENV,
+  AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE_ENV,
+  AWS_WEB_IDENTITY_TOKEN_FILE_ENV,
+  AWS_ROLE_ARN_ENV,
+  AWS_ROLE_SESSION_NAME_ENV,
 ]);
 
 /** True for a name that moves where the AWS SDK reads profiles and credentials from, in any case. */
@@ -75,8 +91,8 @@ export const AWS_ENVIRONMENT_KEYS = [
   AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV,
   AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV,
   AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV,
-  "AWS_WEB_IDENTITY_TOKEN_FILE",
-  "AWS_ROLE_ARN",
+  AWS_WEB_IDENTITY_TOKEN_FILE_ENV,
+  AWS_ROLE_ARN_ENV,
   AWS_CONFIG_FILE_ENV,
   AWS_SHARED_CREDENTIALS_FILE_ENV,
   AWS_BEDROCK_SKIP_AUTH_ENV,
@@ -123,8 +139,8 @@ export function detectAwsCredentialSource(env: NodeJS.ProcessEnv = process.env):
   if (present(env, AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV)) {
     return source("container", [AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV]);
   }
-  if (present(env, "AWS_WEB_IDENTITY_TOKEN_FILE") && present(env, "AWS_ROLE_ARN")) {
-    return source("web-identity", ["AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN"]);
+  if (present(env, AWS_WEB_IDENTITY_TOKEN_FILE_ENV) && present(env, AWS_ROLE_ARN_ENV)) {
+    return source("web-identity", [AWS_WEB_IDENTITY_TOKEN_FILE_ENV, AWS_ROLE_ARN_ENV]);
   }
   return undefined;
 }

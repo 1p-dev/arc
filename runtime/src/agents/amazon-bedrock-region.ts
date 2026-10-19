@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
-import { AWS_BEDROCK_SKIP_AUTH_ENV, AWS_CONFIG_FILE_ENV } from "./aws-credentials.js";
+import { AWS_BEDROCK_SKIP_AUTH_ENV, AWS_CONFIG_FILE_ENV, isAwsSdkSourceEnvName } from "./aws-credentials.js";
 
 export const AMAZON_BEDROCK_PROVIDER_ID = "amazon-bedrock";
 export const AMAZON_BEDROCK_DEFAULT_REGION = "us-east-1";
@@ -179,23 +179,21 @@ export function isAwsEndpointOverrideEnvName(name: string): boolean {
 }
 
 /**
- * True for a name that moves Bedrock traffic or takes its authentication off:
- * AWS_BEDROCK_SKIP_AUTH (no bearer check, no signing), every Bedrock endpoint
- * override (`AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, `AWS_ENDPOINT_URL_BEDROCK`,
- * `AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME` and the rest) and the generic
- * AWS_ENDPOINT_URL, which reaches Bedrock whenever no Bedrock-specific
- * override is set, in any case. Every Bedrock request reads them from the
- * process environment, so a skill's env, which is written into the gateway's
- * own process.env for a run, may not set them (agents/skills/env-overrides.ts).
- * Other services' own overrides are not in it: an S3-compatible skill sets
- * AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19).
+ * True for a name that moves the gateway's AWS traffic, takes Bedrock's
+ * authentication off, or picks where the SDK finds profiles and credentials,
+ * in any case: AWS_BEDROCK_SKIP_AUTH (no bearer check, no signing), every
+ * endpoint override (the generic AWS_ENDPOINT_URL reaches Bedrock whenever no
+ * Bedrock-specific one is set, and AWS_ENDPOINT_URL_STS or _SSO reach the
+ * clients that fetch credentials), and the SDK's sources
+ * (isAwsSdkSourceEnvName). The config env block refuses all of them
+ * (config/config-env-vars.ts); a skill's env all but AWS_ENDPOINT_URL_S3
+ * (agents/skills/env-overrides.ts).
  */
-export function isBedrockDispatchEnvName(name: string): boolean {
-  const upper = name.trim().toUpperCase();
+export function isAwsDispatchEnvName(name: string): boolean {
   return (
-    upper === AWS_BEDROCK_SKIP_AUTH_ENV ||
-    upper === AWS_ENDPOINT_URL_ENV ||
-    upper.startsWith(`${AWS_ENDPOINT_URL_ENV}_BEDROCK`)
+    name.trim().toUpperCase() === AWS_BEDROCK_SKIP_AUTH_ENV ||
+    isAwsEndpointOverrideEnvName(name) ||
+    isAwsSdkSourceEnvName(name)
   );
 }
 

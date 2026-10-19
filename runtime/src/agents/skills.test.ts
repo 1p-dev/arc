@@ -655,7 +655,7 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
-  it("refuses AWS_BEDROCK_SKIP_AUTH, the generic AWS_ENDPOINT_URL and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
+  it("refuses AWS_BEDROCK_SKIP_AUTH and every AWS endpoint override but AWS_ENDPOINT_URL_S3, in any case, even when declared, on both paths (#14)", async () => {
     // Every Bedrock request reads these from the gateway's process.env, where a
     // skill's env lands for the run: skip-auth turns the bearer check and
     // signing off, an endpoint override sends the request elsewhere, and the
@@ -669,10 +669,15 @@ describe("applySkillEnvOverrides", () => {
       AWS_ENDPOINT_URL_BEDROCK: "http://127.0.0.1:9",
       AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME: "http://127.0.0.1:9",
       aws_endpoint_url_bedrock_runtime: "http://127.0.0.1:9",
+      // The clients that fetch credentials: web identity sends the pod's
+      // service-account token to STS.
+      AWS_ENDPOINT_URL_STS: "http://127.0.0.1:9",
+      aws_endpoint_url_sts: "http://127.0.0.1:9",
+      AWS_ENDPOINT_URL_SSO: "http://127.0.0.1:9",
+      AWS_ENDPOINT_URL_SSO_OIDC: "http://127.0.0.1:9",
     };
-    // Another service's own override stays a skill's to set: an S3-compatible
-    // skill uses AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19). Config env
-    // refuses it.
+    // The one endpoint override a skill may set: an S3-compatible store
+    // (operator ruling, 2026-10-19). Config env refuses it.
     const serviceOverrides = {
       AWS_ENDPOINT_URL_S3: "http://127.0.0.1:9",
     };
@@ -727,10 +732,17 @@ describe("applySkillEnvOverrides", () => {
       "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
       "AWS_CONTAINER_AUTHORIZATION_TOKEN",
       "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+      "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+      "AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
     ];
     // AWS_PROFILE stays a skill's to set: with the files the host's, it picks
-    // only among the host's own profiles.
-    const allowed = ["AWS_PROFILE", "AWS_REGION"];
+    // only among the host's own profiles. So does a credential value such as
+    // AWS_ACCESS_KEY_ID, an accepted risk while skill env shares the gateway's
+    // process.env.
+    const allowed = ["AWS_PROFILE", "AWS_REGION", "AWS_ACCESS_KEY_ID"];
     const allNames = [...sources, ...allowed];
     const workspaceDir = await makeWorkspace();
     await writeSkill({

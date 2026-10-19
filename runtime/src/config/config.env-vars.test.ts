@@ -141,6 +141,12 @@ describe("config env vars", () => {
       "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
       "AWS_CONTAINER_AUTHORIZATION_TOKEN",
       "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+      "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+      "AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
+      "AWS_ENDPOINT_URL_STS",
     ];
     await withEnvOverride(
       Object.fromEntries([...sources.map((name) => [name.toUpperCase(), undefined]), ["AWS_PROFILE", undefined]]),

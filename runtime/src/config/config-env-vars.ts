@@ -1,5 +1,4 @@
-import { isAwsEndpointOverrideEnvName, isBedrockDispatchEnvName } from "../agents/amazon-bedrock-region.js";
-import { isAwsSdkSourceEnvName } from "../agents/aws-credentials.js";
+import { isAwsDispatchEnvName } from "../agents/amazon-bedrock-region.js";
 import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
@@ -13,32 +12,24 @@ import { containsEnvVarReference } from "./env-substitution.js";
 import type { PlayerOneConfig } from "./types.js";
 
 /**
- * AWS switches a config write must not reach: an endpoint override sends the
- * AWS SDK, and any Bedrock key with it, to a host of the writer's choosing,
- * skip-auth turns request signing off, and the shared config and credentials
- * files and the container credentials endpoint decide which profile (and its
- * endpoint_url) and whose credentials the SDK uses. They stay the host's to
- * set in its own environment (config.patch and the agent's update_config both
- * write the env block, and loadConfig copies it into process.env).
- */
-function isAwsDispatchSwitch(key: string): boolean {
-  return isAwsEndpointOverrideEnvName(key) || isBedrockDispatchEnvName(key) || isAwsSdkSourceEnvName(key);
-}
-
-/**
- * isOutboundTrustEnvVarName (infra/host-env-security.ts) also refuses the TLS
- * trust and proxy switches and pi's Kimi OAuth host overrides, and
+ * Names a config write must not reach, because config.patch and the agent's
+ * update_config both write the env block and loadConfig copies it into
+ * process.env; they stay the host's to set in its own environment. Beside the
+ * exec policy's names: isAwsDispatchEnvName (agents/amazon-bedrock-region.ts)
+ * the AWS endpoint overrides, skip-auth and the SDK's profile and credential
+ * sources; isOutboundTrustEnvVarName (infra/host-env-security.ts) the TLS trust
+ * and proxy switches and pi's Kimi OAuth host overrides; and
  * isRuntimeLocationEnvVarName (infra/runtime-location-env.ts) the names that
  * move the state dir, the config file, the credential stores, the code the
- * gateway loads and the programs it runs; the skill env path refuses the same
- * names through the same predicates. PLAYER_ONE_RESTART_AT, which gateway.restart writes here, is
- * none of them.
+ * gateway loads and the programs it runs. The skill env path refuses the same
+ * names through the same predicates, all but AWS_ENDPOINT_URL_S3.
+ * PLAYER_ONE_RESTART_AT, which gateway.restart writes here, is none of them.
  */
 function isBlockedConfigEnvVar(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
     isDangerousHostEnvOverrideVarName(key) ||
-    isAwsDispatchSwitch(key) ||
+    isAwsDispatchEnvName(key) ||
     isOutboundTrustEnvVarName(key) ||
     isRuntimeLocationEnvVarName(key)
   );

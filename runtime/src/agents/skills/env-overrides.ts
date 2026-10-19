@@ -3,8 +3,7 @@ import { normalizeResolvedSecretInputString } from "../../config/types.secrets.j
 import { isDangerousHostEnvVarName, isOutboundTrustEnvVarName } from "../../infra/host-env-security.js";
 import { isRuntimeLocationEnvVarName } from "../../infra/runtime-location-env.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { isBedrockDispatchEnvName } from "../amazon-bedrock-region.js";
-import { isAwsSdkSourceEnvName } from "../aws-credentials.js";
+import { isAwsDispatchEnvName } from "../amazon-bedrock-region.js";
 import { sanitizeEnvVars, validateEnvVarValue } from "../sandbox/sanitize-env-vars.js";
 import { resolveSkillConfig } from "./config.js";
 import { resolveSkillKey } from "./frontmatter.js";
@@ -86,16 +85,25 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
   return patterns.some((pattern) => pattern.test(value));
 }
 
+/**
+ * The one AWS endpoint override a skill may set: an S3-compatible store
+ * (operator ruling, 2026-10-19). Every other AWS dispatch name is refused here,
+ * the generic AWS_ENDPOINT_URL and AWS_ENDPOINT_URL_STS, _SSO and _SSO_OIDC
+ * included, since the clients that fetch credentials read those.
+ */
+const SKILL_ALLOWED_AWS_ENV_KEYS: ReadonlySet<string> = new Set(["AWS_ENDPOINT_URL_S3"]);
+
+function isSkillRefusedAwsEnvName(key: string): boolean {
+  return isAwsDispatchEnvName(key) && !SKILL_ALLOWED_AWS_ENV_KEYS.has(key.trim().toUpperCase());
+}
+
 // A skill's env is written into the gateway's own process.env for the run, so
 // the names that move or untrust the gateway's outbound requests (TLS checks,
 // proxies, OAuth hosts) are refused here as they are for config env, and so
-// are AWS_BEDROCK_SKIP_AUTH, the Bedrock endpoint overrides, the generic
-// AWS_ENDPOINT_URL and the AWS SDK's config, credentials and
-// container-credential sources, which every Bedrock request reads from there
-// (#14). Other services' own overrides stay a skill's to set, so an
-// S3-compatible skill uses AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19);
-// config env refuses every endpoint override. The names that move the state
-// dir, the config file, the credential stores, the code the gateway loads or
+// are the AWS dispatch names (endpoint overrides, skip-auth, the SDK's profile
+// and credential sources), which the gateway's own AWS calls read from there
+// (#14), all but AWS_ENDPOINT_URL_S3. The names that move the state dir, the
+// config file, the credential stores, the code the gateway loads or
 // the programs it runs are refused too: a skill pointing PLAYER_ONE_STATE_DIR
 // at its workspace made the next config read load that workspace's .env, and
 // what dotenv added outlived the skill's revert.
@@ -104,8 +112,7 @@ function isAlwaysBlockedSkillEnvKey(key: string): boolean {
     isDangerousHostEnvVarName(key) ||
     isOutboundTrustEnvVarName(key) ||
     isRuntimeLocationEnvVarName(key) ||
-    isBedrockDispatchEnvName(key) ||
-    isAwsSdkSourceEnvName(key) ||
+    isSkillRefusedAwsEnvName(key) ||
     matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)
   );
 }
