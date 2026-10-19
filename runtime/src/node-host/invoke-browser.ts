@@ -10,8 +10,8 @@ import {
 import { createBrowserRouteDispatcher } from "../browser/routes/dispatcher.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS } from "../browser/timeouts.js";
 import { loadConfig } from "../config/config.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { detectMime } from "../media/mime.js";
-import { withTimeout } from "./with-timeout.js";
 
 type BrowserProxyParams = {
   method?: string;
@@ -128,9 +128,7 @@ function resolveBrowserProxyTimeout(timeoutMs?: number): number {
     : DEFAULT_BROWSER_PROXY_TIMEOUT_MS;
 }
 
-function isBrowserProxyTimeoutError(err: unknown): boolean {
-  return String(err).includes("browser proxy request timed out");
-}
+const BROWSER_PROXY_REQUEST_LABEL = "browser proxy request";
 
 function isWsBackedBrowserProxyPath(path: string): boolean {
   return path === "/act" || path === "/navigate" || path === "/pdf" || path === "/screenshot" || path === "/snapshot";
@@ -150,8 +148,7 @@ async function readBrowserProxyStatus(params: {
           query,
           signal,
         }),
-      BROWSER_PROXY_STATUS_TIMEOUT_MS,
-      "browser proxy status",
+      { timeoutMs: BROWSER_PROXY_STATUS_TIMEOUT_MS, label: "browser proxy status" },
     );
     if (response.status >= 400 || !response.body || typeof response.body !== "object") {
       return null;
@@ -268,11 +265,11 @@ export async function runBrowserProxyCommand(paramsJSON?: string | null): Promis
           body,
           signal,
         }),
-      timeoutMs,
-      "browser proxy request",
+      { timeoutMs, label: BROWSER_PROXY_REQUEST_LABEL },
     );
   } catch (err) {
-    if (!isBrowserProxyTimeoutError(err)) {
+    // Only this request's own deadline; a route that timed out inside keeps its error.
+    if (!TimeoutError.is(err) || err.label !== BROWSER_PROXY_REQUEST_LABEL) {
       throw err;
     }
     const profileForStatus = requestedProfile || resolved.defaultProfile;

@@ -1,5 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import { withTimeout } from "../../node-host/with-timeout.js";
+import { withTimeout } from "../../infra/timeout.js";
 
 export const EMBEDDED_COMPACTION_TIMEOUT_MS = 900_000;
 
@@ -23,6 +23,13 @@ export function resolveCompactionTimeoutMs(cfg?: PlayerOneConfig): number {
   return EMBEDDED_COMPACTION_TIMEOUT_MS;
 }
 
+/**
+ * Run a compaction under its safety deadline and the caller's abort. Either one
+ * calls `onCancel` (the session's abortCompaction) exactly once. The deadline
+ * rejects with the TimeoutError ("Compaction timed out after Nms"); a caller's
+ * abort rejects with its reason when that is an Error, otherwise with an Error
+ * named AbortError, never with a TimeoutError.
+ */
 export async function compactWithSafetyTimeout<T>(
   compact: () => Promise<T>,
   timeoutMs: number = EMBEDDED_COMPACTION_TIMEOUT_MS,
@@ -31,12 +38,7 @@ export async function compactWithSafetyTimeout<T>(
     onCancel?: () => void;
   },
 ): Promise<T> {
-  let canceled = false;
   const cancel = () => {
-    if (canceled) {
-      return;
-    }
-    canceled = true;
     try {
       opts?.onCancel?.();
     } catch {
@@ -45,49 +47,26 @@ export async function compactWithSafetyTimeout<T>(
     }
   };
 
-  return await withTimeout(
-    async (timeoutSignal) => {
-      let timeoutListener: (() => void) | undefined;
-      let externalAbortListener: (() => void) | undefined;
-      let externalAbortPromise: Promise<never> | undefined;
-      const abortSignal = opts?.abortSignal;
-
-      if (timeoutSignal) {
-        timeoutListener = () => {
-          cancel();
-        };
-        timeoutSignal.addEventListener("abort", timeoutListener, { once: true });
-      }
-
-      if (abortSignal) {
-        if (abortSignal.aborted) {
-          cancel();
-          throw createAbortError(abortSignal);
-        }
-        externalAbortPromise = new Promise((_, reject) => {
-          externalAbortListener = () => {
-            cancel();
-            reject(createAbortError(abortSignal));
-          };
-          abortSignal.addEventListener("abort", externalAbortListener, { once: true });
-        });
-      }
-
-      try {
-        if (externalAbortPromise) {
-          return await Promise.race([compact(), externalAbortPromise]);
-        }
-        return await compact();
-      } finally {
-        if (timeoutListener) {
-          timeoutSignal?.removeEventListener("abort", timeoutListener);
-        }
-        if (externalAbortListener) {
-          abortSignal?.removeEventListener("abort", externalAbortListener);
-        }
-      }
-    },
-    timeoutMs,
-    "Compaction",
-  );
+  let deadline: AbortSignal | undefined;
+  try {
+    return await withTimeout(
+      (signal) => {
+        deadline = signal;
+        return compact();
+      },
+      { timeoutMs, signal: opts?.abortSignal, label: "Compaction" },
+    );
+  } catch (error) {
+    // Only the deadline's or the caller's own abort cancels; a compaction that
+    // failed by itself has nothing left to cancel.
+    const abortSignal = opts?.abortSignal;
+    if (abortSignal?.aborted && error === abortSignal.reason) {
+      cancel();
+      throw createAbortError(abortSignal);
+    }
+    if (deadline?.aborted && error === deadline.reason) {
+      cancel();
+    }
+    throw error;
+  }
 }

@@ -6,12 +6,12 @@ import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { getDiskSafeguardStatus } from "../infra/resource-monitor.js";
+import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
-import { withTimeout } from "../node-host/with-timeout.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { registerEngramCoreBridge, type RegisteredEngramCoreBridge } from "./adapter-registry.js";
 import {
@@ -689,11 +689,10 @@ export class EngramCoordinator {
     try {
       // This bounds asynchronous adapter settlement. JavaScript cannot
       // pre-empt a synchronous filesystem call that blocks the event loop.
-      spaces = await withTimeout(
-        () => Promise.resolve(adapter.listMemorySpaces()),
-        INVENTORY_SCAN_TIMEOUT_MS,
-        "Engram Memory Space inventory scan",
-      );
+      spaces = await withTimeout(() => Promise.resolve(adapter.listMemorySpaces()), {
+        timeoutMs: INVENTORY_SCAN_TIMEOUT_MS,
+        label: "Engram Memory Space inventory scan",
+      });
       this.inventoryScanFailureReason = null;
     } catch (error) {
       const reason = `Engram Memory Space inventory scan failed: ${asError(error)}`;
@@ -707,8 +706,7 @@ export class EngramCoordinator {
         try {
           await withTimeout(
             () => Promise.resolve(this.notifyOperator({ kind: "coordinator_fault", reason, retryAt })),
-            10_000,
-            "Engram coordinator fault notification",
+            { timeoutMs: 10_000, label: "Engram coordinator fault notification" },
           );
         } catch (notifyError) {
           log.warn(`Engram coordinator fault notification failed: ${asError(notifyError)}`);
@@ -861,8 +859,7 @@ export class EngramCoordinator {
               remediation: failure.remediation,
             }),
           ),
-        10_000,
-        "Engram Memory Space fault notification",
+        { timeoutMs: 10_000, label: "Engram Memory Space fault notification" },
       );
     } catch (error) {
       log.warn(`Engram Memory Space fault notification failed: ${asError(error)}`);
@@ -983,8 +980,10 @@ export class EngramCoordinator {
     try {
       const result = await withTimeout(
         () => Promise.resolve(input.adapter.maintainBaseline!(input.memory.slug, expectedIdentity)),
-        BASELINE_MAINTENANCE_TIMEOUT_MS,
-        `Memory Space baseline maintenance for ${input.memory.slug}`,
+        {
+          timeoutMs: BASELINE_MAINTENANCE_TIMEOUT_MS,
+          label: `Memory Space baseline maintenance for ${input.memory.slug}`,
+        },
       );
       if (!result) {
         recordEngramBaselineMaintenance(
@@ -1201,11 +1200,10 @@ export class EngramCoordinator {
       let marked: EngramQueueItem;
       try {
         marked = markEngramHealthCheckSent({ queueId: due.id, leaseOwner: this.ownerId, now }, this.db);
-        await withTimeout(
-          () => this.deliverHealthCheck(adapter, marked),
-          HEALTH_CHECK_INJECTION_TIMEOUT_MS,
-          "Engram health-check injection",
-        );
+        await withTimeout(() => this.deliverHealthCheck(adapter, marked), {
+          timeoutMs: HEALTH_CHECK_INJECTION_TIMEOUT_MS,
+          label: "Engram health-check injection",
+        });
       } catch (error) {
         const stillActive = due.sessionKey ? getActiveEngramBySession(due.sessionKey, this.db) : null;
         if (!stillActive || stillActive.id !== due.id) {
@@ -1290,11 +1288,10 @@ export class EngramCoordinator {
         `queueId=${missed.id} slug=${missed.slug} idleSeconds=${Math.round(idleMs / 1000)}`,
     );
     try {
-      await withTimeout(
-        () => this.deliverHealthCheck(adapter, extended),
-        HEALTH_CHECK_INJECTION_TIMEOUT_MS,
-        "Engram health-check re-injection",
-      );
+      await withTimeout(() => this.deliverHealthCheck(adapter, extended), {
+        timeoutMs: HEALTH_CHECK_INJECTION_TIMEOUT_MS,
+        label: "Engram health-check re-injection",
+      });
     } catch (error) {
       // The probe is opportunistic now; failing to re-offer it is not a fault.
       log.warn(`Engram health-check re-injection failed: ${asError(error)}`);
@@ -1929,8 +1926,7 @@ export class EngramCoordinator {
             ? this.abortAllEngramSessions(reason)
             : this.abortAllEngramSessions(reason, sessionKeys),
         ),
-      TARGET_ABORT_TIMEOUT_MS,
-      label,
+      { timeoutMs: TARGET_ABORT_TIMEOUT_MS, label },
     );
   }
 

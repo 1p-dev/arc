@@ -77,6 +77,39 @@ describe("compactWithSafetyTimeout", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("leaves onCancel alone when the compaction fails by itself", async () => {
+    vi.useFakeTimers();
+    const onCancel = vi.fn();
+    const controller = new AbortController();
+
+    await expect(
+      compactWithSafetyTimeout(
+        async () => {
+          throw new Error("provider exploded");
+        },
+        30,
+        { abortSignal: controller.signal, onCancel },
+      ),
+    ).rejects.toThrow("provider exploded");
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("rejects a caller's abort as an AbortError, never as the deadline's TimeoutError", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const onCancel = vi.fn();
+    controller.abort("user stop");
+
+    const error = await compactWithSafetyTimeout(() => new Promise<never>(() => {}), 30, {
+      abortSignal: controller.signal,
+      onCancel,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ name: "AbortError", message: "aborted", cause: "user stop" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("ignores onCancel errors and still rejects with the timeout", async () => {
     vi.useFakeTimers();
     const compactPromise = compactWithSafetyTimeout(() => new Promise<never>(() => {}), 30, {

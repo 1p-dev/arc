@@ -13,7 +13,7 @@
  * aborts the walk, so a check given up on does not keep reading under the next.
  */
 
-import { withTimeout } from "../node-host/with-timeout.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import type { EngramPendingWork, EngramRuntimeAdapter } from "./types.js";
 
 export const PENDING_SCAN_TIMEOUT_MS = 15_000;
@@ -40,20 +40,15 @@ export async function inspectPendingWithinDeadline(
   slug: string,
   timeoutMs: number = PENDING_SCAN_TIMEOUT_MS,
 ): Promise<PendingScanResult> {
-  let deadline: AbortSignal | undefined;
   try {
     const pending = await withTimeout(
-      (signal) => {
-        deadline = signal;
-        return Promise.resolve(adapter.inspectPending(slug, undefined, { signal }));
-      },
-      timeoutMs,
-      `Engram pending-work scan for ${slug}`,
+      (signal) => Promise.resolve(adapter.inspectPending(slug, undefined, { signal })),
+      { timeoutMs, label: `Engram pending-work scan for ${slug}` },
     );
     return { ok: true, pending };
   } catch (error) {
-    // The deadline's own abort is a result; the check failing is not.
-    if (deadline?.aborted && error === deadline.reason) {
+    // The deadline is a result; the check failing is not.
+    if (TimeoutError.is(error)) {
       return { ok: false, timedOutAfterMs: timeoutMs };
     }
     throw error;
