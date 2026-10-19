@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { prepareSystemMessagesForModel } from "../../system-message-context.js";
@@ -14,6 +14,7 @@ import {
   stageFallbackTransitionSystemEntriesForPrompt,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
+import { resetFallbackEntryLedgerForTest, runHasFallbackEntry } from "./fallback-entry-ledger.js";
 
 function createHarness(messages: AgentMessage[]) {
   let currentMessages = messages;
@@ -753,5 +754,58 @@ describe("prepareGuardedFallbackContinuation", () => {
       });
       expect(entry).toBeUndefined();
     }
+  });
+});
+
+describe("the run's fallback entry is recorded for the gateway (#70)", () => {
+  beforeEach(() => {
+    resetFallbackEntryLedgerForTest();
+  });
+
+  it("records the run when it appends the entry to continue a failed turn", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    prepareFallbackTransitionContext({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "run-resumed",
+      resumeFailedTurn: true,
+      suppressModelContext: false,
+    });
+
+    expect(harness.appendToTranscript).toHaveBeenCalledTimes(1);
+    expect(runHasFallbackEntry("run-resumed")).toBe(true);
+  });
+
+  it("records the run when it stages the entry for a fresh prompt", () => {
+    const harness = createHarness([]);
+
+    prepareFallbackTransitionContext({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "run-staged",
+      resumeFailedTurn: false,
+      suppressModelContext: false,
+    });
+
+    expect(harness.steerAgent).toHaveBeenCalledTimes(1);
+    expect(runHasFallbackEntry("run-staged")).toBe(true);
+  });
+
+  it("records nothing when it writes no entry (Engram's suppressed context)", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    prepareFallbackTransitionContext({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "run-engram",
+      resumeFailedTurn: true,
+      suppressModelContext: true,
+    });
+
+    expect(runHasFallbackEntry("run-engram")).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { readAbortReason } from "../agents/abort-reason.js";
 import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { noteRunFallbackEntry, runHasFallbackEntry } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { resolveRequesterForChildSession } from "../agents/subagent-registry.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
@@ -1211,8 +1212,13 @@ export function createAgentEventHandler({
 
     // Model fallback: the run fell back off the selected model to another one.
     // Record it as an in-line system entry so the timeline + the model show why
-    // the answering model changed. Idempotent per run; best-effort.
-    if (sessionKey && lifecyclePhase === "fallback") {
+    // the answering model changed. One per run, best-effort: the embedded
+    // runner has usually written the run's entry already when it opened the
+    // fallback candidate, and this one is for a run it wrote nothing for. The
+    // ledger is keyed by the agent run id both writers share; the idempotency
+    // key below stays as the transcript's own guard (#70).
+    if (sessionKey && lifecyclePhase === "fallback" && !runHasFallbackEntry(evt.runId)) {
+      noteRunFallbackEntry(evt.runId);
       try {
         const d = evt.data ?? {};
         const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);

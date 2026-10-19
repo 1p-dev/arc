@@ -1,0 +1,207 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelFallbackTransition } from "../agents/model-fallback.js";
+import { appendFallbackTransitionSystemEntry } from "../agents/pi-embedded-runner/run/fallback-continuation.js";
+import { resetFallbackEntryLedgerForTest } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
+import { registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
+import { resetAllLanes } from "../process/command-queue.js";
+import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
+
+/**
+ * One model-fallback entry per run (#70).
+ *
+ * The embedded runner writes the run's entry when it opens the fallback
+ * candidate; the gateway writes one at the run's "fallback" lifecycle event for
+ * a run the runner wrote nothing for. The gateway used to find the runner's by
+ * reading the transcript tail for its own key, so a run whose chat client id
+ * differs from its agent run id, or whose entry sat more than the tail window
+ * back, got a second. These cases mock the gateway's transcript writer, so no
+ * transcript read can stand in for the per-run record.
+ */
+
+const gatewayWrites = vi.hoisted(() => ({
+  append: vi.fn<(params: { type?: string; idempotencyKey?: string }) => { ok: boolean }>(() => ({ ok: true })),
+  appendInLane: vi.fn<(params: { type?: string; idempotencyKey?: string }) => Promise<{ ok: boolean }>>(async () => ({
+    ok: true,
+  })),
+}));
+
+vi.mock("./system-entry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./system-entry.js")>()),
+  appendSystemEntry: gatewayWrites.append,
+  appendSystemEntryInSessionLane: gatewayWrites.appendInLane,
+}));
+
+vi.mock("./session-lifecycle-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-lifecycle-state.js")>()),
+  persistGatewaySessionLifecycleEvent: vi.fn(async () => undefined),
+}));
+
+vi.mock("./active-runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./active-runs.js")>()),
+  noteGatewayInterruptedRun: vi.fn(),
+  markRunEnded: vi.fn(),
+}));
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: vi.fn(() => ({})),
+}));
+
+import {
+  createAgentEventHandler,
+  createChatRunState,
+  createSessionEventSubscriberRegistry,
+  createToolEventRecipientRegistry,
+} from "./server-chat.js";
+
+const SESSION_KEY = "agent:main:fallback-entry";
+
+const transition: ModelFallbackTransition = {
+  fromProvider: "openai-codex",
+  fromModel: "gpt-6-sol",
+  toProvider: "anthropic",
+  toModel: "claude-opus-5-5",
+  reason: "model_unavailable_on_account",
+  attempt: 1,
+};
+
+function createHandler() {
+  const chatRunState = createChatRunState();
+  const handler = createAgentEventHandler({
+    broadcast: vi.fn(),
+    broadcastToConnIds: vi.fn(),
+    nodeSendToSession: vi.fn(),
+    agentRunSeq: new Map<string, number>(),
+    chatRunState,
+    resolveSessionKeyForRun: () => SESSION_KEY,
+    clearAgentRunContext: vi.fn(),
+    toolEventRecipients: createToolEventRecipientRegistry(),
+    sessionEventSubscribers: createSessionEventSubscriberRegistry(),
+  });
+  return { handler, chatRunState };
+}
+
+let seq = 0;
+
+function emitLifecycle(handler: ReturnType<typeof createHandler>["handler"], runId: string, phase: string) {
+  seq += 1;
+  handler({
+    runId,
+    seq,
+    stream: "lifecycle",
+    ts: Date.now(),
+    sessionKey: SESSION_KEY,
+    data:
+      phase === "fallback"
+        ? {
+            phase,
+            selectedProvider: transition.fromProvider,
+            selectedModel: transition.fromModel,
+            activeProvider: transition.toProvider,
+            activeModel: transition.toModel,
+            reasonSummary: "not on this plan",
+          }
+        : { phase },
+  });
+}
+
+/** The gateway's own model-fallback writes, on either of its write paths. */
+function gatewayFallbackWrites(): number {
+  return [...gatewayWrites.append.mock.calls, ...gatewayWrites.appendInLane.mock.calls].filter(
+    ([params]) => params?.type === "model-fallback",
+  ).length;
+}
+
+/** The embedded runner opening its fallback candidate for `runId`, against a real in-memory transcript. */
+function runnerWritesFallbackEntry(runId: string): SessionManager {
+  const sessionManager = SessionManager.inMemory("fallback-entry-ledger");
+  let messages: AgentMessage[] = [];
+  const session = {
+    agent: {
+      state: {
+        get messages() {
+          return messages;
+        },
+        set messages(next: AgentMessage[]) {
+          messages = [...next];
+        },
+      },
+    },
+  } as unknown as AgentSession;
+  appendFallbackTransitionSystemEntry({ session, sessionManager, transition, runId, now: 1 });
+  return sessionManager;
+}
+
+function runnerFallbackEntries(sessionManager: SessionManager): number {
+  return sessionManager
+    .getEntries()
+    .filter(
+      (entry) =>
+        entry.type === "message" &&
+        normalizeSystemEntryMeta((entry.message as { playerOneSystem?: unknown }).playerOneSystem)?.type ===
+          "model-fallback",
+    ).length;
+}
+
+beforeEach(() => {
+  resetAllLanes();
+  resetAgentRunContextForTest();
+  resetFallbackEntryLedgerForTest();
+  gatewayWrites.append.mockClear();
+  gatewayWrites.appendInLane.mockClear();
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  resetAgentRunContextForTest();
+  resetFallbackEntryLedgerForTest();
+});
+
+describe("one model-fallback entry per run (#70)", () => {
+  it("writes nothing at run end when the runner already wrote the run's entry", () => {
+    const { handler } = createHandler();
+    registerAgentRunContext("run-runner-wrote", { sessionKey: SESSION_KEY });
+    const transcript = runnerWritesFallbackEntry("run-runner-wrote");
+
+    // The real order: the attempt's "end" clears the run's context before the
+    // command boundary emits "fallback", so the record must outlive it.
+    emitLifecycle(handler, "run-runner-wrote", "end");
+    emitLifecycle(handler, "run-runner-wrote", "fallback");
+
+    expect(runnerFallbackEntries(transcript)).toBe(1);
+    expect(gatewayFallbackWrites()).toBe(0);
+  });
+
+  it("keys the run by its agent run id, not the chat client's (a voice turn)", () => {
+    const { handler, chatRunState } = createHandler();
+    chatRunState.registry.add("run-voice", { sessionKey: SESSION_KEY, clientRunId: "voice-client-run" });
+    const transcript = runnerWritesFallbackEntry("run-voice");
+
+    emitLifecycle(handler, "run-voice", "fallback");
+
+    expect(runnerFallbackEntries(transcript)).toBe(1);
+    expect(gatewayFallbackWrites()).toBe(0);
+  });
+
+  it("writes the entry once for a run the runner wrote none for, however often the event comes", () => {
+    const { handler } = createHandler();
+
+    emitLifecycle(handler, "run-cli-fallback", "fallback");
+    emitLifecycle(handler, "run-cli-fallback", "fallback");
+
+    expect(gatewayFallbackWrites()).toBe(1);
+  });
+
+  it("still writes for a different run after one run's entry", () => {
+    const { handler } = createHandler();
+    runnerWritesFallbackEntry("run-with-entry");
+
+    emitLifecycle(handler, "run-with-entry", "fallback");
+    emitLifecycle(handler, "run-without-entry", "fallback");
+
+    expect(gatewayFallbackWrites()).toBe(1);
+  });
+});

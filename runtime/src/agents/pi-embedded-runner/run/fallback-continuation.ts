@@ -11,6 +11,7 @@ import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
 import { continueAgentRun } from "./continue-agent-run.js";
+import { noteRunFallbackEntry } from "./fallback-entry-ledger.js";
 
 function formatModelRef(provider: string, model: string): string {
   return [provider.trim(), model.trim()].filter(Boolean).join("/");
@@ -305,8 +306,20 @@ export function stageFallbackTransitionSystemEntriesForPrompt(params: {
     resolvedEntries.push(entry);
   }
 
+  if (resolvedEntries.length > 0) {
+    noteRunFallbackEntry(params.runId);
+  }
   return resolvedEntries;
 }
+
+type AppendFallbackTransitionParams = {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  transition: ModelFallbackTransition;
+  runId: string;
+  resumeFailedTurn?: boolean;
+  now?: number;
+};
 
 /**
  * Append a fallback transition through the runner's live SessionManager, then
@@ -314,14 +327,15 @@ export function stageFallbackTransitionSystemEntriesForPrompt(params: {
  * the transcript parent chain and makes the entry available to the candidate
  * model before it continues the failed turn.
  */
-export function appendFallbackTransitionSystemEntry(params: {
-  session: AgentSession;
-  sessionManager: SessionManager;
-  transition: ModelFallbackTransition;
-  runId: string;
-  resumeFailedTurn?: boolean;
-  now?: number;
-}): SystemEntryAgentMessage {
+export function appendFallbackTransitionSystemEntry(params: AppendFallbackTransitionParams): SystemEntryAgentMessage {
+  const entry = appendOrReuseFallbackTransitionSystemEntry(params);
+  // Written now or found from an earlier attempt of this run: either way the
+  // run holds its entry, and the gateway must not write a second (#70).
+  noteRunFallbackEntry(params.runId);
+  return entry;
+}
+
+function appendOrReuseFallbackTransitionSystemEntry(params: AppendFallbackTransitionParams): SystemEntryAgentMessage {
   const { transition } = params;
   if (params.resumeFailedTurn) {
     stripTrailingFailedAssistantMessages(params.session);
