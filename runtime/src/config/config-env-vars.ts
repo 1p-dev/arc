@@ -19,8 +19,24 @@ function isAwsDispatchSwitch(key: string): boolean {
   return isAwsEndpointOverrideEnvName(key) || key.toUpperCase() === "AWS_BEDROCK_SKIP_AUTH";
 }
 
+/**
+ * Variables that move where pi's Kimi Code OAuth module sends a refresh token
+ * (#14). The runtime's own Kimi exchange ignores them; refusing them here keeps
+ * a config write from pointing pi's module at a host of the writer's choosing.
+ */
+const OAUTH_ENDPOINT_OVERRIDES: ReadonlySet<string> = new Set(["KIMI_CODE_OAUTH_HOST", "KIMI_OAUTH_HOST"]);
+
+function isOAuthEndpointOverride(key: string): boolean {
+  return OAUTH_ENDPOINT_OVERRIDES.has(key.toUpperCase());
+}
+
 function isBlockedConfigEnvVar(key: string): boolean {
-  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key) || isAwsDispatchSwitch(key);
+  return (
+    isDangerousHostEnvVarName(key) ||
+    isDangerousHostEnvOverrideVarName(key) ||
+    isAwsDispatchSwitch(key) ||
+    isOAuthEndpointOverride(key)
+  );
 }
 
 function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, string> {

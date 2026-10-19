@@ -13,13 +13,19 @@ import {
 
 // Refresh a Kimi Code subscription credential at our own seam (#14), with pi's
 // wire contract (auth/oauth/kimi-coding.ts in @earendil-works/pi-ai 0.82.0): a
-// form POST of client_id, grant_type and refresh_token to
-// <oauth host>/api/oauth/token, answered by access_token, refresh_token and
-// expires_in. Kimi rotates the refresh token.
+// form POST of client_id, grant_type and refresh_token to the token endpoint,
+// answered by access_token, refresh_token and expires_in. Kimi rotates the
+// refresh token.
+//
+// The endpoint is fixed. pi let KIMI_CODE_OAUTH_HOST or KIMI_OAUTH_HOST move
+// it, but nothing in Player One ever set them, and a config write can set any
+// environment variable the config env block does not refuse: honouring them
+// would let that write send the refresh token to any host, over plain http.
+// config/config-env-vars.ts refuses both names as well, for pi's own module.
+export const KIMI_CODING_TOKEN_ENDPOINT = "https://auth.kimi.com/api/oauth/token";
 
 /** Kimi Code's public OAuth client id (a public identifier, not a secret). */
 export const KIMI_CODING_PUBLIC_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098";
-const DEFAULT_OAUTH_HOST = "https://auth.kimi.com";
 const LABEL = "Kimi Code";
 
 // pi's retry, kept: three more attempts after 1, 2 and 4 s for a 429, a 5xx or
@@ -35,22 +41,14 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
-/** The OAuth host, overridable by the same environment variables pi read. */
-export function kimiCodingOAuthHost(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.KIMI_CODE_OAUTH_HOST?.trim() || env.KIMI_OAUTH_HOST?.trim();
-  return (override || DEFAULT_OAUTH_HOST).replace(/\/+$/, "");
-}
-
 export async function refreshKimiCodingTokens(params: {
   credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
   fetchFn?: typeof fetch;
   now?: () => number;
   signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }): Promise<OAuthRefreshUpdate> {
   const refreshToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
-  const url = `${kimiCodingOAuthHost(params.env)}/api/oauth/token`;
   const sleep = params.sleep ?? sleepWithAbort;
 
   for (let attempt = 0; ; attempt++) {
@@ -61,7 +59,7 @@ export async function refreshKimiCodingTokens(params: {
     let response: OAuthRefreshHttpResult;
     try {
       response = await requestOAuthRefresh({
-        url,
+        url: KIMI_CODING_TOKEN_ENDPOINT,
         init: {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },

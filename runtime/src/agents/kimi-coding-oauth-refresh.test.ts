@@ -7,7 +7,7 @@ import {
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import {
   KIMI_CODING_PUBLIC_CLIENT_ID,
-  kimiCodingOAuthHost,
+  KIMI_CODING_TOKEN_ENDPOINT,
   refreshKimiCodingTokens,
 } from "./kimi-coding-oauth-refresh.js";
 
@@ -33,7 +33,6 @@ function refresh(fetchFn: unknown, extra: { signal?: AbortSignal } = {}) {
   const pending = refreshKimiCodingTokens({
     credential: stored,
     fetchFn: fetchFn as never,
-    env: {},
     now: () => 1_700_000_000_000,
     sleep,
     ...extra,
@@ -44,7 +43,8 @@ function refresh(fetchFn: unknown, extra: { signal?: AbortSignal } = {}) {
 describe("refreshKimiCodingTokens", () => {
   it("rotates with pi's request", async () => {
     const fetchFn = vi.fn(async (url: unknown, init?: RequestInit) => {
-      expect(textFromUnknown(url)).toBe("https://auth.kimi.com/api/oauth/token");
+      expect(textFromUnknown(url)).toBe(KIMI_CODING_TOKEN_ENDPOINT);
+      expect(KIMI_CODING_TOKEN_ENDPOINT).toBe("https://auth.kimi.com/api/oauth/token");
       expect(init?.method).toBe("POST");
       expect(Object.fromEntries(new URLSearchParams(textFromUnknown(init?.body)))).toEqual({
         client_id: KIMI_CODING_PUBLIC_CLIENT_ID,
@@ -61,10 +61,18 @@ describe("refreshKimiCodingTokens", () => {
     });
   });
 
-  it("reads the OAuth host override pi read", () => {
-    expect(kimiCodingOAuthHost({ KIMI_CODE_OAUTH_HOST: "https://kimi.example/" })).toBe("https://kimi.example");
-    expect(kimiCodingOAuthHost({ KIMI_OAUTH_HOST: "https://legacy.example" })).toBe("https://legacy.example");
-    expect(kimiCodingOAuthHost({})).toBe("https://auth.kimi.com");
+  it("sends the token only to Kimi's own endpoint, whatever the environment says", async () => {
+    // pi honoured these; a config write can set either, so the runtime does not.
+    vi.stubEnv("KIMI_CODE_OAUTH_HOST", "http://127.0.0.1:9");
+    vi.stubEnv("KIMI_OAUTH_HOST", "http://attacker.example");
+    try {
+      const fetchFn = vi.fn(async (_url: unknown, _init?: RequestInit) => jsonResponse(200, grant));
+      await refresh(fetchFn).pending;
+      expect(fetchFn).toHaveBeenCalledOnce();
+      expect(textFromUnknown(fetchFn.mock.calls[0]?.[0])).toBe(KIMI_CODING_TOKEN_ENDPOINT);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it.each([

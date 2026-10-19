@@ -119,6 +119,26 @@ describe("config env vars", () => {
     );
   });
 
+  it("never lets a config write move where pi's Kimi module sends a refresh token (#14)", async () => {
+    const blocked = ["KIMI_CODE_OAUTH_HOST", "KIMI_OAUTH_HOST", "kimi_code_oauth_host"];
+    await withEnvOverride({ KIMI_CODE_OAUTH_HOST: undefined, KIMI_OAUTH_HOST: undefined }, async () => {
+      const config = {
+        env: {
+          vars: Object.fromEntries(blocked.map((name) => [name, "http://127.0.0.1:9"])),
+          KIMI_OAUTH_HOST: "http://127.0.0.1:9",
+        },
+      };
+      const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+      for (const name of blocked) {
+        expect(entries[name.toUpperCase()], name).toBeUndefined();
+        expect(entries[name], name).toBeUndefined();
+      }
+      applyConfigEnvVars(config as unknown as PlayerOneConfig);
+      expect(process.env.KIMI_CODE_OAUTH_HOST).toBeUndefined();
+      expect(process.env.KIMI_OAUTH_HOST).toBeUndefined();
+    });
+  });
+
   it("drops non-portable env keys from config env", async () => {
     await withEnvOverride({ OPENROUTER_API_KEY: undefined }, async () => {
       const config = {
