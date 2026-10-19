@@ -67,7 +67,7 @@ pnpm gateway:dev
 | `PLAYER_ONE_SEED_PASSWORD` | its password. With only one of the pair set, no user is created and every sign-in fails |
 | `PLAYER_ONE_GATEWAY_URL` | the WebSocket address the login response hands the browser. Its default is the standard port 18789, which the dev profile is not using |
 
-`pnpm gateway:dev` rebuilds `dist/` when it is stale, then runs the runtime from source under the `dev` profile. That profile isolates state under `~/.player-one-dev`, listens on port 19001 instead of the default 18789, and shifts the derived browser and canvas ports, so it never touches a normal install. It also skips channel start, so messaging channels are not loaded in a dev run. Use `pnpm gateway:dev:reset` to start from clean state, or `pnpm gateway:watch` to restart on change.
+`pnpm gateway:dev` rebuilds `dist/` when it is stale, then runs the runtime from source under the `dev` profile. That profile isolates state under `~/.1p-dev`, so its environment file is `~/.1p-dev/.env` (a `.env` in `runtime/` is never read), listens on port 19001 instead of the default 18789, and shifts the derived browser and canvas ports, so it never touches a normal install. It also skips channel start, so messaging channels are not loaded in a dev run. Use `pnpm gateway:dev:reset` to start from clean state, or `pnpm gateway:watch` to restart on change.
 
 The runtime generates and persists its own WebSocket auth token on first start, so there is nothing to set for the socket itself.
 
