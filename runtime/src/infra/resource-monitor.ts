@@ -70,6 +70,7 @@ import {
   recordResourceSample,
   type ResourceRetention,
 } from "./resource-store.js";
+import { withTimeout } from "./timeout.js";
 
 const log = createSubsystemLogger("resource-monitor");
 
@@ -923,27 +924,27 @@ export function startResourceMonitor(opts: {
 
   /** A hung statfs/mount must not wedge the MEMORY leg of the monitor. */
   const sampleDiskWithTimeout = async (atMs: number): Promise<{ changed: boolean; previous: PressureState } | null> => {
-    let timer: NodeJS.Timeout | null = null;
+    let deadline: AbortSignal | undefined;
     try {
-      return await Promise.race([
-        sampleDisk(atMs),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => {
-            // Invalidate the in-flight sample so a late resolve cannot
-            // commit state over a newer one.
-            diskSampleToken += 1;
-            lastDisk = null;
-            commitDiskSafeguardSample([], Date.now());
-            log.warn(`disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`);
-            resolve(null);
-          }, DISK_SAMPLE_TIMEOUT_MS);
-          timer.unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
+      // Stop waiting only: statfs takes no signal.
+      return await withTimeout(
+        (signal) => {
+          deadline = signal;
+          return sampleDisk(atMs);
+        },
+        { timeoutMs: DISK_SAMPLE_TIMEOUT_MS, label: "disk sample" },
+      );
+    } catch (error) {
+      if (!deadline?.aborted || error !== deadline.reason) {
+        throw error;
       }
+      // Invalidate the in-flight sample so a late resolve cannot
+      // commit state over a newer one.
+      diskSampleToken += 1;
+      lastDisk = null;
+      commitDiskSafeguardSample([], Date.now());
+      log.warn(`disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`);
+      return null;
     }
   };
 

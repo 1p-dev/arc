@@ -1,3 +1,4 @@
+import { withTimeout } from "../infra/timeout.js";
 import { LIMITS, TransferError, safeReason } from "./contract.js";
 import type { InstanceTransferPorts, TransferFetchInit } from "./ports.js";
 import { readJsonBytes } from "./validation.js";
@@ -57,20 +58,26 @@ export async function responseFailure(response: Response): Promise<TransferError
 }
 /** Only operation deadlines: retries and maintenance are exclusively driven by touch(). */
 export const requestSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(LIMITS.requestMs)]);
+/** One read within the idle deadline. An abort or the deadline during the wait reads as an interrupted transfer. */
 export async function readWithDeadline(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   signal: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof reader.read>>> {
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(LIMITS.idleMs)]);
-  deadline.throwIfAborted();
-  let aborted: () => void = () => {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    aborted = () => reject(new TransferError("interrupted"));
-    deadline.addEventListener("abort", aborted, { once: true });
-  });
+  // An operation already aborted fails with its own reason, as before.
+  signal.throwIfAborted();
+  let idle: AbortSignal | undefined;
   try {
-    return await Promise.race([reader.read(), interrupted]);
-  } finally {
-    deadline.removeEventListener("abort", aborted);
+    return await withTimeout(
+      (deadline) => {
+        idle = deadline;
+        return reader.read();
+      },
+      { timeoutMs: LIMITS.idleMs, signal, label: "transfer read" },
+    );
+  } catch (error) {
+    if ((idle?.aborted && error === idle.reason) || (signal.aborted && error === signal.reason)) {
+      throw new TransferError("interrupted");
+    }
+    throw error;
   }
 }

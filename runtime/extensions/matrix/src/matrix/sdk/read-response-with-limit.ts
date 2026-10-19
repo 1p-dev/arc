@@ -1,40 +1,28 @@
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
+
+/** One read within the idle deadline; a stalled stream is cancelled. */
 async function readChunkWithIdleTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   chunkTimeoutMs: number,
 ): Promise<Awaited<ReturnType<typeof reader.read>>> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-
-  return await new Promise((resolve, reject) => {
-    const clear = () => {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
-        timeoutId = undefined;
-      }
-    };
-
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      clear();
-      void reader.cancel().catch(() => undefined);
-      reject(new Error(`Matrix media download stalled: no data received for ${chunkTimeoutMs}ms`));
-    }, chunkTimeoutMs);
-
-    void reader.read().then(
-      (result) => {
-        clear();
-        if (!timedOut) {
-          resolve(result);
-        }
+  let idle: AbortSignal | undefined;
+  try {
+    return await withTimeout(
+      (signal) => {
+        idle = signal;
+        return reader.read();
       },
-      (err) => {
-        clear();
-        if (!timedOut) {
-          reject(err);
-        }
-      },
+      { timeoutMs: chunkTimeoutMs, label: "matrix media chunk read" },
     );
-  });
+  } catch (error) {
+    // Only this read's own deadline is a stall; a stream errored by the request's
+    // deadline keeps that error.
+    if (idle?.aborted && error === idle.reason) {
+      void reader.cancel().catch(() => undefined);
+      throw new Error(`Matrix media download stalled: no data received for ${chunkTimeoutMs}ms`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 export async function readResponseWithLimit(
