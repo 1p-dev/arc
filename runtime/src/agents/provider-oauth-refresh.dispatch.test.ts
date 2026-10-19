@@ -14,7 +14,7 @@ vi.mock("../plugins/provider-runtime.runtime.js", () => ({
   refreshProviderOAuthCredentialWithPlugin: mocks.refreshProviderOAuthCredentialWithPlugin,
 }));
 vi.mock("./pi-native-providers.js", () => ({
-  isPiOAuthProviderId: (provider: string) => provider === "anthropic" || provider === "radius",
+  isPiOAuthProviderId: (provider: string) => provider === "anthropic" || provider === "xai",
   refreshPiOAuthCredential: mocks.refreshPiOAuthCredential,
 }));
 vi.mock("./anthropic-oauth-refresh.js", () => ({
@@ -45,7 +45,7 @@ describe("provider OAuth refresh dispatch (#452)", () => {
       newCredentials: { access: "pa", refresh: "pr", expires: 2 },
     });
     const result = await exchangeProviderOAuthCredential({
-      credential: { type: "oauth", provider: "radius", access: "x", refresh: "y", expires: 1 },
+      credential: { type: "oauth", provider: "xai", access: "x", refresh: "y", expires: 1 },
     });
     expect(result).toEqual({ access: "pa", refresh: "pr", expires: 2 });
     expect(mocks.refreshPiOAuthCredential).toHaveBeenCalledOnce();

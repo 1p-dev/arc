@@ -1,20 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { textFromUnknown } from "../shared/unknown-text.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   toAuth: vi.fn(),
-  radiusRefresh: vi.fn(),
-}));
-
-vi.mock("@earendil-works/pi-ai/providers/radius", () => ({
-  radiusProvider: () => ({
-    auth: {
-      oauth: {
-        refresh: mocks.radiusRefresh,
-      },
-    },
-  }),
 }));
 
 // xAI is the vehicle for the generic cases: its refresh is owned by the xai
@@ -115,25 +103,6 @@ describe("refreshPiOAuthCredential", () => {
     expect(__testing.isConsumedPiOAuthRefreshError(provider, error)).toBe(true);
   });
 
-  it.each(["radius"])("marks only an invalid successful %s token exchange as consumed", (provider) => {
-    const tokenResponse = stagedRefreshError({
-      stage: "credential_exchange",
-      response: "invalid_success",
-      status: 200,
-    });
-    const discoveryResponse = stagedRefreshError({
-      stage: "pre_exchange",
-      response: "invalid_success",
-      status: 200,
-    });
-
-    expect(__testing.isConsumedPiOAuthRefreshError(provider, tokenResponse)).toBe(true);
-    expect(__testing.isConsumedPiOAuthRefreshError(provider, discoveryResponse)).toBe(false);
-    expect(__testing.isConsumedPiOAuthRefreshError(provider, new SyntaxError("Unexpected token < in JSON"))).toBe(
-      false,
-    );
-  });
-
   it("marks a malformed successful token response as consumed", async () => {
     mocks.refresh.mockRejectedValueOnce(new Error("xAI OAuth returned invalid JSON (HTTP 200)"));
 
@@ -229,62 +198,6 @@ describe("refreshPiOAuthCredential", () => {
     expect(describeOAuthRefreshExchangeError(error)).toEqual({
       code: "invalid_grant",
       httpStatus: 400,
-    });
-  });
-});
-
-describe("pinned pi-ai OAuth refresh-stage patch", () => {
-  const originalFetch = globalThis.fetch;
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-  });
-
-  // Anthropic, Codex, GitHub Copilot and Kimi left this suite with #14: their refresh is
-  // runtime-owned and pi's own flow refuses it (pi-oauth-refresh-guard.test.ts).
-
-  it("distinguishes Radius discovery JSON from an invalid successful token response", async () => {
-    const { radiusProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/radius")>(
-      "@earendil-works/pi-ai/providers/radius",
-    );
-    const credential = {
-      type: "oauth" as const,
-      access: "expired-radius-token",
-      refresh: "radius-refresh-token",
-      expires: Date.now() - 60_000,
-    };
-
-    globalThis.fetch = vi.fn(async () => new Response("not-json", { status: 200 })) as typeof fetch;
-    const discoveryOauth = radiusProvider({ gateway: "https://radius.example" }).auth.oauth;
-    expect(discoveryOauth).toBeDefined();
-    const discovery = await discoveryOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(discovery)).toEqual({
-      stage: "pre_exchange",
-      response: "invalid_success",
-      status: 200,
-    });
-
-    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
-      const url = textFromUnknown(input);
-      if (url.endsWith("/v1/oauth")) {
-        return new Response(
-          JSON.stringify({
-            tokenEndpoint: "https://radius.example/oauth/token",
-            clientId: "radius-client",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return new Response("not-json", { status: 200 });
-    }) as typeof fetch;
-    const tokenOauth = radiusProvider({ gateway: "https://radius.example" }).auth.oauth;
-    expect(tokenOauth).toBeDefined();
-    const tokenResponse = await tokenOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(tokenResponse)).toEqual({
-      stage: "credential_exchange",
-      response: "invalid_success",
-      status: 200,
     });
   });
 });

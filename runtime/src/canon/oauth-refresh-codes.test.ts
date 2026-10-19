@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { __failureCodeAllowlist } from "../agents/auth-profiles/oauth-debug-log.js";
 import {
@@ -10,14 +8,6 @@ import {
   PI_OAUTH_REFRESH_RECOGNIZED_CODES,
   PI_OAUTH_REFRESH_TERMINAL_CODES,
 } from "./oauth-refresh-codes.js";
-
-function readPatchSource(): string {
-  return fs.readFileSync(fileURLToPath(new URL("../../scripts/patch-pi-ai-oauth-urls.mjs", import.meta.url)), "utf8");
-}
-
-function codesInBlock(block: string): string[] {
-  return [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).toSorted();
-}
 
 describe("canon oauth refresh code vocabulary", () => {
   it("keeps the pi recognition set a subset of the gateway recognition set", () => {
@@ -37,21 +27,6 @@ describe("canon oauth refresh code vocabulary", () => {
       .filter((code) => PI_OAUTH_REFRESH_RECOGNIZED_CODES.has(code))
       .toSorted();
     expect([...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted()).toEqual(expected);
-  });
-
-  // The per-adapter terminal set embedded in the pi dist patch (Radius; Kimi's left with #14)
-  // decide credential_rejected inside the patched provider modules and cannot
-  // import this module. The mai live sim for #480 proved what a drifted copy
-  // costs; when this test failed on 2026-08-20 both adapter sets were missing
-  // invalid_refresh_token AND token_expired -- the exact two codes #480 added.
-  it("pins every terminal set embedded in the pi dist patch to the canon pi terminal set", () => {
-    const patchSource = readPatchSource();
-    const blocks = [...patchSource.matchAll(/TERMINAL_REFRESH_ERROR_CODES = new Set\(\[([\s\S]*?)\]\);/g)];
-    expect(blocks.length, "expected the Radius terminal block in the patch").toBe(1);
-    const canonical = [...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted();
-    for (const block of blocks) {
-      expect(codesInBlock(block[1])).toEqual(canonical);
-    }
   });
 
   // The diagnostic log's allowlist silently DROPS any code it does not know

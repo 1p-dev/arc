@@ -22,6 +22,7 @@ export const RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS = [
   "openai-codex",
   "github-copilot",
   "kimi-coding",
+  "radius",
 ] as const;
 
 export type RuntimeOwnedPiOAuthRefreshProvider = (typeof RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)[number];

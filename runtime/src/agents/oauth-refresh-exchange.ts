@@ -154,6 +154,7 @@ export type OAuthTokenGrant = {
   /** Absent when the provider kept the current refresh token (RFC 6749 section 6). */
   refreshToken?: string;
   expiresInSeconds: number;
+  scope?: string;
 };
 
 /** Read an RFC 6749 token response from a 2xx refresh exchange. */
@@ -178,7 +179,12 @@ export function parseOAuthTokenGrant(
   if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
     throw new OAuthRefreshResponseError({ ...failure, code: "invalid_expires_in" });
   }
-  return { accessToken, ...(refreshToken ? { refreshToken } : {}), expiresInSeconds: expiresIn };
+  return {
+    accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
+    expiresInSeconds: expiresIn,
+    ...(typeof data.scope === "string" ? { scope: data.scope } : {}),
+  };
 }
 
 /** The stored refresh token, or a plain error when the credential has none. */

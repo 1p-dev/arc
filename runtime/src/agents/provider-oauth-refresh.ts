@@ -8,6 +8,7 @@ import { refreshKimiCodingTokens } from "./kimi-coding-oauth-refresh.js";
 import { refreshOpenAICodexTokens } from "./openai-codex-oauth-refresh.js";
 import { isPiOAuthProviderId, refreshPiOAuthCredential } from "./pi-native-providers.js";
 import type { RuntimeOwnedPiOAuthRefreshProvider } from "./pi-oauth-refresh-guard.js";
+import { refreshRadiusTokens } from "./radius-oauth-refresh.js";
 
 export class ProviderOAuthRefreshNotSupportedError extends Error {
   readonly code = "refresh_not_supported";
@@ -36,6 +37,7 @@ const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "
   "openai-codex": refreshOpenAICodexTokens,
   "github-copilot": refreshGitHubCopilotTokens,
   "kimi-coding": refreshKimiCodingTokens,
+  radius: refreshRadiusTokens,
 };
 
 function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {

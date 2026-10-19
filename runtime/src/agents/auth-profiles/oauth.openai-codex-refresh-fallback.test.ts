@@ -270,15 +270,15 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
   });
 
   it("keeps a generic non-codex refresh failure transient", async () => {
-    // Radius, not Anthropic: this case needs a provider whose refresh still
-    // rides the generic Pi path so the mocked generic failure applies.
-    // Anthropic exchanges at the owned seam since #452 and a real fetch from a
-    // unit test is exactly what this must never do.
-    const profileId = "radius:default";
+    // xAI with no plugin hook: the only provider whose refresh still rides
+    // the generic Pi path, so the mocked generic failure applies. Every other
+    // Pi OAuth provider exchanges at its runtime-owned seam (#452, #14), and a
+    // real fetch from a unit test is exactly what this must never do.
+    const profileId = "xai:default";
     saveAuthProfileStore(
       createExpiredOauthStore({
         profileId,
-        provider: "radius",
+        provider: "xai",
       }),
       agentDir,
     );
