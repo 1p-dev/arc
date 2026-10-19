@@ -5,6 +5,7 @@ import path from "node:path";
 import { resolvePlayerOneBrowserProfilesRoot } from "../canon/paths.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { ensurePortAvailable } from "../infra/ports.js";
+import { withTimeout } from "../infra/timeout.js";
 import { rawDataToString } from "../infra/ws.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -724,22 +725,6 @@ function commandLineMatchesManagedProfile(params: {
   );
 }
 
-async function withCommandTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("CDP ownership command timed out")), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 function liveProcessIds(processIds: readonly number[]): number[] {
   return processIds.filter((pid) => isChromiumProcessAlive(pid));
 }
@@ -799,9 +784,10 @@ async function useOwnedChromeByCdp(
     await withCdpSocket(
       wsUrl,
       async (send) => {
-        const [systemInfo, processInfo] = await withCommandTimeout(
-          Promise.all([send("SystemInfo.getInfo"), send("SystemInfo.getProcessInfo")]),
-          commandTimeoutMs,
+        // Stop waiting only; the caller below swallows any failure.
+        const [systemInfo, processInfo] = await withTimeout(
+          () => Promise.all([send("SystemInfo.getInfo"), send("SystemInfo.getProcessInfo")]),
+          { timeoutMs: commandTimeoutMs, label: "CDP ownership command" },
         );
         const commandLine =
           typeof (systemInfo as { commandLine?: unknown })?.commandLine === "string"
@@ -853,7 +839,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const processIds = await useOwnedChromeByCdp(params, async (send, _processIds, commandTimeoutMs) => {
     closeSent = true;
-    await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
+    await withTimeout(() => send("Browser.close"), { timeoutMs: commandTimeoutMs, label: "CDP ownership command" });
   });
   if (!closeSent || !processIds) {
     return false;

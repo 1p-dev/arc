@@ -1,3 +1,4 @@
+import { withTimeout } from "../infra/timeout.js";
 import { BrowserError } from "./errors.js";
 
 /**
@@ -151,34 +152,19 @@ export function resolveWatchdogBudgetMs(params: {
   return Math.max(BROWSER_WATCHDOG_MIN_BUDGET_MS, Math.floor(params.policy.actionBudgetMs));
 }
 
-async function withDeadline<T>(work: Promise<T>, budgetMs: number, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expiry = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), budgetMs);
-    timer.unref?.();
-  });
-  try {
-    return await Promise.race([work, expiry]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 async function runRecovery(
   deps: BrowserWatchdogDeps,
   request: BrowserWatchdogRecoveryRequest,
 ): Promise<BrowserWatchdogRecovery> {
   try {
-    return await withDeadline(
-      deps.recover(request),
-      deps.recoveryBudgetMs ?? BROWSER_WATCHDOG_RECOVERY_BUDGET_MS,
-      "none",
-    );
+    // Stop waiting only: a recovery past its budget runs on, and its result is not waited for.
+    return await withTimeout(() => deps.recover(request), {
+      timeoutMs: deps.recoveryBudgetMs ?? BROWSER_WATCHDOG_RECOVERY_BUDGET_MS,
+      label: "browser recovery",
+    });
   } catch {
-    // A failed repair is reported as "not recovered", never as a second failure
-    // on top of the one the caller is already being told about.
+    // A failed or overdue repair is reported as "not recovered", never as a second
+    // failure on top of the one the caller is already being told about.
     return "none";
   }
 }

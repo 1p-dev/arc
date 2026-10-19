@@ -1,3 +1,4 @@
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { CDP_WS_HANDSHAKE_TIMEOUT_MS } from "./cdp-timeouts.js";
 import { type CdpSendFn, withCdpSocket } from "./cdp.helpers.js";
 
@@ -48,23 +49,21 @@ function asPageTarget(info: CdpTargetInfo): { targetId: string; url: string; tit
   };
 }
 
+/** A probe's answer within `timeoutMs`, as a value; it stops waiting and does not cancel the command. */
 async function withDeadline<T>(
   promise: Promise<T>,
   timeoutMs: number,
 ): Promise<{ ok: true; value: T } | { ok: false }> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<{ ok: false }>((resolve) => {
-    timer = setTimeout(() => resolve({ ok: false }), timeoutMs);
-  });
   try {
-    return await Promise.race([promise.then((value) => ({ ok: true as const, value })), timeout]);
-  } catch {
+    return { ok: true, value: await withTimeout(() => promise, { timeoutMs, label: "CDP target probe" }) };
+  } catch (error) {
+    if (TimeoutError.is(error)) {
+      return { ok: false };
+    }
     // A probe that rejects still proves the target answered something, but we
     // cannot tell what, so treat it as responsive rather than close a page on a
     // protocol quirk.
     return { ok: true, value: undefined as T };
-  } finally {
-    clearTimeout(timer);
   }
 }
 

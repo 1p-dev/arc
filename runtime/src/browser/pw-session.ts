@@ -2,6 +2,7 @@ import type { Browser, BrowserContext, CDPSession, ConsoleMessage, Page, Request
 import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
@@ -622,19 +623,28 @@ async function getAllPages(browser: Browser): Promise<Page[]> {
  */
 export const PAGE_TARGET_ID_PROBE_TIMEOUT_MS = 3000;
 
+/** An answer within `timeoutMs`, as a value; a rejection still throws. It stops waiting only. */
 async function withDeadline<T>(
   promise: Promise<T>,
   timeoutMs: number,
 ): Promise<{ ok: true; value: T } | { ok: false }> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<{ ok: false }>((resolve) => {
-    timer = setTimeout(() => resolve({ ok: false }), timeoutMs);
-    timer.unref?.();
-  });
+  let deadline: AbortSignal | undefined;
   try {
-    return await Promise.race([promise.then((value) => ({ ok: true as const, value })), timeout]);
-  } finally {
-    clearTimeout(timer);
+    const value = await withTimeout(
+      (signal) => {
+        deadline = signal;
+        return promise;
+      },
+      { timeoutMs, label: "page target probe" },
+    );
+    return { ok: true, value };
+  } catch (error) {
+    // Only this deadline is a value; any other rejection, a timeout inside included,
+    // still throws as before.
+    if (deadline?.aborted && error === deadline.reason) {
+      return { ok: false };
+    }
+    throw error;
   }
 }
 
@@ -933,35 +943,25 @@ async function tryTerminateExecutionViaCdp(opts: { cdpUrl: string; targetId: str
   const wsUrl = normalizeCdpWsUrl(wsUrlRaw, cdpHttpBase);
   const needsAttach = cdpSocketNeedsAttach(wsUrl);
 
-  const runWithTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("CDP command timed out")), ms);
-    });
-    try {
-      return await Promise.race([work, timeoutPromise]);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
-    }
-  };
-
   await withCdpSocket(
     wsUrl,
     async (send) => {
       let sessionId: string | undefined;
       try {
         if (needsAttach) {
-          const attached = (await runWithTimeout(
-            send("Target.attachToTarget", { targetId: opts.targetId, flatten: true }),
-            1500,
+          // Stop waiting only; any failure here is ignored below.
+          const attached = (await withTimeout(
+            () => send("Target.attachToTarget", { targetId: opts.targetId, flatten: true }),
+            { timeoutMs: 1500, label: "CDP attach" },
           )) as { sessionId?: unknown };
           if (typeof attached?.sessionId === "string" && attached.sessionId.trim()) {
             sessionId = attached.sessionId;
           }
         }
-        await runWithTimeout(send("Runtime.terminateExecution", undefined, sessionId), 1500);
+        await withTimeout(() => send("Runtime.terminateExecution", undefined, sessionId), {
+          timeoutMs: 1500,
+          label: "CDP terminateExecution",
+        });
         if (sessionId) {
           // Best-effort cleanup; not required for termination to take effect.
           void send("Target.detachFromTarget", { sessionId }).catch(() => {});
