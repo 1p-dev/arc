@@ -8,7 +8,6 @@ import {
   readJsonFile,
   resolveArchiveKind,
   resolvePackedRootDir,
-  withTimeout,
 } from "./archive.js";
 
 const tempDirs = createTrackedTempDirs();
@@ -52,20 +51,6 @@ describe("archive helpers", () => {
 
     await expect(resolvePackedRootDir(multipleDir)).rejects.toThrow(/unexpected archive layout/i);
     await expect(resolvePackedRootDir(emptyDir)).rejects.toThrow(/unexpected archive layout/i);
-  });
-
-  it("returns work results and propagates errors before timeout", async () => {
-    await expect(withTimeout(Promise.resolve("ok"), 100, "extract zip")).resolves.toBe("ok");
-    await expect(withTimeout(Promise.reject(new Error("boom")), 100, "extract zip")).rejects.toThrow("boom");
-  });
-
-  it("rejects when archive work exceeds the timeout", async () => {
-    vi.useFakeTimers();
-    const late = new Promise<string>((resolve) => setTimeout(() => resolve("ok"), 50));
-    const result = withTimeout(late, 1, "extract tar");
-    const pending = expect(result).rejects.toThrow("extract tar timed out after 1ms");
-    await vi.advanceTimersByTimeAsync(1);
-    await pending;
   });
 
   it("preflights tar entries for blocked link types, path escapes, and size budgets", () => {

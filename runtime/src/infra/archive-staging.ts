@@ -147,10 +147,13 @@ export async function mergeExtractedTreeIntoDestination(params: {
   sourceDir: string;
   destinationDir: string;
   destinationRealDir: string;
+  /** Stops the merge between entries, so an extraction that timed out writes nothing more. */
+  signal?: AbortSignal;
 }): Promise<void> {
   const walk = async (currentSourceDir: string): Promise<void> => {
     const entries = await fs.readdir(currentSourceDir, { withFileTypes: true });
     for (const entry of entries) {
+      params.signal?.throwIfAborted();
       const sourcePath = path.join(currentSourceDir, entry.name);
       const relPath = path.relative(params.sourceDir, sourcePath);
       const originalPath = relPath.split(path.sep).join("/");

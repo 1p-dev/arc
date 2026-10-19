@@ -19,6 +19,7 @@ import {
 import { sameFileIdentity } from "./file-identity.js";
 import { openFileWithinRoot, openWritableFileWithinRoot, SafeOpenError } from "./fs-safe.js";
 import { isNotFoundPathError } from "./path-guards.js";
+import { withTimeout } from "./timeout.js";
 
 // JSZip (with pako and its stream shims, about 65 modules) loads on the first zip
 // extraction. The light helpers here (`fileExists`, `resolveArchiveKind`) are imported
@@ -131,22 +132,6 @@ export async function resolvePackedRootDir(extractDir: string, options?: Resolve
     throw new Error("unexpected archive layout (no package dir found)");
   }
   return path.join(extractDir, onlyDir);
-}
-
-export async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
-  }
 }
 
 type ResolvedArchiveExtractLimits = Required<ArchiveExtractLimits>;
@@ -429,6 +414,7 @@ async function extractZip(params: {
   destDir: string;
   stripComponents?: number;
   limits?: ArchiveExtractLimits;
+  signal: AbortSignal;
 }): Promise<void> {
   const limits = resolveExtractLimits(params.limits);
   const destinationRealDir = await prepareArchiveDestinationDir(params.destDir);
@@ -448,6 +434,8 @@ async function extractZip(params: {
   const budget = createByteBudgetTracker(limits);
 
   for (const entry of entries) {
+    // Stop between entries once the deadline passes, so nothing more is written.
+    params.signal.throwIfAborted();
     const output = resolveZipOutputPath({
       entryPath: entry.name,
       strip,
@@ -549,10 +537,13 @@ export async function extractArchive(params: {
     throw new Error(`unsupported archive: ${params.archivePath}`);
   }
 
+  // The deadline aborts the extraction as well as the wait for it: both kinds check the
+  // signal between entries, and a tar's staged tree is not merged once it has passed.
+  // Until 2026-10-18 the wait alone timed out and the extraction kept writing into destDir.
   const label = kind === "zip" ? "extract zip" : "extract tar";
   if (kind === "tar") {
     await withTimeout(
-      (async () => {
+      async (signal) => {
         const limits = resolveExtractLimits(params.limits);
         const stat = await fs.stat(params.archivePath);
         if (stat.size > limits.maxArchiveBytes) {
@@ -581,6 +572,7 @@ export async function extractArchive(params: {
               strict: true,
               onReadEntry(entry) {
                 try {
+                  signal.throwIfAborted();
                   checkTarEntrySafety(readTarEntryInfo(entry));
                 } catch (err) {
                   const error = err instanceof Error ? err : new Error(String(err));
@@ -591,29 +583,31 @@ export async function extractArchive(params: {
                 }
               },
             });
+            signal.throwIfAborted();
             await mergeExtractedTreeIntoDestination({
               sourceDir: stagingDir,
               destinationDir: destinationRealDir,
               destinationRealDir,
+              signal,
             });
           },
         });
-      })(),
-      params.timeoutMs,
-      label,
+      },
+      { timeoutMs: params.timeoutMs, label },
     );
     return;
   }
 
   await withTimeout(
-    extractZip({
-      archivePath: params.archivePath,
-      destDir: params.destDir,
-      stripComponents: params.stripComponents,
-      limits: params.limits,
-    }),
-    params.timeoutMs,
-    label,
+    (signal) =>
+      extractZip({
+        archivePath: params.archivePath,
+        destDir: params.destDir,
+        stripComponents: params.stripComponents,
+        limits: params.limits,
+        signal,
+      }),
+    { timeoutMs: params.timeoutMs, label },
   );
 }
 

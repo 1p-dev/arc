@@ -363,4 +363,31 @@ describe("archive utils", () => {
       ).rejects.toThrow(/absolute|drive path|escapes destination/i);
     });
   });
+
+  it.each(["zip", "tar"] as const)(
+    "stops a %s extraction at its deadline instead of writing on after the rejection",
+    async (ext) => {
+      await withArchiveCase(ext, async ({ workDir, archivePath, extractDir }) => {
+        await writePackageArchive({ ext, workDir, archivePath, fileName: "late.txt", content: "late" });
+        // Hold the extraction's first step past the deadline, so the deadline
+        // passes while the extraction is still running.
+        const realStat = fs.stat.bind(fs);
+        const stat = vi.spyOn(fs, "stat").mockImplementationOnce(async (...args: Parameters<typeof fs.stat>) => {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          return await realStat(...args);
+        });
+        try {
+          await expect(extractArchive({ archivePath, destDir: extractDir, timeoutMs: 20 })).rejects.toMatchObject({
+            name: "TimeoutError",
+            message: `extract ${ext} timed out after 20ms`,
+          });
+          // Give a still-running extraction ample time to land before looking.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        } finally {
+          stat.mockRestore();
+        }
+        await expectPathMissing(path.join(extractDir, "package", "late.txt"));
+      });
+    },
+  );
 });
