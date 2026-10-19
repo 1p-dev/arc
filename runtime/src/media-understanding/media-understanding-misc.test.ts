@@ -52,6 +52,25 @@ describe("media understanding attachments SSRF", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("skips a remote attachment whose download outlasts its timeout, body included", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined;
+      // Headers arrive at once; the body never finishes.
+      return new Response(new ReadableStream({ start() {} }), { status: 200 });
+    });
+    globalThis.fetch = withFetchPreconnect(fetchSpy);
+
+    const cache = new MediaAttachmentCache([{ index: 0, url: "https://93.184.216.34/slow.jpg" }]);
+
+    await expect(cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 20 })).rejects.toMatchObject({
+      name: "MediaUnderstandingSkipError",
+      reason: "timeout",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(requestSignal?.reason).toMatchObject({ name: "TimeoutError" });
+  });
+
   it("reads local attachments inside configured roots", async () => {
     await withTempRoot("player-one-media-cache-allowed-", async (base) => {
       const allowedRoot = path.join(base, "allowed");

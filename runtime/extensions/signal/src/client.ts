@@ -1,6 +1,6 @@
 import { resolveFetch } from "player-one/plugin-sdk/infra-runtime";
 import { generateSecureUuid } from "player-one/plugin-sdk/infra-runtime";
-import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 
 export type SignalRpcOptions = {
   baseUrl: string;
@@ -80,20 +80,24 @@ export async function signalRpcRequest<T = unknown>(
     params,
     id,
   });
-  const res = await fetchWithTimeout(
-    `${baseUrl}/api/v1/rpc`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
+  const fetchImpl = getRequiredFetch();
+  // The deadline covers reading the reply, not only its headers.
+  const res = await withTimeout(
+    async (signal) => {
+      const response = await fetchImpl(`${baseUrl}/api/v1/rpc`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal,
+      });
+      return { status: response.status, text: response.status === 201 ? "" : await response.text() };
     },
-    opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    getRequiredFetch(),
+    { timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: "Signal RPC" },
   );
   if (res.status === 201) {
     return undefined as T;
   }
-  const text = await res.text();
+  const text = res.text;
   if (!text) {
     throw new Error(`Signal RPC empty response (status ${res.status})`);
   }
@@ -112,7 +116,11 @@ export async function signalCheck(
 ): Promise<{ ok: boolean; status?: number | null; error?: string | null }> {
   const normalized = normalizeBaseUrl(baseUrl);
   try {
-    const res = await fetchWithTimeout(`${normalized}/api/v1/check`, { method: "GET" }, timeoutMs, getRequiredFetch());
+    const fetchImpl = getRequiredFetch();
+    const res = await withTimeout((signal) => fetchImpl(`${normalized}/api/v1/check`, { method: "GET", signal }), {
+      timeoutMs,
+      label: "Signal check",
+    });
     if (!res.ok) {
       return { ok: false, status: res.status, error: `HTTP ${res.status}` };
     }

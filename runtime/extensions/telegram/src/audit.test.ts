@@ -2,18 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let collectTelegramUnmentionedGroupIds: typeof import("./audit.js").collectTelegramUnmentionedGroupIds;
 let auditTelegramGroupMembership: typeof import("./audit.js").auditTelegramGroupMembership;
-const fetchWithTimeoutMock = vi.hoisted(() => vi.fn());
+const fetchMock = vi.hoisted(() => vi.fn());
 
-vi.mock("player-one/plugin-sdk/text-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("player-one/plugin-sdk/text-runtime")>();
+vi.mock("./fetch.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./fetch.js")>();
   return {
     ...actual,
-    fetchWithTimeout: fetchWithTimeoutMock,
+    resolveTelegramFetch: () => fetchMock,
   };
 });
 
 function mockGetChatMemberStatus(status: string) {
-  fetchWithTimeoutMock.mockResolvedValueOnce(
+  fetchMock.mockResolvedValueOnce(
     new Response(JSON.stringify({ ok: true, result: { status } }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -34,7 +34,7 @@ describe("telegram audit", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ collectTelegramUnmentionedGroupIds, auditTelegramGroupMembership } = await import("./audit.js"));
-    fetchWithTimeoutMock.mockReset();
+    fetchMock.mockReset();
   });
 
   it("collects unmentioned numeric group ids and flags wildcard", async () => {

@@ -1,5 +1,5 @@
 import { isRecord } from "player-one/plugin-sdk/text-runtime";
-import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import type {
   AuditTelegramGroupMembershipParams,
   TelegramGroupMembershipAudit,
@@ -26,8 +26,15 @@ export async function auditTelegramGroupMembershipImpl(
   for (const chatId of params.groupIds) {
     try {
       const url = `${base}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(String(params.botId))}`;
-      const res = await fetchWithTimeout(url, {}, params.timeoutMs, fetcher);
-      const json = (await res.json()) as TelegramApiOk<{ status?: string }> | TelegramApiErr;
+      // The deadline covers reading the reply, not only its headers.
+      const res = await withTimeout(
+        async (signal) => {
+          const response = await fetcher(url, { signal });
+          return { ok: response.ok, status: response.status, json: (await response.json()) as unknown };
+        },
+        { timeoutMs: params.timeoutMs, label: "Telegram getChatMember" },
+      );
+      const json = res.json as TelegramApiOk<{ status?: string }> | TelegramApiErr;
       if (!res.ok || !isRecord(json) || !json.ok) {
         const desc =
           isRecord(json) && !json.ok && typeof json.description === "string"

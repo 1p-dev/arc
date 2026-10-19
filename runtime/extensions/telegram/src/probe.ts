@@ -1,5 +1,5 @@
 import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
-import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import type { TelegramNetworkConfig } from "../runtime-api.js";
 import { resolveTelegramApiBase, resolveTelegramFetch } from "./fetch.js";
 import { makeProxyFetch } from "./proxy.js";
@@ -112,7 +112,7 @@ export async function probeTelegram(
   };
 
   try {
-    let meRes: Response | null = null;
+    let meRes: { ok: boolean; status: number; body: { json: unknown } | { readError: unknown } } | null = null;
     let fetchError: unknown = null;
 
     // Retry loop for initial connection (handles network/DNS startup races)
@@ -122,11 +122,18 @@ export async function probeTelegram(
         break;
       }
       try {
-        meRes = await fetchWithTimeout(
-          `${base}/getMe`,
-          {},
-          Math.max(1, Math.min(timeoutBudgetMs, remainingBudgetMs)),
-          fetcher,
+        // The deadline covers reading the reply. A reply that cannot be read fails the
+        // probe after the loop, as before, instead of being retried.
+        meRes = await withTimeout(
+          async (signal) => {
+            const response = await fetcher(`${base}/getMe`, { signal });
+            const body = await response.json().then(
+              (json: unknown) => ({ json }),
+              (readError: unknown) => ({ readError }),
+            );
+            return { ok: response.ok, status: response.status, body };
+          },
+          { timeoutMs: Math.max(1, Math.min(timeoutBudgetMs, remainingBudgetMs)), label: "Telegram getMe" },
         );
         break;
       } catch (err) {
@@ -148,7 +155,10 @@ export async function probeTelegram(
       throw fetchError ?? new Error(`probe timed out after ${timeoutBudgetMs}ms`);
     }
 
-    const meJson = (await meRes.json()) as {
+    if ("readError" in meRes.body) {
+      throw meRes.body.readError;
+    }
+    const meJson = meRes.body.json as {
       ok?: boolean;
       description?: string;
       result?: {
@@ -181,13 +191,17 @@ export async function probeTelegram(
     try {
       const webhookRemainingBudgetMs = resolveRemainingBudgetMs();
       if (webhookRemainingBudgetMs > 0) {
-        const webhookRes = await fetchWithTimeout(
-          `${base}/getWebhookInfo`,
-          {},
-          Math.max(1, Math.min(timeoutBudgetMs, webhookRemainingBudgetMs)),
-          fetcher,
+        const webhookRes = await withTimeout(
+          async (signal) => {
+            const response = await fetcher(`${base}/getWebhookInfo`, { signal });
+            return { ok: response.ok, json: (await response.json()) as unknown };
+          },
+          {
+            timeoutMs: Math.max(1, Math.min(timeoutBudgetMs, webhookRemainingBudgetMs)),
+            label: "Telegram getWebhookInfo",
+          },
         );
-        const webhookJson = (await webhookRes.json()) as {
+        const webhookJson = webhookRes.json as {
           ok?: boolean;
           result?: { url?: string; has_custom_certificate?: boolean };
         };

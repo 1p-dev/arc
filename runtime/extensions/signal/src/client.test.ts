@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchWithTimeoutMock = vi.fn();
+const fetchMock = vi.fn();
 const resolveFetchMock = vi.fn();
 
 vi.mock("player-one/plugin-sdk/infra-runtime", () => ({
@@ -9,7 +9,7 @@ vi.mock("player-one/plugin-sdk/infra-runtime", () => ({
 }));
 
 vi.mock("player-one/plugin-sdk/text-runtime", () => ({
-  fetchWithTimeout: (...args: unknown[]) => fetchWithTimeoutMock(...args),
+  withTimeout: async (work: (signal: AbortSignal) => Promise<unknown>) => await work(new AbortController().signal),
 }));
 
 let signalRpcRequest: typeof import("./client.js").signalRpcRequest;
@@ -25,14 +25,12 @@ describe("signalRpcRequest", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
-    resolveFetchMock.mockReturnValue(vi.fn());
+    resolveFetchMock.mockReturnValue(fetchMock);
     ({ signalRpcRequest } = await import("./client.js"));
   });
 
   it("returns parsed RPC result", async () => {
-    fetchWithTimeoutMock.mockResolvedValueOnce(
-      rpcResponse({ jsonrpc: "2.0", result: { version: "0.13.22" }, id: "test-id" }),
-    );
+    fetchMock.mockResolvedValueOnce(rpcResponse({ jsonrpc: "2.0", result: { version: "0.13.22" }, id: "test-id" }));
 
     const result = await signalRpcRequest<{ version: string }>("version", undefined, {
       baseUrl: "http://127.0.0.1:8080",
@@ -42,7 +40,7 @@ describe("signalRpcRequest", () => {
   });
 
   it("throws a wrapped error when RPC response JSON is malformed", async () => {
-    fetchWithTimeoutMock.mockResolvedValueOnce(rpcResponse("not-json", 502));
+    fetchMock.mockResolvedValueOnce(rpcResponse("not-json", 502));
 
     await expect(
       signalRpcRequest("version", undefined, {
@@ -55,7 +53,7 @@ describe("signalRpcRequest", () => {
   });
 
   it("throws when RPC response envelope has neither result nor error", async () => {
-    fetchWithTimeoutMock.mockResolvedValueOnce(rpcResponse({ jsonrpc: "2.0", id: "test-id" }));
+    fetchMock.mockResolvedValueOnce(rpcResponse({ jsonrpc: "2.0", id: "test-id" }));
 
     await expect(
       signalRpcRequest("version", undefined, {

@@ -23,6 +23,5 @@ export * from "../shared/scoped-expiring-id-cache.js";
 export * from "../terminal/safe-text.js";
 export * from "../utils.js";
 export * from "../utils/chunk-items.js";
-export * from "../utils/fetch-timeout.js";
 export * from "../utils/reaction-level.js";
 export { deadlineSignal, TimeoutError, withTimeout, type Deadline, type DeadlineOptions } from "../infra/timeout.js";

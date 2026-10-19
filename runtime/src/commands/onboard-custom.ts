@@ -4,8 +4,8 @@ import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { isSecretRef, type SecretInput } from "../config/types.secrets.js";
+import { withTimeout } from "../infra/timeout.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { fetchWithTimeout } from "../utils/fetch-timeout.js";
 import { normalizeSecretInput, normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { ensureApiKeyFromEnvOrPrompt } from "./auth-choice.apply-helpers.js";
@@ -322,17 +322,19 @@ async function requestVerification(params: {
   body: Record<string, unknown>;
 }): Promise<VerificationResult> {
   try {
-    const res = await fetchWithTimeout(
-      params.endpoint,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...params.headers,
-        },
-        body: JSON.stringify(params.body),
-      },
-      VERIFY_TIMEOUT_MS,
+    // Only the status is read, so the deadline covers the request and its headers.
+    const res = await withTimeout(
+      (signal) =>
+        fetch(params.endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...params.headers,
+          },
+          body: JSON.stringify(params.body),
+          signal,
+        }),
+      { timeoutMs: VERIFY_TIMEOUT_MS, label: "custom provider verification" },
     );
     return { ok: res.ok, status: res.status };
   } catch (error) {

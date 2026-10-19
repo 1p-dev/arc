@@ -1,6 +1,6 @@
 import type { BaseProbeResult } from "player-one/plugin-sdk/channel-contract";
 import { resolveFetch } from "player-one/plugin-sdk/infra-runtime";
-import { fetchWithTimeout } from "player-one/plugin-sdk/text-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { normalizeDiscordToken } from "./token.js";
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
@@ -43,26 +43,37 @@ async function fetchDiscordApplicationMe(
     if (!appResponse || !appResponse.ok) {
       return undefined;
     }
-    return (await appResponse.json()) as { id?: string; flags?: number };
+    return appResponse.json;
   } catch {
     return undefined;
   }
 }
 
+type DiscordApplicationMeResponse = { ok: true; json: { id?: string; flags?: number } } | { ok: false };
+
 async function fetchDiscordApplicationMeResponse(
   token: string,
   timeoutMs: number,
   fetcher: typeof fetch,
-): Promise<Response | undefined> {
+): Promise<DiscordApplicationMeResponse | undefined> {
   const normalized = normalizeDiscordToken(token, "channels.discord.token");
   if (!normalized) {
     return undefined;
   }
-  return await fetchWithTimeout(
-    `${DISCORD_API_BASE}/oauth2/applications/@me`,
-    { headers: { Authorization: `Bot ${normalized}` } },
-    timeoutMs,
-    getResolvedFetch(fetcher),
+  const fetchImpl = getResolvedFetch(fetcher);
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout(
+    async (signal): Promise<DiscordApplicationMeResponse> => {
+      const response = await fetchImpl(`${DISCORD_API_BASE}/oauth2/applications/@me`, {
+        headers: { Authorization: `Bot ${normalized}` },
+        signal,
+      });
+      if (!response.ok) {
+        return { ok: false };
+      }
+      return { ok: true, json: (await response.json()) as { id?: string; flags?: number } };
+    },
+    { timeoutMs, label: "Discord application lookup" },
   );
 }
 
@@ -131,18 +142,25 @@ export async function probeDiscord(
     };
   }
   try {
-    const res = await fetchWithTimeout(
-      `${DISCORD_API_BASE}/users/@me`,
-      { headers: { Authorization: `Bot ${normalized}` } },
-      timeoutMs,
-      getResolvedFetch(fetcher),
+    const fetchImpl = getResolvedFetch(fetcher);
+    // The deadline covers reading the reply, not only its headers.
+    const res = await withTimeout(
+      async (signal) => {
+        const response = await fetchImpl(`${DISCORD_API_BASE}/users/@me`, {
+          headers: { Authorization: `Bot ${normalized}` },
+          signal,
+        });
+        const body = response.ok ? ((await response.json()) as { id?: string; username?: string }) : undefined;
+        return { ok: response.ok, status: response.status, body };
+      },
+      { timeoutMs, label: "Discord getMe" },
     );
-    if (!res.ok) {
+    if (!res.ok || !res.body) {
       result.status = res.status;
       result.error = `getMe failed (${res.status})`;
       return { ...result, elapsedMs: Date.now() - started };
     }
-    const json = (await res.json()) as { id?: string; username?: string };
+    const json = res.body;
     result.ok = true;
     result.bot = {
       id: json.id ?? null,
@@ -204,11 +222,8 @@ export async function fetchDiscordApplicationId(
     if (!res) {
       return undefined;
     }
-    if (res.ok) {
-      const json = (await res.json()) as { id?: string };
-      if (json?.id) {
-        return json.id;
-      }
+    if (res.ok && res.json?.id) {
+      return res.json.id;
     }
     // Non-ok HTTP response (401, 403, etc.) — fail fast so credential
     // errors surface immediately rather than being masked by the fallback.

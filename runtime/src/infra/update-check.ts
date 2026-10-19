@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { runCommandWithTimeout } from "../process/exec.js";
-import { fetchWithTimeout } from "../utils/fetch-timeout.js";
 import { detectPackageManager as detectPackageManagerImpl } from "./detect-package-manager.js";
+import { withTimeout } from "./timeout.js";
 import { channelToNpmTag, type UpdateChannel } from "./update-channels.js";
 
 export type PackageManager = "pnpm" | "bun" | "npm" | "unknown";
@@ -289,15 +289,20 @@ export async function fetchNpmTagVersion(params: { tag: string; timeoutMs?: numb
   const timeoutMs = params?.timeoutMs ?? 3500;
   const tag = params.tag;
   try {
-    const res = await fetchWithTimeout(
-      `https://registry.npmjs.org/player-one/${encodeURIComponent(tag)}`,
-      {},
-      Math.max(250, timeoutMs),
+    // The deadline covers reading the registry's reply, not only its headers.
+    const res = await withTimeout(
+      async (signal) => {
+        const response = await fetch(`https://registry.npmjs.org/player-one/${encodeURIComponent(tag)}`, { signal });
+        return response.ok
+          ? { ok: true as const, json: (await response.json()) as { version?: unknown } }
+          : { ok: false as const, status: response.status };
+      },
+      { timeoutMs: Math.max(250, timeoutMs), label: "npm registry lookup" },
     );
     if (!res.ok) {
       return { tag, version: null, error: `HTTP ${res.status}` };
     }
-    const json = (await res.json()) as { version?: unknown };
+    const json = res.json;
     const version = typeof json?.version === "string" ? json.version : null;
     return { tag, version };
   } catch (err) {

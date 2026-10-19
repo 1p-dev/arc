@@ -1,5 +1,5 @@
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
-import { fetchWithTimeout } from "../utils/fetch-timeout.js";
+import { withTimeout } from "../infra/timeout.js";
 import {
   ZAI_CN_BASE_URL,
   ZAI_CODING_CN_BASE_URL,
@@ -29,6 +29,24 @@ type ProbeResult =
       errorMessage?: string;
     };
 
+async function readZaiError(res: Response): Promise<{ errorCode?: string; errorMessage?: string }> {
+  try {
+    const json = (await res.json()) as {
+      error?: { code?: unknown; message?: unknown };
+      msg?: unknown;
+      message?: unknown;
+    };
+    const code = json?.error?.code;
+    const msg = json?.error?.message ?? json?.msg ?? json?.message;
+    return {
+      errorCode: typeof code === "string" ? code : typeof code === "number" ? String(code) : undefined,
+      errorMessage: typeof msg === "string" ? msg : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 async function probeZaiChatCompletions(params: {
   baseUrl: string;
   apiKey: string;
@@ -36,53 +54,32 @@ async function probeZaiChatCompletions(params: {
   timeoutMs: number;
   fetchFn?: typeof fetch;
 }): Promise<ProbeResult> {
+  const fetchFn = params.fetchFn ?? fetch;
   try {
-    const res = await fetchWithTimeout(
-      `${params.baseUrl}/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${params.apiKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          model: params.modelId,
-          stream: false,
-          max_tokens: 1,
-          messages: [{ role: "user", content: "ping" }],
-        }),
+    // The deadline covers reading the error reply, not only its headers.
+    return await withTimeout(
+      async (signal): Promise<ProbeResult> => {
+        const res = await fetchFn(`${params.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${params.apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: params.modelId,
+            stream: false,
+            max_tokens: 1,
+            messages: [{ role: "user", content: "ping" }],
+          }),
+          signal,
+        });
+        if (res.ok) {
+          return { ok: true };
+        }
+        return { ok: false, status: res.status, ...(await readZaiError(res)) };
       },
-      params.timeoutMs,
-      params.fetchFn,
+      { timeoutMs: params.timeoutMs, label: "Z.AI endpoint probe" },
     );
-
-    if (res.ok) {
-      return { ok: true };
-    }
-
-    let errorCode: string | undefined;
-    let errorMessage: string | undefined;
-    try {
-      const json = (await res.json()) as {
-        error?: { code?: unknown; message?: unknown };
-        msg?: unknown;
-        message?: unknown;
-      };
-      const code = json?.error?.code;
-      const msg = json?.error?.message ?? json?.msg ?? json?.message;
-      if (typeof code === "string") {
-        errorCode = code;
-      } else if (typeof code === "number") {
-        errorCode = String(code);
-      }
-      if (typeof msg === "string") {
-        errorMessage = msg;
-      }
-    } catch {
-      // ignore
-    }
-
-    return { ok: false, status: res.status, errorCode, errorMessage };
   } catch {
     return { ok: false };
   }
