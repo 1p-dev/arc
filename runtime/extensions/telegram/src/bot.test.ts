@@ -10,6 +10,15 @@ import { expectChannelInboundContextContract as expectInboundContextContract } f
 import { clearPluginInteractiveHandlers, registerPluginInteractiveHandler } from "../../../src/plugins/interactive.js";
 import { escapeRegExp, formatEnvelopeTimestamp } from "../../../test/helpers/envelope-timestamp.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
+
+/**
+ * The bot registers its commands asynchronously after start-up. vi.waitFor gives up
+ * after one second by default, which a loaded battery runner can exceed (seen on
+ * 2026-10-19); ten seconds still fails a bot that never registers.
+ */
+function waitForBotStartup(check: () => void): Promise<void> {
+  return vi.waitFor(check, { timeout: 10_000 });
+}
 const {
   answerCallbackQuerySpy,
   commandSpy,
@@ -150,7 +159,7 @@ describe("createTelegramBot", () => {
       },
     });
 
-    await vi.waitFor(() => {
+    await waitForBotStartup(() => {
       expect(setMyCommandsSpy).toHaveBeenCalled();
     });
 
@@ -193,7 +202,7 @@ describe("createTelegramBot", () => {
       },
     });
 
-    await vi.waitFor(() => {
+    await waitForBotStartup(() => {
       expect(setMyCommandsSpy).toHaveBeenCalled();
     });
 
@@ -238,7 +247,7 @@ describe("createTelegramBot", () => {
 
     createTelegramBot({ token: "tok" });
 
-    await vi.waitFor(() => {
+    await waitForBotStartup(() => {
       expect(setMyCommandsSpy).toHaveBeenCalled();
     });
 
@@ -1034,7 +1043,7 @@ describe("createTelegramBot", () => {
       }
       expect(flushTimer).toBeTypeOf("function");
       await flushTimer?.();
-      await vi.waitFor(() => {
+      await waitForBotStartup(() => {
         expect(replySpy).toHaveBeenCalledTimes(1);
       });
 
@@ -1115,7 +1124,7 @@ describe("createTelegramBot", () => {
         await flushTimer?.();
       }
 
-      await vi.waitFor(() => {
+      await waitForBotStartup(() => {
         expect(replySpy).toHaveBeenCalledTimes(2);
       });
       const threadIds = replySpy.mock.calls
