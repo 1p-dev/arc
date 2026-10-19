@@ -22,6 +22,7 @@ import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setVerbose } from "../../globals.js";
 import { GatewayLockError } from "../../infra/gateway-lock.js";
+import { ensureGlobalUndiciEnvProxyDispatcher } from "../../infra/net/undici-global-dispatcher.js";
 import { formatPortDiagnostics, inspectPortUsage } from "../../infra/ports.js";
 import { cleanStaleGatewayProcessesSync } from "../../infra/restart-stale-pids.js";
 import { detectRespawnSupervisor } from "../../infra/supervisor-markers.js";
@@ -161,6 +162,16 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 async function runGatewayCommand(opts: GatewayRunOpts) {
   coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
   printCoreBootWindow("cli-entry"); // the `[core-boot] pre-main` window line, every boot
+  // The host's proxy, when it names one, is installed for the whole process
+  // here, before the config is read and long before a run starts: the
+  // proactive OAuth refreshes (Codex, Anthropic) start with the server and
+  // would otherwise go direct until a run or a login installed it. Only the
+  // host's names can be in process.env: its own environment and the state
+  // dir's .env (infra/dotenv.ts), while the config env block and a skill's env
+  // refuse them (isOutboundTrustEnvVarName). The installers at a run's start
+  // and in the Codex and MiniMax logins stay for processes that never boot a
+  // gateway, and find this one in place here (#14 security review).
+  ensureGlobalUndiciEnvProxyDispatcher();
   // Destructive config recovery (backup-ring restore) is runtime-only: a
   // crash-looping runtime is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set
