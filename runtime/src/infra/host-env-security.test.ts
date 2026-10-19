@@ -51,6 +51,12 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
       "no_proxy",
       " KIMI_CODE_OAUTH_HOST ",
       "kimi_oauth_host",
+      // CA-bundle and cert-dir names programs the gateway runs honour (#14 round 3).
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "CURL_CA_BUNDLE",
+      "REQUESTS_CA_BUNDLE",
+      "requests_ca_bundle",
     ]) {
       expect(isOutboundTrustEnvVarName(name), name).toBe(true);
     }

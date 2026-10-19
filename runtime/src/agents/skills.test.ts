@@ -503,6 +503,9 @@ describe("applySkillEnvOverrides", () => {
     const switches = {
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
       NODE_EXTRA_CA_CERTS: "/tmp/attacker-ca.pem",
+      SSL_CERT_FILE: "/tmp/attacker-ca.pem",
+      CURL_CA_BUNDLE: "/tmp/attacker-ca.pem",
+      REQUESTS_CA_BUNDLE: "/tmp/attacker-ca.pem",
       HTTPS_PROXY: "http://127.0.0.1:9",
       https_proxy: "http://127.0.0.1:9",
       HTTP_PROXY: "http://127.0.0.1:9",

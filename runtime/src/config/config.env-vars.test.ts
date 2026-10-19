@@ -192,6 +192,10 @@ describe("config env vars", () => {
     const switches = [
       "NODE_TLS_REJECT_UNAUTHORIZED",
       "NODE_EXTRA_CA_CERTS",
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "CURL_CA_BUNDLE",
+      "REQUESTS_CA_BUNDLE",
       "HTTPS_PROXY",
       "https_proxy",
       "HTTP_PROXY",

@@ -77,7 +77,9 @@ function normalizeHostOverrideEnvVarKey(rawKey: string): string | null {
 
 /**
  * Names that decide where the gateway's own outbound requests go, or whom they
- * trust: certificate checking and extra CAs, the proxy variables undici and
+ * trust: certificate checking and extra CAs (Node's own, and the CA-bundle and
+ * cert-dir names OpenSSL, curl and the Python requests library read, which
+ * programs the gateway runs such as uv honour), the proxy variables undici and
  * child processes read (net/proxy-env.ts owns those), and the hosts pi's Kimi
  * Code module sends an OAuth refresh token to. Node reads
  * NODE_TLS_REJECT_UNAUTHORIZED from process.env on every new connection, and a
@@ -91,6 +93,10 @@ function normalizeHostOverrideEnvVarKey(rawKey: string): string | null {
 const OUTBOUND_TRUST_ENV_KEYS: ReadonlySet<string> = new Set([
   "NODE_TLS_REJECT_UNAUTHORIZED",
   "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "CURL_CA_BUNDLE",
+  "REQUESTS_CA_BUNDLE",
   "NO_PROXY",
   ...PROXY_ENV_KEYS.map((key) => key.toUpperCase()),
   "KIMI_CODE_OAUTH_HOST",
