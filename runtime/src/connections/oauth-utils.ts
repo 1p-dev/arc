@@ -73,19 +73,16 @@ export async function readBoundedResponseText(
   }
 }
 
-export async function fetchBoundedWithTimeout(
+/**
+ * Fetch and read the reply within the response cap, under `signal`. Callers run
+ * it inside infra/timeout.ts's withTimeout, so the deadline covers the read.
+ */
+export async function fetchBoundedText(
   fetchImplementation: typeof globalThis.fetch,
   url: string,
   init: RequestInit,
-  timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<{ response: Response; text: string }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  timeout.unref?.();
-  try {
-    const response = await fetchImplementation(url, { ...init, signal: controller.signal });
-    return { response, text: await readBoundedResponseText(response) };
-  } finally {
-    clearTimeout(timeout);
-  }
+  const response = await fetchImplementation(url, { ...init, signal });
+  return { response, text: await readBoundedResponseText(response) };
 }

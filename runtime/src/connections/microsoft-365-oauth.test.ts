@@ -197,6 +197,33 @@ describe("requestMicrosoft365Token", () => {
   });
 });
 
+describe("requestMicrosoft365Token under its deadline", () => {
+  it("reads a token reply that never finishes as unreachable, with the deadline as its cause", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined;
+      // Headers arrive at once; the body never finishes.
+      return new Response(new ReadableStream({ start() {} }), { status: 200 });
+    });
+
+    const error = await requestMicrosoft365Token({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      timeoutMs: 20,
+      tenant: "common",
+      clientId: "c",
+      clientSecret: "s", // secret-scan-ok: fixture
+      scopes: [...MICROSOFT_365_MAIL_SCOPES],
+      grant: { type: "refresh_token", refreshToken: "r" }, // secret-scan-ok: fixture
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      message: "token_endpoint_unreachable",
+      cause: { name: "TimeoutError", message: "Microsoft 365 token request timed out after 20ms" },
+    });
+    expect(requestSignal?.aborted).toBe(true);
+  });
+});
+
 describe("Microsoft365AccessTokenProjector", () => {
   function projector(
     endpoint: ReturnType<typeof tokenEndpoint>,

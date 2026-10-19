@@ -1,3 +1,4 @@
+import { withTimeout } from "../infra/timeout.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
@@ -9,7 +10,7 @@ import {
   parseVaultRef,
   uniqueStrings,
 } from "./google-workspace-config.js";
-import { fetchBoundedWithTimeout, oauthCompletionHtml } from "./oauth-utils.js";
+import { fetchBoundedText, oauthCompletionHtml } from "./oauth-utils.js";
 import {
   PLAYER_ONE_TEST_SERVICE_ADAPTER_ID,
   PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER,
@@ -588,15 +589,22 @@ async function exchangeCode(input: {
     code: input.code,
     redirect_uri: input.callbackUrl,
   });
-  const { response, text } = await fetchBoundedWithTimeout(
-    input.fetch,
-    tokenUrl.toString(),
+  const { response, text } = await withTimeout(
+    (signal) =>
+      fetchBoundedText(
+        input.fetch,
+        tokenUrl.toString(),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        },
+        signal,
+      ),
     {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      timeoutMs: input.timeoutMs,
+      label: "test service token exchange",
     },
-    input.timeoutMs,
   );
   let payload: Record<string, unknown>;
   try {
@@ -833,15 +841,22 @@ async function disconnect(
     const receiver = receiverUrl(deps.env ?? process.env);
     const body = new URLSearchParams({ token: bundle.refreshToken }); // secret-scan-ok: runtime revocation
     try {
-      const result = await fetchBoundedWithTimeout(
-        deps.fetch ?? globalThis.fetch,
-        new URL("/oauth/revoke", receiver).toString(),
+      const result = await withTimeout(
+        (signal) =>
+          fetchBoundedText(
+            deps.fetch ?? globalThis.fetch,
+            new URL("/oauth/revoke", receiver).toString(),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body: body.toString(),
+            },
+            signal,
+          ),
         {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: body.toString(),
+          timeoutMs: deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+          label: "test service token revocation",
         },
-        deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
       );
       remoteRevocation = result.response.ok ? "revoked" : "failed";
     } catch {

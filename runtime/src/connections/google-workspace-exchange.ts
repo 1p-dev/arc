@@ -1,5 +1,6 @@
+import { withTimeout } from "../infra/timeout.js";
 import { optionalEmail, optionalText, type GoogleOAuthWebClient } from "./google-workspace-config.js";
-import { fetchBoundedWithTimeout } from "./oauth-utils.js";
+import { fetchBoundedText } from "./oauth-utils.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo";
@@ -43,15 +44,22 @@ export async function exchangeGoogleAuthorisationCode(input: {
     redirect_uri: input.callbackUrl,
     grant_type: "authorization_code",
   });
-  const { response, text } = await fetchBoundedWithTimeout(
-    input.fetch,
-    GOOGLE_TOKEN_ENDPOINT,
+  const { response, text } = await withTimeout(
+    (signal) =>
+      fetchBoundedText(
+        input.fetch,
+        GOOGLE_TOKEN_ENDPOINT,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        },
+        signal,
+      ),
     {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      timeoutMs: input.timeoutMs,
+      label: "Google token exchange",
     },
-    input.timeoutMs,
   );
   const payload = parseTokenResponse(text);
   if (!response.ok) {
@@ -100,11 +108,18 @@ export async function fetchGoogleAccountEmail(input: {
   accessToken: string;
 }): Promise<string | undefined> {
   try {
-    const { response, text } = await fetchBoundedWithTimeout(
-      input.fetch,
-      GOOGLE_USERINFO_ENDPOINT,
-      { method: "GET", headers: { Authorization: `Bearer ${input.accessToken}` } },
-      input.timeoutMs,
+    const { response, text } = await withTimeout(
+      (signal) =>
+        fetchBoundedText(
+          input.fetch,
+          GOOGLE_USERINFO_ENDPOINT,
+          { method: "GET", headers: { Authorization: `Bearer ${input.accessToken}` } },
+          signal,
+        ),
+      {
+        timeoutMs: input.timeoutMs,
+        label: "Google account email",
+      },
     );
     if (!response.ok) {
       return undefined;
@@ -125,15 +140,22 @@ export async function revokeGoogleRefreshToken(input: {
   refreshToken: string;
 }): Promise<"confirmed" | "unconfirmed"> {
   try {
-    const { response } = await fetchBoundedWithTimeout(
-      input.fetch,
-      GOOGLE_REVOKE_ENDPOINT,
+    const { response } = await withTimeout(
+      (signal) =>
+        fetchBoundedText(
+          input.fetch,
+          GOOGLE_REVOKE_ENDPOINT,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token: input.refreshToken }).toString(), // secret-scan-ok: trusted revocation request
+          },
+          signal,
+        ),
       {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ token: input.refreshToken }).toString(), // secret-scan-ok: trusted revocation request
+        timeoutMs: input.timeoutMs,
+        label: "Google token revocation",
       },
-      input.timeoutMs,
     );
     return response.ok ? "confirmed" : "unconfirmed";
   } catch {

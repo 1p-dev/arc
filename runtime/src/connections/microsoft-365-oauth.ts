@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { fetchBoundedWithTimeout } from "./oauth-utils.js";
+import { withTimeout } from "../infra/timeout.js";
+import { fetchBoundedText } from "./oauth-utils.js";
 
 /**
  * Microsoft 365 mailbox OAuth: the durable bundle the Vault keeps, the token
@@ -327,16 +328,23 @@ export async function requestMicrosoft365Token(input: {
   let response: Response;
   let text: string;
   try {
-    ({ response, text } = await fetchBoundedWithTimeout(
-      input.fetch,
-      microsoft365TokenEndpoint(input.tenant),
+    ({ response, text } = await withTimeout(
+      (signal) =>
+        fetchBoundedText(
+          input.fetch,
+          microsoft365TokenEndpoint(input.tenant),
+          {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString(),
+            redirect: "error",
+          },
+          signal,
+        ),
       {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
-        redirect: "error",
+        timeoutMs: input.timeoutMs,
+        label: "Microsoft 365 token request",
       },
-      input.timeoutMs,
     ));
   } catch (error) {
     throw new Error(
