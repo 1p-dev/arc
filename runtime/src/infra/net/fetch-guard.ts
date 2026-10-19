@@ -1,6 +1,6 @@
 import type { Dispatcher } from "undici";
 import { logWarn } from "../../logger.js";
-import { bindAbortRelay } from "../timeout.js";
+import { deadlineSignal } from "../timeout.js";
 import { hasProxyEnvConfigured } from "./proxy-env.js";
 import {
   closeDispatcher,
@@ -129,38 +129,31 @@ function retainSafeHeadersForCrossOriginRedirect(init?: RequestInit): RequestIni
   return { ...init, headers };
 }
 
-function buildAbortSignal(params: { timeoutMs?: number; signal?: AbortSignal }): {
+/**
+ * The request's signal: the caller's, plus the deadline when there is one. The
+ * deadline outlives the call that returns the response, so it covers reading
+ * the body until the caller releases it. A falsy timeoutMs has always meant no
+ * deadline here, so it is passed on as undefined rather than clamped to 1 ms.
+ */
+function buildAbortSignal(params: { url: string; timeoutMs?: number; signal?: AbortSignal }): {
   signal?: AbortSignal;
   cleanup: () => void;
 } {
   const { timeoutMs, signal } = params;
-  if (!timeoutMs && !signal) {
-    return { signal: undefined, cleanup: () => {} };
-  }
-
   if (!timeoutMs) {
     return { signal, cleanup: () => {} };
   }
+  const deadline = deadlineSignal({ timeoutMs, signal, label: `fetch ${describeFetchTarget(params.url)}` });
+  return { signal: deadline.signal, cleanup: deadline.clear };
+}
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(controller.abort.bind(controller), timeoutMs);
-  const onAbort = bindAbortRelay(controller);
-  if (signal) {
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
+/** The host a deadline names: routing metadata, never the path or query a secret can ride in. */
+function describeFetchTarget(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "request";
   }
-
-  const cleanup = () => {
-    clearTimeout(timeoutId);
-    if (signal) {
-      signal.removeEventListener("abort", onAbort);
-    }
-  };
-
-  return { signal: controller.signal, cleanup };
 }
 
 export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<GuardedFetchResult> {
@@ -176,6 +169,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
   const mode = resolveGuardedFetchMode(params);
 
   const { signal, cleanup } = buildAbortSignal({
+    url: params.url,
     timeoutMs: params.timeoutMs,
     signal: params.signal,
   });
