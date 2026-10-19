@@ -42,8 +42,10 @@ const turn = () => new Promise<void>((done) => realSetImmediate(done));
 // or starts, that block's afterAll or beforeAll. Each of those has its own
 // 60 s timeout, so one that long on its own still fails visibly, but a test and
 // its hooks that pass 60 s only together still trip the RPC timeout.
-// unit/vitest-event-loop-turns-between-tests.test.ts pins the poll phase and
-// the case of fake timers left installed.
+// That holds for tests that run one at a time; describe.concurrent is not
+// covered. unit/vitest-event-loop-turns-between-tests.test.ts catches the
+// likely regressions (no hook, a microtask hook, one turn, a fakeable
+// setImmediate), though not every inadequate hook.
 afterEach(async () => {
   await turn();
   await turn();

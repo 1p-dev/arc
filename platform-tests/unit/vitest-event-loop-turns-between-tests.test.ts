@@ -72,7 +72,8 @@ describe("a poll phase comes between a test that ends inside one and the next te
     // Wait without yielding until the threadpool has read this file's first
     // byte ("/") into the buffer, and a little longer for it to signal the
     // loop, so the completion is waiting when the test ends. Waiting for the
-    // read rather than for a fixed time keeps a slow runner from failing this.
+    // read rather than for a fixed time makes a slow runner much less likely to
+    // fail this; a threadpool thread paused for over 20 ms still could.
     const deadline = Date.now() + 10_000;
     while (buffer[0] === 0 && Date.now() < deadline) {
       sleepSync(1);
