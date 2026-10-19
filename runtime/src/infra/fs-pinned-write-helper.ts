@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FileIdentityStat } from "./file-identity.js";
-import { PYTHON_ISOLATED_FLAG, resolveSystemPython3 } from "./system-python.js";
+import { PYTHON_ISOLATED_FLAG, reportSystemPythonUnavailable, resolveSystemPython3 } from "./system-python.js";
 
 export type PinnedWriteInput =
   | { kind: "buffer"; data: string | Buffer; encoding?: BufferEncoding }
@@ -109,7 +109,16 @@ function resolvePinnedWritePython(): string {
   }
   // PLAYER_ONE_PINNED_WRITE_PYTHON is host-only (config and skill env refuse it),
   // so it is a trusted first choice ahead of the fixed system interpreters.
-  cachedPinnedWritePython = resolveSystemPython3([process.env.PLAYER_ONE_PINNED_WRITE_PYTHON]);
+  const resolved = resolveSystemPython3([process.env.PLAYER_ONE_PINNED_WRITE_PYTHON]);
+  if (!resolved) {
+    throw new Error(
+      reportSystemPythonUnavailable(
+        "pinned write helper",
+        "install python3 there, or set PLAYER_ONE_PINNED_WRITE_PYTHON in the host's environment",
+      ),
+    );
+  }
+  cachedPinnedWritePython = resolved;
   return cachedPinnedWritePython;
 }
 

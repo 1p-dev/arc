@@ -2,7 +2,11 @@ import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { playerOneConfigHomePath } from "../../canon/paths.js";
-import { PYTHON_ISOLATED_FLAG, resolveSystemPython3 } from "../../infra/system-python.js";
+import {
+  PYTHON_ISOLATED_FLAG,
+  reportSystemPythonUnavailable,
+  resolveSystemPython3,
+} from "../../infra/system-python.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
@@ -35,8 +39,12 @@ function resolveScanSkillScript(): string {
  * so a sitecustomize an agent principal drops on the image's PYTHONPATH cannot
  * run inside it (#14 review). scan_skill.py imports only the standard library.
  */
-export function buildSkillScanCommand(script: string, skillsDir: string): { command: string; args: string[] } {
-  return { command: resolveSystemPython3(), args: [PYTHON_ISOLATED_FLAG, script, skillsDir] };
+export function buildSkillScanCommand(
+  script: string,
+  skillsDir: string,
+): { command: string; args: string[] } | undefined {
+  const command = resolveSystemPython3();
+  return command ? { command, args: [PYTHON_ISOLATED_FLAG, script, skillsDir] } : undefined;
 }
 
 /**
@@ -75,8 +83,16 @@ async function verifyUntrustedSkills(
     let out = "";
     let err = "";
     let child;
+    const scan = buildSkillScanCommand(script, skillsDir);
+    if (!scan) {
+      reject(
+        new PackVerifyError(
+          `${reportSystemPythonUnavailable("forge skill scanner", "install python3 there")}; refusing to install unscanned skills`,
+        ),
+      );
+      return;
+    }
     try {
-      const scan = buildSkillScanCommand(script, skillsDir);
       child = spawn(scan.command, scan.args, { stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
       reject(new PackVerifyError(`could not launch python3 security scanner: ${textFromUnknown(e)}`));

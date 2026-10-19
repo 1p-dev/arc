@@ -1,12 +1,29 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { PYTHON_ISOLATED_FLAG, resolveSystemPython3 } from "./system-python.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({ warn: vi.fn() }));
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({ warn: logged.warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() }),
+}));
+
+const {
+  PYTHON_ISOLATED_FLAG,
+  SYSTEM_PYTHON_UNAVAILABLE_EVENT,
+  __testing,
+  reportSystemPythonUnavailable,
+  resolveSystemPython3,
+} = await import("./system-python.js");
 
 describe("resolveSystemPython3", () => {
   const made: string[] = [];
+  beforeEach(() => {
+    logged.warn.mockClear();
+    __testing.resetReported();
+  });
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const dir of made.splice(0)) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -25,13 +42,32 @@ describe("resolveSystemPython3", () => {
     expect(resolveSystemPython3([extra])).toBe(extra);
   });
 
-  it("skips a non-executable or absent extra candidate", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "system-python-"));
-    made.push(dir);
-    const notExecutable = path.join(dir, "python3");
-    fs.writeFileSync(notExecutable, "", { mode: 0o644 });
-    // Falls through to a system path or the bare name; never the unusable candidate.
-    expect(resolveSystemPython3([notExecutable, undefined, path.join(dir, "missing")])).not.toBe(notExecutable);
+  it("returns a fixed system path, never a bare name", () => {
+    const resolved = resolveSystemPython3();
+    if (resolved !== undefined) {
+      expect(__testing.candidates).toContain(resolved);
+    }
+  });
+
+  it("fails closed with no system interpreter: undefined, never python3 off PATH (#14 round 4)", () => {
+    vi.spyOn(fs, "accessSync").mockImplementation(() => {
+      throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    });
+    expect(resolveSystemPython3([undefined, "/nowhere/python3"])).toBeUndefined();
+  });
+
+  it("says once per helper, without repeating on each call, why a helper was refused and how the host fixes it", () => {
+    const first = reportSystemPythonUnavailable(
+      "pinned write helper",
+      "set PLAYER_ONE_PINNED_WRITE_PYTHON on the host",
+    );
+    reportSystemPythonUnavailable("pinned write helper", "set PLAYER_ONE_PINNED_WRITE_PYTHON on the host");
+    reportSystemPythonUnavailable("forge skill scanner", "install python3 there");
+
+    expect(first).toContain("pinned write helper refused: no system python3");
+    expect(first).toContain("PLAYER_ONE_PINNED_WRITE_PYTHON");
+    const events = logged.warn.mock.calls.filter(([, meta]) => meta?.evt === SYSTEM_PYTHON_UNAVAILABLE_EVENT);
+    expect(events.map(([, meta]) => meta.helper)).toEqual(["pinned write helper", "forge skill scanner"]);
   });
 
   it("isolated flag is -I", () => {

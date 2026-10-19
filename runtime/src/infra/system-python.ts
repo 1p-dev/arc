@@ -1,4 +1,5 @@
 import fsSync from "node:fs";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 
 /**
  * Isolated mode. `-I` makes Python ignore every `PYTHON*` environment variable
@@ -10,8 +11,25 @@ import fsSync from "node:fs";
  */
 export const PYTHON_ISOLATED_FLAG = "-I";
 
-/** Fixed system interpreters, tried in order; none is under the agent-writable tools tree. */
-const SYSTEM_PYTHON3_CANDIDATES = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"] as const;
+/**
+ * Fixed system interpreters, tried in order; each is owned by the system, none
+ * is under the agent-writable tools tree: Debian and Ubuntu (the image, the
+ * bare-metal hosts), Homebrew on Apple silicon and Intel, and NixOS's system
+ * profile.
+ */
+const SYSTEM_PYTHON3_CANDIDATES = [
+  "/usr/bin/python3",
+  "/opt/homebrew/bin/python3",
+  "/usr/local/bin/python3",
+  "/run/current-system/sw/bin/python3",
+] as const;
+
+const log = createSubsystemLogger("infra/system-python");
+
+/** Exported so a log sweep or a test matches the refusal exactly. */
+export const SYSTEM_PYTHON_UNAVAILABLE_EVENT = "system-python-unavailable";
+
+const reportedUnavailable = new Set<string>();
 
 function canExecute(binPath: string): boolean {
   try {
@@ -23,18 +41,40 @@ function canExecute(binPath: string): boolean {
 }
 
 /**
- * An absolute system `python3` for a helper the gateway runs for itself. The
- * fixed system paths come first (and any host-only `extraCandidates`, such as
- * the pinned-write override, ahead of them), so the interpreter is never taken
- * from `PATH`, whose first entries are the group-writable tools tree. Falls
- * back to the bare name only when no absolute candidate is executable (not the
- * container, where `/usr/bin/python3` is present).
+ * An absolute system `python3` for a helper the gateway runs for itself, or
+ * undefined when none is executable. Any host-only `extraCandidates` (the
+ * pinned-write override) come first, then the fixed system paths. There is no
+ * fallback to `python3` by name: `PATH` begins with the group-writable tools
+ * tree, so a helper with no system interpreter is refused rather than run off
+ * whatever `python3` comes first there (#14 review, round 4).
  */
-export function resolveSystemPython3(extraCandidates: readonly (string | undefined)[] = []): string {
+export function resolveSystemPython3(extraCandidates: readonly (string | undefined)[] = []): string | undefined {
   for (const candidate of [...extraCandidates, ...SYSTEM_PYTHON3_CANDIDATES]) {
     if (candidate && canExecute(candidate)) {
       return candidate;
     }
   }
-  return "python3";
+  return undefined;
 }
+
+/**
+ * Says once per helper and process, at warn, that it was refused for want of
+ * a system interpreter, and how the host fixes it. Returns the same text for
+ * the caller's error.
+ */
+export function reportSystemPythonUnavailable(helper: string, hostFix: string): string {
+  const message = `${helper} refused: no system python3 at ${SYSTEM_PYTHON3_CANDIDATES.join(", ")}; ${hostFix}`;
+  if (!reportedUnavailable.has(helper)) {
+    reportedUnavailable.add(helper);
+    log.warn(message, { evt: SYSTEM_PYTHON_UNAVAILABLE_EVENT, helper });
+  }
+  return message;
+}
+
+/** Test-only: forget which refusals were already reported. */
+export const __testing = {
+  resetReported(): void {
+    reportedUnavailable.clear();
+  },
+  candidates: SYSTEM_PYTHON3_CANDIDATES,
+};
