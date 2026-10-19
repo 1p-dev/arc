@@ -25,6 +25,18 @@ type RuntimeOAuthRefreshHandler = (params: {
 }) => Promise<OAuthRefreshUpdate>;
 
 /**
+ * OpenRouter's OAuth sign-in yields a long-lived API key rather than a token
+ * pair, so there is nothing to exchange: pi's own refresh returned the
+ * credential as it was, and so does this, without a request.
+ */
+async function keepOpenRouterCredential(params: {
+  credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
+}): Promise<OAuthRefreshUpdate> {
+  const { access, refresh, expires } = params.credential;
+  return { access, refresh, expires };
+}
+
+/**
  * The refresh exchanges the runtime makes itself (#452, #14). Each reads the
  * token endpoint's status and error code off its own response, which is the
  * evidence the terminal-or-transient classifier decides on. The key type makes
@@ -38,6 +50,7 @@ const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "
   "github-copilot": refreshGitHubCopilotTokens,
   "kimi-coding": refreshKimiCodingTokens,
   radius: refreshRadiusTokens,
+  openrouter: keepOpenRouterCredential,
 };
 
 function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {

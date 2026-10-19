@@ -23,6 +23,7 @@ export const RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS = [
   "github-copilot",
   "kimi-coding",
   "radius",
+  "openrouter",
 ] as const;
 
 export type RuntimeOwnedPiOAuthRefreshProvider = (typeof RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)[number];

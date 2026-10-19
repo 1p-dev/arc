@@ -102,8 +102,15 @@ describe.each(RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)("%s OAuth refresh is run
     const input = expiredCredential(provider);
     const refreshed = await exchangeProviderOAuthCredential({ credential: input });
 
-    expect(refreshed.access).toBe("fresh-access");
-    expect(fetchSpy).toHaveBeenCalled();
+    // OpenRouter's key needs no exchange and makes no request; every other
+    // handler answers from the stubbed endpoint.
+    if (provider === "openrouter") {
+      expect(refreshed).toEqual({ access: input.access, refresh: input.refresh, expires: input.expires });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } else {
+      expect(refreshed.access).toBe("fresh-access");
+      expect(fetchSpy).toHaveBeenCalled();
+    }
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled(); // secret-scan-ok: mock assertion
   });
 
