@@ -139,6 +139,25 @@ describe("refreshKimiCodingTokens", () => {
     expect(fetchFn).toHaveBeenCalledOnce();
   });
 
+  it("never replays a token whose 2xx answer broke off mid-body", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"access_token":'));
+              controller.error(new Error("socket hang up"));
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const error = await refresh(fetchFn).pending.catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ oauthRefreshCredentialConsumed: true });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+    expect(fetchFn).toHaveBeenCalledOnce();
+  });
+
   it("treats an unusable 2xx as consumed, because Kimi rotates the token", async () => {
     const fetchFn = vi.fn(async () => jsonResponse(200, { access_token: "new-access", expires_in: 900 }));
     const error = await refresh(fetchFn).pending.catch((cause: unknown) => cause);

@@ -1,6 +1,6 @@
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../canon/oauth-refresh-codes.js";
 import { readBoundedResponseText } from "../connections/oauth-utils.js";
-import { withTimeout } from "../infra/timeout.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { readOAuthErrorCodeFromText } from "./auth-profiles/oauth-error-code.js";
 
 /**
@@ -65,8 +65,11 @@ export class OAuthRefreshResponseError extends Error {
   readonly oauthRefreshCredentialConsumed: boolean;
   readonly oauthRefreshCredentialRejected: boolean;
 
-  constructor(params: { label: string; code: string; consumed: boolean }) {
-    super(`${params.label} OAuth token refresh returned an unusable response (code ${params.code})`);
+  constructor(params: { label: string; code: string; consumed: boolean; cause?: unknown }) {
+    super(
+      `${params.label} OAuth token refresh returned an unusable response (code ${params.code})`,
+      params.cause === undefined ? undefined : { cause: params.cause },
+    );
     this.name = "OAuthRefreshResponseError";
     this.code = params.code;
     this.oauthRefreshCredentialConsumed = params.consumed;
@@ -139,28 +142,60 @@ export async function requestOAuthRefresh(params: {
   fetchFn?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /**
+   * True for a rotating provider's token request, where a 2xx means the old
+   * refresh token is already spent: if its body then never arrives whole (a
+   * deadline, a reset, an oversized answer), the failure reads as consumed,
+   * not as a transient one that would replay the spent token.
+   */
+  spendsCredential?: boolean;
 }): Promise<OAuthRefreshHttpResult> {
   const fetchFn = params.fetchFn ?? fetch;
-  return await withTimeout(
-    async (signal) => {
-      const response = await fetchFn(params.url, { ...params.init, redirect: "manual", signal });
-      if (response.status >= 300 && response.status < 400) {
-        await response.body?.cancel().catch(() => undefined);
-        throw new OAuthRefreshRejectedError({
-          label: params.label,
-          stage: "pre_exchange",
-          status: response.status,
-          credentialRejected: false,
-        });
-      }
-      return { ok: response.ok, status: response.status, text: await readRefreshBody(response) };
-    },
-    {
-      timeoutMs: params.timeoutMs ?? OAUTH_REFRESH_REQUEST_TIMEOUT_MS,
-      label: `${params.label} OAuth token refresh`,
-      ...(params.signal ? { signal: params.signal } : {}),
-    },
-  );
+  let answeredSuccess = false;
+  try {
+    return await withTimeout(
+      async (signal) => {
+        const response = await fetchFn(params.url, { ...params.init, redirect: "manual", signal });
+        if (response.status >= 300 && response.status < 400) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new OAuthRefreshRejectedError({
+            label: params.label,
+            stage: "pre_exchange",
+            status: response.status,
+            credentialRejected: false,
+          });
+        }
+        answeredSuccess = response.ok;
+        return { ok: response.ok, status: response.status, text: await readRefreshBody(response) };
+      },
+      {
+        timeoutMs: params.timeoutMs ?? OAUTH_REFRESH_REQUEST_TIMEOUT_MS,
+        label: `${params.label} OAuth token refresh`,
+        ...(params.signal ? { signal: params.signal } : {}),
+      },
+    );
+  } catch (error) {
+    if (answeredSuccess && params.spendsCredential) {
+      throw new OAuthRefreshResponseError({
+        label: params.label,
+        code: unreadableBodyCode(error),
+        consumed: true,
+        cause: error,
+      });
+    }
+    throw error;
+  }
+}
+
+/** The diagnostic code for a 2xx whose body never arrived whole. */
+function unreadableBodyCode(error: unknown): string {
+  if (error instanceof Error && error.message === "oauth_response_too_large") {
+    return "invalid_response_json";
+  }
+  if (TimeoutError.is(error) || (error instanceof Error && /\b(?:timed?\s*out|abort)/i.test(error.message))) {
+    return "request_timeout";
+  }
+  return "network_error";
 }
 
 /** Parse a 2xx body as a JSON object, or fail as an unusable response. */

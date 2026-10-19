@@ -42,6 +42,7 @@ export async function refreshOpenAICodexTokens(params: {
 
   const response = await requestOAuthRefresh({
     url: OPENAI_CODEX_TOKEN_ENDPOINT,
+    spendsCredential: true,
     init: {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

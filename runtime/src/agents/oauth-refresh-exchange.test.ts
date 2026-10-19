@@ -110,3 +110,59 @@ describe("requestOAuthRefresh body cap", () => {
     ).resolves.toEqual({ ok: false, status: 400, text: "" });
   });
 });
+
+describe("requestOAuthRefresh after a 2xx whose body never arrives whole", () => {
+  const encoder = new TextEncoder();
+  const breaking = (status: number) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"access_token":"a"'));
+          controller.error(new Error("socket hang up"));
+        },
+      }),
+      { status, headers: { "content-type": "application/json" } },
+    );
+  const stalling = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"access_token":"a"'));
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  const request = (response: Response, spendsCredential?: boolean) =>
+    requestOAuthRefresh({
+      url: "https://token.example/oauth",
+      init: { method: "POST" },
+      label: "Probe",
+      fetchFn: vi.fn(async () => response) as unknown as typeof fetch,
+      timeoutMs: 50,
+      ...(spendsCredential === undefined ? {} : { spendsCredential }),
+    }).catch((cause: unknown) => cause);
+
+  it.each([
+    ["a reset mid-body", () => breaking(200), "network_error"],
+    ["a body that outlasts the deadline", stalling, "request_timeout"],
+    ["an oversized body", () => new Response("x".repeat(65 * 1024), { status: 200 }), "invalid_response_json"],
+  ])("reads %s as a spent token when the request spends one", async (_shape, response, code) => {
+    const error = await request(response(), true);
+    expect(error).toMatchObject({ oauthRefreshCredentialConsumed: true, code });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
+  it("keeps the same failures transient when the request spends nothing", async () => {
+    for (const response of [breaking(200), stalling()]) {
+      const error = await request(response);
+      expect(error).not.toHaveProperty("oauthRefreshCredentialConsumed");
+      expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+    }
+  });
+
+  it("keeps a broken error body transient even when the request spends one", async () => {
+    const error = await request(breaking(500), true);
+    expect(error).not.toHaveProperty("oauthRefreshCredentialConsumed");
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+  });
+});

@@ -5,6 +5,7 @@ import {
   isDeadRefreshCredential,
   type OAuthRefreshHttpResult,
   OAuthRefreshRejectedError,
+  OAuthRefreshResponseError,
   parseOAuthTokenGrant,
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
@@ -60,6 +61,7 @@ export async function refreshKimiCodingTokens(params: {
     try {
       response = await requestOAuthRefresh({
         url: KIMI_CODING_TOKEN_ENDPOINT,
+        spendsCredential: true,
         init: {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
@@ -75,7 +77,10 @@ export async function refreshKimiCodingTokens(params: {
       });
     } catch (error) {
       // No answer at all: retry, unless the caller is the one who stopped it.
-      if (retriesLeft && !params.signal?.aborted) {
+      // An answer the exchange already judged (a refused redirect, a 2xx whose
+      // body never arrived and so spent the token) is never replayed.
+      const judged = error instanceof OAuthRefreshRejectedError || error instanceof OAuthRefreshResponseError;
+      if (!judged && retriesLeft && !params.signal?.aborted) {
         continue;
       }
       throw error;

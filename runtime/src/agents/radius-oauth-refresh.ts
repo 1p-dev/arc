@@ -94,6 +94,7 @@ export async function refreshRadiusTokens(params: {
 
   const response = await requestOAuthRefresh({
     url: endpoint.tokenEndpoint,
+    spendsCredential: true,
     init: {
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
