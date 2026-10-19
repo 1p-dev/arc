@@ -17,6 +17,9 @@ import { AWS_CONFIG_FILE_ENV, AWS_PROFILE_ENV, AWS_SHARED_CREDENTIALS_FILE_ENV }
  */
 export type AwsIniEntry = { section: string; key: string; value: string };
 
+/** 1 MiB. `~/.aws/config` and the credentials file are a few KiB; a larger one is not read. */
+export const AWS_INI_MAX_BYTES = 1024 * 1024;
+
 export function parseAwsIni(text: string): AwsIniEntry[] {
   const entries: AwsIniEntry[] = [];
   let section: string | undefined;
@@ -26,9 +29,12 @@ export function parseAwsIni(text: string): AwsIniEntry[] {
     if (!line || line.startsWith("#") || line.startsWith(";")) {
       continue;
     }
-    const header = /^\[\s*([^\]]+?)\s*\]$/.exec(line);
-    if (header) {
-      section = header[1].replace(/\s+/g, " ");
+    // Linear: match the brackets without a backtracking inner quantifier, then
+    // trim and collapse the captured name (a lazy `[^\]]+?` before `\s*\]$`
+    // backtracked super-linearly on a `[` with no closing `]`).
+    const header = line.startsWith("[") && line.endsWith("]") ? line.slice(1, -1) : undefined;
+    if (header !== undefined) {
+      section = header.trim().replace(/\s+/g, " ");
       parent = undefined;
       continue;
     }
@@ -53,6 +59,9 @@ function readAwsIni(file: string | undefined): AwsIniEntry[] {
     return [];
   }
   try {
+    if (fs.statSync(file).size > AWS_INI_MAX_BYTES) {
+      return [];
+    }
     return parseAwsIni(fs.readFileSync(file, "utf8"));
   } catch {
     return [];

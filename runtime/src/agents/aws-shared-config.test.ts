@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { parseAwsIni } from "./aws-shared-config.js";
+
+describe("parseAwsIni", () => {
+  it("parses profiles, a services section and nested endpoint settings", () => {
+    const entries = parseAwsIni(
+      [
+        "[profile prod]",
+        "region = us-east-1",
+        "services = local",
+        "",
+        "[services local]",
+        "bedrock_runtime =",
+        "  endpoint_url = https://example.invalid",
+      ].join("\n"),
+    );
+    expect(entries).toContainEqual({ section: "profile prod", key: "region", value: "us-east-1" });
+    expect(entries).toContainEqual({ section: "profile prod", key: "services", value: "local" });
+    expect(entries).toContainEqual({
+      section: "services local",
+      key: "bedrock_runtime.endpoint_url",
+      value: "https://example.invalid",
+    });
+  });
+
+  it("stays linear on a malformed header with no closing bracket (#14 review, round 2 ReDoS)", () => {
+    // `[` then a long run of spaces and no `]`: the old lazy header regex
+    // backtracked super-linearly (about 16 s at 4,000 chars). It is not a
+    // header, so it yields no section and is ignored.
+    const hostile = `[${" ".repeat(200_000)}x`;
+    const started = performance.now();
+    expect(parseAwsIni(hostile)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("reads a header with interior spaces as one collapsed name", () => {
+    expect(parseAwsIni("[  profile   prod  ]\nregion = eu-west-1")).toContainEqual({
+      section: "profile prod",
+      key: "region",
+      value: "eu-west-1",
+    });
+  });
+});
