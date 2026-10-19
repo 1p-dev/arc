@@ -1,0 +1,191 @@
+import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../canon/oauth-refresh-codes.js";
+import { withTimeout } from "../infra/timeout.js";
+import { readOAuthErrorCodeFromText } from "./auth-profiles/oauth-error-code.js";
+
+/**
+ * Shared plumbing for the runtime-owned OAuth refresh exchanges (#14).
+ *
+ * Whether a failed refresh is terminal (the credential is dead and the operator
+ * has to sign in again) or transient (retried with backoff) is decided by
+ * auth-profiles/oauth-refresh-failure.ts from typed fields on the thrown error.
+ * Each handler fills those fields from the token endpoint's own status and
+ * error code, read off a response it made itself. Before #14 the same evidence
+ * was string-patched into pi-ai's compiled dist by
+ * scripts/patch-pi-ai-oauth-urls.mjs, so a pi version bump could silently strip
+ * it and turn every dead credential into an endless transient retry.
+ *
+ * The classifier reads, in order: `oauthRefreshCredentialConsumed === true`
+ * (terminal), then the boolean `oauthRefreshCredentialRejected`. Both error
+ * classes here always set the boolean, so no handler failure falls through to
+ * guesswork. A network error or a deadline is thrown as it is and reads as
+ * transient.
+ */
+
+/** Per-request budget when the caller passes no signal (pi used the same 30 s). */
+export const OAUTH_REFRESH_REQUEST_TIMEOUT_MS = 30_000;
+
+export type OAuthRefreshStage = "pre_exchange" | "credential_exchange";
+
+/** The provider answered with a non-2xx status. */
+export class OAuthRefreshRejectedError extends Error {
+  readonly oauthRefreshStage: OAuthRefreshStage;
+  readonly status: number;
+  readonly oauthErrorCode?: string;
+  readonly oauthRefreshCredentialRejected: boolean;
+
+  constructor(params: {
+    label: string;
+    stage: OAuthRefreshStage;
+    status: number;
+    oauthErrorCode?: string;
+    credentialRejected: boolean;
+  }) {
+    // Never the response body: token endpoints echo account data in prose.
+    super(`${params.label} OAuth token refresh failed (HTTP ${params.status})`);
+    this.name = "OAuthRefreshRejectedError";
+    this.oauthRefreshStage = params.stage;
+    this.status = params.status;
+    if (params.oauthErrorCode !== undefined) {
+      this.oauthErrorCode = params.oauthErrorCode;
+    }
+    // Only a rejection of the refresh credential itself can be terminal: a
+    // failed discovery request says nothing about the credential.
+    this.oauthRefreshCredentialRejected = params.stage === "credential_exchange" && params.credentialRejected;
+  }
+}
+
+/**
+ * A 2xx the handler cannot use. On a provider that rotates refresh tokens the
+ * old token may already be spent, so the failure must read as consumed
+ * (terminal); on one that does not rotate it is an ordinary transient failure.
+ */
+export class OAuthRefreshResponseError extends Error {
+  readonly code: string;
+  readonly oauthRefreshCredentialConsumed: boolean;
+  readonly oauthRefreshCredentialRejected: boolean;
+
+  constructor(params: { label: string; code: string; consumed: boolean }) {
+    super(`${params.label} OAuth token refresh returned an unusable response (code ${params.code})`);
+    this.name = "OAuthRefreshResponseError";
+    this.code = params.code;
+    this.oauthRefreshCredentialConsumed = params.consumed;
+    this.oauthRefreshCredentialRejected = params.consumed;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * The canon refresh code in a token endpoint's error body, if it carries one.
+ * The canon recognition set, not the connect flow's narrower allowlist, because
+ * it holds the refresh verdicts OpenAI actually sends (invalid_refresh_token,
+ * token_expired; #480).
+ */
+export function readOAuthRefreshErrorCode(text: string): string | undefined {
+  return readOAuthErrorCodeFromText(text, OAUTH_REFRESH_RECOGNIZED_CODES);
+}
+
+/** True when the provider's answer proves this refresh credential is dead. */
+export function isDeadRefreshCredential(params: {
+  status: number;
+  oauthErrorCode?: string;
+  /** Statuses the provider documents as a dead credential even without a code. */
+  terminalStatuses?: ReadonlySet<number>;
+}): boolean {
+  if (params.oauthErrorCode !== undefined && OAUTH_REFRESH_TERMINAL_CODES.has(params.oauthErrorCode)) {
+    return true;
+  }
+  return params.terminalStatuses?.has(params.status) ?? false;
+}
+
+export type OAuthRefreshHttpResult = { ok: boolean; status: number; text: string };
+
+/**
+ * One HTTP request to a provider's OAuth endpoint, the body read inside the same
+ * deadline. A transport failure, the caller's abort or the deadline's
+ * TimeoutError is thrown unchanged.
+ */
+export async function requestOAuthRefresh(params: {
+  url: string;
+  init: RequestInit;
+  label: string;
+  fetchFn?: typeof fetch;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<OAuthRefreshHttpResult> {
+  const fetchFn = params.fetchFn ?? fetch;
+  return await withTimeout(
+    async (signal) => {
+      const response = await fetchFn(params.url, { ...params.init, signal });
+      return { ok: response.ok, status: response.status, text: await response.text() };
+    },
+    {
+      timeoutMs: params.timeoutMs ?? OAUTH_REFRESH_REQUEST_TIMEOUT_MS,
+      label: `${params.label} OAuth token refresh`,
+      ...(params.signal ? { signal: params.signal } : {}),
+    },
+  );
+}
+
+/** Parse a 2xx body as a JSON object, or fail as an unusable response. */
+export function parseOAuthRefreshJson(
+  text: string,
+  failure: { label: string; consumed: boolean },
+): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_response_json" });
+  }
+  const record = asRecord(parsed);
+  if (!record) {
+    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_response_json" });
+  }
+  return record;
+}
+
+export type OAuthTokenGrant = {
+  accessToken: string;
+  /** Absent when the provider kept the current refresh token (RFC 6749 section 6). */
+  refreshToken?: string;
+  expiresInSeconds: number;
+};
+
+/** Read an RFC 6749 token response from a 2xx refresh exchange. */
+export function parseOAuthTokenGrant(
+  text: string,
+  options: { label: string; consumed: boolean; requireRefreshToken: boolean },
+): OAuthTokenGrant {
+  const failure = { label: options.label, consumed: options.consumed };
+  const data = parseOAuthRefreshJson(text, failure);
+  const accessToken = typeof data.access_token === "string" ? data.access_token.trim() : "";
+  if (!accessToken) {
+    throw new OAuthRefreshResponseError({ ...failure, code: "missing_access_token" });
+  }
+  if (data.refresh_token !== undefined && typeof data.refresh_token !== "string") {
+    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_refresh_token" });
+  }
+  const refreshToken = typeof data.refresh_token === "string" ? data.refresh_token.trim() : "";
+  if (options.requireRefreshToken && !refreshToken) {
+    throw new OAuthRefreshResponseError({ ...failure, code: "missing_refresh_token" });
+  }
+  const expiresIn = data.expires_in;
+  if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_expires_in" });
+  }
+  return { accessToken, ...(refreshToken ? { refreshToken } : {}), expiresInSeconds: expiresIn };
+}
+
+/** The stored refresh token, or a plain error when the credential has none. */
+export function requireStoredRefreshToken(credential: { refresh?: string }, label: string): string {
+  const refreshToken = credential.refresh?.trim(); // secret-scan-ok: runtime value
+  if (!refreshToken) {
+    throw new Error(`${label} OAuth credential is missing refresh token`);
+  }
+  return refreshToken;
+}

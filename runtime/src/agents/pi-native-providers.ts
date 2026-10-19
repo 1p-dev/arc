@@ -4,6 +4,7 @@ import {
   readPiOAuthRefreshFailureMetadata,
   type PiOAuthRefreshFailureMetadata,
 } from "./pi-oauth-refresh-failure.js";
+import { guardPiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
 
 export const PI_OAUTH_PROVIDER_IDS = [
   "anthropic",
@@ -64,8 +65,6 @@ function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolea
   }
   const message = errorMessage(error);
   switch (provider) {
-    case "anthropic":
-      return /Anthropic token refresh returned invalid JSON/i.test(message);
     case "openai-codex":
       return error instanceof SyntaxError || /OpenAI Codex token refresh response missing fields/i.test(message);
     case "xai":
@@ -125,7 +124,9 @@ const providerPromises = new Map<PiOAuthProviderId, Promise<Provider>>();
 let runtimeProvidersPromise: Promise<readonly Provider[]> | undefined;
 
 function withoutNativeModelRows<TApi extends Api>(provider: Provider<TApi>): Provider<TApi> {
-  return { ...provider, getModels: () => [] };
+  // The runtime model registry is handed these objects, so this is also where
+  // pi loses the ability to refresh a credential the runtime owns (#14).
+  return guardPiOAuthRefresh(provider.id, { ...provider, getModels: () => [] });
 }
 
 export function loadPiNativeRuntimeProviders(): Promise<readonly Provider[]> {
@@ -157,7 +158,7 @@ export async function loadPiNativeOAuthProvider(provider: string): Promise<Provi
   }
   let pending = providerPromises.get(provider);
   if (!pending) {
-    pending = nativeProviderLoaders[provider]();
+    pending = nativeProviderLoaders[provider]().then((loaded) => guardPiOAuthRefresh(provider, loaded));
     providerPromises.set(provider, pending);
   }
   try {

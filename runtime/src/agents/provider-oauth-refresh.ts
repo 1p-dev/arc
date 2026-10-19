@@ -4,6 +4,7 @@ import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import { refreshChutesTokens } from "./chutes-oauth.js";
 import { isPiOAuthProviderId, refreshPiOAuthCredential } from "./pi-native-providers.js";
+import type { RuntimeOwnedPiOAuthRefreshProvider } from "./pi-oauth-refresh-guard.js";
 
 export class ProviderOAuthRefreshNotSupportedError extends Error {
   readonly code = "refresh_not_supported";
@@ -14,11 +15,35 @@ export class ProviderOAuthRefreshNotSupportedError extends Error {
   }
 }
 
+type RuntimeOAuthRefreshHandler = (params: {
+  credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
+  signal?: AbortSignal;
+}) => Promise<OAuthRefreshUpdate>;
+
+/**
+ * The refresh exchanges the runtime makes itself (#452, #14). Each reads the
+ * token endpoint's status and error code off its own response, which is the
+ * evidence the terminal-or-transient classifier decides on. The key type makes
+ * every provider pi-oauth-refresh-guard.ts keeps away from pi's own refresh
+ * carry a handler here, so the guard can never strand a credential.
+ */
+const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "chutes", RuntimeOAuthRefreshHandler> = {
+  anthropic: refreshAnthropicTokens,
+  chutes: refreshChutesTokens,
+};
+
+function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {
+  return Object.hasOwn(runtimeOAuthRefreshHandlers, provider)
+    ? runtimeOAuthRefreshHandlers[provider as keyof typeof runtimeOAuthRefreshHandlers]
+    : undefined;
+}
+
 /**
  * One runtime-owned dispatch point for provider refresh-token exchange.
  *
- * Provider plugins and Pi own their HTTP protocol details. Callers own only
- * refresh intent and persistence policy.
+ * A provider plugin's own refresh hook wins, then the runtime's own exchanges,
+ * then pi for the providers neither owns. Callers own only refresh intent and
+ * persistence policy.
  */
 export async function exchangeProviderOAuthCredential(params: {
   credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
@@ -34,18 +59,9 @@ export async function exchangeProviderOAuthCredential(params: {
     return pluginRefreshed;
   }
 
-  // Anthropic exchanges at our own seam (#452): the classifier needs the
-  // endpoint's status and error code, and owning the request is what removed
-  // the dependency on the pi-ai dist patch for this provider.
-  if (credential.provider === "anthropic") {
-    return await refreshAnthropicTokens({
-      credential,
-      ...(params.signal ? { signal: params.signal } : {}),
-    });
-  }
-
-  if (credential.provider === "chutes") {
-    return await refreshChutesTokens({
+  const handler = runtimeOAuthRefreshHandler(credential.provider);
+  if (handler) {
+    return await handler({
       credential,
       ...(params.signal ? { signal: params.signal } : {}),
     });

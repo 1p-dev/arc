@@ -131,7 +131,6 @@ describe("refreshPiOAuthCredential", () => {
   });
 
   it.each([
-    ["anthropic", new Error("Anthropic token refresh returned invalid JSON")],
     ["openai-codex", new SyntaxError("Unexpected end of JSON input")],
     ["xai", new Error("Invalid xAI OAuth response field: access_token")],
     ["xai", new Error("xAI OAuth returned invalid JSON (HTTP 200)")],
@@ -349,27 +348,18 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     vi.restoreAllMocks();
   });
 
-  async function loadActualRefreshFlow(provider: "anthropic" | "openai-codex") {
-    if (provider === "anthropic") {
-      const { anthropicProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/anthropic")>(
-        "@earendil-works/pi-ai/providers/anthropic",
-      );
-      return anthropicProvider().auth.oauth!;
-    }
+  // Anthropic left this suite with #14: its refresh is runtime-owned and pi's
+  // own flow refuses it (pi-oauth-refresh-guard.test.ts).
+  async function loadActualRefreshFlow(_provider: "openai-codex") {
     const { openaiCodexProvider } = await vi.importActual<
       typeof import("@earendil-works/pi-ai/providers/openai-codex")
     >("@earendil-works/pi-ai/providers/openai-codex");
     return openaiCodexProvider().auth.oauth!;
   }
 
-  async function refreshThroughGateway(params: {
-    provider: "anthropic" | "openai-codex";
-    body: string;
-  }): Promise<unknown> {
+  async function refreshThroughGateway(params: { provider: "openai-codex"; body: string }): Promise<unknown> {
     const flow = await loadActualRefreshFlow(params.provider);
-    if (params.provider === "openai-codex") {
-      mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
-    }
+    mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
     globalThis.fetch = vi.fn(
       async () =>
         new Response(params.body, {
@@ -385,13 +375,6 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
   }
 
   it.each([
-    {
-      provider: "anthropic" as const,
-      body: JSON.stringify({
-        type: "error",
-        error: { type: "invalid_grant", message: "Refresh token rejected" },
-      }),
-    },
     {
       provider: "openai-codex" as const,
       body: JSON.stringify({
@@ -422,16 +405,6 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
   });
 
   it.each([
-    {
-      provider: "anthropic" as const,
-      body: JSON.stringify({ error: { message: "invalid_grant: refresh token rejected" } }),
-      shape: "nested prose",
-    },
-    {
-      provider: "anthropic" as const,
-      body: "invalid_grant: refresh token rejected",
-      shape: "plain response body",
-    },
     {
       provider: "openai-codex" as const,
       body: JSON.stringify({ error: { message: "invalid_grant: refresh token rejected" } }),

@@ -22,7 +22,7 @@ const ALLOWED_PROVIDER_OAUTH_ERROR_CODES = new Set([
   "unsupported_grant_type",
 ]);
 
-function allowlistedOAuthErrorCode(value: unknown): string | undefined {
+function allowlistedOAuthErrorCode(value: unknown, allowed: ReadonlySet<string>): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -30,12 +30,16 @@ function allowlistedOAuthErrorCode(value: unknown): string | undefined {
   if (code === "invalid_grant_error") {
     return "invalid_grant";
   }
-  return ALLOWED_PROVIDER_OAUTH_ERROR_CODES.has(code) ? code : undefined;
+  return allowed.has(code) ? code : undefined;
 }
 
-/** Read only an exact structured OAuth code; never infer one from provider prose. */
-export async function readOAuthErrorCode(response: Response): Promise<string | undefined> {
-  const text = await response.text().catch(() => "");
+/**
+ * The exact structured OAuth code in an error body, if `allowed` names it.
+ * Reads the RFC 6749 shape (`{ error: "invalid_grant" }`) and the nested API
+ * shape (`{ error: { code, type } }`), code before type, so an envelope type
+ * never hides the verdict. Never infers a code from provider prose.
+ */
+export function readOAuthErrorCodeFromText(text: string, allowed: ReadonlySet<string>): string | undefined {
   if (!text) {
     return undefined;
   }
@@ -54,7 +58,7 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
       payload.code,
       payload.type,
     ]) {
-      const code = allowlistedOAuthErrorCode(candidate);
+      const code = allowlistedOAuthErrorCode(candidate, allowed);
       if (code) {
         return code;
       }
@@ -63,4 +67,10 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
   } catch {
     return undefined;
   }
+}
+
+/** Read only an exact structured OAuth code; never infer one from provider prose. */
+export async function readOAuthErrorCode(response: Response): Promise<string | undefined> {
+  const text = await response.text().catch(() => "");
+  return readOAuthErrorCodeFromText(text, ALLOWED_PROVIDER_OAUTH_ERROR_CODES);
 }
