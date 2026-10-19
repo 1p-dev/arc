@@ -1,4 +1,4 @@
-import { bindAbortRelay } from "../utils/fetch-timeout.js";
+import { bindAbortRelay } from "../infra/timeout.js";
 import { describeAbortReason, readAbortReason } from "./abort-reason.js";
 import type { AbortReason } from "./abort-reason.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";

@@ -1,6 +1,6 @@
 import type { Dispatcher } from "undici";
 import { logWarn } from "../../logger.js";
-import { bindAbortRelay } from "../../utils/fetch-timeout.js";
+import { bindAbortRelay } from "../timeout.js";
 import { hasProxyEnvConfigured } from "./proxy-env.js";
 import {
   closeDispatcher,
