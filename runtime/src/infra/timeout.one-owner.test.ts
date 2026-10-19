@@ -18,11 +18,30 @@ import { describe, expect, it } from "vitest";
  *
  * Source-level, like the canon one-owner guards, because "nobody writes a
  * second one" is not something a behavioural test can see: a new local
- * withTimeout passes every test written for it. The shape is a function whose
- * name says it bounds work by time and whose body arms its own timer. A domain
- * wrapper built on withTimeout (compactWithSafetyTimeout,
+ * withTimeout passes every test written for it. It fails on a function, method,
+ * arrow or property that arms its own timer (setTimeout on any receiver, or
+ * AbortSignal.timeout) and either
+ *
+ * - has a name that says it bounds work by time: with...Timeout,
+ *   with...Deadline, race...Timeout, ...WithinDeadline, or any name ending in
+ *   Timeout, Deadline, Grace or Ceiling (awaitCleanupWithGrace,
+ *   createOAuthExchangeDeadline); or
+ * - has a waitFor... or await... name and races (Promise.race) against that
+ *   timer (waitForLatch, waitForHolder, waitForGracefulStop).
+ *
+ * A domain wrapper built on withTimeout (compactWithSafetyTimeout,
  * runDiscordTaskWithTimeout, executeJobCoreWithTimeout...) arms none, and
- * passes.
+ * passes. So does a waitFor... poller that sleeps between checks without a race.
+ *
+ * What it does not catch, said plainly: the check reads names, so a function
+ * named for its domain that races its own timer, or a race written inline in a
+ * larger function, passes. On 2026-10-19, 27 functions still race their own
+ * setTimeout that way (runAcpCleanupStep in gateway/session-reset-service.ts,
+ * GatewayClient.stopAndWait, probeRendererOrThrow in browser/cdp.ts,
+ * ensureAcpSpawnCwd, channel probes such as probeTwitch and probeZalouser), and
+ * about eighty build their own AbortController or AbortSignal.timeout deadline
+ * inline, most of them for a fetch. They are left under code-shape's no-sweep
+ * rule: a change that reshapes one moves it to withTimeout or deadlineSignal.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -39,14 +58,31 @@ const ALLOWED: Record<string, string> = {
   // to exit, which is not a promise race; out of scope for the shared helper.
   "src/process/exec.ts#runCommandWithTimeout": "kills a child process at its deadline",
   "extensions/matrix/src/matrix/deps.ts#runFixedCommandWithTimeout": "kills a child process at its deadline",
+  // Inactivity watchdogs: the timer is re-armed on every stream event and ends a
+  // stream that has gone silent, which a one-shot deadline cannot express.
+  "src/agents/pi-embedded-runner/provider-first-content-timeout.ts#wrapStreamFnFirstContentTimeout":
+    "a stream watchdog re-armed on every event",
+  "src/agents/pi-embedded-runner/provider-first-content-timeout.ts#armStallDeadline":
+    "a stream watchdog re-armed on every event",
+  // The maintenance queue's overrun report: the timer reports and releases a run
+  // that is still going and re-arms itself, and nothing waits on it.
+  "src/gateway/maintenance-scheduler.ts#onCeiling": "reports an overrunning run and re-arms; waits on nothing",
 };
 
 /** with...Timeout, with...Deadline, race...Timeout, ...WithinDeadline, in any case of the first letter. */
 const TIMEOUT_HELPER_NAME = /(?:^|[a-z])(?:[Ww]ith|[Rr]ace)[A-Za-z]*(?:Timeout|Deadline)/;
+/** Any name ending in a word that says it bounds work by time. */
+const TIMEOUT_SUFFIX_NAME = /(?:Timeout|Deadline|Grace|Ceiling)$/;
+/** waitFor... and await... names, the wrappers that race the work against a timer. */
+const WAIT_HELPER_NAME = /^#?(?:waitFor|await)[A-Z]/;
 
 /** A cheap text pre-filter, so only files that could hold the shape are parsed. */
 const MIGHT_HOLD_THE_SHAPE = (text: string) =>
-  /setTimeout|AbortSignal\.timeout/.test(text) && /(?:[Ww]ith|[Rr]ace)[A-Za-z]*(?:Timeout|Deadline)/.test(text);
+  /setTimeout|AbortSignal\.timeout/.test(text) &&
+  (/(?:[Ww]ith|[Rr]ace)[A-Za-z]*(?:Timeout|Deadline)|(?<!set|clear|\.)(?:Timeout|Deadline|Grace|Ceiling)\b/.test(
+    text,
+  ) ||
+    /Promise\.race/.test(text));
 
 function isProductionSource(name: string): boolean {
   return /\.(?:ts|tsx|mts)$/.test(name) && !/\.(?:test|spec)\.|\.d\.ts$/.test(name);
@@ -67,11 +103,13 @@ function listSources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** True when `body` calls setTimeout (any receiver) or AbortSignal.timeout. */
-function armsItsOwnTimer(body: ts.Node, sourceFile: ts.SourceFile): boolean {
-  let arms = false;
+type BodyShape = { armsTimer: boolean; races: boolean };
+
+/** Whether `body` calls setTimeout (any receiver) or AbortSignal.timeout, and whether it calls Promise.race. */
+function readBodyShape(body: ts.Node, sourceFile: ts.SourceFile): BodyShape {
+  const shape: BodyShape = { armsTimer: false, races: false };
   const look = (node: ts.Node) => {
-    if (arms) {
+    if (shape.armsTimer && shape.races) {
       return;
     }
     if (ts.isCallExpression(node)) {
@@ -81,15 +119,29 @@ function armsItsOwnTimer(body: ts.Node, sourceFile: ts.SourceFile): boolean {
         : ts.isPropertyAccessExpression(callee)
           ? callee.name.text
           : undefined;
-      if (name === "setTimeout" || callee.getText(sourceFile) === "AbortSignal.timeout") {
-        arms = true;
-        return;
+      const text = callee.getText(sourceFile);
+      if (name === "setTimeout" || text === "AbortSignal.timeout") {
+        shape.armsTimer = true;
+      }
+      if (text === "Promise.race") {
+        shape.races = true;
       }
     }
     ts.forEachChild(node, look);
   };
   look(body);
-  return arms;
+  return shape;
+}
+
+/** The guarded shape: a timer of its own, under a name that says time or a wait that races it. */
+function isTimeoutHelper(name: string, body: ts.Node, sourceFile: ts.SourceFile): boolean {
+  const byName = TIMEOUT_HELPER_NAME.test(name) || TIMEOUT_SUFFIX_NAME.test(name);
+  const byWait = WAIT_HELPER_NAME.test(name);
+  if (!byName && !byWait) {
+    return false;
+  }
+  const shape = readBodyShape(body, sourceFile);
+  return shape.armsTimer && (byName || shape.races);
 }
 
 type Offence = { key: string; line: number; kind: "helper" | "TimeoutError class" };
@@ -122,7 +174,7 @@ function findTimeoutImplementations(fileName: string, text: string): Offence[] {
       name = node.name.getText(sourceFile);
       body = node.initializer.body;
     }
-    if (name && body && TIMEOUT_HELPER_NAME.test(name) && armsItsOwnTimer(body, sourceFile)) {
+    if (name && body && isTimeoutHelper(name, body, sourceFile)) {
       record(node, name, "helper");
     }
     ts.forEachChild(node, visit);
@@ -168,7 +220,7 @@ describe("infra/timeout.ts is the one deadline helper", () => {
     expect(Object.keys(ALLOWED).filter((key) => !found.has(key))).toEqual([]);
   });
 
-  it("recognizes the shape it guards against, and passes a wrapper built on the shared helper", () => {
+  it("recognizes the shape it guards against, and passes a wrapper built on the shared helper and a poller", () => {
     const source = `
       export async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
         return await Promise.race([work, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("late")), ms))]);
@@ -181,12 +233,34 @@ describe("infra/timeout.ts is the one deadline helper", () => {
       export async function compactWithSafetyTimeout(compact: () => Promise<void>) {
         return await withTimeout(() => compact(), { timeoutMs: 5 });
       }
+      class Cleanup {
+        private async awaitCleanupWithGrace(work: Promise<void>) {
+          let timer;
+          await Promise.race([work, new Promise((r) => { timer = setTimeout(r, 5); })]);
+        }
+      }
+      function createRefreshDeadline() {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 5);
+        return controller.signal;
+      }
+      async function waitForHolder(previous: Promise<void>) {
+        await Promise.race([previous, new Promise((r) => setTimeout(r, 5))]);
+      }
+      async function waitForPort(probe: () => Promise<boolean>) {
+        while (!(await probe())) {
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      }
     `;
     expect(findTimeoutImplementations("probe.ts", source).map((offence) => offence.key)).toEqual([
       "probe.ts#withDeadline",
       "probe.ts#raceWithTimeout",
       "probe.ts#runWithTimeout",
       "probe.ts#TimeoutError",
+      "probe.ts#awaitCleanupWithGrace",
+      "probe.ts#createRefreshDeadline",
+      "probe.ts#waitForHolder",
     ]);
   });
 
