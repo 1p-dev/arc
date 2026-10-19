@@ -186,6 +186,10 @@ export async function memorySystemPendingWork(
         !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
       signal,
       // Only paths inside this zone: a zone named `a:b` gives keys that start `zone:a:`.
+      // path-comparison-allow: a filter on pending-key strings, not paths on disk. The zone
+      // and every key are this module's one spelling (normalizeZonePath's zone, and the
+      // walk's `${zone}/...` names that pendingWorkSnapshot keyed), and pendingEntryLimit
+      // matches the keys byte for byte, so a resolving or case-folding helper does not apply.
       admittedEntries(admittedPendingKeys, zoneKeyPrefix(zonePath)).filter((file) => file.startsWith(`${zonePath}/`)),
     );
     if (newFiles.length > 0) {
