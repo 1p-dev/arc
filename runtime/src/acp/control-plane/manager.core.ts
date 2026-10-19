@@ -5,6 +5,7 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { withTimeout } from "../../infra/timeout.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
@@ -994,65 +995,32 @@ export class AcpSessionManager {
     timeoutLabelMs: number;
     onTimeout: () => Promise<void>;
   }): Promise<T> {
-    const observedTurnPromise: Promise<
-      | {
-          kind: "value";
-          value: T;
-        }
-      | {
-          kind: "error";
-          error: unknown;
-        }
-    > = params.turnPromise.then(
-      (value) => ({
-        kind: "value" as const,
-        value,
-      }),
-      (error) => ({
-        kind: "error" as const,
-        error,
-      }),
-    );
-
-    if (params.timeoutMs <= 0) {
-      const outcome = await observedTurnPromise;
-      if (outcome.kind === "error") {
-        throw outcome.error;
-      }
-      return outcome.value;
-    }
-
-    const timeoutToken = Symbol("acp-turn-timeout");
-    let timer: NodeJS.Timeout | undefined;
-    const timeoutPromise = new Promise<typeof timeoutToken>((resolve) => {
-      timer = setTimeout(() => resolve(timeoutToken), params.timeoutMs);
-      timer.unref?.();
-    });
-
+    // A timeoutMs of 0 or less has always meant no deadline here. Stop waiting
+    // only: onTimeout cancels the turn through its runtime, not this signal.
+    let deadline: AbortSignal | undefined;
     try {
-      const outcome = await Promise.race([observedTurnPromise, timeoutPromise]);
-      if (outcome === timeoutToken) {
-        void observedTurnPromise.then((lateOutcome) => {
-          if (lateOutcome.kind === "error") {
-            logVerbose(
-              `acp-manager: detached late turn error after timeout for ${params.sessionKey}: ${String(lateOutcome.error)}`,
-            );
-          }
-        });
-        await params.onTimeout();
-        throw new AcpRuntimeError(
-          "ACP_TURN_FAILED",
-          `ACP turn timed out after ${Math.max(1, Math.round(params.timeoutLabelMs / 1_000))}s.`,
+      return await withTimeout(
+        (signal) => {
+          deadline = signal;
+          return params.turnPromise;
+        },
+        { timeoutMs: params.timeoutMs > 0 ? params.timeoutMs : undefined, label: "ACP turn" },
+      );
+    } catch (error) {
+      if (!deadline?.aborted || error !== deadline.reason) {
+        throw error;
+      }
+      // The turn is detached: a failure it reports later is logged, not thrown.
+      void params.turnPromise.catch((lateError: unknown) => {
+        logVerbose(
+          `acp-manager: detached late turn error after timeout for ${params.sessionKey}: ${String(lateError)}`,
         );
-      }
-      if (outcome.kind === "error") {
-        throw outcome.error;
-      }
-      return outcome.value;
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
+      });
+      await params.onTimeout();
+      throw new AcpRuntimeError(
+        "ACP_TURN_FAILED",
+        `ACP turn timed out after ${Math.max(1, Math.round(params.timeoutLabelMs / 1_000))}s.`,
+      );
     }
   }
 
