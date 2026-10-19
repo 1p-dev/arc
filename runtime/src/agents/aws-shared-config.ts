@@ -4,6 +4,13 @@
  * region (amazon-bedrock-region.ts) and whether a profile sends Bedrock
  * requests to an endpoint of its own (bedrock-request-shape.ts refuses to send
  * a Bedrock API key then). Only those settings are read, never a credential.
+ *
+ * The parse follows the SDK's two rules so the guard counts the same section
+ * and settings the SDK applies: a `;`/`#` comment is stripped from the whole
+ * line before a header is read (so `[default] # c` is still the `default`
+ * header), and a quoted profile, sso-session or services name is unquoted
+ * (`[profile "prod"]` is profile `prod`). It stays linear and skips a file over
+ * the size cap (#14 review, rounds 2 and 3).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -20,21 +27,57 @@ export type AwsIniEntry = { section: string; key: string; value: string };
 /** 1 MiB. `~/.aws/config` and the credentials file are a few KiB; a larger one is not read. */
 export const AWS_INI_MAX_BYTES = 1024 * 1024;
 
+/**
+ * Strip an inline comment, as the AWS SDK's parseIni does: a `;` or `#` at the
+ * start of the line or after whitespace begins a comment to end of line, so
+ * `[default] # main` is a bare header and `endpoint_url = https://x # c` drops
+ * the comment, while a `#` with no space before it (a URL fragment) stays. One
+ * left-to-right scan, no backtracking.
+ */
+function stripInlineComment(line: string): string {
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if ((ch === "#" || ch === ";") && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+/**
+ * Normalise a section name the way the SDK reads one: collapse whitespace, then
+ * unquote a quoted profile, sso-session or services name (`profile "prod"` is
+ * profile `prod`, `"default"` is `default`), so the guard counts the same
+ * section the SDK applies.
+ */
+function normalizeSection(raw: string): string {
+  const collapsed = raw.trim().replace(/\s+/g, " ");
+  const prefixed = /^(profile|sso-session|services)\s+"(.*)"$/.exec(collapsed);
+  if (prefixed) {
+    return `${prefixed[1]} ${prefixed[2]}`;
+  }
+  const bare = /^"(.*)"$/.exec(collapsed);
+  return bare ? bare[1] : collapsed;
+}
+
 export function parseAwsIni(text: string): AwsIniEntry[] {
   const entries: AwsIniEntry[] = [];
   let section: string | undefined;
   let parent: string | undefined;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#") || line.startsWith(";")) {
+    // Strip a whole-line comment first (the SDK does), so a comment after a
+    // header still leaves a header, then detect the nesting from the original.
+    const indented = /^\s/.test(raw);
+    const line = stripInlineComment(raw).trim();
+    if (!line) {
       continue;
     }
     // Linear: match the brackets without a backtracking inner quantifier, then
-    // trim and collapse the captured name (a lazy `[^\]]+?` before `\s*\]$`
-    // backtracked super-linearly on a `[` with no closing `]`).
+    // normalise the captured name (a lazy `[^\]]+?` before `\s*\]$` backtracked
+    // super-linearly on a `[` with no closing `]`).
     const header = line.startsWith("[") && line.endsWith("]") ? line.slice(1, -1) : undefined;
     if (header !== undefined) {
-      section = header.trim().replace(/\s+/g, " ");
+      section = normalizeSection(header);
       parent = undefined;
       continue;
     }
@@ -43,8 +86,8 @@ export function parseAwsIni(text: string): AwsIniEntry[] {
       continue;
     }
     const key = setting[1].toLowerCase();
-    const value = setting[2].replace(/\s[#;].*$/, "").trim();
-    if (/^\s/.test(raw) && parent) {
+    const value = setting[2].trim();
+    if (indented && parent) {
       entries.push({ section, key: `${parent}.${key}`, value });
       continue;
     }

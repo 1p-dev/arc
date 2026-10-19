@@ -40,4 +40,29 @@ describe("parseAwsIni", () => {
       value: "eu-west-1",
     });
   });
+
+  it("reads a header with a trailing comment as the SDK does (#14 review, round 3)", () => {
+    // `[default] # main` is the default profile to the SDK; the keys under it
+    // must count against `default`, not the section before.
+    const entries = parseAwsIni(
+      "[profile other]\nendpoint_url = https://other.invalid\n[default] # main\nregion = us-east-1",
+    );
+    expect(entries).toContainEqual({ section: "default", key: "region", value: "us-east-1" });
+    expect(entries.find((e) => e.section === "default" && e.key === "endpoint_url")).toBeUndefined();
+  });
+
+  it("unquotes a quoted profile name as the SDK does (#14 review, round 3)", () => {
+    // `[profile "prod"]` is profile `prod`; its endpoint_url must be found when
+    // AWS_PROFILE is prod, or the guard misses an endpoint the SDK applies.
+    const entries = parseAwsIni('[profile "prod"]\nendpoint_url = https://prod.invalid');
+    expect(entries).toContainEqual({ section: "profile prod", key: "endpoint_url", value: "https://prod.invalid" });
+  });
+
+  it("keeps a # inside a value when no space precedes it", () => {
+    expect(parseAwsIni("[default]\nendpoint_url = https://x/#frag")).toContainEqual({
+      section: "default",
+      key: "endpoint_url",
+      value: "https://x/#frag",
+    });
+  });
 });

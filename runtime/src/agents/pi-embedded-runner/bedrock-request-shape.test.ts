@@ -587,6 +587,8 @@ describe("bedrockCallOptions", () => {
           "[profile default]\nservices = local\n[services local]\nbedrock_runtime =\n  endpoint_url = http://127.0.0.1:9\n",
         ],
         ["credentials", "[default]\nendpoint_url = http://127.0.0.1:9\n"],
+        // A header with a trailing comment is still the default profile to the SDK (#14 round 3).
+        ["config", "[default] # main\nendpoint_url = http://127.0.0.1:9\n"],
       ] as const) {
         fs.writeFileSync(path.join(home, ".aws", file), text);
         expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY }), text).toThrow(
@@ -606,7 +608,20 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } })).toThrow(
         BedrockEndpointRefusedError,
       );
+      // A quoted profile name is that profile to the SDK (#14 round 3).
+      fs.writeFileSync(
+        path.join(home, ".aws", "config"),
+        '[default]\nregion = us-west-2\n[profile "prod"]\nendpoint_url = http://127.0.0.1:9\n',
+      );
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } })).toThrow(
+        BedrockEndpointRefusedError,
+      );
+
       // The SDK ignores configured endpoints when told to, and so does the check.
+      fs.writeFileSync(
+        path.join(home, ".aws", "config"),
+        "[default]\nregion = us-west-2\n[profile prod]\nendpoint_url = http://127.0.0.1:9\n",
+      );
       vi.stubEnv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true");
       expect(() =>
         bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } }),
