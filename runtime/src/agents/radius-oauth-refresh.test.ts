@@ -76,6 +76,14 @@ describe("refreshRadiusTokens", () => {
     expect(textFromUnknown(fetchFn.mock.calls[1]?.[0])).toBe(real.tokenEndpoint);
   });
 
+  it("keeps a token shorter than the skew usable", async () => {
+    const fetchFn = radius(
+      () => jsonResponse(200, discovery),
+      () => jsonResponse(200, { access_token: "a", refresh_token: "r", expires_in: 60 }),
+    );
+    await expect(refresh(fetchFn)).resolves.toMatchObject({ expires: 1_700_000_000_000 + 30_000 });
+  });
+
   it("keeps the current refresh token when the response omits one (RFC 6749)", async () => {
     const fetchFn = radius(
       () => jsonResponse(200, discovery),

@@ -219,6 +219,28 @@ export function parseOAuthTokenGrant(
   };
 }
 
+/**
+ * The expiry to store for a token that lasts until `expiresAtMs`, set
+ * `bufferMs` early so it is renewed before it lapses. A token with less than
+ * twice the buffer left keeps half its remaining life instead: an expiry
+ * already past would make the coordinator refuse the refresh as unusable
+ * (auth-profiles/oauth.ts, profiles.ts) and sign out a credential that has just
+ * worked, discarding a rotated token with it. A token already expired when it
+ * arrives (a fast clock, a stale proxy) is an unusable answer.
+ */
+export function bufferedExpiry(params: {
+  expiresAtMs: number;
+  now: number;
+  bufferMs: number;
+  failure: { label: string; consumed: boolean };
+}): number {
+  const remaining = params.expiresAtMs - params.now;
+  if (!(remaining > 0)) {
+    throw new OAuthRefreshResponseError({ ...params.failure, code: "invalid_expires_in" });
+  }
+  return params.expiresAtMs - Math.min(params.bufferMs, remaining / 2);
+}
+
 /** The stored refresh token, or a plain error when the credential has none. */
 export function requireStoredRefreshToken(credential: { refresh?: string }, label: string): string {
   const refreshToken = credential.refresh?.trim(); // secret-scan-ok: runtime value

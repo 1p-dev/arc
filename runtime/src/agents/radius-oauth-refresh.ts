@@ -1,6 +1,7 @@
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import {
+  bufferedExpiry,
   isDeadRefreshCredential,
   OAuthRefreshRejectedError,
   OAuthRefreshResponseError,
@@ -120,11 +121,17 @@ export async function refreshRadiusTokens(params: {
 
   // Radius rotates its refresh token, so an unusable 2xx reads as consumed.
   const grant = parseOAuthTokenGrant(response.text, { label: LABEL, consumed: true, requireRefreshToken: false });
+  const now = (params.now ?? Date.now)();
   return {
     access: grant.accessToken,
     // RFC 6749 section 6: an omitted refresh token means the current one stays valid.
     refresh: grant.refreshToken ?? refreshToken, // secret-scan-ok: runtime value
-    expires: (params.now ?? Date.now)() + grant.expiresInSeconds * 1000 - EXPIRY_SKEW_MS,
+    expires: bufferedExpiry({
+      expiresAtMs: now + grant.expiresInSeconds * 1000,
+      now,
+      bufferMs: EXPIRY_SKEW_MS,
+      failure: { label: LABEL, consumed: true },
+    }),
     ...(grant.scope !== undefined ? { scope: grant.scope } : {}),
   };
 }

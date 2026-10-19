@@ -64,6 +64,30 @@ describe("refreshGitHubCopilotTokens", () => {
     }
   });
 
+  it("never stores a past expiry for a token issued close to its end, and refuses one already expired", async () => {
+    const now = 1_800_000_000_000;
+    const answering = (expiresAt: number) =>
+      vi.fn(async () => jsonResponse(200, { token: "t", expires_at: expiresAt })) as unknown as typeof fetch;
+
+    // Two minutes left: inside the five-minute buffer, so half of it is kept.
+    const short = await refreshGitHubCopilotTokens({
+      credential: stored,
+      fetchFn: answering(now / 1000 + 120),
+      now: () => now,
+    });
+    expect(short.expires).toBe(now + 60_000);
+
+    // Already past (a fast local clock): an unusable answer, retried later,
+    // never a sign-out, because the GitHub token was not spent.
+    const expired = await refreshGitHubCopilotTokens({
+      credential: stored,
+      fetchFn: answering(now / 1000 - 10),
+      now: () => now,
+    }).catch((cause: unknown) => cause);
+    expect(expired).toMatchObject({ code: "invalid_expires_in", oauthRefreshCredentialConsumed: false });
+    expect(isTerminalOAuthRefreshExchangeError(expired)).toBe(false);
+  });
+
   it("classifies GitHub's 401 Bad credentials as a dead credential", async () => {
     const error = await failure(
       jsonResponse(401, { message: "Bad credentials", documentation_url: "https://docs.github.com/rest" }),

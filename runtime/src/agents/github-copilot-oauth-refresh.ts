@@ -1,6 +1,7 @@
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import {
+  bufferedExpiry,
   isDeadRefreshCredential,
   OAuthRefreshRejectedError,
   OAuthRefreshResponseError,
@@ -60,6 +61,7 @@ function copilotTokenEndpoint(domain: string): string {
 export async function refreshGitHubCopilotTokens(params: {
   credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
   fetchFn?: typeof fetch;
+  now?: () => number;
   signal?: AbortSignal;
 }): Promise<OAuthRefreshUpdate> {
   const githubToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
@@ -103,6 +105,13 @@ export async function refreshGitHubCopilotTokens(params: {
   return {
     access: token,
     refresh: githubToken, // secret-scan-ok: the unchanged GitHub token
-    expires: data.expires_at * 1000 - EXPIRES_BUFFER_MS,
+    // expires_at is absolute, so a fast local clock or a token issued close to
+    // its end can leave less than the buffer: never store a past expiry.
+    expires: bufferedExpiry({
+      expiresAtMs: data.expires_at * 1000,
+      now: (params.now ?? Date.now)(),
+      bufferMs: EXPIRES_BUFFER_MS,
+      failure,
+    }),
   };
 }
