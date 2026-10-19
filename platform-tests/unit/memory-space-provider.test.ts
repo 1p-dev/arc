@@ -755,10 +755,10 @@ describe("Memory Space provider", () => {
   //     with the reason, and it stays global
   const INTENTIONALLY_UNCLASSIFIED = new Map([
     // A read that failed is not a permanent property of the Space. Disabling a
-    // Space on one EACCES/EIO would be wrong; these must stay retryable. With a
-    // cause the Space's own agent can produce (EACCES, EPERM, ENAMETOOLONG)
-    // they are classified per-space and transient instead (the next test);
-    // bare, or with a cause the machine can produce, they stay global.
+    // Space on one EACCES/EIO would be wrong; these must stay retryable. They
+    // are classified per-space and transient instead (the tests after this
+    // one), unless their cause is one the machine produces (EIO, EMFILE,
+    // ENFILE, ENOMEM, ENOSPC, ESTALE), which stays global.
     ["engram_pending_inbox_entry_unreadable", "transient read failure"],
     ["engram_pending_inbox_unreadable", "transient read failure"],
     ["engram_pending_manifest_unreadable", "transient read failure"],
@@ -861,17 +861,66 @@ describe("Memory Space provider", () => {
     mocks.nestedRootsError = null;
   });
 
-  it.each(["EIO", "EMFILE", "ENFILE"])("leaves an unreadable code caused by %s to the global path", async (cause) => {
+  // The list of causes an agent can produce kept proving short (#13): a socket
+  // in place of a file (ENXIO), a write lease held on one (EAGAIN), a sparse
+  // file over the read limit (EFBIG), a string too long to decode, an error with
+  // no code at all. So every cause is the Space's unless it is the machine's.
+  it.each([
+    ["engram_sleep_settings_unreadable", "ENXIO"],
+    ["engram_sleep_settings_unreadable", "EAGAIN"],
+    ["engram_sleep_contract_unreadable:WRITE.md", "EFBIG"],
+    ["engram_pending_manifest_unreadable:user", "ERR_STRING_TOO_LONG"],
+    ["engram_pending_zone_unreadable:user", "EINVAL"],
+    ["engram_pending_inbox_entry_unreadable:note.md", "ERR_MEMORY_SPACE_FILE_CHANGED"],
+  ])("classifies %s caused by %s as a transient fault of that Space too", async (token, cause) => {
     const provider = createMemorySpaceProvider();
-    const error = new Error("engram_pending_zone_unreadable:user", {
+    mocks.nestedRootsError = new Error(token, {
       cause: Object.assign(new Error(cause), { code: cause }),
     });
-    mocks.nestedRootsError = error;
 
-    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toBe(error);
-    expect(error).not.toHaveProperty("engramFailure");
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpaceTransientFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "transient",
+        code: "memory_space_unreadable",
+      },
+    });
     mocks.nestedRootsError = null;
   });
+
+  it.each([
+    ["with a cause that has no code", new Error("engram_sleep_settings_unreadable", { cause: new Error("no code") })],
+    ["with no cause", new Error("engram_pending_inbox_entry_unreadable:note.md")],
+  ])("classifies an unreadable code %s as a transient fault of that Space", async (_label, error) => {
+    const provider = createMemorySpaceProvider();
+    mocks.nestedRootsError = error;
+
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpaceTransientFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "transient",
+        code: "memory_space_unreadable",
+      },
+    });
+    mocks.nestedRootsError = null;
+  });
+
+  it.each(["EIO", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ESTALE"])(
+    "leaves an unreadable code caused by %s to the global path",
+    async (cause) => {
+      const provider = createMemorySpaceProvider();
+      const error = new Error("engram_pending_zone_unreadable:user", {
+        cause: Object.assign(new Error(cause), { code: cause }),
+      });
+      mocks.nestedRootsError = error;
+
+      await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toBe(error);
+      expect(error).not.toHaveProperty("engramFailure");
+      mocks.nestedRootsError = null;
+    },
+  );
 
   it("leaves an unknown ENOENT read error unclassified while the root still exists", async () => {
     const transientReadError = Object.assign(new Error("temporary settings read failure"), {
