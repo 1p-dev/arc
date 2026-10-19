@@ -64,13 +64,16 @@ describe("refreshRadiusTokens", () => {
     });
   });
 
-  it("uses pi's default gateway", async () => {
+  it("uses pi's default gateway and the token endpoint its discovery names", async () => {
+    // Radius's real discovery answer, read 2026-10-19.
+    const real = { tokenEndpoint: "https://radius.pi.dev/v1/oauth/token", clientId: "pi-gateway" };
     const fetchFn = radius(
-      () => jsonResponse(200, discovery),
-      () => jsonResponse(200, { access_token: "a", expires_in: 60 }),
+      () => jsonResponse(200, real),
+      () => jsonResponse(200, { access_token: "a", expires_in: 3600 }),
     );
     await refreshRadiusTokens({ credential: stored, fetchFn: fetchFn as never });
     expect(textFromUnknown(fetchFn.mock.calls[0]?.[0])).toBe("https://radius.pi.dev/v1/oauth");
+    expect(textFromUnknown(fetchFn.mock.calls[1]?.[0])).toBe(real.tokenEndpoint);
   });
 
   it("keeps the current refresh token when the response omits one (RFC 6749)", async () => {
@@ -116,12 +119,32 @@ describe("refreshRadiusTokens", () => {
     expect(tokenResponse).not.toHaveBeenCalled();
   });
 
-  it("refuses to send the refresh token to an endpoint discovery names without TLS", async () => {
+  it("sends the refresh token only to the gateway's own https origin, whatever discovery names", async () => {
     const tokenResponse = vi.fn(() => jsonResponse(200, {}));
-    for (const tokenEndpoint of ["http://radius.example/oauth/token", "not a url", "file:///etc/passwd"]) {
+    for (const tokenEndpoint of [
+      "http://radius.example/oauth/token",
+      "https://attacker.example/oauth/token",
+      "https://radius.example.attacker.example/oauth/token",
+      "https://radius.example:8443/oauth/token",
+      "https://user:pw@radius.example/oauth/token", // pii-ok: synthetic userinfo, not an address
+      "https://10.0.0.5/oauth/token",
+      "https://127.0.0.1/oauth/token",
+      "https://[::1]/oauth/token",
+      "not a url",
+      "file:///etc/passwd",
+      "//attacker.example/oauth/token",
+    ]) {
       const error = await refresh(radius(() => jsonResponse(200, { ...discovery, tokenEndpoint }), tokenResponse));
       expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
     }
+    expect(tokenResponse).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized discovery answer before any token leaves", async () => {
+    const tokenResponse = vi.fn(() => jsonResponse(200, {}));
+    const huge = () => jsonResponse(200, { ...discovery, padding: "x".repeat(65 * 1024) });
+    const error = await refresh(radius(huge, tokenResponse));
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
     expect(tokenResponse).not.toHaveBeenCalled();
   });
 

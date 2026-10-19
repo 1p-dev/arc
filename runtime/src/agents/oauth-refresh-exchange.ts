@@ -1,4 +1,5 @@
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../canon/oauth-refresh-codes.js";
+import { readBoundedResponseText } from "../connections/oauth-utils.js";
 import { withTimeout } from "../infra/timeout.js";
 import { readOAuthErrorCodeFromText } from "./auth-profiles/oauth-error-code.js";
 
@@ -105,6 +106,23 @@ export function isDeadRefreshCredential(params: {
 export type OAuthRefreshHttpResult = { ok: boolean; status: number; text: string };
 
 /**
+ * A token response is a few hundred bytes. The body is read within
+ * connections/oauth-utils.ts's 64 KiB cap, so a hostile or broken endpoint
+ * cannot make the gateway buffer an unbounded answer. An oversized error body
+ * is read as carrying no code; an oversized 2xx is an unusable answer and fails.
+ */
+async function readRefreshBody(response: Response): Promise<string> {
+  try {
+    return await readBoundedResponseText(response);
+  } catch (error) {
+    if (!response.ok && error instanceof Error && error.message === "oauth_response_too_large") {
+      return "";
+    }
+    throw error;
+  }
+}
+
+/**
  * One HTTP request to a provider's OAuth endpoint, the body read inside the same
  * deadline. A transport failure, the caller's abort or the deadline's
  * TimeoutError is thrown unchanged.
@@ -135,7 +153,7 @@ export async function requestOAuthRefresh(params: {
           credentialRejected: false,
         });
       }
-      return { ok: response.ok, status: response.status, text: await response.text() };
+      return { ok: response.ok, status: response.status, text: await readRefreshBody(response) };
     },
     {
       timeoutMs: params.timeoutMs ?? OAUTH_REFRESH_REQUEST_TIMEOUT_MS,

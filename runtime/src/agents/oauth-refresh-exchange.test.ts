@@ -82,3 +82,31 @@ describe("requestOAuthRefresh redirects", () => {
     expect(fetchFn.mock.calls[0]?.[1]?.redirect).toBe("manual");
   });
 });
+
+describe("requestOAuthRefresh body cap", () => {
+  const oversized = "x".repeat(65 * 1024);
+  const answer = (response: Response) => vi.fn(async () => response) as unknown as typeof fetch;
+
+  it("refuses an oversized 2xx rather than buffer it", async () => {
+    const error = await requestOAuthRefresh({
+      url: "https://token.example/oauth",
+      init: { method: "POST" },
+      label: "Probe",
+      fetchFn: answer(new Response(oversized, { status: 200 })),
+    }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("oauth_response_too_large");
+  });
+
+  it("reads an oversized error body as carrying no code, so its status still counts", async () => {
+    const body = JSON.stringify({ error: "invalid_grant", padding: oversized });
+    await expect(
+      requestOAuthRefresh({
+        url: "https://token.example/oauth",
+        init: { method: "POST" },
+        label: "Probe",
+        fetchFn: answer(new Response(body, { status: 400 })),
+      }),
+    ).resolves.toEqual({ ok: false, status: 400, text: "" });
+  });
+});

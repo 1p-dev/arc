@@ -25,6 +25,22 @@ const EXPIRY_SKEW_MS = 60_000;
 
 type RadiusTokenEndpoint = { tokenEndpoint: string; clientId: string };
 
+/**
+ * The refresh token goes wherever discovery points, so discovery may only point
+ * at the gateway itself: https on the gateway's own origin, which also rules
+ * out another host, an IP literal and a non-default port, and no userinfo.
+ * Radius names https://radius.pi.dev/v1/oauth/token (read 2026-10-19), the
+ * gateway's origin. pi trusted any answer.
+ */
+function isGatewayTokenEndpoint(endpoint: URL, gateway: string): boolean {
+  return (
+    endpoint.protocol === "https:" &&
+    endpoint.origin === new URL(gateway).origin &&
+    !endpoint.username &&
+    !endpoint.password
+  );
+}
+
 /** Discovery comes before any credential is presented, so it is never terminal. */
 async function discoverTokenEndpoint(params: {
   gateway: string;
@@ -49,14 +65,13 @@ async function discoverTokenEndpoint(params: {
   const failure = { label: LABEL, consumed: false };
   const config = parseOAuthRefreshJson(response.text, failure);
   const clientId = typeof config.clientId === "string" ? config.clientId.trim() : "";
-  // The refresh token is sent wherever discovery points, so only over TLS.
   let tokenEndpoint: URL | undefined;
   try {
     tokenEndpoint = typeof config.tokenEndpoint === "string" ? new URL(config.tokenEndpoint) : undefined;
   } catch {
     tokenEndpoint = undefined;
   }
-  if (!clientId || tokenEndpoint?.protocol !== "https:") {
+  if (!clientId || !tokenEndpoint || !isGatewayTokenEndpoint(tokenEndpoint, params.gateway)) {
     throw new OAuthRefreshResponseError({ ...failure, code: "invalid_response_json" });
   }
   return { tokenEndpoint: tokenEndpoint.href, clientId };

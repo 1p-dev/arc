@@ -61,7 +61,7 @@ function acceptAnyHandler(): Response {
     expires_in: 3600,
     token: "fresh-access",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
-    tokenEndpoint: "https://radius.example/oauth/token",
+    tokenEndpoint: "https://radius.pi.dev/v1/oauth/token",
     clientId: "radius-client",
   });
 }
