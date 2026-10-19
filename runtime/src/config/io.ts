@@ -1158,8 +1158,9 @@ function normalizeDeps(overrides: ConfigIoDeps = {}): Required<ConfigIoDeps> {
 }
 
 function maybeLoadDotEnvForConfig(env: NodeJS.ProcessEnv): void {
-  // Only hydrate dotenv for the real process env. Callers using injected env
-  // objects (tests/diagnostics) should stay isolated.
+  // Only hydrate the state dir's .env for the real process env (never the
+  // working directory's: infra/dotenv.ts). Callers using injected env objects
+  // (tests/diagnostics) should stay isolated.
   if (env !== process.env) {
     return;
   }

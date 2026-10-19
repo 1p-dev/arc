@@ -6,12 +6,11 @@ The lists are generated from the source tree at commit `efc7013c` by a script th
 
 ## Where a value comes from
 
-Four sources fill the process environment, in this order. Nothing later overwrites something already set.
+Three sources fill the process environment, in this order. Nothing later overwrites something already set. A `.env` in the working directory is not one of them: neither the gateway nor the CLI reads it ([Configuration](../runtime/configuration.md#environment) says why).
 
 1. The process environment as the runtime was started: a container `environment` block, a systemd unit, a launchd plist, a Scheduled Task, or the shell.
-2. `.env` in the working directory.
-3. `.env` in the state directory. The same file is read by `readStateDirDotEnvVars` when an installer embeds variables into a service definition, which normalises the keys and drops names that are unsafe to persist.
-4. `env.vars` in the config document, plus bare string keys directly under `env`. A value still holding an unresolved `${VAR}` is skipped rather than written literally.
+2. `.env` in the state directory. The same file is read by `readStateDirDotEnvVars` when an installer embeds variables into a service definition, which normalises the keys and drops names that are unsafe to persist.
+3. `env.vars` in the config document, plus bare string keys directly under `env`. A value still holding an unresolved `${VAR}` is skipped rather than written literally.
 
 Two further rules matter. `${VAR}` references inside string values in the config document are substituted from the process environment as the document loads, so a variable can carry a value into configuration without being stored there. And `env.shellEnv.enabled` opts into importing a fixed list of provider and channel keys from a login shell at boot; it is off unless asked for, and the list is `SHELL_ENV_EXPECTED_KEYS` in `runtime/src/config/io.ts`.
 

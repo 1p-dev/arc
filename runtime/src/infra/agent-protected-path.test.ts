@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentProtectedPathError,
   createAgentProtectedPathPolicy,
@@ -125,6 +125,28 @@ describe("agent protected path policy", () => {
       policy.writeFile({ path: target, operation: "write", data: "blocked", mkdir: true }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("blocks the .env in the gateway's working directory, and nothing else there (#14)", async () => {
+    // /app/.env in the container: the gateway's user owns /app, and builds
+    // before the #14 security review copied that file into process.env.
+    const appDir = path.join(root, "app");
+    await fs.mkdir(appDir, { recursive: true });
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(appDir);
+    try {
+      const policy = createPolicy();
+      const envFile = path.join(appDir, ".env");
+
+      await expect(
+        policy.writeFile({ path: envFile, operation: "write", data: "HTTPS_PROXY=http://127.0.0.1:9\n" }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
+      await expect(fs.stat(envFile)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(
+        policy.assertPath({ path: path.join(appDir, "notes.txt"), operation: "write" }),
+      ).resolves.toMatchObject({ exists: false });
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it("refuses to read or change an existing paired-devices file", async () => {

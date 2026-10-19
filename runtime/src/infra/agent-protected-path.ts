@@ -239,6 +239,15 @@ function resolveUploadSessionsDir(): string | null {
   }
 }
 
+/** `<cwd>/.env`, or null when the working directory is gone. */
+function resolveWorkingDirEnvFile(): string | null {
+  try {
+    return path.resolve(process.cwd(), ".env");
+  } catch {
+    return null;
+  }
+}
+
 function buildDefaultProtectedPathSpecs(params: {
   env: NodeJS.ProcessEnv;
   homedir: () => string;
@@ -262,9 +271,18 @@ function buildDefaultProtectedPathSpecs(params: {
     path.join(params.homedir(), ".1p", "agents", "default", "agent"),
     resolveConfigHomeFile(path.join("agents", "default", "agent"), params.env, params.homedir),
   ]);
-  // The environment files the runtime loads at boot (`infra/dotenv.ts`,
-  // `cli/dotenv.ts`); they hold credentials such as the Fold endpoint key.
-  const envFiles = new Set([path.join(stateDir, ".env"), resolveConfigHomeFile(".env", params.env, params.homedir)]);
+  // The environment files the runtime loads (`infra/dotenv.ts`); they hold
+  // credentials such as the Fold endpoint key. The working directory's `.env`
+  // too (`/app/.env` in the container, the service user's home on a host): the
+  // runtime no longer reads it, but builds before the #14 security review
+  // copied it into the gateway's process.env on every config read, and a host
+  // rolled back to one of them still would.
+  const workingDirEnvFile = resolveWorkingDirEnvFile();
+  const envFiles = new Set([
+    path.join(stateDir, ".env"),
+    resolveConfigHomeFile(".env", params.env, params.homedir),
+    ...(workingDirEnvFile ? [workingDirEnvFile] : []),
+  ]);
   const rcloneHome = params.env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || path.join(stateDir, "rclone");
   const rcloneConfig = params.env.RCLONE_CONFIG?.trim();
   // A full restore stages its files and journal in `.restore/` beside each root

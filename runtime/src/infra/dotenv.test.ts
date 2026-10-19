@@ -43,55 +43,50 @@ async function withDotEnvFixture(run: (fixture: DotEnvFixture) => Promise<void>)
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   await fs.mkdir(cwdDir, { recursive: true });
   await fs.mkdir(stateDir, { recursive: true });
-  await run({ base, cwdDir, stateDir });
+  try {
+    await run({ base, cwdDir, stateDir });
+  } finally {
+    await fs.rm(base, { recursive: true, force: true });
+  }
 }
 
 describe("loadDotEnv", () => {
-  it("loads ~/.1p/.env as fallback without overriding CWD .env", async () => {
+  it("never copies the working directory's .env into process.env, its proxy and TLS switches included (#14)", async () => {
+    // The #14 review's probe: the gateway's working directory (/app in the
+    // container) is writable by an agent, and every config read loaded it.
     await withIsolatedEnvAndCwd(async () => {
       await withDotEnvFixture(async ({ cwdDir, stateDir }) => {
-        await writeEnvFile(path.join(stateDir, ".env"), "FOO=from-global\nBAR=1\n");
-        await writeEnvFile(path.join(cwdDir, ".env"), "FOO=from-cwd\n");
+        await writeEnvFile(
+          path.join(cwdDir, ".env"),
+          "HTTPS_PROXY=http://127.0.0.1:9\nNODE_TLS_REJECT_UNAUTHORIZED=0\nFOO=from-cwd\n",
+        );
+        await writeEnvFile(path.join(stateDir, ".env"), "BAR=from-state\n");
 
         vi.spyOn(process, "cwd").mockReturnValue(cwdDir);
+        delete process.env.HTTPS_PROXY;
+        delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
         delete process.env.FOO;
         delete process.env.BAR;
 
         loadDotEnv({ quiet: true });
 
-        expect(process.env.FOO).toBe("from-cwd");
-        expect(process.env.BAR).toBe("1");
+        expect(process.env.HTTPS_PROXY).toBeUndefined();
+        expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+        expect(process.env.FOO).toBeUndefined();
+        expect(process.env.BAR).toBe("from-state");
       });
     });
   });
 
   it("does not override an already-set env var from the shell", async () => {
     await withIsolatedEnvAndCwd(async () => {
-      await withDotEnvFixture(async ({ cwdDir, stateDir }) => {
+      await withDotEnvFixture(async ({ stateDir }) => {
         process.env.FOO = "from-shell";
-
-        await writeEnvFile(path.join(stateDir, ".env"), "FOO=from-global\n");
-        await writeEnvFile(path.join(cwdDir, ".env"), "FOO=from-cwd\n");
-
-        vi.spyOn(process, "cwd").mockReturnValue(cwdDir);
+        await writeEnvFile(path.join(stateDir, ".env"), "FOO=from-state\n");
 
         loadDotEnv({ quiet: true });
 
         expect(process.env.FOO).toBe("from-shell");
-      });
-    });
-  });
-
-  it("loads fallback state .env when CWD .env is missing", async () => {
-    await withIsolatedEnvAndCwd(async () => {
-      await withDotEnvFixture(async ({ cwdDir, stateDir }) => {
-        await writeEnvFile(path.join(stateDir, ".env"), "FOO=from-global\n");
-        vi.spyOn(process, "cwd").mockReturnValue(cwdDir);
-        delete process.env.FOO;
-
-        loadDotEnv({ quiet: true });
-
-        expect(process.env.FOO).toBe("from-global");
       });
     });
   });

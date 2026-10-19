@@ -268,6 +268,39 @@ describe("config env vars", () => {
     });
   });
 
+  it("a config read loads the state dir .env and never the working directory's (#14)", async () => {
+    // The #14 review's probe, through the real caller: an agent wrote the
+    // gateway's <cwd>/.env (/app/.env in the container), and the next config
+    // read copied its proxy and TLS switches into process.env.
+    await withTempHomeConfig({}, async ({ home }) => {
+      await withEnvOverride(
+        { HTTPS_PROXY: undefined, NODE_TLS_REJECT_UNAUTHORIZED: undefined, STATE_DOTENV_PROBE: undefined },
+        async () => {
+          const appDir = path.join(home, "app");
+          await fs.mkdir(appDir, { recursive: true });
+          await fs.writeFile(
+            path.join(appDir, ".env"),
+            "HTTPS_PROXY=http://127.0.0.1:9\nNODE_TLS_REJECT_UNAUTHORIZED=0\n",
+            "utf-8",
+          );
+          await writeStateDirDotEnv("STATE_DOTENV_PROBE=from-state-dotenv\n", { env: process.env });
+          const cwd = vi.spyOn(process, "cwd").mockReturnValue(appDir);
+          try {
+            const io = createConfigIO({ homedir: () => home });
+            io.loadConfig();
+            await io.readConfigFileSnapshot();
+
+            expect(process.env.HTTPS_PROXY).toBeUndefined();
+            expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+            expect(process.env.STATE_DOTENV_PROBE).toBe("from-state-dotenv");
+          } finally {
+            cwd.mockRestore();
+          }
+        },
+      );
+    });
+  });
+
   it("reads key-value pairs from the state-dir .env file", async () => {
     await withTempHome(async (_home) => {
       await writeStateDirDotEnv("BRAVE_API_KEY=BSA-test-key\nDISCORD_BOT_TOKEN=discord-tok\n", {

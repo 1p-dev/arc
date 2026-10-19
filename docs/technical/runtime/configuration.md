@@ -25,7 +25,7 @@ The live file is `<stateDir>/1p.json`, unless `PLAYER_ONE_CONFIG_PATH` names ano
 
 The format is JSON5, so comments and trailing commas are accepted, and `$schema` is allowed at the root for editor completion. Loading runs in this order.
 
-1. Environment files are read: `.env` in the working directory, then `<stateDir>/.env`, neither overriding a variable already set.
+1. `<stateDir>/.env` is read, without overriding a variable already set. A `.env` in the working directory is never read (below).
 2. The file is read and parsed as JSON5.
 3. `$include` directives are resolved. The value is a path or an array of paths relative to the including file. Includes must stay inside the config file's real directory, must be regular files without hardlinks, are capped at 2 MiB each and 10 levels deep, and a circular chain is refused by name.
 4. `${VAR}` references in string values are substituted from the process environment. Only uppercase names match, `$${VAR}` escapes to a literal, and a missing variable is logged as a warning with its config path while the placeholder is left in place.
@@ -118,9 +118,10 @@ Everything else that a deployment sets is read directly under its `PLAYER_ONE_*`
 Values can also come from files and from the config itself, in this precedence.
 
 1. The process environment as the runtime was started.
-2. `.env` in the working directory.
-3. `<stateDir>/.env`, loaded without overriding anything already set. `readStateDirDotEnvVars` reads the same file when the installer embeds variables into a service unit, normalising the keys and dropping names that are unsafe to persist.
-4. `env.vars` in the config, plus bare string keys directly under `env`. These fill only names that are not already set, and a value still holding an unresolved `${VAR}` is skipped rather than written literally.
+2. `<stateDir>/.env`, loaded without overriding anything already set. `readStateDirDotEnvVars` reads the same file when the installer embeds variables into a service unit, normalising the keys and dropping names that are unsafe to persist.
+3. `env.vars` in the config, plus bare string keys directly under `env`. These fill only names that are not already set, and a value still holding an unresolved `${VAR}` is skipped rather than written literally.
+
+Neither the gateway nor the CLI reads a `.env` in the working directory. The working directory is `/app` in the container, which the gateway's own user owns, and the service user's home on a host; an agent can write a file in either, and builds before the #14 security review copied that file into the gateway's environment on every config read, proxy and TLS switches included. A value that used to live in a `.env` beside a checkout belongs in `<stateDir>/.env` or the shell. The state dir's file is protected from agent file tools, and so is `<cwd>/.env`.
 
 `env.shellEnv.enabled` opts into importing missing secrets from a login shell, with `timeoutMs` defaulting to 15000. It is off unless asked for.
 
