@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { bedrockGlobalProfileIdFor } from "../../src/agents/amazon-bedrock-region.js";
 import { normalizeProviderIdForAuth } from "../../src/agents/provider-id.js";
 import { getProviderEnvVars } from "../../src/secrets/provider-env-vars.js";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
@@ -159,14 +160,22 @@ describe("player-one-models Amazon Bedrock hook", () => {
   it("keeps the catalogue's rows", () => {
     expect(ask("global.anthropic.claude-opus-5-5")).toBeUndefined();
     expect(ask("deepseek.v3.2")).toBeUndefined();
+    // A Geo profile row the catalogue lists is kept like any other.
+    const geo = realCatalogue.where(
+      "an Amazon Bedrock Geo profile row",
+      (row) => row.provider === "amazon-bedrock" && bedrockGlobalProfileIdFor(row.id) !== undefined,
+    );
+    expect(ask(geo.id)).toBeUndefined();
   });
 
   it("refuses a regional pin with the Global row for the same model, and says the choice is never moved for you", () => {
     const refused = ask("eu.anthropic.claude-sonnet-4-5-20250929-v1:0");
     expect(refused?.suppress).toBe(true);
     expect(refused?.errorMessage).toContain("amazon-bedrock/global.anthropic.claude-sonnet-5-5");
-    expect(refused?.errorMessage).toContain("Global inference profile");
     expect(refused?.errorMessage).toContain("never moved");
+    // A Geo row (Kimi K3 (US)) is served too, so the refusal names what the catalogue lists, not "Global only".
+    expect(refused?.errorMessage).toContain("the inference profiles and models its catalogue lists");
+    expect(refused?.errorMessage).not.toContain("Global inference profile only");
     // An In-Region id names no Global twin, so the recommended row is offered.
     expect(ask("mistral.mistral-large-2407-v1:0")?.errorMessage).toContain(
       `amazon-bedrock/${realCatalogue.recommended("amazon-bedrock").id}`,

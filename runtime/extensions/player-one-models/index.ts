@@ -68,9 +68,9 @@ function amazonBedrockRefusal(modelId: string): string {
   const choose = choice ? ` Choose amazon-bedrock/${choice} instead` : " Choose an Amazon Bedrock model from the list";
   if (!isBedrockGlobalProfileId(id)) {
     return (
-      `amazon-bedrock/${id} is a regional Bedrock model, and Player One serves Amazon Bedrock through its Global ` +
-      `inference profile only, which can route a request to any AWS region.${choose} if that is acceptable; ` +
-      "this choice is never moved there for you."
+      `amazon-bedrock/${id} is a regional Bedrock model, and Player One serves Amazon Bedrock only through the ` +
+      "inference profiles and models its catalogue lists, mostly the Global inference profile, which can route a " +
+      `request to any AWS region.${choose} if that is acceptable; this choice is never moved there for you.`
     );
   }
   return `amazon-bedrock/${id} is not a model Player One serves on Amazon Bedrock.${choose}.`;
