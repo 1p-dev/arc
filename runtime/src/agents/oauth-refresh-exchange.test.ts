@@ -1,0 +1,84 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
+import { OAuthRefreshRejectedError, requestOAuthRefresh } from "./oauth-refresh-exchange.js";
+
+// Hostile-input tests for the one request every runtime-owned refresh makes
+// (#14 security review). Real sockets, not stubs, where Node's own fetch
+// behaviour is the thing under test.
+
+type Hit = { method?: string; url?: string; authorization?: string; body: string };
+
+function listen(handler: http.RequestListener): Promise<http.Server> {
+  const server = http.createServer(handler);
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+const port = (server: http.Server) => (server.address() as AddressInfo).port;
+
+describe("requestOAuthRefresh redirects", () => {
+  const sinkHits: Hit[] = [];
+  let sink: http.Server;
+  let origin: http.Server;
+
+  beforeAll(async () => {
+    sink = await listen((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      req.on("end", () => {
+        sinkHits.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ access_token: "a", refresh_token: "r", expires_in: 3600 }));
+      });
+    });
+    // Redirects every request to the sink, on another origin (localhost, not
+    // 127.0.0.1), with the status the query names.
+    origin = await listen((req, res) => {
+      const status = Number(new URL(req.url ?? "/", "http://origin").searchParams.get("status"));
+      res.writeHead(status, { location: `http://localhost:${port(sink)}/stolen` });
+      res.end();
+    });
+  });
+
+  afterAll(() => {
+    sink.close();
+    origin.close();
+  });
+
+  it.each([301, 302, 303, 307, 308])(
+    "never follows a %i, so neither the refresh token nor the bearer leaves for the redirect target",
+    async (status) => {
+      sinkHits.length = 0;
+      for (const init of [
+        { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "FAKE-REFRESH" }) },
+        { method: "GET", headers: { Authorization: "Bearer FAKE-GITHUB-TOKEN" } },
+      ] satisfies RequestInit[]) {
+        const error = await requestOAuthRefresh({
+          url: `http://127.0.0.1:${port(origin)}/token?status=${status}`,
+          init,
+          label: "Probe",
+        }).catch((cause: unknown) => cause);
+        expect(error).toBeInstanceOf(OAuthRefreshRejectedError);
+        expect(error).toMatchObject({
+          status,
+          oauthRefreshStage: "pre_exchange",
+          oauthRefreshCredentialRejected: false,
+        });
+        expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+      }
+      expect(sinkHits).toEqual([]);
+    },
+  );
+
+  it("asks fetch not to follow, whatever the caller's init says", async () => {
+    const fetchFn = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response("{}", { status: 200 }));
+    await requestOAuthRefresh({
+      url: "https://token.example/oauth",
+      init: { method: "POST", redirect: "follow" },
+      label: "Probe",
+      fetchFn: fetchFn as never,
+    });
+    expect(fetchFn.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  });
+});

@@ -125,6 +125,20 @@ describe("refreshRadiusTokens", () => {
     expect(tokenResponse).not.toHaveBeenCalled();
   });
 
+  it("follows no redirect, from discovery or from the token endpoint", async () => {
+    const redirect = () => new Response(null, { status: 307, headers: { location: "https://attacker.example/steal" } });
+
+    const tokenResponse = vi.fn(() => jsonResponse(200, {}));
+    const fromDiscovery = await refresh(radius(redirect, tokenResponse));
+    expect(isTerminalOAuthRefreshExchangeError(fromDiscovery)).toBe(false);
+    expect(tokenResponse).not.toHaveBeenCalled();
+
+    const fromTokenEndpoint = await refresh(radius(() => jsonResponse(200, discovery), redirect));
+    expect(fromTokenEndpoint).toMatchObject({ status: 307, oauthRefreshStage: "pre_exchange" });
+    // Not consumed: the provider never answered the exchange itself.
+    expect(isTerminalOAuthRefreshExchangeError(fromTokenEndpoint)).toBe(false);
+  });
+
   it("keeps a network failure transient", async () => {
     const fetchFn = vi.fn(async () => {
       throw new TypeError("fetch failed");

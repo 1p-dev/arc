@@ -108,6 +108,11 @@ export type OAuthRefreshHttpResult = { ok: boolean; status: number; text: string
  * One HTTP request to a provider's OAuth endpoint, the body read inside the same
  * deadline. A transport failure, the caller's abort or the deadline's
  * TimeoutError is thrown unchanged.
+ *
+ * A redirect is never followed. Node's fetch re-sends a POST body, refresh token
+ * included, on a 307 or 308 to another origin, and follows https to plain http;
+ * no token endpoint here redirects, so any 3xx is a transient failure before
+ * the exchange, as a2a/signed-fetch.ts and backup/move/target.ts treat theirs.
  */
 export async function requestOAuthRefresh(params: {
   url: string;
@@ -120,7 +125,16 @@ export async function requestOAuthRefresh(params: {
   const fetchFn = params.fetchFn ?? fetch;
   return await withTimeout(
     async (signal) => {
-      const response = await fetchFn(params.url, { ...params.init, signal });
+      const response = await fetchFn(params.url, { ...params.init, redirect: "manual", signal });
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new OAuthRefreshRejectedError({
+          label: params.label,
+          stage: "pre_exchange",
+          status: response.status,
+          credentialRejected: false,
+        });
+      }
       return { ok: response.ok, status: response.status, text: await response.text() };
     },
     {
