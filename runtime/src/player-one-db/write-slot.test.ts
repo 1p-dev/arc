@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { performance } from "node:perf_hooks";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../memory/sqlite.js";
@@ -34,25 +35,47 @@ function lockScript(file: string, marker: string, holdMs: number): string {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The measure that matters. A `setInterval` cannot fire while the loop is
- * blocked, so the gap between its ticks beyond the interval IS the block --
- * the same instrument `infra/event-loop-monitor.ts` reports in production as
- * `[event-loop] blocked for Nms`.
+ * The measure that matters: the longest time the loop was HELD between two
+ * ticks of an interval, not how late the interval ran.
+ *
+ * A late tick is not proof of a hold. On a busy machine the loop can sit idle
+ * in its poll with the timer due while the thread waits for a CPU, and the tick
+ * then runs late with nothing in this process holding anything. That is how a
+ * loaded battery runner read a 651 ms gap against the old 300 ms ceiling on
+ * wall-clock lag (run 39267402957), with the cooperative wait intact.
+ *
+ * So each gap is counted as the loop's active time from
+ * `performance.eventLoopUtilization()`: the time it spent anywhere but waiting
+ * in its poll. Waiting there, CPU starvation included, is idle and does not
+ * count. A synchronous wait does count, whatever it is made of: a busy-wait
+ * burns the time on the thread, SQLite's `busy_timeout` and `Atomics.wait`
+ * sleep through it, and all three keep the loop out of its poll. Thread CPU
+ * time would miss the two sleeps, and a sleep is the defect this file is for.
+ *
+ * A thread stopped by the scheduler in the middle of a callback still counts,
+ * which is what the margin is for: the cooperative wait holds the loop for a
+ * few milliseconds at a time, a blocking one for the whole contention. How
+ * often the interval ticked is not asserted, because that counts the runner's
+ * spare CPU rather than anything the wait did.
+ *
+ * `stop` takes a last reading, so a hold after the final tick is counted too.
  */
-function startLoopLagProbe(checkMs = 25): { worst: () => number; ticks: () => number; stop: () => void } {
-  let worst = 0;
-  let ticks = 0;
-  let last = Date.now();
-  const handle = setInterval(() => {
-    const now = Date.now();
-    const lag = now - last - checkMs;
+function startLoopHoldProbe(checkMs = 25): { worstHoldMs: () => number; stop: () => void } {
+  let worstHoldMs = 0;
+  let last = performance.eventLoopUtilization();
+  const read = () => {
+    const now = performance.eventLoopUtilization();
+    worstHoldMs = Math.max(worstHoldMs, performance.eventLoopUtilization(now, last).active);
     last = now;
-    ticks += 1;
-    if (lag > worst) {
-      worst = lag;
-    }
-  }, checkMs);
-  return { worst: () => worst, ticks: () => ticks, stop: () => clearInterval(handle) };
+  };
+  const handle = setInterval(read, checkMs);
+  return {
+    worstHoldMs: () => worstHoldMs,
+    stop: () => {
+      clearInterval(handle);
+      read();
+    },
+  };
 }
 
 describe("runSqliteWrite", () => {
@@ -134,15 +157,16 @@ describe("runSqliteWrite", () => {
     const holdMs = 1_500;
     await holdWriteLock(file, holdMs);
 
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     // Synchronous, exactly as every store's writers do it today.
     writeOneRow(conn);
     await sleep(100);
     probe.stop();
 
-    // The whole hold lands in one unbroken block. Asserted well under the hold
-    // so the shape is what fails, not the timing of the box.
-    expect(probe.worst()).toBeGreaterThan(800);
+    // The whole hold lands in one unbroken block, although SQLite spends it
+    // asleep rather than on the CPU: the probe counts a sleep as a hold. Asserted
+    // well under the hold so the shape is what fails, not the timing of the box.
+    expect(probe.worstHoldMs()).toBeGreaterThan(800);
   }, 30_000);
 
   it("waits out the same contention without blocking the event loop", async () => {
@@ -151,7 +175,7 @@ describe("runSqliteWrite", () => {
     const holdMs = 1_500;
     await holdWriteLock(file, holdMs);
 
-    const probe = startLoopLagProbe();
+    const probe = startLoopHoldProbe();
     const started = Date.now();
     await runSqliteWrite({ db: conn, busyTimeoutMs: BUSY_TIMEOUT_MS, run: () => writeOneRow(conn) });
     const waited = Date.now() - started;
@@ -160,9 +184,10 @@ describe("runSqliteWrite", () => {
 
     // It really did wait for the holder rather than racing past it...
     expect(waited).toBeGreaterThan(holdMs * 0.6);
-    // ...and the loop kept running throughout, which is the point.
-    expect(probe.worst()).toBeLessThan(300);
-    expect(probe.ticks()).toBeGreaterThan(20);
+    // ...and nothing held the loop while it waited, which is the point. A
+    // busy-wait, a sleep or a retry loop that never yields holds it for most of
+    // the wait; the cooperative wait holds it for one attempt at a time.
+    expect(probe.worstHoldMs()).toBeLessThan(300);
     // ...and the write landed.
     expect(conn.prepare("SELECT v FROM rows WHERE k = ?").get("a")).toMatchObject({ v: "1" });
   }, 30_000);
