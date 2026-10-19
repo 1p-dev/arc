@@ -39,12 +39,8 @@ vi.mock("../logging/subsystem.js", async (importOriginal) => {
 const { discoverModels, AuthProfilesCredentialStore } = await import("./pi-model-discovery.js");
 const { loadPiNativeOAuthProvider, loadPiNativeRuntimeProviders } = await import("./pi-native-providers.js");
 const { exchangeProviderOAuthCredential } = await import("./provider-oauth-refresh.js");
-const {
-  isRuntimeOwnedPiOAuthRefresh,
-  PI_OAUTH_REFRESH_REFUSED_EVENT,
-  PiOAuthRefreshRefusedError,
-  RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS,
-} = await import("./pi-oauth-refresh-guard.js");
+const { PI_OAUTH_REFRESH_REFUSED_EVENT, PiOAuthRefreshRefusedError, RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS } =
+  await import("./pi-oauth-refresh-guard.js");
 
 const originalFetch = globalThis.fetch;
 const fetchSpy = vi.fn<typeof fetch>();
@@ -142,13 +138,15 @@ describe("pi's model registry", () => {
     }
   });
 
-  it("cannot refresh an expired runtime-owned credential it finds in its store", async () => {
+  it("cannot refresh any expired OAuth credential it finds in its store, xAI's included", async () => {
     // Models.getAuth refreshes an expired stored OAuth credential through the
     // provider object it was given; compaction asks for auth exactly this way.
+    // xAI's refresh belongs to the xai plugin, but an in-memory rotation here
+    // would strand its stored token just the same.
     const owned = (await loadPiNativeRuntimeProviders())
-      .map((provider) => provider.id)
-      .filter((id) => isRuntimeOwnedPiOAuthRefresh(id));
-    expect(owned).toContain("anthropic");
+      .filter((provider) => provider.auth.oauth !== undefined)
+      .map((provider) => provider.id);
+    expect(owned).toEqual(expect.arrayContaining(["anthropic", "openai-codex", "xai"]));
 
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-oauth-refresh-guard-"));
     const store = new AuthProfilesCredentialStore(

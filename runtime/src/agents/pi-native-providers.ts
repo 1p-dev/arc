@@ -1,5 +1,5 @@
 import type { Api, OAuthCredentials, Provider } from "@earendil-works/pi-ai";
-import { guardPiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
+import { guardPiOAuthRefresh, refusePiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
 
 export const PI_OAUTH_PROVIDER_IDS = [
   "anthropic",
@@ -85,8 +85,8 @@ let runtimeProvidersPromise: Promise<readonly Provider[]> | undefined;
 
 function withoutNativeModelRows<TApi extends Api>(provider: Provider<TApi>): Provider<TApi> {
   // The runtime model registry is handed these objects, so this is also where
-  // pi loses the ability to refresh a credential the runtime owns (#14).
-  return guardPiOAuthRefresh(provider.id, { ...provider, getModels: () => [] });
+  // pi loses the ability to refresh any OAuth credential, xAI's included (#14).
+  return refusePiOAuthRefresh(provider.id, { ...provider, getModels: () => [] });
 }
 
 export function loadPiNativeRuntimeProviders(): Promise<readonly Provider[]> {
