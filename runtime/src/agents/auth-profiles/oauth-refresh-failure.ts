@@ -2,10 +2,6 @@ import { createHash } from "node:crypto";
 import { OAUTH_REFRESH_CREDENTIAL_HASH_SALT } from "../../canon/legacy-names.js";
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
-import {
-  isTerminalPiOAuthRefreshFailureMetadata,
-  readPiOAuthRefreshFailureMetadata,
-} from "../pi-oauth-refresh-failure.js";
 import type { OAuthRefreshFailureState, ResolvedOAuthCredential } from "./types.js";
 
 const OAUTH_REFRESH_BACKOFF_MS = [60_000, 5 * 60_000, 25 * 60_000, 60 * 60_000] as const;
@@ -203,16 +199,12 @@ export function isTerminalOAuthRefreshExchangeError(error: unknown): boolean {
     if (record.oauthRefreshCredentialConsumed === true) {
       return true;
     }
+    // The runtime's own exchanges (agents/oauth-refresh-exchange.ts) always
+    // set this from the token endpoint's status and code, stage-gated so a
+    // failed discovery can never read as a dead credential (#14).
     if (typeof record.oauthRefreshCredentialRejected === "boolean") {
       return record.oauthRefreshCredentialRejected;
     }
-  }
-  const piEvidence = readPiOAuthRefreshFailureMetadata(error);
-  if (piEvidence) {
-    // Staged evidence is stronger than provider prose. Pre-exchange and
-    // post-exchange failures do not prove rejection of the refresh credential,
-    // even when a response body happens to contain terminal-looking words.
-    return isTerminalPiOAuthRefreshFailureMetadata(piEvidence);
   }
   const code = readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
   return code !== undefined && TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES.has(code);
@@ -230,12 +222,11 @@ export type OAuthRefreshFailureDiagnostic = {
  * the original message/body must never be copied into durable diagnostics.
  */
 export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshFailureDiagnostic {
-  const piEvidence = readPiOAuthRefreshFailureMetadata(error);
-  const structuredCode = piEvidence?.oauthErrorCode ?? readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
+  const structuredCode = readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
   const parts: string[] = [];
   collectRefreshErrorText(error, parts, new Set(), 0);
   const text = parts.join("\n");
-  const httpStatus = piEvidence?.status ?? resolveRefreshHttpStatus(error, new Set(), 0);
+  const httpStatus = resolveRefreshHttpStatus(error, new Set(), 0);
 
   if (structuredCode) {
     return { code: structuredCode, ...(httpStatus ? { httpStatus } : {}) };

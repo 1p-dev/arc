@@ -40,13 +40,16 @@
 //
 // PART THREE, the postinstall sentinels, added 2026-10-17 (#14). A manifest
 // entry's downstreamWriters rewrite its package again after the patch: today
-// scripts/patch-pi-ai-oauth-urls.mjs, whose string patches carry the OAuth
-// refresh evidence the runtime classifies dead credentials with. Each of those
-// patches stamps a sentinel comment once it has landed, and until this part
-// existed nothing looked for them outside the install itself. So every file the
-// writer patches must be installed and carry its sentinel. The patches, their
-// files and their sentinels are read from the writer's own source, never from a
-// list kept here: the writer patches on import, so it is parsed, not loaded.
+// scripts/patch-pi-ai-oauth-urls.mjs, whose string patches carry product
+// behaviour (the emptied catalogue, the Anthropic and Codex adapter fixes). It
+// carried the OAuth refresh evidence too until #14 moved every refresh exchange
+// into the runtime. Each patch stamps a sentinel comment once it has landed,
+// and until this part existed nothing looked for them outside the install
+// itself. So every file the writer patches must be installed and carry its
+// sentinel. The patches, their files and their sentinels are read from the
+// writer's own source, never from a list kept here: the writer patches on
+// import, so it is parsed, not loaded. The tests that need a sentinel read it
+// through the same reader.
 //
 // This check is static and cheap, so it runs in `pnpm check` and catches all
 // three classes at lint time instead of at deploy time.
@@ -611,9 +614,7 @@ function checkPostinstallSentinels(entry, writer) {
       `  ${writer} runs from postinstall and stamps each sentinel once its patch`,
       "  has landed. Run `pnpm install` to apply them; if one still does not land,",
       "  postinstall names it and fails, and that patch must be rewritten against the",
-      "  installed dist. The OAuth patches carry the refresh evidence that marks a dead",
-      "  credential terminal; without them every rejection reads as transient and",
-      "  retries forever.",
+      "  installed dist.",
     ]);
   }
   return `${entry.id} ${writer}: ${declared.patches.length} patch(es), ${checked} sentinel(s) present`;

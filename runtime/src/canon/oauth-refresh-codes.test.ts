@@ -5,28 +5,13 @@ import {
   oauthRefreshFailureSense,
   OAUTH_REFRESH_RECOGNIZED_CODES,
   OAUTH_REFRESH_TERMINAL_CODES,
-  PI_OAUTH_REFRESH_RECOGNIZED_CODES,
-  PI_OAUTH_REFRESH_TERMINAL_CODES,
 } from "./oauth-refresh-codes.js";
 
 describe("canon oauth refresh code vocabulary", () => {
-  it("keeps the pi recognition set a subset of the gateway recognition set", () => {
-    for (const code of PI_OAUTH_REFRESH_RECOGNIZED_CODES) {
-      expect(OAUTH_REFRESH_RECOGNIZED_CODES.has(code), `pi code not recognized: ${code}`).toBe(true);
-    }
-  });
-
   it("keeps the terminal set a subset of the recognition set", () => {
     for (const code of OAUTH_REFRESH_TERMINAL_CODES) {
       expect(OAUTH_REFRESH_RECOGNIZED_CODES.has(code), `terminal code not recognized: ${code}`).toBe(true);
     }
-  });
-
-  it("derives the pi terminal set as terminal ∩ pi-recognized", () => {
-    const expected = [...OAUTH_REFRESH_TERMINAL_CODES]
-      .filter((code) => PI_OAUTH_REFRESH_RECOGNIZED_CODES.has(code))
-      .toSorted();
-    expect([...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted()).toEqual(expected);
   });
 
   // The diagnostic log's allowlist silently DROPS any code it does not know

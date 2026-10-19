@@ -2,12 +2,12 @@
  * Canon fact 1: the OAuth refresh error-code vocabulary.
  *
  * This module is the single owner of every set of structured OAuth refresh
- * error codes. Consumers import from here; copies that physically cannot
- * import (the pi dist patch in scripts/patch-pi-ai-oauth-urls.mjs) are pinned
- * to these sets by parity tests in oauth-refresh-codes.test.ts. Do not add a
- * code anywhere else -- the #480 incident was a dead token classified
- * transient for eleven days because one of five copies of this vocabulary was
- * missing the provider's real verdict code.
+ * error codes. Consumers import from here. Do not add a code anywhere else --
+ * the #480 incident was a dead token classified transient for eleven days
+ * because one of five copies of this vocabulary was missing the provider's
+ * real verdict code. The last copies that could not import it, string-patched
+ * into pi-ai's OAuth adapters, went with #14: the runtime now makes every
+ * refresh exchange itself and reads the code with this vocabulary.
  *
  * Background: planning/single-source-of-truth/PLAN.md (fact 1) and
  * planning/single-source-of-truth/sections/classification-cooldowns-refresh.md
@@ -16,8 +16,8 @@
 
 /**
  * Every structured error code the runtime recognizes on an OAuth refresh
- * exchange, from any source: provider token endpoints, pi adapter metadata,
- * and the runtime's own exchange plumbing.
+ * exchange, from any source: provider token endpoints and the runtime's own
+ * exchange plumbing.
  */
 export const OAUTH_REFRESH_RECOGNIZED_CODES: ReadonlySet<string> = new Set([
   "access_denied",
@@ -79,51 +79,6 @@ export const OAUTH_REFRESH_TERMINAL_CODES: ReadonlySet<string> = new Set([
   "refresh_token_reused",
   "refresh_token_revoked",
 ]);
-
-/**
- * The subset of codes pi's patched OAuth adapters can attach as validated
- * metadata. Narrower than the runtime recognition set on purpose: the extra
- * runtime codes are minted by the runtime's own exchange plumbing
- * (exchange_failed, network_error, ...) and never appear in provider token
- * responses that pi adapters read.
- *
- * The pi dist patch embeds a copy of this exact set; the parity test pins it.
- */
-export const PI_OAUTH_REFRESH_RECOGNIZED_CODES: ReadonlySet<string> = new Set([
-  "access_denied",
-  "authentication_error",
-  "invalid_client",
-  "invalid_grant",
-  "invalid_refresh_token",
-  "invalid_request",
-  "invalid_request_error",
-  "invalid_scope",
-  "permission_error",
-  "refresh_token_expired",
-  "refresh_token_invalidated",
-  "refresh_token_reused",
-  "refresh_token_revoked",
-  "server_error",
-  "temporarily_unavailable",
-  "token_expired",
-  "unauthorized_client",
-  "unsupported_grant_type",
-]);
-
-function intersection(a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> {
-  return new Set([...a].filter((value) => b.has(value)));
-}
-
-/**
- * Terminal codes as seen through pi adapter metadata: DERIVED, never listed.
- * A code is pi-terminal exactly when it is terminal AND a code pi can emit,
- * so this set cannot drift from either parent. The per-adapter terminal sets
- * embedded in the pi dist patch are pinned to this set by the parity test.
- */
-export const PI_OAUTH_REFRESH_TERMINAL_CODES: ReadonlySet<string> = intersection(
-  OAUTH_REFRESH_TERMINAL_CODES,
-  PI_OAUTH_REFRESH_RECOGNIZED_CODES,
-);
 
 /**
  * The same vocabulary in CONSUMER words.

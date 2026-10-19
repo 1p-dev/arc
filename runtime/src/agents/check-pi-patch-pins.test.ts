@@ -360,6 +360,14 @@ describe("check-pi-patch-pins postinstall sentinels", () => {
     );
   });
 
+  it("patches nothing in pi-ai's auth modules (#14)", () => {
+    // OAuth refresh evidence once rode string patches here, so a pi bump could
+    // strip it and leave every dead credential retrying forever. The runtime
+    // now makes each refresh exchange itself (agents/provider-oauth-refresh.ts);
+    // a patch under dist/auth/ would bring that dependency back.
+    expect(declared.patches.filter((patch) => patch.file.startsWith("dist/auth/"))).toEqual([]);
+  });
+
   it("passes a tree every patch has landed in", () => {
     const files = landedSentinels();
     const result = verifyPostinstallSentinels(declared, { packageRoot: treeWith(files) });

@@ -4,20 +4,19 @@
  * postinstall hook, so the patches apply wherever the package is installed
  * (dev checkouts and production npm installs alike).
  *
- * Guard 1: Assert the retired console.anthropic.com OAuth endpoint is absent.
- * Anthropic migrated endpoints; tokens obtained via the old endpoint produce
- * refresh tokens that fail with 403. Pi now ships the correct endpoint, so this
- * is a guard rather than a rewrite.
+ * Five patches, all product behaviour: the emptied builtin catalogue, the
+ * Anthropic cache diagnostics, inline Anthropic tool arguments, the Anthropic
+ * safety-stop messages and the Codex session header. Each is explained where it
+ * is applied.
  *
- * Patch 2: Restore Player One's Anthropic safety-stop error texts in the Anthropic
- * messages adapter. Upstream 0.8x maps a `refusal` stop to the raw
- * `stop_details.explanation` (or a generic fallback) and maps the legacy
- * `sensitive` stop to an error with no message at all, which downstream
- * renders as "An unknown error occurred". The pre-0.8x behaviour (via the
- * retired @mariozechner__pi-ai@0.61.1 patch) prefixed refusals with
- * "Anthropic refused the request" and gave `sensitive` a descriptive
- * message; error classification and operator-facing copy rely on those
- * texts, so they are restored here.
+ * Nothing here carries OAuth refresh evidence any more (#14). Whether a failed
+ * refresh is terminal used to be decided from tagged errors this script
+ * string-patched into pi's OAuth adapters; the runtime now makes every refresh
+ * exchange itself and reads the evidence off its own response
+ * (src/agents/provider-oauth-refresh.ts), and pi's own refresh is refused for
+ * those providers (src/agents/pi-oauth-refresh-guard.ts). Do not patch pi's
+ * OAuth modules again: a pi bump would once more decide whether a dead
+ * credential is ever noticed. check-pi-patch-pins.test.ts pins that.
  *
  * Run: node scripts/patch-pi-ai-oauth-urls.mjs
  */
@@ -49,15 +48,11 @@ function piAiTargets(subpath) {
  *
  * The pi packages are pinned to exact versions, so a pattern that stops
  * matching is never a legitimate upstream upgrade -- it is drift that removes
- * the behaviour the patch exists to provide. The remaining OAuth patches are
- * what let the runtime tell a rejected refresh credential from a transient
- * provider failure for providers it does not yet refresh itself (#14 moves
- * them one at a time); without them every rejection reads as unclassified, is
- * treated as transient, and retries on a timer forever. That degradation is
- * invisible: the patch logs a warning, postinstall still exits 0, and the
- * classifier quietly has nothing to classify with. The `oauth URLs`
- * patch sat in exactly that state -- its target file moved in 0.82.0, so it
- * skipped on every install for as long as anyone had been running it.
+ * the behaviour the patch exists to provide, and a patch that only warns is
+ * invisible: postinstall still exits 0 and the behaviour is quietly gone. The
+ * retired `oauth URLs` patch sat in exactly that state -- its target file moved
+ * in 0.82.0, so it skipped on every install for as long as anyone had been
+ * running it.
  *
  * So an unlanded patch now fails the install instead of warning.
  *
@@ -133,40 +128,6 @@ function applyPatchToFile({ label, group, target, sentinel, replacements }) {
   console.log(`patch-pi-ai: ${label}${where}: applied`);
   recordOutcome(label, group, "applied", target);
 }
-
-/**
- * Anthropic retired `console.anthropic.com` for OAuth; credentials minted
- * against it produce refresh tokens that fail with 403. This used to be a
- * string patch against `dist/utils/oauth/anthropic.js`, but pi moved the module
- * to `dist/auth/oauth/anthropic.js` and now ships the correct endpoint itself,
- * so the patch matched nothing and skipped silently on every install.
- *
- * A guard is the honest replacement: assert the retired host is gone rather
- * than rewrite a file that no longer needs rewriting. If a future pi version
- * reintroduces it, this fails the install instead of shipping credentials that
- * die on their first refresh.
- */
-function assertRetiredAnthropicOAuthEndpointAbsent() {
-  const offenders = [];
-  for (const target of piAiTargets("dist/auth/oauth/anthropic.js")) {
-    if (!existsSync(target)) {
-      continue;
-    }
-    if (readFileSync(target, "utf-8").includes("console.anthropic.com")) {
-      offenders.push(target);
-    }
-  }
-  if (offenders.length === 0) {
-    console.log("patch-pi-ai: retired Anthropic OAuth endpoint: absent (ok)");
-    return;
-  }
-  recordOutcome("retired Anthropic OAuth endpoint", undefined, "guard-failed", offenders[0]);
-  console.error(
-    `patch-pi-ai: retired Anthropic OAuth endpoint: console.anthropic.com is back in ${offenders.join(", ")}`,
-  );
-}
-
-assertRetiredAnthropicOAuthEndpointAbsent();
 
 // createProvider closes over its models array and serves it from getModels(),
 // so replacing the public `.models` property alone changes nothing (found live
@@ -441,9 +402,7 @@ function verifyOutcomes() {
     ...failures.map((line) => `  - ${line}`),
     "",
     "The pi packages are pinned to exact versions, so this is drift, not an upgrade.",
-    "The OAuth patches carry the refresh-rejection evidence the gateway classifies",
-    "terminal credential failures with; without them every rejection reads as",
-    "transient and retries forever. Rewrite the patch against the new dist.",
+    "Rewrite the patch against the new dist.",
     "",
     "Set PLAYER_ONE_PI_PATCH_ALLOW_DRIFT=1 to bypass while deliberately moving pi versions.",
   ].join("\n");

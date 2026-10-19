@@ -25,29 +25,7 @@ vi.mock("@earendil-works/pi-ai/providers/openrouter", () => ({
   },
 }));
 
-import { describeOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
 import { __testing, refreshPiOAuthCredential } from "./pi-native-providers.js";
-
-const PI_OAUTH_REFRESH_FAILURE = Symbol.for("player-one.pi-oauth-refresh-failure.v1");
-
-function stagedRefreshError(params: {
-  stage: "pre_exchange" | "credential_exchange" | "post_exchange";
-  response: "none" | "rejected" | "credential_rejected" | "invalid_success";
-  status?: number;
-  oauthErrorCode?: string;
-  message?: string;
-}): Error {
-  const error = new Error(params.message ?? "OAuth refresh failed");
-  Object.assign(error, {
-    [PI_OAUTH_REFRESH_FAILURE]: {
-      stage: params.stage,
-      response: params.response,
-      ...(params.status === undefined ? {} : { status: params.status }),
-      ...(params.oauthErrorCode === undefined ? {} : { oauthErrorCode: params.oauthErrorCode }),
-    },
-  });
-  return error;
-}
 
 describe("refreshPiOAuthCredential", () => {
   beforeEach(() => {
@@ -171,33 +149,5 @@ describe("refreshPiOAuthCredential", () => {
         expires: Date.now() - 60_000,
       }),
     ).rejects.toMatchObject({ oauthRefreshCredentialConsumed: true });
-  });
-
-  it("preserves exact provider rejection evidence on the gateway error", async () => {
-    mocks.refresh.mockRejectedValueOnce(
-      stagedRefreshError({
-        stage: "credential_exchange",
-        response: "rejected",
-        status: 400,
-        oauthErrorCode: "invalid_grant",
-      }),
-    );
-
-    const error = await refreshPiOAuthCredential("xai", {
-      access: "old-xai-token",
-      refresh: "xai-refresh-token",
-      expires: Date.now() - 60_000,
-    }).catch((cause: unknown) => cause);
-
-    expect(error).toMatchObject({
-      oauthRefreshCredentialRejected: true,
-      oauthRefreshStage: "credential_exchange",
-      status: 400,
-      oauthErrorCode: "invalid_grant",
-    });
-    expect(describeOAuthRefreshExchangeError(error)).toEqual({
-      code: "invalid_grant",
-      httpStatus: 400,
-    });
   });
 });

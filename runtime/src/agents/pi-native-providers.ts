@@ -1,9 +1,4 @@
 import type { Api, OAuthCredentials, Provider } from "@earendil-works/pi-ai";
-import {
-  isTerminalPiOAuthRefreshFailureMetadata,
-  readPiOAuthRefreshFailureMetadata,
-  type PiOAuthRefreshFailureMetadata,
-} from "./pi-oauth-refresh-failure.js";
 import { guardPiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
 
 export const PI_OAUTH_PROVIDER_IDS = [
@@ -19,7 +14,11 @@ export const PI_OAUTH_PROVIDER_IDS = [
 export type PiOAuthProviderId = (typeof PI_OAUTH_PROVIDER_IDS)[number];
 
 const oauthProviderIds = new Set<string>(PI_OAUTH_PROVIDER_IDS);
-const rotatingOAuthProviderIds = new Set<string>(["anthropic", "kimi-coding", "openai-codex", "radius", "xai"]);
+// Since #14 the runtime makes every other provider's refresh exchange itself
+// and pi's own refresh refuses them (pi-oauth-refresh-guard.ts), so only xAI
+// can reach refreshPiOAuthCredential, and only when no xai plugin hook claims
+// it. xAI rotates its refresh token.
+const rotatingOAuthProviderIds = new Set<string>(["xai"]);
 
 class ConsumedPiOAuthRefreshCredentialError extends Error {
   readonly oauthRefreshCredentialConsumed = true;
@@ -27,25 +26,6 @@ class ConsumedPiOAuthRefreshCredentialError extends Error {
   constructor(provider: string, cause: unknown) {
     super(`${provider} OAuth token refresh returned an unusable successful response`, { cause });
     this.name = "ConsumedPiOAuthRefreshCredentialError";
-  }
-}
-
-class RejectedPiOAuthRefreshCredentialError extends Error {
-  readonly oauthRefreshCredentialRejected = true;
-  readonly oauthRefreshStage: PiOAuthRefreshFailureMetadata["stage"];
-  readonly status?: number;
-  readonly oauthErrorCode?: string;
-
-  constructor(provider: string, cause: unknown, metadata: PiOAuthRefreshFailureMetadata) {
-    super(`${provider} OAuth refresh credential was rejected`, { cause });
-    this.name = "RejectedPiOAuthRefreshCredentialError";
-    this.oauthRefreshStage = metadata.stage;
-    if (metadata.status !== undefined) {
-      this.status = metadata.status;
-    }
-    if (metadata.oauthErrorCode !== undefined) {
-      this.oauthErrorCode = metadata.oauthErrorCode;
-    }
   }
 }
 
@@ -59,10 +39,6 @@ function errorMessage(error: unknown): string {
  * that may already have consumed a rotating refresh credential.
  */
 function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolean {
-  const metadata = readPiOAuthRefreshFailureMetadata(error);
-  if (metadata?.stage === "credential_exchange" && metadata.response === "invalid_success") {
-    return rotatingOAuthProviderIds.has(provider);
-  }
   const message = errorMessage(error);
   switch (provider) {
     case "xai":
@@ -75,20 +51,7 @@ function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolea
   }
 }
 
-function rejectedPiOAuthRefreshCredentialMetadata(
-  _provider: string,
-  error: unknown,
-): PiOAuthRefreshFailureMetadata | undefined {
-  const metadata = readPiOAuthRefreshFailureMetadata(error);
-  return metadata && isTerminalPiOAuthRefreshFailureMetadata(metadata) ? metadata : undefined;
-}
-
-function isRejectedPiOAuthRefreshCredential(provider: string, error: unknown): boolean {
-  return rejectedPiOAuthRefreshCredentialMetadata(provider, error) !== undefined;
-}
-
 function hasUsablePiOAuthRefreshResult(
-  provider: string,
   credential: OAuthCredentials, // secret-scan-ok: type-only credential shape
 ): boolean {
   if (
@@ -100,8 +63,7 @@ function hasUsablePiOAuthRefreshResult(
   ) {
     return false;
   }
-  // OpenRouter OAuth yields a long-lived API key rather than a refresh token.
-  return provider === "openrouter" || (typeof credential.refresh === "string" && credential.refresh.trim().length > 0);
+  return typeof credential.refresh === "string" && credential.refresh.trim().length > 0;
 }
 
 type NativeProviderLoader = () => Promise<Provider>;
@@ -186,22 +148,19 @@ export async function refreshPiOAuthCredential(
   try {
     refreshed = await flow.refresh({ ...credentials, type: "oauth" });
   } catch (error) {
-    const rejection = rejectedPiOAuthRefreshCredentialMetadata(provider, error);
-    if (rejection) {
-      throw new RejectedPiOAuthRefreshCredentialError(provider, error, rejection);
-    }
+    // No pi adapter carries refresh evidence any more (#14): a failure here is
+    // classified from its own typed fields, and otherwise reads as transient.
     if (isConsumedPiOAuthRefreshError(provider, error)) {
       throw new ConsumedPiOAuthRefreshCredentialError(provider, error);
     }
     throw error;
   }
   // RFC 6749 allows a refresh response to omit refresh_token when the current
-  // token remains valid. Pi's Radius adapter currently exposes that omission
-  // as `undefined`; retaining the existing token avoids a false sign-out.
+  // token remains valid; retaining the existing token avoids a false sign-out.
   if (refreshed.refresh === undefined && credentials.refresh.trim()) {
     refreshed = { ...refreshed, refresh: credentials.refresh };
   }
-  if (!hasUsablePiOAuthRefreshResult(provider, refreshed)) {
+  if (!hasUsablePiOAuthRefreshResult(refreshed)) {
     const invalidResult = new Error(`${provider} OAuth refresh returned invalid credentials`);
     if (rotatingOAuthProviderIds.has(provider)) {
       throw new ConsumedPiOAuthRefreshCredentialError(provider, invalidResult);
@@ -220,6 +179,4 @@ export async function refreshPiOAuthCredential(
 
 export const __testing = {
   isConsumedPiOAuthRefreshError,
-  isRejectedPiOAuthRefreshCredential,
-  readPiOAuthRefreshFailureMetadata,
 };

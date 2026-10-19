@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isDeadRefreshCredential, OAuthRefreshRejectedError } from "../oauth-refresh-exchange.js";
 import {
   __testing as refreshFailureTesting,
   calculateOAuthRefreshBackoffMs,
@@ -154,73 +155,57 @@ describe("OAuth refresh exchange failure classification", () => {
     expect(JSON.stringify(diagnostic)).not.toContain("DO-NOT-LOG");
   });
 
-  it.each([
-    ["pre_exchange", "none", "discovery failed because a cached response says refresh token expired"],
-    ["post_exchange", "rejected", "models request returned invalid_grant (HTTP 401)"],
-  ] as const)(
-    "treats validated Pi %s evidence as non-terminal despite terminal-looking prose",
-    (stage, response, message) => {
-      const error = new Error(message);
-      Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
-        value: { stage, response, status: 401 },
-      });
-
-      expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
-    },
-  );
-
-  it("treats a Pi credential-exchange invalid_refresh_token code as terminal (#480)", () => {
-    const error = new Error("OpenAI Codex token refresh failed (401)");
-    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
-      value: {
-        stage: "credential_exchange",
-        response: "rejected",
-        status: 401,
-        oauthErrorCode: "invalid_refresh_token",
-      },
+  // The runtime's own exchanges carry this evidence since #14, in place of the
+  // pi adapter metadata that used to be string-patched into pi-ai's dist.
+  it("treats a failed discovery as non-terminal whatever its body says", () => {
+    const error = new OAuthRefreshRejectedError({
+      label: "Radius",
+      stage: "pre_exchange",
+      status: 401,
+      oauthErrorCode: "invalid_refresh_token",
+      credentialRejected: true,
     });
-    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
-  });
-
-  it("treats a Pi credential-exchange token_expired code as terminal (#480 sweep)", () => {
-    const error = new Error("OpenAI Codex token refresh failed (401)");
-    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
-      value: {
-        stage: "credential_exchange",
-        response: "rejected",
-        status: 401,
-        oauthErrorCode: "token_expired",
-      },
-    });
-    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
-  });
-
-  it("keeps the same code non-terminal outside the exchange stage", () => {
-    // The stage gate is the protection against false terminals from
-    // pre/post-exchange failures that merely mention a terminal code.
-    const error = new Error("discovery failed: cached invalid_refresh_token response");
-    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
-      value: {
-        stage: "pre_exchange",
-        response: "none",
-        status: 401,
-        oauthErrorCode: "invalid_refresh_token",
-      },
-    });
+    // The stage gate: no credential was presented yet, so it cannot be dead.
+    expect(error.oauthRefreshCredentialRejected).toBe(false);
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
   });
 
-  it("honors validated Pi credential-exchange rejection evidence", () => {
-    const error = new Error("provider rejected the exchange");
-    Object.defineProperty(error, Symbol.for("player-one.pi-oauth-refresh-failure.v1"), {
-      value: {
+  it.each(["invalid_refresh_token", "token_expired", "invalid_grant"])(
+    "treats a credential-exchange %s from the token endpoint as terminal (#480)",
+    (oauthErrorCode) => {
+      const error = new OAuthRefreshRejectedError({
+        label: "OpenAI Codex",
         stage: "credential_exchange",
-        response: "credential_rejected",
         status: 401,
-      },
-    });
+        oauthErrorCode,
+        credentialRejected: isDeadRefreshCredential({ status: 401, oauthErrorCode }),
+      });
+      expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+    },
+  );
 
+  it("honors a documented dead-credential status without a code", () => {
+    const status = 401;
+    const error = new OAuthRefreshRejectedError({
+      label: "GitHub Copilot",
+      stage: "credential_exchange",
+      status,
+      credentialRejected: isDeadRefreshCredential({ status, terminalStatuses: new Set([401]) }),
+    });
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
+  it("keeps an explicit non-terminal verdict even when a nested cause names a terminal code", () => {
+    const error = Object.assign(
+      new OAuthRefreshRejectedError({
+        label: "Anthropic",
+        stage: "credential_exchange",
+        status: 400,
+        credentialRejected: false,
+      }),
+      { cause: { error: "invalid_grant" } },
+    );
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
   });
 
   it("caps transient backoff at one hour no matter how long it flaps", () => {
