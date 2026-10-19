@@ -56,7 +56,9 @@ trap cleanup EXIT
 if [ -n "$IMAGE" ]; then
   echo "== starting $IMAGE"
   docker run -d --name "$NAME" -p 127.0.0.1:0:80 "$IMAGE" >/dev/null
-  PORT="$(docker port "$NAME" 80/tcp | head -1 | sed 's/.*://')"
+  # sed reads the whole listing; `head -1` could close the pipe early, and under
+  # pipefail docker's write error would fail the step.
+  PORT="$(docker port "$NAME" 80/tcp | sed -n '1s/.*://p')"
   BASE="http://127.0.0.1:${PORT}"
 fi
 
@@ -119,7 +121,9 @@ fails=0
 # value, which header_of alone reports as absent and would pass a check that
 # should fail.
 has_header() {
-  printf '%s\n' "$1" | tr -d '\r' | grep -qiE "^$2:"
+  # No early-exiting reader in a pipe: under pipefail, grep -q closing the pipe
+  # on its first match made printf's write error the pipeline's status.
+  grep -iE "^$2:" <<<"${1//$'\r'/}" >/dev/null
 }
 
 # The value of one response header, case-insensitively, or the empty string
@@ -148,7 +152,10 @@ check() {
   local path="$1" want_csp="$2" want_xfo="$3" want_status="${4:-}"
   local headers csp xfo status code robots
   headers="$(curl -sS -D - -o /dev/null --path-as-is "${BASE}${path}")"
-  status="$(printf '%s\n' "$headers" | head -1 | tr -d '\r')"
+  # The first line by parameter expansion: `printf | head -1` could fail on a
+  # broken pipe under pipefail, which failed v4.0.8's UI build (2026-10-19).
+  status="${headers%%$'\n'*}"
+  status="${status%$'\r'}"
   code="$(printf '%s\n' "$status" | awk '{ print $2 }')"
   csp="$(header_of "$headers" "Content-Security-Policy")"
   xfo="$(header_of "$headers" "X-Frame-Options")"
