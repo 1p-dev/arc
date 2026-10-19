@@ -1,6 +1,7 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
+import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
 import {
@@ -60,11 +61,14 @@ type ReactiveOAuthRefreshDeadline = {
   settle: () => void;
 };
 
+/**
+ * The caller's deadline for a reactive refresh, armed when the exchange starts
+ * and shared with every caller that joins it. It only stops the waiting: the
+ * exchange keeps running and its result is still persisted.
+ */
 function createReactiveOAuthRefreshDeadline(): ReactiveOAuthRefreshDeadline {
   const timeoutError = new AmbiguousReactiveOAuthRefreshTimeoutError(REACTIVE_OAUTH_REFRESH_DEADLINE_MS);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let started = false;
-  let didExpire = false;
+  let deadline: Deadline | undefined;
   let resolveCallerDeadline!: (error: AmbiguousReactiveOAuthRefreshTimeoutError) => void;
   const callerDeadline = new Promise<AmbiguousReactiveOAuthRefreshTimeoutError>((resolve) => {
     resolveCallerDeadline = resolve;
@@ -73,21 +77,14 @@ function createReactiveOAuthRefreshDeadline(): ReactiveOAuthRefreshDeadline {
     callerDeadline,
     timeoutError,
     start: () => {
-      if (started) {
+      if (deadline) {
         throw new Error("Reactive OAuth refresh deadline started more than once");
       }
-      started = true;
-      timer = setTimeout(() => {
-        didExpire = true;
-        resolveCallerDeadline(timeoutError);
-      }, REACTIVE_OAUTH_REFRESH_DEADLINE_MS);
+      deadline = deadlineSignal({ timeoutMs: REACTIVE_OAUTH_REFRESH_DEADLINE_MS, label: "OAuth token refresh" });
+      deadline.signal.addEventListener("abort", () => resolveCallerDeadline(timeoutError), { once: true });
     },
-    expired: () => didExpire,
-    settle: () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    },
+    expired: () => deadline?.signal.aborted === true,
+    settle: () => deadline?.clear(),
   };
 }
 

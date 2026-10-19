@@ -1073,55 +1073,35 @@ export class AcpSessionManager {
     label: "cancel" | "close";
     promise: Promise<unknown>;
   }): Promise<boolean> {
-    const observedCleanupPromise: Promise<
-      | {
-          kind: "done";
-        }
-      | {
-          kind: "error";
-          error: unknown;
-        }
-    > = params.promise.then(
-      () => ({
-        kind: "done" as const,
-      }),
-      (error) => ({
-        kind: "error" as const,
-        error,
-      }),
-    );
-    const timeoutToken = Symbol(`acp-timeout-${params.label}`);
-    let timer: NodeJS.Timeout | undefined;
-    const timeoutPromise = new Promise<typeof timeoutToken>((resolve) => {
-      timer = setTimeout(() => resolve(timeoutToken), ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS);
-      timer.unref?.();
-    });
-
+    // Stop waiting only, as awaitTurnWithTimeout does: the cleanup runs through
+    // the runtime and keeps going. A cleanup that fails inside the grace still
+    // counts as finished; only the grace's own deadline means "still running".
+    let deadline: AbortSignal | undefined;
     try {
-      const outcome = await Promise.race([observedCleanupPromise, timeoutPromise]);
-      if (outcome === timeoutToken) {
-        void observedCleanupPromise.then((lateOutcome) => {
-          if (lateOutcome.kind === "error") {
-            logVerbose(
-              `acp-manager: detached timed-out turn ${params.label} cleanup failed for ${params.sessionKey}: ${String(lateOutcome.error)}`,
-            );
-          }
-        });
-        logVerbose(
-          `acp-manager: timed-out turn ${params.label} cleanup exceeded ${ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS}ms for ${params.sessionKey}`,
-        );
-        return false;
-      }
-      if (outcome.kind === "error") {
-        logVerbose(
-          `acp-manager: timed-out turn ${params.label} cleanup failed for ${params.sessionKey}: ${String(outcome.error)}`,
-        );
-      }
+      await withTimeout(
+        (signal) => {
+          deadline = signal;
+          return params.promise;
+        },
+        { timeoutMs: ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS, label: `ACP turn ${params.label} cleanup` },
+      );
       return true;
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
+    } catch (error) {
+      if (!deadline?.aborted || error !== deadline.reason) {
+        logVerbose(
+          `acp-manager: timed-out turn ${params.label} cleanup failed for ${params.sessionKey}: ${String(error)}`,
+        );
+        return true;
       }
+      void params.promise.catch((lateError: unknown) => {
+        logVerbose(
+          `acp-manager: detached timed-out turn ${params.label} cleanup failed for ${params.sessionKey}: ${String(lateError)}`,
+        );
+      });
+      logVerbose(
+        `acp-manager: timed-out turn ${params.label} cleanup exceeded ${ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS}ms for ${params.sessionKey}`,
+      );
+      return false;
     }
   }
 

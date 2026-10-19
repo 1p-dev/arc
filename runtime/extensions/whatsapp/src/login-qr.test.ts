@@ -141,6 +141,28 @@ describe("login-qr", () => {
     expect(logoutWebMock).not.toHaveBeenCalled();
   });
 
+  it("answers 'still waiting' at its deadline while the QR has not been scanned", async () => {
+    const accountId = "acct-still-waiting";
+    await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const resultPromise = waitForWebLogin({ timeoutMs: 1000, accountId }).finally(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(resultPromise).resolves.toEqual({
+        connected: false,
+        message: expect.stringContaining("Still waiting for the QR scan"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("completes the link event-driven on a 515 with no active wait", async () => {
     // The bug this guards: the 515 restart-required + go-live used to live only in
     // waitForWebLogin's poll loop, so if pairing completed after the wait call

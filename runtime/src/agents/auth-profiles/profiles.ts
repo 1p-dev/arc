@@ -1,4 +1,5 @@
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
+import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
@@ -705,45 +706,38 @@ type OAuthExchangeDeadline = {
   settle: () => void;
 };
 
+/**
+ * The exchange's two deadlines, armed when the exchange starts and shared with
+ * every caller that joins this refresh: the exchange's signal aborts at the
+ * exchange timeout, and callers stop waiting a grace later, so an exchange that
+ * honors its signal reports its own failure first.
+ */
 function createOAuthExchangeDeadline(): OAuthExchangeDeadline {
-  const controller = new AbortController();
   const timeoutError = new AmbiguousOAuthRefreshTimeoutError(OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
-  let abortTimer: ReturnType<typeof setTimeout> | undefined;
-  let callerTimer: ReturnType<typeof setTimeout> | undefined;
-  let started = false;
-  let aborted = false;
+  let exchange: Deadline | undefined;
+  let caller: Deadline | undefined;
   let resolveCallerDeadline!: (error: AmbiguousOAuthRefreshTimeoutError) => void;
   const callerDeadline = new Promise<AmbiguousOAuthRefreshTimeoutError>((resolve) => {
     resolveCallerDeadline = resolve;
   });
-  const settle = () => {
-    if (abortTimer !== undefined) {
-      clearTimeout(abortTimer);
-    }
-    if (callerTimer !== undefined) {
-      clearTimeout(callerTimer);
-    }
-  };
   return {
     callerDeadline,
     timeoutError,
     start: () => {
-      if (started) {
+      if (exchange) {
         throw new Error("OAuth token exchange deadline started more than once");
       }
-      started = true;
-      abortTimer = setTimeout(() => {
-        aborted = true;
-        controller.abort(timeoutError);
-      }, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
-      callerTimer = setTimeout(
-        () => resolveCallerDeadline(timeoutError),
-        OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS + OAUTH_REFRESH_ABORT_SETTLE_GRACE_MS,
-      );
-      return controller.signal;
+      exchange = deadlineSignal({ timeoutMs: OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS, label: "OAuth token exchange" });
+      caller = deadlineSignal({ timeoutMs: OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS + OAUTH_REFRESH_ABORT_SETTLE_GRACE_MS });
+      caller.signal.addEventListener("abort", () => resolveCallerDeadline(timeoutError), { once: true });
+      return exchange.signal;
     },
-    didAbort: () => aborted,
-    settle,
+    // Neither deadline has a parent signal, so an abort is always the deadline's.
+    didAbort: () => exchange?.signal.aborted === true,
+    settle: () => {
+      exchange?.clear();
+      caller?.clear();
+    },
   };
 }
 

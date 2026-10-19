@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AcpSessionRuntimeOptions, SessionAcpMeta } from "../../config/sessions/types.js";
+import { TimeoutError } from "../../infra/timeout.js";
 import type { AcpRuntime, AcpRuntimeCapabilities } from "../runtime/types.js";
 
 const hoisted = vi.hoisted(() => {
@@ -515,6 +516,75 @@ describe("AcpSessionManager", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("timed-out oneshot cleanup grace", () => {
+    async function timeOutOneshotTurn(close: () => Promise<void>) {
+      const runtimeState = createRuntime();
+      runtimeState.close.mockImplementation(close);
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+      hoisted.readAcpSessionEntryMock.mockReturnValue({
+        sessionKey: "agent:codex:acp:oneshot-1",
+        storeSessionKey: "agent:codex:acp:oneshot-1",
+        acp: readySessionMeta({ mode: "oneshot" }),
+      });
+      let turnStarted = false;
+      runtimeState.runTurn.mockImplementation(async function* () {
+        turnStarted = true;
+        await new Promise(() => {});
+        yield { type: "done" as const };
+      });
+      const manager = new AcpSessionManager();
+      const cfg = { ...baseCfg, agents: { defaults: { timeoutSeconds: 1 } } } as PlayerOneConfig;
+      const turn = manager.runTurn({
+        cfg,
+        sessionKey: "agent:codex:acp:oneshot-1",
+        text: "work",
+        mode: "prompt",
+        requestId: "r1",
+      });
+      void turn.catch(() => undefined);
+      await vi.waitFor(() => {
+        expect(turnStarted).toBe(true);
+      });
+      // The turn's deadline (1 s plus 1 s) and the 2 s cleanup grace.
+      await vi.advanceTimersByTimeAsync(4_500);
+      await expect(turn).rejects.toMatchObject({ code: "ACP_TURN_FAILED", message: "ACP turn timed out after 1s." });
+      expect(runtimeState.close).toHaveBeenCalledWith(expect.objectContaining({ reason: "turn-timeout" }));
+      return { activeSessions: () => manager.getObservabilitySnapshot(cfg).runtimeCache.activeSessions };
+    }
+
+    it("stops waiting for a hung close at the grace, and releases the handle once the close settles", async () => {
+      vi.useFakeTimers();
+      try {
+        let finishClose!: () => void;
+        const { activeSessions } = await timeOutOneshotTurn(
+          () =>
+            new Promise<void>((resolve) => {
+              finishClose = resolve;
+            }),
+        );
+        expect(activeSessions()).toBe(1);
+
+        finishClose();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(activeSessions()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a close that fails inside the grace as finished, even with a TimeoutError of its own", async () => {
+      vi.useFakeTimers();
+      try {
+        const { activeSessions } = await timeOutOneshotTurn(async () => {
+          throw new TimeoutError("acpx close", 50);
+        });
+        expect(activeSessions()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("runs turns for different ACP sessions in parallel", async () => {

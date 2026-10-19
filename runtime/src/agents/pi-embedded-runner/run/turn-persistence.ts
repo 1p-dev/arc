@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { TimeoutError, withTimeout } from "../../../infra/timeout.js";
 
 const PERSISTENCE_LATCH_TIMEOUT_MS = 10_000;
 
@@ -17,17 +18,13 @@ function createLatch(): PersistenceLatch {
   return { promise, resolve };
 }
 
+/** Wait for a write the prompt announced, giving up quietly at the latch timeout. A latch never rejects. */
 async function waitForLatch(latch: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, PERSISTENCE_LATCH_TIMEOUT_MS);
-    timer.unref?.();
-  });
   try {
-    await Promise.race([latch, timeout]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
+    await withTimeout(() => latch, { timeoutMs: PERSISTENCE_LATCH_TIMEOUT_MS, label: "turn persistence" });
+  } catch (error) {
+    if (!TimeoutError.is(error)) {
+      throw error;
     }
   }
 }

@@ -23,6 +23,8 @@
  * write, not a turn.
  */
 
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
+
 /** The queue tail per session key. Absent means nothing holds the chat. */
 const SESSION_BINDING_TAIL = new Map<string, Promise<void>>();
 
@@ -36,17 +38,15 @@ const SESSION_BINDING_TAIL = new Map<string, Promise<void>>();
  */
 const SESSION_BINDING_WAIT_CEILING_MS = 30_000;
 
-function waitForHolder(previous: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const ceiling = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, SESSION_BINDING_WAIT_CEILING_MS);
-    timer.unref?.();
-  });
-  return Promise.race([previous, ceiling]).finally(() => {
-    if (timer) {
-      clearTimeout(timer);
+/** Wait for the caller ahead to release the chat, or go anyway at the ceiling. The gate never rejects. */
+async function waitForHolder(previous: Promise<void>): Promise<void> {
+  try {
+    await withTimeout(() => previous, { timeoutMs: SESSION_BINDING_WAIT_CEILING_MS, label: "session binding wait" });
+  } catch (error) {
+    if (!TimeoutError.is(error)) {
+      throw error;
     }
-  });
+  }
 }
 
 /**

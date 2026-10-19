@@ -262,6 +262,10 @@ import {
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { createEmbeddedRunQueueHandle, isAgentSessionStreaming, resolveRunSteeringClosure } from "./queue-handle.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
+import {
+  resolveSessionsYieldAbortSettleTimeoutMs,
+  waitForSessionsYieldAbortSettle,
+} from "./sessions-yield-abort-settle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
@@ -293,8 +297,6 @@ const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "player-one.sessions_yield_interrup
 const isSessionsYieldInterruptCustomType = (customType: unknown): boolean =>
   customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE || customType === LEGACY_CUSTOM_TYPES.sessionsYieldInterrupt;
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "player-one.sessions_yield";
-const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.PLAYER_ONE_TEST_FAST === "1" ? 250 : 2_000;
-const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
 
 type SessionYieldTriggerOptions = {
   settleTimeoutMs?: number;
@@ -318,44 +320,6 @@ export function resolveToolsLoadContinuationResumeTask(params: {
 // Persist a hidden context reminder so the next turn knows why the runner stopped.
 export function buildSessionsYieldContextMessage(message: string): string {
   return `${message}\n\n[Context: The previous turn ended intentionally via sessions_yield while waiting for a follow-up event.]`;
-}
-
-async function waitForSessionsYieldAbortSettle(params: {
-  settlePromise: Promise<void> | null;
-  runId: string;
-  sessionId: string;
-  timeoutMs?: number;
-}): Promise<void> {
-  if (!params.settlePromise) {
-    return;
-  }
-
-  let timeout: NodeJS.Timeout | undefined;
-  const timeoutMs = Math.max(
-    MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS,
-    params.timeoutMs ?? SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS,
-  );
-  const outcome = await Promise.race([
-    params.settlePromise
-      .then(() => "settled" as const)
-      .catch((err) => {
-        log.warn(
-          `sessions_yield abort settle failed: runId=${params.runId} sessionId=${params.sessionId} err=${String(err)}`,
-        );
-        return "errored" as const;
-      }),
-    new Promise<"timed_out">((resolve) => {
-      timeout = setTimeout(() => resolve("timed_out"), timeoutMs);
-    }),
-  ]);
-  if (timeout) {
-    clearTimeout(timeout);
-  }
-  if (outcome === "timed_out") {
-    log.warn(
-      `sessions_yield abort settle timed out: runId=${params.runId} sessionId=${params.sessionId} timeoutMs=${timeoutMs}`,
-    );
-  }
 }
 
 // Queue a hidden steering message so pi-agent-core injects it before the next
@@ -4487,10 +4451,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // call into this attempt's (now disposed) abort controller.
       yieldTriggerCleanup?.();
       const toolFlushTimeoutMs = yieldDetected
-        ? Math.max(
-            MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS,
-            yieldSettleTimeoutMs ?? SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS,
-          )
+        ? resolveSessionsYieldAbortSettleTimeoutMs(yieldSettleTimeoutMs)
         : undefined;
       await flushPendingToolResultsAfterIdle({
         agent: session?.agent,

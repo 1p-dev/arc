@@ -2,6 +2,7 @@ import { type RunOptions, run } from "@grammyjs/runner";
 import { computeBackoff, sleepWithAbort } from "player-one/plugin-sdk/infra-runtime";
 import { formatErrorMessage } from "player-one/plugin-sdk/infra-runtime";
 import { formatDurationPrecise } from "player-one/plugin-sdk/infra-runtime";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { createTelegramBot } from "./bot.js";
 import { type TelegramTransport } from "./fetch.js";
@@ -19,19 +20,20 @@ const POLL_STALL_THRESHOLD_MS = 90_000;
 const POLL_WATCHDOG_INTERVAL_MS = 30_000;
 const POLL_STOP_GRACE_MS = 15_000;
 
+/** Give a stop its grace, then move on; a stop that fails still throws. */
 const waitForGracefulStop = async (stop: () => Promise<void>) => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let deadline: AbortSignal | undefined;
   try {
-    await Promise.race([
-      stop(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, POLL_STOP_GRACE_MS);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
+    await withTimeout(
+      (signal) => {
+        deadline = signal;
+        return stop();
+      },
+      { timeoutMs: POLL_STOP_GRACE_MS, label: "Telegram polling stop" },
+    );
+  } catch (error) {
+    if (!deadline?.aborted || error !== deadline.reason) {
+      throw error;
     }
   }
 };

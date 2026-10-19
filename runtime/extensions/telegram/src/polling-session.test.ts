@@ -101,6 +101,58 @@ describe("TelegramPollingSession", () => {
     expect(sleepWithAbortMock).toHaveBeenCalledTimes(1);
   });
 
+  it("stops waiting for a runner whose stop hangs once the stop grace has passed, then stops the bot", async () => {
+    vi.useFakeTimers();
+    try {
+      const abort = new AbortController();
+      const botStop = vi.fn(async () => undefined);
+      createTelegramBotMock.mockReturnValue({
+        api: {
+          deleteWebhook: vi.fn(async () => true),
+          getUpdates: vi.fn(async () => []),
+          config: { use: vi.fn() },
+        },
+        stop: botStop,
+      });
+      runMock.mockReturnValue({
+        task: async () => {
+          abort.abort();
+        },
+        stop: () => new Promise<void>(() => {}),
+        isRunning: () => false,
+      });
+      const session = new TelegramPollingSession({
+        token: "tok",
+        config: {},
+        accountId: "default",
+        runtime: undefined,
+        proxyFetch: undefined,
+        abortSignal: abort.signal,
+        runnerOptions: {},
+        getLastUpdateId: () => null,
+        persistUpdateId: async () => undefined,
+        log: () => undefined,
+        telegramTransport: undefined,
+      });
+
+      let finished = false;
+      const running = session.runUntilAbort().then(() => {
+        finished = true;
+      });
+      // POLL_STOP_GRACE_MS is 15 s.
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(finished).toBe(false);
+      expect(botStop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await running;
+
+      expect(finished).toBe(true);
+      expect(botStop).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("publishes transport activity after a successful getUpdates request", async () => {
     type ApiTransformer = (
       prev: (method: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>,

@@ -3,7 +3,7 @@ import { DisconnectReason } from "@whiskeysockets/baileys";
 import { loadConfig } from "player-one/plugin-sdk/config-runtime";
 import { danger, info, success } from "player-one/plugin-sdk/runtime-env";
 import { defaultRuntime, type RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
-import { logInfo } from "player-one/plugin-sdk/text-runtime";
+import { logInfo, TimeoutError, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { resolveWhatsAppAccount } from "./accounts.js";
 import { renderQrPngBase64 } from "./qr-image.js";
 import {
@@ -372,14 +372,15 @@ export async function waitForWebLogin(
         message: "Still waiting for the QR scan. Let me know when you’ve scanned it.",
       };
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), remaining);
+    const result = await withTimeout(() => login.waitPromise.then(() => "done" as const), {
+      timeoutMs: remaining,
+      label: "WhatsApp QR login",
+    }).catch((error: unknown) => {
+      if (TimeoutError.is(error)) {
+        return "timeout" as const;
+      }
+      throw error;
     });
-    const result = await Promise.race([login.waitPromise.then(() => "done"), timeout]);
-    if (timer) {
-      clearTimeout(timer);
-    }
 
     if (result === "timeout") {
       return {
