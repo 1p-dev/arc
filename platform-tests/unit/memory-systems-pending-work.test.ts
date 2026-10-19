@@ -578,6 +578,25 @@ async function eventLoopDuring<T>(work: () => Promise<T>): Promise<{ result: T; 
   }
 }
 
+/**
+ * The names in `directory` in the order the file system lists them, which is
+ * the order a pending-work check meets them. On a hash-ordered directory (ext4,
+ * and ZFS, which salts each directory's hash, so the order changes from one
+ * test run to the next) a file created later can be listed ahead of older ones.
+ */
+function listedInOrder(directory: string): string[] {
+  const dir = fs.opendirSync(directory);
+  try {
+    const names: string[] = [];
+    for (let entry = dir.readSync(); entry !== null; entry = dir.readSync()) {
+      names.push(entry.name);
+    }
+    return names;
+  } finally {
+    dir.closeSync();
+  }
+}
+
 function emptyFiles(directory: string, count: number, prefix = "f"): void {
   for (let index = 0; index < count; index += 1) {
     fs.closeSync(fs.openSync(path.join(directory, `${prefix}${index}.md`), "w"));
@@ -662,15 +681,20 @@ describe("what an agent can make its Memory Space cost the gateway (#13)", () =>
     const root = createSystemRoot();
     const inbox = path.join(root, "memory", "inbox");
     emptyFiles(inbox, PENDING_ENTRIES_MAX + 350);
-    const reported = new Set(pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root))));
-    // Entries a check stopped at the limit leaves out, as admitted entries are
-    // left out once files arriving during the run are listed ahead of them.
-    const leftOut = fs
-      .readdirSync(inbox)
-      .map((name) => `inbox:${name}`)
-      .filter((key) => !reported.has(key));
+    const listedKeys = () => listedInOrder(inbox).map((name) => `inbox:${name}`);
+    // A check stopped at the limit reports the first PENDING_ENTRIES_MAX entries
+    // listed and leaves out the rest.
+    const listing = listedKeys();
+    const reported = listing.slice(0, PENDING_ENTRIES_MAX);
+    expect(pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root)))).toEqual(reported.toSorted());
+    const leftOut = listing.slice(PENDING_ENTRIES_MAX);
     expect(leftOut).toHaveLength(350);
-    const admitted = [...[...reported].slice(0, 50), ...leftOut];
+    // The run is admitted for every other one of the last 100 entries reported
+    // and for the 350 left out. Files arriving during the run that are listed
+    // ahead of them (on a hash-ordered directory, most of them) move the last
+    // reported entries past the limit, admitted ones and others, so more than
+    // the 350 can be reported on top of the limit, and the others must not be.
+    const admitted = [...reported.slice(-100).filter((_, index) => index % 2 === 1), ...leftOut];
     emptyFiles(inbox, 40, "arrived");
     const check = async () =>
       pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root), [], { admittedPendingKeys: admitted }));
@@ -679,8 +703,12 @@ describe("what an agent can make its Memory Space cost the gateway (#13)", () =>
     const nothingHandled = await check();
     expect(admitted.filter((key) => !nothingHandled.includes(key))).toEqual([]);
     expect(verifiedEngramProgress(admitted, nothingHandled)).toBe(false);
-    // The admitted entries are reported on top of the limit, and nothing else is.
-    expect(nothingHandled.length).toBeLessThanOrEqual(PENDING_ENTRIES_MAX + leftOut.length);
+    // Reported: the first PENDING_ENTRIES_MAX entries listed now and the
+    // admitted entries on top of them, each once, and nothing else.
+    const expected = new Set([...listedKeys().slice(0, PENDING_ENTRIES_MAX), ...admitted]);
+    expect(nothingHandled.filter((key) => !expected.has(key))).toEqual([]);
+    expect(new Set(nothingHandled).size).toBe(nothingHandled.length);
+    expect(nothingHandled).toHaveLength(expected.size);
 
     // Five handled, three of them left out of the plain report: progress, and
     // only those five are gone.
