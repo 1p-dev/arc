@@ -31,6 +31,10 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-se
  * turn: the steer was swallowed, settled as delivered, with an empty aborted
  * reply after it in the transcript, and neither kept nor requeued. The aborted
  * stopReason stays as a second guard for a session aborted without the signal.
+ * On Stop or a run timeout the attempt also empties pi's queues as it stops the
+ * run (`stopEmbeddedRun` in `queue-handle.ts`), which covers ordinary prompt
+ * runs, where pi's own loop runs again; a yield aborts the signal alone, so
+ * this check is what keeps a yielded continue run from running again.
  */
 export async function continueAgentRun(
   session: Pick<AgentSession, "agent">,

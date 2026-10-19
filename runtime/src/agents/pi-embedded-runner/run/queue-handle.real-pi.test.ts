@@ -11,13 +11,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../../sessions/team-chat.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
-import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
+import {
+  __testingPendingSteers,
+  flushPendingMidTurnSteersForSession,
+  notifyMidTurnSteerDrained,
+} from "../../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../../steering.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
-import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure } from "./queue-handle.js";
+import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure, stopEmbeddedRun } from "./queue-handle.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 
 /**
@@ -252,7 +256,7 @@ function seedFailedTurn(session: AgentSession, sessionManager: SessionManager) {
 function registerRun(
   session: AgentSession,
   isCompacting: () => boolean = () => false,
-  options: { closedToSteering?: EmbeddedRunSteeringClosure; provider?: string } = {},
+  options: { closedToSteering?: EmbeddedRunSteeringClosure; provider?: string; runAbortSignal?: AbortSignal } = {},
 ) {
   const handle = createEmbeddedRunQueueHandle({
     session,
@@ -260,6 +264,7 @@ function registerRun(
     abort: () => {},
     origin: { provider: options.provider ?? "webchat" },
     closedToSteering: options.closedToSteering,
+    runAbortSignal: options.runAbortSignal ?? new AbortController().signal,
   });
   setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "general");
   return handle;
@@ -613,8 +618,9 @@ describe("a run's queue handle with the real pi session", () => {
         const run = start();
         await turn.callStarted;
         expect(sendTrackedWebchatMessage("USER_BEFORE_STOP", settled)).toBe(true);
-        // What the attempt's abortRun does on Stop or a run timeout: its own
-        // signal first, then the session.
+        // The run's signal, then the session, without the queue release
+        // `stopEmbeddedRun` adds on Stop: this pins continueAgentRun's own
+        // check, which is all a yield (the signal alone) has.
         runAbort.abort(new Error("stopped"));
         session.agent.abort();
         await run;
@@ -658,5 +664,130 @@ describe("a run's queue handle with the real pi session", () => {
       expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     });
+  });
+});
+
+/**
+ * Stop on an ordinary run, started through `AgentSession.prompt`, while a
+ * user's mid-turn message is queued for it (#71).
+ *
+ * pi's own loop runs the agent again after any run while a message is queued
+ * (the tail of `_handlePostAgentRun`), an aborted one included. Behind the
+ * attempt's stream guard that turn's call is answered as aborted, so the
+ * message was drained into an empty aborted turn and settled as delivered:
+ * taken, never answered, and never returned. These stop the run with the
+ * attempt's own `stopEmbeddedRun`, behind its guard, report a drain the way
+ * the run's subscriber does (`handleMessageEnd`), and tear down either before
+ * pi has unwound (the attempt's `abortable` stops waiting at once) or after.
+ */
+describe("an ordinary prompt run stopped while a user's message is queued for it", () => {
+  async function startStoppablePromptRun(turn: { streamFn: StreamFn; probeTool?: ToolDefinition }) {
+    const sessionManager = SessionManager.inMemory("queue-handle-stopped-prompt");
+    const session = await createSession(turn, sessionManager);
+    const runAbortController = new AbortController();
+    const guarded = guardStreamAfterRunAbort(turn.streamFn, runAbortController.signal);
+    // Every model call pi makes, the ones the guard answers included.
+    let modelCalls = 0;
+    session.agent.streamFunction = (streamModel, context, options) => {
+      modelCalls += 1;
+      return guarded(streamModel, context, options);
+    };
+    const handle = registerRun(session, () => false, { runAbortSignal: runAbortController.signal });
+    const unsubscribe = session.subscribe((event) => {
+      if (event.type === "message_end") {
+        const message = event.message;
+        queueMicrotask(() => notifyMidTurnSteerDrained(message));
+      }
+    });
+    const run = session.prompt("original task");
+    return {
+      session,
+      run,
+      modelCalls: () => modelCalls,
+      stop: () => stopEmbeddedRun({ session, runAbortController, reason: new Error("stopped") }),
+      /** The attempt's teardown: a steer the run never took is lost, as aborted. */
+      teardown: () => {
+        unsubscribe();
+        clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+        flushPendingMidTurnSteersForSession(
+          SESSION_ID,
+          (ref) => session.messages.includes(ref as (typeof session.messages)[number]),
+          true,
+        );
+      },
+      transcriptHas: (text: string) =>
+        session.messages.some((message) => messageText(message).includes(text)) ||
+        JSON.stringify(sessionManager.getEntries()).includes(text),
+    };
+  }
+
+  it.each([
+    ["aborted, as pi-ai's providers do", "after pi has unwound", "aborted"],
+    ["aborted, as pi-ai's providers do", "before pi has unwound", "aborted"],
+    ["an error, as the OpenAI WebSocket stream does", "after pi has unwound", "error"],
+    ["an error, as the OpenAI WebSocket stream does", "before pi has unwound", "error"],
+  ] as const)(
+    "makes no further model call and returns the message lost:aborted when the provider reports the abort as %s and the attempt tears down %s",
+    async (_shape, order, abortedAs) => {
+      const turn = createHeldCallTurn(abortedAs);
+      const run = await startStoppablePromptRun(turn);
+      const settled: string[] = [];
+
+      await turn.callStarted;
+      expect(sendTrackedWebchatMessage("USER_BEFORE_STOP", settled)).toBe(true);
+      expect(run.stop()).toBe(true);
+      if (order === "before pi has unwound") {
+        run.teardown();
+        await run.run;
+      } else {
+        await run.run;
+        run.teardown();
+      }
+
+      // pi ran the agent again for the queued message: a second call, answered by the guard.
+      expect(run.modelCalls()).toBe(1);
+      expect(turn.calls).toHaveLength(1);
+      expect(settled).toEqual(["lost:aborted"]);
+      expect(run.transcriptHas("USER_BEFORE_STOP")).toBe(false);
+      expect(run.session.agent.hasQueuedMessages()).toBe(false);
+      // The held call ended as the provider reported it, and nothing followed it.
+      expect(run.session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: abortedAs });
+    },
+  );
+
+  it("refuses a message sent once the run is stopped, so the sender's fallback gives it a turn of its own", async () => {
+    const turn = createHeldCallTurn("error");
+    const run = await startStoppablePromptRun(turn);
+
+    await turn.callStarted;
+    expect(run.stop()).toBe(false);
+    // pi is still unwinding, and both its streaming flags are still set.
+    expect(run.session.isStreaming).toBe(true);
+    expect(run.session.agent.state.isStreaming).toBe(true);
+    expect(offerWebchatMessage("USER_AFTER_STOP")).toBe("not_streaming");
+    await run.run;
+    run.teardown();
+
+    expect(run.modelCalls()).toBe(1);
+    expect(run.transcriptHas("USER_AFTER_STOP")).toBe(false);
+  });
+
+  it("does not drain the message into the stopped run at the tool seam when Stop lands while a tool runs", async () => {
+    const turn = createScriptedTurn();
+    const run = await startStoppablePromptRun(turn);
+    const settled: string[] = [];
+
+    await turn.toolStarted;
+    expect(sendTrackedWebchatMessage("USER_DURING_TOOL", settled)).toBe(true);
+    expect(run.stop()).toBe(true);
+    turn.releaseTool();
+    await run.run;
+    run.teardown();
+
+    expect(settled).toEqual(["lost:aborted"]);
+    // pi's loop still asks for the call after the tool, and the guard answers it.
+    expect(turn.calls).toHaveLength(1);
+    expect(run.transcriptHas("USER_DURING_TOOL")).toBe(false);
+    expect(run.session.agent.hasQueuedMessages()).toBe(false);
   });
 });

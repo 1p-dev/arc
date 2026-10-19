@@ -74,6 +74,13 @@ export function createEmbeddedRunQueueHandle(params: {
   abort: () => void;
   origin: EmbeddedRunOrigin;
   closedToSteering?: EmbeddedRunSteeringClosure;
+  /**
+   * The attempt's run signal. Once it has aborted (Stop, a run timeout, a
+   * yield) the run is ending and answers nothing more, so a steer is refused
+   * as not streaming and its sender's fallback gives it a turn of its own.
+   * pi's flags stay set while it unwinds, so they cannot say this.
+   */
+  runAbortSignal: AbortSignal;
 }): EmbeddedPiQueueHandle {
   const { session } = params;
   return {
@@ -103,11 +110,52 @@ export function createEmbeddedRunQueueHandle(params: {
       session.agent.steer(message);
       return message;
     },
-    isStreaming: () => isAgentSessionStreaming(session),
+    isStreaming: () => !params.runAbortSignal.aborted && isAgentSessionStreaming(session),
     isCompacting: params.isCompacting,
     abort: params.abort,
     origin: params.origin,
     sourceId: createEmbeddedRunSourceId(params.origin),
     ...(params.closedToSteering ? { closedToSteering: params.closedToSteering } : {}),
   };
+}
+
+/**
+ * Stop the attempt's run, as its `abortRun` does on Stop, a run timeout or an
+ * outside abort: the run's own signal, then every message still queued in pi
+ * is taken out of the run, then pi is aborted. Returns whether pi held any.
+ *
+ * pi runs the agent again after any run while a message is queued, an aborted
+ * one included (the tail of `AgentSession._handlePostAgentRun` returns
+ * `agent.hasQueuedMessages()`), and its agent loop reads the steering queue at
+ * a tool-call seam after an abort as well. Behind the attempt's stream guard
+ * (`run-abort-stream-guard.ts`) that turn's model call is answered as aborted,
+ * so a user's message queued when Stop landed was drained into an empty
+ * aborted turn and settled as delivered: taken and never answered, with
+ * neither webchat's paused queue nor a channel's requeue getting it back
+ * (#71). Taken out here, it never enters the stopped run, and the attempt's
+ * teardown settles it lost with reason "aborted"
+ * (`flushPendingMidTurnSteersForSession`), as it does for a continue run
+ * (`continue-agent-run.ts`). pi can only clear its queues whole, so an
+ * untracked runtime steer (subagent announce, disk safeguard) goes too: it has
+ * no owner to hand it back to, and is dropped as it is when a stopped continue
+ * run's session is disposed.
+ *
+ * A yield stops the run through the signal alone (`attempt.ts`), because it
+ * queues its own interrupt message for pi to read first.
+ */
+export function stopEmbeddedRun(params: {
+  session: Pick<AgentSession, "agent" | "clearQueue" | "abort">;
+  runAbortController: AbortController;
+  reason: unknown;
+  /** Runs before pi is aborted: the attempt aborts a compaction in flight. */
+  beforeSessionAbort?: () => void;
+}): boolean {
+  params.runAbortController.abort(params.reason);
+  const heldQueuedMessages = params.session.agent.hasQueuedMessages();
+  if (heldQueuedMessages) {
+    params.session.clearQueue();
+  }
+  params.beforeSessionAbort?.();
+  void params.session.abort();
+  return heldQueuedMessages;
 }

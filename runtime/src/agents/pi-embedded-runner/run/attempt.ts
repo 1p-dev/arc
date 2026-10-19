@@ -260,7 +260,12 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
-import { createEmbeddedRunQueueHandle, isAgentSessionStreaming, resolveRunSteeringClosure } from "./queue-handle.js";
+import {
+  createEmbeddedRunQueueHandle,
+  isAgentSessionStreaming,
+  resolveRunSteeringClosure,
+  stopEmbeddedRun,
+} from "./queue-handle.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 import {
   resolveSessionsYieldAbortSettleTimeoutMs,
@@ -3319,13 +3324,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         if (isTimeout) {
           timedOut = true;
         }
-        if (isTimeout) {
-          runAbortController.abort(reason ?? makeAbortReason("request_timeout"));
-        } else {
-          runAbortController.abort(reason);
+        // The run's queued messages leave with the stop rather than reaching
+        // pi's next turn; the teardown flush below settles the tracked ones.
+        const releasedQueuedMessages = stopEmbeddedRun({
+          session: activeSession,
+          runAbortController,
+          reason: isTimeout ? (reason ?? makeAbortReason("request_timeout")) : reason,
+          beforeSessionAbort: abortCompaction,
+        });
+        if (releasedQueuedMessages) {
+          log.info(
+            `embedded run stopped with messages queued: runId=${params.runId} sessionId=${params.sessionId} timedOut=${timedOut}`,
+            { evt: "stopped-run-queue-released", runId: params.runId, sessionId: params.sessionId },
+          );
         }
-        abortCompaction();
-        void activeSession.abort();
       };
       const abortable = <T>(promise: Promise<T>): Promise<T> => {
         const signal = runAbortController.signal;
@@ -3430,6 +3442,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // An owner turn, a scheduled task's run and a passive system-entry
         // turn take no other message mid-turn (`resolveRunSteeringClosure`).
         closedToSteering: resolveRunSteeringClosure(params),
+        runAbortSignal: runAbortController.signal,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 
