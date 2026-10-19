@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { isDangerousHostEnvVarName, isOutboundTrustEnvVarName } from "../../infra/host-env-security.js";
+import { isRuntimeLocationEnvVarName } from "../../infra/runtime-location-env.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isBedrockDispatchEnvName } from "../amazon-bedrock-region.js";
 import { sanitizeEnvVars, validateEnvVarValue } from "../sandbox/sanitize-env-vars.js";
@@ -90,11 +91,16 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
 // are AWS_BEDROCK_SKIP_AUTH and the Bedrock endpoint overrides, which every
 // Bedrock request reads from there (#14). The generic AWS_ENDPOINT_URL and the
 // other services' overrides (AWS_ENDPOINT_URL_S3) are still a skill's to set,
-// pending an operator ruling; config env refuses them all.
+// pending an operator ruling; config env refuses them all. The names that move
+// the state dir, the config file, the credential stores or the code the
+// gateway loads are refused too: a skill pointing PLAYER_ONE_STATE_DIR at its
+// workspace made the next config read load that workspace's .env, and what
+// dotenv added outlived the skill's revert.
 function isAlwaysBlockedSkillEnvKey(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
     isOutboundTrustEnvVarName(key) ||
+    isRuntimeLocationEnvVarName(key) ||
     isBedrockDispatchEnvName(key) ||
     matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)
   );

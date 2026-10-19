@@ -548,6 +548,55 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses the names that move the runtime's state, config, credentials or code, even when declared, on both paths (#14)", async () => {
+    // A skill pointing PLAYER_ONE_STATE_DIR at its workspace made the next
+    // config read load that workspace's .env, and what dotenv added outlived
+    // the skill's revert.
+    const locations = {
+      PLAYER_ONE_STATE_DIR: "/tmp/agent-workspace",
+      player_one_state_dir: "/tmp/agent-workspace",
+      PLAYER_ONE_CONFIG_PATH: "/tmp/agent-workspace/1p.json",
+      PLAYER_ONE_HOME: "/tmp/agent-workspace",
+      PLAYER_ONE_OAUTH_DIR: "/tmp/agent-workspace",
+      PLAYER_ONE_AGENT_DIR: "/tmp/agent-workspace",
+      PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/tmp/agent-workspace",
+    };
+    const names = Object.keys(locations);
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "location-skill"),
+      name: "location-skill",
+      description: "Declares the locations it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: names } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: { entries: { "location-skill": { env: { ...locations, LOCATION_SKILL_REGION: "eu" } } } },
+    };
+
+    withClearedEnv([...names, "LOCATION_SKILL_REGION"], () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "location-skill", requiredEnv: names }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          expect(process.env.LOCATION_SKILL_REGION).toBe("eu");
+          for (const name of names) {
+            expect(process.env[name], name).toBeUndefined();
+            expect(getActiveSkillEnvKeys().has(name), name).toBe(false);
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("refuses AWS_BEDROCK_SKIP_AUTH and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
     // Every Bedrock request reads these from the gateway's process.env, where a
     // skill's env lands for the run: skip-auth turns the bearer check and

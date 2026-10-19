@@ -15,7 +15,7 @@ vi.mock("./route.js", () => ({
 }));
 
 vi.mock("../infra/dotenv.js", () => ({
-  loadDotEnv: loadDotEnvMock,
+  loadDotEnvAtBoot: loadDotEnvMock,
 }));
 
 vi.mock("../infra/env.js", () => ({

@@ -3,28 +3,52 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 
+/** The state dir's `.env` as process.env named it at boot; unset until `loadDotEnvAtBoot` runs. */
+let bootStateDirEnvFile: string | undefined;
+
 /**
  * Loads the state dir's `.env` (`$PLAYER_ONE_STATE_DIR/.env`, else
  * `~/.1p/.env`) into `process.env` without overriding a name that is already
- * set. The CLI calls it once at start (`cli/run-main.ts`, the gateway
- * included), and every config read of the real process env calls it again
- * (`config/io.ts`), so a value the file holds comes back after something
- * deleted it.
+ * set. Every config read of the real process env calls it (`config/io.ts`), so
+ * a value the file holds comes back after something deleted it.
+ *
+ * The file is the one `loadDotEnvAtBoot` fixed when the process started, not
+ * wherever process.env points now. Config env and a skill's env can no longer
+ * set PLAYER_ONE_STATE_DIR (infra/runtime-location-env.ts), but before they
+ * refused it, either could point it at an agent's workspace, and the next
+ * config read loaded that workspace's `.env`, proxy and TLS switches included
+ * (#14 security review). A process that never boots through the CLI (a test, a
+ * library caller) resolves the state dir each time.
  *
  * A `.env` in the working directory is never read. That file belongs to
  * whatever directory the process started in: `/app` in the container, which
  * the gateway's own user owns, the service user's home on a host, a project
  * folder an agent works in. An agent can write all of those, and every config
- * read used to copy the file into the gateway's `process.env` unfiltered, the
- * proxy and TLS switches the config env block refuses included (#14 security
- * review). The state dir's file is a protected path
- * (`infra/agent-protected-path.ts`), so only the host writes it.
+ * read used to copy the file into the gateway's `process.env` unfiltered. The
+ * state dir's file is a protected path (`infra/agent-protected-path.ts`), so
+ * only the host writes it.
  */
 export function loadDotEnv(opts?: { quiet?: boolean }): void {
-  const quiet = opts?.quiet ?? true;
-  const stateDirEnvPath = path.join(resolvePlayerOneStateDir(process.env), ".env");
-  if (!fs.existsSync(stateDirEnvPath)) {
+  const stateDirEnvFile = bootStateDirEnvFile ?? path.join(resolvePlayerOneStateDir(process.env), ".env");
+  if (!fs.existsSync(stateDirEnvFile)) {
     return;
   }
-  dotenv.config({ quiet, path: stateDirEnvPath, override: false });
+  dotenv.config({ quiet: opts?.quiet ?? true, path: stateDirEnvFile, override: false });
 }
+
+/**
+ * Fixes the state dir from process.env as it is now, then loads its `.env`.
+ * The CLI calls it once, at start (`cli/run-main.ts`, the gateway included),
+ * after the profile and before anything reads the config.
+ */
+export function loadDotEnvAtBoot(opts?: { quiet?: boolean }): void {
+  bootStateDirEnvFile = path.join(resolvePlayerOneStateDir(process.env), ".env");
+  loadDotEnv(opts);
+}
+
+/** Test-only: forget the state dir fixed at boot. */
+export const __testing = {
+  forgetBootStateDir(): void {
+    bootStateDirEnvFile = undefined;
+  },
+};

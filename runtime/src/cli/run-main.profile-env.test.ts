@@ -13,7 +13,7 @@ const dotenvState = vi.hoisted(() => {
 });
 
 vi.mock("../infra/dotenv.js", () => ({
-  loadDotEnv: dotenvState.loadDotEnv,
+  loadDotEnvAtBoot: dotenvState.loadDotEnv,
 }));
 
 vi.mock("../infra/env.js", () => ({

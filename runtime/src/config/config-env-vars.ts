@@ -6,6 +6,7 @@ import {
   isOutboundTrustEnvVarName,
   normalizeEnvVarKey,
 } from "../infra/host-env-security.js";
+import { isRuntimeLocationEnvVarName } from "../infra/runtime-location-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { containsEnvVarReference } from "./env-substitution.js";
 import type { PlayerOneConfig } from "./types.js";
@@ -23,15 +24,20 @@ function isAwsDispatchSwitch(key: string): boolean {
 
 /**
  * isOutboundTrustEnvVarName (infra/host-env-security.ts) also refuses the TLS
- * trust and proxy switches and pi's Kimi OAuth host overrides; the skill env
- * path refuses the same names through the same predicate.
+ * trust and proxy switches and pi's Kimi OAuth host overrides, and
+ * isRuntimeLocationEnvVarName (infra/runtime-location-env.ts) the names that
+ * move the state dir, the config file, the credential stores and the code the
+ * gateway loads; the skill env path refuses the same names through the same
+ * predicates. PLAYER_ONE_RESTART_AT, which gateway.restart writes here, is
+ * none of them.
  */
 function isBlockedConfigEnvVar(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
     isDangerousHostEnvOverrideVarName(key) ||
     isAwsDispatchSwitch(key) ||
-    isOutboundTrustEnvVarName(key)
+    isOutboundTrustEnvVarName(key) ||
+    isRuntimeLocationEnvVarName(key)
   );
 }
 

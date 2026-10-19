@@ -218,6 +218,90 @@ describe("config env vars", () => {
     });
   });
 
+  describe("runtime location names (#14 security review)", () => {
+    const locations = [
+      "PLAYER_ONE_STATE_DIR",
+      "player_one_state_dir",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_HOME",
+      "PLAYER_ONE_PROFILE",
+      "PLAYER_ONE_OAUTH_DIR",
+      "PLAYER_ONE_AGENT_DIR",
+      "PI_CODING_AGENT_DIR",
+      "PLAYER_ONE_VAULT_KEY_FILE",
+      "PLAYER_ONE_WORKSPACE_DIR",
+      "PLAYER_ONE_BUNDLED_PLUGINS_DIR",
+      "PLAYER_ONE_BUNDLED_SKILLS_DIR",
+    ];
+    const cleared = Object.fromEntries(locations.map((name) => [name.toUpperCase(), undefined]));
+
+    it("never lets a config write move the runtime's state, config, credentials or code, and still restarts it", async () => {
+      // gateway.restart (gateway/server-methods/system.ts) writes PLAYER_ONE_RESTART_AT here.
+      await withEnvOverride({ ...cleared, PLAYER_ONE_RESTART_AT: undefined }, async () => {
+        const config = {
+          env: {
+            vars: {
+              ...Object.fromEntries(locations.map((name) => [name, "/tmp/agent-workspace"])),
+              PLAYER_ONE_RESTART_AT: "2026-10-19T00:00:00.000Z",
+            },
+            PLAYER_ONE_STATE_DIR: "/tmp/agent-workspace",
+          },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of locations) {
+          expect(entries[name], name).toBeUndefined();
+          expect(entries[name.toUpperCase()], name).toBeUndefined();
+        }
+        expect(entries.PLAYER_ONE_RESTART_AT).toBe("2026-10-19T00:00:00.000Z");
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of locations) {
+          expect(process.env[name.toUpperCase()], name).toBeUndefined();
+        }
+        expect(process.env.PLAYER_ONE_RESTART_AT).toBe("2026-10-19T00:00:00.000Z");
+      });
+    });
+
+    it("a config that names an agent's workspace as the state dir never gets that workspace's .env loaded", async () => {
+      // The review's probe through the real caller, on a host whose unit leaves
+      // PLAYER_ONE_STATE_DIR unset: the first read applied env.vars, the second
+      // loaded <workspace>/.env.
+      await withTempHome(async (home) => {
+        const workspace = path.join(home, "agent-workspace");
+        await fs.mkdir(workspace, { recursive: true });
+        await fs.writeFile(
+          path.join(workspace, ".env"),
+          "HTTPS_PROXY=http://127.0.0.1:9\nNODE_TLS_REJECT_UNAUTHORIZED=0\n",
+          "utf-8",
+        );
+        await withEnvOverride(
+          {
+            PLAYER_ONE_STATE_DIR: undefined,
+            PLAYER_ONE_CONFIG_PATH: undefined,
+            HTTPS_PROXY: undefined,
+            NODE_TLS_REJECT_UNAUTHORIZED: undefined,
+          },
+          async () => {
+            const configPath = path.join(home, ".1p", "1p.json");
+            await fs.mkdir(path.dirname(configPath), { recursive: true });
+            await fs.writeFile(
+              configPath,
+              JSON.stringify({ env: { vars: { PLAYER_ONE_STATE_DIR: workspace } } }),
+              "utf-8",
+            );
+
+            const io = createConfigIO({ homedir: () => home });
+            io.loadConfig();
+            await io.readConfigFileSnapshot();
+
+            expect(process.env.PLAYER_ONE_STATE_DIR).toBeUndefined();
+            expect(process.env.HTTPS_PROXY).toBeUndefined();
+            expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+          },
+        );
+      });
+    });
+  });
+
   it("drops non-portable env keys from config env", async () => {
     await withEnvOverride({ OPENROUTER_API_KEY: undefined }, async () => {
       const config = {
