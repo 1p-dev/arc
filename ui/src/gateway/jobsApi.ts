@@ -882,9 +882,19 @@ export type SessionIndexStats = {
 
 export type SessionIndexReindexResult = {
   ok: boolean;
+  /** Catalogue rows written: created + updated. */
   processed?: number;
   created?: number;
   updated?: number;
+  /** Sessions read from the runtime's store, a page at a time. */
+  scanned?: number;
+  /**
+   * The rebuild was still going when the runtime answered: the counts are
+   * progress so far, and the sidebar refreshes when it finishes.
+   */
+  running?: boolean;
+  /** This request joined a rebuild that was already running. */
+  alreadyRunning?: boolean;
   stats?: SessionIndexStats;
   error?: string;
 };
@@ -2060,11 +2070,9 @@ export function useJobsApi() {
       },
 
       reindexSessions: async (): Promise<SessionIndexReindexResult> => {
-        // Step 1: fetch all sessions from the runtime
-        const listRes = await gw.request("sessions.list", {});
-        const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
-        // Step 2: pass them to the session index for bulk upsert
-        const res = await gw.request("session_index.reindex", { sessions });
+        // The runtime rebuilds the sidebar cache from its own session store,
+        // a page at a time; no session list passes through the browser.
+        const res = await gw.request("session_index.reindex", {});
         if (!res.ok || !res.payload) {
           return { ok: false, error: res.error?.message ?? "Failed to reindex sessions" };
         }

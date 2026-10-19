@@ -185,6 +185,16 @@ export default function AdminSearch() {
     }
   }
 
+  function describeSessionReindexResult(result: SessionIndexReindexResult): string {
+    if (!result.ok) return `Rebuild failed: ${result.error ?? "unknown error"}`;
+    if (result.running) {
+      const read = (result.scanned ?? 0).toLocaleString();
+      const lead = result.alreadyRunning ? "A rebuild is already running" : "Still rebuilding";
+      return `${lead}: ${read} chats read so far. The sidebar refreshes when it finishes.`;
+    }
+    return `Rebuilt ${result.processed ?? 0} sidebar rows (${result.created ?? 0} new, ${result.updated ?? 0} refreshed).`;
+  }
+
   // What the operator needs after pressing the button, and nothing else. The
   // run id was the loudest thing in every one of these lines and is the least
   // useful: the state it identified is now drawn live above the button.
@@ -321,9 +331,7 @@ export default function AdminSearch() {
 
             {sessionReindexResult && (
               <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
-                {sessionReindexResult.ok
-                  ? `Rebuilt ${sessionReindexResult.processed ?? 0} sidebar rows (${sessionReindexResult.created ?? 0} new, ${sessionReindexResult.updated ?? 0} refreshed).`
-                  : `Rebuild failed: ${sessionReindexResult.error ?? "unknown error"}`}
+                {describeSessionReindexResult(sessionReindexResult)}
               </div>
             )}
           </>

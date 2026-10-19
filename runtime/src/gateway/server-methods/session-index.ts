@@ -2,9 +2,9 @@
  * `session_index.*` runtime methods: the chat sidebar (list / get / search /
  * counts), pin and archive state, project assignment, read state, the
  * current wide preview, the stats and usage probes the dashboard reads, and
- * two operator maintenance verbs (reindex from a sessions.list snapshot,
- * reconcile against a fresh liveKeys set). The legacy delete / purge verbs
- * refuse and point at the typed Trash. Every handler is a thin wrapper over
+ * two operator maintenance verbs (reindex, which the gateway rebuilds from
+ * the session store in pages, and reconcile against a fresh liveKeys set).
+ * The legacy delete / purge verbs refuse and point at the typed Trash. Every handler is a thin wrapper over
  * `chat-catalog/session-index.ts`; the only side effect outside it is the
  * session-index domain event for SSE clients.
  *
@@ -13,7 +13,6 @@
  */
 import {
   MICRO_COLUMNS,
-  sessionIndexBulkUpsert,
   sessionIndexCount,
   sessionIndexCountsByKeys,
   sessionIndexGet,
@@ -28,7 +27,6 @@ import {
   sessionIndexSetPinned,
   sessionIndexStats,
   sessionIndexUsage,
-  type SessionIndexBulkEntry,
   type SessionIndexRow,
 } from "../../chat-catalog/session-index.js";
 import { readSessionTeam, readSessionTeamTree } from "../../chat-catalog/session-team.js";
@@ -38,15 +36,10 @@ import {
   emitSessionIndexReadScope,
   emitSessionIndexUpdated,
 } from "../../infra/domain-events/publishers.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
-import {
-  backfillChatKinds,
-  resetLineageBackfill,
-  resolveLineageBackfillStorePaths,
-  runLineageBackfill,
-} from "../../sessions/session-lineage-backfill.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -55,6 +48,7 @@ import {
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
+import { startSessionIndexRebuild } from "../session-index-rebuild.js";
 import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -62,6 +56,8 @@ import type { GatewayRequestHandlers } from "./types.js";
 // one-line preview and keeps the per-row payload small.
 const LAST_TEXT_PREVIEW_CHARS = 75;
 const MAX_EXACT_SESSION_KEYS = 500;
+/** How long `session_index.reindex` waits for the rebuild before answering with progress. */
+const REINDEX_RESPONSE_WAIT_MS = 20_000;
 function toWireSessionRow(row: SessionIndexRow) {
   const { firstText: _firstText, ...rest } = row;
   if (typeof rest.lastText === "string" && rest.lastText.length > LAST_TEXT_PREVIEW_CHARS) {
@@ -864,70 +860,29 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.reindex": async ({ params, respond }: any) => {
+  // The gateway rebuilds the catalogue from the session store itself, a page at
+  // a time (`session-index-rebuild.ts`); nothing round-trips through the
+  // browser. The request takes no parameters. A UI bundle older than this
+  // change still sends `{ sessions: [...] }` (from an unbounded sessions.list
+  // that is now one page): the array is ignored rather than refused, so a tab
+  // left open across the deploy still gets a full rebuild.
+  "session_index.reindex": async ({ respond }) => {
+    const { job, alreadyRunning } = startSessionIndexRebuild(loadConfig());
     try {
-      const sessions: any[] = Array.isArray(params?.sessions) ? params.sessions : [];
-      if (sessions.length === 0) {
-        respond(false, {
-          error: "No sessions provided. The UI should pass sessions from sessions.list.",
-        });
+      // Answer inside the client's 30 s request timeout. A store too large to
+      // finish by then keeps rebuilding; its end lands as the session_index
+      // domain event the sidebar refreshes on.
+      const result = await withTimeout(() => job.done, {
+        timeoutMs: REINDEX_RESPONSE_WAIT_MS,
+        label: "session_index.reindex",
+      });
+      respond(true, { ok: true, alreadyRunning, ...result, stats: sessionIndexStats() });
+    } catch (err: unknown) {
+      if (TimeoutError.is(err)) {
+        respond(true, { ok: true, running: true, alreadyRunning, ...job.progress() });
         return;
       }
-
-      const entries: SessionIndexBulkEntry[] = sessions
-        .map((s: any) => {
-          const key = normalizeSessionKey(String(s.key ?? ""));
-          const sessionId = s.sessionId ? String(s.sessionId) : "";
-          // Rebuild new cache rows only from the sessions.db authority projected
-          // by sessions.list. Display and derived titles are not saved titles.
-          const title = typeof s.title === "string" ? s.title : null;
-          return {
-            sessionKey: key,
-            sessionId,
-            title: title ? String(title) : undefined,
-            titleSource:
-              s.titleSource === "user" ||
-              s.titleSource === "auto" ||
-              s.titleSource === "derived" ||
-              s.titleSource === "system"
-                ? s.titleSource
-                : undefined,
-            kind: s.kind ? String(s.kind) : undefined,
-            model: s.model ? String(s.model) : undefined,
-            updatedAt: s.updatedAt
-              ? new Date(typeof s.updatedAt === "number" ? s.updatedAt : s.updatedAt).toISOString()
-              : undefined,
-            firstText: s.firstText ? String(s.firstText) : undefined,
-            lastText: s.lastMessagePreview ? String(s.lastMessagePreview) : undefined,
-            messageCount: typeof s.messageCount === "number" ? s.messageCount : undefined,
-          };
-        })
-        .filter((e) => e.sessionKey && e.sessionId);
-
-      const result = sessionIndexBulkUpsert(entries);
-      // A rebuild carries only the lineage it was handed, and a recreated row
-      // handed none defaults to depth 0, which reads as a lead chat: every
-      // helper the tenant has would reappear in the sidebar's default view.
-      // Re-arm the bounded sweep to refill from the spawnedBy chain, which is
-      // the authority, rather than trusting the payload to know.
-      resetLineageBackfill();
-      // And reclassify now rather than only when the sweep next runs, so the
-      // sidebar is right the moment a reindex returns. Awaited, and chunked
-      // inside: it yields between chunks, so a reindex on a large store costs
-      // this request a few macrotasks rather than costing every other request a
-      // stalled loop.
-      await backfillChatKinds();
-      // And run the re-armed sweep now, off this request: without it the
-      // helpers a reindex just flattened to depth 0 would stay hidden until
-      // the next boot ran the sweep.
-      void runLineageBackfill({ storePaths: resolveLineageBackfillStorePaths(loadConfig()) }).catch((err) => {
-        console.warn(`[session-index] lineage backfill after reindex failed: ${String(err)}`);
-      });
-      const stats = sessionIndexStats();
-      emitSessionIndexUpdated("*", { action: "reindex", ...result });
-      respond(true, { ok: true, ...result, stats });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to reindex sessions" });
+      respond(false, { message: err instanceof Error ? err.message : "Failed to reindex sessions" });
     }
   },
 
