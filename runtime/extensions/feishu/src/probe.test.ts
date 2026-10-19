@@ -177,6 +177,26 @@ describe("probeFeishu", () => {
     expect(result).toMatchObject({ ok: false, error: "probe aborted" });
     expect(createFeishuClientMock).not.toHaveBeenCalled();
   });
+  it("returns aborted, uncached, when the abort signal fires during the request", async () => {
+    const requestFn = vi.fn().mockImplementation(() => new Promise(() => {}));
+    createFeishuClientMock.mockReturnValue({ request: requestFn });
+    const abortController = new AbortController();
+
+    const promise = probeFeishu(
+      { appId: "cli_abort", appSecret: "secret", accountId: "abort-mid-flight" }, // pragma: allowlist secret
+      { abortSignal: abortController.signal, timeoutMs: 60_000 },
+    );
+    abortController.abort();
+
+    await expect(promise).resolves.toMatchObject({ ok: false, error: "probe aborted" });
+    requestFn.mockClear();
+    requestFn.mockResolvedValueOnce({ code: 0, bot: { bot_name: "TestBot", open_id: "ou_abc123" } });
+    await expect(
+      probeFeishu({ appId: "cli_abort", appSecret: "secret", accountId: "abort-mid-flight" }), // pragma: allowlist secret
+    ).resolves.toMatchObject({ ok: true });
+    expect(requestFn).toHaveBeenCalledTimes(1);
+  });
+
   it("returns cached result on subsequent calls within TTL", async () => {
     const requestFn = setupSuccessClient();
 

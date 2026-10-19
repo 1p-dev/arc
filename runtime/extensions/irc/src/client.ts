@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { parseIrcLine, parseIrcPrefix, sanitizeIrcOutboundText, sanitizeIrcTarget } from "./protocol.js";
 
 const IRC_ERROR_CODES = new Set(["432", "464", "465"]);
@@ -56,21 +57,6 @@ function toError(err: unknown): Error {
     return err;
   }
   return new Error(typeof err === "string" ? err : JSON.stringify(err));
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
-    promise
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      })
-      .catch((error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-  });
 }
 
 function buildFallbackNick(nick: string): string {
@@ -406,7 +392,14 @@ export async function connectIrcClient(options: IrcClientOptions): Promise<IrcCl
     }
   }
 
-  await withTimeout(readyPromise, timeoutMs, "IRC connect");
+  try {
+    await withTimeout(() => readyPromise, { timeoutMs, label: "IRC connect" });
+  } catch (error) {
+    // A connect that failed or timed out never hands its client back, so nothing
+    // else can close the socket; until 2026-10-18 a timed-out one stayed open.
+    close();
+    throw error;
+  }
 
   return {
     get nick() {

@@ -11,7 +11,7 @@ import { formatCliCommand } from "player-one/plugin-sdk/cli-runtime";
 import { VERSION } from "player-one/plugin-sdk/cli-runtime";
 import { danger, shouldLogVerbose, success } from "player-one/plugin-sdk/runtime-env";
 import { getChildLogger, toPinoLikeLogger } from "player-one/plugin-sdk/runtime-env";
-import { ensureDir, resolveUserPath } from "player-one/plugin-sdk/text-runtime";
+import { ensureDir, resolveUserPath, TimeoutError, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import qrcode from "qrcode-terminal";
 import {
   maybeRestoreCredsFromBackup,
@@ -223,17 +223,16 @@ export async function waitForCredsSaveQueueWithTimeout(
   authDir: string,
   timeoutMs = CREDS_SAVE_FLUSH_TIMEOUT_MS,
 ): Promise<void> {
-  let flushTimeout: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    waitForCredsSaveQueue(authDir),
-    new Promise<void>((resolve) => {
-      flushTimeout = setTimeout(resolve, timeoutMs);
-    }),
-  ]).finally(() => {
-    if (flushTimeout) {
-      clearTimeout(flushTimeout);
+  try {
+    // Stop waiting only, never abort: the queue is a credential write, and the
+    // signal withTimeout hands the work is deliberately not passed to it.
+    await withTimeout(() => waitForCredsSaveQueue(authDir), { timeoutMs, label: "WhatsApp credential save flush" });
+  } catch (error) {
+    // A stalled flush resolves quietly, as before; a failed one still throws.
+    if (!TimeoutError.is(error)) {
+      throw error;
     }
-  });
+  }
 }
 
 export function newConnectionId() {

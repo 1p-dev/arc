@@ -1,8 +1,8 @@
 import * as crypto from "crypto";
 import type * as Lark from "@larksuiteoapi/node-sdk";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import type { ClawdbotConfig, RuntimeEnv, HistoryEntry } from "../runtime-api.js";
 import { resolveFeishuAccount } from "./accounts.js";
-import { raceWithTimeoutAndAbort } from "./async.js";
 import {
   handleFeishuMessage,
   parseFeishuMessageEvent,
@@ -97,11 +97,11 @@ export async function resolveReactionSyntheticEvent(
     return null;
   }
 
-  const reactedMsg = await raceWithTimeoutAndAbort(fetchMessage({ cfg, messageId, accountId }), {
+  // An unverifiable reaction (a failed or overdue lookup) is ignored, as before.
+  const reactedMsg = await withTimeout(() => fetchMessage({ cfg, messageId, accountId }), {
     timeoutMs: verificationTimeoutMs,
-  })
-    .then((result) => (result.status === "resolved" ? result.value : null))
-    .catch(() => null);
+    label: "Feishu reaction verification",
+  }).catch(() => null);
   const isBotMessage = reactedMsg?.senderType === "app" || reactedMsg?.senderOpenId === botOpenId;
   if (!reactedMsg || (reactionNotifications === "own" && !isBotMessage)) {
     logger?.(

@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolveCredentialLayout, resolveStateDir as resolvePluginStateDir } from "player-one/plugin-sdk/state-paths";
+import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { loadOutboundMediaFromUrl } from "../runtime-api.js";
 import { normalizeZaloReactionIcon } from "./reaction.js";
 import type {
@@ -98,23 +99,6 @@ function credentialsFilename(profile: string): string {
 
 function resolveCredentialsPath(profile: string, env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveCredentialsDir(env), credentialsFilename(profile));
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(label));
-    }, timeoutMs);
-    void promise
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
 }
 
 function delay(ms: number): Promise<void> {
@@ -601,15 +585,17 @@ async function ensureApi(profileInput?: string | null, timeoutMs = API_LOGIN_TIM
       logging: false,
       selfListen: false,
     });
+    // Stop waiting only: zca-js's login takes no signal. A login that lands after the
+    // deadline is never stored or started, so it holds no listener.
     const api = await withTimeout(
-      zalo.login({
-        imei: stored.imei,
-        cookie: stored.cookie,
-        userAgent: stored.userAgent,
-        language: stored.language,
-      }),
-      timeoutMs,
-      `Timed out restoring Zalo session for profile \"${profile}\"`,
+      () =>
+        zalo.login({
+          imei: stored.imei,
+          cookie: stored.cookie,
+          userAgent: stored.userAgent,
+          language: stored.language,
+        }),
+      { timeoutMs, label: `Restoring the Zalo session for profile "${profile}"` },
     );
     apiByProfile.set(profile, api);
     touchCredentials(profile);
@@ -808,7 +794,7 @@ export async function checkZaloAuthenticated(profileInput?: string | null): Prom
   }
   try {
     const api = await ensureApi(profile, 12_000);
-    await withTimeout(api.fetchAccountInfo(), 12_000, "Timed out checking Zalo session");
+    await withTimeout(() => api.fetchAccountInfo(), { timeoutMs: 12_000, label: "Checking the Zalo session" });
     return true;
   } catch {
     invalidateApi(profile);

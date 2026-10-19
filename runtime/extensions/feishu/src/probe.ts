@@ -1,4 +1,4 @@
-import { raceWithTimeoutAndAbort } from "./async.js";
+import { TimeoutError, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { createFeishuClient, type FeishuClientCredentials } from "./client.js";
 import type { FeishuProbeResult } from "./types.js";
 
@@ -70,40 +70,41 @@ export async function probeFeishu(
   try {
     const client = createFeishuClient(creds);
     // Use bot/v3/info API to get bot information
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK generic request method
-    const responseResult = await raceWithTimeoutAndAbort<FeishuBotInfoResponse>(
-      (client as any).request({
-        method: "GET",
-        url: "/open-apis/bot/v3/info",
-        data: {},
-        timeout: timeoutMs,
-      }) as Promise<FeishuBotInfoResponse>,
-      {
-        timeoutMs,
-        abortSignal: options.abortSignal,
-      },
-    );
-
-    if (responseResult.status === "aborted") {
-      return {
-        ok: false,
-        appId: creds.appId,
-        error: "probe aborted",
-      };
-    }
-    if (responseResult.status === "timeout") {
-      return setCachedProbeResult(
-        cacheKey,
-        {
+    let response: FeishuBotInfoResponse;
+    try {
+      // Stop waiting only: the SDK request takes its own timeout, not a signal.
+      response = await withTimeout(
+        () =>
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK generic request method
+          (client as any).request({
+            method: "GET",
+            url: "/open-apis/bot/v3/info",
+            data: {},
+            timeout: timeoutMs,
+          }) as Promise<FeishuBotInfoResponse>,
+        { timeoutMs, signal: options.abortSignal, label: "Feishu bot info probe" },
+      );
+    } catch (error) {
+      if (TimeoutError.is(error)) {
+        return setCachedProbeResult(
+          cacheKey,
+          {
+            ok: false,
+            appId: creds.appId,
+            error: `probe timed out after ${timeoutMs}ms`,
+          },
+          PROBE_ERROR_TTL_MS,
+        );
+      }
+      if (options.abortSignal?.aborted) {
+        return {
           ok: false,
           appId: creds.appId,
-          error: `probe timed out after ${timeoutMs}ms`,
-        },
-        PROBE_ERROR_TTL_MS,
-      );
+          error: "probe aborted",
+        };
+      }
+      throw error;
     }
-
-    const response = responseResult.value;
     if (options.abortSignal?.aborted) {
       return {
         ok: false,

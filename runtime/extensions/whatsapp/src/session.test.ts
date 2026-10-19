@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import fsSync from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLogger, setLoggerOverride } from "../../../src/logging.js";
@@ -11,6 +12,7 @@ let createWaSocket: typeof import("./session.js").createWaSocket;
 let formatError: typeof import("./session.js").formatError;
 let logWebSelfId: typeof import("./session.js").logWebSelfId;
 let waitForWaConnection: typeof import("./session.js").waitForWaConnection;
+let waitForCredsSaveQueueWithTimeout: typeof import("./session.js").waitForCredsSaveQueueWithTimeout;
 
 async function flushCredsUpdate() {
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -60,7 +62,8 @@ function mockCredsJsonSpies(readContents: string) {
 describe("web session", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ createWaSocket, formatError, logWebSelfId, waitForWaConnection } = await import("./session.js"));
+    ({ createWaSocket, formatError, logWebSelfId, waitForWaConnection, waitForCredsSaveQueueWithTimeout } =
+      await import("./session.js"));
     vi.clearAllMocks();
     resetBaileysMocks();
     resetLoadConfigMock();
@@ -199,6 +202,34 @@ describe("web session", () => {
     expect(saveCreds).toHaveBeenCalledTimes(2);
     expect(maxInFlight).toBe(1);
     expect(inFlight).toBe(0);
+  });
+
+  it("stops waiting for a stalled creds save at its deadline, quietly, and never aborts it", async () => {
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let saved = false;
+    const saveCreds = vi.fn(async () => {
+      await gate;
+      saved = true;
+    });
+    useMultiFileAuthStateMock.mockResolvedValueOnce({
+      state: { creds: {} as never, keys: {} as never },
+      saveCreds,
+    });
+    const authDir = path.join(os.tmpdir(), "wa-creds-flush-deadline");
+    await createWaSocket(false, false, { authDir });
+    getLastSocket().ev.emit("creds.update", {});
+    await flushCredsUpdate();
+
+    await expect(waitForCredsSaveQueueWithTimeout(authDir, 20)).resolves.toBeUndefined();
+    expect(saved).toBe(false);
+
+    (release as (() => void) | null)?.();
+    await flushCredsUpdate();
+    await flushCredsUpdate();
+    expect(saved).toBe(true);
   });
 
   it("lets different authDir queues flush independently", async () => {
