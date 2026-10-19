@@ -18,6 +18,7 @@ import {
 } from "../agents/pi-embedded-runner/bedrock-request-shape.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
+import { withReasoningEffortContract } from "../agents/reasoning-effort-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -220,9 +221,12 @@ export function refuseTrailingAssistantPrefill(model: Pick<Model<Api>, "api">, c
  * the effort the caller asked for is sent as adaptive thinking rather than
  * pi-ai's budget, which that generation refuses; with none asked for, thinking
  * is left as the caller's request built it; and what the row says the model
- * refuses is stripped. Every other model is sent as the caller built it. A
- * request to an `anthropic-messages` row that ends on an assistant turn is
- * refused before anything is sent (refuseTrailingAssistantPrefill).
+ * refuses is stripped. Every other model is sent as the caller built it, less
+ * any reasoning effort to a row whose effort is not adjustable, which no path
+ * sends (agents/reasoning-effort-contract.ts; these fixed transports bypass
+ * the registry seam that applies it elsewhere). A request to an
+ * `anthropic-messages` row that ends on an assistant turn is refused before
+ * anything is sent (refuseTrailingAssistantPrefill).
  */
 export function runProtocolProxyModel(params: {
   resolved: ProtocolProxyModel;
@@ -234,6 +238,8 @@ export function runProtocolProxyModel(params: {
     ...params.options,
     apiKey: params.resolved.apiKey,
   };
+  const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
+    params.resolved.stream(model, context, withReasoningEffortContract(model, streamOptions));
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
   // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
   // credentials are never forwardable): pinned to the region of the key's
@@ -245,10 +251,10 @@ export function runProtocolProxyModel(params: {
   const shaped =
     params.resolved.model.api === BEDROCK_CONVERSE_API
       ? createBedrockRequestShapeWrapper(
-          params.resolved.stream as unknown as StreamFn,
+          transport as unknown as StreamFn,
           effort ?? bedrockLeastEffortLevel(params.resolved.model.provider, params.resolved.model.id),
         )
-      : createAnthropicEffortWrapper(params.resolved.stream as unknown as StreamFn, effort, {
+      : createAnthropicEffortWrapper(transport as unknown as StreamFn, effort, {
           keepThinkingWithoutLevel: true,
         });
   return shaped(

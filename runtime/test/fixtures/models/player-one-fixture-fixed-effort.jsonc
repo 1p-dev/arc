@@ -1,0 +1,38 @@
+// A row whose effort is not adjustable on the Responses API (lane xai-provider-test, 2026-10-19), the shape of xAI's
+// grok-build-0.1: it always reasons at its own depth and takes no reasoning effort, and a provider can refuse the
+// field's mere presence. The tests of the effort contract (src/agents/reasoning-effort-contract.ts) send it on every
+// path and check that no effort reaches the request. L4a's `effort-completions-fixed` is the same row on Chat
+// Completions.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "player-one-fixture-fixed-effort",
+  "models": [
+    {
+      "id": "effort-responses-fixed",
+      "name": "Fixture Effort Responses Fixed",
+      "recommended": true,
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 16000,
+      "cost": { "input": 1, "output": 2, "cacheRead": 0.2, "cacheWrite": 0 },
+      "tokenizerFamily": "player-one-fixture-fixed-effort",
+      "capabilities": { "agentic": "limited", "tool-use": "limited", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always-on reasoning, not adjustable.",
+      },
+      "releasedAt": "2026-03-01",
+      "tagline": "Fixture responses row with fixed reasoning",
+      "description": "A fixture responses row that always reasons at its own depth and takes no effort value.",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+}

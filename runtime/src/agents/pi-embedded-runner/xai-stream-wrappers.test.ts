@@ -142,15 +142,6 @@ describe("xai effort wrapper", () => {
     }
   });
 
-  it("strips a reasoning_effort an upstream layer already set on a non-reasoning Grok", () => {
-    const payload = patchXaiPayload({
-      modelId: "grok-4.20-0309-non-reasoning",
-      thinkingLevel: "off",
-      payload: { reasoning_effort: "none" },
-    });
-    expect(payload).not.toHaveProperty("reasoning_effort");
-  });
-
   // Siblings are unaffected -- the fix keys on the model's own effort surface,
   // never on an id substring. The 4.20 REASONING variant is always-on adaptive
   // (levels ["adaptive"]), so it correctly sends no param either; the model
@@ -171,12 +162,10 @@ describe("xai effort wrapper", () => {
     );
   });
 
-  it("never sends the param to always-on grok-build (and strips strays)", () => {
-    const payload = patchXaiPayload({
-      modelId: "grok-build-0.1",
-      thinkingLevel: "high",
-      payload: { reasoning_effort: "high" },
-    });
+  // A stray an upstream layer wrote is the transport seam's to strip, for every
+  // provider at once (reasoning-effort-contract.test.ts).
+  it("never sends the param to always-on grok-build", () => {
+    const payload = patchXaiPayload({ modelId: "grok-build-0.1", thinkingLevel: "high" });
     expect(payload.reasoning_effort).toBeUndefined();
   });
 

@@ -494,6 +494,23 @@ function effectiveEffortSpec(m: CuratedModel): EffortSpec {
   return Object.keys(toggles).length > 0 ? { ...rest, toggles } : rest;
 }
 
+/** `off` is an absence and `adaptive` a delegation; every other level is a rung a request can name. */
+function isEffortRung(level: EffortLevel): boolean {
+  return level !== "off" && level !== "adaptive";
+}
+
+/**
+ * Whether a request may carry a reasoning effort for this row: it lists at
+ * least one rung. A row whose levels are only `adaptive` (always-on reasoning
+ * at the model's own depth, grok-build-0.1) or only `off` (no reasoning
+ * control at all) takes no effort field, and a provider can refuse the field's
+ * mere presence (xAI: 400 "does not support parameter reasoningEffort"). The
+ * transport seam enforces it (agents/reasoning-effort-contract.ts).
+ */
+export function isEffortAdjustable(spec: Pick<EffortSpec, "levels">): boolean {
+  return spec.levels.some(isEffortRung);
+}
+
 /**
  * THE STARTING-EFFORT POLICY, in code so a new model arriving inherits it
  * instead of relying on someone remembering (operator, 2026-08-21: "generally
@@ -515,7 +532,7 @@ function effectiveEffortSpec(m: CuratedModel): EffortSpec {
  */
 export function platformEffortFloor(levels: readonly EffortLevel[]): EffortLevel | undefined {
   const ladder = [...levels]
-    .filter((level) => level !== "off" && level !== "adaptive")
+    .filter(isEffortRung)
     .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
   if (ladder.length === 0) {
     return undefined;
