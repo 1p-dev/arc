@@ -616,6 +616,14 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } })).toThrow(
         BedrockEndpointRefusedError,
       );
+      // So is a single-quoted one (#14 round 4).
+      fs.writeFileSync(
+        path.join(home, ".aws", "config"),
+        "[default]\nregion = us-west-2\n[profile 'prod']\nendpoint_url = http://127.0.0.1:9\n",
+      );
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } })).toThrow(
+        BedrockEndpointRefusedError,
+      );
 
       // The SDK ignores configured endpoints when told to, and so does the check.
       fs.writeFileSync(

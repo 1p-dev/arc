@@ -58,6 +58,21 @@ describe("parseAwsIni", () => {
     expect(entries).toContainEqual({ section: "profile prod", key: "endpoint_url", value: "https://prod.invalid" });
   });
 
+  it("unquotes a single-quoted profile or services name as the SDK does (#14 review, round 4)", () => {
+    expect(parseAwsIni("[profile 'prod']\nendpoint_url = https://prod.invalid")).toContainEqual({
+      section: "profile prod",
+      key: "endpoint_url",
+      value: "https://prod.invalid",
+    });
+    expect(parseAwsIni("[services 'local']\nbedrock_runtime =\n  endpoint_url = https://x.invalid")).toContainEqual({
+      section: "services local",
+      key: "bedrock_runtime.endpoint_url",
+      value: "https://x.invalid",
+    });
+    // Mismatched quotes are not a quoted name: the section keeps them, as the SDK's backreference requires.
+    expect(parseAwsIni("[profile 'prod\"]\nregion = us-east-1")[0]?.section).toBe("profile 'prod\"");
+  });
+
   it("keeps a # inside a value when no space precedes it", () => {
     expect(parseAwsIni("[default]\nendpoint_url = https://x/#frag")).toContainEqual({
       section: "default",

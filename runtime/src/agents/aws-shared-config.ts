@@ -8,8 +8,9 @@
  * The parse follows the SDK's two rules so the guard counts the same section
  * and settings the SDK applies: a `;`/`#` comment is stripped from the whole
  * line before a header is read (so `[default] # c` is still the `default`
- * header), and a quoted profile, sso-session or services name is unquoted
- * (`[profile "prod"]` is profile `prod`). It stays linear and skips a file over
+ * header), and a profile, sso-session or services name in double or single
+ * quotes is unquoted (`[profile "prod"]` and `[profile 'prod']` are profile
+ * `prod`). It stays linear and skips a file over
  * the size cap (#14 review, rounds 2 and 3).
  */
 import fs from "node:fs";
@@ -46,18 +47,19 @@ function stripInlineComment(line: string): string {
 
 /**
  * Normalise a section name the way the SDK reads one: collapse whitespace, then
- * unquote a quoted profile, sso-session or services name (`profile "prod"` is
- * profile `prod`, `"default"` is `default`), so the guard counts the same
- * section the SDK applies.
+ * unquote a profile, sso-session or services name in double or single quotes
+ * (`profile "prod"` and `profile 'prod'` are profile `prod`, `"default"` is
+ * `default`), so the guard counts the same section the SDK applies.
  */
 function normalizeSection(raw: string): string {
   const collapsed = raw.trim().replace(/\s+/g, " ");
-  const prefixed = /^(profile|sso-session|services)\s+"(.*)"$/.exec(collapsed);
+  // Double or single quotes, as the SDK's prefixKeyRegex accepts (["'])...\2.
+  const prefixed = /^(profile|sso-session|services)\s+(["'])(.*)\2$/.exec(collapsed);
   if (prefixed) {
-    return `${prefixed[1]} ${prefixed[2]}`;
+    return `${prefixed[1]} ${prefixed[3]}`;
   }
-  const bare = /^"(.*)"$/.exec(collapsed);
-  return bare ? bare[1] : collapsed;
+  const bare = /^(["'])(.*)\1$/.exec(collapsed);
+  return bare ? bare[2] : collapsed;
 }
 
 export function parseAwsIni(text: string): AwsIniEntry[] {
