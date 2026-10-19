@@ -239,7 +239,7 @@ function changedConfigPaths(before: unknown, after: unknown, at = "$", out: stri
  * The paths that actually differ go into the log line, so an unexpected write
  * says which key moved instead of leaving the next reader to guess.
  */
-export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise<void> {
+export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger, signal?: AbortSignal): Promise<void> {
   const agentFileDeleteIds: string[] = [];
   const agentFileReviveIds = enabled ? DEV_FAKE_MODELS.map(devFakeAgentId) : [];
   let changedPaths: string[] = [];
@@ -280,6 +280,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         label: "dev-fake-provider-reconcile",
         agentFileReviveIds,
         agentFileDeleteIds,
+        signal,
       },
     );
     if (outcome === SKIP_WRITE) {
@@ -297,6 +298,9 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         `[dev-fake] config persisted but runtime refresh failed; continuing: ${err instanceof Error ? err.message : String(err)}`,
       );
       return;
+    }
+    if (signal?.aborted) {
+      throw err;
     }
     logger.warn(`[dev-fake] failed to update config: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -402,16 +406,22 @@ export function startDevFakeServer(logger: Logger): void {
  * PLAYER_ONE_DEV_FAKE_PROVIDER; safe to call unconditionally. Config writes are
  * sequenced after the other boot writers by the caller.
  */
-export async function reconcileDevFakeProvider(logger: Logger): Promise<void> {
+export async function reconcileDevFakeProvider(logger: Logger, signal?: AbortSignal): Promise<void> {
+  // `signal` is the gateway's close (`gateway/boot-jobs.ts`): honoured between
+  // the steps, never inside one.
   const enabled = isDevFakeProviderEnabled();
   if (enabled) {
     startDevFakeServer(logger);
     await bootstrapDevFakeWorkspaces(logger);
-    await reconcileDevFakeConfig(true, logger);
+    signal?.throwIfAborted();
+    await reconcileDevFakeConfig(true, logger, signal);
+    signal?.throwIfAborted();
     reconcileDevFakeAgentTags(true, logger);
   } else {
-    await reconcileDevFakeConfig(false, logger);
+    await reconcileDevFakeConfig(false, logger, signal);
+    signal?.throwIfAborted();
     reconcileDevFakeAgentTags(false, logger);
   }
-  await reconcileDevFakeRouting(enabled, logger);
+  signal?.throwIfAborted();
+  await reconcileDevFakeRouting(enabled, logger, signal);
 }

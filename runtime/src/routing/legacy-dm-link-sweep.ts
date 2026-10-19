@@ -40,6 +40,8 @@ export type LegacyLinkSweepSummary = {
 export async function runLegacyDeliveryLinkSweep(params: {
   cfg: PlayerOneConfig;
   log?: (message: string) => void;
+  /** The gateway's close (`gateway/boot-jobs.ts`): a sweep it stops rejects and writes nothing. */
+  signal?: AbortSignal;
 }): Promise<LegacyLinkSweepSummary> {
   const summary: LegacyLinkSweepSummary = { written: 0, skipped: [] };
   const log = params.log ?? (() => {});
@@ -151,7 +153,7 @@ export async function runLegacyDeliveryLinkSweep(params: {
         config.bindings = [...(config.bindings ?? []), ...written];
         return true;
       },
-      { label: "legacy-link-sweep" },
+      { label: "legacy-link-sweep", signal: params.signal },
     );
     summary.written = written.length;
     for (const addition of written) {
@@ -161,6 +163,9 @@ export async function runLegacyDeliveryLinkSweep(params: {
     }
     return summary;
   } catch (error) {
+    if (params.signal?.aborted) {
+      throw error;
+    }
     // Continuity is a convenience; the probe still covers these conversations at
     // runtime and an unlinked sender simply gets a fresh session. Nothing here is
     // worth failing a runtime boot for.

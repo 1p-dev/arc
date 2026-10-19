@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let table: Record<string, unknown> = {};
 let failuresRemaining = 0;
+let attempts = 0;
 
 /**
  * The reconcile moved to the runtime in chunk 11 and imports the loopback
@@ -32,6 +33,7 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
+        if (method === "routing.get") attempts += 1;
         if (failuresRemaining > 0) {
           failuresRemaining -= 1;
           throw new Error("routing rpc not ready");
@@ -59,6 +61,7 @@ beforeEach(() => {
   requests.length = 0;
   table = {};
   failuresRemaining = 0;
+  attempts = 0;
 });
 
 afterEach(() => {
@@ -114,6 +117,30 @@ describe("reconcileDevFakeRouting", () => {
     await done;
     expect(requests.map((r) => r.method)).toEqual(["routing.get", "routing.set"]);
     expect(logger.lines.join("\n")).toContain("pinned fake agents in the model router");
+  });
+
+  it("stops between attempts once the gateway's close aborts it, and writes nothing", async () => {
+    // A boot job (gateway/boot-jobs.ts): still retrying when its gateway
+    // closed, it used to go on for five more seconds against whichever gateway
+    // listened next.
+    vi.useFakeTimers();
+    failuresRemaining = Number.POSITIVE_INFINITY;
+    const controller = new AbortController();
+    const logger = makeLogger();
+    const done = reconcileDevFakeRouting(true, logger, controller.signal).then(
+      () => "returned",
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(attempts).toBe(2);
+
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await done).toMatchObject({ message: "aborted" });
+    expect(attempts).toBe(2);
+    expect(requests).toEqual([]);
+    expect(logger.lines).toEqual([]);
   });
 
   it("gives up after six attempts with a warning, and never throws into boot", async () => {

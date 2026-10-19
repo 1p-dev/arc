@@ -478,6 +478,8 @@ export async function runLineageBackfill(params: {
   chunkSize?: number;
   /** Stop after this many chunks in total; the cursors keep the rest for the next run. */
   maxChunks?: number;
+  /** The gateway's close (`gateway/boot-jobs.ts`): stops between chunks, like `maxChunks`. */
+  signal?: AbortSignal;
 }): Promise<LineageBackfillSummary> {
   const startedAt = Date.now();
   const storePaths = params.storePaths ?? (params.storePath ? [params.storePath] : []);
@@ -520,7 +522,7 @@ export async function runLineageBackfill(params: {
         writeMeta(`${cursorKey}:done`, "1");
         break;
       }
-      if (params.maxChunks != null && chunks >= params.maxChunks) {
+      if ((params.maxChunks != null && chunks >= params.maxChunks) || params.signal?.aborted) {
         stoppedEarly = true;
         break;
       }

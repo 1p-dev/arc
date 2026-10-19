@@ -85,11 +85,18 @@ function deniedToolsMissingFrom(config: Record<string, any>): string[] {
 /**
  * Read the live config file, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
+ *
+ * `signal` is the gateway's close (`gateway/boot-jobs.ts`): once it aborts, a
+ * write that has not begun is dropped and the rejection is left to the boot
+ * job's owner, which expects it. The next boot adds the entries instead.
  */
-export async function ensureToolsDenied(log: {
-  info: (msg: string) => void;
-  warn: (msg: string) => void;
-}): Promise<void> {
+export async function ensureToolsDenied(
+  log: {
+    info: (msg: string) => void;
+    warn: (msg: string) => void;
+  },
+  signal?: AbortSignal,
+): Promise<void> {
   // Locked read-modify-write with a runtime snapshot refresh (#139): the raw
   // disk write left the running runtime's pinned snapshot stale, so the deny
   // list neither took effect until restart nor survived the runtime's next
@@ -117,12 +124,16 @@ export async function ensureToolsDenied(log: {
         // Every boot but the first finds the list complete; that answer needs
         // one read, not the config lock (#878's boot: 9 to 10 s in the queue).
         nothingToWrite: (config) => deniedToolsMissingFrom(config).length === 0,
+        signal,
       },
     );
     if (outcome !== SKIP_WRITE) {
       log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);
     }
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     log.warn(`tool-deny: config patch failed (non-fatal): ${textFromUnknown(err)}`);
   }
 }

@@ -21,6 +21,8 @@
  */
 
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { sleepWithAbort } from "../infra/backoff.js";
+import type { BootJobs } from "./boot-jobs.js";
 
 /**
  * The auth change a boot made in memory and could not save: everything
@@ -44,7 +46,8 @@ export type GatewayAuthPersistIntent = {
 export type GatewayAuthPersistRetryDeps = {
   mutate: typeof mutateConfigFile;
   warn: (message: string) => void;
-  sleep: (ms: number) => Promise<void>;
+  /** Ends early, rejecting, when `signal` aborts. */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** One rung per attempt: the wait BEFORE that attempt. */
   delaysMs: readonly number[];
 };
@@ -58,6 +61,14 @@ export type GatewayAuthPersistRetryDeps = {
 export const GATEWAY_AUTH_PERSIST_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
 
 export const GATEWAY_AUTH_PERSIST_RETRY_LABEL = "gateway-startup-auth-retry";
+
+/**
+ * Unref'd while nothing can cancel the retry. With the gateway's close signal,
+ * close ends the wait instead, so the timer need not be unref'd.
+ */
+function sleepBeforeRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  return signal ? sleepWithAbort(ms, signal) : sleepUnref(ms);
+}
 
 function sleepUnref(ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -132,7 +143,7 @@ function resolveDeps(overrides: Partial<GatewayAuthPersistRetryDeps>): GatewayAu
   return {
     mutate: mutateConfigFile,
     warn: (message: string) => console.warn(message),
-    sleep: sleepUnref,
+    sleep: sleepBeforeRetry,
     delaysMs: GATEWAY_AUTH_PERSIST_RETRY_DELAYS_MS,
     ...testDeps,
     ...overrides,
@@ -148,18 +159,25 @@ export type GatewayAuthPersistRetryOutcome = "persisted" | "already-current" | "
 export async function retryGatewayAuthPersist(
   intent: GatewayAuthPersistIntent,
   overrides: Partial<GatewayAuthPersistRetryDeps> = {},
+  // The gateway's close (`gateway/boot-jobs.ts`): it ends the wait between
+  // attempts and drops an attempt that has not begun, rejecting. The next
+  // boot recovers the credential again.
+  signal?: AbortSignal,
 ): Promise<GatewayAuthPersistRetryOutcome> {
   const deps = resolveDeps(overrides);
   let lastError: unknown;
   for (const delayMs of deps.delaysMs) {
-    await deps.sleep(delayMs);
+    await deps.sleep(delayMs, signal);
     try {
       const outcome = await deps.mutate(
         (config) => (applyGatewayAuthPersistIntent(config, intent) ? "persisted" : SKIP_WRITE),
-        { label: GATEWAY_AUTH_PERSIST_RETRY_LABEL },
+        { label: GATEWAY_AUTH_PERSIST_RETRY_LABEL, signal },
       );
       return outcome === SKIP_WRITE ? "already-current" : "persisted";
     } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
       lastError = err;
     }
   }
@@ -177,7 +195,15 @@ export async function retryGatewayAuthPersist(
 export function scheduleGatewayAuthPersistRetry(
   intent: GatewayAuthPersistIntent,
   overrides: Partial<GatewayAuthPersistRetryDeps> = {},
+  // The booting gateway's owner: the retry is one of its jobs, so the
+  // gateway's close stops it. Without one (a caller outside a gateway boot) it
+  // runs detached.
+  bootJobs?: Pick<BootJobs, "start">,
 ): void {
+  if (bootJobs) {
+    bootJobs.start(GATEWAY_AUTH_PERSIST_RETRY_LABEL, (signal) => retryGatewayAuthPersist(intent, overrides, signal));
+    return;
+  }
   const attempt = retryGatewayAuthPersist(intent, overrides).then(
     () => {},
     () => {},

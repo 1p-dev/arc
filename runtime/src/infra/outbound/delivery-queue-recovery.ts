@@ -143,6 +143,11 @@ export async function recoverPendingDeliveries(opts: {
   stateDir?: string;
   /** Maximum wall-clock time for recovery in ms. Remaining entries are deferred to next startup. Default: 60 000. */
   maxRecoveryMs?: number;
+  /**
+   * The gateway's close (`gateway/boot-jobs.ts`): recovery stops between
+   * entries, and the entries it has not reached stay queued for the next startup.
+   */
+  signal?: AbortSignal;
 }): Promise<RecoverySummary> {
   const pending = await loadPendingDeliveries(opts.stateDir);
   if (pending.length === 0) {
@@ -156,6 +161,7 @@ export async function recoverPendingDeliveries(opts: {
   const summary = createEmptyRecoverySummary();
 
   for (let i = 0; i < pending.length; i++) {
+    opts.signal?.throwIfAborted();
     const entry = pending[i];
     const now = Date.now();
     if (now >= deadline) {

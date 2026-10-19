@@ -9,12 +9,15 @@ import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
+import type { BootJobs } from "./boot-jobs.js";
 import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 
 const logClose = createSubsystemLogger("gateway");
 
 export function createGatewayCloseHandler(params: {
+  /** The background jobs this boot started and did not await (`gateway/boot-jobs.ts`). */
+  bootJobs: Pick<BootJobs, "stop">;
   bonjourStop: (() => Promise<void>) | null;
   tailscaleCleanup: (() => Promise<void>) | null;
   canvasHost: CanvasHostHandler | null;
@@ -101,6 +104,18 @@ export function createGatewayCloseHandler(params: {
         warnStep("maintenance scheduler stop", err);
       }
     }
+    // The boot's background jobs, also before the first await: from here none
+    // starts and the running ones are signalled. Close waits for them below,
+    // before it stops what they write and deliver through, up to the owner's
+    // deadline, after which it names any still running and carries on. One
+    // from a test's boot once outlived its close and wrote the next test's
+    // config (v4.0.9 battery).
+    let bootJobsStopped: Promise<unknown> = Promise.resolve();
+    try {
+      bootJobsStopped = params.bootJobs.stop().catch((err: unknown) => warnStep("boot jobs stop", err));
+    } catch (err) {
+      warnStep("boot jobs stop", err);
+    }
     try {
       const restartExpectedMs =
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
@@ -111,6 +126,7 @@ export function createGatewayCloseHandler(params: {
       } catch {
         /* ignore */
       }
+      await bootJobsStopped;
       try {
         params.sessionInputStop?.();
       } catch {

@@ -219,10 +219,12 @@ import {
 } from "../infra/boot-state.js";
 import { EVENT_LOOP_CHECK_MS, isEventLoopMonitorRunning, stopEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { waitForFold } from "../knowledge/fold-heal.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
+import { BOOT_JOB_EVENTS, createBootJobs } from "./boot-jobs.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -246,8 +248,15 @@ function cfgWithWorkspace(): PlayerOneConfig {
   } as unknown as PlayerOneConfig;
 }
 
+/** The boot jobs' own lines, so a case can say a stopped job logged no failure. */
+const bootJobLines: string[] = [];
+function quietBootJobs() {
+  const push = (line: string) => bootJobLines.push(line);
+  return createBootJobs({ log: createTaggedLogger({ info: push, warn: push, error: push }, "boot-jobs") });
+}
+
 async function bootAndSettle(cfg: PlayerOneConfig): Promise<void> {
-  runPlayerOneBootSequence({ cfg, log });
+  runPlayerOneBootSequence({ cfg, log, bootJobs: quietBootJobs() });
   // Settle the fire-and-forget chains, then walk the delayed passes
   // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and
   // provisioning chains do REAL fs reads (the config fixture), whose
@@ -276,6 +285,7 @@ beforeEach(() => {
   });
   stepMocks.order.length = 0;
   spanMocks.wrappers.length = 0;
+  bootJobLines.length = 0;
   vi.clearAllMocks();
   resetBootState();
   root = mkdtempSync(join(tmpdir(), "player-one-boot-test-"));
@@ -361,6 +371,27 @@ describe("runPlayerOneBootSequence", () => {
     expect(at("passthrough-reaper")).toBeLessThan(at("gateway-warmup"));
   });
 
+  it("hands its background steps to the boot jobs: a close straight after boot stops the delayed ones before they run", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    const bootJobs = quietBootJobs();
+    runPlayerOneBootSequence({ cfg: cfgWithWorkspace(), log, bootJobs });
+    const stopped = bootJobs.stop({ timeoutMs: 60_000 });
+    // Past every delay, the 45 s ones included: a pass that ignored the stop
+    // would run here.
+    for (let i = 0; i < 200; i += 1) {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    await expect(stopped).resolves.toEqual({ timedOut: false, running: [] });
+    for (const step of ["core-memory", "context-sources", "wait-for-fold", "legacy-model-keys"]) {
+      expect(stepMocks.order, `${step} ran after the stop`).not.toContain(step);
+    }
+    // Stopped, not failed: no job reports a failure, and no step logs one.
+    expect(bootJobLines.filter((line) => line.includes(BOOT_JOB_EVENTS.failed))).toEqual([]);
+    expect(log.warn.mock.calls.flat().filter((m) => typeof m === "string" && m.includes("failed"))).toEqual([]);
+  });
+
   it("asserts gateway ownership to the warm-up and publishes the suppress set", async () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
     await bootAndSettle(cfgWithWorkspace());
@@ -373,7 +404,7 @@ describe("runPlayerOneBootSequence", () => {
 
   it("arms the profiles gate synchronously and resolves it after hydration", async () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
-    runPlayerOneBootSequence({ cfg: cfgWithWorkspace(), log });
+    runPlayerOneBootSequence({ cfg: cfgWithWorkspace(), log, bootJobs: quietBootJobs() });
     const gate = profilesReadyGate();
     expect(gate).toBeInstanceOf(Promise);
     let resolved = false;
@@ -465,7 +496,7 @@ describe("bringModelRoutingCurrent", () => {
     const source = readFileSync(new URL("./server.impl.ts", import.meta.url), "utf-8");
     const routing = source.indexOf("await bringModelRoutingCurrent({ log });");
     const later = [
-      "runPlayerOneBootSequence({ cfg: cfgAtStart, log });",
+      "runPlayerOneBootSequence({ cfg: cfgAtStart, log, bootJobs });",
       "loadGatewayPlugins({",
       "await createGatewayRuntimeState({",
       "await startGatewaySidecars({",

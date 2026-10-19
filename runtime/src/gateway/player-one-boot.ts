@@ -50,6 +50,8 @@ import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { sweepDeadConfigLockCandidates } from "../config/write-transaction.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
+import { writeFileAtomic } from "../infra/atomic-write.js";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
 import {
   armProfilesReady,
@@ -82,6 +84,7 @@ import {
   ensureMemorySystemsWorkspace,
   workspaceAutoPinMain,
 } from "../workspaces/manager.js";
+import type { BootJobs } from "./boot-jobs.js";
 
 /**
  * The plugin's bundled content root -- the canon's three-layout answer (source
@@ -153,7 +156,21 @@ export async function bringModelRoutingCurrent({ log }: { log: PluginLogger }): 
   }
 }
 
-export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; log: PluginLogger }): void {
+/**
+ * Every background job below is started through `bootJobs`, the booting
+ * gateway's owner of the work it does not await (`gateway/boot-jobs.ts`), and
+ * honours its signal between steps: close stops them, or waits for the step in
+ * hand, before the next boot can start its own.
+ */
+export function runPlayerOneBootSequence({
+  cfg,
+  log,
+  bootJobs,
+}: {
+  cfg: PlayerOneConfig;
+  log: PluginLogger;
+  bootJobs: BootJobs;
+}): void {
   setBootLogger(log);
   const stateDir = resolvePlayerOneStateDir();
 
@@ -163,9 +180,9 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // Dead owner-candidate files beside the config's write lock, from a pod or a
   // process killed mid-acquire: removed when provably dead, named when not.
   // Background, and never fatal (#879).
-  void bootTime("config-lock:sweep-candidates", () =>
-    sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath()),
-  ).catch(() => {});
+  bootJobs.start("config-lock:sweep-candidates", () =>
+    bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath())),
+  );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
   // Then check the published catalogue in the background, now and every 30
   // minutes; a newer verified one replaces it without a restart.
@@ -177,15 +194,22 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   });
   registerVaultExecUseBridge();
 
-  void bootRun("vault:fold-credentials", initialiseFoldEndpointCredentials)
-    .then((report) => {
+  bootJobs.start("vault:fold-credentials", async (signal) => {
+    try {
+      const report = await bootRun("vault:fold-credentials", () => {
+        signal.throwIfAborted();
+        return initialiseFoldEndpointCredentials();
+      });
       if (report.imported > 0 || report.rotated > 0) {
         log.info(`[vault] Fold credential migration imported=${report.imported} rotated=${report.rotated}`);
       }
-    })
-    .catch((error: unknown) => {
+    } catch (error: unknown) {
+      if (signal.aborted) {
+        throw error;
+      }
       log.warn(`[vault] Fold credential migration deferred: ${String(error)}`);
-    });
+    }
+  });
 
   // ── Event loop lag monitor ────────────────────────────────────────────
   // Idempotent by its own guard: a SIGUSR1 reload re-enters this whole
@@ -219,15 +243,19 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // and leaves the file alone. Curated ids dispatch via the per-run ModelRegistry
   // (register-curated-providers) with no config row at all; cloud-ollama's
   // registration reads the config key directly as its last source.
-  void (async () => {
+  bootJobs.start("config-reconcilers", async (signal) => {
     // Dev fake-provider (env-gated test fixture). No-op unless
     // PLAYER_ONE_DEV_FAKE_PROVIDER=1 (then it also starts a loopback echo server).
     try {
       const { reconcileDevFakeProvider } = await import("../dev-fake/index.js");
-      await reconcileDevFakeProvider(log);
+      await reconcileDevFakeProvider(log, signal);
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[dev-fake] reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    signal.throwIfAborted();
 
     // Model Router migration cleanup: once the runtime has migrated the
     // legacy model keys into the routing store (routing.db migratedFrom),
@@ -236,14 +264,17 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
     // leaves the config untouched (the keys are schema-accepted, unread).
     try {
       const { cleanupLegacyModelKeys } = await import("../catalog/cleanup-legacy-model-keys.js");
-      const result = await bootTime("cleanup-legacy-model-keys", () => cleanupLegacyModelKeys({ logger: log }));
+      const result = await bootTime("cleanup-legacy-model-keys", () => cleanupLegacyModelKeys({ logger: log, signal }));
       if (!result.changed && result.reason !== "no legacy model keys") {
         log.info(`[model-router] legacy key cleanup skipped (${result.reason})`);
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[model-router] legacy key cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  })();
+  });
 
   // The model-routing freshness check (config pins, then the routing store's
   // chains) runs before this sequence: `bringModelRoutingCurrent` above.
@@ -253,13 +284,15 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // one run this function gets is exactly right (the old per-register world
   // once re-ran the full ~234-skill tree scan from each of ~7 contexts: a #89
   // boot trace hit wall=95s cpu=104s rssΔ=+798MB, event loop blocked 1171ms).
-  bootTime("skills-sync", () => ensureOrchestrationSkills(log, bundledRoots())).catch(() => {});
+  bootJobs.start("skills-sync", (signal) =>
+    bootTime("skills-sync", () => ensureOrchestrationSkills(log, bundledRoots(), { signal })),
+  );
 
   // Keep /usr/local/bin/sandbox-agent in step with the CLI this build ships
   // (dist/sandbox-agent.sh). sha256-gated no-op when already current; installs
   // via `sudo -n` when missing/stale (bare-metal hosts have no other delivery
   // path -- containers arrive baked and no-op). Best-effort, never blocks boot.
-  bootTime("sandbox-cli", () => ensureSandboxCliCurrent(log)).catch(() => {});
+  bootJobs.start("sandbox-cli", () => bootTime("sandbox-cli", () => ensureSandboxCliCurrent(log)));
 
   // ── Boot-time enforcement: every active agent's prompt-config.json must
   // have basePrompt.mode = "custom" (or "none" for passthrough). The prompt
@@ -280,213 +313,245 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // ── Agent profile hydration (independent -- no config writes) ───────
   // agent.json registration, composed into agents.list, is the existence
   // authority. profile.json only enriches those registered agents.
-  void bootRun("agent-profile-hydration", async () => {
-    try {
-      const { listPersistedAgentProfiles, writeAgentProfile } = await import("../agents/agent-registry.js");
-      const { BUILTIN_PROFILES } = await import("../agents/registry/builtin-profiles.js");
-
-      const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
-      const config = composeAgentsIntoConfig(JSON.parse(raw));
-      const registeredAgentIds = new Set<string>([
-        resolveDefaultAgentId(config),
-        ...listAgentIds((config ?? {}) as PlayerOneConfig),
-      ]);
-      const configAgents = (config?.agents?.list ?? []).filter(
-        (entry: { id?: string }) => typeof entry?.id === "string" && registeredAgentIds.has(entry.id),
-      );
-
-      // Legacy preloadSkills from plugin-state.json (used for seeding only)
-      const profileStateDir = resolvePlayerOneStateDir();
-      const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
-      let pluginState: Record<string, unknown> = {};
+  bootJobs.start("agent-profile-hydration", (signal) =>
+    bootRun("agent-profile-hydration", async () => {
       try {
-        pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
-      } catch {
-        /* first run */
-      }
-      const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
+        signal.throwIfAborted();
+        const { listPersistedAgentProfiles, writeAgentProfile } = await import("../agents/agent-registry.js");
+        const { BUILTIN_PROFILES } = await import("../agents/registry/builtin-profiles.js");
 
-      // 1. Load existing profiles from disk
-      const persistedProfiles = await listPersistedAgentProfiles();
-      const persistedIds = new Set(persistedProfiles.map((p: any) => p.agentId));
+        const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
+        const config = composeAgentsIntoConfig(JSON.parse(raw));
+        const registeredAgentIds = new Set<string>([
+          resolveDefaultAgentId(config),
+          ...listAgentIds((config ?? {}) as PlayerOneConfig),
+        ]);
+        const configAgents = (config?.agents?.list ?? []).filter(
+          (entry: { id?: string }) => typeof entry?.id === "string" && registeredAgentIds.has(entry.id),
+        );
 
-      // 2. Seed builtins that have no profile.json yet
-      let seeded = 0;
-      for (const builtin of BUILTIN_PROFILES) {
-        if (persistedIds.has(builtin.agentId)) {
-          continue;
+        // Legacy preloadSkills from plugin-state.json (used for seeding only)
+        const profileStateDir = resolvePlayerOneStateDir();
+        const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
+        let pluginState: Record<string, unknown> = {};
+        try {
+          pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
+        } catch {
+          /* first run */
         }
-        // The built-in name is a default: an agent its registration already
-        // names keeps that name (an older install's main is not renamed Ready).
-        const configuredName = configAgents
-          .find((entry: { id?: string }) => entry.id === builtin.agentId)
-          ?.name?.trim();
-        const profile = {
-          ...builtin,
-          ...(configuredName ? { name: configuredName } : {}),
-          preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [],
-        };
-        await writeAgentProfile(profile);
-        persistedProfiles.push(profile);
-        persistedIds.add(builtin.agentId);
-        seeded++;
-      }
+        const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
 
-      // 3. Seed config-only agents that have no profile.json yet
-      for (const entry of configAgents) {
-        if (!entry?.id || persistedIds.has(entry.id)) {
-          continue;
+        // 1. Load existing profiles from disk
+        const persistedProfiles = await listPersistedAgentProfiles();
+        const persistedIds = new Set(persistedProfiles.map((p: any) => p.agentId));
+
+        // 2. Seed builtins that have no profile.json yet
+        let seeded = 0;
+        for (const builtin of BUILTIN_PROFILES) {
+          if (persistedIds.has(builtin.agentId)) {
+            continue;
+          }
+          // The built-in name is a default: an agent its registration already
+          // names keeps that name (an older install's main is not renamed Ready).
+          const configuredName = configAgents
+            .find((entry: { id?: string }) => entry.id === builtin.agentId)
+            ?.name?.trim();
+          const profile = {
+            ...builtin,
+            ...(configuredName ? { name: configuredName } : {}),
+            preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [],
+          };
+          signal.throwIfAborted();
+          await writeAgentProfile(profile);
+          persistedProfiles.push(profile);
+          persistedIds.add(builtin.agentId);
+          seeded++;
         }
-        const domainSkill = (entry.skills ?? []).find((s: string) => s.startsWith("job-worker-"));
-        const domain = domainSkill ? domainSkill.replace("job-worker-", "") : "general";
-        const profile = {
-          agentId: entry.id,
-          name: entry.name || entry.id,
-          domain,
-          role: "worker" as const,
-          capabilities: [`${domain}-specialist`],
-          strengths: `Specialist in ${domain} tasks.`,
-          antiPatterns: [] as string[],
-          preloadSkills: preloadMap[entry.id] ?? [],
-        };
-        await writeAgentProfile(profile);
-        persistedProfiles.push(profile);
-        persistedIds.add(entry.id);
-        seeded++;
-      }
 
-      if (seeded > 0) {
-        log.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
-      }
+        // 3. Seed config-only agents that have no profile.json yet
+        for (const entry of configAgents) {
+          if (!entry?.id || persistedIds.has(entry.id)) {
+            continue;
+          }
+          const domainSkill = (entry.skills ?? []).find((s: string) => s.startsWith("job-worker-"));
+          const domain = domainSkill ? domainSkill.replace("job-worker-", "") : "general";
+          const profile = {
+            agentId: entry.id,
+            name: entry.name || entry.id,
+            domain,
+            role: "worker" as const,
+            capabilities: [`${domain}-specialist`],
+            strengths: `Specialist in ${domain} tasks.`,
+            antiPatterns: [] as string[],
+            preloadSkills: preloadMap[entry.id] ?? [],
+          };
+          signal.throwIfAborted();
+          await writeAgentProfile(profile);
+          persistedProfiles.push(profile);
+          persistedIds.add(entry.id);
+          seeded++;
+        }
 
-      // Seeding is all this step does now. Profiles are READ from disk per
-      // call by the runtime registry, so there is nothing to hydrate into
-      // memory -- and nothing that can go stale when an agent is created out
-      // of process. The 1p.json model.primary override is applied at
-      // read time from the agent's registration entry, not pinned here.
-      const registeredProfiles = profilesForRegisteredAgents(persistedProfiles as AgentProfile[], registeredAgentIds);
-      log.info(`[startup] ${registeredProfiles.length} registered agent profile(s) on disk`);
-    } catch (err) {
-      log.warn(`[startup] profile hydration failed: ${textFromUnknown(err)}`);
-    } finally {
-      markProfilesReady();
-    }
-  });
+        if (seeded > 0) {
+          log.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
+        }
+
+        // Seeding is all this step does now. Profiles are READ from disk per
+        // call by the runtime registry, so there is nothing to hydrate into
+        // memory -- and nothing that can go stale when an agent is created out
+        // of process. The 1p.json model.primary override is applied at
+        // read time from the agent's registration entry, not pinned here.
+        const registeredProfiles = profilesForRegisteredAgents(persistedProfiles as AgentProfile[], registeredAgentIds);
+        log.info(`[startup] ${registeredProfiles.length} registered agent profile(s) on disk`);
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(`[startup] profile hydration failed: ${textFromUnknown(err)}`);
+      } finally {
+        markProfilesReady();
+      }
+    }),
+  );
 
   // Ensure core agents are provisioned (coordinator + planners),
   // then register their workspaces as named workspaces in the DB.
   // One caller per process now; the old __aaStartupGate race (concurrent
   // ensureCoreAgents + ensureAgentWorkspaces creating duplicate workspace
   // rows per agent, 2026-04-20) cannot recur.
-  bootRun("core-agents:provision", () => ensureCoreAgents(log))
-    .then(async () => {
-      try {
-        const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
-        const config = composeAgentsIntoConfig(JSON.parse(raw));
-        const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
-        for (const entry of config?.agents?.list ?? []) {
-          if (entry?.id && entry?.workspace) {
-            agents.push({
-              id: entry.id,
-              name: entry.name || entry.id,
-              workspace: entry.workspace,
-              agentDir: entry.agentDir,
-            });
-          }
+  bootJobs.start("core-agents:provision", async (signal) => {
+    await bootRun("core-agents:provision", () => {
+      signal.throwIfAborted();
+      return ensureCoreAgents(log, { signal });
+    });
+    try {
+      signal.throwIfAborted();
+      const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
+      const config = composeAgentsIntoConfig(JSON.parse(raw));
+      const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
+      for (const entry of config?.agents?.list ?? []) {
+        if (entry?.id && entry?.workspace) {
+          agents.push({
+            id: entry.id,
+            name: entry.name || entry.id,
+            workspace: entry.workspace,
+            agentDir: entry.agentDir,
+          });
         }
-
-        // Migrate pluginData from a fresh config held under the shared write
-        // transaction. The initially loaded config above is only a runtime
-        // projection and must never be written back after the boot prompts.
-        let pluginDataMigration: boolean | typeof SKIP_WRITE;
-        try {
-          pluginDataMigration = await mutateConfigFile(
-            async (freshConfig) => {
-              if (!freshConfig.pluginData) {
-                return SKIP_WRITE;
-              }
-              const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
-              let pluginState: Record<string, unknown> = {};
-              try {
-                pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
-              } catch {
-                /* first run */
-              }
-              const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
-              const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<string, string[]>;
-              if (Object.keys(legacyMap).length > 0) {
-                const merged = { ...preloadMap, ...legacyMap };
-                pluginState.preloadSkills = merged;
-                await fs.writeFile(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n", "utf-8");
-                await loadPreloadSkillsFromConfig(
-                  Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })),
-                );
-              }
-              delete freshConfig.pluginData;
-              return true;
-            },
-            { label: "plugin-data-migration" },
-          );
-        } catch (error) {
-          if ((error as { persisted?: unknown } | null)?.persisted !== true) {
-            throw error;
-          }
-          pluginDataMigration = true;
-          log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${textFromUnknown(error)}`);
-        }
-        if (pluginDataMigration !== SKIP_WRITE) {
-          log.info("[startup] removed pluginData from 1p.json");
-        }
-        if (agents.length > 0) {
-          const result = await bootTime("agent-workspaces:register", () => ensureAgentWorkspaces(agents));
-          if (result.registered > 0) {
-            log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
-          }
-          if (result.cleanedUp > 0) {
-            log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
-          }
-          await workspaceAutoPinMain(resolveDefaultAgentId(config));
-
-          // Auto-attach Fold to every agent workspace's `fold/` subdir if it
-          // isn't already attached. Best-effort; never blocks startup. Skips
-          // silently when Fold is not configured (no FOLD_URL).
-          try {
-            const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
-            const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
-            if (fa.attached > 0) {
-              log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
-            }
-            if (fa.failed > 0) {
-              log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
-            }
-          } catch (err) {
-            log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-
-        const allAgentIds = (config?.agents?.list ?? []).filter((a: any) => a.id).map((a: any) => a.id as string);
-        const projectLinksAdded = bootTimeSync("projects:reconcile-agents", () =>
-          reconcileAgentProjectLinks(allAgentIds),
-        );
-        if (projectLinksAdded > 0) {
-          log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
-        }
-        await bootTime("updates:init", () => initUpdates(allAgentIds, log));
-      } catch (err) {
-        log.warn(`[workspace] agent workspace registration failed: ${textFromUnknown(err)}`);
       }
-    })
-    .catch(() => {});
+
+      // Migrate pluginData from a fresh config held under the shared write
+      // transaction. The initially loaded config above is only a runtime
+      // projection and must never be written back after the boot prompts.
+      let pluginDataMigration: boolean | typeof SKIP_WRITE;
+      try {
+        pluginDataMigration = await mutateConfigFile(
+          async (freshConfig) => {
+            if (!freshConfig.pluginData) {
+              return SKIP_WRITE;
+            }
+            const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
+            let pluginState: Record<string, unknown> = {};
+            try {
+              pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
+            } catch {
+              /* first run */
+            }
+            const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
+            const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<string, string[]>;
+            if (Object.keys(legacyMap).length > 0) {
+              const merged = { ...preloadMap, ...legacyMap };
+              pluginState.preloadSkills = merged;
+              // Whole or not at all: a restart can land between this and
+              // the config write, and a half-written plugin-state.json is
+              // read as a first run.
+              await writeFileAtomic(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n");
+              await loadPreloadSkillsFromConfig(
+                Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })),
+              );
+            }
+            delete freshConfig.pluginData;
+            return true;
+          },
+          { label: "plugin-data-migration", signal },
+        );
+      } catch (error) {
+        if ((error as { persisted?: unknown } | null)?.persisted !== true) {
+          throw error;
+        }
+        pluginDataMigration = true;
+        log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${textFromUnknown(error)}`);
+      }
+      if (pluginDataMigration !== SKIP_WRITE) {
+        log.info("[startup] removed pluginData from 1p.json");
+      }
+      if (agents.length > 0) {
+        signal.throwIfAborted();
+        const result = await bootTime("agent-workspaces:register", () => ensureAgentWorkspaces(agents));
+        if (result.registered > 0) {
+          log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+        }
+        if (result.cleanedUp > 0) {
+          log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
+        }
+        await workspaceAutoPinMain(resolveDefaultAgentId(config));
+        signal.throwIfAborted();
+
+        // Auto-attach Fold to every agent workspace's `fold/` subdir if it
+        // isn't already attached. Best-effort; never blocks startup. Skips
+        // silently when Fold is not configured (no FOLD_URL).
+        try {
+          const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
+          const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
+          if (fa.attached > 0) {
+            log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+          }
+          if (fa.failed > 0) {
+            log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+          }
+        } catch (err) {
+          log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+
+      signal.throwIfAborted();
+      const allAgentIds = (config?.agents?.list ?? []).filter((a: any) => a.id).map((a: any) => a.id as string);
+      const projectLinksAdded = bootTimeSync("projects:reconcile-agents", () =>
+        reconcileAgentProjectLinks(allAgentIds),
+      );
+      if (projectLinksAdded > 0) {
+        log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
+      }
+      signal.throwIfAborted();
+      await bootTime("updates:init", () => initUpdates(allAgentIds, log));
+    } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
+      log.warn(`[workspace] agent workspace registration failed: ${textFromUnknown(err)}`);
+    }
+  });
 
   // Bootstrap: ensure default workspace exists and migrate legacy job dirs.
   // Routed through the boot limiter to de-contend with the other boot tasks.
-  bootRun("default-workspace:ensure+projects+migrate", async () => {
-    await ensureDefaultWorkspace();
-    const projectDefaults = await ensureProjectDefaults();
-    if (projectDefaults.failures.length > 0) {
-      log.warn(`[projects] ${projectDefaults.failures.length} default Workspace repair(s) failed`);
+  bootJobs.start("default-workspace:ensure+projects+migrate", async (signal) => {
+    try {
+      await bootRun("default-workspace:ensure+projects+migrate", async () => {
+        signal.throwIfAborted();
+        await ensureDefaultWorkspace();
+        signal.throwIfAborted();
+        const projectDefaults = await ensureProjectDefaults();
+        if (projectDefaults.failures.length > 0) {
+          log.warn(`[projects] ${projectDefaults.failures.length} default Workspace repair(s) failed`);
+        }
+      });
+    } catch (err: unknown) {
+      if (signal.aborted) {
+        throw err;
+      }
+      console.error("[workspace] startup migration failed:", err);
     }
-  }).catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
+  });
 
   // One live listener per process. `registerProjectDefaultWorkspaceReconciler`
   // adds a subscriber to a Set and hands back the disposer; boot used to drop
@@ -504,34 +569,59 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
     },
   });
 
-  void bootRun("projects:reconcile-session-index", async () => sessionIndexReconcileProjectMirror())
-    .then((result) => {
+  bootJobs.start("projects:reconcile-session-index", async (signal) => {
+    try {
+      const result = await bootRun("projects:reconcile-session-index", async () => {
+        signal.throwIfAborted();
+        return sessionIndexReconcileProjectMirror();
+      });
       log.info(`[projects] reconciled session Project mirror (${result.updated}/${result.scanned} repaired)`);
-    })
-    .catch((error: unknown) => {
+    } catch (error: unknown) {
+      if (signal.aborted) {
+        throw error;
+      }
       log.warn(
         `[projects] session Project mirror reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-    });
+    }
+  });
 
   // Ensure the shared "Memory systems" workspace exists + is pinned — the home
   // for new operator-created memory systems. Idempotent; safe to run each boot.
-  bootRun("memory-systems-workspace:ensure", () => ensureMemorySystemsWorkspace()).catch((err: unknown) =>
-    console.error("[workspace] memory-systems workspace ensure failed:", err),
-  );
+  bootJobs.start("memory-systems-workspace:ensure", async (signal) => {
+    try {
+      await bootRun("memory-systems-workspace:ensure", async () => {
+        signal.throwIfAborted();
+        return ensureMemorySystemsWorkspace();
+      });
+    } catch (err: unknown) {
+      if (signal.aborted) {
+        throw err;
+      }
+      console.error("[workspace] memory-systems workspace ensure failed:", err);
+    }
+  });
 
   // Auth-profiles centralisation. The single canonical store is the DEFAULT, so
   // old (symlink-centralised) installs fold every per-agent store into the
   // canonical and record initial completion. Later boots still verify newly
   // discovered per-agent paths. Only when single-store is opted OUT do we fall
   // back to the legacy every-boot symlink sweep.
-  void bootRun("auth-profile:prepare", async () =>
-    prepareAuthProfilesForBoot({
-      logger: log,
-      afterPreparation: () => startAuthHealthCheck(log),
-    }),
-  ).catch((err: unknown) => {
-    log.warn(`[auth-profiles] locked boot migration failed: ${err instanceof Error ? err.message : String(err)}`);
+  bootJobs.start("auth-profile:prepare", async (signal) => {
+    try {
+      await bootRun("auth-profile:prepare", async () => {
+        signal.throwIfAborted();
+        return prepareAuthProfilesForBoot({
+          logger: log,
+          afterPreparation: () => startAuthHealthCheck(log),
+        });
+      });
+    } catch (err: unknown) {
+      if (signal.aborted) {
+        throw err;
+      }
+      log.warn(`[auth-profiles] locked boot migration failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   });
 
   // Hard-remove stale passthrough sessions -- store row + transcript + index
@@ -542,19 +632,25 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // general). Idempotent — skips agents whose memory is already registered
   // (canonical slug or legacy `engram` for upgraded mains). Runs once per
   // boot, after ensureCoreAgents has had a chance to register the agents.
-  void (async () => {
-    await new Promise((r) => setTimeout(r, 500));
+  bootJobs.start("memory-systems:provision-core", async (signal) => {
+    await sleepWithAbort(500, signal);
 
     try {
       const { provisionCoreAgentMemory } = await import("../agents/memory/core-provision.js");
+      signal.throwIfAborted();
       await bootTime("memory-systems:provision-core", () => provisionCoreAgentMemory(log));
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[memory-systems] core-memory provisioning failed: ${String(err)}`);
     }
 
+    signal.throwIfAborted();
     try {
       const { backfillMemoryRecallContracts, backfillPrimaryAgentMemoryMetadata } =
         await import("../knowledge/memory-systems.js");
+      signal.throwIfAborted();
       const primaryBackfill = bootTimeSync("memory-systems:primary-agent-backfill", () =>
         backfillPrimaryAgentMemoryMetadata(),
       );
@@ -574,20 +670,24 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
         log.warn(`[memory-systems] RECALL.md backfill failed for ${failure.slug}: ${failure.error}`);
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[memory-systems] boot contract backfill failed: ${String(err)}`);
     }
-  })();
+  });
 
   // One-shot backfill of the robust Fold binding (project_id / endpoint_url /
   // token_var). Idempotent — picks up any memory_systems rows that have
   // only the legacy slug-based fold_project set and copies in the UUID +
   // endpoint identity from the runtime-owned Fold source store. Runs after a
   // short delay so the initial source sync has a chance to land first.
-  void (async () => {
+  bootJobs.start("memory-systems:fold-backfill", async (signal) => {
+    await sleepWithAbort(3000, signal);
     try {
-      await new Promise((r) => setTimeout(r, 3000));
       const { ensureContextSourceStoreReady, repairOrphanedLegacyContextSourceImports } =
         await import("../context-sources/service.js");
+      signal.throwIfAborted();
       bootTimeSync("context-sources:legacy-import", () => ensureContextSourceStoreReady());
       const orphanRepair = bootTimeSync("context-sources:legacy-orphan-repair", () =>
         repairOrphanedLegacyContextSourceImports(),
@@ -599,14 +699,18 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
         );
       }
       const { backfillFoldBinding } = await import("../knowledge/memory-systems.js");
+      signal.throwIfAborted();
       const updated = bootTimeSync("memory-systems:fold-backfill", () => backfillFoldBinding());
       if (updated.length > 0) {
         log.info(`[memory-systems] backfilled Fold binding for ${updated.length} system(s): ${updated.join(", ")}`);
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[memory-systems] fold-binding backfill failed: ${String(err)}`);
     }
-  })();
+  });
 
   // Fold binding heal (roll-to-fix for the k8s memory-systems-never-index
   // gap): runFoldBindingHealSweep, ONE-TIME per instance (persisted
@@ -625,18 +729,19 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // boot plus however long the fold container takes, which is routinely past
   // the profiler's wind-down, and a plain bootTime there records nothing --
   // no start line, no done line, no span in the timing JSON (F4, 0.3.187).
-  void (async () => {
+  bootJobs.start("fold-heal", async (signal) => {
+    await sleepWithAbort(10_000, signal);
     try {
-      await new Promise((r) => setTimeout(r, 10_000));
       const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
       const { runFoldBindingHealSweep, runFoldNoChunksHeal, waitForFold } = await import("../knowledge/fold-heal.js");
       // The fold container boots in parallel and is routinely ~20-30s behind
       // the runtime; sweeping before it answers turns the whole roll-to-fix
       // pass into a no-op until the NEXT roll. Bounded wait; on timeout the
       // marker stays unwritten so the next boot retries.
-      if (!(await waitForFold({ logger: log }))) {
+      if (!(await waitForFold({ logger: log, signal }))) {
         return;
       }
+      signal.throwIfAborted();
       const sweep = await bootTimeLate("fold-heal:binding-sweep", () =>
         runFoldBindingHealSweep({ mainWorkspace: mainWs, logger: log }),
       );
@@ -648,6 +753,7 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
       // have been missing past the window. Rides this block's cadence -- one
       // paged GET /projects per endpoint, no new timer, nothing at search
       // time. A failure degrades this surface and nothing else.
+      signal.throwIfAborted();
       try {
         const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
         const sweep = await bootTimeLate("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
@@ -661,15 +767,18 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
       // the first minute after boot — an unattended background pass, never
       // part of startup — then paces itself project by project. Detached
       // promise, so nothing here blocks and a failure only logs.
-      await new Promise((r) => setTimeout(r, 45_000));
+      await sleepWithAbort(45_000, signal);
       const heal = await runFoldNoChunksHeal({ mainWorkspace: mainWs, logger: log });
       if (!heal.ran && heal.reason && heal.reason !== "already_done") {
         log.info(`[fold-heal] no-chunks heal skipped (${heal.reason})`);
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[fold-heal] boot sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  })();
+  });
 
   // Prompt captures out of Fold (#730). Legacy attachments index a workspace
   // ROOT with an empty exclude list, so every session's 150-200 KB prompt dump
@@ -681,14 +790,15 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // health of its own (#681). Own marker, own block: nothing here alters what
   // the fold-heal sweep above does or when.
   // Already-indexed captures stay until an operator rebuilds the project.
-  void (async () => {
+  bootJobs.start("fold-captures:exclude-sweep", async (signal) => {
+    await sleepWithAbort(30_000, signal);
     try {
-      await new Promise((r) => setTimeout(r, 30_000));
       const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
       const { waitForFold } = await import("../knowledge/fold-heal.js");
-      if (!(await waitForFold({ logger: log }))) {
+      if (!(await waitForFold({ logger: log, signal }))) {
         return;
       }
+      signal.throwIfAborted();
       const { runFoldCaptureExcludeSweep } = await import("../knowledge/fold-workspace-excludes.js");
       const sweep = await bootTimeLate("fold-captures:exclude-sweep", () =>
         runFoldCaptureExcludeSweep({ mainWorkspace: mainWs, logger: log }),
@@ -699,9 +809,12 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
         );
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[fold-captures] exclude sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  })();
+  });
 
   // Old prompt captures out of the customers' workspaces (#730). Until this
   // release every model call wrote a 150 to 200 KB prompt dump to
@@ -713,11 +826,12 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // in. It counts before it deletes: an instance-wide total it cannot explain
   // refuses the whole run, a single workspace over its ceiling is skipped by
   // name while the rest are swept; own marker, own block.
-  void (async () => {
+  bootJobs.start("prompt-captures:cleanup", async (signal) => {
+    await sleepWithAbort(45_000, signal);
     try {
-      await new Promise((r) => setTimeout(r, 45_000));
       const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
       const { runPromptCaptureCleanup } = await import("../workspaces/prompt-capture-cleanup.js");
+      signal.throwIfAborted();
       const cleanup = await bootTimeLate("prompt-captures:cleanup", () =>
         runPromptCaptureCleanup({ mainWorkspace: mainWs, logger: log }),
       );
@@ -727,9 +841,12 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
         );
       }
     } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
       log.warn(`[prompt-capture-cleanup] sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  })();
+  });
 
   // ── Onboarding status cache ─────────────────────────────────────────
   // Check once at startup, cache the result. The onboarding.status RPC
@@ -775,26 +892,41 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
     const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
     const currentVersion = getPlayerOneBuildInfo().version;
     if (!isOnboardingDone()) {
-      void bootRun("update-gate:seed", () =>
-        seedUpdateDbIfMissing({ mainWorkspace: mainWs, currentVersion, logger: log }),
-      )
-        .then((result) => {
+      bootJobs.start("update-gate:seed", async (signal) => {
+        try {
+          const result = await bootRun("update-gate:seed", async () => {
+            signal.throwIfAborted();
+            return seedUpdateDbIfMissing({ mainWorkspace: mainWs, currentVersion, logger: log });
+          });
           if (!result) {
             log.info(`[update-gate] onboarding not complete -- update db already seeded`);
           }
-        })
-        .catch((err) =>
-          log.warn(`[update-gate] install seed failed: ${err instanceof Error ? err.message : String(err)}`),
-        );
+        } catch (err) {
+          if (signal.aborted) {
+            throw err;
+          }
+          log.warn(`[update-gate] install seed failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      });
     } else {
-      void bootRun("update-gate:check", () =>
-        checkUpdateGate({
-          mainWorkspace: mainWs,
-          currentVersion,
-          shippedUpdatesDir: resolvePlayerOneShippedUpdatesDir(),
-          logger: log,
-        }),
-      ).catch((err) => log.warn(`[update-gate] check failed: ${err instanceof Error ? err.message : String(err)}`));
+      bootJobs.start("update-gate:check", async (signal) => {
+        try {
+          await bootRun("update-gate:check", async () => {
+            signal.throwIfAborted();
+            return checkUpdateGate({
+              mainWorkspace: mainWs,
+              currentVersion,
+              shippedUpdatesDir: resolvePlayerOneShippedUpdatesDir(),
+              logger: log,
+            });
+          });
+        } catch (err) {
+          if (signal.aborted) {
+            throw err;
+          }
+          log.warn(`[update-gate] check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      });
     }
     setUpdateGateTarget(mainWs, currentVersion);
   }
@@ -803,6 +935,9 @@ export function runPlayerOneBootSequence({ cfg, log }: { cfg: PlayerOneConfig; l
   // Warm-up always runs in the background and drives an explicit state file.
   // Health checks stay fast because they read the state, but readiness only
   // flips once the model-catalog compile path has completed successfully.
+  // Not one of `bootJobs`: the warm-up belongs to the process, not to this
+  // boot. One promise serves every boot an in-process restart makes, and its
+  // two readiness files are replaced whole (gateway-warmup.ts).
   void ensureGatewayWarmup({ logger: log, runtime: { process: { isGateway: true } } });
 
   // ── Headless boot heap capture (#89 memory attribution) ──────────────

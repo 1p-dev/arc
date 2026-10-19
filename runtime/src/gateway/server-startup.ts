@@ -25,11 +25,13 @@ import { resolveStateDir } from "../config/paths.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
+import type { BootJobs } from "./boot-jobs.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
 import { startGatewayMemoryBackend } from "./server-startup-memory.js";
@@ -102,6 +104,8 @@ export async function startGatewaySidecars(params: {
   };
   logChannels: { info: (msg: string) => void; error: (msg: string) => void };
   logBrowser: { error: (msg: string) => void };
+  /** The gateway's owner of the jobs its boot does not await (`gateway/boot-jobs.ts`). */
+  bootJobs: BootJobs;
 }) {
   try {
     const stateDir = resolveStateDir(process.env);
@@ -244,24 +248,35 @@ export async function startGatewaySidecars(params: {
   }
 
   if (params.cfg.acp?.enabled) {
-    void getAcpSessionManager()
-      .reconcilePendingSessionIdentities({ cfg: params.cfg })
-      .then((result) => {
+    params.bootJobs.start("acp:identity-reconcile", async (signal) => {
+      try {
+        const result = await getAcpSessionManager().reconcilePendingSessionIdentities({ cfg: params.cfg });
         reportAcpIdentityReconcile({ log: params.log, result });
-      })
-      .catch((err) => {
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
         params.log.warn(`acp startup identity reconcile failed: ${String(err)}`);
-      });
+      }
+    });
   }
 
-  void startGatewayMemoryBackend({ cfg: params.cfg, log: params.log }).catch((err) => {
-    params.log.warn(`qmd memory startup initialization failed: ${String(err)}`);
+  params.bootJobs.start("qmd-memory:init", async (signal) => {
+    try {
+      await startGatewayMemoryBackend({ cfg: params.cfg, log: params.log });
+    } catch (err) {
+      if (signal.aborted) {
+        throw err;
+      }
+      params.log.warn(`qmd memory startup initialization failed: ${String(err)}`);
+    }
   });
 
   if (shouldWakeFromRestartSentinel()) {
-    setTimeout(() => {
-      void scheduleRestartSentinelWake({ deps: params.deps });
-    }, 750);
+    params.bootJobs.start("restart-sentinel:wake", async (signal) => {
+      await sleepWithAbort(750, signal);
+      await scheduleRestartSentinelWake({ deps: params.deps });
+    });
   }
 
   // The helper-chat lineage sweep fills rootKey, leadKey, depth and chatKind on
@@ -274,31 +289,27 @@ export async function startGatewaySidecars(params: {
   // Harness gateways opt out with the channels switch: the sweep is a
   // production refill, and a turn measured against a quiet loop must not meet
   // it.
-  const lineageTimer = setTimeout(() => {
-    if (skipChannels) {
-      return;
-    }
-    let storePaths: string[];
-    try {
-      storePaths = resolveLineageBackfillStorePaths(params.cfg);
-    } catch (err) {
-      params.log.warn(`lineage backfill skipped: ${String(err)}`);
-      return;
-    }
-    void runLineageBackfill({ storePaths })
-      .then((summary) => {
+  if (!skipChannels) {
+    params.bootJobs.start("lineage-backfill", async (signal) => {
+      await sleepWithAbort(LINEAGE_BACKFILL_BOOT_DELAY_MS, signal);
+      let storePaths: string[];
+      try {
+        storePaths = resolveLineageBackfillStorePaths(params.cfg);
+      } catch (err) {
+        params.log.warn(`lineage backfill skipped: ${String(err)}`);
+        return;
+      }
+      try {
+        const summary = await runLineageBackfill({ storePaths, signal });
         if (summary.chunks > 0) {
           (params.log.info ?? params.log.warn)(
             `lineage backfill: ${summary.projected} row(s) projected (${summary.corrected} corrected) from ${summary.scanned} in ${summary.chunks} chunk(s), ${summary.elapsedMs}ms`,
           );
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         params.log.warn(`lineage backfill failed: ${String(err)}`);
-      });
-  }, LINEAGE_BACKFILL_BOOT_DELAY_MS);
-  if (typeof lineageTimer.unref === "function") {
-    lineageTimer.unref();
+      }
+    });
   }
 
   return { browserControl, pluginServices };

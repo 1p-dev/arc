@@ -46,6 +46,8 @@ function hasLegacyModelKeys(config: Record<string, any>): boolean {
 
 export async function cleanupLegacyModelKeys(params: {
   logger: Logger;
+  /** The gateway's close (`gateway/boot-jobs.ts`): a cleanup it stops rejects and writes nothing. */
+  signal?: AbortSignal;
 }): Promise<{ changed: false; reason: string } | { changed: true; removed: string[] }> {
   if (!routingStoreMigrated()) {
     return { changed: false, reason: "routing store not migrated yet" };
@@ -85,6 +87,7 @@ export async function cleanupLegacyModelKeys(params: {
         // Once the keys are gone, every boot says so from one read instead of
         // a turn in the boot writers' lock queue.
         nothingToWrite: (config) => !hasLegacyModelKeys(config),
+        signal: params.signal,
       },
     );
     if (outcome === SKIP_WRITE) {
@@ -93,6 +96,9 @@ export async function cleanupLegacyModelKeys(params: {
     params.logger.info(`[model-router] removed migrated legacy model keys from config: ${outcome.join(", ")}`);
     return { changed: true, removed: outcome };
   } catch (err) {
+    if (params.signal?.aborted) {
+      throw err;
+    }
     // Corrupt/unreadable config is docker-setup's recovery problem, never ours.
     return { changed: false, reason: `config read/write failed: ${err instanceof Error ? err.message : String(err)}` };
   }

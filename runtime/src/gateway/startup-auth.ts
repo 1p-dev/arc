@@ -5,6 +5,7 @@ import { writeConfigFile } from "../config/config.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 import { assertExplicitGatewayAuthModeWhenBothConfigured } from "./auth-mode-policy.js";
 import { resolveGatewayAuth, type ResolvedGatewayAuth } from "./auth.js";
+import type { BootJobs } from "./boot-jobs.js";
 import { hasGatewayPasswordEnvCandidate, hasGatewayTokenEnvCandidate, readGatewayTokenEnv } from "./credentials.js";
 import { resolveRequiredConfiguredSecretRefInputString } from "./resolve-configured-secret-input-string.js";
 import { type GatewayAuthPersistIntent, scheduleGatewayAuthPersistRetry } from "./startup-auth-persist.js";
@@ -234,6 +235,7 @@ async function persistGatewayStartupAuth(params: {
   writeOptions?: ConfigWriteOptions;
   intent: GatewayAuthPersistIntent;
   what: string;
+  bootJobs?: Pick<BootJobs, "start">;
 }): Promise<boolean> {
   try {
     await writeConfigFile(params.cfg, params.writeOptions);
@@ -243,7 +245,7 @@ async function persistGatewayStartupAuth(params: {
       `[gateway] gateway-auth startup persist failed (${params.what}): ${err instanceof Error ? err.message : String(err)}. ` +
         "The gateway is starting on the credential it holds in memory, and the persist will be retried after boot.",
     );
-    scheduleGatewayAuthPersistRetry(params.intent);
+    scheduleGatewayAuthPersistRetry(params.intent, {}, params.bootJobs);
     return false;
   }
 }
@@ -262,6 +264,11 @@ export async function ensureGatewayStartupAuth(params: {
    * persist its auth token cannot start (#439).
    */
   writeOptions?: ConfigWriteOptions;
+  /**
+   * The booting gateway's owner of its background jobs (`gateway/boot-jobs.ts`):
+   * a persist retried after boot runs under it, so the gateway's close stops it.
+   */
+  bootJobs?: Pick<BootJobs, "start">;
 }): Promise<{
   cfg: PlayerOneConfig;
   auth: ReturnType<typeof resolveGatewayAuth>;
@@ -360,6 +367,7 @@ export async function ensureGatewayStartupAuth(params: {
           disableTailscaleFunnel,
         },
         what: "the unresolvable gateway-auth ref was replaced",
+        bootJobs: params.bootJobs,
       }));
     }
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
@@ -394,6 +402,7 @@ export async function ensureGatewayStartupAuth(params: {
         disableTailscaleFunnel,
       },
       what: "a replacement token was generated",
+      bootJobs: params.bootJobs,
     });
     deferredAuthPersist = !persistedGeneratedToken;
   }

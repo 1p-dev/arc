@@ -144,6 +144,7 @@ import { runSetupWizard } from "../wizard/setup.js";
 import { beginGatewayInstance, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
+import { type BootJobs, createBootJobs } from "./boot-jobs.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
@@ -365,6 +366,7 @@ function assertValidGatewayStartupConfigSnapshot(
 }
 
 async function prepareGatewayStartupConfig(params: {
+  bootJobs: BootJobs;
   configSnapshot: ConfigFileSnapshot;
   configWriteOptions?: ConfigWriteOptions;
   // Keep startup auth/runtime behavior aligned with loadConfig(), which applies
@@ -398,6 +400,7 @@ async function prepareGatewayStartupConfig(params: {
     authOverride: params.authOverride,
     tailscaleOverride: params.tailscaleOverride,
     persist: true,
+    bootJobs: params.bootJobs,
   });
   const runtimeStartupConfig = applyGatewayAuthOverridesForStartupPreflight(authBootstrap.cfg, {
     auth: params.authOverride,
@@ -507,6 +510,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
 
+  // The one owner of the background jobs this boot starts and does not await.
+  // Close stops it first, so no job of this boot writes after close returns,
+  // into the next boot's config or state (gateway/boot-jobs.ts).
+  const bootJobs = createBootJobs();
+
   // Every start is a new runtime instance for restart recovery, an in-process
   // restart included, so the boot sweep below resumes the turns the restart cut
   // short (#813). First, before anything can start a run.
@@ -531,22 +539,28 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // correctness: it must never delay a boot and never fail one. Detached and
   // self-contained on purpose -- the sweep swallows its own errors, and this catch is
   // the second net behind that. The operator's explicit unlinks are applied first.
-  void (async () => {
+  bootJobs.start("legacy-link-sweep", async (signal) => {
     try {
       const { reconcileMainChatLinksAtBoot } = await import("../routing/legacy-dm-resume.js");
       const { runLegacyDeliveryLinkSweep } = await import("../routing/legacy-dm-link-sweep.js");
+      signal.throwIfAborted();
       await reconcileMainChatLinksAtBoot({ log: (message) => log.info(message) });
+      signal.throwIfAborted();
       const summary = await runLegacyDeliveryLinkSweep({
         cfg: loadConfig(),
         log: (message) => log.info(message),
+        signal,
       });
       if (summary.written > 0) {
         log.info(`[legacy-link-sweep] recorded ${summary.written} legacy channel link(s)`);
       }
     } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
       log.warn(`[legacy-link-sweep] skipped: ${String(error)}`);
     }
-  })();
+  });
 
   // The runtime is the one process allowed to run destructive config recovery
   // (backup-ring restore). The CLI entry arms this before its own loadConfig;
@@ -890,6 +904,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     writerLabel: "gateway-startup-auth",
   });
   const authBootstrap = await prepareGatewayStartupConfig({
+    bootJobs,
     configSnapshot,
     configWriteOptions: startupAuthConfigRead.writeOptions,
     runtimeConfig: startupRuntimeConfig,
@@ -1075,13 +1090,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // every step keeps its old position ahead of the registration work;
     // inside the before-plugins mark so the profiler's attribution of this
     // work is unchanged.
-    runPlayerOneBootSequence({ cfg: cfgAtStart, log });
+    runPlayerOneBootSequence({ cfg: cfgAtStart, log, bootJobs });
     // THE FLIP (chunk 23): the team-orchestration plugin's register() body,
     // run by the runtime itself at the exact position the loader used to run
     // it -- after boot, before the other plugins load. Its runtime methods
     // land in coreGatewayHandlers ahead of the advertised-list snapshot
     // below and ahead of the loader's core-collision snapshot.
-    bootTimeSync("player-one-registrations", () => installPlayerOneRegistrations({ cfg: cfgAtStart }));
+    bootTimeSync("player-one-registrations", () => installPlayerOneRegistrations({ cfg: cfgAtStart, bootJobs }));
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
     ({ pluginRegistry, gatewayMethods: baseGatewayMethods } = loadGatewayPlugins({
@@ -1529,7 +1544,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // notice per finding and finishes. Fire-and-forget because a diagnostic must
   // never sit in front of the listener, and it swallows its own failures.
   if (!minimalTestGateway) {
-    void reportProviderConfigNotices();
+    bootJobs.start("provider-config-notices", () => reportProviderConfigNotices());
   }
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
@@ -1949,16 +1964,24 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Recover pending outbound deliveries from previous crash/restart.
   if (!minimalTestGateway) {
-    void (async () => {
-      const { recoverPendingDeliveries } = await import("../infra/outbound/delivery-queue.js");
-      const { deliverOutboundPayloads } = await import("../infra/outbound/deliver.js");
-      const logRecovery = log.child("delivery-recovery");
-      await recoverPendingDeliveries({
-        deliver: deliverOutboundPayloads,
-        log: logRecovery,
-        cfg: cfgAtStart,
-      });
-    })().catch((err) => log.error(`Delivery recovery failed: ${String(err)}`));
+    bootJobs.start("delivery-recovery", async (signal) => {
+      try {
+        const { recoverPendingDeliveries } = await import("../infra/outbound/delivery-queue.js");
+        const { deliverOutboundPayloads } = await import("../infra/outbound/deliver.js");
+        const logRecovery = log.child("delivery-recovery");
+        await recoverPendingDeliveries({
+          deliver: deliverOutboundPayloads,
+          log: logRecovery,
+          cfg: cfgAtStart,
+          signal,
+        });
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.error(`Delivery recovery failed: ${String(err)}`);
+      }
+    });
   }
 
   // The vault service cannot import these itself: it sits under
@@ -2438,6 +2461,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       logHooks,
       logChannels,
       logBrowser,
+      bootJobs,
     }));
   }
 
@@ -2609,6 +2633,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
 
   const close = createGatewayCloseHandler({
+    bootJobs,
     bonjourStop,
     tailscaleCleanup,
     canvasHost,
@@ -2664,6 +2689,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   return {
     close: async (opts) => {
+      // First: no boot job starts from here and the running ones are
+      // signalled, while the stop hooks run. The close handler waits for them.
+      void bootJobs.stop();
       if (!minimalTestGateway) {
         stopSessionLocatorRuntime();
       }

@@ -13,4 +13,11 @@ export type ProvisionLogger = { info: (msg: string) => void; warn: (msg: string)
  * provisioning resolves them itself and the parameter exists only so a test can
  * point at a fixture directory.
  */
-export type ProvisionDeps = { avatarAssetsDir?: string };
+export type ProvisionDeps = {
+  avatarAssetsDir?: string;
+  /**
+   * The gateway's close (`gateway/boot-jobs.ts`), honoured between agents and
+   * before the config write, never inside one.
+   */
+  signal?: AbortSignal;
+};

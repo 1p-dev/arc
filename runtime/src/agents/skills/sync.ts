@@ -1019,6 +1019,7 @@ const SILENT_LOG = { info: () => {}, warn: () => {} };
 async function ensureSkillsEnabled(
   skills: Map<string, DiscoveredSkill>,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
+  signal?: AbortSignal,
 ): Promise<void> {
   // Read-modify-write under the shared config lock (mutateConfigFile reads the
   // FRESH file inside the critical section). This writer used to read the
@@ -1046,12 +1047,16 @@ async function ensureSkillsEnabled(
         // (10.9 s of wall on tenant-1a2b3c4e at 0.3.264, for no change). The same
         // pure mutation, on a throwaway copy, unlogged.
         nothingToWrite: (config) => !applySkillsConfigMutations(config, skills, SILENT_LOG).changed,
+        signal,
       },
     );
     if (outcome !== SKIP_WRITE) {
       log.info(`skills-sync: config updated (${outcome.enabledCount} enabled, ${outcome.deferredCount} deferred)`);
     }
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     log.warn(`skills-sync: config patch failed (non-fatal): ${err}`);
   }
 }
@@ -1783,10 +1788,15 @@ export function getSearchIndex(): SearchableSkill[] {
 export async function ensureOrchestrationSkills(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
   bundledRoots: BundledRoots,
+  // The gateway's close (`gateway/boot-jobs.ts`): honoured between the steps
+  // below, never inside one, so a stopped sync leaves each step whole.
+  opts: { signal?: AbortSignal } = {},
 ): Promise<void> {
+  const { signal } = opts;
   // Load the build-time bundled index once. It drives the discovery fast-path
   // (no tree walk) AND is the authoritative set for the stale-folder prune.
   const loaded = await bootTime("skills:load-index", () => loadBundledSkillIndex(bundledRoots));
+  signal?.throwIfAborted();
   if (loaded) {
     // Prune BEFORE discovery so a removed stale top-level shadow (e.g. an old
     // `skill-learning`) lets its child resolve correctly afterwards.
@@ -1794,7 +1804,9 @@ export async function ensureOrchestrationSkills(
   } else {
     log.warn("skills-sync: no skills-index.json found -- using live tree walk, prune skipped");
   }
+  signal?.throwIfAborted();
   const skills = await bootTime("skills:discover", () => discoverSkills(log, bundledRoots, loaded));
+  signal?.throwIfAborted();
 
   // Every boot: with the installed-skills manifest an unchanged bundle costs
   // one small read and a listing per install dir, and an upgrade copies only
@@ -1802,7 +1814,8 @@ export async function ensureOrchestrationSkills(
   // replaced a single hash over every SKILL.md, which re-read all ~430 skills
   // on any change and missed a change to a skill's other files entirely.
   await bootTime("skills:sync-files", () => syncSkillFiles(skills, log, { removeDropped: true }));
-  await bootTime("skills:ensure-enabled", () => ensureSkillsEnabled(skills, log));
+  signal?.throwIfAborted();
+  await bootTime("skills:ensure-enabled", () => ensureSkillsEnabled(skills, log, signal));
   bootTimeSync("skills:build-index", () => buildSearchIndex(skills));
   // Re-index non-bundled skills that live in ~/.1p/skills (forge packs +
   // pre-custom-skills operator skills) so they stay searchable under the index

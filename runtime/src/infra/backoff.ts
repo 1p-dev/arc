@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 export type BackoffPolicy = {
   initialMs: number;
   maxMs: number;
@@ -13,16 +11,32 @@ export function computeBackoff(policy: BackoffPolicy, attempt: number) {
   return Math.min(policy.maxMs, Math.round(base + jitter));
 }
 
-export async function sleepWithAbort(ms: number, abortSignal?: AbortSignal) {
+/**
+ * Sleep for `ms`, or reject with `Error("aborted", { cause: reason })` as soon as
+ * `abortSignal` aborts.
+ *
+ * A plain `setTimeout` rather than `node:timers/promises`, like the deadline in
+ * `infra/timeout.ts`, so a test on `vi.useFakeTimers()` drives it: the gateway
+ * boot's delayed jobs sleep here (`gateway/player-one-boot.ts`), and their
+ * suite walks those delays on the fake clock.
+ */
+export async function sleepWithAbort(ms: number, abortSignal?: AbortSignal): Promise<void> {
   if (ms <= 0) {
     return;
   }
-  try {
-    await delay(ms, undefined, { signal: abortSignal });
-  } catch (err) {
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("aborted", { cause: abortSignal?.reason }));
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
     if (abortSignal?.aborted) {
-      throw new Error("aborted", { cause: err });
+      onAbort();
+      return;
     }
-    throw err;
-  }
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
 }

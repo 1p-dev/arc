@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { createTaggedLogger } from "../logging/tagged-log.js";
+import { createBootJobs } from "./boot-jobs.js";
 import { createGatewayCloseHandler } from "./server-close.js";
 
 let channelPlugins: Array<{ id: string }> = [];
@@ -15,6 +17,7 @@ vi.mock("../hooks/gmail-watcher.js", async (importOriginal) => ({
 
 function createCloseParams(overrides: Partial<Parameters<typeof createGatewayCloseHandler>[0]>) {
   return {
+    bootJobs: { stop: vi.fn(async () => ({ timedOut: false, running: [] })) },
     bonjourStop: null,
     tailscaleCleanup: null,
     canvasHost: null,
@@ -191,6 +194,54 @@ describe("createGatewayCloseHandler", () => {
     expect(stop).toHaveBeenCalledTimes(1);
     expect(lifecycleUnsub).toHaveBeenCalledTimes(1);
     expect(httpClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a boot writer in flight before tearing down, and nothing it does lands after close returns", async () => {
+    channelPlugins = [];
+    const silent = { info: () => {}, warn: () => {}, error: () => {} };
+    const bootJobs = createBootJobs({ log: createTaggedLogger(silent, "boot-jobs") });
+    const events: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let writerSignal: AbortSignal | undefined;
+    bootJobs.start("tools-denied", async (signal) => {
+      writerSignal = signal;
+      await held;
+      events.push("writer-finished");
+    });
+    const wssClose = vi.fn((cb: () => void) => {
+      events.push("listeners-closed");
+      cb();
+    });
+    const close = createGatewayCloseHandler(createCloseParams({ bootJobs, wss: { close: wssClose } as never }));
+
+    let returned = false;
+    const closing = close({ reason: "test shutdown" }).then(() => {
+      returned = true;
+      events.push("close-returned");
+    });
+    // Every other step is a stub that settles at once, so a close that did not
+    // wait would have returned within these turns.
+    for (let turn = 0; turn < 10; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(writerSignal?.aborted).toBe(true);
+    expect(returned).toBe(false);
+    expect(wssClose).not.toHaveBeenCalled();
+
+    release();
+    await closing;
+    // A job started after close began does not run at all.
+    const late = vi.fn(async () => {
+      events.push("late-writer");
+    });
+    bootJobs.start("dev-fake-provider-reconcile", late);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(late).not.toHaveBeenCalled();
+    expect(events).toEqual(["writer-finished", "listeners-closed", "close-returned"]);
   });
 
   it("finishes teardown when the maintenance scheduler stop rejects or throws", async () => {

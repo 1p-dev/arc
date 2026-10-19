@@ -48,6 +48,7 @@ import {
   coreTypedHooks,
   resetCoreRegistrationsForTests,
 } from "../../plugins/core-registrations.js";
+import { createBootJobs } from "../boot-jobs.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pinned = JSON.parse(readFileSync(join(here, "registration-order.json"), "utf-8")) as {
@@ -91,6 +92,7 @@ beforeAll(async () => {
   const { installPlayerOneRegistrations } = await import("./install.js");
   result = installPlayerOneRegistrations({
     cfg: { agents: { list: [] } } as never,
+    bootJobs: createBootJobs(),
   });
 }, 180_000);
 
@@ -198,6 +200,7 @@ describe("the flipped registration surface", () => {
     const { installPlayerOneRegistrations } = await import("./install.js");
     const second = installPlayerOneRegistrations({
       cfg: { agents: { list: [] } } as never,
+      bootJobs: createBootJobs(),
     });
 
     // The repeat pass answers the first pass's result, and records nothing.
@@ -231,6 +234,7 @@ describe("the flipped registration surface", () => {
     const second = secondGraph.installPlayerOneRegistrations({
       cfg: { agents: { list: [] } } as never,
       log: { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+      bootJobs: createBootJobs(),
     });
     expect(info).toHaveBeenCalledWith(expect.stringContaining("already installed in this process"));
     expect(second.methodNames).toEqual(pinned.methods);

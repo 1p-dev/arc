@@ -135,6 +135,7 @@ import { registerPlayerOneVaultReferenceSources } from "../../vault/reference-so
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
 import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
+import type { BootJobs } from "../boot-jobs.js";
 import { registerCoreGatewayHandler } from "../server-methods.js";
 import { registerCoordinatorSpawnGuard } from "./coordinator-spawn-guard.js";
 import { startCredentialDegradationWatcher } from "./credential-degradation-watcher.js";
@@ -189,6 +190,8 @@ import { registerWebhookVerbs } from "./webhooks/webhookVerbs.js";
 type PlayerOneRegistrationsInput = {
   cfg: PlayerOnePluginApi["config"];
   log?: PluginLogger;
+  /** The booting gateway's owner of the jobs it does not await (`gateway/boot-jobs.ts`). */
+  bootJobs: BootJobs;
 };
 
 /**
@@ -222,7 +225,7 @@ export function resetPlayerOneRegistrationsInstallForTests(): void {
   installState.result = null;
 }
 
-export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistrationsInput): {
+export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneRegistrationsInput): {
   methodNames: string[];
 } {
   if (installState.result) {
@@ -285,7 +288,11 @@ export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistratio
   // CPU), and a lock waiter camping one of the two boot-gate slots stalls
   // unrelated boot tasks -- the 0.3.120 trace showed an 18.8s slot hold for
   // a SKIP_WRITE no-op.
-  bootTime("tools-denied", () => ensureToolsDenied(api.logger)).catch(() => {});
+  // Owned by the gateway's boot jobs, so its close waits for it or stops it
+  // before the write: it once outlived a closed test gateway and created the
+  // next test's config (v4.0.9 battery). Registration runs once per process,
+  // so a write cancelled by an in-process restart waits for the next process.
+  bootJobs.start("tools-denied", (signal) => bootTime("tools-denied", () => ensureToolsDenied(api.logger, signal)));
   bootTimeSync("guards:register", () => {
     registerToolDenyHook(api);
     registerCoordinatorSpawnGuard(api);
@@ -730,7 +737,9 @@ export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistratio
   // single reconcile serves every context.
   if (!(globalThis as any).__brandingReconciled) {
     (globalThis as any).__brandingReconciled = true;
-    void (async () => {
+    // Owned, not cancelled: close waits for a reconcile in flight (it writes
+    // each asset whole), and the next boot only runs it in a new process.
+    bootJobs.start("branding:reconcile", async () => {
       try {
         const { reconcileBranding, brandSourceFromSettings } = await import("../../branding/index.js");
         const { readSiteSettings } = await import("../../platform/site-settings.js");
@@ -743,7 +752,7 @@ export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistratio
       } catch (err) {
         console.error("[branding] boot reconcile failed:", err);
       }
-    })();
+    });
   }
 
   // onboard.* runtime methods are the runtime's own as of plugin-migration
@@ -785,16 +794,20 @@ export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistratio
   // A full restore finished by this boot's first step (backup/boot-restore.ts)
   // is recorded on its import here, and its Fold and chat search rebuilds
   // start; imports a restart cut short are settled. Deferred and best-effort.
-  void bootRun("backup:restore-reconcile", async () => {
-    try {
-      const { reconcileRestoreAfterBoot } = await import("../../backup/restore-reconcile.js");
-      await reconcileRestoreAfterBoot();
-    } catch (err) {
-      api.logger?.error?.(
-        `[backup] restore reconcile failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-      );
-    }
-  });
+  // Owned, not cancelled: registration runs once per process, so a reconcile
+  // skipped at close would wait for the next process; close waits for it.
+  bootJobs.start("backup:restore-reconcile", () =>
+    bootRun("backup:restore-reconcile", async () => {
+      try {
+        const { reconcileRestoreAfterBoot } = await import("../../backup/restore-reconcile.js");
+        await reconcileRestoreAfterBoot();
+      } catch (err) {
+        api.logger?.error?.(
+          `[backup] restore reconcile failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+        );
+      }
+    }),
+  );
 
   // --- Runtime methods ---
   // All job.* runtime methods + agent.tasks live in src/rpc/job.ts.

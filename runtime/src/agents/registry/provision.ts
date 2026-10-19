@@ -374,6 +374,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     | { name: string; emoji: string; workspace: string; agentDir: string; tools: ResolvedToolConfig }
     | undefined;
   for (const def of CORE_AGENTS) {
+    deps.signal?.throwIfAborted();
     const existing = findAgent(config, def.id);
 
     if (existing) {
@@ -761,6 +762,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     log.info(`[prompt-mode] coerced ${modeCoerced.length} agent config(s) to custom: ${modeCoerced.join(", ")}`);
   }
 
+  deps.signal?.throwIfAborted();
   if (configChanged) {
     // Under the shared config lock with a fresh in-lock read and a runtime
     // snapshot refresh (#139). This replaces a hand-rolled fresh-re-read merge
@@ -851,15 +853,20 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           lockTimeoutMs: 60_000,
           agentFileReviveIds: createdCoreAgentIds,
           label: "core-agents-provision",
+          signal: deps.signal,
         },
       );
       if (outcome !== SKIP_WRITE) {
         log.info("agent-provision: updated 1p.json with core agents");
       }
     } catch (err) {
+      if (deps.signal?.aborted) {
+        throw err;
+      }
       log.warn(`agent-provision: failed to write 1p.json: ${textFromUnknown(err)}`);
     }
   }
+  deps.signal?.throwIfAborted();
 
   // Seed the main/default agent workspace with our templates.
   // Uses writeIfMissing so it only writes files that don't exist yet --

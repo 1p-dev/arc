@@ -49,6 +49,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
 import { foldPathEquals } from "./fold-manager.js";
@@ -102,7 +103,13 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
  * configured) — callers skip without writing the heal marker so the next
  * boot retries.
  */
-export async function waitForFold(opts?: { timeoutMs?: number; intervalMs?: number; logger?: Log }): Promise<boolean> {
+export async function waitForFold(opts?: {
+  timeoutMs?: number;
+  intervalMs?: number;
+  logger?: Log;
+  /** The gateway's close: ends the wait between probes, rejecting with "aborted" (`gateway/boot-jobs.ts`). */
+  signal?: AbortSignal;
+}): Promise<boolean> {
   if (!isFoldConfigured()) {
     return false;
   }
@@ -129,7 +136,7 @@ export async function waitForFold(opts?: { timeoutMs?: number; intervalMs?: numb
         return false;
       }
       attempt++;
-      await new Promise((r) => setTimeout(r, intervalMs));
+      await sleepWithAbort(intervalMs, opts?.signal);
     }
   }
 }

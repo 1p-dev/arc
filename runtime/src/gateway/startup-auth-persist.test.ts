@@ -10,7 +10,9 @@ import {
   setRuntimeConfigSnapshotRefreshHandler,
 } from "../config/io.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
 import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
+import { createBootJobs } from "./boot-jobs.js";
 import {
   applyGatewayAuthPersistIntent,
   type GatewayAuthPersistIntent,
@@ -202,6 +204,22 @@ describe("retryGatewayAuthPersist", () => {
     });
 
     expect(outcome).toBe("already-current");
+  });
+
+  it("runs as one of the gateway's boot jobs when handed its owner, so close ends a wait and nothing is written", async () => {
+    const silent = { info: () => {}, warn: () => {}, error: () => {} };
+    const bootJobs = createBootJobs({ log: createTaggedLogger(silent, "boot-jobs") });
+    const mutate = vi.fn(async () => "persisted");
+
+    // The real wait before the first attempt, a minute long: close ends it.
+    scheduleGatewayAuthPersistRetry(
+      TOKEN_INTENT,
+      { mutate: mutate as unknown as typeof mutateConfigFile, delaysMs: [60_000] },
+      bootJobs,
+    );
+
+    await expect(bootJobs.stop({ timeoutMs: 5_000 })).resolves.toEqual({ timedOut: false, running: [] });
+    expect(mutate).not.toHaveBeenCalled();
   });
 
   it("swallows every retry failure when scheduled fire-and-forget", async () => {

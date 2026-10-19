@@ -455,10 +455,14 @@ describe("ensureGatewayStartupAuth", () => {
       new ConfigWriteConflictError("Config changed during write acquisition; reload the config and retry."),
     );
 
+    // The booting gateway's owner: the retry runs as one of its jobs, so the
+    // gateway's close stops it (gateway/boot-jobs.ts).
+    const bootJobs = { start: vi.fn() };
     const result = await ensureGatewayStartupAuth({
       cfg: {},
       env: {} as NodeJS.ProcessEnv,
       persist: true,
+      bootJobs,
     });
 
     expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
@@ -476,11 +480,15 @@ describe("ensureGatewayStartupAuth", () => {
     expect(recovery[0]).toContain("retried after boot");
 
     expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledTimes(1);
-    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith({
-      token: result.generatedToken,
-      clearPassword: false,
-      disableTailscaleFunnel: false,
-    });
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith(
+      {
+        token: result.generatedToken, // secret-scan-ok: the generated token by reference, no value
+        clearPassword: false,
+        disableTailscaleFunnel: false,
+      },
+      {},
+      bootJobs,
+    );
   });
 
   it("keeps booting when the persist fails for any other reason", async () => {
@@ -536,11 +544,16 @@ describe("ensureGatewayStartupAuth", () => {
     ).toHaveLength(1);
     // The change to save here is the removal of the ref that would not
     // resolve: the live token came from the environment, not from this config.
-    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith({
-      token: null,
-      clearPassword: true,
-      disableTailscaleFunnel: true,
-    });
+    // No gateway owner here (a caller outside a boot), so the retry is detached.
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith(
+      {
+        token: null,
+        clearPassword: true,
+        disableTailscaleFunnel: true,
+      },
+      {},
+      undefined,
+    );
   });
 
   it("requires explicit gateway.auth.mode when token and password are both configured", async () => {
