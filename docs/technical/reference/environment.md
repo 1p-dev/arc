@@ -154,7 +154,7 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `PLAYER_ONE_SANDBOX` | Sandbox mode for the Docker self-host layout. |  | install and container scripts |
 | `PLAYER_ONE_SHELL_ENV_TIMEOUT_MS` | Timeout for that login-shell import. | `15000` | `runtime/src/infra/shell-env.ts` |
 | `PLAYER_ONE_SKIP_CRON` | Do not start the scheduler. Scheduled jobs and watchers stay registered and do not run. | the scheduler runs | `runtime/src/gateway/server-cron.ts` |
-| `PLAYER_ONE_SOFFICE_PATH` | LibreOffice binary used to render document previews. | `soffice` on PATH | `runtime/src/workspaces/pptx-preview.ts` |
+| `PLAYER_ONE_SOFFICE_PATH` | LibreOffice binary used to render document previews and Download as PDF. | the first of the fixed system paths, never `soffice` on PATH | `runtime/src/infra/system-soffice.ts` |
 | `PLAYER_ONE_TMUX_SOCKET_DIR` | Socket directory shipped skills use for their terminal sessions. |  | the shipped skills that open terminal sessions |
 | `PLAYER_ONE_TZ` | Container timezone in the Docker self-host layout. | the image default | install and container scripts |
 | `PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS` | Allow loopback origins to call the vault HTTP surface. | off | `runtime/src/vault/cors.ts` |

@@ -20,11 +20,14 @@ import { renderPowerPointPreviewPdf } from "./pptx-preview.js";
  * exactly that reason, and this file is the evidence.
  *
  * The converter is a fake `soffice` reached through PLAYER_ONE_SOFFICE_PATH, set
- * before either graph evaluates the module (the executable is read when the
- * default service is created). It writes the PDF the real one would, after a
- * pause long enough for the second graph's request to join the first, and
- * counts its invocations in a file. The default service writes into the real
- * managed temp root; the fingerprinted PDF it produces is removed at the end.
+ * before either graph evaluates the module. It writes the PDF the real one
+ * would, after a pause long enough for the second graph's request to join the
+ * first, and counts its invocations in a file. It is a shell script with its
+ * counter's path written into it: a converter runs with a bare environment
+ * (`pdf-export/soffice-run.ts`), no gateway variables and PATH /usr/bin:/bin,
+ * so neither `env node` nor a variable of the test's would reach it. The
+ * default service writes into the real managed temp root; the fingerprinted
+ * PDF it produces is removed at the end.
  */
 
 const fixture = vi.hoisted(() => {
@@ -33,25 +36,26 @@ const fixture = vi.hoisted(() => {
   const path = require("node:path") as typeof import("node:path");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pptx-two-graph-"));
   const counter = path.join(root, "invocations.log");
-  const fakeSoffice = path.join(root, "soffice.mjs");
+  const fakeSoffice = path.join(root, "soffice");
   fs.writeFileSync(
     fakeSoffice,
     [
-      "#!/usr/bin/env node",
-      'import { appendFileSync, writeFileSync } from "node:fs";',
-      'import { basename, extname, join } from "node:path";',
-      "const args = process.argv.slice(2);",
-      'const outDir = args[args.indexOf("--outdir") + 1];',
-      "const source = args[args.length - 1];",
-      'appendFileSync(process.env.PPTX_TWO_GRAPH_COUNTER, source + "\\n");',
-      "await new Promise((resolve) => setTimeout(resolve, 400));",
-      'writeFileSync(join(outDir, `${basename(source, extname(source))}.pdf`), "%PDF-1.7 two-graph preview");',
+      "#!/bin/sh",
+      // The source is the last argument; the PDF goes to the directory after --outdir.
+      'outdir=""; previous=""',
+      'for argument in "$@"; do',
+      '  if [ "$previous" = "--outdir" ]; then outdir="$argument"; fi',
+      '  previous="$argument"; source="$argument"',
+      "done",
+      `echo "$source" >> '${counter}'`,
+      "sleep 0.4",
+      'name=$(basename "$source")',
+      `printf '%s' '%PDF-1.7 two-graph preview' > "$outdir/\${name%.*}.pdf"`,
       "",
     ].join("\n"),
   );
   fs.chmodSync(fakeSoffice, 0o755);
   process.env.PLAYER_ONE_SOFFICE_PATH = fakeSoffice;
-  process.env.PPTX_TWO_GRAPH_COUNTER = counter;
   return { root, counter };
 });
 
@@ -85,7 +89,6 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
     }
     rmSync(fixture.root, { recursive: true, force: true });
     delete process.env.PLAYER_ONE_SOFFICE_PATH;
-    delete process.env.PPTX_TWO_GRAPH_COUNTER;
   });
 
   it("loads a genuinely separate copy of the module surface", () => {

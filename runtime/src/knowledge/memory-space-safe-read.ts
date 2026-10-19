@@ -195,6 +195,25 @@ function readCheckedFileSync(
   }
 }
 
+/**
+ * The bytes of the regular file at `candidatePath` inside `boundaryRoot`, or
+ * null when there is none. For any agent-writable tree, not only a Space: a
+ * workspace file the gateway renders for "Download as PDF" is read this way.
+ */
+export async function readSafeExistingFileBytesAsync(
+  boundaryRoot: string,
+  candidatePath: string,
+  unsafeCode: string,
+  unreadableCode: string,
+  maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
+): Promise<Buffer | null> {
+  if (!descriptorWalkAvailable()) {
+    return readCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
+  }
+  const opened = await openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  return opened ? readOpenedAsync(opened, unreadableCode, maxBytes) : null;
+}
+
 /** The text of the regular file at `candidatePath` inside `boundaryRoot`, or null when there is none. */
 export async function readSafeExistingFileAsync(
   boundaryRoot: string,
@@ -203,12 +222,8 @@ export async function readSafeExistingFileAsync(
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
 ): Promise<string | null> {
-  if (!descriptorWalkAvailable()) {
-    const bytes = await readCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
-    return bytes?.toString("utf8") ?? null;
-  }
-  const opened = await openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
-  return opened ? (await readOpenedAsync(opened, unreadableCode, maxBytes)).toString("utf8") : null;
+  const bytes = await readSafeExistingFileBytesAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
+  return bytes?.toString("utf8") ?? null;
 }
 
 /** `readSafeExistingFileAsync` through the synchronous calls. */

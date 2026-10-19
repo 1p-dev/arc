@@ -37,6 +37,7 @@ import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-cont
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview, shouldReloadHtmlFilePreview } from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
+import { useFileExportActions } from "./useFileExportActions";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { ViewerLoading } from "@/components/workspace/viewers/ViewerLoading";
@@ -568,12 +569,28 @@ export default function FilePreviewPane({
     toast.success(`Copied "${fileName}"`);
   }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
 
-  // Download sits on the pill itself, not in this menu.
+  // Print and "Download as PDF" for the files that convert (useFileExportActions); the download itself sits on the
+  // pill, not in this menu.
+  const exportActions = useFileExportActions({
+    workspaceId: target.workspaceId,
+    path: target.path,
+    fileName,
+    mimeType,
+    content,
+    directUrl: signedUrl,
+    assets: mdLinkResolver,
+    ready: !loading && !error && !editing,
+    downloadOriginal: () => {
+      void handleDownload();
+    },
+  });
   const fileActions: RowAction[] = [
+    ...exportActions,
     {
       key: "rename",
       label: "Rename",
       icon: Pencil,
+      separatorBefore: exportActions.length > 0,
       onSelect: () => {
         void handleRename();
       },
@@ -758,6 +775,8 @@ export default function FilePreviewPane({
           <RowActionsDropdown
             items={fileActions}
             ariaLabel={`Actions for ${fileName}`}
+            // As wide as its rows: "Download as PDF" can carry what the host is missing beside it.
+            contentClassName="w-max min-w-44"
             trigger={
               <button type="button" className={PANEL_BAND_BUTTON} title="More actions" aria-label="More actions">
                 <MoreVertical className="h-4 w-4" />
@@ -808,6 +827,7 @@ export default function FilePreviewPane({
           <RowActionsDropdown
             items={fileActions}
             ariaLabel={`Actions for ${fileName}`}
+            contentClassName="w-max min-w-44"
             trigger={
               <button
                 type="button"

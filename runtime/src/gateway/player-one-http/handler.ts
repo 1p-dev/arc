@@ -33,8 +33,10 @@ import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../work
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
-import { ADMIN_SCOPE, operatorScopesSatisfy, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
+import { ADMIN_SCOPE, operatorScopesSatisfy, READ_SCOPE, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
 import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "./byte-range.js";
+import { buildContentDisposition } from "./content-disposition.js";
+import { createWorkspacePdfRoute, defaultWorkspacePdfDeps, WORKSPACE_PDF_PATH } from "./workspace-pdf-route.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getStateDir = (): string => resolvePlayerOneStateDir();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
@@ -383,12 +385,6 @@ function checkFileReadAuth(req: HeaderCarrier, url: URL): boolean {
   }
 
   return false;
-}
-
-function buildContentDisposition(fileName: string, kind: "inline" | "attachment"): string {
-  const asciiName = fileName.replace(/["\\\r\n]/g, "_");
-  const encodedName = encodeURIComponent(fileName);
-  return `${kind}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }
 
 /**
@@ -2141,6 +2137,27 @@ async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, 
   }
 }
 
+/**
+ * "Download as PDF" (workspace-pdf-route.ts). Header-only authorisation, so a
+ * signed file link never starts a conversion; the signed links inside the
+ * print document only let its own assets be read, as the file route would
+ * serve them.
+ */
+const handleWorkspacePdf = createWorkspacePdfRoute(
+  defaultWorkspacePdfDeps({
+    authorize: (req) => checkBearerAuth(req, { deviceScope: READ_SCOPE }),
+    signedAsset: (url) => {
+      if (url.pathname !== WORKSPACE_FILE_PATH || url.searchParams.has("preview") || !checkFileReadAuth({}, url)) {
+        return null;
+      }
+      const workspaceId = url.searchParams.get("workspaceId");
+      const filePath = url.searchParams.get("path");
+      return workspaceId && filePath ? { workspaceId, path: filePath, contentType: workspaceFileMime(filePath) } : null;
+    },
+    workspaceRoot: async (workspaceId) => (await workspaceGet(workspaceId).catch(() => null))?.localPath ?? null,
+  }),
+);
+
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) {
@@ -2155,6 +2172,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname === MEDIA_FILE_PATH) {
     await handleMediaFile(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === WORKSPACE_PDF_PATH) {
+    await handleWorkspacePdf(req, res);
     return true;
   }
 
