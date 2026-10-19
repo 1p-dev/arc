@@ -11,14 +11,15 @@
  * (`memory-space-pending-work.ts` says why). The inbox is read a batch of
  * entries at a time (`memory-space-directory-listing.ts`), so the event loop
  * turns between batches however many files an agent drops there, and one check
- * reports at most `PENDING_ENTRIES_MAX` of them.
+ * reports at most `PENDING_ENTRIES_MAX` of them, and past that only the entries
+ * a run was admitted for (`pendingEntryLimit`).
  */
 
 import type { Dirent } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
-import { listDirectoryEntries, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
+import { listDirectoryEntries, type PendingEntryLimit } from "./memory-space-directory-listing.js";
 import { openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { isPendingInboxChild, type MemorySystemRow } from "./memory-systems.js";
@@ -76,6 +77,7 @@ function listInbox(path: string): AsyncGenerator<Dirent> {
 async function inboxEntriesByDescriptor(
   row: MemorySystemRow,
   inbox: string,
+  limit: PendingEntryLimit,
   signal: AbortSignal | undefined,
 ): Promise<PendingInboxEntry[]> {
   const opened = await openSafeExistingAsync(
@@ -91,7 +93,7 @@ async function inboxEntriesByDescriptor(
   try {
     const pending: PendingInboxEntry[] = [];
     for await (const entry of listInbox(descriptorPath(opened.handle.fd))) {
-      if (!isPendingInboxChild(entry)) {
+      if (!isPendingInboxChild(entry) || !limit.admits(entry.name)) {
         continue;
       }
       signal?.throwIfAborted();
@@ -101,8 +103,9 @@ async function inboxEntriesByDescriptor(
       const snapshot = await snapshotPendingInboxEntry(descriptorPath(opened.handle.fd, entry.name), entry.name);
       if (snapshot) {
         pending.push(snapshot);
+        limit.count();
       }
-      if (pending.length >= PENDING_ENTRIES_MAX) {
+      if (!limit.more) {
         break;
       }
     }
@@ -116,6 +119,7 @@ async function inboxEntriesByDescriptor(
 async function inboxEntriesByPath(
   row: MemorySystemRow,
   inbox: string,
+  limit: PendingEntryLimit,
   signal: AbortSignal | undefined,
 ): Promise<PendingInboxEntry[]> {
   const physicalInbox = await resolveSafeExistingPathAsync(
@@ -130,7 +134,7 @@ async function inboxEntriesByPath(
   }
   const pending: PendingInboxEntry[] = [];
   for await (const entry of listInbox(physicalInbox)) {
-    if (!isPendingInboxChild(entry)) {
+    if (!isPendingInboxChild(entry) || !limit.admits(entry.name)) {
       continue;
     }
     signal?.throwIfAborted();
@@ -148,8 +152,9 @@ async function inboxEntriesByPath(
     const snapshot = safeEntry ? await snapshotPendingInboxEntry(safeEntry, entry.name) : null;
     if (snapshot) {
       pending.push(snapshot);
+      limit.count();
     }
-    if (pending.length >= PENDING_ENTRIES_MAX) {
+    if (!limit.more) {
       break;
     }
   }
@@ -158,17 +163,18 @@ async function inboxEntriesByPath(
 
 /**
  * The pending entries of the inbox at `inbox`, one at a time in directory
- * order, so the first unsafe entry is the one reported, as it always was, and
- * at most `PENDING_ENTRIES_MAX` of them.
+ * order, so the first unsafe entry is the one reported, as it always was, as
+ * many of them as `limit` admits.
  */
 export async function listPendingInboxEntries(
   row: MemorySystemRow,
   inbox: string,
+  limit: PendingEntryLimit,
   signal: AbortSignal | undefined,
 ): Promise<PendingInboxEntry[]> {
   return descriptorWalkAvailable()
-    ? await inboxEntriesByDescriptor(row, inbox, signal)
-    : await inboxEntriesByPath(row, inbox, signal);
+    ? await inboxEntriesByDescriptor(row, inbox, limit, signal)
+    : await inboxEntriesByPath(row, inbox, limit, signal);
 }
 
 /** The final-metadata check is the one rule that only a failing `lstat` can reach. */

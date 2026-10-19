@@ -350,13 +350,26 @@ export type MemorySpaceFiles = {
 };
 
 /**
+ * `admittedPendingKeys`: the pending keys a run was admitted for, at its launch
+ * and its completion. Each one still pending is in the answer however many
+ * other entries its inbox or zone holds, since one check otherwise reports a
+ * limited number of them and the completion check judges the run on these.
+ */
+export type MemorySpacePendingOptions = {
+  admittedPendingKeys?: readonly string[];
+};
+
+/**
  * Neutral bridge from Player One to the plugin-owned Memory Space registry and
  * storage primitives. Engram scheduling, prompts and run policy do not belong
  * on this boundary.
  */
 export type MemorySpaceProvider = {
   listSpaces: () => Awaitable<MemorySpaceDescriptor[]>;
-  getSnapshot: (selector: MemorySpaceSelector) => Awaitable<MemorySpaceSnapshot | null>;
+  getSnapshot: (
+    selector: MemorySpaceSelector,
+    options?: MemorySpacePendingOptions,
+  ) => Awaitable<MemorySpaceSnapshot | null>;
   /** Optional during rolling upgrades. This must never move or rewrite user content. */
   maintainBaseline?: (
     request: MemorySpaceBaselineMaintenanceRequest,
@@ -364,7 +377,7 @@ export type MemorySpaceProvider = {
   /** `signal` stops the check between entries; it then rejects with the signal's reason. */
   inspectPending: (
     selector: MemorySpaceSelector,
-    options?: { signal?: AbortSignal },
+    options?: MemorySpacePendingOptions & { signal?: AbortSignal },
   ) => Awaitable<MemorySpacePendingInputs>;
   searchContext: (
     selector: MemorySpaceSelector,

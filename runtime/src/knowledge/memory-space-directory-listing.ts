@@ -33,12 +33,56 @@ export const DIRECTORY_LISTING_BATCH = 256;
  * stretch: before this limit 100,000 unfiled zone files gave 100,000 keys on
  * every scan, and sorting 100,000 inbox names took about 75 ms of the event
  * loop on the dev box, 5 ms at this limit. A run admitted this much work could
- * not finish it anyway. The limit has one cost: a run's progress is judged on
- * the entries it was given (`verifiedEngramProgress`), so entries that arrive
- * during a run can take the place of unhandled admitted ones in the next
- * check's report, which then reads them as handled.
+ * not finish it anyway. A check made for a run, at its launch and its
+ * completion, reads on past the limit for the run's admitted entries
+ * (`pendingEntryLimit`), because the completion check judges the run on them
+ * (`verifiedEngramProgress`).
  */
 export const PENDING_ENTRIES_MAX = 10_000;
+
+/** Which pending entries one check reports from one inbox or one zone (`pendingEntryLimit`). */
+export type PendingEntryLimit = {
+  /**
+   * Whether the check looks at the entry it has just met, named by `key`: every
+   * entry until `PENDING_ENTRIES_MAX` are reported, then only an admitted one
+   * not met before.
+   */
+  admits(key: string): boolean;
+  /** One entry the check looked at was pending and is reported. */
+  count(): void;
+  /** Whether reading on could still report an entry. */
+  readonly more: boolean;
+};
+
+/**
+ * The report limit for one inbox or one zone, given the entries a run was
+ * admitted for there. Up to `PENDING_ENTRIES_MAX` the check reports what it
+ * meets, as the scan does; past it, it reads on only while an admitted entry
+ * is still to be met, and reports only those. Without that, a listing stopped
+ * at the limit is the first `PENDING_ENTRIES_MAX` entries in the order the file
+ * system keeps them, and entries that arrive during a run move admitted,
+ * unhandled ones out of it: a review probe with an inbox of 10,350, nothing
+ * handled and 40 files arriving read as progress (#13). An admitted entry the
+ * check does not meet is gone or, in a zone, no longer the zone's, so it is
+ * handled, as a full listing would say; one it meets is judged by the same
+ * rules as any other.
+ */
+export function pendingEntryLimit(admitted: Iterable<string> = []): PendingEntryLimit {
+  const unmet = new Set(admitted);
+  let reported = 0;
+  return {
+    admits(key) {
+      const wasUnmet = unmet.delete(key);
+      return reported < PENDING_ENTRIES_MAX || wasUnmet;
+    },
+    count() {
+      reported += 1;
+    },
+    get more() {
+      return reported < PENDING_ENTRIES_MAX || unmet.size > 0;
+    },
+  };
+}
 
 /**
  * The entries of the directory at `path`, read a batch at a time. A directory

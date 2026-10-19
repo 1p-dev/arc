@@ -5,6 +5,7 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { verifiedEngramProgress } from "../../runtime/src/engram/policy.js";
 import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../runtime/src/knowledge/memory-system-scaffold.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../runtime/src/memory-spaces/provider.js";
 import { PENDING_ENTRIES_MAX } from "../../runtime/src/knowledge/memory-space-directory-listing.js";
@@ -577,9 +578,9 @@ async function eventLoopDuring<T>(work: () => Promise<T>): Promise<{ result: T; 
   }
 }
 
-function emptyFiles(directory: string, count: number): void {
+function emptyFiles(directory: string, count: number, prefix = "f"): void {
   for (let index = 0; index < count; index += 1) {
-    fs.closeSync(fs.openSync(path.join(directory, `f${index}.md`), "w"));
+    fs.closeSync(fs.openSync(path.join(directory, `${prefix}${index}.md`), "w"));
   }
 }
 
@@ -655,6 +656,70 @@ describe("what an agent can make its Memory Space cost the gateway (#13)", () =>
     expect(pending.inboxFiles).toBe(PENDING_ENTRIES_MAX);
     expect(pending.inboxEntries).toHaveLength(PENDING_ENTRIES_MAX);
     expect(countInboxFiles(rowFor(root))).toBe(PENDING_ENTRIES_MAX);
+  });
+
+  it("counts a run's admitted inbox entries as pending past the report limit until they are handled", async () => {
+    const root = createSystemRoot();
+    const inbox = path.join(root, "memory", "inbox");
+    emptyFiles(inbox, PENDING_ENTRIES_MAX + 350);
+    const reported = new Set(pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root))));
+    // Entries a check stopped at the limit leaves out, as admitted entries are
+    // left out once files arriving during the run are listed ahead of them.
+    const leftOut = fs
+      .readdirSync(inbox)
+      .map((name) => `inbox:${name}`)
+      .filter((key) => !reported.has(key));
+    expect(leftOut).toHaveLength(350);
+    const admitted = [...[...reported].slice(0, 50), ...leftOut];
+    emptyFiles(inbox, 40, "arrived");
+    const check = async () =>
+      pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root), [], { admittedPendingKeys: admitted }));
+
+    // Nothing handled: every admitted entry is still pending, so no progress.
+    const nothingHandled = await check();
+    expect(admitted.filter((key) => !nothingHandled.includes(key))).toEqual([]);
+    expect(verifiedEngramProgress(admitted, nothingHandled)).toBe(false);
+    // The admitted entries are reported on top of the limit, and nothing else is.
+    expect(nothingHandled.length).toBeLessThanOrEqual(PENDING_ENTRIES_MAX + leftOut.length);
+
+    // Five handled, three of them left out of the plain report: progress, and
+    // only those five are gone.
+    const handled = [...admitted.slice(0, 2), ...leftOut.slice(0, 3)];
+    for (const key of handled) {
+      fs.rmSync(path.join(inbox, key.slice("inbox:".length)));
+    }
+    const fiveHandled = await check();
+    expect(admitted.filter((key) => !fiveHandled.includes(key)).toSorted()).toEqual(handled.toSorted());
+    expect(verifiedEngramProgress(admitted, fiveHandled)).toBe(true);
+  });
+
+  it("counts a run's admitted zone files as pending past the report limit until they are filed or gone", async () => {
+    const root = createSystemRoot();
+    const zone = withUserZoneSettings(root);
+    emptyFiles(zone, PENDING_ENTRIES_MAX + 350);
+    const reported = new Set(pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root))));
+    const leftOut = fs
+      .readdirSync(zone)
+      .map((name) => `zone:user:user/${name}`)
+      .filter((key) => !reported.has(key));
+    expect(leftOut).toHaveLength(350);
+    const admitted = [...[...reported].slice(0, 50), ...leftOut];
+    const check = async () =>
+      pendingWorkSnapshot(await memorySystemPendingWork(rowFor(root), [], { admittedPendingKeys: admitted }));
+
+    const nothingHandled = await check();
+    expect(admitted.filter((key) => !nothingHandled.includes(key))).toEqual([]);
+    expect(verifiedEngramProgress(admitted, nothingHandled)).toBe(false);
+
+    // One left-out file filed in the manifest, another removed: both handled.
+    const [filed, removed] = leftOut.map((key) => key.slice("zone:user:".length));
+    fs.writeFileSync(path.join(zone, ".organized.json"), JSON.stringify([filed]));
+    fs.rmSync(path.join(root, "memory", ...removed.split("/")));
+    const twoHandled = await check();
+    expect(admitted.filter((key) => !twoHandled.includes(key)).toSorted()).toEqual(
+      [`zone:user:${filed}`, `zone:user:${removed}`].toSorted(),
+    );
+    expect(verifiedEngramProgress(admitted, twoHandled)).toBe(true);
   });
 
   it("reads nothing a Space root names once its agent swaps the root for a link", async () => {

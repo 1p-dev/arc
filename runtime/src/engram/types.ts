@@ -382,11 +382,16 @@ export type EngramRuntimeAdapter = {
     | null
     | Promise<import("../memory-spaces/provider.js").MemorySpaceBaselineMaintenanceResult | null>;
   resolveTargetBinding: (slug: string) => EngramTargetBinding | Promise<EngramTargetBinding>;
-  /** `signal` stops the check between entries (the scan's deadline); only the check without a binding reads it. */
+  /**
+   * `signal` stops the check between entries (the scan's deadline); only the
+   * check without a binding reads it. `admittedPendingKeys` are the keys a run
+   * was admitted for, at its completion: each one still pending is reported
+   * however many entries its inbox or zone holds (`MemorySpacePendingOptions`).
+   */
   inspectPending: (
     slug: string,
     targetBinding?: EngramTargetBinding,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; admittedPendingKeys?: readonly string[] },
   ) => EngramPendingWork | Promise<EngramPendingWork>;
   launch: (request: EngramLaunchRequest) => Promise<{ agentRunId: string }>;
   injectHealthCheck: (params: {

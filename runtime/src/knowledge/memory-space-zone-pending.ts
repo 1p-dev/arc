@@ -9,14 +9,15 @@
  * `memory-space-organized-manifest.ts`.
  */
 
-import { PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
+import { pendingEntryLimit } from "./memory-space-directory-listing.js";
 import { readOrganizedManifest } from "./memory-space-organized-manifest.js";
 import { walkZoneFiles, zoneTarget } from "./memory-space-zone-walk.js";
 
 /**
  * The files under a zone that its manifest does not list, as memory-root-relative
- * paths in directory order, at most `PENDING_ENTRIES_MAX` of them (the walk stops
- * there). `ownsPath`
+ * paths in directory order, at most `PENDING_ENTRIES_MAX` of them and then any of
+ * `admitted` (the files a run was admitted for here) the walk still meets
+ * (`pendingEntryLimit`); the walk stops once it can report no more. `ownsPath`
  * keeps out what belongs to a deeper zone or a nested Memory Space; the
  * manifest is read once the walk finds a file, so an empty zone never reads it.
  */
@@ -26,16 +27,21 @@ export async function organizeOnceNewFiles(
   zonePath: string,
   ownsPath: (relativeToMemory: string) => boolean,
   signal?: AbortSignal,
+  admitted: readonly string[] = [],
 ): Promise<string[]> {
   const target = zoneTarget(memRoot, zonePath);
+  const limit = pendingEntryLimit(admitted);
   const newFiles: string[] = [];
   let manifest: Set<string> | undefined;
   await walkZoneFiles(systemRoot, target, ownsPath, signal, async (file) => {
-    manifest ??= await readOrganizedManifest(systemRoot, target);
-    if (!manifest.has(file)) {
-      newFiles.push(file);
+    if (limit.admits(file)) {
+      manifest ??= await readOrganizedManifest(systemRoot, target);
+      if (!manifest.has(file)) {
+        newFiles.push(file);
+        limit.count();
+      }
     }
-    return newFiles.length < PENDING_ENTRIES_MAX;
+    return limit.more;
   });
   return newFiles;
 }

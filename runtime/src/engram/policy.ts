@@ -162,6 +162,13 @@ export function evaluateAutomaticEngramCandidate(params: {
  * Everything else is unchanged. A run that clears nothing still fails, a run
  * that clears some of its admitted work still passes, and an empty admitted set
  * still fails.
+ *
+ * `after` must name every admitted key that is still pending. One check reports
+ * a limited number of each inbox's or zone's entries (`PENDING_ENTRIES_MAX`),
+ * so the completion check asks for the admitted keys by name
+ * (`admittedPendingKeys`); read off a report stopped at the limit, entries that
+ * arrived during the run took the place of admitted, unhandled ones, and a run
+ * that handled nothing passed (#13).
  */
 export function verifiedEngramProgress(before: readonly string[], after: readonly string[]): boolean {
   const admitted = new Set(before);

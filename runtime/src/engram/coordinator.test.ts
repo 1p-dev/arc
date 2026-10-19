@@ -2015,7 +2015,11 @@ describe("Engram coordinator safety loop", () => {
     coordinator.endOperation(lease.id);
     await expect(completion).resolves.toMatchObject({ status: "completed", pendingAfter: 0 });
 
-    expect(inspectPending).toHaveBeenCalledWith("legal-memory", targetBinding("legal-memory"));
+    // The run's admitted keys are asked for by name, so entries arriving past the
+    // report limit cannot take their place and read as progress (#13).
+    expect(inspectPending).toHaveBeenCalledWith("legal-memory", targetBinding("legal-memory"), {
+      admittedPendingKeys: ["inbox:legal-memory.md"],
+    });
     expect(() => coordinator.beginOperation(caller)).toThrow("engram_completion_in_progress");
     coordinator.endOperation(lease.id);
   });
@@ -2172,7 +2176,9 @@ describe("Engram coordinator safety loop", () => {
       status: "faulted",
       message: expect.stringContaining("engram_target_binding_changed"),
     });
-    expect(inspectPending).toHaveBeenCalledWith("legal-memory", original);
+    expect(inspectPending).toHaveBeenCalledWith("legal-memory", original, {
+      admittedPendingKeys: ["inbox:legal-memory.md"],
+    });
     expect(getEngramRun(run.id, db)?.status).toBe("running");
     await expect(
       coordinator.settlePersistedSleepCompletion({

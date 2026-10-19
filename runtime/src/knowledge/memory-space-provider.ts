@@ -12,6 +12,7 @@ import { MemorySpacePermanentFaultError, MemorySpaceTransientFaultError } from "
 import type {
   MemorySpaceDescriptor,
   MemorySpacePendingInputs,
+  MemorySpacePendingOptions,
   MemorySpaceProvider,
   MemorySpaceSelector,
   MemorySpaceSnapshot,
@@ -378,10 +379,13 @@ function indexedRoot(row: MemorySystemRow): string {
   return relative || ".";
 }
 
-async function snapshot(row: MemorySystemRow): Promise<MemorySpaceSnapshot> {
+async function snapshot(row: MemorySystemRow, options: MemorySpacePendingOptions = {}): Promise<MemorySpaceSnapshot> {
   const settings = readSettingsForSleep(row.system_root);
   const nestedRoots = resolveNestedMemorySystemRoots(row);
-  const pending = pendingInputs(row, await memorySystemPendingWork(row, nestedRoots));
+  const pending = pendingInputs(
+    row,
+    await memorySystemPendingWork(row, nestedRoots, { admittedPendingKeys: options.admittedPendingKeys }),
+  );
   const address = await workspaceAddress(row);
   const foldSourceId = resolveMemorySystemFoldSourceId(row);
   if (!foldSourceId) {
@@ -514,9 +518,9 @@ async function withMutationLocks<T>(keys: readonly string[], operation: () => Pr
 export function createMemorySpaceProvider(): MemorySpaceProvider {
   return {
     listSpaces: () => listMemorySystems().map(descriptor),
-    async getSnapshot(selector) {
+    async getSnapshot(selector, options) {
       const row = rowForSelector(selector);
-      return row ? await withTargetFaultBoundary(row, () => snapshot(row)) : null;
+      return row ? await withTargetFaultBoundary(row, () => snapshot(row, options)) : null;
     },
     async maintainBaseline(request) {
       const row = requireRow(request.selector);
@@ -531,7 +535,13 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
       const row = requireRow(selector);
       return await withTargetFaultBoundary(row, async () => {
         const nestedRoots = resolveNestedMemorySystemRoots(row);
-        return pendingInputs(row, await memorySystemPendingWork(row, nestedRoots, { signal: options?.signal }));
+        return pendingInputs(
+          row,
+          await memorySystemPendingWork(row, nestedRoots, {
+            signal: options?.signal,
+            admittedPendingKeys: options?.admittedPendingKeys,
+          }),
+        );
       });
     },
     async searchContext(selector, request) {

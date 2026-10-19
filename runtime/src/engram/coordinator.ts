@@ -2897,7 +2897,12 @@ export class EngramCoordinator {
       if (!active.targetBinding) {
         throw new Error("engram_target_binding_missing");
       }
-      pending = await this.runtimeAdapter().inspectPending(active.slug, active.targetBinding);
+      // The admitted keys are checked as such: a check reports a limited number
+      // of each inbox's or zone's entries, and entries arriving during the run
+      // could otherwise take the place of admitted, unhandled ones (#13).
+      pending = await this.runtimeAdapter().inspectPending(active.slug, active.targetBinding, {
+        admittedPendingKeys: active.pendingSnapshot,
+      });
     } catch (error) {
       // Carry the classification through, exactly as the agent-supplied fault
       // above does. `applyAcceptedFault` isolates a permanent per-space fault

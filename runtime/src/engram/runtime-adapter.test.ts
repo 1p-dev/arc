@@ -277,6 +277,23 @@ describe("gateway Engram runtime adapter", () => {
     expect(harness.inspectPending).not.toHaveBeenCalled();
   });
 
+  it("asks the bound snapshot for a completing run's admitted keys by name (#13)", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const { runtime } = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime,
+      getProvider: () => harness.provider,
+    });
+    const admittedPendingKeys = ["inbox:admitted.md"];
+
+    await adapter.inspectPending(snapshot.slug, targetBindingFromMemorySpaceSnapshot(snapshot), {
+      admittedPendingKeys,
+    });
+
+    expect(harness.getSnapshot).toHaveBeenCalledWith({ slug: snapshot.slug }, { admittedPendingKeys });
+  });
+
   it("rejects a stale Memory Space provider contract before launch", async () => {
     const snapshot = memorySnapshot();
     const staleSnapshot = {
@@ -355,8 +372,11 @@ describe("gateway Engram runtime adapter", () => {
     await expect(adapter.launch(request)).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(harness.getSnapshot).toHaveBeenCalledTimes(2);
-    expect(harness.getSnapshot).toHaveBeenNthCalledWith(1, { slug: snapshot.slug });
-    expect(harness.getSnapshot).toHaveBeenNthCalledWith(2, { slug: snapshot.slug });
+    // Both reads ask for the admitted keys by name, so an admitted entry past the
+    // provider's report limit is still found (#13).
+    const admittedPendingKeys = request.pending.pendingKeys;
+    expect(harness.getSnapshot).toHaveBeenNthCalledWith(1, { slug: snapshot.slug }, { admittedPendingKeys });
+    expect(harness.getSnapshot).toHaveBeenNthCalledWith(2, { slug: snapshot.slug }, { admittedPendingKeys });
     expect(transport.run).toHaveBeenCalledOnce();
     expect(transport.run).toHaveBeenCalledWith(
       expect.objectContaining({

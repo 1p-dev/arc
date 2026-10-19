@@ -104,8 +104,18 @@ function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
   };
 }
 
-async function requireSnapshot(provider: MemorySpaceProvider, slug: string): Promise<MemorySpaceSnapshot> {
-  const snapshot = await provider.getSnapshot({ slug });
+/**
+ * The Space's snapshot; given the keys a run was admitted for, its pending work
+ * reports each of them still pending, however many entries the Space holds.
+ */
+async function requireSnapshot(
+  provider: MemorySpaceProvider,
+  slug: string,
+  admittedPendingKeys?: readonly string[],
+): Promise<MemorySpaceSnapshot> {
+  const snapshot = await (admittedPendingKeys
+    ? provider.getSnapshot({ slug }, { admittedPendingKeys })
+    : provider.getSnapshot({ slug }));
   if (!snapshot) {
     throw new Error(`memory_space_not_found:${slug}`);
   }
@@ -273,14 +283,14 @@ export function createGatewayEngramRuntimeAdapter(params: {
       if (!targetBinding) {
         return toPendingWork(await provider().inspectPending({ slug }, options));
       }
-      const snapshot = await requireSnapshot(provider(), slug);
+      const snapshot = await requireSnapshot(provider(), slug, options?.admittedPendingKeys);
       assertEngramTargetBinding(snapshot, targetBinding);
       return toPendingWork(snapshot.pending);
     },
 
     async launch(request) {
       const memorySpaces = provider();
-      const snapshot = await requireSnapshot(memorySpaces, request.slug);
+      const snapshot = await requireSnapshot(memorySpaces, request.slug, request.pending.pendingKeys);
       assertEngramTargetBinding(snapshot, request.targetBinding);
       const initialCleanupAdmitted = request.pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
       if (!snapshot.pending.hasWork && !initialCleanupAdmitted) {
@@ -289,7 +299,7 @@ export function createGatewayEngramRuntimeAdapter(params: {
       const binding = targetBindingFromMemorySpaceSnapshot(snapshot);
       assertAllAdmittedPendingStillExist(snapshot, request.pending.pendingKeys);
 
-      const launchSnapshot = await requireSnapshot(memorySpaces, request.slug);
+      const launchSnapshot = await requireSnapshot(memorySpaces, request.slug, request.pending.pendingKeys);
       assertEngramTargetBinding(launchSnapshot, request.targetBinding);
       assertAllAdmittedPendingStillExist(launchSnapshot, request.pending.pendingKeys);
       const admittedLaunchSnapshot = admittedSnapshot(launchSnapshot, request.pending.pendingKeys);

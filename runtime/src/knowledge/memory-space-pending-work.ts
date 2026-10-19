@@ -32,6 +32,7 @@
 
 import { dirname, relative, resolve } from "node:path";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
+import { pendingEntryLimit } from "./memory-space-directory-listing.js";
 import { listPendingInboxEntries, type PendingInboxEntry } from "./memory-space-inbox-pending.js";
 import { organizeOnceNewFiles } from "./memory-space-zone-pending.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
@@ -50,7 +51,8 @@ export interface ZonePendingWork {
   zone: string;
   /** Files present in the zone but NOT yet in its `.organized.json` manifest,
    *  as memory-root-relative paths: what an organize-once pass would file,
-   *  at most `PENDING_ENTRIES_MAX` (`memory-space-directory-listing.ts`). */
+   *  at most `PENDING_ENTRIES_MAX` and then any admitted ones still there
+   *  (`pendingEntryLimit`, `memory-space-directory-listing.ts`). */
   newFiles: string[];
 }
 
@@ -59,11 +61,17 @@ export type { PendingInboxEntry } from "./memory-space-inbox-pending.js";
 export type PendingWorkOptions = {
   /** Stops the walk between entries; the walk then throws the signal's reason. */
   signal?: AbortSignal;
+  /**
+   * The pending keys a run was admitted for (`pendingWorkSnapshot`), at its
+   * launch and its completion: each one still pending is reported however
+   * many other entries its inbox or zone holds (`pendingEntryLimit`).
+   */
+  admittedPendingKeys?: readonly string[];
 };
 
 export interface PendingWork {
   inboxFiles: number;
-  /** Direct file entries of any type in the resolved inbox, sorted by filename; at most `PENDING_ENTRIES_MAX`. */
+  /** Direct file entries of any type in the resolved inbox, sorted by filename; at most `PENDING_ENTRIES_MAX`, then any admitted ones still there. */
   inboxEntries: PendingInboxEntry[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];
@@ -105,9 +113,21 @@ function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memory
     : memoryRelativePath;
 }
 
+const INBOX_KEY_PREFIX = "inbox:";
+
+function zoneKeyPrefix(zone: string): string {
+  return `zone:${zone}:`;
+}
+
+/** The entries `pendingWorkSnapshot` named with `prefix` among a run's admitted keys. */
+function admittedEntries(keys: readonly string[], prefix: string): string[] {
+  return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
 async function pendingInboxEntries(
   row: MemorySystemRow,
   excludedRoots: readonly string[],
+  admittedPendingKeys: readonly string[],
   signal: AbortSignal | undefined,
 ): Promise<PendingInboxEntry[]> {
   const inbox = memorySystemInboxPath(row);
@@ -115,7 +135,8 @@ async function pendingInboxEntries(
   if (targetPathIsExcluded(inboxRelative, excludedRoots)) {
     return [];
   }
-  const pending = await listPendingInboxEntries(row, inbox, signal);
+  const limit = pendingEntryLimit(admittedEntries(admittedPendingKeys, INBOX_KEY_PREFIX));
+  const pending = await listPendingInboxEntries(row, inbox, limit, signal);
   return pending.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -132,13 +153,13 @@ export async function memorySystemPendingWork(
   excludedRoots: readonly string[] = [],
   options: PendingWorkOptions = {},
 ): Promise<PendingWork> {
-  const { signal } = options;
+  const { signal, admittedPendingKeys = [] } = options;
   await readMemorySystemSleepContractAsync(row.system_root, "READ.md");
   const writeContract = await readMemorySystemSleepContractAsync(row.system_root, "WRITE.md");
   const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
   const settings = await readSettingsForSleepAsync(row.system_root);
   const inbox = memorySystemInboxPath(row);
-  const inboxEntries = await pendingInboxEntries(row, excludedRoots, signal);
+  const inboxEntries = await pendingInboxEntries(row, excludedRoots, admittedPendingKeys, signal);
   const inboxFiles = inboxEntries.length;
   const memRoot = dirname(inbox);
   const organizeOnce: ZonePendingWork[] = [];
@@ -164,6 +185,8 @@ export async function memorySystemPendingWork(
         zoneForPath(settings, file)?.path === zonePath &&
         !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
       signal,
+      // Only paths inside this zone: a zone named `a:b` gives keys that start `zone:a:`.
+      admittedEntries(admittedPendingKeys, zoneKeyPrefix(zonePath)).filter((file) => file.startsWith(`${zonePath}/`)),
     );
     if (newFiles.length > 0) {
       organizeOnce.push({ zone: zonePath, newFiles });
@@ -181,8 +204,8 @@ export async function memorySystemPendingWork(
 /** Stable keys used to prove whether a sleep pass actually consumed work. */
 export function pendingWorkSnapshot(pending: PendingWork): string[] {
   return [
-    ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
-    ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `zone:${zone.zone}:${name}`)),
+    ...pending.inboxEntries.map((entry) => `${INBOX_KEY_PREFIX}${entry.name}`),
+    ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `${zoneKeyPrefix(zone.zone)}${name}`)),
     ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
   ].toSorted();
 }
