@@ -1,4 +1,5 @@
 import HOST_ENV_SECURITY_POLICY_JSON from "./host-env-security-policy.json" with { type: "json" };
+import { PROXY_ENV_KEYS } from "./net/proxy-env.js";
 import { markPlayerOneExecEnv } from "./player-one-exec-env.js";
 
 const PORTABLE_ENV_VAR_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -72,6 +73,33 @@ function normalizeHostOverrideEnvVarKey(rawKey: string): string | null {
     return key;
   }
   return null;
+}
+
+/**
+ * Names that decide where the gateway's own outbound requests go, or whom they
+ * trust: certificate checking and extra CAs, the proxy variables undici and
+ * child processes read (net/proxy-env.ts owns those), and the hosts pi's Kimi
+ * Code module sends an OAuth refresh token to. Node reads
+ * NODE_TLS_REJECT_UNAUTHORIZED from process.env on every new connection, and a
+ * proxy dispatcher installed from process.env is process-wide and outlives the
+ * run that set it, so neither a config write (config/config-env-vars.ts) nor a
+ * skill's env (agents/skills/env-overrides.ts), which both reach the gateway's
+ * own process.env, may set them: only the host's environment does (#14
+ * security review). Not part of the exec policy above: a command an agent runs
+ * may still be given a proxy, which reaches only that child process.
+ */
+const OUTBOUND_TRUST_ENV_KEYS: ReadonlySet<string> = new Set([
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "NODE_EXTRA_CA_CERTS",
+  "NO_PROXY",
+  ...PROXY_ENV_KEYS.map((key) => key.toUpperCase()),
+  "KIMI_CODE_OAUTH_HOST",
+  "KIMI_OAUTH_HOST",
+]);
+
+export function isOutboundTrustEnvVarName(rawKey: string): boolean {
+  const key = normalizeEnvVarKey(rawKey);
+  return key !== null && OUTBOUND_TRUST_ENV_KEYS.has(key.toUpperCase());
 }
 
 export function isDangerousHostEnvVarName(rawKey: string): boolean {

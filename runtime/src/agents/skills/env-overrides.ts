@@ -1,6 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
-import { isDangerousHostEnvVarName } from "../../infra/host-env-security.js";
+import { isDangerousHostEnvVarName, isOutboundTrustEnvVarName } from "../../infra/host-env-security.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { sanitizeEnvVars, validateEnvVarValue } from "../sandbox/sanitize-env-vars.js";
 import { resolveSkillConfig } from "./config.js";
@@ -83,8 +83,15 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
   return patterns.some((pattern) => pattern.test(value));
 }
 
+// A skill's env is written into the gateway's own process.env for the run, so
+// the names that move or untrust the gateway's outbound requests (TLS checks,
+// proxies, OAuth hosts) are refused here as they are for config env (#14).
 function isAlwaysBlockedSkillEnvKey(key: string): boolean {
-  return isDangerousHostEnvVarName(key) || matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS);
+  return (
+    isDangerousHostEnvVarName(key) ||
+    isOutboundTrustEnvVarName(key) ||
+    matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)
+  );
 }
 
 function sanitizeSkillEnvOverrides(params: {

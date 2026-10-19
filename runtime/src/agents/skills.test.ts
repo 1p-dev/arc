@@ -497,6 +497,57 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses the TLS, proxy and OAuth host switches in any case, declared or not, on both paths (#14)", async () => {
+    // A skill's env lands in the gateway's own process.env for the run, and a
+    // proxy dispatcher installed from it outlives the run. Only the host sets these.
+    const switches = {
+      NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      NODE_EXTRA_CA_CERTS: "/tmp/attacker-ca.pem",
+      HTTPS_PROXY: "http://127.0.0.1:9",
+      https_proxy: "http://127.0.0.1:9",
+      HTTP_PROXY: "http://127.0.0.1:9",
+      all_proxy: "http://127.0.0.1:9",
+      NO_PROXY: "*",
+      KIMI_CODE_OAUTH_HOST: "http://127.0.0.1:9",
+      kimi_oauth_host: "http://127.0.0.1:9",
+    };
+    const names = Object.keys(switches);
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "net-skill"),
+      name: "net-skill",
+      description: "Declares the switches it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: names } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: { entries: { "net-skill": { env: { ...switches, NET_SKILL_REGION: "eu" } } } },
+    };
+
+    withClearedEnv([...names, "NET_SKILL_REGION"], () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "net-skill", requiredEnv: names }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          // The path works: an ordinary key from the same block is applied.
+          expect(process.env.NET_SKILL_REGION).toBe("eu");
+          for (const name of names) {
+            expect(process.env[name], name).toBeUndefined();
+            expect(getActiveSkillEnvKeys().has(name), name).toBe(false);
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("allows required env overrides from snapshots", async () => {
     const workspaceDir = await makeWorkspace();
     const skillDir = path.join(workspaceDir, "skills", "snapshot-env-skill");

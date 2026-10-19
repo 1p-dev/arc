@@ -3,9 +3,9 @@ import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
+  isOutboundTrustEnvVarName,
   normalizeEnvVarKey,
 } from "../infra/host-env-security.js";
-import { PROXY_ENV_KEYS } from "../infra/net/proxy-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { containsEnvVarReference } from "./env-substitution.js";
 import type { PlayerOneConfig } from "./types.js";
@@ -22,43 +22,16 @@ function isAwsDispatchSwitch(key: string): boolean {
 }
 
 /**
- * Variables that move where pi's Kimi Code OAuth module sends a refresh token
- * (#14). The runtime's own Kimi exchange ignores them; refusing them here keeps
- * a config write from pointing pi's module at a host of the writer's choosing.
+ * isOutboundTrustEnvVarName (infra/host-env-security.ts) also refuses the TLS
+ * trust and proxy switches and pi's Kimi OAuth host overrides; the skill env
+ * path refuses the same names through the same predicate.
  */
-const OAUTH_ENDPOINT_OVERRIDES: ReadonlySet<string> = new Set(["KIMI_CODE_OAUTH_HOST", "KIMI_OAUTH_HOST"]);
-
-function isOAuthEndpointOverride(key: string): boolean {
-  return OAUTH_ENDPOINT_OVERRIDES.has(key.toUpperCase());
-}
-
-/**
- * Switches that decide which certificates every outbound TLS connection trusts
- * and which host it goes through, OAuth token exchanges included: certificate
- * checking, extra CAs and the proxy variables undici and child processes read
- * (infra/net/proxy-env.ts owns those names). Setting NODE_TLS_REJECT_UNAUTHORIZED
- * in process.env turns verification off for every later fetch, so a config write
- * must not reach any of them (#14 security review). They stay the host's to set
- * in its own environment.
- */
-const TRANSPORT_TRUST_SWITCHES: ReadonlySet<string> = new Set([
-  "NODE_TLS_REJECT_UNAUTHORIZED",
-  "NODE_EXTRA_CA_CERTS",
-  "NO_PROXY",
-  ...PROXY_ENV_KEYS.map((key) => key.toUpperCase()),
-]);
-
-function isTransportTrustSwitch(key: string): boolean {
-  return TRANSPORT_TRUST_SWITCHES.has(key.toUpperCase());
-}
-
 function isBlockedConfigEnvVar(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
     isDangerousHostEnvOverrideVarName(key) ||
     isAwsDispatchSwitch(key) ||
-    isOAuthEndpointOverride(key) ||
-    isTransportTrustSwitch(key)
+    isOutboundTrustEnvVarName(key)
   );
 }
 

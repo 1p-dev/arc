@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
+  isOutboundTrustEnvVarName,
   normalizeEnvVarKey,
   sanitizeHostExecEnv,
   sanitizeHostExecEnvWithDiagnostics,
@@ -36,6 +37,33 @@ async function runGitLsRemote(gitPath: string, target: string, env: NodeJS.Proce
     child.once("close", () => resolve());
   });
 }
+
+describe("isOutboundTrustEnvVarName (#14)", () => {
+  it("names the TLS, proxy and OAuth host switches in any case and with stray spaces", () => {
+    for (const name of [
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "node_tls_reject_unauthorized",
+      "NODE_EXTRA_CA_CERTS",
+      "HTTPS_PROXY",
+      "https_proxy",
+      "Http_Proxy",
+      "ALL_PROXY",
+      "no_proxy",
+      " KIMI_CODE_OAUTH_HOST ",
+      "kimi_oauth_host",
+    ]) {
+      expect(isOutboundTrustEnvVarName(name), name).toBe(true);
+    }
+  });
+
+  it("leaves ordinary names alone, and stays out of the exec policy", () => {
+    for (const name of ["OPENROUTER_API_KEY", "PROXY", "HTTPS_PROXY_URL", "KIMI_API_KEY", "", "  "]) {
+      expect(isOutboundTrustEnvVarName(name), name).toBe(false);
+    }
+    // A command an agent runs may still be handed a proxy: only its own child sees it.
+    expect(isDangerousHostEnvVarName("HTTPS_PROXY")).toBe(false);
+  });
+});
 
 describe("isDangerousHostEnvVarName", () => {
   it("matches dangerous keys and prefixes case-insensitively", () => {
