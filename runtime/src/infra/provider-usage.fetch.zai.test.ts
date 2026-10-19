@@ -3,6 +3,21 @@ import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-u
 import { fetchZaiUsage } from "./provider-usage.fetch.zai.js";
 
 describe("fetchZaiUsage", () => {
+  it("bounds reading the reply by its deadline, not only the headers", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const mockFetch = createProviderUsageFetch(async (_url, init) => {
+      requestSignal = init?.signal ?? undefined;
+      // Headers arrive at once; the body never finishes.
+      return new Response(new ReadableStream({ start() {} }), { status: 200 });
+    });
+
+    await expect(fetchZaiUsage("key", 20, mockFetch)).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "Z.AI usage timed out after 20ms",
+    });
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
   it("returns HTTP errors for failed requests", async () => {
     const mockFetch = createProviderUsageFetch(async () => makeResponse(503, "unavailable"));
     const result = await fetchZaiUsage("key", 5000, mockFetch);

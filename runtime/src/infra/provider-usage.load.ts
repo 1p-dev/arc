@@ -13,14 +13,9 @@ import {
 } from "./provider-usage.fetch.js";
 import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
 import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
-import {
-  DEFAULT_TIMEOUT_MS,
-  ignoredErrors,
-  PROVIDER_LABELS,
-  usageProviders,
-  withTimeout,
-} from "./provider-usage.shared.js";
+import { DEFAULT_TIMEOUT_MS, ignoredErrors, PROVIDER_LABELS, usageProviders } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 async function fetchCopilotUsageFallback(
   token: string,
@@ -282,21 +277,29 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
         ),
         auth,
       );
+      // Stop waiting a second past the provider's own request deadlines. Only this
+      // outer deadline reads as "Timeout"; a request that timed out keeps its message.
+      let outer: AbortSignal | undefined;
       try {
         return await withTimeout(
-          fetchProviderUsageSnapshot({
-            auth,
-            config,
-            env,
-            agentDir: opts.agentDir,
-            workspaceDir: opts.workspaceDir,
-            timeoutMs,
-            fetchFn,
-          }),
-          timeoutMs + 1000,
-          timeoutSnapshot,
+          (signal) => {
+            outer = signal;
+            return fetchProviderUsageSnapshot({
+              auth,
+              config,
+              env,
+              agentDir: opts.agentDir,
+              workspaceDir: opts.workspaceDir,
+              timeoutMs,
+              fetchFn,
+            });
+          },
+          { timeoutMs: timeoutMs + 1000, label: `${auth.provider} usage read` },
         );
       } catch (error) {
+        if (outer?.aborted && error === outer.reason) {
+          return timeoutSnapshot;
+        }
         return stampAccountIdentity(
           stampProviderIssue(
             {

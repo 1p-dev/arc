@@ -1,6 +1,7 @@
-import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
+import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageBalance, ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 // Kimi Code's two services (China, the default for a connection that names no
 // host, and Overseas), each answering usage for its own accounts only.
@@ -173,6 +174,19 @@ export async function fetchKimiCodeUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout((signal) => readKimiCodeUsage(apiKey, configuredBaseUrl, fetchFn, signal), {
+    timeoutMs,
+    label: "Kimi usage",
+  });
+}
+
+async function readKimiCodeUsage(
+  apiKey: string,
+  configuredBaseUrl: string | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
   const endpoint = resolveKimiCodeUsageEndpoint(configuredBaseUrl);
   if (!endpoint) {
     return {
@@ -181,18 +195,14 @@ export async function fetchKimiCodeUsage(
       windows: [],
     };
   }
-  const res = await fetchJson(
-    endpoint,
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        Accept: "application/json",
-      },
+  const res = await fetchFn(endpoint, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
     },
-    timeoutMs,
-    fetchFn,
-  );
+    signal,
+  });
 
   if (!res.ok) {
     return buildUsageHttpErrorSnapshot({

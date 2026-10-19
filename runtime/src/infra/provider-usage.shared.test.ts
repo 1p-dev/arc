@@ -2,12 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  clampPercent,
-  resolveLegacyPiAgentAccessToken,
-  resolveUsageProviderId,
-  withTimeout,
-} from "./provider-usage.shared.js";
+import { clampPercent, resolveLegacyPiAgentAccessToken, resolveUsageProviderId } from "./provider-usage.shared.js";
 
 describe("provider-usage.shared", () => {
   afterEach(() => {
@@ -36,30 +31,6 @@ describe("provider-usage.shared", () => {
     { value: Number.POSITIVE_INFINITY, expected: 0 },
   ])("clamps usage percents for %j", ({ value, expected }) => {
     expect(clampPercent(value)).toBe(expected);
-  });
-
-  it("returns work result when it resolves before timeout", async () => {
-    await expect(withTimeout(Promise.resolve("ok"), 100, "fallback")).resolves.toBe("ok");
-  });
-
-  it("propagates work errors before timeout", async () => {
-    await expect(withTimeout(Promise.reject(new Error("boom")), 100, "fallback")).rejects.toThrow("boom");
-  });
-
-  it("returns fallback when timeout wins", async () => {
-    vi.useFakeTimers();
-    const late = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 50));
-    const result = withTimeout(late, 1, "fallback");
-    await vi.advanceTimersByTimeAsync(1);
-    await expect(result).resolves.toBe("fallback");
-  });
-
-  it("clears the timeout after successful work", async () => {
-    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
-
-    await expect(withTimeout(Promise.resolve("ok"), 100, "fallback")).resolves.toBe("ok");
-
-    expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
   });
 
   it("reads legacy pi auth tokens for known provider aliases", async () => {

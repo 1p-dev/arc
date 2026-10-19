@@ -1,6 +1,7 @@
-import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
+import { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
 import { PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 const MOONSHOT_AI_ORIGIN = "https://api.moonshot.ai";
 const MOONSHOT_CN_ORIGIN = "https://api.moonshot.cn";
@@ -41,6 +42,19 @@ export async function fetchMoonshotUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout((signal) => readMoonshotUsage(apiKey, configuredBaseUrl, fetchFn, signal), {
+    timeoutMs,
+    label: "Moonshot usage",
+  });
+}
+
+async function readMoonshotUsage(
+  apiKey: string,
+  configuredBaseUrl: string | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
   const endpoint = resolveMoonshotBalanceEndpoint(configuredBaseUrl);
   if (!endpoint) {
     return {
@@ -50,18 +64,14 @@ export async function fetchMoonshotUsage(
     };
   }
 
-  const res = await fetchJson(
-    endpoint.url,
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        Accept: "application/json",
-      },
+  const res = await fetchFn(endpoint.url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
     },
-    timeoutMs,
-    fetchFn,
-  );
+    signal,
+  });
   if (!res.ok) {
     return buildUsageHttpErrorSnapshot({
       provider: "moonshot",

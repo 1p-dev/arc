@@ -1,7 +1,8 @@
 import { isRecord } from "../utils.js";
-import { buildUsageHttpErrorSnapshot, fetchJson, parseFiniteNumber } from "./provider-usage.fetch.shared.js";
+import { buildUsageHttpErrorSnapshot, parseFiniteNumber } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 type MinimaxBaseResp = {
   status_code?: number;
@@ -289,19 +290,27 @@ export async function fetchMinimaxUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
-  const res = await fetchJson(
-    "https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains",
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "MM-API-Source": "Player One",
-      },
-    },
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout((signal) => readMinimaxUsage(apiKey, fetchFn, signal), {
     timeoutMs,
-    fetchFn,
-  );
+    label: "MiniMax usage",
+  });
+}
+
+async function readMinimaxUsage(
+  apiKey: string,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
+  const res = await fetchFn("https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains", {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "MM-API-Source": "Player One",
+    },
+    signal,
+  });
 
   if (!res.ok) {
     return buildUsageHttpErrorSnapshot({

@@ -52,22 +52,6 @@ export const ignoredErrors = new Set(["No credentials", "No token", "No API key"
 
 export const clampPercent = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
 
-export const withTimeout = async <T>(work: Promise<T>, ms: number, fallback: T): Promise<T> => {
-  let timeout: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<T>((resolve) => {
-        timeout = setTimeout(() => resolve(fallback), ms);
-      }),
-    ]);
-  } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-  }
-};
-
 export function resolveLegacyPiAgentAccessToken(env: NodeJS.ProcessEnv, providerIds: string[]): string | undefined {
   try {
     const authPath = path.join(resolveRequiredHomeDir(env, os.homedir), ".pi", "agent", "auth.json");

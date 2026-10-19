@@ -20,6 +20,22 @@ describe("provider-usage.load", () => {
     resolveProviderUsageSnapshotWithPlugin.mockResolvedValue(null);
   });
 
+  it("reads a provider that outlasts the outer deadline as Timeout, and stops waiting for it", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockImplementation(() => new Promise(() => {}));
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(200, {}));
+
+    const summary = await loadProviderUsageSummary({
+      now: usageNow,
+      timeoutMs: 20,
+      auth: [{ provider: "zai", token: "zai-token" }],
+      fetch: mockFetch as unknown as typeof fetch,
+      config: {} as never,
+    });
+
+    expect(summary.providers[0]).toMatchObject({ provider: "zai", error: "Timeout" });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it("loads supported snapshots without calling Gemini usage", async () => {
     const mockFetch = createProviderUsageFetch(async (url) => {
       if (url.includes("api.github.com/copilot_internal/user")) {

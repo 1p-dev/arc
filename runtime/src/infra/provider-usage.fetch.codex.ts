@@ -1,6 +1,7 @@
-import { buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
+import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 type CodexUsageWindow = {
   limit_window_seconds?: number;
@@ -114,6 +115,19 @@ export async function fetchCodexUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout((signal) => readCodexUsage(token, accountId, fetchFn, signal), {
+    timeoutMs,
+    label: "Codex usage",
+  });
+}
+
+async function readCodexUsage(
+  token: string,
+  accountId: string | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     "User-Agent": "CodexBar",
@@ -123,12 +137,7 @@ export async function fetchCodexUsage(
     headers["ChatGPT-Account-Id"] = accountId;
   }
 
-  const res = await fetchJson(
-    "https://chatgpt.com/backend-api/wham/usage",
-    { method: "GET", headers },
-    timeoutMs,
-    fetchFn,
-  );
+  const res = await fetchFn("https://chatgpt.com/backend-api/wham/usage", { method: "GET", headers, signal });
 
   if (!res.ok) {
     return buildUsageHttpErrorSnapshot({

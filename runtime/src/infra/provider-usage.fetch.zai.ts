@@ -1,6 +1,7 @@
-import { buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.shared.js";
+import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
+import { withTimeout } from "./timeout.js";
 
 type ZaiUsageResponse = {
   success?: boolean;
@@ -24,18 +25,26 @@ export async function fetchZaiUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
-  const res = await fetchJson(
-    "https://api.z.ai/api/monitor/usage/quota/limit",
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        Accept: "application/json",
-      },
-    },
+  // The deadline covers reading the reply, not only its headers.
+  return await withTimeout((signal) => readZaiUsage(apiKey, fetchFn, signal), {
     timeoutMs,
-    fetchFn,
-  );
+    label: "Z.AI usage",
+  });
+}
+
+async function readZaiUsage(
+  apiKey: string,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
+  const res = await fetchFn("https://api.z.ai/api/monitor/usage/quota/limit", {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
+    },
+    signal,
+  });
 
   if (!res.ok) {
     return buildUsageHttpErrorSnapshot({
