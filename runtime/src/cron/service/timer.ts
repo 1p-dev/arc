@@ -3,6 +3,7 @@ import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
+import { withTimeout } from "../../infra/timeout.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
@@ -32,7 +33,7 @@ import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
-import { isCronRunTimeoutError, resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
+import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -82,7 +83,6 @@ export async function executeJobCoreWithTimeout(
   // long enough for a cancellation to matter.
   const runAbortController = new AbortController();
   registerActiveRun(state, job.id, runAbortController);
-  let timeoutId: NodeJS.Timeout | undefined;
   // This function armed the ceiling, so it is the only place that knows which
   // ceiling fired. Stamping it here means a notice states the number that
   // actually stopped the run instead of re-deriving one from the job.
@@ -90,37 +90,40 @@ export async function executeJobCoreWithTimeout(
     result.errorKind === "timeout" && result.timeoutMs === undefined && typeof jobTimeoutMs === "number"
       ? { ...result, timeoutMs: jobTimeoutMs }
       : result;
+  // The run gets the registry's signal, not the deadline's: a cancel is waited
+  // for while the run winds down, and at the ceiling the run is aborted with the
+  // string reason it and its isolated agent read as this ceiling.
+  const run = executeJobCore(state, job, runAbortController.signal);
+  let ceiling: AbortSignal | undefined;
   try {
     if (typeof jobTimeoutMs !== "number") {
-      return withFiredCeiling(await executeJobCore(state, job, runAbortController.signal));
+      return withFiredCeiling(await run);
     }
     return withFiredCeiling(
-      await Promise.race([
-        executeJobCore(state, job, runAbortController.signal),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => {
-            runAbortController.abort(timeoutErrorMessage());
-            reject(new Error(timeoutErrorMessage()));
-          }, jobTimeoutMs);
-        }),
-      ]),
+      await withTimeout(
+        (signal) => {
+          ceiling = signal;
+          return run;
+        },
+        { timeoutMs: jobTimeoutMs, label: "cron job" },
+      ),
     );
   } catch (err) {
     // A cancelled run is not a failure, and a run this function stopped is a
     // timeout with a known ceiling. Both are classified here rather than left
     // for each caller to guess at from an AbortError -- which is how a gateway
-    // drain used to be reported to the owner as a ceiling it never hit.
+    // drain used to be reported to the owner as a ceiling it never hit. The
+    // ceiling is told by identity with this call's own deadline, never by a
+    // timeout-shaped error from inside the run.
     if (isCancelledRunReason(runAbortController.signal.reason)) {
       return abortedRunOutcome(runAbortController.signal.reason);
     }
-    if (isCronRunTimeoutError(err)) {
+    if (ceiling?.aborted && err === ceiling.reason) {
+      runAbortController.abort(timeoutErrorMessage());
       return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout", timeoutMs: jobTimeoutMs };
     }
     throw err;
   } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
     releaseActiveRun(state, job.id, runAbortController);
   }
 }

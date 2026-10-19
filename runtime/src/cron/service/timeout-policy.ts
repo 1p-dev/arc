@@ -21,19 +21,6 @@ export function timeoutErrorMessage(): string {
   return "cron: job execution timed out";
 }
 
-/**
- * True when a thrown value is THIS run's ceiling firing.
- *
- * Deliberately narrower than "was this an abort": a gateway drain, a shutdown
- * or a provider-level abort also arrives as an `AbortError`, and reporting one
- * of those to the owner as "stopped at its 600s ceiling" after twelve seconds
- * is a confident lie. The timeout race rejects with exactly this message, so
- * matching it is the honest test.
- */
-export function isCronRunTimeoutError(err: unknown): boolean {
-  return err instanceof Error && err.message === timeoutErrorMessage();
-}
-
 export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
   const configuredTimeoutMs =
     job.payload.kind === "agentTurn" && typeof job.payload.timeoutSeconds === "number"
