@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TimeoutError } from "../../infra/timeout.js";
 import {
   createBlockReplyContentKey,
   createBlockReplyPayloadKey,
@@ -75,5 +76,75 @@ describe("createBlockReplyPipeline dedup with threading", () => {
     // Final payload with no replyToId should be recognized as already sent
     expect(pipeline.hasSentPayload({ text: "response text" })).toBe(true);
     expect(pipeline.hasSentPayload({ text: "response text", replyToId: "other-id" })).toBe(true);
+  });
+});
+
+describe("createBlockReplyPipeline delivery deadline", () => {
+  it("aborts a delivery that outlasts its deadline with a plain AbortError and skips the rest", async () => {
+    const signals: AbortSignal[] = [];
+    const sent: string[] = [];
+    const pipeline = createBlockReplyPipeline({
+      onBlockReply: async (payload, options) => {
+        if (options?.abortSignal) {
+          signals.push(options.abortSignal);
+        }
+        if (payload.text === "slow") {
+          await new Promise(() => {});
+        }
+        sent.push(payload.text ?? "");
+      },
+      timeoutMs: 20,
+    });
+
+    pipeline.enqueue({ text: "slow" });
+    pipeline.enqueue({ text: "after" });
+    await pipeline.flush();
+
+    expect(pipeline.isAborted()).toBe(true);
+    expect(sent).toEqual([]);
+    // The outbound queue acks an aborted send only when it is an AbortError.
+    expect(signals[0]?.reason).toMatchObject({ name: "AbortError" });
+  });
+
+  it("goes on to the next block reply when a delivery fails with a timeout of its own", async () => {
+    const sent: string[] = [];
+    const pipeline = createBlockReplyPipeline({
+      onBlockReply: async (payload) => {
+        if (payload.text === "first") {
+          throw new TimeoutError("channel send", 5);
+        }
+        sent.push(payload.text ?? "");
+      },
+      timeoutMs: 5000,
+    });
+
+    pipeline.enqueue({ text: "first" });
+    pipeline.enqueue({ text: "second" });
+    await pipeline.flush();
+
+    expect(pipeline.isAborted()).toBe(false);
+    expect(sent).toEqual(["second"]);
+  });
+
+  it("arms no deadline for a timeoutMs of 0", async () => {
+    let release: (() => void) | undefined;
+    const sent: string[] = [];
+    const pipeline = createBlockReplyPipeline({
+      onBlockReply: async (payload) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          setTimeout(resolve, 50);
+        });
+        sent.push(payload.text ?? "");
+      },
+      timeoutMs: 0,
+    });
+
+    pipeline.enqueue({ text: "unhurried" });
+    await pipeline.flush();
+
+    expect(release).toBeTypeOf("function");
+    expect(pipeline.isAborted()).toBe(false);
+    expect(sent).toEqual(["unhurried"]);
   });
 });

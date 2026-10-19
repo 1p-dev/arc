@@ -1,5 +1,6 @@
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { logVerbose } from "../../globals.js";
+import { withTimeout } from "../../infra/timeout.js";
 import type { ReplyPayload } from "../types.js";
 import { createBlockReplyCoalescer } from "./block-reply-coalescer.js";
 import type { BlockStreamingCoalescing } from "./block-streaming.js";
@@ -52,23 +53,6 @@ export function createBlockReplyContentKey(payload: ReplyPayload): string {
   return JSON.stringify({ text: reply.trimmedText, mediaList: reply.mediaUrls });
 }
 
-const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number, timeoutError: Error): Promise<T> => {
-  if (!timeoutMs || timeoutMs <= 0) {
-    return promise;
-  }
-  let timer: NodeJS.Timeout | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(timeoutError), timeoutMs);
-  });
-  try {
-    return await Promise.race([promise, timeoutPromise]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-};
-
 export function createBlockReplyPipeline(params: {
   onBlockReply: (
     payload: ReplyPayload,
@@ -108,22 +92,29 @@ export function createBlockReplyPipeline(params: {
     }
     pendingKeys.add(payloadKey);
 
-    const timeoutError = new Error(`block reply delivery timed out after ${timeoutMs}ms`);
+    // The delivery gets its own signal, aborted with a plain AbortError once the
+    // deadline passes: the outbound queue acks an aborted send as an AbortError
+    // and would retry a send that failed with anything else, which here would
+    // land a late block reply out of order.
     const abortController = new AbortController();
+    let deadline: AbortSignal | undefined;
     sendChain = sendChain
       .then(async () => {
         if (aborted) {
           return false;
         }
         await withTimeout(
-          Promise.resolve(
-            onBlockReply(payload, {
-              abortSignal: abortController.signal,
-              timeoutMs,
-            }),
-          ),
-          timeoutMs,
-          timeoutError,
+          (signal) => {
+            deadline = signal;
+            return Promise.resolve(
+              onBlockReply(payload, {
+                abortSignal: abortController.signal,
+                timeoutMs,
+              }),
+            );
+          },
+          // A timeoutMs of 0 or less has always meant no deadline here.
+          { timeoutMs: timeoutMs > 0 ? timeoutMs : undefined, label: "block reply delivery" },
         );
         return true;
       })
@@ -136,7 +127,9 @@ export function createBlockReplyPipeline(params: {
         didStream = true;
       })
       .catch((err) => {
-        if (err === timeoutError) {
+        // Only this delivery's own deadline stops the rest; a send that timed out
+        // inside is a failed delivery like any other.
+        if (deadline?.aborted && err === deadline.reason) {
           abortController.abort();
           aborted = true;
           if (!didLogTimeout) {
