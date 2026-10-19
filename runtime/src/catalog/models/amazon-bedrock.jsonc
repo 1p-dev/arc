@@ -534,11 +534,17 @@
     // and twice passed a 180 s read timeout. But every response reported inputTokens 7, whatever the prompt, where
     // the Global profile reports the true count. pi-ai prices a turn from Converse's usage as it streams
     // (calculateCost), so the cost shown and recorded for a turn on this row counts 7 input tokens, not the prompt:
-    // it under-counts input, which is most of a long agentic turn's cost. The same usage sizes the thread, so the
-    // context gauge, the compaction warning and the tool-result context guard read a thread on this row as almost
-    // empty, and only the provider's own overflow error starts a compaction. Nothing corrects it: no row field
-    // adjusts a response's usage, and the Bedrock shaper changes only the request. Not checked: whether totalTokens
-    // or cacheReadInputTokens are true on this profile.
+    // it under-counts input, which is most of a long agentic turn's cost. The context gauge and the compaction
+    // warning size the thread from the same usage (derivePromptTokens, with no plausibility check), so they read a
+    // thread on this row as almost empty. pi-ai's estimateContextTokens (the last reply's usage plus an estimate of
+    // what follows) drives the maxTokens clamp and the output-allowance pause before dispatch
+    // (output-allowance-guard.ts). It reads the reply's totalTokens first, so it is fooled too unless this profile's
+    // totalTokens is true. If it is fooled, that pause never fires on this row, and the provider's overflow error,
+    // the demand-driven trigger every row relies on, is the only one left. The tool-result context guard is not
+    // fooled: it drops a measured size under half its own character estimate (MIN_PLAUSIBLE_MEASURED_TO_ESTIMATE in
+    // tool-result-context-guard.ts), so on a long thread it trims on the estimate. Nothing corrects the usage: no
+    // row field adjusts a response's usage, and the Bedrock shaper changes only the request. Not checked: whether
+    // totalTokens or cacheReadInputTokens are true on this profile.
     // Speed stays the Global row's borrowed 0: the check timed short answers on our own account, and the runbook lets
     // such timings cap a borrowed grade, never raise it.
     {
