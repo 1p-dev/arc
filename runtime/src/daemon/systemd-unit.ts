@@ -34,6 +34,21 @@ const SYSTEMD_LINE_BREAKS = /[\r\n]/;
 export const GATEWAY_SYSTEMD_MEMORY_MAX = "80%";
 export const GATEWAY_SYSTEMD_MEMORY_HIGH = "75%";
 
+/**
+ * The glibc allocator settings the container image sets (Dockerfile, beside
+ * MALLOC_ARENA_MAX): two arenas, and freed blocks of 128 KiB or more go back to
+ * the system instead of staying in the process. Without them a bare-metal
+ * gateway keeps its peak native memory for good. An operator's own value in
+ * the unit's environment wins. The bare-metal deploy
+ * (`scripts/deploy/remote/build-on-host.sh`) adds the same values as a drop-in
+ * to a unit that declares none; systemd-unit.malloc.test.ts pins that copy.
+ */
+export const GATEWAY_SYSTEMD_MALLOC_ENV: Readonly<Record<string, string>> = {
+  MALLOC_ARENA_MAX: "2",
+  MALLOC_TRIM_THRESHOLD_: "131072",
+  MALLOC_MMAP_THRESHOLD_: "131072",
+};
+
 function assertNoSystemdLineBreaks(value: string, label: string): void {
   if (SYSTEMD_LINE_BREAKS.test(value)) {
     throw new Error(`${label} cannot contain CR or LF characters.`);
@@ -77,7 +92,7 @@ export function buildSystemdUnit({
   assertNoSystemdLineBreaks(descriptionValue, "Systemd Description");
   const descriptionLine = `Description=${descriptionValue}`;
   const workingDirLine = workingDirectory ? `WorkingDirectory=${systemdEscapeArg(workingDirectory)}` : null;
-  const envLines = renderEnvLines(environment);
+  const envLines = renderEnvLines({ ...GATEWAY_SYSTEMD_MALLOC_ENV, ...environment });
   return [
     "[Unit]",
     descriptionLine,
