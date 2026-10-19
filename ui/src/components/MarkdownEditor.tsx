@@ -274,6 +274,12 @@ interface MarkdownEditorRootProps {
   value: string;
   readOnly?: boolean;
   onChange?: (markdown: string) => void;
+  /**
+   * Focus the editor once it is drawn (the default). A fresh editor has no selection, so Slate puts the caret at the
+   * start of the document and scrolls it into view: a surface that opens at the reader's place (the file tab) turns
+   * this off and places the caret itself.
+   */
+  autoFocus?: boolean;
   children: ReactNode;
 }
 
@@ -281,6 +287,7 @@ export function MarkdownEditorRoot({
   value,
   readOnly = false,
   onChange,
+  autoFocus = true,
   children,
 }: MarkdownEditorRootProps) {
   const editor = useMarkdownEditor(value);
@@ -318,9 +325,10 @@ export function MarkdownEditorRoot({
 
   // Auto-focus
   useEffect(() => {
+    if (!autoFocus) return;
     const t = setTimeout(() => editor.tf.focus({ edge: "end" }), 50);
     return () => clearTimeout(t);
-  }, [editor]);
+  }, [editor, autoFocus]);
 
   return (
     <Plate editor={editor} readOnly={readOnly} onChange={handleChange}>

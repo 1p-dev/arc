@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A text file in a tab can be edited and saved there (operator, 2026-10-13;
 // planning/panels ruling 33): Edit, Save and Cancel are on the band, Ctrl or
-// Cmd + S saves, the tab tells the agent through onSaved, and a change on
-// disk while editing is held, not loaded over the draft, and asked about.
+// Cmd + S saves and keeps editing, Save on the band saves and returns to the
+// file, the tab tells the agent through onSaved, and a change on disk while
+// editing is held, not loaded over the draft, and asked about.
 
 const mocks = vi.hoisted(() => ({
   jobsApi: {
@@ -54,7 +55,7 @@ afterEach(() => {
 });
 
 describe("editing a file in its tab", () => {
-  it("edits, saves with Ctrl+S through the workspace write, and tells the tab", async () => {
+  it("edits, saves with Ctrl+S through the workspace write, tells the tab, and keeps editing", async () => {
     const { band, onSaved } = renderInTab();
     await screen.findByTestId("file-viewer");
     fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
@@ -66,6 +67,19 @@ describe("editing a file in its tab", () => {
     });
     expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", "notes/todo.txt", btoa("hello world"));
     expect(onSaved).toHaveBeenCalledWith("notes/todo.txt");
+    expect(screen.getByRole("textbox", { name: "Edit todo.txt" })).toBe(field);
+  });
+
+  it("saves with Save on the band and returns to the file, showing what was saved", async () => {
+    const { band, onSaved } = renderInTab();
+    await screen.findByTestId("file-viewer");
+    fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit todo.txt" }), { target: { value: "hello world" } });
+    await act(async () => {
+      fireEvent.click(band().getByRole("button", { name: /^Save/ }));
+    });
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", "notes/todo.txt", btoa("hello world"));
+    expect(onSaved).toHaveBeenCalledWith("notes/todo.txt");
     expect(screen.getByTestId("file-viewer").textContent).toBe("hello world");
   });
 
@@ -73,8 +87,10 @@ describe("editing a file in its tab", () => {
     const { band } = renderInTab();
     await screen.findByTestId("file-viewer");
     fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
+    // Someone else's write: the bytes on disk are no longer the ones the editor started from.
+    mocks.jobsApi.downloadNamedWorkspaceFile.mockResolvedValueOnce({ contentBase64: btoa("hello from the agent"), mimeType: "text/plain" });
     act(() => mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: "ws1", payload: { paths: ["notes/todo.txt"] } }));
-    expect(band().getByRole("status").textContent).toBe("Changed on disk");
+    await waitFor(() => expect(band().getByRole("status").textContent).toBe("Changed on disk"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await act(async () => {
       fireEvent.click(band().getByRole("button", { name: /^Save/ }));

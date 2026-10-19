@@ -60,7 +60,7 @@ function renderInTab(path: string) {
   return { band: within(slot), onSaved };
 }
 
-/** Open the editor, type, save with Ctrl+S, and check the bytes written back. */
+/** Open the editor, type, save with Ctrl+S, and check the bytes written back. The editor stays open; its band is returned. */
 async function editAndSave(path: string, before: string, after: string) {
   const name = path.split("/").pop() ?? path;
   const { band, onSaved } = renderInTab(path);
@@ -74,6 +74,7 @@ async function editAndSave(path: string, before: string, after: string) {
   });
   expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", path, base64Of(after));
   expect(onSaved).toHaveBeenCalledWith(path);
+  return band;
 }
 
 beforeEach(() => {
@@ -102,7 +103,9 @@ describe("a text file of any kind is edited in its tab", () => {
 
   it("edits a Dockerfile, which has no extension and is served as octet-stream", async () => {
     serve("FROM node:22\nRUN npm ci\n", "application/octet-stream");
-    await editAndSave("Dockerfile", "FROM node:22\nRUN npm ci\n", "FROM node:24\nRUN npm ci\n");
+    const band = await editAndSave("Dockerfile", "FROM node:22\nRUN npm ci\n", "FROM node:24\nRUN npm ci\n");
+    // Saved, so leaving the editor asks nothing and shows the file as it now is.
+    fireEvent.click(band.getByRole("button", { name: "Cancel editing" }));
     expect(screen.getByTestId("file-viewer").dataset.mime).toBe("text/plain");
     expect(screen.getByTestId("file-viewer").textContent).toBe("FROM node:24\nRUN npm ci\n");
   });

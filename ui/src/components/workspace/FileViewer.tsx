@@ -10,6 +10,9 @@ import { isTextMime } from "@/lib/file-mime";
 import { canShowPdfInFrame, pdfDownloadName } from "@/lib/inline-pdf";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
+import { rehypeSourceRanges } from "@/lib/reading-anchor/rehype-source-ranges";
+import { lfOffsets } from "@/lib/reading-anchor/source-text";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
@@ -668,7 +671,7 @@ const FRONTMATTER_HEADLINE_KEYS = ["name", "title", "id", "slug"];
  * nested blocks and lists survive intact). Collapsed by default with the file's
  * name/title shown inline so it stays out of the way until wanted.
  */
-function FrontmatterBlock({ raw }: { raw: string }) {
+function FrontmatterBlock({ raw, range }: { raw: string; range: { start: number; end: number } }) {
   const [open, setOpen] = useState(false);
   const lines = useMemo(() => raw.replace(/\s+$/, "").split(/\r?\n/), [raw]);
   const { headline, fieldCount } = useMemo(() => {
@@ -688,7 +691,7 @@ function FrontmatterBlock({ raw }: { raw: string }) {
   }, [lines]);
 
   return (
-    <div className="not-prose mb-5 overflow-hidden rounded-md border border-border/60 bg-muted/40 font-mono text-xs">
+    <div className="not-prose mb-5 overflow-hidden rounded-md border border-border/60 bg-muted/40 font-mono text-xs" {...sourceRange(range.start, range.end)}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -776,11 +779,16 @@ export default function FileViewer({
     }
 
     const { frontmatter, body } = splitFrontmatter(content);
+    // Each block says where its text is in the file, so a file tab keeps the reader's place when it swaps this view
+    // for an editor and back (components/right-panel/reading-place.ts).
+    const bodyStart = content.length - body.length;
     return (
-      <div className={cn("h-full overflow-auto p-4", className)}>
+      <div className={cn("h-full overflow-auto p-4", className)} {...anchorScroller}>
         <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
-          {frontmatter != null && <FrontmatterBlock raw={frontmatter} />}
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</ReactMarkdown>
+          {frontmatter != null && <FrontmatterBlock raw={frontmatter} range={{ start: 0, end: lfOffsets(content)(bodyStart) }} />}
+          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSourceRanges(content, bodyStart)]} components={mdComponents}>
+            {body}
+          </ReactMarkdown>
         </div>
       </div>
     );
@@ -941,8 +949,8 @@ export default function FileViewer({
     }
 
     return (
-      <div className={cn("h-full overflow-auto", wideMode && "flex justify-center")}>
-        <pre className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className, wideMode && "max-w-[720px] w-full")}>
+      <div className={cn("h-full overflow-auto", wideMode && "flex justify-center")} {...anchorScroller}>
+        <pre data-source-text="" className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className, wideMode && "max-w-[720px] w-full")}>
           {content}
         </pre>
       </div>

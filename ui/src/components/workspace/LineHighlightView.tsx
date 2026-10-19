@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
+import { sourceRange } from "@/lib/reading-anchor/dom";
+import { lineRanges } from "@/lib/reading-anchor/source-text";
 
 /**
  * A text file with a range of lines highlighted and scrolled to: a search hit,
@@ -19,6 +21,8 @@ export default function LineHighlightView({
 }) {
   const targetRef = useRef<HTMLDivElement | null>(null);
   const lines = useMemo(() => content.split(/\r?\n/), [content]);
+  // Where each line is in the file, so the file tab keeps the reader's place when it opens the editor from here.
+  const ranges = useMemo(() => lineRanges(content), [content]);
   const last = Math.min(end ?? start, lines.length);
   const first = Math.min(start, lines.length);
 
@@ -51,8 +55,9 @@ export default function LineHighlightView({
                 key={n}
                 ref={n === first ? targetRef : undefined}
                 className={inRange ? "bg-brand-icon/10 -mx-4 px-4" : undefined}
+                {...sourceRange(ranges[i].start, ranges[i].end)}
               >
-                <span className="select-none inline-block w-12 pr-3 text-right text-muted-foreground/50">
+                <span aria-hidden="true" className="select-none inline-block w-12 pr-3 text-right text-muted-foreground/50">
                   {n}
                 </span>
                 <span className="whitespace-pre">{ln || " "}</span>

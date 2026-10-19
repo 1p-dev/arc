@@ -1,9 +1,11 @@
-import { Suspense } from "react";
+import { Suspense, useRef, type ReactNode } from "react";
 import { AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
 import CodeEditor from "@/components/workspace/CodeEditor";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { isCodeFile, isMarkdownFile } from "@/lib/file-edit";
+import { anchorScroller } from "@/lib/reading-anchor/dom";
 import type { MarkdownAssets } from "@/components/MarkdownEditor";
+import { useTextEditorAnchor } from "./text-editor-anchor";
 
 const FileTabRichEditor = lazyWithRetry(() =>
   import("./FileTabRichEditor").then((module) => ({ default: module.FileTabRichEditor })),
@@ -16,6 +18,8 @@ export type FileTabEditorMode = "rich" | "markdown";
  * editor with a switch to its raw text, code in the code editor, any other
  * text as plain text. The same editors the workspace file pop-up uses, laid
  * out for the tab; the pane owns the draft, saving and the band's buttons.
+ * Each editor opens at the reader's place (anchor-handoff.ts) and focuses
+ * itself there, so none of them is focused on mount.
  */
 export function FileTabEditor({
   value,
@@ -42,7 +46,6 @@ export function FileTabEditor({
       className="w-full resize-none bg-transparent font-mono text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
       placeholder="Edit file..."
       aria-label={`Edit ${fileName}`}
-      autoFocus
     />
   );
 
@@ -58,18 +61,29 @@ export function FileTabEditor({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex h-11 shrink-0 items-center justify-end gap-2 border-b border-border px-3">{toggle}</div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">{plain}</div>
+        <TextEditorScroller className="min-h-0 flex-1 overflow-y-auto px-6 py-6">{plain}</TextEditorScroller>
       </div>
     );
   }
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto px-4 py-4">
+    <TextEditorScroller className="h-full min-h-0 overflow-y-auto px-4 py-4">
       {isCodeFile(fileName, mimeType) ? (
-        <CodeEditor value={value} onChange={onChange} mimeType={mimeType} fileName={fileName} placeholder="Edit file..." autoFocus className="w-full" />
+        <CodeEditor value={value} onChange={onChange} mimeType={mimeType} fileName={fileName} placeholder="Edit file..." className="w-full" />
       ) : (
         plain
       )}
+    </TextEditorScroller>
+  );
+}
+
+/** The scroller a text box editor sits in, opened at the reader's place. */
+function TextEditorScroller({ className, children }: { className: string; children: ReactNode }) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  useTextEditorAnchor(scrollerRef);
+  return (
+    <div ref={scrollerRef} className={className} {...anchorScroller}>
+      {children}
     </div>
   );
 }

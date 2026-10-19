@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
+import { lineRanges } from "@/lib/reading-anchor/source-text";
 
 // Lazy-loaded highlight.js core. Imported once per page-life via a shared
 // promise so multiple CodeViewer instances don't trigger duplicate fetches.
@@ -151,6 +153,9 @@ export default function CodeViewer({ content, mimeType, fileName, className }: C
   };
 
   const gutterDigits = String(lines.length).length;
+  // Each row says where its line is in the file, so a file tab keeps the reader's place when it swaps this view for
+  // the editor and back. Not for JSON shown pretty-printed, whose rows are not the file's lines.
+  const rows = useMemo(() => (displayed === content ? lineRanges(content) : null), [displayed, content]);
 
   return (
     <div className={cn("relative h-full w-full overflow-hidden flex flex-col bg-transparent", className)}>
@@ -167,10 +172,10 @@ export default function CodeViewer({ content, mimeType, fileName, className }: C
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-auto" {...anchorScroller}>
         <div className={`hljs language-${language} font-mono text-[13px] leading-[1.6] !bg-transparent !p-0`}>
           {lines.map((line, i) => (
-            <div key={i} className="flex items-start">
+            <div key={i} className="flex items-start" {...(rows?.[i] ? sourceRange(rows[i].start, rows[i].end) : {})}>
               <span
                 aria-hidden
                 className="select-none pr-3 text-right text-muted-foreground/50 tabular-nums shrink-0"
