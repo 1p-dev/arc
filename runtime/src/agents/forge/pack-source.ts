@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { playerOneConfigHomePath } from "../../canon/paths.js";
+import { PYTHON_ISOLATED_FLAG, resolveSystemPython3 } from "../../infra/system-python.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
@@ -26,6 +27,16 @@ export class PackVerifyError extends Error {
  */
 function resolveScanSkillScript(): string {
   return playerOneConfigHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
+}
+
+/**
+ * The scanner runs as the gateway. It takes a fixed system python3, never one
+ * from PATH (whose first entries are the group-writable tools tree), and `-I`
+ * so a sitecustomize an agent principal drops on the image's PYTHONPATH cannot
+ * run inside it (#14 review). scan_skill.py imports only the standard library.
+ */
+export function buildSkillScanCommand(script: string, skillsDir: string): { command: string; args: string[] } {
+  return { command: resolveSystemPython3(), args: [PYTHON_ISOLATED_FLAG, script, skillsDir] };
 }
 
 /**
@@ -65,7 +76,8 @@ async function verifyUntrustedSkills(
     let err = "";
     let child;
     try {
-      child = spawn("python3", [script, skillsDir], { stdio: ["ignore", "pipe", "pipe"] });
+      const scan = buildSkillScanCommand(script, skillsDir);
+      child = spawn(scan.command, scan.args, { stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
       reject(new PackVerifyError(`could not launch python3 security scanner: ${textFromUnknown(e)}`));
       return;

@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FileIdentityStat } from "./file-identity.js";
+import { PYTHON_ISOLATED_FLAG, resolveSystemPython3 } from "./system-python.js";
 
 export type PinnedWriteInput =
   | { kind: "buffer"; data: string | Buffer; encoding?: BufferEncoding }
@@ -101,35 +101,15 @@ const LOCAL_PINNED_WRITE_PYTHON = [
   "    os.close(root_fd)",
 ].join("\n");
 
-const PINNED_WRITE_PYTHON_CANDIDATES = [
-  process.env.PLAYER_ONE_PINNED_WRITE_PYTHON,
-  "/usr/bin/python3",
-  "/opt/homebrew/bin/python3",
-  "/usr/local/bin/python3",
-].filter((value): value is string => Boolean(value));
-
 let cachedPinnedWritePython = "";
-
-function canExecute(binPath: string): boolean {
-  try {
-    fsSync.accessSync(binPath, fsSync.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function resolvePinnedWritePython(): string {
   if (cachedPinnedWritePython) {
     return cachedPinnedWritePython;
   }
-  for (const candidate of PINNED_WRITE_PYTHON_CANDIDATES) {
-    if (canExecute(candidate)) {
-      cachedPinnedWritePython = candidate;
-      return cachedPinnedWritePython;
-    }
-  }
-  cachedPinnedWritePython = "python3";
+  // PLAYER_ONE_PINNED_WRITE_PYTHON is host-only (config and skill env refuse it),
+  // so it is a trusted first choice ahead of the fixed system interpreters.
+  cachedPinnedWritePython = resolveSystemPython3([process.env.PLAYER_ONE_PINNED_WRITE_PYTHON]);
   return cachedPinnedWritePython;
 }
 
@@ -163,6 +143,7 @@ export async function runPinnedWriteHelper(params: {
   const child = spawn(
     resolvePinnedWritePython(),
     [
+      PYTHON_ISOLATED_FLAG,
       "-c",
       LOCAL_PINNED_WRITE_PYTHON,
       params.rootPath,

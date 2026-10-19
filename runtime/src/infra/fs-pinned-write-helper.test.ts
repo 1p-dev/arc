@@ -58,6 +58,45 @@ describe("fs pinned write helper", () => {
     },
   );
 
+  it.runIf(process.platform !== "win32")(
+    "runs isolated, so a sitecustomize on PYTHONPATH never loads in the gateway's python (#14)",
+    async () => {
+      // The image puts an agent-writable tools dir on PYTHONPATH. Without -I,
+      // python imports a sitecustomize it finds there at startup, as the gateway.
+      const root = await tempDirs.make("player-one-fs-pinned-root-");
+      const pyPath = await tempDirs.make("player-one-fs-pinned-pythonpath-");
+      const marker = path.join(pyPath, "pwned.txt");
+      await fs.writeFile(
+        path.join(pyPath, "sitecustomize.py"),
+        `open(${JSON.stringify(marker)}, "w").write("ran")
+`,
+        "utf8",
+      );
+      const savedPythonPath = process.env.PYTHONPATH;
+      process.env.PYTHONPATH = pyPath;
+      try {
+        await runPinnedWriteHelper({
+          rootPath: root,
+          relativeParentPath: "",
+          basename: "note.txt",
+          mkdir: true,
+          mode: 0o600,
+          input: { kind: "buffer", data: "hello" },
+        });
+      } finally {
+        if (savedPythonPath === undefined) {
+          delete process.env.PYTHONPATH;
+        } else {
+          process.env.PYTHONPATH = savedPythonPath;
+        }
+      }
+
+      await expect(fs.readFile(path.join(root, "note.txt"), "utf8")).resolves.toBe("hello");
+      // -I ignored PYTHONPATH, so the sitecustomize did not run.
+      await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
+
   it.runIf(process.platform !== "win32")("accepts streamed input", async () => {
     const root = await tempDirs.make("player-one-fs-pinned-root-");
     const sourcePath = path.join(await tempDirs.make("player-one-fs-pinned-src-"), "source.txt");
