@@ -4,18 +4,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   toAuth: vi.fn(),
-  kimiRefresh: vi.fn(),
   radiusRefresh: vi.fn(),
-}));
-
-vi.mock("@earendil-works/pi-ai/providers/kimi-coding", () => ({
-  kimiCodingProvider: () => ({
-    auth: {
-      oauth: {
-        refresh: mocks.kimiRefresh,
-      },
-    },
-  }),
 }));
 
 vi.mock("@earendil-works/pi-ai/providers/radius", () => ({
@@ -126,7 +115,7 @@ describe("refreshPiOAuthCredential", () => {
     expect(__testing.isConsumedPiOAuthRefreshError(provider, error)).toBe(true);
   });
 
-  it.each(["kimi-coding", "radius"])("marks only an invalid successful %s token exchange as consumed", (provider) => {
+  it.each(["radius"])("marks only an invalid successful %s token exchange as consumed", (provider) => {
     const tokenResponse = stagedRefreshError({
       stage: "credential_exchange",
       response: "invalid_success",
@@ -242,55 +231,17 @@ describe("refreshPiOAuthCredential", () => {
       httpStatus: 400,
     });
   });
-
-  it("keeps a bare Kimi 403 transient but rejects explicit dead-refresh evidence", async () => {
-    const bareForbidden = stagedRefreshError({
-      stage: "credential_exchange",
-      response: "rejected",
-      status: 403,
-    });
-    mocks.kimiRefresh.mockRejectedValueOnce(bareForbidden);
-
-    const transient = await refreshPiOAuthCredential("kimi-coding", {
-      access: "old-kimi-token",
-      refresh: "kimi-refresh-token",
-      expires: Date.now() - 60_000,
-    }).catch((cause: unknown) => cause);
-    expect(transient).toBe(bareForbidden);
-    expect(transient).not.toHaveProperty("oauthRefreshCredentialRejected");
-
-    mocks.kimiRefresh.mockRejectedValueOnce(
-      stagedRefreshError({
-        stage: "credential_exchange",
-        response: "credential_rejected",
-        status: 403,
-      }),
-    );
-    await expect(
-      refreshPiOAuthCredential("kimi-coding", {
-        access: "old-kimi-token",
-        refresh: "kimi-refresh-token",
-        expires: Date.now() - 60_000,
-      }),
-    ).rejects.toMatchObject({ oauthRefreshCredentialRejected: true });
-  });
 });
 
 describe("pinned pi-ai OAuth refresh-stage patch", () => {
   const originalFetch = globalThis.fetch;
-  const originalKimiOauthHost = process.env.KIMI_CODE_OAUTH_HOST;
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    if (originalKimiOauthHost === undefined) {
-      delete process.env.KIMI_CODE_OAUTH_HOST;
-    } else {
-      process.env.KIMI_CODE_OAUTH_HOST = originalKimiOauthHost;
-    }
     vi.restoreAllMocks();
   });
 
-  // Anthropic, Codex and GitHub Copilot left this suite with #14: their refresh is
+  // Anthropic, Codex, GitHub Copilot and Kimi left this suite with #14: their refresh is
   // runtime-owned and pi's own flow refuses it (pi-oauth-refresh-guard.test.ts).
 
   it("distinguishes Radius discovery JSON from an invalid successful token response", async () => {
@@ -334,51 +285,6 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
       stage: "credential_exchange",
       response: "invalid_success",
       status: 200,
-    });
-  });
-
-  it("keeps a bare Kimi 403 transient and marks invalid_grant as credential rejection", async () => {
-    const { kimiCodingProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/kimi-coding")>(
-      "@earendil-works/pi-ai/providers/kimi-coding",
-    );
-    process.env.KIMI_CODE_OAUTH_HOST = "https://kimi.example";
-    const credential = {
-      type: "oauth" as const,
-      access: "expired-kimi-token",
-      refresh: "kimi-refresh-token",
-      expires: Date.now() - 60_000,
-    };
-
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ error: "temporarily_unavailable" }), {
-          status: 403,
-          headers: { "Content-Type": "application/json" },
-        }),
-    ) as typeof fetch;
-    const forbiddenOauth = kimiCodingProvider().auth.oauth;
-    expect(forbiddenOauth).toBeDefined();
-    const forbidden = await forbiddenOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(forbidden)).toEqual({
-      stage: "credential_exchange",
-      response: "rejected",
-      status: 403,
-    });
-
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ error: "invalid_grant" }), {
-          status: 403,
-          headers: { "Content-Type": "application/json" },
-        }),
-    ) as typeof fetch;
-    const invalidGrantOauth = kimiCodingProvider().auth.oauth;
-    expect(invalidGrantOauth).toBeDefined();
-    const invalidGrant = await invalidGrantOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(invalidGrant)).toEqual({
-      stage: "credential_exchange",
-      response: "credential_rejected",
-      status: 403,
     });
   });
 });

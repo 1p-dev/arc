@@ -4,6 +4,7 @@ import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import { refreshChutesTokens } from "./chutes-oauth.js";
 import { refreshGitHubCopilotTokens } from "./github-copilot-oauth-refresh.js";
+import { refreshKimiCodingTokens } from "./kimi-coding-oauth-refresh.js";
 import { refreshOpenAICodexTokens } from "./openai-codex-oauth-refresh.js";
 import { isPiOAuthProviderId, refreshPiOAuthCredential } from "./pi-native-providers.js";
 import type { RuntimeOwnedPiOAuthRefreshProvider } from "./pi-oauth-refresh-guard.js";
@@ -34,6 +35,7 @@ const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "
   chutes: refreshChutesTokens,
   "openai-codex": refreshOpenAICodexTokens,
   "github-copilot": refreshGitHubCopilotTokens,
+  "kimi-coding": refreshKimiCodingTokens,
 };
 
 function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {

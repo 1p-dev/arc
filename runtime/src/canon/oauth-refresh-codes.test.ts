@@ -39,7 +39,7 @@ describe("canon oauth refresh code vocabulary", () => {
     expect([...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted()).toEqual(expected);
   });
 
-  // The per-adapter terminal sets embedded in the pi dist patch (Radius, Kimi)
+  // The per-adapter terminal set embedded in the pi dist patch (Radius; Kimi's left with #14)
   // decide credential_rejected inside the patched provider modules and cannot
   // import this module. The mai live sim for #480 proved what a drifted copy
   // costs; when this test failed on 2026-08-20 both adapter sets were missing
@@ -47,7 +47,7 @@ describe("canon oauth refresh code vocabulary", () => {
   it("pins every terminal set embedded in the pi dist patch to the canon pi terminal set", () => {
     const patchSource = readPatchSource();
     const blocks = [...patchSource.matchAll(/TERMINAL_REFRESH_ERROR_CODES = new Set\(\[([\s\S]*?)\]\);/g)];
-    expect(blocks.length, "expected the Radius and Kimi terminal blocks in the patch").toBe(2);
+    expect(blocks.length, "expected the Radius terminal block in the patch").toBe(1);
     const canonical = [...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted();
     for (const block of blocks) {
       expect(codesInBlock(block[1])).toEqual(canonical);
