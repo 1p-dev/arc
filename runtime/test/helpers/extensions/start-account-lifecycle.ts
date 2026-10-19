@@ -32,13 +32,23 @@ export async function abortStartedAccount(params: { abort: AbortController; task
   await params.task;
 }
 
+/**
+ * vi.waitFor gives up after one second by default. Under a loaded battery lane a
+ * channel's start can take longer than that to reach its monitor (the Twitch test
+ * failed this way on 2026-10-19), so the wait allows ten.
+ */
+const STARTED_MOCKS_WAIT_MS = 10_000;
+
 export function waitForStartedMocks(...mocks: Array<ReturnType<typeof vi.fn>>) {
   return async () => {
-    await vi.waitFor(() => {
-      for (const mock of mocks) {
-        expect(mock).toHaveBeenCalledOnce();
-      }
-    });
+    await vi.waitFor(
+      () => {
+        for (const mock of mocks) {
+          expect(mock).toHaveBeenCalledOnce();
+        }
+      },
+      { timeout: STARTED_MOCKS_WAIT_MS },
+    );
   };
 }
 
