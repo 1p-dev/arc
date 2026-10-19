@@ -89,11 +89,12 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
 // A skill's env is written into the gateway's own process.env for the run, so
 // the names that move or untrust the gateway's outbound requests (TLS checks,
 // proxies, OAuth hosts) are refused here as they are for config env, and so
-// are AWS_BEDROCK_SKIP_AUTH, the Bedrock endpoint overrides and the AWS SDK's
-// config, credentials and container-credential sources, which every Bedrock
-// request reads from there (#14). The generic AWS_ENDPOINT_URL and the
-// other services' overrides (AWS_ENDPOINT_URL_S3) are still a skill's to set,
-// pending an operator ruling; config env refuses them all. The names that move
+// are AWS_BEDROCK_SKIP_AUTH, the Bedrock endpoint overrides, the generic
+// AWS_ENDPOINT_URL and the AWS SDK's config, credentials and
+// container-credential sources, which every Bedrock request reads from there
+// (#14). Other services' own overrides stay a skill's to set, so an
+// S3-compatible skill uses AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19);
+// config env refuses every endpoint override. The names that move
 // the state dir, the config file, the credential stores or the code the
 // gateway loads are refused too: a skill pointing PLAYER_ONE_STATE_DIR at its
 // workspace made the next config read load that workspace's .env, and what

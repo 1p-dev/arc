@@ -57,6 +57,7 @@ disable-model-invocation: true
 - **`skills.entries.<name>.config` with unknown keys.** The wrapper passes through, but the skill itself may reject. Read the skill's docs first.
 - **`skills.allowBundled: ["..."]` accidentally narrow.** Removing a bundled skill that another skill depends on causes silent runtime failures (the dependent skill loads but its references fail). Be intentional.
 - **`watch: true` in production with frequent file churn.** Causes constant reload pressure. Pair with a reasonable `watchDebounceMs` (500-2000).
+- **Gateway switches in `skills.entries.<name>.env`.** A skill's env is set in the gateway's own process for the run, so the gateway refuses the names that move its own traffic, credentials or files: the TLS and proxy variables, `AWS_BEDROCK_SKIP_AUTH`, the generic `AWS_ENDPOINT_URL` and every `AWS_ENDPOINT_URL_BEDROCK*`, the AWS config, credentials and container-credential sources, and the Player One state, config and code locations. The log names them: `Blocked skill env overrides for <skill>`. An S3-compatible skill sets `AWS_ENDPOINT_URL_S3`.
 
 ## Per-skill credentials
 

@@ -597,26 +597,29 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
-  it("refuses AWS_BEDROCK_SKIP_AUTH and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
+  it("refuses AWS_BEDROCK_SKIP_AUTH, the generic AWS_ENDPOINT_URL and every Bedrock endpoint override in any case, even when declared, on both paths (#14)", async () => {
     // Every Bedrock request reads these from the gateway's process.env, where a
     // skill's env lands for the run: skip-auth turns the bearer check and
-    // signing off, an endpoint override sends the request elsewhere.
+    // signing off, an endpoint override sends the request elsewhere, and the
+    // generic one reaches Bedrock when no Bedrock-specific override is set.
     const switches = {
       AWS_BEDROCK_SKIP_AUTH: "1",
       aws_bedrock_skip_auth: "1",
+      AWS_ENDPOINT_URL: "http://127.0.0.1:9",
+      aws_endpoint_url: "http://127.0.0.1:9",
       AWS_ENDPOINT_URL_BEDROCK_RUNTIME: "http://127.0.0.1:9",
       AWS_ENDPOINT_URL_BEDROCK: "http://127.0.0.1:9",
       AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME: "http://127.0.0.1:9",
       aws_endpoint_url_bedrock_runtime: "http://127.0.0.1:9",
     };
-    // Still a skill's to set until the operator rules on them; config env
-    // refuses both.
-    const pendingRuling = {
-      AWS_ENDPOINT_URL: "http://127.0.0.1:9",
+    // Another service's own override stays a skill's to set: an S3-compatible
+    // skill uses AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19). Config env
+    // refuses it.
+    const serviceOverrides = {
       AWS_ENDPOINT_URL_S3: "http://127.0.0.1:9",
     };
     const names = Object.keys(switches);
-    const allNames = [...names, ...Object.keys(pendingRuling)];
+    const allNames = [...names, ...Object.keys(serviceOverrides)];
     const workspaceDir = await makeWorkspace();
     await writeSkill({
       dir: path.join(workspaceDir, "skills", "aws-skill"),
@@ -626,7 +629,7 @@ describe("applySkillEnvOverrides", () => {
     });
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
     const config: PlayerOneConfig = {
-      skills: { entries: { "aws-skill": { env: { ...switches, ...pendingRuling } } } },
+      skills: { entries: { "aws-skill": { env: { ...switches, ...serviceOverrides } } } },
     };
 
     withClearedEnv(allNames, () => {
@@ -640,7 +643,7 @@ describe("applySkillEnvOverrides", () => {
       ]) {
         const restore = apply();
         try {
-          for (const [name, value] of Object.entries(pendingRuling)) {
+          for (const [name, value] of Object.entries(serviceOverrides)) {
             expect(process.env[name], name).toBe(value);
           }
           for (const name of names) {

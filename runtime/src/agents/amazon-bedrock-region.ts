@@ -167,27 +167,36 @@ export function bedrockGlobalProfileIdFor(id: string): string | undefined {
  * API key never travels while one is set, and the config's env block cannot
  * set them (config-env-vars.ts).
  */
-export const AWS_ENDPOINT_OVERRIDE_ENV = ["AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "AWS_ENDPOINT_URL"] as const;
+/** The AWS SDK's endpoint override for every service that has no override of its own. */
+export const AWS_ENDPOINT_URL_ENV = "AWS_ENDPOINT_URL";
+
+export const AWS_ENDPOINT_OVERRIDE_ENV = ["AWS_ENDPOINT_URL_BEDROCK_RUNTIME", AWS_ENDPOINT_URL_ENV] as const;
 
 /** True for a variable name that redirects an AWS SDK client's endpoint (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_<SERVICE>`). */
 export function isAwsEndpointOverrideEnvName(name: string): boolean {
   const upper = name.trim().toUpperCase();
-  return upper === "AWS_ENDPOINT_URL" || upper.startsWith("AWS_ENDPOINT_URL_");
+  return upper === AWS_ENDPOINT_URL_ENV || upper.startsWith(`${AWS_ENDPOINT_URL_ENV}_`);
 }
 
 /**
- * True for a name whose only effect is to move Bedrock traffic or take its
- * authentication off: AWS_BEDROCK_SKIP_AUTH (no bearer check, no signing) and
- * every Bedrock endpoint override (`AWS_ENDPOINT_URL_BEDROCK_RUNTIME`,
- * `AWS_ENDPOINT_URL_BEDROCK`, `AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME` and the
- * rest), in any case. Every Bedrock request reads them from the process
- * environment, so a skill's env, which is written into the gateway's own
- * process.env for a run, may not set them (agents/skills/env-overrides.ts).
- * The generic AWS_ENDPOINT_URL and other services' overrides are not in it.
+ * True for a name that moves Bedrock traffic or takes its authentication off:
+ * AWS_BEDROCK_SKIP_AUTH (no bearer check, no signing), every Bedrock endpoint
+ * override (`AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, `AWS_ENDPOINT_URL_BEDROCK`,
+ * `AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME` and the rest) and the generic
+ * AWS_ENDPOINT_URL, which reaches Bedrock whenever no Bedrock-specific
+ * override is set, in any case. Every Bedrock request reads them from the
+ * process environment, so a skill's env, which is written into the gateway's
+ * own process.env for a run, may not set them (agents/skills/env-overrides.ts).
+ * Other services' own overrides are not in it: an S3-compatible skill sets
+ * AWS_ENDPOINT_URL_S3 (operator ruling, 2026-10-19).
  */
 export function isBedrockDispatchEnvName(name: string): boolean {
   const upper = name.trim().toUpperCase();
-  return upper === AWS_BEDROCK_SKIP_AUTH_ENV || upper.startsWith("AWS_ENDPOINT_URL_BEDROCK");
+  return (
+    upper === AWS_BEDROCK_SKIP_AUTH_ENV ||
+    upper === AWS_ENDPOINT_URL_ENV ||
+    upper.startsWith(`${AWS_ENDPOINT_URL_ENV}_BEDROCK`)
+  );
 }
 
 /** Thrown when a Bedrock API key would be sent anywhere but a standard Bedrock runtime endpoint. */
