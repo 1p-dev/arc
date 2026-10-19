@@ -720,30 +720,45 @@ process.stdin.on("end", () => {
 
   it("routes a direct Slack config write through secret activation and channel restart", async () => {
     await withGatewayServer(async () => {
-      const { writeConfigFile: writeRuntimeConfigFile } =
-        await vi.importActual<typeof import("../config/config.js")>("../config/config.js");
-      const { getActiveSecretsRuntimeSnapshot } = await import("../secrets/runtime.js");
+      const { mutateConfigFile } = await import("../config/mutate.js");
       hoisted.applyChannelSourceConfig.mockClear();
       hoisted.providerManager.stopChannel.mockClear();
       hoisted.providerManager.startChannel.mockClear();
 
-      const currentConfig = getActiveSecretsRuntimeSnapshot()?.sourceConfig;
-      if (!currentConfig) {
-        throw new Error("expected an active secrets runtime snapshot");
-      }
-      await writeRuntimeConfigFile({
-        ...currentConfig,
-        channels: {
-          ...currentConfig.channels,
-          slack: {
-            enabled: true,
-            botToken: "test-token",
-            appToken: "test-app-token",
-          },
+      // Through the config transaction, which reads the file under the write
+      // lock, so the write carries its own baseline. The suite's first boot
+      // leaves config writers running in the background (`tools-denied`, the
+      // core-agent provisioning), and one that outlives that test writes into
+      // this test's config root. A candidate taken from the active secrets
+      // snapshot has no baseline here, because the harness mocks the boot read,
+      // so it was only ever written as a first create: once a straggler had
+      // created the file first, the write was refused with "no source baseline"
+      // (runtime-gateway-full-boot, v4.0.9 battery).
+      await mutateConfigFile(
+        (config) => {
+          config.channels = {
+            ...config.channels,
+            slack: {
+              enabled: true,
+              botToken: "test-token",
+              appToken: "test-app-token", // secret-scan-ok: synthetic test value
+            },
+          };
+          return true;
         },
-      });
+        { label: "slack-direct-write-test" },
+      );
 
-      expect(hoisted.applyChannelSourceConfig).toHaveBeenCalledTimes(1);
+      // A straggler's own write is routed here too, so count the routing that
+      // brings this write's Slack block in: exactly one.
+      const slackBlock = (config: unknown) =>
+        (config as { channels?: { slack?: { botToken?: unknown } } } | undefined)?.channels?.slack;
+      const routedThisWrite = hoisted.applyChannelSourceConfig.mock.calls.filter(
+        ([refresh]) =>
+          slackBlock(refresh.previousSourceConfig) === undefined &&
+          slackBlock(refresh.sourceConfig)?.botToken === "test-token",
+      );
+      expect(routedThisWrite).toHaveLength(1);
       expect(hoisted.providerManager.stopChannel).toHaveBeenCalledWith("slack");
       expect(hoisted.providerManager.startChannel).toHaveBeenCalledWith("slack");
     });
