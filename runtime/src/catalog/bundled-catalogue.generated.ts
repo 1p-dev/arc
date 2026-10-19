@@ -187,8 +187,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "696550eb5d850af958e7cf806a1f5a838f9102faf6188868c90e4c380038dfff",
-      "url": "amazon-bedrock.696550eb5d850af9.json"
+      "sha256": "f0114c0697945a181f8fc2730da7f49ded629d7aa497dbcaf6362bc5a72e2a9a",
+      "url": "amazon-bedrock.f0114c0697945a18.json"
     },
     {
       "id": "elevenlabs",
@@ -12321,7 +12321,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
-      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: the first time it sees a prompt, most of it is billed as a cache write ($4.125 per 1M tokens), and when the same prompt comes again, as a cache read ($0.33 per 1M).",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
     },
     {

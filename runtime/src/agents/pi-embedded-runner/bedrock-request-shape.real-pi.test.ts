@@ -394,7 +394,17 @@ describe("Bedrock usage through pi-ai's real Converse adapter", () => {
     return message;
   }
 
-  it("Kimi K3 (US): a prompt reported in the cache fields counts in full for every context reader, at the cache prices", async () => {
+  /** What pi-ai's maxTokens clamp, which the output-allowance pause reads, leaves for a reply after `message`. */
+  function room(model: Model<Api>, message: AssistantMessage, usage: Usage = message.usage): number {
+    const window = { ...model, contextWindow: 20_000 };
+    return clampMaxTokensToContext(
+      window,
+      { ...context, messages: [...context.messages, { ...message, usage }] },
+      20_000,
+    );
+  }
+
+  it("Kimi K3 (US): a prompt reported in the cache fields counts in full for every sizing and pricing reader, at the cache prices", async () => {
     const model = bedrockModel("us.moonshotai.kimi-k3");
     const cost = model.cost;
     for (const reported of [firstCall, repeatCall]) {
@@ -411,15 +421,24 @@ describe("Bedrock usage through pi-ai's real Converse adapter", () => {
       // The context gauge, the compaction warning and the tool-result context guard.
       expect(derivePromptTokens(normalizeUsage(message.usage)), label).toBe(promptTokens);
 
-      // pi-ai's estimateContextTokens, through the maxTokens clamp the output-allowance pause reads: the reply
-      // takes as much room as the same prompt reported as input, whether it reads totalTokens or sums the fields.
-      const window = { ...model, contextWindow: 20_000 };
-      const room = (usage: Usage) =>
-        clampMaxTokensToContext(window, { ...context, messages: [...context.messages, { ...message, usage }] }, 20_000);
-      const asInput = room({ ...message.usage, input: promptTokens, cacheRead: 0, cacheWrite: 0, totalTokens: 0 });
-      expect(room(message.usage), label).toBe(asInput);
-      expect(room({ ...message.usage, totalTokens: 0 }), label).toBe(asInput);
-      expect(room({ ...message.usage, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }), label).toBeGreaterThan(asInput);
+      // pi-ai's estimateContextTokens, through the maxTokens clamp: it reads Bedrock's own totalTokens, which this
+      // profile reports in full, so the reply takes as much room as the same prompt reported as input (the Global
+      // profile's shape), and more than the 7 input tokens alone would.
+      const output = message.usage.output;
+      const noCache = { cacheRead: 0, cacheWrite: 0 };
+      const asInput = room(model, message, {
+        ...message.usage,
+        ...noCache,
+        input: promptTokens,
+        totalTokens: promptTokens + output, // secret-scan-ok -- token count
+      });
+      expect(room(model, message), label).toBe(asInput);
+      const inputAlone = room(model, message, {
+        ...message.usage,
+        ...noCache,
+        totalTokens: message.usage.input + output, // secret-scan-ok -- token count
+      });
+      expect(inputAlone, label).toBeGreaterThan(asInput);
 
       // Cost: pi-ai's, recorded with the reply, and ours, recomputed from the usage, both at the row's cache rates.
       const expected =
@@ -431,6 +450,26 @@ describe("Bedrock usage through pi-ai's real Converse adapter", () => {
       expect(message.usage.cost.total, label).toBeCloseTo(expected, 12);
       expect(estimateUsageCost({ usage: normalizeUsage(message.usage), cost }), label).toBeCloseTo(expected, 12);
     }
+  });
+
+  it("Kimi K3 (US), a known limit: without Bedrock's totalTokens the clamp sizes the reply as input plus output and leaves out the cache fields", async () => {
+    // pi-ai's handleMetadata takes Bedrock's totalTokens or, when it is missing, input plus output, so on Converse
+    // calculateContextTokens never reaches its four-field sum. Every measured response carried totalTokens; this pins
+    // what a response without it would do.
+    const model = bedrockModel("us.moonshotai.kimi-k3");
+    const { inputTokens, outputTokens, cacheReadInputTokens, cacheWriteInputTokens } = firstCall;
+    const message = await reply(model, { inputTokens, outputTokens, cacheReadInputTokens, cacheWriteInputTokens });
+    expect(message.usage.totalTokens).toBe(inputTokens + outputTokens);
+
+    // The gauge, the compaction warning and the tool-result context guard still count the cache fields.
+    expect(derivePromptTokens(normalizeUsage(message.usage))).toBe(promptTokens);
+
+    // The clamp does not: it leaves room for the cached part of the prompt as if it were not in the thread.
+    const measured = room(model, message, {
+      ...message.usage,
+      totalTokens: firstCall.totalTokens, // secret-scan-ok -- token count
+    });
+    expect(room(model, message) - measured).toBe(cacheReadInputTokens + cacheWriteInputTokens);
   });
 });
 

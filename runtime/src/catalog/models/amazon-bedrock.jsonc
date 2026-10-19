@@ -541,15 +541,26 @@
     // prompt again gave inputTokens 7, cacheReadInputTokens 2004, cacheWriteInputTokens 0, outputTokens 40 and
     // totalTokens 2051 (751 ms); the Global profile gave inputTokens 2011, both cache fields 0, outputTokens 64 and
     // totalTokens 2075 (23,876 ms). So on both profiles totalTokens is input, output and both cache fields, and the
-    // prompt is 2011 tokens on either. Every reader counts the cache fields: pi-ai's Converse stream copies all five
-    // (bedrock-converse-stream.js, handleMetadata) and prices cacheRead and cacheWrite at this row's cache rates
-    // (calculateCost); the context gauge, the compaction warning and the tool-result context guard size the prompt
-    // as input plus both cache fields (derivePromptTokens, agents/usage.ts); and pi-ai's estimateContextTokens,
-    // behind the maxTokens clamp and the output-allowance pause (output-allowance-guard.ts), reads totalTokens, or
-    // those four fields summed when it is absent. So a turn on this row is sized in full and costed at AWS's rates,
-    // a first sending mostly at the cache-write price and a repeat mostly at the cache-read price. Compaction reads
-    // the first reply's cache fields as the provider's count of the fixed prompt (providerImmutablePrefixTokens), as
-    // it does on a Claude row. bedrock-request-shape.real-pi.test.ts pins these readers on the measured usage.
+    // prompt is 2011 tokens on either. That is one prompt sent twice in a row from one region. It does not show how
+    // long the cache lasts (AWS prices the write as a 30-minute one), whether a prompt must pass a size to be cached,
+    // whether a repeat that this profile routes to another of its regions reads the cache, or how a growing thread,
+    // where only the start repeats, splits between a write and a read.
+    // Every reader that sizes the thread or prices the turn counts the cache fields: pi-ai's Converse stream copies
+    // all five (bedrock-converse-stream.js, handleMetadata) and prices cacheRead and cacheWrite at this row's cache
+    // rates (calculateCost); the context gauge, the compaction warning and the tool-result context guard size the
+    // prompt as input plus both cache fields (derivePromptTokens, agents/usage.ts); and pi-ai's
+    // estimateContextTokens, behind the maxTokens clamp and the output-allowance pause (output-allowance-guard.ts),
+    // reads Bedrock's own totalTokens, which this profile reports in full. That pause depends on it: were totalTokens
+    // missing, handleMetadata would set it to input plus output, without the cache fields (55, not 2059, on the
+    // first call). Every measured response carried it. So a turn on this row is sized in full and costed at AWS's
+    // rates, most of a new prompt at the cache-write price and most of one sent again soon after at the cache-read
+    // price. Compaction reads the first reply's cache fields as the provider's count of the fixed prompt
+    // (providerImmutablePrefixTokens), as it does on a Claude row. bedrock-request-shape.real-pi.test.ts pins these
+    // readers on the measured usage, and the missing-totalTokens fallback as a known limit. Readers that take
+    // usage.input alone show 7 here, as they would on any caching row; they display or log it, or a guard drops it:
+    // the status line's "N in", the session's cumulative input, the context-search ranker's inputTokens, and the
+    // compactor's calibration sample (compactor-call.ts), which is past the 20 chars-per-token ceiling
+    // (tokenizer-calibration.ts) and so thrown away.
     // Speed stays the Global row's borrowed 0: the checks timed short answers on our own account, and the runbook
     // lets such timings cap a borrowed grade, never raise it.
     {
@@ -568,7 +579,8 @@
       // The Global row's grades and evidence: the same model, timed on Kimi's own API.
       "grades": { "power": 8, "speed": 0 },
       // The Global row's family: the same model and tokenizer. The third live check (above) counted one prompt as
-      // 2011 tokens on both profiles, so a count taken on one is exact for the other.
+      // 2011 tokens on both profiles, so a count taken on one is exact for the other. This row's compactor calls do
+      // not calibrate the family when the profile caches their prompt: they report input 7, and the sample is dropped.
       "tokenizerFamily": "amazon-bedrock-kimi-k3",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -586,7 +598,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
-      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: the first time it sees a prompt, most of it is billed as a cache write ($4.125 per 1M tokens), and when the same prompt comes again, as a cache read ($0.33 per 1M).",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html (read 2026-10-15): Nova 2
