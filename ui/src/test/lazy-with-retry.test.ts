@@ -164,15 +164,22 @@ describe("lazy components", () => {
   });
 
   it("all load through lazyWithRetry, never plain React.lazy", () => {
-    const offenders = sourceFiles(srcRoot)
-      .filter((file) => path.relative(srcRoot, file) !== path.join("lib", "lazyWithRetry.ts"))
-      .flatMap((file) =>
-        readFileSync(file, "utf8")
-          .split("\n")
-          .map((line, index) => ({ line, at: `${path.relative(srcRoot, file)}:${index + 1}` }))
-          .filter(({ line }) => /(^|[^\w.])(React\.)?lazy\s*\(/.test(line) && !/^\s*(\/\/|\*)/.test(line))
-          .map(({ at }) => at),
-      );
+    // Over a thousand files and a quarter of a million lines. Splitting every
+    // file and building a record per line took 0.8 s here and 18 s on a loaded
+    // battery runner, past vitest's 5 s (ui lane, v4.0.9). A file with no
+    // `lazy(` anywhere cannot hold an offending line, so only files with one
+    // are split.
+    const offenders = sourceFiles(srcRoot).flatMap((file) => {
+      const relative = path.relative(srcRoot, file);
+      if (relative === path.join("lib", "lazyWithRetry.ts")) return [];
+      const text = readFileSync(file, "utf8");
+      if (!/lazy\s*\(/.test(text)) return [];
+      return text
+        .split("\n")
+        .flatMap((line, index) =>
+          /(^|[^\w.])(React\.)?lazy\s*\(/.test(line) && !/^\s*(\/\/|\*)/.test(line) ? [`${relative}:${index + 1}`] : [],
+        );
+    });
     expect(offenders).toEqual([]);
   });
 });
