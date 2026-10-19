@@ -5,10 +5,13 @@
  * The document goes into a hidden frame sandboxed with `allow-same-origin` and
  * `allow-modals` and nothing else: no script runs inside it (an HTML file's
  * own scripts stay inert, as they do in the runtime's PDF render), so sharing
- * the app's origin gives the document no reach into the app. The same origin
- * is what lets this page wait for the frame's fonts and call its `print()`,
- * which `allow-modals` permits. The frame goes once the dialog has closed.
+ * the app's origin gives the document no reach into the app, and a content
+ * policy keeps it from loading anything but its own assets
+ * (`printContentPolicy`). The same origin is what lets this page wait for the
+ * frame's fonts and call its `print()`, which `allow-modals` permits. The
+ * frame goes once the dialog has closed.
  */
+import { withPrintContentPolicy } from "@/lib/print-document";
 
 /** How long a frame whose browser never says the dialog closed is kept, so a slow dialog is not printed blank. */
 const FALLBACK_REMOVAL_MS = 10 * 60_000;
@@ -20,7 +23,11 @@ function removeFrame(frame: HTMLIFrameElement): void {
   if (current === frame) current = null;
 }
 
-export function printDocument(html: string, title: string): Promise<void> {
+/**
+ * Print `html`. `assetOrigins` are the origins its own assets come from (the
+ * runtime's, for the signed workspace links); nothing else is loaded.
+ */
+export function printDocument(html: string, title: string, assetOrigins: readonly string[] = []): Promise<void> {
   // One print at a time: a frame left over from the last one goes.
   if (current) removeFrame(current);
   const frame = document.createElement("iframe");
@@ -32,7 +39,7 @@ export function printDocument(html: string, title: string): Promise<void> {
   frame.tabIndex = -1;
   // Off-screen with a real size: a frame with no box lays its document out at nothing in some browsers.
   frame.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0;opacity:0;pointer-events:none;";
-  frame.srcdoc = html;
+  frame.srcdoc = withPrintContentPolicy(html, assetOrigins);
   return new Promise<void>((resolve, reject) => {
     frame.addEventListener(
       "load",

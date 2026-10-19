@@ -138,11 +138,24 @@ describe("the print view of other files", () => {
 
 describe("printDocument", () => {
   it("prints from a hidden frame that runs no script, and removes the frame once the dialog has closed", async () => {
-    const printing = printDocument("<!DOCTYPE html><html><body><p>Hello</p></body></html>", "notes.md");
+    const printing = printDocument(
+      '<!DOCTYPE html><html><head><link rel="stylesheet" href="https://elsewhere.example/a.css"></head><body><p>Hello</p></body></html>',
+      "notes.md",
+      ["https://gateway.example"],
+    );
     const frame = document.querySelector<HTMLIFrameElement>("iframe[data-print-frame]");
     expect(frame).not.toBeNull();
     expect(frame?.getAttribute("sandbox")).toBe("allow-same-origin allow-modals");
     expect(frame?.srcdoc).toContain("<p>Hello</p>");
+    // Nothing loads but the document's own assets: the policy comes first in the head, before anything that loads.
+    const printed = new DOMParser().parseFromString(frame!.srcdoc, "text/html");
+    const policy = printed.head.firstElementChild;
+    expect(policy?.getAttribute("http-equiv")).toBe("Content-Security-Policy");
+    const directives = policy?.getAttribute("content") ?? "";
+    expect(directives).toContain("default-src 'none'");
+    expect(directives).toContain("img-src 'self' data: blob: https://gateway.example");
+    expect(directives).not.toContain("elsewhere.example");
+    expect(directives).not.toContain("script-src");
     const print = vi.fn();
     const win = frame!.contentWindow!;
     Object.defineProperty(win, "print", { value: print, configurable: true });

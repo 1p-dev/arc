@@ -94,11 +94,12 @@ export function useFileExportActions(source: FileExportSource): RowAction[] {
   const print = useCallback(async () => {
     if (kind !== "markdown" && kind !== "html" && kind !== "image" && kind !== "text") return;
     try {
-      await printDocument(await buildFilePrintDocument(kind, source), source.fileName);
+      const origins = baseUrl ? [new URL(baseUrl).origin] : [];
+      await printDocument(await buildFilePrintDocument(kind, source), source.fileName, origins);
     } catch (error) {
       toast.error(errorText(error, "The file could not be printed."));
     }
-  }, [kind, source]);
+  }, [kind, source, baseUrl]);
 
   const downloadPdf = useCallback(async () => {
     if (kind === "pdf") {

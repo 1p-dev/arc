@@ -1,8 +1,10 @@
 /**
  * An Office or OpenDocument file to PDF with headless LibreOffice, for a
- * workspace file's "Download as PDF". The PowerPoint formats go through the
- * preview's cached conversion instead (`../pptx-preview.ts`), so the download
- * is the PDF the preview already showed.
+ * workspace file's "Download as PDF", PowerPoint included. A deck does not go
+ * through the preview's cached conversion (`../pptx-preview.ts`): that opens
+ * the workspace file by its path a second after the path was checked, when an
+ * agent may have swapped it for a link, and caches what it read under the
+ * path (adversarial review, 2026-10-20).
  *
  * The converter never touches the workspace: the caller hands over the bytes
  * it read through the safe reader, and they are written into the run's own

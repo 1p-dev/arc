@@ -130,3 +130,38 @@ export function withPrintStylesheet(html: string): string {
   }
   return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
 }
+
+/**
+ * The content policy of the print frame (print-frame.ts). An agent can write
+ * the file being printed, and the frame shares the app's origin, so nothing in
+ * it may reach out: no script, and loads only from the app's own origin, the
+ * runtime's (the signed workspace links the view draws its pictures, styles
+ * and frames from), `data:` and the web fonts the app's styles name. A picture
+ * on another site prints as it would in the PDF, which has no network at all,
+ * and printing sends no beacon (adversarial review, 2026-10-20).
+ */
+export function printContentPolicy(assetOrigins: readonly string[]): string {
+  const assets = assetOrigins.join(" ");
+  return [
+    "default-src 'none'",
+    `img-src 'self' data: blob: ${assets}`,
+    `media-src 'self' ${assets}`,
+    `style-src 'self' 'unsafe-inline' ${assets} https://fonts.googleapis.com`,
+    `font-src 'self' data: ${assets} https://fonts.gstatic.com`,
+    `frame-src ${assets || "'none'"}`,
+  ]
+    .map((directive) => directive.trim())
+    .join("; ");
+}
+
+/** The print document with its content policy first in its head, before anything that loads. */
+export function withPrintContentPolicy(html: string, assetOrigins: readonly string[]): string {
+  if (typeof DOMParser === "undefined") return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const meta = doc.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = printContentPolicy(assetOrigins);
+  doc.head.insertBefore(meta, doc.head.firstChild);
+  return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
+}
+

@@ -41,14 +41,13 @@ export type WorkspacePdfConverterDeps = {
   chromiumPath: () => Promise<string | undefined>;
   renderHtml: (input: HtmlPdfInput) => Promise<Buffer>;
   convertOffice: (input: OfficePdfInput) => Promise<Buffer>;
-  renderPowerPoint: (absolutePath: string) => Promise<Buffer>;
   limits: WorkspacePdfLimits;
 };
 
 export type PdfRequest = { workspaceId: string; path: string; html?: string; paper: PaperSize };
 
 export type PdfConversion =
-  | { kind: "pdf"; converter: "powerpoint" | "office" | "document"; pdf: Buffer }
+  | { kind: "pdf"; converter: "office" | "document"; pdf: Buffer }
   | { kind: "refused"; status: 400 | 404 | 413 | 503; message: string };
 
 /** What this host can convert with, read afresh each time so a converter installed after boot counts. */
@@ -113,9 +112,6 @@ export async function convertWorkspaceFile(
   const plan = planPdfExport(file.fileName, request.html !== undefined, await hostConverters(deps));
   if (plan.kind === "refused") {
     return plan;
-  }
-  if (plan.kind === "powerpoint") {
-    return { kind: "pdf", converter: "powerpoint", pdf: await deps.renderPowerPoint(file.absolutePath) };
   }
   if (plan.kind === "office") {
     const sofficePath = deps.sofficePath();

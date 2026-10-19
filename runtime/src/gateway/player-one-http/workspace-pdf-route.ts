@@ -6,8 +6,8 @@
  *         offers the item only where it works and says what is missing.
  *   POST  `{ workspaceId, path, html?, paper? }` answers the PDF as an
  *         attachment named after the file. Office and OpenDocument files go
- *         through LibreOffice (PowerPoint through the preview's cached
- *         conversion); everything else is the print document the UI built
+ *         through LibreOffice, PowerPoint included, each from a copy read
+ *         under the size cap; everything else is the print document the UI built
  *         for Print (`html`), rendered by Chromium with only the document's
  *         own signed workspace assets answered (`./workspace-pdf-convert.ts`).
  *
@@ -17,7 +17,6 @@
  * has a deadline, a size limit and its own work directory; at most
  * `maxConcurrent` run at once.
  */
-import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, extname } from "node:path";
 import { readJsonBodyWithLimit } from "../../infra/http-body.js";
@@ -27,9 +26,8 @@ import { TimeoutError } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { convertOfficeToPdf } from "../../workspaces/pdf-export/office-pdf.js";
 import { pdfExportCapabilities } from "../../workspaces/pdf-export/pdf-export-plan.js";
-import { renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
 import { buildContentDisposition } from "./content-disposition.js";
-import { locateWorkspaceFile } from "./workspace-pdf-assets.js";
+import { locateWorkspaceFile, type LocatedFile } from "./workspace-pdf-assets.js";
 import {
   convertWorkspaceFile,
   hostConverters,
@@ -102,37 +100,40 @@ export function createWorkspacePdfRoute(
   const { limits } = deps;
   let running = 0;
 
-  async function handlePost(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  /** The parsed request and the file it names, or null once a refusal has been answered. */
+  async function acceptRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<{ request: PdfRequest; file: LocatedFile & { ok: true } } | null> {
     const body = await readJsonBodyWithLimit(req, { maxBytes: limits.maxBodyBytes, emptyObjectOnEmpty: false });
     if (!body.ok) {
       const tooLarge = body.code === "PAYLOAD_TOO_LARGE";
       text(res, tooLarge ? 413 : 400, tooLarge ? "This document is too large to convert" : "Invalid request");
-      return;
+      return null;
     }
     const request = parseRequest(body.value);
     if (!request) {
       text(res, 400, "Expected workspaceId, path and an optional html and paper");
-      return;
+      return null;
     }
     if (request.html !== undefined && Buffer.byteLength(request.html) > limits.maxHtmlBytes) {
       text(res, 413, "This document is too large to convert");
-      return;
+      return null;
     }
     const root = await deps.workspaceRoot(request.workspaceId);
     if (!root) {
       text(res, 404, "Workspace not found");
-      return;
+      return null;
     }
     const file = await locateWorkspaceFile(root, request.path);
     if (!file.ok) {
       text(res, file.status, LOCATE_REFUSALS[file.status]);
-      return;
+      return null;
     }
-    if (running >= limits.maxConcurrent) {
-      text(res, 503, "Other conversions are running; try again shortly", { "Retry-After": "5" });
-      return;
-    }
-    running += 1;
+    return { request, file };
+  }
+
+  async function convertAndAnswer(res: ServerResponse, request: PdfRequest, file: LocatedFile & { ok: true }) {
     const startedAt = Date.now();
     const extension = extname(file.fileName).toLowerCase();
     try {
@@ -169,6 +170,21 @@ export function createWorkspacePdfRoute(
         ms: Date.now() - startedAt,
       });
       text(res, timedOut ? 504 : 502, timedOut ? "The conversion took too long" : "The conversion failed");
+    }
+  }
+
+  async function handlePost(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The slot is taken before the body is read, so the cap bounds what is buffered as well as what converts.
+    if (running >= limits.maxConcurrent) {
+      text(res, 503, "Other conversions are running; try again shortly", { "Retry-After": "5" });
+      return;
+    }
+    running += 1;
+    try {
+      const accepted = await acceptRequest(req, res);
+      if (accepted) {
+        await convertAndAnswer(res, accepted.request, accepted.file);
+      }
     } finally {
       running -= 1;
     }
@@ -215,7 +231,6 @@ export function defaultWorkspacePdfDeps(
     chromiumPath: async () => (await loadChromiumPdf()).resolvePdfChromium(),
     renderHtml: async (input) => (await loadChromiumPdf()).renderHtmlToPdf(input),
     convertOffice: convertOfficeToPdf,
-    renderPowerPoint: async (absolutePath) => readFile(await renderPowerPointPreviewPdf(absolutePath)),
     limits: DEFAULT_WORKSPACE_PDF_LIMITS,
   };
 }

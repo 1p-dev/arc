@@ -6,7 +6,6 @@
  */
 import { extname } from "node:path";
 import { OFFICE_MODULES, type OfficeModule } from "../../infra/system-soffice.js";
-import { isPowerPointPath } from "../pptx-preview.js";
 import { OFFICE_EXTENSION_MODULES, officeModuleFor } from "./office-pdf.js";
 
 export type PdfConverters = {
@@ -17,7 +16,6 @@ export type PdfConverters = {
 };
 
 export type PdfExportPlan =
-  | { kind: "powerpoint" }
   | { kind: "office"; module: OfficeModule }
   | { kind: "document" }
   | { kind: "refused"; status: 400 | 503; message: string };
@@ -47,7 +45,7 @@ export function planPdfExport(fileName: string, hasDocument: boolean, converters
         message: `${missingOffice(converters, module)} is not installed on this host`,
       };
     }
-    return isPowerPointPath(fileName) ? { kind: "powerpoint" } : { kind: "office", module };
+    return { kind: "office", module };
   }
   if (!hasDocument) {
     return { kind: "refused", status: 400, message: "This file converts from its print document, which was not sent" };

@@ -414,6 +414,20 @@ describe("the limits a conversion runs under", () => {
     expect(convertOffice).not.toHaveBeenCalled();
   });
 
+  it("holds a PowerPoint deck to the same size limit, read once into its own copy", async () => {
+    write(workspaceDir, "big.pptx", Buffer.alloc(4096, 1));
+    const convertOffice = vi.fn();
+    const soffice = fakeOffice(["impress"]);
+    const { handler } = routeWith({
+      limits: { ...DEFAULT_WORKSPACE_PDF_LIMITS, maxSourceBytes: 1024 },
+      sofficePath: () => soffice,
+      convertOffice,
+    });
+    const answer = await call({ handler, method: "POST", body: { workspaceId: "ws-1", path: "big.pptx" } });
+    expect(answer.status).toBe(413);
+    expect(convertOffice).not.toHaveBeenCalled();
+  });
+
   it("stops a render at its deadline, answers 504, and removes the work directory only once the renderer has stopped", async () => {
     const { handler, workRoot } = routeWith({
       limits: { ...DEFAULT_WORKSPACE_PDF_LIMITS, documentTimeoutMs: 100 },
@@ -486,6 +500,35 @@ describe("the limits a conversion runs under", () => {
 });
 
 describe("an Office file", () => {
+  it("converts a copy in its own work directory, never the workspace file itself, and names the PDF after the file", async () => {
+    write(workspaceDir, "minutes.odt", "the minutes");
+    const seen = path.join(scratchDir("pdf-route-seen-"), "source");
+    // Records the file it was handed and writes the PDF LibreOffice would, where LibreOffice would.
+    const soffice = fakeOffice(
+      ["writer"],
+      [
+        "#!/bin/sh",
+        'outdir=""; previous=""',
+        'for argument in "$@"; do',
+        '  if [ "$previous" = "--outdir" ]; then outdir="$argument"; fi',
+        '  previous="$argument"; source="$argument"',
+        "done",
+        `echo "$source" > '${seen}'`,
+        "printf '%%PDF-1.7 fake\\n' > \"$outdir/document.pdf\"",
+        "",
+      ].join("\n"),
+    );
+    const { handler, workRoot } = routeWith({ sofficePath: () => soffice });
+    const answer = await call({ handler, method: "POST", body: { workspaceId: "ws-1", path: "minutes.odt" } });
+    expect(answer.status).toBe(200);
+    expect(String(answer.headers["Content-Disposition"])).toContain('attachment; filename="minutes.pdf"');
+    expect(answer.body.toString("latin1")).toBe("%PDF-1.7 fake\n");
+    const source = fs.readFileSync(seen, "utf8").trim();
+    expect(source.startsWith(workRoot)).toBe(true);
+    expect(path.basename(source)).toBe("document.odt");
+    expect(fs.readdirSync(workRoot)).toEqual([]);
+  });
+
   it("says which LibreOffice application is missing, on a host without it", async () => {
     write(workspaceDir, "report.docx", "a document");
     const soffice = fakeOffice(["impress", "draw"]);
