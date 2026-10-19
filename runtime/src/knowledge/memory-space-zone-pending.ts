@@ -6,12 +6,19 @@
  * directory or manifest that is gone by the time it is read
  * (`memory-space-pending-work.ts` says why). The zone itself is walked by
  * `memory-space-zone-walk.ts`, and the manifest is opened through the same
- * descriptor walk (`memory-space-safe-open.ts`).
+ * descriptor walk (`memory-space-safe-read.ts`).
  */
 
 import { join } from "node:path";
-import { readSafeExistingFileAsync } from "./memory-space-safe-open.js";
+import { readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import { listZoneFiles, zoneTarget } from "./memory-space-zone-walk.js";
+
+/**
+ * The most a zone's `.organized.json` may hold. It names every file its zone
+ * has filed, so it grows with the zone, unlike the contracts and settings
+ * (`MEMORY_SPACE_READ_MAX_BYTES`): 16 MiB is about 100,000 entries.
+ */
+export const ORGANIZED_MANIFEST_MAX_BYTES = 16 * 1024 * 1024;
 
 /** Collect every string value anywhere in a parsed JSON value (recursively). */
 function collectStringsDeep(v: unknown, out: Set<string>): void {
@@ -41,6 +48,7 @@ async function readOrganizedManifest(systemRoot: string, memRoot: string, zonePa
     join(target.lexicalRoot, ".organized.json"),
     `engram_pending_manifest_unsafe:${target.zone}`,
     `engram_pending_manifest_unreadable:${target.zone}`,
+    ORGANIZED_MANIFEST_MAX_BYTES,
   );
   if (raw === null) {
     return new Set();

@@ -10,18 +10,17 @@
  * swapped a zone subdirectory with a link to an outside directory in a loop,
  * from another process, got outside names from the path walk this replaces in
  * about 4% of walks (#13). Elsewhere the walk goes by path and rechecks what it
- * reports.
+ * reports. That narrows the leak without closing it, since each recheck and
+ * each listing resolves the path again: with the fallback forced, a review
+ * probe exchanging memory/ with a link to an outside directory still got
+ * outside names in 75 of 13,796 walks. Production runs on Linux.
  */
 
 import type { Dirent } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import {
-  descriptorPath,
-  descriptorWalkAvailable,
-  openEntryAsync,
-  openSafeExistingAsync,
-} from "./memory-space-safe-open.js";
+import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { openListedDirectoryAsync, openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isContainedPath, isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { normalizeZonePath } from "./memory-systems.js";
 
@@ -102,10 +101,11 @@ function tooDeep(target: ZoneTarget): Error {
 
 /**
  * The walk through open descriptors (Linux). An entry listed as a directory is
- * opened from its parent's descriptor without following it: a link in its
- * place is refused, like a link the listing showed, and a file or nothing in
- * its place is skipped, since it was renamed under the walk and what is there
- * now is read on the next scan.
+ * opened as a directory from its parent's descriptor without following it
+ * (`openListedDirectoryAsync`): a link in its place is refused, like a link the
+ * listing showed, and a file, a socket or nothing in its place is skipped,
+ * since it was renamed under the walk and what is there now is read on the
+ * next scan.
  */
 async function walkByDescriptor(walk: ZoneWalk, dirFd: number, rel: string, depth: number): Promise<void> {
   for (const entry of await listDirectory(descriptorPath(dirFd), walk.target.unreadableCode)) {
@@ -124,7 +124,7 @@ async function walkByDescriptor(walk: ZoneWalk, dirFd: number, rel: string, dept
     if (depth >= ZONE_WALK_MAX_DEPTH) {
       throw tooDeep(walk.target);
     }
-    const opened = await openEntryAsync(
+    const opened = await openListedDirectoryAsync(
       dirFd,
       entry.name,
       entryUnsafeCode(child.memoryRelative),
@@ -134,9 +134,7 @@ async function walkByDescriptor(walk: ZoneWalk, dirFd: number, rel: string, dept
       continue;
     }
     try {
-      if (opened.stats.isDirectory()) {
-        await walkByDescriptor(walk, opened.handle.fd, child.rel, depth + 1);
-      }
+      await walkByDescriptor(walk, opened.handle.fd, child.rel, depth + 1);
     } finally {
       await opened.handle.close();
     }

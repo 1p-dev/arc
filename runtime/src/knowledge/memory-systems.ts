@@ -42,8 +42,8 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-open.js";
 import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
+import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { MEMORY_SPACE_RECALL_READ_GUIDANCE, newMemorySpaceRecallIndex } from "./memory-system-scaffold.js";
 

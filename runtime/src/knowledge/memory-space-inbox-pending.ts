@@ -14,7 +14,8 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { descriptorPath, descriptorWalkAvailable, openSafeExistingAsync } from "./memory-space-safe-open.js";
+import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { isPendingInboxChild, type MemorySystemRow } from "./memory-systems.js";
 

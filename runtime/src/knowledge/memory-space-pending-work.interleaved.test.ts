@@ -1,10 +1,11 @@
 import * as fs from "node:fs";
 import type * as FsPromises from "node:fs/promises";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { __testing as safeOpenTesting, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
 import { memorySystemPendingWork, pendingWorkSnapshot } from "./memory-space-pending-work.js";
-import { __testing as safeOpenTesting, descriptorWalkAvailable } from "./memory-space-safe-open.js";
 import type { MemorySystemRow } from "./memory-systems.js";
 
 /**
@@ -18,8 +19,10 @@ import type { MemorySystemRow } from "./memory-systems.js";
  * now a file (`ENOTDIR`): the `*_unreadable` codes it used to throw are
  * unclassified and trip the global Engram fail-safe. A link swapped in is
  * still refused, for a zone directory as for an inbox entry, and a permission
- * error still fails closed. And a walk its deadline gave up on stops between
- * entries instead of reading on under the next scan.
+ * error still fails closed. A socket, which no open can read, is what `lstat`
+ * would make of it: refused where the inbox or a zone should be, and passed
+ * over where a listed directory was. And a walk its deadline gave up on stops
+ * between entries instead of reading on under the next scan.
  *
  * Each case changes the Space at an exact point of the real walk, through a
  * pass-through wrapper on `node:fs/promises`, and runs on both walks: through
@@ -94,7 +97,26 @@ function rowFor(root: string): MemorySystemRow {
   return { system_root: root, is_legacy_engram: false } as MemorySystemRow;
 }
 
-afterEach(() => {
+const servers: net.Server[] = [];
+
+/**
+ * A Unix socket, which an agent can make with any shell, bound at a short path
+ * (a socket's own path is limited to about 100 bytes) for the caller to rename
+ * into place.
+ */
+async function boundSocket(): Promise<string> {
+  const bound = path.join(tempDir("s"), "s");
+  const server = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(bound, resolve);
+  });
+  servers.push(server);
+  return bound;
+}
+
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
   hooks.beforeReaddir = undefined;
   hooks.afterReaddir = undefined;
   hooks.beforeLstat = undefined;
@@ -218,6 +240,40 @@ describe.each(walks)("the pending-work walk $walk while the Space changes under 
     const pending = await memorySystemPendingWork(rowFor(root));
 
     expect(pending.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "skips a zone directory replaced by a socket after its parent was listed, never unreadable",
+    async () => {
+      const { root, zone } = space();
+      fs.mkdirSync(path.join(zone, "sub"));
+      fs.writeFileSync(path.join(zone, "sub", "inside.md"), "inside\n");
+      fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+      const socket = await boundSocket();
+      hooks.afterReaddir = (dir) => {
+        if (dir === fs.realpathSync(zone)) {
+          fs.rmSync(path.join(zone, "sub"), { recursive: true });
+          fs.renameSync(socket, path.join(zone, "sub"));
+        }
+      };
+
+      // Opened as it was listed, a directory, the socket gave ENXIO, an unclassified unreadable code.
+      const pending = await memorySystemPendingWork(rowFor(root));
+
+      expect(pending.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32").each([
+    ["the zone", "user", "engram_pending_zone_unsafe:user"],
+    ["the inbox", "inbox", "engram_pending_inbox_unsafe"],
+  ])("refuses a socket where %s should be as unsafe, never unreadable", async (_label, name, code) => {
+    const { root } = space();
+    const target = path.join(root, "memory", name);
+    fs.rmSync(target, { recursive: true });
+    fs.renameSync(await boundSocket(), target);
+
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow(new Error(code));
   });
 
   it("skips a zone directory replaced by a file just before it is listed", async () => {
