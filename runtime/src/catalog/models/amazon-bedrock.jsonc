@@ -405,6 +405,13 @@
     // region. US CRIS and IN CRIS $3.30 / $16.50, cache read $0.33, write $4.125. Priority is 1.75 times and Flex 0.5
     // times the Standard rate (the card); Converse takes them as serviceTier {type}, which the fast-mode wrapper does
     // not write, so no `fast`. US batch $1.65 / $8.25 (the price data).
+    // Second live check (us-east-1, 2026-10-19, the Meme session): revision 187's reasoning.effort is accepted and
+    // "none" removes the reasoning block. The Global profile was very slow that day: with a 2k-token system prompt and
+    // one tool, a call took 57 to 85 s (Bedrock's own latencyMs 23 to 56 s, the rest queueing), and two calls passed
+    // a 180 s read timeout. The US Geo profile us.moonshotai.kimi-k3 answered the same requests in 1.6 to 3.7 s, but
+    // reported inputTokens 7 on every response whatever the prompt (Global reports the true count), so input billed
+    // from its usage would be under-counted. This row stays Global only. A US Geo row is the operator's call: weigh
+    // the latency against the 1.1 times price and the usage defect.
     {
       "id": "global.moonshotai.kimi-k3",
       "name": "Kimi K3",
