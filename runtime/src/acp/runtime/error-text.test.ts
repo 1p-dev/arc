@@ -13,7 +13,10 @@ describe("formatAcpRuntimeErrorText", () => {
   // routed model changes), so the hint must not say the control is unsupported.
   it("points a refused control or value at /acp status, not at another command", () => {
     const text = formatAcpRuntimeErrorText(
-      new AcpRuntimeError("ACP_BACKEND_UNSUPPORTED_CONTROL", 'codex rejected session/set_config_option for "reasoning_effort"="xhigh"'),
+      new AcpRuntimeError(
+        "ACP_BACKEND_UNSUPPORTED_CONTROL",
+        'codex rejected session/set_config_option for "reasoning_effort"="xhigh"',
+      ),
     );
     expect(text).toContain("next: The harness refused that control or its value");
     expect(text).toContain("`/acp status`");
