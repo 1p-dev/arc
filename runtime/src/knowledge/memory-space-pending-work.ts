@@ -49,7 +49,8 @@ export interface ZonePendingWork {
   /** Zone folder under memory/ (e.g. "user"). */
   zone: string;
   /** Files present in the zone but NOT yet in its `.organized.json` manifest,
-   *  as memory-root-relative paths — what an organize-once pass would file. */
+   *  as memory-root-relative paths: what an organize-once pass would file,
+   *  at most `PENDING_ENTRIES_MAX` (`memory-space-directory-listing.ts`). */
   newFiles: string[];
 }
 
@@ -62,7 +63,7 @@ export type PendingWorkOptions = {
 
 export interface PendingWork {
   inboxFiles: number;
-  /** Direct file entries of any type in the resolved inbox, sorted by filename. */
+  /** Direct file entries of any type in the resolved inbox, sorted by filename; at most `PENDING_ENTRIES_MAX`. */
   inboxEntries: PendingInboxEntry[];
   /** organize-once zones holding unmanifested (freshly-dropped) files. */
   organizeOnce: ZonePendingWork[];

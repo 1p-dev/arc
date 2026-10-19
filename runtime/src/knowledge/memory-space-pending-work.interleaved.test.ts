@@ -48,21 +48,35 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     const match = /^\/proc\/self\/fd\/(\d+)(\/.*)?$/.exec(target);
     return match ? `${readlinkSync(`/proc/self/fd/${match[1]}`)}${match[2] ?? ""}` : target;
   };
-  // Both are overloaded; the wrappers pass every argument through unchanged.
-  const readdir = (async (...args: Parameters<typeof actual.readdir>) => {
+  // The walk reads a directory a batch at a time. This one reads the listing
+  // whole first, as one batch would, so a hook can change the Space after the
+  // listing named its entries and before the walk handles any of them.
+  const opendir = (async (...args: Parameters<typeof actual.opendir>) => {
     const dir = named(String(args[0]));
     hooks.beforeReaddir?.(dir);
-    const listing = await actual.readdir(...args);
+    const real = await actual.opendir(...args);
+    const listed: Array<NonNullable<Awaited<ReturnType<typeof real.read>>>> = [];
+    try {
+      for (let entry = await real.read(); entry !== null; entry = await real.read()) {
+        listed.push(entry);
+      }
+    } finally {
+      await real.close();
+    }
     hooks.afterReaddir?.(dir);
-    return listing;
-  }) as typeof actual.readdir;
+    return {
+      read: async () => listed.shift() ?? null,
+      close: async () => {},
+    } as unknown as Awaited<ReturnType<typeof actual.opendir>>;
+  }) as typeof actual.opendir;
+  // Overloaded; the wrapper passes every argument through unchanged.
   const lstat = (async (...args: Parameters<typeof actual.lstat>) => {
     const target = named(String(args[0]));
     hooks.lstatted.push(target);
     hooks.beforeLstat?.(target);
     return await actual.lstat(...args);
   }) as typeof actual.lstat;
-  return { ...actual, readdir, lstat };
+  return { ...actual, opendir, lstat };
 });
 
 const dirs: string[] = [];

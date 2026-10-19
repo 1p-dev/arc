@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -6,11 +7,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { NEW_ENGRAM_SPACE_WRITE_MARKER } from "../../runtime/src/knowledge/memory-system-scaffold.js";
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../runtime/src/memory-spaces/provider.js";
+import { PENDING_ENTRIES_MAX } from "../../runtime/src/knowledge/memory-space-directory-listing.js";
 import { __testing } from "../../runtime/src/knowledge/memory-space-inbox-pending.js";
+import { ORGANIZED_MANIFEST_MAX_VALUES } from "../../runtime/src/knowledge/memory-space-organized-manifest.js";
 import { memorySystemPendingWork, pendingWorkSnapshot } from "../../runtime/src/knowledge/memory-space-pending-work.js";
 import type { MemorySystemRow } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   countInboxFiles,
+  readContractFiles,
   readOptionalMemorySystemSleepNotes,
   readOptionalMemorySystemSleepRecall,
   readSettings,
@@ -547,4 +551,158 @@ describe("Memory Space pending-work refusals through the asynchronous scan", () 
     expect(() => readSettingsForSleep(root)).toThrow(code);
     await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow(code);
   });
+});
+
+/** Turns of the event loop while `work` runs, and the longest stretch it held the loop. */
+async function eventLoopDuring<T>(work: () => Promise<T>): Promise<{ result: T; turns: number; longestMs: number }> {
+  let turns = 0;
+  let longestMs = 0;
+  let last = performance.now();
+  let running = true;
+  const tick = () => {
+    const now = performance.now();
+    longestMs = Math.max(longestMs, now - last);
+    last = now;
+    turns += 1;
+    if (running) {
+      setImmediate(tick);
+    }
+  };
+  setImmediate(tick);
+  try {
+    const result = await work();
+    return { result, turns, longestMs: Math.max(longestMs, performance.now() - last) };
+  } finally {
+    running = false;
+  }
+}
+
+function emptyFiles(directory: string, count: number): void {
+  for (let index = 0; index < count; index += 1) {
+    fs.closeSync(fs.openSync(path.join(directory, `f${index}.md`), "w"));
+  }
+}
+
+function withUserZoneSettings(root: string): string {
+  fs.writeFileSync(
+    path.join(root, "system", "settings.json"),
+    JSON.stringify({ zones: [{ path: "user", policy: "organize-once" }] }),
+  );
+  const zone = path.join(root, "memory", "user");
+  fs.mkdirSync(zone, { recursive: true });
+  return zone;
+}
+
+describe("what an agent can make its Memory Space cost the gateway (#13)", () => {
+  it("parses a zone manifest only within its byte and value limits, as a fault of that Space", async () => {
+    const root = createSystemRoot();
+    const zone = withUserZoneSettings(root);
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    const manifest = path.join(zone, ".organized.json");
+    const unreadable = { message: "engram_pending_manifest_unreadable:user", cause: expect.objectContaining({ code: "EFBIG" }) };
+
+    // Valid JSON just over a megabyte: refused from its size, before a byte is parsed.
+    fs.writeFileSync(manifest, `${JSON.stringify(["user/fresh.md"])}${" ".repeat(1024 * 1024)}`);
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toMatchObject(unreadable);
+
+    // Small, but more values than a parse on the event loop may build.
+    fs.writeFileSync(manifest, `[${"[],".repeat(ORGANIZED_MANIFEST_MAX_VALUES)}[]]`);
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toMatchObject(unreadable);
+
+    // Nested far deeper than a recursive walk of the parsed value survives, within
+    // the limit: the path inside it is still read as filed.
+    const depth = ORGANIZED_MANIFEST_MAX_VALUES - 1;
+    fs.writeFileSync(manifest, `${"[".repeat(depth)}"user/fresh.md"${"]".repeat(depth)}`);
+    expect((await memorySystemPendingWork(rowFor(root))).organizeOnce).toEqual([]);
+  });
+
+  it("holds the event loop briefly for the costliest manifest within the limits", async () => {
+    const root = createSystemRoot();
+    const zone = withUserZoneSettings(root);
+    fs.writeFileSync(path.join(zone, "fresh.md"), "fresh\n");
+    // One object of unique numeric keys, the costliest shape measured per value.
+    const entries = Array.from({ length: ORGANIZED_MANIFEST_MAX_VALUES - 1 }, (_, index) => `"${4294967000 - index * 7919}":"v${index}"`);
+    fs.writeFileSync(path.join(zone, ".organized.json"), `{${entries.join(",")}}`);
+
+    const { result, longestMs } = await eventLoopDuring(() => memorySystemPendingWork(rowFor(root)));
+
+    expect(result.organizeOnce).toEqual([{ zone: "user", newFiles: ["user/fresh.md"] }]);
+    // About 20 ms on the dev box; the old 16 MiB limit allowed nearly three seconds.
+    expect(longestMs).toBeLessThan(250);
+  });
+
+  it("reports at most PENDING_ENTRIES_MAX files of a zone, reading it a batch at a time", async () => {
+    const root = createSystemRoot();
+    const zone = withUserZoneSettings(root);
+    emptyFiles(zone, PENDING_ENTRIES_MAX + 1);
+
+    const { result, turns } = await eventLoopDuring(() => memorySystemPendingWork(rowFor(root)));
+
+    expect(result.organizeOnce).toHaveLength(1);
+    expect(result.organizeOnce[0]?.newFiles).toHaveLength(PENDING_ENTRIES_MAX);
+    expect(pendingWorkSnapshot(result)).toHaveLength(PENDING_ENTRIES_MAX);
+    // One `readdir` and one synchronous pass over every entry turned the loop once
+    // or twice; a batch at a time, it turns between batches.
+    expect(turns).toBeGreaterThan(10);
+  });
+
+  it("reports and counts at most PENDING_ENTRIES_MAX inbox files", async () => {
+    const root = createSystemRoot();
+    emptyFiles(path.join(root, "memory", "inbox"), PENDING_ENTRIES_MAX + 1);
+
+    const pending = await memorySystemPendingWork(rowFor(root));
+
+    expect(pending.inboxFiles).toBe(PENDING_ENTRIES_MAX);
+    expect(pending.inboxEntries).toHaveLength(PENDING_ENTRIES_MAX);
+    expect(countInboxFiles(rowFor(root))).toBe(PENDING_ENTRIES_MAX);
+  });
+
+  it("reads nothing a Space root names once its agent swaps the root for a link", async () => {
+    const elsewhere = createSystemRoot();
+    fs.writeFileSync(path.join(elsewhere, "README.md"), "# Someone else's Space\n");
+    fs.writeFileSync(path.join(elsewhere, "memory", "inbox", "loose-private-note.md"), "private\n");
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "memory-root-link-ws-"));
+    roots.push(workspace);
+    fs.mkdirSync(path.join(workspace, "memory.real"));
+    const root = path.join(workspace, "memory");
+    fs.symlinkSync(elsewhere, root, "junction");
+
+    await expect(memorySystemPendingWork(rowFor(root))).rejects.toThrow("engram_sleep_contract_unsafe:READ.md");
+    expect(readContractFiles(root)).toMatchObject({ readme_md: null, read_md: null, write_md: null });
+    expect(countInboxFiles(rowFor(root))).toBe(0);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "the registry's tolerant readers neither wait on a FIFO nor read a sparse file whole",
+    async () => {
+      const root = createSystemRoot();
+      const settings = path.join(root, "system", "settings.json");
+      const readme = path.join(root, "README.md");
+      for (const fifo of [settings, readme]) {
+        execFileSync("mkfifo", [fifo]);
+      }
+      // Something writes to each FIFO after two seconds, so a reader that waits on
+      // one returns late instead of hanging the run.
+      const writers = [settings, readme].map((fifo) =>
+        spawn("sh", ["-c", 'sleep 2; printf "{}" > "$1"', "sh", fifo], { stdio: "ignore" }),
+      );
+      try {
+        const started = performance.now();
+        expect(readSettings(root).zones).toBeNull();
+        expect(readContractFiles(root).readme_md).toBeNull();
+        expect(performance.now() - started).toBeLessThan(1000);
+      } finally {
+        for (const writer of writers) {
+          writer.kill();
+        }
+      }
+
+      fs.rmSync(readme);
+      fs.writeFileSync(readme, "");
+      fs.truncateSync(readme, 600 * 1024 * 1024);
+      const started = performance.now();
+      expect(readContractFiles(root).readme_md).toBeNull();
+      expect(performance.now() - started).toBeLessThan(250);
+    },
+  );
 });

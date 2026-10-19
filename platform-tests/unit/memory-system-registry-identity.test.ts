@@ -174,11 +174,11 @@ describe("memory-system registry identity", () => {
     expect(recreated.binding_version).toBe(1);
   });
 
-  it("rejects physical-root aliases and fails target binding closed for existing ambiguity", async ({
+  it("refuses a link as a Space root, and a link row already in the registry faults alone", async ({
     skip,
   }) => {
     const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
-    const { getMemorySystem, registerMemorySystem } = await import(
+    const { getMemorySystem, registerMemorySystem, resolveNestedMemorySystemRoots } = await import(
       "../../runtime/src/knowledge/memory-systems.js"
     );
     const { createMemorySpaceProvider } = await import(
@@ -206,8 +206,12 @@ describe("memory-system registry identity", () => {
         workspace_path: workspacePath,
         system_root: aliasRoot,
       }),
-    ).toThrow("memory_system_physical_root_conflict:physical-memory");
+    ).toThrow("memory_system_root_is_link");
 
+    // A row an older build registered at a link, or one whose real folder its
+    // agent swapped for a link since: an agent's own root (`<agent-ws>/memory`)
+    // is an entry of the workspace its shell runs in, and it can point it at
+    // any other Space's root.
     const now = new Date().toISOString();
     getDb().prepare(`INSERT INTO memory_systems (
       slug, workspace_path, system_root, audience, categories, access_json,
@@ -215,12 +219,36 @@ describe("memory-system registry identity", () => {
     ) VALUES (?, ?, ?, 'internal', '[]', ?, ?, ?)`)
       .run("alias-memory", workspacePath, aliasRoot, JSON.stringify(original.access_json), now, now);
 
-    expect(getMemorySystem("physical-memory")).not.toBeNull();
-    // Ambiguity is a permanent fault of THIS Space, not a global one. Before
-    // issue #342 the raw `memory_system_physical_root_ambiguous:<slug>` escaped
-    // unclassified and counted against the Engram circuit, which safety-locked
-    // every Space on a live tenant. The conflicting slug still has to reach the
-    // operator, so assert it survives into the reason.
+    // The Space the link names is untouched. The ambiguity used to be its
+    // permanent fault, which turned its sleep off, so re-pointing the link one
+    // Space after another turned sleep off everywhere (#13).
+    expect(resolveNestedMemorySystemRoots(getMemorySystem("physical-memory")!)).toEqual([]);
+    // The link row is the one that faults, permanently and alone, and the
+    // operator is told its root is a link.
+    await expect(
+      createMemorySpaceProvider().getSnapshot({ slug: "alias-memory" }),
+    ).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "target_access",
+        code: "memory_space_root_link",
+        reason: expect.stringContaining("alias-memory"),
+        remediation: expect.any(String),
+      },
+    });
+
+    // Two rows at one real root, which no registration makes, still fail closed.
+    // Before issue #342 the raw `memory_system_physical_root_ambiguous:<slug>`
+    // escaped unclassified and counted against the Engram circuit, which
+    // safety-locked every Space on a live tenant. The conflicting slug still has
+    // to reach the operator, so assert it survives into the reason.
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, categories, access_json,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, 'internal', '[]', ?, ?, ?)`)
+      .run("duplicate-memory", workspacePath, physicalRoot, JSON.stringify(original.access_json), now, now);
     await expect(
       createMemorySpaceProvider().getSnapshot({ slug: "physical-memory" }),
     ).rejects.toMatchObject({
@@ -230,15 +258,16 @@ describe("memory-system registry identity", () => {
         permanence: "permanent",
         category: "configuration",
         code: "memory_space_root_ambiguous",
-        reason: expect.stringContaining("alias-memory"),
+        reason: expect.stringContaining("duplicate-memory"),
         remediation: expect.any(String),
       },
     });
   });
 
-  it("freezes every physically nested Memory Space and detects alias retargeting", async ({
+  it("freezes every physically nested Memory Space, and a link row claims none of it", async ({
     skip,
   }) => {
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { createMemorySpaceProvider } = await import(
       "../../runtime/src/knowledge/memory-space-provider.js"
@@ -253,9 +282,9 @@ describe("memory-system registry identity", () => {
     const childA = path.join(parentRoot, "memory", "child-a");
     const childB = path.join(parentRoot, "memory", "child-b");
     const grandchild = path.join(childA, "memory", "deep");
-    const childAlias = path.join(workspacePath, "child-alias");
+    const linkedRoot = path.join(workspacePath, "linked-child");
     for (const root of [parentRoot, childA, childB, grandchild]) seedContracts(root);
-    if (!createDirectoryAlias(childA, childAlias)) {
+    if (!createDirectoryAlias(childB, linkedRoot)) {
       skip();
       return;
     }
@@ -271,7 +300,7 @@ describe("memory-system registry identity", () => {
       name: "parent-memory",
       config: { slug: "parent-memory" },
     });
-    registerMemorySystem({
+    const parent = registerMemorySystem({
       slug: "parent-memory",
       workspace_path: workspacePath,
       system_root: parentRoot,
@@ -280,13 +309,21 @@ describe("memory-system registry identity", () => {
     registerMemorySystem({
       slug: "child-memory",
       workspace_path: workspacePath,
-      system_root: childAlias,
+      system_root: childA,
     });
     registerMemorySystem({
       slug: "grandchild-memory",
       workspace_path: workspacePath,
       system_root: grandchild,
     });
+    // A row whose root is a link into the parent, which the registry no longer
+    // registers but an agent can make of its own root by swapping it for one.
+    const now = new Date().toISOString();
+    getDb().prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, categories, access_json,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, 'internal', '[]', ?, ?, ?)`)
+      .run("linked-child", workspacePath, linkedRoot, JSON.stringify(parent.access_json), now, now);
 
     const provider = createMemorySpaceProvider();
     const firstSnapshot = await provider.getSnapshot({ slug: "parent-memory" });
@@ -297,19 +334,18 @@ describe("memory-system registry identity", () => {
       "memory/child-a/memory/deep",
     ]);
 
-    fs.unlinkSync(childAlias);
-    if (!createDirectoryAlias(childB, childAlias)) {
+    // Re-pointed at the parent's own memory/, the link used to carve it out of
+    // the parent's sleep as a nested Space; it claims nothing, wherever it points.
+    fs.unlinkSync(linkedRoot);
+    if (!createDirectoryAlias(path.join(parentRoot, "memory"), linkedRoot)) {
       skip();
       return;
     }
     const secondSnapshot = await provider.getSnapshot({ slug: "parent-memory" });
     if (!secondSnapshot) throw new Error("missing parent Memory Space snapshot");
     const second = targetBindingFromMemorySpaceSnapshot(secondSnapshot);
-    expect(second.excludedRoots).toEqual([
-      "memory/child-a/memory/deep",
-      "memory/child-b",
-    ]);
-    expect(sameEngramTargetBinding(first, second)).toBe(false);
+    expect(second.excludedRoots).toEqual(first.excludedRoots);
+    expect(sameEngramTargetBinding(first, second)).toBe(true);
   });
 
   it("backfills unique stable identities and version one into an existing registry", async () => {

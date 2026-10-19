@@ -8,13 +8,17 @@
  * following it, so a link swapped in for the inbox, or for a directory above
  * it, is never followed. Elsewhere each listed entry is checked again from the
  * Space root before it is reported. An entry listed and then gone is skipped
- * (`memory-space-pending-work.ts` says why).
+ * (`memory-space-pending-work.ts` says why). The inbox is read a batch of
+ * entries at a time (`memory-space-directory-listing.ts`), so the event loop
+ * turns between batches however many files an agent drops there, and one check
+ * reports at most `PENDING_ENTRIES_MAX` of them.
  */
 
 import type { Dirent } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { listDirectoryEntries, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
 import { openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { isPendingInboxChild, type MemorySystemRow } from "./memory-systems.js";
@@ -58,16 +62,9 @@ async function snapshotPendingInboxEntry(
   return { name, sizeBytes: stat.size };
 }
 
-async function listInbox(path: string): Promise<Dirent[]> {
-  try {
-    return await readdir(path, { withFileTypes: true });
-  } catch (error) {
-    // Gone, or replaced by a file, since its check: nothing is pending there.
-    if (isMissingPathError(error)) {
-      return [];
-    }
-    throw new Error("engram_pending_inbox_unreadable", { cause: error });
-  }
+/** The inbox's entries a batch at a time; gone, or replaced by a file, since its check, it lists nothing. */
+function listInbox(path: string): AsyncGenerator<Dirent> {
+  return listDirectoryEntries(path, "engram_pending_inbox_unreadable");
 }
 
 /**
@@ -93,7 +90,10 @@ async function inboxEntriesByDescriptor(
   }
   try {
     const pending: PendingInboxEntry[] = [];
-    for (const entry of (await listInbox(descriptorPath(opened.handle.fd))).filter(isPendingInboxChild)) {
+    for await (const entry of listInbox(descriptorPath(opened.handle.fd))) {
+      if (!isPendingInboxChild(entry)) {
+        continue;
+      }
       signal?.throwIfAborted();
       if (!entry.isFile()) {
         throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
@@ -101,6 +101,9 @@ async function inboxEntriesByDescriptor(
       const snapshot = await snapshotPendingInboxEntry(descriptorPath(opened.handle.fd, entry.name), entry.name);
       if (snapshot) {
         pending.push(snapshot);
+      }
+      if (pending.length >= PENDING_ENTRIES_MAX) {
+        break;
       }
     }
     return pending;
@@ -126,7 +129,10 @@ async function inboxEntriesByPath(
     return [];
   }
   const pending: PendingInboxEntry[] = [];
-  for (const entry of (await listInbox(physicalInbox)).filter(isPendingInboxChild)) {
+  for await (const entry of listInbox(physicalInbox)) {
+    if (!isPendingInboxChild(entry)) {
+      continue;
+    }
     signal?.throwIfAborted();
     if (!entry.isFile()) {
       throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
@@ -143,13 +149,17 @@ async function inboxEntriesByPath(
     if (snapshot) {
       pending.push(snapshot);
     }
+    if (pending.length >= PENDING_ENTRIES_MAX) {
+      break;
+    }
   }
   return pending;
 }
 
 /**
  * The pending entries of the inbox at `inbox`, one at a time in directory
- * order, so the first unsafe entry is the one reported, as it always was.
+ * order, so the first unsafe entry is the one reported, as it always was, and
+ * at most `PENDING_ENTRIES_MAX` of them.
  */
 export async function listPendingInboxEntries(
   row: MemorySystemRow,

@@ -40,6 +40,7 @@ import {
   getMemorySystem,
   listMemorySystems,
   memorySystemInboxPath,
+  memorySystemRootIsLink,
   readMemorySystemSleepContract,
   readOptionalMemorySystemSleepNotes,
   readOptionalMemorySystemSleepRecall,
@@ -179,6 +180,17 @@ function permanentTargetFaultDetails(
       code: "memory_space_root_missing",
       reason: `The registered root for Memory Space ${row.slug} is missing or is not a directory.`,
       remediation: "Restore or re-register the Memory Space root, then re-enable Sleep.",
+    };
+  }
+  // Its readers refuse a root that is itself a link, each under its own code
+  // (`memory-space-safe-open.ts`); say what is wrong once, whichever ran first.
+  if (memorySystemRootIsLink(row.system_root)) {
+    return {
+      category: "target_access",
+      code: "memory_space_root_link",
+      reason: `The registered root for Memory Space ${row.slug} is a link, which Sleep does not follow.`,
+      remediation:
+        "Replace the link with the directory it names, or register that directory instead, then re-enable Sleep.",
     };
   }
   // These helpers expose stable leading machine codes. Translate only that

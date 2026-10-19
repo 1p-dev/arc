@@ -21,9 +21,9 @@
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   statSync,
   writeFileSync,
@@ -42,6 +42,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchest
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
 import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
@@ -336,9 +337,20 @@ function isDir(p: string): boolean {
   }
 }
 
-function readFileOrNull(p: string): string | null {
+/**
+ * A file of the Memory Space at `systemRoot`, for display and the registry, or
+ * null when it is missing or cannot be read safely. Read as the sleep readers
+ * read (`memory-space-safe-read.ts`): no link followed, nothing but a regular
+ * file opened, never blocking on it, and at most `MEMORY_SPACE_READ_MAX_BYTES`.
+ * `readFileSync` did none of that, and the registry reads every Space's files
+ * on the gateway's event loop (`memory_systems.list` reads each Space's
+ * settings for the Memories page): a FIFO an agent made at its README.md or
+ * system/settings.json held the event loop until something wrote to it, and a
+ * 600 MiB sparse README.md held it 1,170 ms (#13).
+ */
+function readSpaceFileOrNull(systemRoot: string, path: string): string | null {
   try {
-    return readFileSync(p, "utf8");
+    return readSafeExistingFile(systemRoot, path, "memory_space_file_unsafe", "memory_space_file_unreadable");
   } catch {
     return null;
   }
@@ -446,11 +458,11 @@ export function readContractFiles(systemRoot: string): {
   access: AccessJson | null;
   accessError?: string;
 } {
-  const readme_md = readFileOrNull(join(systemRoot, "README.md"));
-  const summary_md = readFileOrNull(join(systemRoot, "SUMMARY.md"));
-  const read_md = readFileOrNull(join(systemRoot, "READ.md"));
-  const write_md = readFileOrNull(join(systemRoot, "WRITE.md"));
-  const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
+  const readme_md = readSpaceFileOrNull(systemRoot, join(systemRoot, "README.md"));
+  const summary_md = readSpaceFileOrNull(systemRoot, join(systemRoot, "SUMMARY.md"));
+  const read_md = readSpaceFileOrNull(systemRoot, join(systemRoot, "READ.md"));
+  const write_md = readSpaceFileOrNull(systemRoot, join(systemRoot, "WRITE.md"));
+  const accessRaw = readSpaceFileOrNull(systemRoot, accessJsonPath(systemRoot));
   if (!accessRaw) {
     return { readme_md, summary_md, read_md, write_md, access: null };
   }
@@ -643,6 +655,27 @@ function physicalMemorySystemRoot(systemRoot: string): string {
 }
 
 /**
+ * Whether a registered root is itself a link: its own last segment, not a
+ * directory above it (a symlinked config home is an ancestor). Such a row has
+ * no claim on the directory the link names. Its own readers refuse the root
+ * (`memory-space-safe-open.ts`), so it faults alone, and it is never the same
+ * root as, or nested in, the Space it points into. An agent's own Space root
+ * (`<agent-ws>/memory`) is an entry of the workspace its shell runs in: a review
+ * probe renamed it and linked it to another registered Space's root, and that
+ * Space's next check failed with `memory_system_physical_root_ambiguous`, a
+ * permanent fault that turned its sleep off; linked to the other Space's
+ * `memory/`, the other Space excluded its own `memory/` from sleep as a nested
+ * Space (#13).
+ */
+export function memorySystemRootIsLink(systemRoot: string): boolean {
+  try {
+    return lstatSync(resolve(systemRoot)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Through the canon API: both roots are PERSISTED `memory_systems.system_root`
  * values, written at different times and so possibly under different spellings
  * of the config home. The returned remainder is the nested-root list itself, so
@@ -659,7 +692,8 @@ function targetRelativeRoot(root: string, candidate: string): string | null {
 /**
  * Resolve all registered Memory Spaces physically nested beneath one target.
  * Returned paths are relative to the target root and never expose host paths.
- * A second row resolving to the target root is ambiguous and fails closed.
+ * A second row resolving to the target root is ambiguous and fails closed. A
+ * row whose root is itself a link is passed over (`memorySystemRootIsLink`).
  */
 export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
   const targetPhysical = physicalMemorySystemRoot(row.system_root);
@@ -667,7 +701,7 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
   const nested = new Set<string>();
 
   for (const candidate of listMemorySystems()) {
-    if (candidate.slug === row.slug) {
+    if (candidate.slug === row.slug || memorySystemRootIsLink(candidate.system_root)) {
       continue;
     }
     const candidateLexical = comparableFsPath(candidate.system_root);
@@ -709,6 +743,10 @@ function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string):
     const candidateLexical = comparableFsPath(candidate.system_root);
     if (candidateLexical === proposedLexical || sameFsPath(candidate.system_root, systemRoot)) {
       throw new Error(`memory_system_physical_root_conflict:${candidate.slug}`);
+    }
+    // A row whose root is a link claims nothing physically (`memorySystemRootIsLink`).
+    if (memorySystemRootIsLink(candidate.system_root)) {
+      continue;
     }
     try {
       if (physicalMemorySystemRoot(candidate.system_root) === proposedPhysical) {
@@ -792,6 +830,10 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   }
   if (!system_root) {
     throw new Error("system_root is required");
+  }
+  // Its readers would refuse it (`memorySystemRootIsLink`); say so here rather than as a missing contract.
+  if (memorySystemRootIsLink(system_root)) {
+    throw new Error(`memory_system_root_is_link: register the directory ${system_root} names, not the link`);
   }
   if (!contractFilesPresent(system_root)) {
     throw new Error(`contract files missing at ${system_root} (need README.md, READ.md, WRITE.md, access.json)`);
@@ -1000,7 +1042,15 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
   }
 
   const readmePath = join(row.system_root, "README.md");
-  const existing = readFileOrNull(readmePath) ?? "";
+  // Refused, not read as empty, when README.md is a link or not a regular file:
+  // the write below would otherwise replace what the link names with a title alone.
+  const existing =
+    readSafeExistingFile(
+      row.system_root,
+      readmePath,
+      "memory_system_readme_unsafe",
+      "memory_system_readme_unreadable",
+    ) ?? "";
   writeFileSync(readmePath, rewriteReadmeTitle(existing, clean), "utf8");
 
   const systemDir = join(row.system_root, "system");
@@ -1185,12 +1235,11 @@ function parseSpaceIdentity(raw: unknown): Pick<MemorySystemSettings, "space_kin
 }
 
 export function readSettings(systemRoot: string): MemorySystemSettings {
-  const p = settingsPath(systemRoot);
-  if (!existsSync(p)) {
+  const raw = readSpaceFileOrNull(systemRoot, settingsPath(systemRoot));
+  if (raw === null) {
     return DEFAULT_SETTINGS;
   }
   try {
-    const raw = readFileSync(p, "utf8");
     const parsed = JSON.parse(raw);
     const identity = parseSpaceIdentity(parsed);
     return {
@@ -1482,10 +1531,10 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
         "engram_sleep_contract_unsafe:READ.md",
         "engram_sleep_contract_unreadable:READ.md",
       );
-      if (!readPath) {
+      const read = readPath ? readSleepContractFile(row.system_root, "READ.md") : null;
+      if (!readPath || read === null) {
         throw new Error("engram_sleep_contract_missing:READ.md");
       }
-      const read = readFileSync(readPath, "utf8");
       if (!/\bRECALL\.md\b/.test(read)) {
         writeFileSync(readPath, `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`, "utf8");
         files.push("READ.md");
@@ -1631,14 +1680,28 @@ export function isPendingInboxChild(entry: { name: string; isDirectory(): boolea
   return !entry.name.startsWith(".") && (!entry.isDirectory() || entry.name.endsWith(".md"));
 }
 
+/**
+ * The files waiting in a Memory Space's inbox, for display: at most
+ * `PENDING_ENTRIES_MAX`, the most one pending-work check reports, and 0 when
+ * the inbox is missing or cannot be read safely. Counted from the first
+ * `PENDING_ENTRIES_MAX` entries without reading further, through the Space
+ * readers' path rules, since it runs on the event loop for every Space the
+ * Memories page lists.
+ */
 export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): number {
+  const systemRoot = typeof memory === "string" ? memory : memory.system_root;
   const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
-  if (!isDir(p)) {
-    return 0;
-  }
   try {
-    return readdirSync(p, { withFileTypes: true }).filter((entry) => !entry.isDirectory() && isPendingInboxChild(entry))
-      .length;
+    return (
+      countSpaceDirectoryEntriesSync(
+        systemRoot,
+        p,
+        (entry) => !entry.isDirectory() && isPendingInboxChild(entry),
+        PENDING_ENTRIES_MAX,
+        "memory_space_inbox_unsafe",
+        "memory_space_inbox_unreadable",
+      ) ?? 0
+    );
   } catch {
     return 0;
   }

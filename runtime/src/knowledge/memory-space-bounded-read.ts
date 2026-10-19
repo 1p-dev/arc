@@ -7,9 +7,12 @@
  */
 
 import { closeSync, readSync, type Stats } from "node:fs";
-import type { OpenedEntry, OpenedEntrySync } from "./memory-space-safe-open.js";
+import type { OpenedEntry, OpenedEntrySync } from "./memory-space-open-step.js";
 
-/** Far above any contract, settings file or recall index a Space keeps; a zone manifest passes its own limit. */
+/**
+ * Far above any contract, settings file, recall index or zone manifest a Space
+ * keeps; `memory-space-organized-manifest.ts` bounds a manifest further.
+ */
 export const MEMORY_SPACE_READ_MAX_BYTES = 1024 * 1024;
 const READ_CHUNK_BYTES = 64 * 1024;
 

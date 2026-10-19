@@ -168,15 +168,30 @@ describe("Memory Space safe-path resolution, both drivers", () => {
     await expect(runAsync(space.root, target, kind)).resolves.toEqual(outcome);
   });
 
-  it("a Space root reached through a link still resolves inside it, on both drivers", async () => {
+  it("a Space root below a linked directory (a home-directory alias) still resolves inside it, on both drivers", async () => {
     const space = layout();
-    const alias = path.join(tempDir("memory-safe-path-alias-"), "space");
-    fs.symlinkSync(space.root, alias, "junction");
-    const target = path.join(alias, "READ.md");
+    const alias = path.join(tempDir("memory-safe-path-alias-"), "home");
+    fs.symlinkSync(path.dirname(space.root), alias, "junction");
+    const root = path.join(alias, path.basename(space.root));
+    const target = path.join(root, "READ.md");
 
     const expected = { path: fs.realpathSync(path.join(space.root, "READ.md")) };
-    expect(runSync(alias, target, "file")).toEqual(expected);
-    await expect(runAsync(alias, target, "file")).resolves.toEqual(expected);
+    expect(runSync(root, target, "file")).toEqual(expected);
+    await expect(runAsync(root, target, "file")).resolves.toEqual(expected);
+  });
+
+  it("a Space root that is itself a link is refused, on both drivers", async () => {
+    const space = layout();
+    const root = path.join(tempDir("memory-safe-path-workspace-"), "memory");
+    fs.symlinkSync(space.root, root, "junction");
+
+    for (const [candidate, kind] of [
+      [path.join(root, "READ.md"), "file"],
+      [root, "directory"],
+    ] as const) {
+      expect(runSync(root, candidate, kind)).toEqual({ error: UNSAFE });
+      await expect(runAsync(root, candidate, kind)).resolves.toEqual({ error: UNSAFE });
+    }
   });
 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

@@ -14,12 +14,20 @@
  * each listing resolves the path again: with the fallback forced, a review
  * probe exchanging memory/ with a link to an outside directory still got
  * outside names in 75 of 13,796 walks. Production runs on Linux.
+ *
+ * Each directory is read a batch at a time (`memory-space-directory-listing.ts`),
+ * so the event loop turns between batches however many entries a zone holds,
+ * and its files are handed one at a time to the caller, which can stop the
+ * walk (`memory-space-zone-pending.ts` stops once it has as many new files as
+ * one scan reports). A directory's own files are handed over before its
+ * subdirectories are entered, so a level holds one open descriptor while the
+ * levels below it are walked.
  */
 
-import type { Dirent } from "node:fs";
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { listDirectoryEntries } from "./memory-space-directory-listing.js";
 import { openListedDirectoryAsync, openSafeExistingAsync } from "./memory-space-safe-open.js";
 import { isContainedPath, isMissingPathError, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 import { normalizeZonePath } from "./memory-systems.js";
@@ -40,13 +48,20 @@ export type ZoneTarget = {
   unreadableCode: string;
 };
 
+/** Takes one file the walk found, as a memory-root-relative path; false stops the walk there. */
+export type ZoneFileVisitor = (memoryRelative: string) => boolean | Promise<boolean>;
+
 type ZoneWalk = {
   systemRoot: string;
   target: ZoneTarget;
   ownsPath: (relativeToMemory: string) => boolean;
   signal: AbortSignal | undefined;
-  out: string[];
+  visit: ZoneFileVisitor;
+  stopped: boolean;
 };
+
+/** A subdirectory a listing named, entered once its parent's listing is done. */
+type ListedDirectory = { name: string; rel: string; memoryRelative: string };
 
 /** A configured zone as a directory under the memory root, refused when its spelling leaves it. */
 export function zoneTarget(memRoot: string, zonePath: string): ZoneTarget {
@@ -81,15 +96,12 @@ function zoneChild(walk: ZoneWalk, rel: string, name: string): { rel: string; me
   return walk.ownsPath(memoryRelative) ? { rel: childRel, memoryRelative } : null;
 }
 
-async function listDirectory(path: string, unreadableCode: string): Promise<Dirent[]> {
-  try {
-    return await readdir(path, { withFileTypes: true });
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return [];
-    }
-    throw new Error(unreadableCode, { cause: error });
+/** Hands one file to the caller; false once the caller has stopped the walk. */
+async function visitFile(walk: ZoneWalk, memoryRelative: string): Promise<boolean> {
+  if (!(await walk.visit(memoryRelative))) {
+    walk.stopped = true;
   }
+  return !walk.stopped;
 }
 
 function tooDeep(target: ZoneTarget): Error {
@@ -108,35 +120,45 @@ function tooDeep(target: ZoneTarget): Error {
  * next scan.
  */
 async function walkByDescriptor(walk: ZoneWalk, dirFd: number, rel: string, depth: number): Promise<void> {
-  for (const entry of await listDirectory(descriptorPath(dirFd), walk.target.unreadableCode)) {
+  const subdirectories: ListedDirectory[] = [];
+  for await (const entry of listDirectoryEntries(descriptorPath(dirFd), walk.target.unreadableCode)) {
     walk.signal?.throwIfAborted();
     const child = zoneChild(walk, rel, entry.name);
     if (!child) {
       continue;
     }
     if (entry.isFile()) {
-      walk.out.push(child.memoryRelative);
+      if (!(await visitFile(walk, child.memoryRelative))) {
+        return;
+      }
       continue;
     }
     if (!entry.isDirectory()) {
       throw new Error(entryUnsafeCode(child.memoryRelative));
     }
+    subdirectories.push({ name: entry.name, ...child });
+  }
+  for (const subdirectory of subdirectories) {
+    walk.signal?.throwIfAborted();
     if (depth >= ZONE_WALK_MAX_DEPTH) {
       throw tooDeep(walk.target);
     }
     const opened = await openListedDirectoryAsync(
       dirFd,
-      entry.name,
-      entryUnsafeCode(child.memoryRelative),
+      subdirectory.name,
+      entryUnsafeCode(subdirectory.memoryRelative),
       walk.target.unreadableCode,
     );
     if (!opened) {
       continue;
     }
     try {
-      await walkByDescriptor(walk, opened.handle.fd, child.rel, depth + 1);
+      await walkByDescriptor(walk, opened.handle.fd, subdirectory.rel, depth + 1);
     } finally {
       await opened.handle.close();
+    }
+    if (walk.stopped) {
+      return;
     }
   }
 }
@@ -185,22 +207,15 @@ async function recheckListedDirectory(
  * without following a link, still names a regular file inside the Space.
  */
 async function walkByPath(walk: ZoneWalk, zoneRoot: string, dir: string, rel: string): Promise<void> {
-  for (const entry of await listDirectory(dir, walk.target.unreadableCode)) {
+  const subdirectories: ListedDirectory[] = [];
+  for await (const entry of listDirectoryEntries(dir, walk.target.unreadableCode)) {
     walk.signal?.throwIfAborted();
     const child = zoneChild(walk, rel, entry.name);
     if (!child) {
       continue;
     }
     if (entry.isDirectory()) {
-      const physicalChild = await recheckListedDirectory(
-        zoneRoot,
-        join(dir, entry.name),
-        entryUnsafeCode(child.memoryRelative),
-        walk.target.unreadableCode,
-      );
-      if (physicalChild) {
-        await walkByPath(walk, zoneRoot, physicalChild, child.rel);
-      }
+      subdirectories.push({ name: entry.name, ...child });
     } else if (entry.isFile()) {
       const checked = await resolveSafeExistingPathAsync(
         walk.systemRoot,
@@ -209,31 +224,47 @@ async function walkByPath(walk: ZoneWalk, zoneRoot: string, dir: string, rel: st
         entryUnsafeCode(child.memoryRelative),
         walk.target.unreadableCode,
       );
-      if (checked) {
-        walk.out.push(child.memoryRelative);
+      if (checked && !(await visitFile(walk, child.memoryRelative))) {
+        return;
       }
     } else {
       throw new Error(entryUnsafeCode(child.memoryRelative));
     }
   }
+  for (const subdirectory of subdirectories) {
+    walk.signal?.throwIfAborted();
+    const physicalChild = await recheckListedDirectory(
+      zoneRoot,
+      join(dir, subdirectory.name),
+      entryUnsafeCode(subdirectory.memoryRelative),
+      walk.target.unreadableCode,
+    );
+    if (physicalChild) {
+      await walkByPath(walk, zoneRoot, physicalChild, subdirectory.rel);
+    }
+    if (walk.stopped) {
+      return;
+    }
+  }
 }
 
 /**
- * List every file under a zone, as paths RELATIVE TO THE MEMORY ROOT
- * (e.g. "user/finance/Q1-budget.csv") — the same shape a zone's
- * `.organized.json` manifest records. Dotfiles and dot-dirs are skipped, so
- * the manifest itself (and any `.git` noise) is ignored. An entry that is
- * neither a directory nor a regular file (a link, a junction, a socket) is
- * refused, never followed, and so is a listed directory swapped for a link
- * before it is read.
+ * Hand every file under a zone to `visit`, as a path RELATIVE TO THE MEMORY
+ * ROOT (e.g. "user/finance/Q1-budget.csv"), the same shape a zone's
+ * `.organized.json` manifest records, until `visit` answers false. Dotfiles
+ * and dot-dirs are skipped, so the manifest itself (and any `.git` noise) is
+ * ignored. An entry that is neither a directory nor a regular file (a link, a
+ * junction, a socket) is refused, never followed, and so is a listed directory
+ * swapped for a link before it is read.
  */
-export async function listZoneFiles(
+export async function walkZoneFiles(
   systemRoot: string,
   target: ZoneTarget,
   ownsPath: (relativeToMemory: string) => boolean,
   signal: AbortSignal | undefined,
-): Promise<string[]> {
-  const walk: ZoneWalk = { systemRoot, target, ownsPath, signal, out: [] };
+  visit: ZoneFileVisitor,
+): Promise<void> {
+  const walk: ZoneWalk = { systemRoot, target, ownsPath, signal, visit, stopped: false };
   if (descriptorWalkAvailable()) {
     const root = await openSafeExistingAsync(
       systemRoot,
@@ -243,14 +274,14 @@ export async function listZoneFiles(
       target.unreadableCode,
     );
     if (!root) {
-      return [];
+      return;
     }
     try {
       await walkByDescriptor(walk, root.handle.fd, "", 0);
     } finally {
       await root.handle.close();
     }
-    return walk.out;
+    return;
   }
   const physicalRoot = await resolveSafeExistingPathAsync(
     systemRoot,
@@ -262,5 +293,4 @@ export async function listZoneFiles(
   if (physicalRoot) {
     await walkByPath(walk, physicalRoot, physicalRoot, "");
   }
-  return walk.out;
 }

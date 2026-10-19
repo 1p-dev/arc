@@ -7,9 +7,10 @@
  * pending-work check, which must not hold the gateway's event loop):
  *
  * - the candidate must stay inside the boundary root lexically;
- * - every segment from the root down is `lstat`ed, and a symlink (or a
- *   junction) anywhere on the way refuses the path, so no link is followed
- *   out of the Space;
+ * - the root itself and every segment from it down is `lstat`ed, and a
+ *   symlink (or a junction) anywhere on the way refuses the path, so no link
+ *   is followed out of the Space; a link above the root (a home-directory
+ *   alias) is followed (`memory-space-safe-open.ts` says why);
  * - the final entry must be the expected kind;
  * - the real paths of the root and the candidate must still be contained,
  *   so a swapped root cannot carry the walk elsewhere.
@@ -121,7 +122,8 @@ export function resolveSafeExistingPath(
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
   let finalStat: Stats | undefined;
   try {
-    finalStat = walk.steps.length === 0 ? statSync(walk.lexicalRoot) : undefined;
+    finalStat = lstatSync(walk.lexicalRoot);
+    refuseLink(finalStat, unsafeCode);
     for (const step of walk.steps) {
       finalStat = lstatSync(step);
       refuseLink(finalStat, unsafeCode);
@@ -150,7 +152,8 @@ export async function resolveSafeExistingPathAsync(
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
   let finalStat: Stats | undefined;
   try {
-    finalStat = walk.steps.length === 0 ? await stat(walk.lexicalRoot) : undefined;
+    finalStat = await lstat(walk.lexicalRoot);
+    refuseLink(finalStat, unsafeCode);
     for (const step of walk.steps) {
       finalStat = await lstat(step);
       refuseLink(finalStat, unsafeCode);

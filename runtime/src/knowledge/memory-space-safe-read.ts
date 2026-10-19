@@ -31,14 +31,8 @@ import { closeSync, lstatSync, type Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { MEMORY_SPACE_READ_MAX_BYTES, readOpenedAsync, readOpenedSync } from "./memory-space-bounded-read.js";
 import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
-import {
-  openFileAsync,
-  openFileSync,
-  openSafeExistingAsync,
-  openSafeExistingSync,
-  type OpenedEntry,
-  type OpenedEntrySync,
-} from "./memory-space-safe-open.js";
+import { openFileAsync, openFileSync, type OpenedEntry, type OpenedEntrySync } from "./memory-space-open-step.js";
+import { openSafeExistingAsync, openSafeExistingSync } from "./memory-space-safe-open.js";
 import { isMissingPathError, resolveSafeExistingPath, resolveSafeExistingPathAsync } from "./memory-space-safe-path.js";
 
 /** How many times the checked-path fallback reads a file whose path named something else once the read was done. */

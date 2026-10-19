@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   handleSearchWithHits: vi.fn(),
   settingsError: null as Error | null,
   nestedRootsError: null as Error | null,
+  rootIsLink: false,
   foldSourceId: "fold:travel-memory-fold" as string | null,
   zones: [
     { path: "inbox", policy: "curated" },
@@ -68,6 +69,7 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   memorySystemInboxPath: vi.fn(() =>
     mocks.row.is_legacy_engram ? join(mocks.root, "inbox") : join(mocks.root, "memory", "inbox"),
   ),
+  memorySystemRootIsLink: vi.fn(() => mocks.rootIsLink),
   readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
   readOptionalMemorySystemSleepSummary: vi.fn(() => "Canonical travel summary.\n"),
   readOptionalMemorySystemSleepRecall: vi.fn(() => "# Recall\n\n## Core\n"),
@@ -184,6 +186,7 @@ describe("Memory Space provider", () => {
     });
     mocks.settingsError = null;
     mocks.nestedRootsError = null;
+    mocks.rootIsLink = false;
     mocks.foldSourceId = "fold:travel-memory-fold";
     mocks.row.is_legacy_engram = false;
     mocks.zones = [
@@ -768,6 +771,7 @@ describe("Memory Space provider", () => {
     // Raised by registerMemorySystem at registration time, never from a
     // snapshot, so it never reaches the coordinator as a run fault.
     ["memory_system_physical_root_conflict", "registration-time validation"],
+    ["memory_system_root_is_link", "registration-time validation"],
     // Internal marker thrown inside physicalMemorySystemRoot's own try block.
     // Its catch converts it to memory_system_physical_root_unavailable, so it
     // never escapes to a caller.
@@ -905,6 +909,30 @@ describe("Memory Space provider", () => {
       },
     });
     mocks.nestedRootsError = null;
+  });
+
+  // An agent can swap its own Space root (`<agent-ws>/memory`) for a link, and
+  // every reader then refuses the root under its own code; the operator is told
+  // once what is wrong, as a fault of that Space alone (#13).
+  it.each([
+    new Error("engram_sleep_settings_unsafe"),
+    new Error("engram_sleep_contract_unsafe:READ.md"),
+    new Error("memory_system_physical_root_ambiguous:victim-memory"),
+  ])("names a registered root that is itself a link as that Space's permanent fault: $message", async (error) => {
+    const provider = createMemorySpaceProvider();
+    mocks.rootIsLink = true;
+    mocks.settingsError = error;
+
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "target_access",
+        code: "memory_space_root_link",
+        reason: expect.stringContaining(mocks.row.slug),
+      },
+    });
   });
 
   it.each(["EIO", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ESTALE"])(

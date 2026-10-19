@@ -66,6 +66,7 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", async () => {
       ),
     ),
     memorySystemInboxPath: vi.fn(() => path.join(mocks.row.system_root, "memory", "inbox")),
+    memorySystemRootIsLink: vi.fn(() => false),
     readMemorySystemSleepContract: vi.fn((_root: string, file: string) => `# ${file}`),
     readOptionalMemorySystemSleepSummary: vi.fn(() => null),
     readOptionalMemorySystemSleepRecall: vi.fn(() => null),

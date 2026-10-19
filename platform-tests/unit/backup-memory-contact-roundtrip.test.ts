@@ -656,7 +656,9 @@ describe("Memory Space and contact-list backup", () => {
     nodeFs.writeFileSync(nodePath.join(outside, "system", "access.json"), JSON.stringify({ audience: "internal", owners: ["main"], agents: { "*": { r: false, w: false, s: false }, main: { r: true, w: true, s: true } } }));
     nodeFs.writeFileSync(nodePath.join(outside, "elsewhere.md"), "outside the workspace\n");
     const linkedRoot = nodePath.join(workspaceRoot, "memories", "linked");
-    nodeFs.symlinkSync(outside, linkedRoot, "dir");
+    // Registered as a real folder, then swapped for a link, as an agent with a
+    // shell in its Workspace can do: the registry does not register a link root.
+    nodeFs.cpSync(outside, linkedRoot, { recursive: true });
     registerMemorySystem({
       slug: "linked",
       workspace_path: workspaceRoot,
@@ -666,6 +668,8 @@ describe("Memory Space and contact-list backup", () => {
       fold_endpoint_url: null,
       fold_token_var: null,
     });
+    nodeFs.rmSync(linkedRoot, { recursive: true, force: true });
+    nodeFs.symlinkSync(outside, linkedRoot, "dir");
     setProjectLink({ projectId: DEFAULT_PROJECT_ID, entityType: "memory", entityId: "linked", access: "manage" });
 
     // The control: the same export carries an ordinary Space beside it.

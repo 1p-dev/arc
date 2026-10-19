@@ -245,14 +245,30 @@ describe.each(walks)("reading a Memory Space file through $walk", ({ descriptor 
     await expect(readAsync(space.root, target)).resolves.toEqual(expected);
   });
 
-  it("reads through a Space root that is itself reached through a link", async () => {
+  it("reads through a Space root below a linked directory (a home-directory alias)", async () => {
     useWalk();
     const space = layout();
-    const alias = path.join(tempDir("memory-safe-open-alias-"), "space");
-    fs.symlinkSync(space.root, alias, "junction");
+    const alias = path.join(tempDir("memory-safe-open-alias-"), "home");
+    fs.symlinkSync(path.dirname(space.root), alias, "junction");
+    const root = path.join(alias, path.basename(space.root));
 
-    expect(readSync(alias, path.join(alias, "READ.md"))).toEqual({ text: "read\n" });
-    await expect(readAsync(alias, path.join(alias, "READ.md"))).resolves.toEqual({ text: "read\n" });
+    expect(readSync(root, path.join(root, "READ.md"))).toEqual({ text: "read\n" });
+    await expect(readAsync(root, path.join(root, "READ.md"))).resolves.toEqual({ text: "read\n" });
+  });
+
+  it("refuses a Space root that is itself a link, so an agent's renamed root reads nothing it names", async () => {
+    useWalk();
+    const space = layout();
+    const workspace = tempDir("memory-safe-open-workspace-");
+    // The agent's own root, renamed aside and replaced by a link to a Space-shaped folder elsewhere.
+    fs.mkdirSync(path.join(workspace, "memory.real"));
+    const root = path.join(workspace, "memory");
+    fs.symlinkSync(space.root, root, "junction");
+
+    expect(readSync(root, path.join(root, "READ.md"))).toEqual({ error: UNSAFE });
+    await expect(readAsync(root, path.join(root, "READ.md"))).resolves.toEqual({ error: UNSAFE });
+    expect(readSync(root, path.join(root, "system", "settings.json"))).toEqual({ error: UNSAFE });
+    await expect(readAsync(root, path.join(root, "system", "settings.json"))).resolves.toEqual({ error: UNSAFE });
   });
 
   it.skipIf(!UNPRIVILEGED)(
