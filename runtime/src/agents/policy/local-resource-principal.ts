@@ -4,10 +4,12 @@
  * The fact and its derivation are the canon's
  * (`canon/agent-local-resource-principal.ts`); what is here is the accessor,
  * because answering by ID needs the composed agent list and therefore a config
- * read. One cache, one projection, three questions off it:
+ * read. One cache, one projection, four questions off it:
  *
  *   resolveAgentLocalResourcePrincipal   local | sandboxed | none
  *   isAgentJailed                        the sandbox arm, for a jail-shaped caller
+ *   agentPrincipalOnRegistration         the principal, or null with no
+ *                                        registration, for a caller that fails closed
  *   agentExecutionKindForPrincipal       the kind, for the callers that need
  *                                        the kind itself rather than the principal
  *
@@ -112,6 +114,16 @@ export function agentHasLocalResourcePrincipal(agentId: string | null | undefine
  */
 export function isAgentJailed(agentId: string | null | undefined): boolean {
   return resolveAgentLocalResourcePrincipal(agentId) === "sandboxed";
+}
+
+/**
+ * The principal on this agent's registration, or null when there is none to
+ * read. For a caller that must fail CLOSED on an unknown id, where the `local`
+ * that `resolveAgentLocalResourcePrincipal` answers for one would widen
+ * something: the regex offer of `sandbox_search` is the first.
+ */
+export function agentPrincipalOnRegistration(agentId: string | null | undefined): AgentLocalResourcePrincipal | null {
+  return rowFor(agentId)?.principal ?? null;
 }
 
 /** The execution kind on the registration, or null when there is none to read. */

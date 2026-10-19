@@ -1360,6 +1360,22 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     }
   });
 
+  it("builds the coding tools for the session's own agent, named, not derived from the key", async () => {
+    // A key without an agent prefix (the session id fallback) names the default
+    // agent, so a jailed agent's compaction could be built with another
+    // agent's tool decisions, sandbox_search's regex offer among them.
+    resolveSessionAgentIdMock.mockReturnValue("helper");
+
+    await compactEmbeddedPiSessionDirect({
+      sessionId: TEST_SESSION_ID,
+      sessionKey: "agent:helper:session-1",
+      sessionFile: TEST_SESSION_FILE,
+      workspaceDir: TEST_WORKSPACE_DIR,
+    });
+
+    expect(createPlayerOneCodingToolsMock).toHaveBeenCalledWith(expect.objectContaining({ agentId: "helper" }));
+  });
+
   it("aborts in-flight compaction when the caller abort signal fires", async () => {
     const { compactWithSafetyTimeout } = await vi.importActual<typeof import("./compaction-safety-timeout.js")>(
       "./compaction-safety-timeout.js",

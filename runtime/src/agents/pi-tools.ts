@@ -539,7 +539,7 @@ export function createPlayerOneCodingTools(options?: {
           createSandboxedSearchTool({
             root: sandboxRoot,
             bridge: sandboxFsBridge!,
-            allowRegex: sandboxSearchAllowsRegex(agentId, options?.sessionKey),
+            allowRegex: sandboxSearchAllowsRegex(options?.agentId, options?.sessionKey),
           }),
         ]
       : []),

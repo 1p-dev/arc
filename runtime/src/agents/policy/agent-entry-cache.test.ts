@@ -6,7 +6,11 @@ import { invalidateSandboxCache } from "../sandbox/sandboxed-agents.js";
 import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { createAgentIdSetCache } from "./agent-entry-cache.js";
 import { invalidateImportedAgentCache, isImportedAgentId } from "./imported-agents.js";
-import { isAgentJailed } from "./local-resource-principal.js";
+import {
+  agentPrincipalOnRegistration,
+  isAgentJailed,
+  resolveAgentLocalResourcePrincipal,
+} from "./local-resource-principal.js";
 
 /**
  * Reading a fact off the canonical registration when the config is damaged.
@@ -77,6 +81,15 @@ afterEach(() => {
     process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
   }
   fs.rmSync(directory, { recursive: true, force: true });
+});
+
+describe("the principal on a registration", () => {
+  it("is null for an id with none, where the principal resolver answers local", () => {
+    expect(agentPrincipalOnRegistration(MAIN)).toBe("local");
+    expect(agentPrincipalOnRegistration(JAILED)).toBe("sandboxed");
+    expect(agentPrincipalOnRegistration("nobody-registered")).toBeNull();
+    expect(resolveAgentLocalResourcePrincipal("nobody-registered")).toBe("local");
+  });
 });
 
 describe("the three registration readers", () => {

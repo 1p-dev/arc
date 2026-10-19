@@ -1059,6 +1059,10 @@ export async function compactEmbeddedPiSessionDirect(
     const toolsRaw = usesStandaloneCompactor
       ? []
       : createPlayerOneCodingTools({
+          // The session's own agent, by name: without it the tools derive one
+          // from the session key, and a key without an agent prefix (the
+          // session id fallback above) names the default agent instead.
+          agentId: headerAgentId,
           exec: {
             elevated: params.bashElevated,
           },
