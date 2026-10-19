@@ -11,6 +11,18 @@ describe("isRuntimeLocationEnvVarName", () => {
     "PLAYER_ONE_WEBSOCKIFY_PATH",
     "PLAYER_ONE_BROWSER_EXECUTABLE_PATH",
     "PLAYER_ONE_CLI_PATH",
+    // An interpreter fs-safe runs for pinned writes, a module the browser
+    // control server imports, the docs interpreter (#14 review, round 2).
+    "PLAYER_ONE_PINNED_WRITE_PYTHON",
+    "PLAYER_ONE_BROWSER_CONTROL_MODULE",
+    "PLAYER_ONE_DOCS_PYTHON",
+    "PLAYER_ONE_TTS_PREFS",
+    "PLAYER_ONE_UPDATE_PACKAGE_SPEC",
+    "PLAYER_ONE_LOAD_SHELL_ENV",
+    "BUN_INSTALL",
+    "CLOUDSDK_PYTHON",
+    "PLAYER_ONE_SOME_FUTURE_LAUNCHER",
+    "player_one_some_future_runner",
     // The rule, for a name nobody has listed yet, in any case.
     "PLAYER_ONE_SOME_FUTURE_TOOL_PATH",
     "player_one_some_future_tool_bin",

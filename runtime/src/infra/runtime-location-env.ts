@@ -39,6 +39,17 @@ const PATH_SUFFIXES = [
   "_EXECUTABLE",
   "_SCRIPT",
   "_IMAGE",
+  "_PYTHON",
+  "_NODE",
+  "_MODULE",
+  "_MODULES",
+  "_INTERPRETER",
+  "_RUNNER",
+  "_LAUNCHER",
+  "_WRAPPER",
+  "_HELPER",
+  "_PROGRAM",
+  "_PREFS",
 ] as const;
 
 const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
@@ -47,6 +58,12 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   // debug captures write whole request payloads and model streams to disk.
   "PLAYER_ONE_PROFILE",
   "PLAYER_ONE_SHELL",
+  // Also matched by the rule; named so the guarantee does not rest on it.
+  "PLAYER_ONE_PINNED_WRITE_PYTHON",
+  "PLAYER_ONE_BROWSER_CONTROL_MODULE",
+  // What an update installs, and the switch that runs the login shell.
+  "PLAYER_ONE_UPDATE_PACKAGE_SPEC",
+  "PLAYER_ONE_LOAD_SHELL_ENV",
   "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
   "PLAYER_ONE_RAW_STREAM",
   "PLAYER_ONE_CACHE_TRACE",
@@ -78,6 +95,8 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "VOLTA_HOME",
   "ASDF_DATA_DIR",
   "PNPM_HOME",
+  "BUN_INSTALL",
+  "CLOUDSDK_PYTHON",
   // Where a CLI the runtime drives keeps its credentials and config.
   "CODEX_HOME",
   "GOOGLE_WORKSPACE_CLI_CONFIG_DIR",

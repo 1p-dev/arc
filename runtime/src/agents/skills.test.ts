@@ -611,6 +611,9 @@ describe("applySkillEnvOverrides", () => {
       "PLAYER_ONE_SHELL",
       "FLOWDOWN_CLI_PATH",
       "BROWSER_EXECUTABLE_PATH",
+      "PLAYER_ONE_PINNED_WRITE_PYTHON",
+      "PLAYER_ONE_BROWSER_CONTROL_MODULE",
+      "PLAYER_ONE_DOCS_PYTHON",
       // Debug captures and the temp dir are the host's too.
       "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
       "PLAYER_ONE_RAW_STREAM_PATH",

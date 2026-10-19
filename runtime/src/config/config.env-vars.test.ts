@@ -313,6 +313,8 @@ describe("config env vars", () => {
         "WORKSPACE_SYNC_RCLONE_BIN",
         "BROWSER_EXECUTABLE_PATH",
         "player_one_soffice_path",
+        "PLAYER_ONE_PINNED_WRITE_PYTHON",
+        "PLAYER_ONE_BROWSER_CONTROL_MODULE",
       ];
       await withEnvOverride(Object.fromEntries(programs.map((name) => [name.toUpperCase(), undefined])), async () => {
         const config = {
