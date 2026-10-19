@@ -16,6 +16,9 @@
  * The timer is a plain `setTimeout`, never `AbortSignal.timeout`, so tests on
  * `vi.useFakeTimers()` can drive it, and it is unref'd so a pending deadline
  * never holds the process open.
+ *
+ * Keep this module free of imports: infra/request-gate.ts builds on it, and the
+ * boot profiler loads that before any runtime context exists.
  */
 
 /**

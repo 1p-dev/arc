@@ -15,15 +15,21 @@
  * - Admission is FIFO. `admitWithinMs` bounds the queue wait: a caller not
  *   admitted in time rejects with GateSkippedError and its work NEVER STARTS
  *   (true load shedding, distinct from a timeout).
- * - `timeoutMs` starts counting AFTER admission and aborts the supplied
- *   AbortSignal with a GateTimeoutError -- queue wait no longer eats the
- *   execution deadline, and the abort actually releases the backend instead
- *   of leaking an abandoned request.
+ * - `timeoutMs` starts counting AFTER admission. At the deadline the run's
+ *   signal is aborted (infra/timeout.ts's TimeoutError is its reason) and
+ *   run() rejects with a GateTimeoutError at once, even when the work ignores
+ *   its signal -- queue wait no longer eats the execution deadline, and the
+ *   abort actually releases the backend instead of leaking an abandoned
+ *   request. The slot itself frees when the work ends, so a work that ignores
+ *   its signal still counts against the width.
  *
- * Keep this module dependency-free (node builtins only). The boot profiler
- * imports it, and must stay callable from modules that run before any runtime
- * context exists (skills sync, event init, search documents).
+ * Keep this module dependency-free (node builtins, and infra/timeout.ts, which
+ * imports nothing). The boot profiler imports it, and must stay callable from
+ * modules that run before any runtime context exists (skills sync, event init,
+ * search documents).
  */
+
+import { withTimeout } from "./timeout.js";
 
 export class GateSkippedError extends Error {
   constructor(key: string, waitedMs: number) {
@@ -143,20 +149,36 @@ export class Gate {
    */
   async run<T>(opts: GateRunOptions, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
     await this.acquire(opts.admitWithinMs, opts.maxQueueDepth);
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0) {
-      const ms = opts.timeoutMs;
-      timer = setTimeout(() => controller.abort(new GateTimeoutError(this.key, ms)), ms);
-      timer.unref?.();
-    }
+    // A timeoutMs of 0 or less has always meant no execution deadline here.
+    const timeoutMs =
+      opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+        ? opts.timeoutMs
+        : undefined;
+    let work: Promise<T> | undefined;
+    let deadline: AbortSignal | undefined;
     try {
-      return await fn(controller.signal);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
+      return await withTimeout(
+        (signal) => {
+          deadline = signal;
+          work = fn(signal);
+          return work;
+        },
+        { timeoutMs, label: `gate "${this.key}"` },
+      );
+    } catch (error) {
+      // The context search classifies gate failures by name, so the deadline
+      // keeps its own error rather than the shared TimeoutError.
+      if (timeoutMs !== undefined && deadline?.aborted && error === deadline.reason) {
+        throw new GateTimeoutError(this.key, timeoutMs);
       }
-      this.release();
+      throw error;
+    } finally {
+      const release = () => this.release();
+      if (work) {
+        void work.then(release, release);
+      } else {
+        release();
+      }
     }
   }
 }

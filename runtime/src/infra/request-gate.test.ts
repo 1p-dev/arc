@@ -235,7 +235,7 @@ describe("admission", () => {
 });
 
 describe("the execution deadline", () => {
-  it("aborts the supplied signal with GateTimeoutError, and only after admission", async () => {
+  it("rejects with GateTimeoutError at the deadline, counted only after admission, and aborts the work's signal", async () => {
     const key = uniqueKey("deadline");
     const gate = getGate(key, 1);
     const held = deferred();
@@ -246,19 +246,41 @@ describe("the execution deadline", () => {
 
     // Queued for ~40ms behind `first`, then given a 30ms deadline. If the queue
     // wait ate the deadline the signal would already be aborted on entry.
+    let seen: AbortSignal | undefined;
+    let enteredAborted: boolean | undefined;
     const second = gate.run({ timeoutMs: 30 }, async (signal) => {
-      expect(signal.aborted).toBe(false);
+      seen = signal;
+      enteredAborted = signal.aborted;
       await sleep(60);
-      return signal;
+      return "late";
     });
+    const outcome = second.catch((error: unknown) => error);
     await sleep(40);
     held.resolve();
 
-    const signal = await second;
-    expect(signal.aborted).toBe(true);
-    expect(signal.reason).toBeInstanceOf(GateTimeoutError);
-    expect((signal.reason as Error).message).toContain(key);
+    const error = await outcome;
+    expect(enteredAborted).toBe(false);
+    expect(error).toBeInstanceOf(GateTimeoutError);
+    expect((error as Error).message).toContain(key);
+    expect(seen?.aborted).toBe(true);
+    expect(seen?.reason).toMatchObject({ name: "TimeoutError" });
     await first;
+  });
+
+  it("stops waiting at the deadline for work that ignores its signal, and holds the slot until that work ends", async () => {
+    const key = uniqueKey("ignores-signal");
+    const gate = getGate(key, 1);
+    const stuck = deferred();
+    const started = Date.now();
+
+    await expect(gate.run({ timeoutMs: 20 }, async () => await stuck.promise)).rejects.toBeInstanceOf(GateTimeoutError);
+    expect(Date.now() - started).toBeLessThan(1_000);
+
+    // The abandoned work still occupies the backend, so the slot is still held.
+    await expect(gate.run({ admitWithinMs: 20 }, async () => "ok")).rejects.toBeInstanceOf(GateSkippedError);
+    stuck.resolve();
+    await sleep(5);
+    await expect(gate.run({ admitWithinMs: 20 }, async () => "ok")).resolves.toBe("ok");
   });
 
   it("leaves the signal alone when the work finishes first", async () => {
