@@ -110,7 +110,7 @@ Confirm the response reports `migrated` and `configEnvRemoved`. `bakedEnvRemains
 
 ## Verify an account and read its state
 
-1. Press **Test** on the card. The page lists models, picks a chat-capable one for that provider, and calls `providers.probe` with the profile id.
+1. Press **Test** on the card. The page lists models, picks that provider's cheapest row that can carry a chat (graded `agentic: native`, so never a specialist coding, image or voice model while the provider has a chat row), and calls `providers.probe` with the profile id.
 2. Read the result. The probe is a real dispatch, prompt "Reply with OK. Do not use tools." with a 16-token output floor, and it reports `ok`, `auth`, `rate_limit`, `billing`, `timeout`, `format` or `unknown` with a latency.
 3. Trust it about that one account. The probe is pinned to the exact profile, so a healthy sibling cannot green-light a broken one, and on an expired sign-in it forces one real refresh attempt first, so a dead credential reaches its verdict in one press.
 

@@ -10,9 +10,10 @@
  *
  * Two exports own the whole fact:
  *
- * - `selectProviderTestModel` is the derivation: lowest known cost, then
- *   quickest (non-reasoning, then the smaller window), text-capable, never a
- *   fault-injection row. Consumed server-side by `models.list`, which stamps
+ * - `selectProviderTestModel` is the derivation: a row that can carry a chat
+ *   (graded `agentic: native`) when the provider has one, then lowest known
+ *   cost, then quickest (non-reasoning, then the smaller window), text-capable,
+ *   never a fault-injection row. Consumed server-side by `models.list`, which stamps
  *   the winner per provider (`testModel: true`) so the UI reads a verdict off
  *   the wire instead of keeping a copy of the logic.
  * - `FAULT_INJECTION_MODEL_FLAG` is the exclusion flag's KEY. Row definitions
@@ -51,6 +52,20 @@ function isTextCapable(entry: TestModelCandidate): boolean {
     return false;
   }
   return entry.input === undefined || entry.input.includes("text");
+}
+
+/**
+ * Whether the row can carry a chat: graded `agentic: native`, the catalogue's
+ * master grade for driving a tool-using conversation. An ungraded row (an
+ * uncurated or discovered model) counts, as the catalogue's own default does.
+ * The Test answers "does this account work for chatting?", so a specialist the
+ * catalogue grades `limited` is not a fair witness even when it is the
+ * cheapest text row: xAI's grok-build-0.1, a coding model, was the pick and
+ * failed the Test on a parameter its fixed reasoning refuses, while chat on the
+ * same account worked.
+ */
+function isChatDriver(entry: TestModelCandidate): boolean {
+  return (entry.capabilities?.agentic ?? "native") === "native";
 }
 
 /** The catalogue's cost grade for the model on this provider (0 to 10, from
@@ -97,7 +112,9 @@ function parsedVersion(entry: TestModelCandidate): number {
 
 /**
  * The test-model derivation, every rule carrying the failure that earned it:
- * the lowest cost grade first (unknown last), then lowest known USD price,
+ * only rows that can carry a chat (isChatDriver) while the provider has any,
+ * else its other text rows, so a provider of small models is still testable;
+ * then the lowest cost grade first (unknown last), then lowest known USD price,
  * then non-reasoning ("quickest"), then the OLDEST id (plan
  * portability), then the smaller window, then id for determinism.
  * Fault-injection rows are excluded outright -- a provider with ONLY flagged
@@ -109,9 +126,11 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
   provider: string,
 ): T | undefined {
   const wanted = provider.trim().toLowerCase();
-  const candidates = models.filter(
+  const textRows = models.filter(
     (entry) => entry.provider.toLowerCase() === wanted && isTextCapable(entry) && !isFaultInjectionModel(entry),
   );
+  const chatDrivers = textRows.filter(isChatDriver);
+  const candidates = chatDrivers.length > 0 ? chatDrivers : textRows;
   if (candidates.length === 0) {
     return undefined;
   }

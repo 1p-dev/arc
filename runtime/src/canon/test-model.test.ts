@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue, type ModelHandle } from "../../test/helpers/models.js";
+import type { CapabilityGrade } from "../catalog/catalogue-format.js";
+import { toModelEntry } from "../catalog/curated-models.js";
 import { FAULT_INJECTION_MODEL_FLAG, isFaultInjectionModel, selectProviderTestModel } from "./test-model.js";
 
 type Candidate = Parameters<typeof selectProviderTestModel>[0][number];
@@ -94,6 +97,31 @@ describe("selectProviderTestModel", () => {
     expect(pick).toBeUndefined();
   });
 
+  it("prefers a row that can carry a chat over a cheaper specialist", () => {
+    // xAI's live failure: its cheapest text row was a coding specialist whose
+    // fixed reasoning refused the probe's request, while chat on the same
+    // account worked. The Test asks whether the account can chat.
+    const pick = selectProviderTestModel(
+      [
+        candidate({ id: "coder", cost: COST_FREE, capabilities: { agentic: "limited", coding: "native" } }),
+        candidate({ id: "chat", cost: COST_DEAR, capabilities: { agentic: "native" } }),
+      ],
+      "acme",
+    );
+    expect(pick?.id).toBe("chat");
+  });
+
+  it("falls back to the cheapest text row when no row can carry a chat", () => {
+    const pick = selectProviderTestModel(
+      [
+        candidate({ id: "small", cost: COST_CHEAP, capabilities: { agentic: "limited" } }),
+        candidate({ id: "smaller", cost: COST_FREE, capabilities: { agentic: "limited" } }),
+      ],
+      "acme",
+    );
+    expect(pick?.id).toBe("smaller");
+  });
+
   it("takes the OLDEST id within a cost grade -- the one most plans actually have", () => {
     // Newest ids are the ones a subscription may not have been granted yet;
     // picking them made GPT/Grok tests fail with "model does not exist".
@@ -152,5 +180,39 @@ describe("selectProviderTestModel", () => {
   it("accepts a row with no input list as text-capable (the catalogue default)", () => {
     const pick = selectProviderTestModel([candidate({ id: "bare", input: undefined })], "acme");
     expect(pick?.id).toBe("bare");
+  });
+});
+
+/** A shipped row as models.list hands it to the derivation: the fields it reads. */
+function asListed(handle: ModelHandle): Candidate {
+  const entry = toModelEntry(handle.row);
+  const capabilities: Record<string, CapabilityGrade> = {};
+  for (const [role, grade] of Object.entries(entry.capabilities ?? {})) {
+    if (grade !== undefined) {
+      capabilities[role] = grade;
+    }
+  }
+  const providerGrades = entry.grades?.provider;
+  return candidate({
+    id: entry.id,
+    provider: entry.provider,
+    cost: entry.cost,
+    input: entry.input,
+    reasoning: entry.reasoning,
+    contextWindow: entry.contextWindow,
+    capabilities,
+    ...(providerGrades ? { grades: { provider: providerGrades } } : {}),
+  });
+}
+
+describe("the shipped catalogue", () => {
+  it("tests xAI on a row that can carry a chat, never its cheaper coding specialist", () => {
+    const rows = realCatalogue
+      .all()
+      .filter((handle) => handle.provider === "xai")
+      .map(asListed);
+    const pick = selectProviderTestModel(rows, "xai");
+    expect(pick?.capabilities?.agentic).toBe("native");
+    expect(pick?.capabilities?.chat).not.toBe("unsupported");
   });
 });
