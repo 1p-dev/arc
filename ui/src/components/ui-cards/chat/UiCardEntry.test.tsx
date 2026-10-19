@@ -23,6 +23,14 @@ import { CHAT_LOADED_AT, resetDrawnForTest } from "./arrival";
 import { readCardRecord, resetCardRecordsForTest } from "./cardRecords";
 import { UI_RESPONSE_MARKER } from "./transcript";
 import { UiCardEntry, readUiId } from "./UiCardEntry";
+// The card chunk the mount asks for with a dynamic import (chat/cardsChunk.ts), loaded with the file's other imports.
+// Its first load transforms and runs some 80 modules: under a second here, but 11 to 27 s on the battery runners, where
+// this large file starts in the first wave while every worker fills vitest's cold transform cache. Inside the first
+// test that load outran the test's budget and the Confirm lookup's (runs 39258824644 and 39267402957: the record in,
+// the skeleton still drawn); imports have no such budget. The mount still asks for the chunk itself, as on a page whose
+// first card finds it already in: loading the module marks nothing loaded in chat/cardsChunk.ts, so a mount that stops
+// asking never draws its card.
+import "../host/cards-chunk";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -188,8 +196,7 @@ function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI
 
 const PREVIEW = "Delete the draft?: confirm\nname: Ada";
 
-// The first tests here wait for the cards chunk's cold load, which takes over a second on a loaded machine.
-const confirmButton = () => screen.findByRole("button", { name: "Confirm" }, { timeout: 15_000 });
+const confirmButton = () => screen.findByRole("button", { name: "Confirm" });
 const answerRow = (uiId = UI_ID) => ({ role: "user", content: `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->` });
 
 const matchMedia = window.matchMedia;
