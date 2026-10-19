@@ -94,7 +94,13 @@ describe("sessions_send gateway loopback", () => {
     expect(details.sessionKey).toBe("agent:main:test-loopback");
 
     // Acceptance returns before dispatch, so wait for the target turn to start.
-    await vi.waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(0));
+    // Between the two the session-input queue stores the send, claims it and
+    // hands it to the agent handler, which saves the session entry before it
+    // dispatches: three SQLite writes. That takes about 90 ms on an idle
+    // machine, and vi.waitFor's default of one second ran out on a loaded
+    // battery runner (runtime-gateway-full-boot, v4.0.9), so the wait has the
+    // ten seconds this file already gives a whole send.
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled(), { timeout: SESSION_SEND_E2E_TIMEOUT_MS });
     const firstCall = spy.mock.calls[0]?.[0] as
       | { lane?: string; inputProvenance?: { kind?: string; sourceTool?: string } }
       | undefined;
