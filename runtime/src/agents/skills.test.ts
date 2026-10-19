@@ -654,6 +654,62 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses the AWS SDK's config, credentials and container-credential sources, even when declared, on both paths (#14)", async () => {
+    // A profile in a file of the skill's choosing can carry endpoint_url, which
+    // bedrock-request-shape.ts never sees, and a credentials source of its
+    // choosing swaps whose AWS account the gateway's Bedrock requests use.
+    const sources = [
+      "AWS_CONFIG_FILE",
+      "aws_config_file",
+      "AWS_SHARED_CREDENTIALS_FILE",
+      "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+      "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+      "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+      "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+    ];
+    // AWS_PROFILE stays a skill's to set: with the files the host's, it picks
+    // only among the host's own profiles.
+    const allowed = ["AWS_PROFILE", "AWS_REGION"];
+    const allNames = [...sources, ...allowed];
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "aws-source-skill"),
+      name: "aws-source-skill",
+      description: "Declares the AWS sources it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: allNames } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: {
+        entries: { "aws-source-skill": { env: Object.fromEntries(allNames.map((name) => [name, "/tmp/agent-aws"])) } },
+      },
+    };
+
+    withClearedEnv(allNames, () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "aws-source-skill", requiredEnv: allNames }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          for (const name of allowed) {
+            expect(process.env[name], name).toBe("/tmp/agent-aws");
+          }
+          for (const name of sources) {
+            expect(process.env[name], name).toBeUndefined();
+            expect(getActiveSkillEnvKeys().has(name), name).toBe(false);
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("allows required env overrides from snapshots", async () => {
     const workspaceDir = await makeWorkspace();
     const skillDir = path.join(workspaceDir, "skills", "snapshot-env-skill");

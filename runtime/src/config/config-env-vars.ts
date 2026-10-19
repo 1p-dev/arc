@@ -1,4 +1,5 @@
 import { isAwsEndpointOverrideEnvName, isBedrockDispatchEnvName } from "../agents/amazon-bedrock-region.js";
+import { isAwsSdkSourceEnvName } from "../agents/aws-credentials.js";
 import { normalizeLegacyConfigEnv } from "../canon/legacy-names.js";
 import {
   isDangerousHostEnvOverrideVarName,
@@ -14,12 +15,14 @@ import type { PlayerOneConfig } from "./types.js";
 /**
  * AWS switches a config write must not reach: an endpoint override sends the
  * AWS SDK, and any Bedrock key with it, to a host of the writer's choosing,
- * and skip-auth turns request signing off. They stay the host's to set in its
- * own environment (config.patch and the agent's update_config both write the
- * env block, and loadConfig copies it into process.env).
+ * skip-auth turns request signing off, and the shared config and credentials
+ * files and the container credentials endpoint decide which profile (and its
+ * endpoint_url) and whose credentials the SDK uses. They stay the host's to
+ * set in its own environment (config.patch and the agent's update_config both
+ * write the env block, and loadConfig copies it into process.env).
  */
 function isAwsDispatchSwitch(key: string): boolean {
-  return isAwsEndpointOverrideEnvName(key) || isBedrockDispatchEnvName(key);
+  return isAwsEndpointOverrideEnvName(key) || isBedrockDispatchEnvName(key) || isAwsSdkSourceEnvName(key);
 }
 
 /**

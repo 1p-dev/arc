@@ -4,6 +4,7 @@ import { isDangerousHostEnvVarName, isOutboundTrustEnvVarName } from "../../infr
 import { isRuntimeLocationEnvVarName } from "../../infra/runtime-location-env.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isBedrockDispatchEnvName } from "../amazon-bedrock-region.js";
+import { isAwsSdkSourceEnvName } from "../aws-credentials.js";
 import { sanitizeEnvVars, validateEnvVarValue } from "../sandbox/sanitize-env-vars.js";
 import { resolveSkillConfig } from "./config.js";
 import { resolveSkillKey } from "./frontmatter.js";
@@ -88,8 +89,9 @@ function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean 
 // A skill's env is written into the gateway's own process.env for the run, so
 // the names that move or untrust the gateway's outbound requests (TLS checks,
 // proxies, OAuth hosts) are refused here as they are for config env, and so
-// are AWS_BEDROCK_SKIP_AUTH and the Bedrock endpoint overrides, which every
-// Bedrock request reads from there (#14). The generic AWS_ENDPOINT_URL and the
+// are AWS_BEDROCK_SKIP_AUTH, the Bedrock endpoint overrides and the AWS SDK's
+// config, credentials and container-credential sources, which every Bedrock
+// request reads from there (#14). The generic AWS_ENDPOINT_URL and the
 // other services' overrides (AWS_ENDPOINT_URL_S3) are still a skill's to set,
 // pending an operator ruling; config env refuses them all. The names that move
 // the state dir, the config file, the credential stores or the code the
@@ -102,6 +104,7 @@ function isAlwaysBlockedSkillEnvKey(key: string): boolean {
     isOutboundTrustEnvVarName(key) ||
     isRuntimeLocationEnvVarName(key) ||
     isBedrockDispatchEnvName(key) ||
+    isAwsSdkSourceEnvName(key) ||
     matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)
   );
 }

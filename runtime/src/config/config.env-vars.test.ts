@@ -133,6 +133,35 @@ describe("config env vars", () => {
     );
   });
 
+  it("never lets a config write move where the AWS SDK reads profiles and credentials from (#14)", async () => {
+    const sources = [
+      "AWS_CONFIG_FILE",
+      "aws_shared_credentials_file",
+      "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+      "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+      "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+      "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+    ];
+    await withEnvOverride(
+      Object.fromEntries([...sources.map((name) => [name.toUpperCase(), undefined]), ["AWS_PROFILE", undefined]]),
+      async () => {
+        const config = {
+          env: { vars: Object.fromEntries([...sources, "AWS_PROFILE"].map((name) => [name, "/tmp/agent-aws"])) },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of sources) {
+          expect(entries[name], name).toBeUndefined();
+          expect(entries[name.toUpperCase()], name).toBeUndefined();
+        }
+        expect(entries.AWS_PROFILE).toBe("/tmp/agent-aws");
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of sources) {
+          expect(process.env[name.toUpperCase()], name).toBeUndefined();
+        }
+      },
+    );
+  });
+
   it("never lets a config write move where pi's Kimi module sends a refresh token (#14)", async () => {
     const blocked = ["KIMI_CODE_OAUTH_HOST", "KIMI_OAUTH_HOST", "kimi_code_oauth_host"];
     await withEnvOverride({ KIMI_CODE_OAUTH_HOST: undefined, KIMI_OAUTH_HOST: undefined }, async () => {

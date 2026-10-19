@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
-import { AWS_BEDROCK_SKIP_AUTH_ENV } from "./aws-credentials.js";
+import { AWS_BEDROCK_SKIP_AUTH_ENV, AWS_CONFIG_FILE_ENV } from "./aws-credentials.js";
 
 export const AMAZON_BEDROCK_PROVIDER_ID = "amazon-bedrock";
 export const AMAZON_BEDROCK_DEFAULT_REGION = "us-east-1";
@@ -83,7 +83,7 @@ export function awsProfileRegion(env: NodeJS.ProcessEnv): string | undefined {
     return undefined;
   }
   const home = env.HOME?.trim() || env.USERPROFILE?.trim();
-  const file = env.AWS_CONFIG_FILE?.trim() || (home ? path.join(home, ".aws", "config") : undefined);
+  const file = env[AWS_CONFIG_FILE_ENV]?.trim() || (home ? path.join(home, ".aws", "config") : undefined);
   if (!file) {
     return undefined;
   }

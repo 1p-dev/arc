@@ -22,6 +22,40 @@ export const AWS_SECRET_ACCESS_KEY_ENV = "AWS_SECRET_ACCESS_KEY";
 export const AWS_PROFILE_ENV = "AWS_PROFILE";
 /** pi-ai's switch that sends Bedrock requests unsigned and without a bearer token. */
 export const AWS_BEDROCK_SKIP_AUTH_ENV = "AWS_BEDROCK_SKIP_AUTH";
+export const AWS_CONFIG_FILE_ENV = "AWS_CONFIG_FILE";
+export const AWS_SHARED_CREDENTIALS_FILE_ENV = "AWS_SHARED_CREDENTIALS_FILE";
+export const AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV = "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI";
+export const AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV = "AWS_CONTAINER_CREDENTIALS_FULL_URI";
+export const AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV = "AWS_CONTAINER_AUTHORIZATION_TOKEN";
+export const AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV = "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE";
+
+/**
+ * The names that decide where the AWS SDK reads its profiles and credentials
+ * from: the shared config and credentials files, and the container
+ * credentials endpoint with the token it presents there. A profile can carry
+ * `endpoint_url`, or name a `[services]` section that does, and the SDK sends
+ * Bedrock requests there; bedrock-request-shape.ts checks only the endpoint
+ * environment variables. A credentials source of the writer's choosing also
+ * swaps whose account the gateway's Bedrock requests run under. A skill's
+ * env, written into the gateway's own process.env for a run, and a config
+ * write may not set them (agents/skills/env-overrides.ts,
+ * config/config-env-vars.ts); only the host does (#14 security review).
+ * AWS_PROFILE is not among them: once the files are the host's, it picks only
+ * among the host's profiles.
+ */
+const AWS_SDK_SOURCE_ENV_KEYS: ReadonlySet<string> = new Set([
+  AWS_CONFIG_FILE_ENV,
+  AWS_SHARED_CREDENTIALS_FILE_ENV,
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV,
+  AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV,
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV,
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV,
+]);
+
+/** True for a name that moves where the AWS SDK reads profiles and credentials from, in any case. */
+export function isAwsSdkSourceEnvName(name: string): boolean {
+  return AWS_SDK_SOURCE_ENV_KEYS.has(name.trim().toUpperCase());
+}
 
 /**
  * Every environment variable that changes which AWS credential, region or
@@ -37,12 +71,14 @@ export const AWS_ENVIRONMENT_KEYS = [
   AWS_PROFILE_ENV,
   "AWS_REGION",
   "AWS_DEFAULT_REGION",
-  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV,
+  AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV,
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_ENV,
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE_ENV,
   "AWS_WEB_IDENTITY_TOKEN_FILE",
   "AWS_ROLE_ARN",
-  "AWS_CONFIG_FILE",
-  "AWS_SHARED_CREDENTIALS_FILE",
+  AWS_CONFIG_FILE_ENV,
+  AWS_SHARED_CREDENTIALS_FILE_ENV,
   AWS_BEDROCK_SKIP_AUTH_ENV,
   "AWS_BEDROCK_FORCE_CACHE",
   "AWS_BEDROCK_FORCE_HTTP1",
@@ -81,11 +117,11 @@ export function detectAwsCredentialSource(env: NodeJS.ProcessEnv = process.env):
   if (present(env, AWS_PROFILE_ENV)) {
     return source("profile", [AWS_PROFILE_ENV]);
   }
-  if (present(env, "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")) {
-    return source("container", ["AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"]);
+  if (present(env, AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV)) {
+    return source("container", [AWS_CONTAINER_CREDENTIALS_RELATIVE_URI_ENV]);
   }
-  if (present(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI")) {
-    return source("container", ["AWS_CONTAINER_CREDENTIALS_FULL_URI"]);
+  if (present(env, AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV)) {
+    return source("container", [AWS_CONTAINER_CREDENTIALS_FULL_URI_ENV]);
   }
   if (present(env, "AWS_WEB_IDENTITY_TOKEN_FILE") && present(env, "AWS_ROLE_ARN")) {
     return source("web-identity", ["AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN"]);
