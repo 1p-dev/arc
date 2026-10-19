@@ -209,8 +209,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     # PDF extraction, validation, transformation and OCR
     poppler-utils qpdf ocrmypdf tesseract-ocr tesseract-ocr-eng img2pdf \
-    # Office/PDF rendering and document conversion
-    libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick \
+    # Office/PDF rendering and document conversion. Writer and Calc are what
+    # "Download as PDF" converts Word, RTF, OpenDocument text and spreadsheet
+    # files with; without them those formats show the item disabled.
+    libreoffice-impress libreoffice-draw libreoffice-writer libreoffice-calc \
+    pandoc weasyprint imagemagick \
     # Broad, metrically compatible font coverage for customer documents
     fontconfig fonts-dejavu-core fonts-liberation2 \
     fonts-crosextra-carlito fonts-crosextra-caladea \
