@@ -25,9 +25,11 @@
 import type { KeyObject } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { isVitestRun } from "../canon/test-gateway-mode.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { VERSION } from "../version.js";
 import {
   CATALOGUE_INDEX_FILE,
   CATALOGUE_SIGNATURE_FILE,
@@ -117,13 +119,22 @@ export type RefreshOutcome =
   | { outcome: "failed"; reason: string }
   | { outcome: "updated"; change: ModelCatalogueChange; changedProviders: boolean };
 
+/**
+ * Sent on every catalogue request. models.1p.dev sits behind Cloudflare, which
+ * challenges generic client user agents (Node's default fetch, curl, Python's
+ * urllib) from datacenter addresses with a 403, so every cloud-hosted instance
+ * failed each refresh and kept the revision it was built with (host.example.com since at
+ * least 2026-10-15). A descriptive agent passes.
+ */
+export const CATALOGUE_USER_AGENT = `${PLAYER_ONE_PACKAGE_NAME}/${VERSION} (+https://1p.dev)`;
+
 async function get(
   deps: RefreshDeps,
   url: string,
   headers: Record<string, string> = {},
 ): Promise<{ status: number; text: () => Promise<string>; etag?: string }> {
   const response = await deps.fetch(url, {
-    headers,
+    headers: { "User-Agent": CATALOGUE_USER_AGENT, ...headers },
     signal: AbortSignal.timeout(deps.timeoutMs ?? FETCH_TIMEOUT_MS),
   });
   return {

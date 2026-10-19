@@ -37,6 +37,7 @@ import {
   type ModelCatalogueChange,
   onModelCatalogueChanged,
   type RefreshDeps,
+  CATALOGUE_USER_AGENT,
   startCatalogueRefresher,
 } from "./catalogue-refresh.js";
 import { isCuratedModel } from "./curated-models.js";
@@ -91,6 +92,10 @@ function dropRowFromAnotherProvider(sources: Sources, not: string): { provider: 
 class FakeSite {
   files = new Map<string, { status: number; body: string; etag?: string }>();
   requests: Array<{ url: string; ifNoneMatch?: string }> = [];
+  /** The User-Agent of each request, in order, kept apart so the request log keeps its shape. */
+  userAgents: Array<string | undefined> = [];
+  /** Like models.1p.dev behind Cloudflare: a generic client user agent is challenged with a 403. */
+  challengeGenericAgents = false;
   constructor(private readonly privateKey: KeyObject) {}
 
   publish(sources: Sources, etag = `"rev-${sources.index.revision}"`): ReturnType<typeof buildPublishedCatalogue> {
@@ -111,7 +116,12 @@ class FakeSite {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const headers = new Headers(init?.headers);
     const ifNoneMatch = headers.get("if-none-match") ?? undefined;
+    const userAgent = headers.get("user-agent") ?? undefined;
     this.requests.push({ url, ifNoneMatch });
+    this.userAgents.push(userAgent);
+    if (this.challengeGenericAgents && (!userAgent || /^(node|curl|python-urllib|undici)\b/i.test(userAgent))) {
+      return new Response("challenge", { status: 403 });
+    }
     const file = this.files.get(url);
     if (!file) {
       return new Response("not found", { status: 404 });
@@ -251,6 +261,22 @@ describe("the catalogue refresh", () => {
     const cached = readCatalogueCache(dir, { bundled: bundledCatalogue(), publicKey: keys.publicKey });
     expect(cached.ok && reportIgnoredCatalogueParts(cached.snapshot, log)).toBe(false);
     expect(setAside()).toHaveLength(1);
+  });
+
+  // models.1p.dev challenged Node's default fetch from datacenter addresses, so
+  // every cloud-hosted instance failed each refresh with a 403 (host.example.com since at
+  // least 2026-10-15). Every request names Player One instead.
+  it("names Player One and its version on every request, so a site that challenges generic agents serves it", async () => {
+    site.challengeGenericAgents = true;
+    const newer = sourcesAt(bundledCatalogue().revision + 1);
+    dropRow(newer);
+    site.publish(newer);
+    expect((await checkForCatalogueUpdate(deps(), log)).outcome).toBe("updated");
+    expect(CATALOGUE_USER_AGENT).toMatch(/^player-one\/\S+ \(\+https:\/\/1p\.dev\)$/);
+    expect(site.userAgents.length).toBeGreaterThan(2);
+    for (const userAgent of site.userAgents) {
+      expect(userAgent).toBe(CATALOGUE_USER_AGENT);
+    }
   });
 
   it("takes a revision above the one in hand and not one below", async () => {
