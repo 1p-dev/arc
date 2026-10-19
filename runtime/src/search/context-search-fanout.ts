@@ -20,6 +20,7 @@ import {
   type ContextSource,
   type ContextSourceResourceSnapshot,
 } from "../context-sources/service.js";
+import { withTimeout } from "../infra/timeout.js";
 import { memoryBindingOwnedByCaller } from "../knowledge/context-source-resolver.js";
 import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
 import { foldRootLocations, formatError } from "./context-search-format.js";
@@ -50,7 +51,6 @@ import {
   UnifiedResult,
   describeStrandFailure,
   searchCallBudgetMs,
-  withTimeout,
 } from "./context-search-shared.js";
 import { unreachableSourcesNote } from "./context-search-sources.js";
 
@@ -508,8 +508,9 @@ export async function runContextSearchFanOut(
   // enforce their own post-admission deadline; only in-process providers get
   // the wall-clock race.
   const settled = await Promise.allSettled(
-    searches.map(({ promise, timeoutMs: providerTimeoutMs, gated }) =>
-      gated ? promise : withTimeout(promise, providerTimeoutMs),
+    // Stop waiting only: an in-process search is already running and takes no signal.
+    searches.map(({ promise, label, timeoutMs: providerTimeoutMs, gated }) =>
+      gated ? promise : withTimeout(() => promise, { timeoutMs: providerTimeoutMs, label: `search ${label}` }),
     ),
   );
 

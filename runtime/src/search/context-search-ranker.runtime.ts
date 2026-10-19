@@ -27,6 +27,7 @@ import { isChainEntryThinkingLevel } from "../canon/chain-entry.js";
 import { curatedEffortSpec, curatedJudgementModelIdsForProvider, pickEffort } from "../catalog/curated-models.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { RoutingPredicate } from "../config/types.model-routing.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { judge, resolveJudgementTarget } from "../judge/service.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -77,16 +78,19 @@ function seconds(ms: number): string {
   return `${Number((ms / 1000).toFixed(1))} s`;
 }
 
-/** A hard stop at `ms`, in case a transport ignores its abort signal. */
-async function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expiry = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the ranker did not answer within ${seconds(ms)}`)), ms);
-  });
+/**
+ * A hard stop at `ms`, in case a transport ignores its own deadline: it stops
+ * waiting for the request already running and fails with the reason the ranking
+ * failure shows ("the ranker did not answer within 7 s").
+ */
+async function answerWithin<T>(pending: Promise<T>, ms: number): Promise<T> {
   try {
-    return await Promise.race([promise, expiry]);
-  } finally {
-    clearTimeout(timer);
+    return await withTimeout(() => pending, { timeoutMs: ms, label: "the ranker" });
+  } catch (error) {
+    if (TimeoutError.is(error)) {
+      throw new Error(`the ranker did not answer within ${seconds(ms)}`, { cause: error });
+    }
+    throw error;
   }
 }
 
@@ -101,7 +105,7 @@ async function runJudgementRanker(
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
   try {
     const { state, questions } = buildJudgeRequest(brief, keyed);
-    const result = await withDeadline(
+    const result = await answerWithin(
       judge({
         state,
         questions,
@@ -171,7 +175,7 @@ async function runChatRanker(
     let reason: string;
     const entryStarted = now();
     try {
-      const text = await withDeadline(
+      const text = await answerWithin(
         completeSimpleText({
           message,
           cfg: ctx.config ?? loadConfig(),

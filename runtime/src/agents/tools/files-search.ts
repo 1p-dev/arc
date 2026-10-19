@@ -12,6 +12,7 @@
  */
 
 import { searchFlows, type SearchableFlow } from "../../flowdown/search.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { querySearchIndex, type SearchQueryResult } from "../../search/search-indexer.js";
 import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../../workspaces/manager.js";
 import { toolErrorResult } from "./registry/tool-result.js";
@@ -108,7 +109,10 @@ async function runSearch(
     });
   }
 
-  const settled = await Promise.allSettled(searches.map(({ promise }) => withTimeout(promise, timeoutMs)));
+  // Stop waiting only: each search is already running and takes no signal.
+  const settled = await Promise.allSettled(
+    searches.map(({ promise, label }) => withTimeout(() => promise, { timeoutMs, label: `files_search ${label}` })),
+  );
 
   const results: Result[] = [];
   const errors: string[] = [];
@@ -119,12 +123,11 @@ async function runSearch(
       results.push(...outcome.value);
     } else {
       const reason = outcome.reason;
-      const msg =
-        reason instanceof TimeoutError
-          ? `timed out (${timeoutMs}ms)`
-          : reason instanceof Error
-            ? reason.message
-            : String(reason);
+      const msg = TimeoutError.is(reason)
+        ? `timed out (${timeoutMs}ms)`
+        : reason instanceof Error
+          ? reason.message
+          : String(reason);
       errors.push(`[${label}] ${msg}`);
     }
   }
@@ -252,27 +255,4 @@ function truncate(str: string, maxLen: number): string {
     return clean;
   }
   return clean.slice(0, maxLen - 3) + "...";
-}
-
-class TimeoutError extends Error {
-  constructor(ms: number) {
-    super(`Timed out after ${ms}ms`);
-    this.name = "TimeoutError";
-  }
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
 }

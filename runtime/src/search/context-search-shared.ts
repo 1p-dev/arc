@@ -286,17 +286,6 @@ export function projectScopeIncludesRuntimeHit(scope: ProjectContextSearchScope,
   return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
 }
 
-// ---------------------------------------------------------------------------
-// Timeout helper
-// ---------------------------------------------------------------------------
-
-export class TimeoutError extends Error {
-  constructor(ms: number) {
-    super(`Timed out after ${ms}ms`);
-    this.name = "TimeoutError";
-  }
-}
-
 /**
  * A source the call asked for that could not be searched at all: no client
  * could be built for it, or it carries no Fold project to query. Nothing was
@@ -342,22 +331,6 @@ export function describeStrandFailure(label: string, reason: unknown, timeoutMs:
     return `[${label}] not searched: ${message}`;
   }
   return `[${label}] error: ${message}`;
-}
-
-export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
 }
 
 // ---------------------------------------------------------------------------
