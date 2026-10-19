@@ -1,3 +1,4 @@
+import { getGlobalDispatcher } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import {
@@ -89,6 +90,22 @@ describe("refreshOpenAICodexTokens", () => {
     });
     expect(refreshed).toMatchObject({ access, refresh: "new-refresh" });
     expect(refreshed).not.toHaveProperty("accountId");
+  });
+
+  it("never changes the process-wide dispatcher, even with a proxy in the environment", async () => {
+    // A proxy dispatcher installed here would route every later request, not
+    // just this one (#14 review).
+    const before = getGlobalDispatcher();
+    vi.stubEnv("HTTPS_PROXY", "http://127.0.0.1:9");
+    vi.stubEnv("https_proxy", "http://127.0.0.1:9");
+    try {
+      const rotated = { access_token: accessTokenFor("a"), refresh_token: "r", expires_in: 3600 }; // secret-scan-ok: synthetic grant
+      const fetchFn = vi.fn(async () => jsonResponse(200, rotated));
+      await refreshOpenAICodexTokens({ credential, fetchFn: fetchFn as never });
+      expect(getGlobalDispatcher()).toBe(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it.each([

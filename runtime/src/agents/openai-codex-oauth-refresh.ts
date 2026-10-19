@@ -1,4 +1,3 @@
-import { ensureGlobalUndiciEnvProxyDispatcher } from "../infra/net/undici-global-dispatcher.js";
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import { deriveCodexAccountId } from "./codex-account-id.js";
@@ -37,8 +36,11 @@ export async function refreshOpenAICodexTokens(params: {
   signal?: AbortSignal;
 }): Promise<OAuthRefreshUpdate> {
   const refreshToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
-  // The plugin hook this replaces installed the env proxy before refreshing.
-  ensureGlobalUndiciEnvProxyDispatcher();
+  // No proxy dispatcher is installed here, unlike the plugin hook this
+  // replaced. Installing one is process-wide and outlives the refresh, so it
+  // belongs to the run and login paths that already do it from the host's
+  // environment (#14 review); every other refresh handler uses whatever is
+  // installed, and so does this one.
 
   const response = await requestOAuthRefresh({
     url: OPENAI_CODEX_TOKEN_ENDPOINT,
