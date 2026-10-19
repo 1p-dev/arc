@@ -108,24 +108,48 @@ describe("refreshKimiCodingTokens", () => {
     expect(fetchFn).toHaveBeenCalledOnce();
   });
 
-  it("retries a server failure three times with pi's backoff, then gives up transient", async () => {
-    const fetchFn = vi.fn(async () => new Response("down", { status: 503 }));
+  it("retries a 429 three times with pi's backoff, then gives up transient", async () => {
+    const fetchFn = vi.fn(async () => new Response("slow down", { status: 429 }));
     const { pending, sleep } = refresh(fetchFn);
     const error = await pending.catch((cause: unknown) => cause);
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
-    expect(describeOAuthRefreshExchangeError(error)).toEqual({ code: "provider_unavailable", httpStatus: 503 });
+    expect(describeOAuthRefreshExchangeError(error)).toEqual({ code: "rate_limited", httpStatus: 429 });
     expect(fetchFn).toHaveBeenCalledTimes(4);
     expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000]);
   });
 
-  it("recovers when a retry succeeds after throttling and a dropped connection", async () => {
+  it("recovers when a retry succeeds after throttling", async () => {
     const fetchFn = vi
       .fn<(...args: unknown[]) => Promise<Response>>()
       .mockResolvedValueOnce(new Response("", { status: 429 }))
-      .mockRejectedValueOnce(new TypeError("fetch failed"))
       .mockResolvedValueOnce(jsonResponse(200, grant));
     await expect(refresh(fetchFn).pending).resolves.toMatchObject({ access: "new-access" });
-    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("never replays the rotating token after a 5xx or a lost answer, which may come after a rotation", async () => {
+    // The coordinator's backoff retries later, as for every other provider.
+    for (const answer of [
+      async () => new Response("down", { status: 503 }),
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ]) {
+      const fetchFn = vi.fn(answer);
+      const { pending, sleep } = refresh(fetchFn);
+      const error = await pending.catch((cause: unknown) => cause);
+      expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+      expect(fetchFn).toHaveBeenCalledOnce();
+      expect(sleep).not.toHaveBeenCalled();
+    }
+  });
+
+  it("lets a recognised non-terminal code outweigh the 401", async () => {
+    // invalid_client is a client problem, not a dead refresh token.
+    const fetchFn = vi.fn(async () => jsonResponse(401, { error: "invalid_client" }));
+    const error = await refresh(fetchFn).pending.catch((cause: unknown) => cause);
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+    expect(describeOAuthRefreshExchangeError(error)).toEqual({ code: "invalid_client", httpStatus: 401 });
   });
 
   it("stops retrying once the caller's deadline has fired", async () => {

@@ -64,7 +64,7 @@ async function discoverTokenEndpoint(params: {
     });
   }
   const failure = { label: LABEL, consumed: false };
-  const config = parseOAuthRefreshJson(response.text, failure);
+  const config = parseOAuthRefreshJson(response, failure);
   const clientId = typeof config.clientId === "string" ? config.clientId.trim() : "";
   let tokenEndpoint: URL | undefined;
   try {
@@ -121,7 +121,7 @@ export async function refreshRadiusTokens(params: {
   }
 
   // Radius rotates its refresh token, so an unusable 2xx reads as consumed.
-  const grant = parseOAuthTokenGrant(response.text, { label: LABEL, consumed: true, requireRefreshToken: false });
+  const grant = parseOAuthTokenGrant(response, { label: LABEL, consumed: true, requireRefreshToken: false });
   const now = (params.now ?? Date.now)();
   return {
     access: grant.accessToken,

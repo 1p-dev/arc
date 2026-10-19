@@ -95,7 +95,7 @@ export async function refreshGitHubCopilotTokens(params: {
 
   // The GitHub token is not spent by this exchange, so a bad 2xx is retryable.
   const failure = { label: LABEL, consumed: false };
-  const data = parseOAuthRefreshJson(response.text, failure);
+  const data = parseOAuthRefreshJson(response, failure);
   const token = typeof data.token === "string" ? data.token.trim() : "";
   if (!token) {
     throw new OAuthRefreshResponseError({ ...failure, code: "missing_access_token" });

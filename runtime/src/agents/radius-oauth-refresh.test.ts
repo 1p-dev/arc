@@ -183,10 +183,19 @@ describe("refreshRadiusTokens", () => {
     const error = await refresh(
       radius(
         () => jsonResponse(200, discovery),
-        () => new Response("oops", { status: 200 }),
+        () => new Response("oops", { status: 200, headers: { "content-type": "application/json" } }),
       ),
     );
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
     expect(describeOAuthRefreshExchangeError(error).code).toBe("invalid_response_json");
+
+    // An HTML page in its place is not Radius's answer: nothing was spent.
+    const page = await refresh(
+      radius(
+        () => jsonResponse(200, discovery),
+        () => new Response("<html>proxy</html>", { status: 200, headers: { "content-type": "text/html" } }),
+      ),
+    );
+    expect(isTerminalOAuthRefreshExchangeError(page)).toBe(false);
   });
 });

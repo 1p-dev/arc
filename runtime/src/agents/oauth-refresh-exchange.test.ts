@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
-import { OAuthRefreshRejectedError, requestOAuthRefresh } from "./oauth-refresh-exchange.js";
+import { isDeadRefreshCredential, OAuthRefreshRejectedError, requestOAuthRefresh } from "./oauth-refresh-exchange.js";
 
 // Hostile-input tests for the one request every runtime-owned refresh makes
 // (#14 security review). Real sockets, not stubs, where Node's own fetch
@@ -107,7 +107,7 @@ describe("requestOAuthRefresh body cap", () => {
         label: "Probe",
         fetchFn: answer(new Response(body, { status: 400 })),
       }),
-    ).resolves.toEqual({ ok: false, status: 400, text: "" });
+    ).resolves.toMatchObject({ ok: false, status: 400, text: "" });
   });
 });
 
@@ -145,7 +145,11 @@ describe("requestOAuthRefresh after a 2xx whose body never arrives whole", () =>
   it.each([
     ["a reset mid-body", () => breaking(200), "network_error"],
     ["a body that outlasts the deadline", stalling, "request_timeout"],
-    ["an oversized body", () => new Response("x".repeat(65 * 1024), { status: 200 }), "invalid_response_json"],
+    [
+      "an oversized body",
+      () => new Response("x".repeat(65 * 1024), { status: 200, headers: { "content-type": "application/json" } }),
+      "invalid_response_json",
+    ],
   ])("reads %s as a spent token when the request spends one", async (_shape, response, code) => {
     const error = await request(response(), true);
     expect(error).toMatchObject({ oauthRefreshCredentialConsumed: true, code });
@@ -160,9 +164,36 @@ describe("requestOAuthRefresh after a 2xx whose body never arrives whole", () =>
     }
   });
 
+  it("keeps a broken HTML 2xx transient: a proxy answered, not the token endpoint", async () => {
+    const page = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error("socket hang up"));
+        },
+      }),
+      { status: 200, headers: { "content-type": "text/html" } },
+    );
+    const error = await request(page, true);
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+  });
+
   it("keeps a broken error body transient even when the request spends one", async () => {
     const error = await request(breaking(500), true);
     expect(error).not.toHaveProperty("oauthRefreshCredentialConsumed");
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+  });
+});
+
+describe("isDeadRefreshCredential", () => {
+  it("lets a recognised code decide over a documented dead-credential status", () => {
+    const deadStatus = new Set([401]);
+    expect(isDeadRefreshCredential({ status: 401, terminalStatuses: deadStatus })).toBe(true);
+    expect(
+      isDeadRefreshCredential({ status: 401, oauthErrorCode: "invalid_client", terminalStatuses: deadStatus }),
+    ).toBe(false);
+    expect(
+      isDeadRefreshCredential({ status: 400, oauthErrorCode: "invalid_grant", terminalStatuses: deadStatus }),
+    ).toBe(true);
+    expect(isDeadRefreshCredential({ status: 400 })).toBe(false);
   });
 });

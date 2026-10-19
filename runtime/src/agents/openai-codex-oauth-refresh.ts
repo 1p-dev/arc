@@ -67,7 +67,7 @@ export async function refreshOpenAICodexTokens(params: {
     });
   }
 
-  const grant = parseOAuthTokenGrant(response.text, { label: LABEL, consumed: true, requireRefreshToken: true });
+  const grant = parseOAuthTokenGrant(response, { label: LABEL, consumed: true, requireRefreshToken: true });
   // pi failed the whole refresh when the new access token carried no account
   // claim, after OpenAI had already spent the old refresh token. The account
   // does not change on a refresh, so the stored id stands in, and with neither

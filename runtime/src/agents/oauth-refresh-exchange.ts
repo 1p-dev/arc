@@ -97,16 +97,35 @@ export function readOAuthRefreshErrorCode(text: string): string | undefined {
 export function isDeadRefreshCredential(params: {
   status: number;
   oauthErrorCode?: string;
-  /** Statuses the provider documents as a dead credential even without a code. */
+  /**
+   * Statuses the provider documents as a dead credential when the body names
+   * no code. A recognised code always decides: a 401 saying invalid_client is
+   * a client problem, not a dead refresh token.
+   */
   terminalStatuses?: ReadonlySet<number>;
 }): boolean {
-  if (params.oauthErrorCode !== undefined && OAUTH_REFRESH_TERMINAL_CODES.has(params.oauthErrorCode)) {
-    return true;
+  if (params.oauthErrorCode !== undefined) {
+    return OAUTH_REFRESH_TERMINAL_CODES.has(params.oauthErrorCode);
   }
   return params.terminalStatuses?.has(params.status) ?? false;
 }
 
-export type OAuthRefreshHttpResult = { ok: boolean; status: number; text: string };
+export type OAuthRefreshHttpResult = {
+  ok: boolean;
+  status: number;
+  text: string;
+  /**
+   * Whether the body may be the provider's JSON: its content type names JSON,
+   * or it names none. A 2xx HTML page is an intercepting proxy or a captive
+   * portal, not the token endpoint, so it cannot have spent a token.
+   */
+  json: boolean;
+};
+
+function isJsonContentType(response: Response): boolean {
+  const contentType = response.headers.get("content-type");
+  return contentType === null || /\bjson\b/i.test(contentType);
+}
 
 /**
  * A token response is a few hundred bytes. The body is read within
@@ -165,8 +184,9 @@ export async function requestOAuthRefresh(params: {
             credentialRejected: false,
           });
         }
-        answeredSuccess = response.ok;
-        return { ok: response.ok, status: response.status, text: await readRefreshBody(response) };
+        const json = isJsonContentType(response);
+        answeredSuccess = response.ok && json;
+        return { ok: response.ok, status: response.status, text: await readRefreshBody(response), json };
       },
       {
         timeoutMs: params.timeoutMs ?? OAUTH_REFRESH_REQUEST_TIMEOUT_MS,
@@ -198,14 +218,18 @@ function unreadableBodyCode(error: unknown): string {
   return "network_error";
 }
 
-/** Parse a 2xx body as a JSON object, or fail as an unusable response. */
+/**
+ * Parse a 2xx body as a JSON object, or fail as an unusable response: consumed
+ * when the caller says a 2xx spends the token and the body was the provider's.
+ */
 export function parseOAuthRefreshJson(
-  text: string,
-  failure: { label: string; consumed: boolean },
+  response: Pick<OAuthRefreshHttpResult, "text" | "json">,
+  options: { label: string; consumed: boolean },
 ): Record<string, unknown> {
+  const failure = { label: options.label, consumed: options.consumed && response.json };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(response.text);
   } catch {
     throw new OAuthRefreshResponseError({ ...failure, code: "invalid_response_json" });
   }
@@ -226,17 +250,19 @@ export type OAuthTokenGrant = {
 
 /** Read an RFC 6749 token response from a 2xx refresh exchange. */
 export function parseOAuthTokenGrant(
-  text: string,
+  response: Pick<OAuthRefreshHttpResult, "text" | "json">,
   options: { label: string; consumed: boolean; requireRefreshToken: boolean },
 ): OAuthTokenGrant {
-  const failure = { label: options.label, consumed: options.consumed };
-  const data = parseOAuthRefreshJson(text, failure);
+  const failure = { label: options.label, consumed: options.consumed && response.json };
+  const data = parseOAuthRefreshJson(response, failure);
   const accessToken = typeof data.access_token === "string" ? data.access_token.trim() : "";
   if (!accessToken) {
     throw new OAuthRefreshResponseError({ ...failure, code: "missing_access_token" });
   }
   if (data.refresh_token !== undefined && typeof data.refresh_token !== "string") {
-    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_refresh_token" });
+    // Not invalid_refresh_token: that is the provider's verdict on the stored
+    // token, and the diagnostic log would read it as one.
+    throw new OAuthRefreshResponseError({ ...failure, code: "invalid_response_json" });
   }
   const refreshToken = typeof data.refresh_token === "string" ? data.refresh_token.trim() : "";
   if (options.requireRefreshToken && !refreshToken) {

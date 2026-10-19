@@ -163,8 +163,14 @@ describe("refreshOpenAICodexTokens", () => {
     expect(isTerminalOAuthRefreshExchangeError(missingRefresh)).toBe(true);
     expect(describeOAuthRefreshExchangeError(missingRefresh).code).toBe("missing_refresh_token");
 
-    const notJson = await failure(new Response("<html>gateway</html>", { status: 200 }));
+    const notJson = await failure(
+      new Response("{truncated", { status: 200, headers: { "content-type": "application/json" } }),
+    );
     expect(isTerminalOAuthRefreshExchangeError(notJson)).toBe(true);
     expect(describeOAuthRefreshExchangeError(notJson).code).toBe("invalid_response_json");
+
+    // A captive portal's page is not OpenAI's answer, so nothing was spent.
+    const portal = await failure(new Response("<html>gateway</html>", { status: 200 }));
+    expect(isTerminalOAuthRefreshExchangeError(portal)).toBe(false);
   });
 });
