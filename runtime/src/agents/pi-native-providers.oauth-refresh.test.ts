@@ -4,19 +4,8 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   toAuth: vi.fn(),
-  githubRefresh: vi.fn(),
   kimiRefresh: vi.fn(),
   radiusRefresh: vi.fn(),
-}));
-
-vi.mock("@earendil-works/pi-ai/providers/github-copilot", () => ({
-  githubCopilotProvider: () => ({
-    auth: {
-      oauth: {
-        refresh: mocks.githubRefresh,
-      },
-    },
-  }),
 }));
 
 vi.mock("@earendil-works/pi-ai/providers/kimi-coding", () => ({
@@ -226,34 +215,6 @@ describe("refreshPiOAuthCredential", () => {
     ).rejects.toMatchObject({ oauthRefreshCredentialConsumed: true });
   });
 
-  it("marks a GitHub Copilot 401 as a rejected stable credential", async () => {
-    mocks.githubRefresh.mockRejectedValueOnce(
-      stagedRefreshError({
-        stage: "credential_exchange",
-        response: "credential_rejected",
-        status: 401,
-      }),
-    );
-
-    await expect(
-      refreshPiOAuthCredential("github-copilot", {
-        access: "old-copilot-token",
-        refresh: "github-oauth-token",
-        expires: Date.now() - 60_000,
-      }),
-    ).rejects.toMatchObject({ oauthRefreshCredentialRejected: true });
-    expect(
-      __testing.isRejectedPiOAuthRefreshCredential(
-        "github-copilot",
-        stagedRefreshError({
-          stage: "post_exchange",
-          response: "rejected",
-          status: 401,
-        }),
-      ),
-    ).toBe(false);
-  });
-
   it("preserves exact provider rejection evidence on the gateway error", async () => {
     mocks.refresh.mockRejectedValueOnce(
       stagedRefreshError({
@@ -280,24 +241,6 @@ describe("refreshPiOAuthCredential", () => {
       code: "invalid_grant",
       httpStatus: 400,
     });
-  });
-
-  it("does not reject GitHub credentials for a secondary models 401", async () => {
-    const secondaryFailure = stagedRefreshError({
-      stage: "post_exchange",
-      response: "rejected",
-      status: 401,
-    });
-    mocks.githubRefresh.mockRejectedValueOnce(secondaryFailure);
-
-    const error = await refreshPiOAuthCredential("github-copilot", {
-      access: "old-copilot-token",
-      refresh: "github-oauth-token",
-      expires: Date.now() - 60_000,
-    }).catch((cause: unknown) => cause);
-
-    expect(error).toBe(secondaryFailure);
-    expect(error).not.toHaveProperty("oauthRefreshCredentialRejected");
   });
 
   it("keeps a bare Kimi 403 transient but rejects explicit dead-refresh evidence", async () => {
@@ -347,52 +290,8 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     vi.restoreAllMocks();
   });
 
-  // Anthropic and Codex left this suite with #14: their refresh is
+  // Anthropic, Codex and GitHub Copilot left this suite with #14: their refresh is
   // runtime-owned and pi's own flow refuses it (pi-oauth-refresh-guard.test.ts).
-
-  it("distinguishes GitHub primary credential rejection from a post-exchange models 401", async () => {
-    const { githubCopilotProvider } = await vi.importActual<
-      typeof import("@earendil-works/pi-ai/providers/github-copilot")
-    >("@earendil-works/pi-ai/providers/github-copilot");
-    const credential = {
-      type: "oauth" as const,
-      access: "expired-copilot-token",
-      refresh: "github-oauth-token",
-      expires: Date.now() - 60_000,
-    };
-
-    globalThis.fetch = vi.fn(async () => new Response("unauthorized", { status: 401 })) as typeof fetch;
-    const primaryOauth = githubCopilotProvider().auth.oauth;
-    expect(primaryOauth).toBeDefined();
-    const primary = await primaryOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(primary)).toEqual({
-      stage: "credential_exchange",
-      response: "credential_rejected",
-      status: 401,
-    });
-
-    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
-      const url = textFromUnknown(input);
-      if (url.includes("/copilot_internal/v2/token")) {
-        return new Response(
-          JSON.stringify({
-            token: "tid=example;proxy-ep=proxy.individual.githubcopilot.com;",
-            expires_at: Math.floor(Date.now() / 1000) + 3600,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return new Response("unauthorized", { status: 401 });
-    }) as typeof fetch;
-    const secondaryOauth = githubCopilotProvider().auth.oauth;
-    expect(secondaryOauth).toBeDefined();
-    const secondary = await secondaryOauth!.refresh(credential).catch((cause: unknown) => cause);
-    expect(__testing.readPiOAuthRefreshFailureMetadata(secondary)).toEqual({
-      stage: "post_exchange",
-      response: "rejected",
-      status: 401,
-    });
-  });
 
   it("distinguishes Radius discovery JSON from an invalid successful token response", async () => {
     const { radiusProvider } = await vi.importActual<typeof import("@earendil-works/pi-ai/providers/radius")>(
