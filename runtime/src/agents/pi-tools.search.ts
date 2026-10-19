@@ -1,5 +1,13 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import {
+  createLiteralLineMatcher,
+  createSearchBudget,
+  MAX_SEARCH_LINE_CHARS,
+  type SearchLineMatcher,
+} from "./pi-tools.search-match.js";
+import { createRegexLineMatcher } from "./pi-tools.search-regex.js";
+import { FILE_SCAN_CAP, scanFiles, type SearchScanResult } from "./pi-tools.search-scan.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -16,74 +24,123 @@ import { jsonResult } from "./tools/common.js";
  * could already `read`. The agent's query is matched in JS; it never reaches a
  * shell, so there is no command-injection surface.
  *
- * Bounds (jailed agents run on small workspaces; these keep a hostile query cheap):
+ * LITERAL TEXT UNLESS THE CALLER SAYS OTHERWISE. A regular expression is code the
+ * caller runs, and on a public link the caller is anybody: one backtracking
+ * pattern froze the whole gateway (sandbox audit, 2026-10-19). So the tool
+ * matches plain case-insensitive text, and only `allowRegex`, which the
+ * construction site sets for an unjailed agent's own chats, offers regex, run off
+ * the gateway's thread (`pi-tools.search-regex.ts`).
+ *
+ * Bounds (jailed agents run on small workspaces; these keep a hostile query cheap;
+ * the file limits live in `pi-tools.search-scan.ts`):
  *   - scans at most FILE_SCAN_CAP files, skips files larger than MAX_FILE_BYTES,
  *   - skips binary files (NUL sniff), caps hits at the request `limit`,
+ *   - refuses a query longer than MAX_SEARCH_QUERY_CHARS, and matches only the
+ *     first MAX_SEARCH_LINE_CHARS of a line,
+ *   - stops at SEARCH_DEADLINE_MS or the caller's cancel, checked between lines,
  *   - truncates each snippet to SNIPPET_MAX chars.
  */
 
-const FILE_SCAN_CAP = 2000;
-const MAX_FILE_BYTES = 512 * 1024;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
-const SNIPPET_MAX = 240;
-const BINARY_SNIFF_BYTES = 8000;
+/** Longer than any phrase worth searching for, and short enough that a scan of a clipped line stays cheap. */
+export const MAX_SEARCH_QUERY_CHARS = 256;
+/** One search's wall-clock budget, file reads included. A search that runs out returns what it found. */
+const SEARCH_DEADLINE_MS = 10_000;
 
-const SandboxSearchSchema = Type.Object({
-  query: Type.String({
-    description: "Text to search for in file names and file contents.",
-    minLength: 1,
-  }),
-  path: Type.Optional(
-    Type.String({
-      description:
-        "Optional workspace-relative sub-directory to scope the search to (default: the whole workspace). Cannot escape the workspace.",
+const REGEX_UNAVAILABLE_NOTE =
+  "Regular expressions are not available here: the query was matched as literal text (case-insensitive).";
+const NO_HITS_NOTE =
+  "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.";
+
+function buildSchema(allowRegex: boolean) {
+  return Type.Object({
+    query: Type.String({
+      description: allowRegex
+        ? `Text to search for in file names and file contents, or a regular expression when \`regex\` is true (at most ${MAX_SEARCH_QUERY_CHARS} characters).`
+        : `Literal text to search for in file names and file contents, case-insensitive (at most ${MAX_SEARCH_QUERY_CHARS} characters).`,
+      minLength: 1,
+      maxLength: MAX_SEARCH_QUERY_CHARS,
     }),
-  ),
-  regex: Type.Optional(
-    Type.Boolean({
-      description:
-        "Treat `query` as a regular expression instead of a literal substring (default false). Always case-insensitive.",
-    }),
-  ),
-  limit: Type.Optional(
-    Type.Number({
-      description: `Maximum number of hits to return (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`,
-    }),
-  ),
-});
-
-type SandboxSearchHit = { path: string; line: number; text: string; match: "name" | "content" };
-
-type SandboxSearchToolParams = { root: string; bridge: SandboxFsBridge };
-
-function buildMatcher(query: string, regex: boolean): (text: string) => boolean {
-  if (regex) {
-    const re = new RegExp(query, "i"); // throws on invalid pattern -> caught by execute
-    return (text: string) => re.test(text);
-  }
-  const needle = query.toLowerCase();
-  return (text: string) => text.toLowerCase().includes(needle);
+    path: Type.Optional(
+      Type.String({
+        description:
+          "Optional workspace-relative sub-directory to scope the search to (default: the whole workspace). Cannot escape the workspace.",
+      }),
+    ),
+    regex: Type.Optional(
+      Type.Boolean({
+        description: allowRegex
+          ? "Treat `query` as a regular expression instead of a literal substring (default false). Always case-insensitive."
+          : "Not available here: regular expressions are not supported, and `query` is always matched as literal text.",
+      }),
+    ),
+    limit: Type.Optional(
+      Type.Number({
+        description: `Maximum number of hits to return (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`,
+      }),
+    ),
+  });
 }
 
-function isBinary(buffer: Buffer): boolean {
-  const end = Math.min(buffer.length, BINARY_SNIFF_BYTES);
-  for (let i = 0; i < end; i += 1) {
-    if (buffer[i] === 0) {
-      return true;
-    }
+type SandboxSearchToolParams = {
+  root: string;
+  bridge: SandboxFsBridge;
+  /** Offer regular expressions. Only for an unjailed agent's own chats; absent means literal text only. */
+  allowRegex?: boolean;
+  /** The search's wall-clock budget; SEARCH_DEADLINE_MS unless a test narrows it. */
+  deadlineMs?: number;
+  /** The clock the budget is measured on. */
+  now?: () => number;
+};
+
+/** The sentences a result carries beside its hits, joined into its `note`. */
+function resultNotes(params: {
+  regexIgnored: boolean;
+  timedOut: boolean;
+  usedRegex: boolean;
+  deadlineMs: number;
+  scan: SearchScanResult;
+}): string[] {
+  const notes: string[] = [];
+  if (params.regexIgnored) {
+    notes.push(REGEX_UNAVAILABLE_NOTE);
   }
-  return false;
+  if (params.timedOut) {
+    notes.push(
+      `The search stopped at its ${params.deadlineMs / 1000} s limit, and these are the hits found until then: narrow it with \`path\`${params.usedRegex ? " or use a simpler pattern" : ""}.`,
+    );
+  }
+  if (params.scan.longLinesClipped > 0) {
+    notes.push(
+      `Lines longer than ${MAX_SEARCH_LINE_CHARS} characters were searched in their first ${MAX_SEARCH_LINE_CHARS} characters only.`,
+    );
+  }
+  // Empty results must say what was (and was NOT) searched: this tool is
+  // hard-scoped to the agent's own workspace, and jailed agents' knowledge
+  // bases live elsewhere (served by the host-side proxy tools). A bare
+  // `hits: []` reads as "that knowledge does not exist" and sent live
+  // support agents chasing nothing (incident 2026-07-03).
+  if (params.scan.hits.length === 0) {
+    notes.push(NO_HITS_NOTE);
+  }
+  return notes;
 }
 
 export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyAgentTool {
+  const allowRegex = params.allowRegex === true;
+  const deadlineMs = params.deadlineMs ?? SEARCH_DEADLINE_MS;
+  const now = params.now ?? Date.now;
   const tool: AnyAgentTool = {
     name: "sandbox_search",
     label: "Search Workspace",
     description:
       "Search YOUR OWN workspace for text in file names and file contents. Returns matching files with line numbers and snippets. " +
+      (allowRegex
+        ? "Set regex: true to match a case-insensitive regular expression. "
+        : "The query is matched as literal text, case-insensitive: regular expressions are not available here. ") +
       "This never sees knowledge bases or shared workspaces granted to you -- search those with sandbox_memory_search and read them with sandbox_search_get_file.",
-    parameters: SandboxSearchSchema,
+    parameters: buildSchema(allowRegex),
     execute: async (_toolCallId, rawArgs, signal): Promise<AgentToolResult<unknown>> => {
       const args = (rawArgs ?? {}) as {
         query?: unknown;
@@ -95,8 +152,18 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
       if (!query.trim()) {
         return jsonResult({ ok: false, error: "missing_query", message: "query is required" });
       }
+      // The schema says so too, but providers that strip `maxLength` never
+      // show it to the model, and the HTTP invoke path reaches execute directly.
+      if (query.length > MAX_SEARCH_QUERY_CHARS) {
+        return jsonResult({
+          ok: false,
+          error: "query_too_long",
+          message: `query is longer than ${MAX_SEARCH_QUERY_CHARS} characters`,
+        });
+      }
       const subPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
-      const useRegex = args.regex === true;
+      const regexRequested = args.regex === true;
+      const useRegex = regexRequested && allowRegex;
       const limit = Math.min(
         MAX_LIMIT,
         Math.max(1, Number.isFinite(Number(args.limit)) ? Math.floor(Number(args.limit)) : DEFAULT_LIMIT),
@@ -124,106 +191,62 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
         });
       }
 
-      let matches: (text: string) => boolean;
+      const budget = createSearchBudget({ timeoutMs: deadlineMs, now, signal });
+      let matcher: SearchLineMatcher;
+      if (useRegex) {
+        const compiled = createRegexLineMatcher(query, budget);
+        if (!compiled.ok) {
+          return jsonResult({
+            ok: false,
+            error: "invalid_regex",
+            message: `not a valid regular expression: ${query}`,
+          });
+        }
+        matcher = compiled.matcher;
+      } else {
+        matcher = createLiteralLineMatcher(query, budget);
+      }
+
       try {
-        matches = buildMatcher(query, useRegex);
-      } catch {
-        return jsonResult({
-          ok: false,
-          error: "invalid_regex",
-          message: `not a valid regular expression: ${query}`,
-        });
-      }
-
-      let files: string[];
-      try {
-        files = await params.bridge.listFiles({
-          dir: subPath ?? ".",
-          cwd: params.root,
-          maxFiles: FILE_SCAN_CAP,
-          signal,
-        });
-      } catch (err) {
-        return jsonResult({
-          ok: false,
-          error: "list_failed",
-          message: (err as Error)?.message ?? "failed to enumerate workspace files",
-        });
-      }
-
-      const hits: SandboxSearchHit[] = [];
-      let filesScanned = 0;
-      let truncated = files.length >= FILE_SCAN_CAP;
-
-      for (const rel of files) {
-        if (hits.length >= limit) {
-          truncated = true;
-          break;
-        }
-        if (signal?.aborted) {
-          break;
-        }
-        filesScanned += 1;
-
-        // Filename match (cheap, always checked).
-        if (matches(rel)) {
-          hits.push({ path: rel, line: 0, text: rel, match: "name" });
-          if (hits.length >= limit) {
-            truncated = true;
-            break;
-          }
-        }
-
-        let stat;
+        let files: string[];
         try {
-          stat = await params.bridge.stat({ filePath: rel, cwd: params.root, signal });
-        } catch {
-          continue;
-        }
-        if (!stat || stat.type !== "file" || stat.size > MAX_FILE_BYTES) {
-          continue;
-        }
-
-        let buffer: Buffer;
-        try {
-          buffer = await params.bridge.readFile({ filePath: rel, cwd: params.root, signal });
-        } catch {
-          continue;
-        }
-        if (isBinary(buffer)) {
-          continue;
+          files = await params.bridge.listFiles({
+            dir: subPath ?? ".",
+            cwd: params.root,
+            maxFiles: FILE_SCAN_CAP,
+            signal,
+          });
+        } catch (err) {
+          return jsonResult({
+            ok: false,
+            error: "list_failed",
+            message: (err as Error)?.message ?? "failed to enumerate workspace files",
+          });
         }
 
-        const lines = buffer.toString("utf8").split("\n");
-        for (let i = 0; i < lines.length; i += 1) {
-          const line = lines[i] ?? "";
-          if (matches(line)) {
-            const text = line.trim().slice(0, SNIPPET_MAX);
-            hits.push({ path: rel, line: i + 1, text, match: "content" });
-            if (hits.length >= limit) {
-              truncated = true;
-              break;
-            }
-          }
-        }
-      }
-
-      // Empty results must say what was (and was NOT) searched: this tool is
-      // hard-scoped to the agent's own workspace, and jailed agents' knowledge
-      // bases live elsewhere (served by the host-side proxy tools). A bare
-      // `hits: []` reads as "that knowledge does not exist" and sent live
-      // support agents chasing nothing (incident 2026-07-03).
-      if (hits.length === 0) {
+        const scan = await scanFiles({ workspace: params, files, matcher, budget, limit });
+        const timedOut = scan.stopped && signal?.aborted !== true;
+        const notes = resultNotes({
+          regexIgnored: regexRequested && !allowRegex,
+          timedOut,
+          usedRegex: useRegex,
+          deadlineMs,
+          scan,
+        });
         return jsonResult({
           ok: true,
           query,
-          hits,
-          filesScanned,
-          truncated,
-          note: "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.",
+          matchedAs: useRegex ? "regex" : "literal",
+          hits: scan.hits,
+          filesScanned: scan.filesScanned,
+          truncated: scan.truncated,
+          ...(timedOut ? { timedOut } : {}),
+          ...(scan.longLinesClipped > 0 ? { longLinesClipped: scan.longLinesClipped } : {}),
+          ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
         });
+      } finally {
+        await matcher.close();
       }
-      return jsonResult({ ok: true, query, hits, filesScanned, truncated });
     },
   };
   return tool;

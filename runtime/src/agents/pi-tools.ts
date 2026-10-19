@@ -42,6 +42,7 @@ import {
   wrapToolWorkspaceWriteNotice,
 } from "./pi-tools.read.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
+import { sandboxSearchAllowsRegex } from "./pi-tools.search-regex-gate.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
@@ -533,7 +534,15 @@ export function createPlayerOneCodingTools(options?: {
     // sandbox_search: read-only workspace search for jailed agents (fills their
     // no-search gap). Constructed whenever sandboxed (no write access needed);
     // reachability is still gated by the jail allowlist (SANDBOX_BUILTINS).
-    ...(sandboxRoot ? [createSandboxedSearchTool({ root: sandboxRoot, bridge: sandboxFsBridge! })] : []),
+    ...(sandboxRoot
+      ? [
+          createSandboxedSearchTool({
+            root: sandboxRoot,
+            bridge: sandboxFsBridge!,
+            allowRegex: sandboxSearchAllowsRegex(agentId, options?.sessionKey),
+          }),
+        ]
+      : []),
     ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
     execTool as unknown as AnyAgentTool,
     processTool as unknown as AnyAgentTool,
