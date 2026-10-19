@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveConfigEnvVars } from "./env-substitution.js";
 import {
@@ -13,6 +13,20 @@ import {
 import { createConfigIO } from "./io.js";
 import { withEnvOverride, withTempHome, withTempHomeConfig, writeStateDirDotEnv } from "./test-helpers.js";
 import type { PlayerOneConfig } from "./types.js";
+
+const envLog = vi.hoisted(() => ({ warn: vi.fn() }));
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) =>
+      name === "config/env"
+        ? { ...actual.createSubsystemLogger(name), warn: envLog.warn }
+        : actual.createSubsystemLogger(name),
+  };
+});
+
+const { CONFIG_ENV_VAR_REFUSED_EVENT, __testing: configEnvTesting } = await import("./config-env-vars.js");
 
 describe("config env vars", () => {
   it("applies env vars from env block when missing", async () => {
@@ -136,6 +150,71 @@ describe("config env vars", () => {
       applyConfigEnvVars(config as unknown as PlayerOneConfig);
       expect(process.env.KIMI_CODE_OAUTH_HOST).toBeUndefined();
       expect(process.env.KIMI_OAUTH_HOST).toBeUndefined();
+    });
+  });
+
+  describe("TLS trust and proxy switches (#14 security review)", () => {
+    const switches = [
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "NODE_EXTRA_CA_CERTS",
+      "HTTPS_PROXY",
+      "https_proxy",
+      "HTTP_PROXY",
+      "http_proxy",
+      "ALL_PROXY",
+      "all_proxy",
+      "NO_PROXY",
+      "no_proxy",
+    ];
+    const cleared = Object.fromEntries(switches.map((name) => [name, undefined]));
+
+    beforeEach(() => {
+      envLog.warn.mockClear();
+      configEnvTesting.resetReportedRefusals();
+    });
+
+    it("never lets a config write turn certificate checks off or route traffic through a proxy", async () => {
+      await withEnvOverride({ ...cleared, OPENROUTER_API_KEY: undefined }, async () => {
+        const config = {
+          env: {
+            vars: {
+              ...Object.fromEntries(
+                switches.map((name) => [name, name.startsWith("NODE_TLS") ? "0" : "http://127.0.0.1:9"]),
+              ),
+              OPENROUTER_API_KEY: "config-key",
+            },
+            NODE_TLS_REJECT_UNAUTHORIZED: "0",
+          },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of switches) {
+          expect(entries[name], name).toBeUndefined();
+          expect(entries[name.toUpperCase()], name).toBeUndefined();
+        }
+        expect(entries.OPENROUTER_API_KEY).toBe("config-key");
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of switches) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+      });
+    });
+
+    it("still loads a config that already sets one, skips it and says so once, without its value", async () => {
+      const older = { env: { vars: { NODE_TLS_REJECT_UNAUTHORIZED: "0", GOG_ACCOUNT: "me" } } };
+      await withEnvOverride(cleared, async () => {
+        await withTempHomeConfig(older, async ({ home }) => {
+          for (let boot = 0; boot < 2; boot++) {
+            const bootEnv: NodeJS.ProcessEnv = {};
+            const config = createConfigIO({ env: bootEnv, homedir: () => home }).loadConfig();
+            expect(config.env?.vars?.GOG_ACCOUNT).toBe("me");
+            expect(bootEnv).toEqual({ GOG_ACCOUNT: "me" });
+          }
+        });
+      });
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals).toHaveLength(1);
+      expect(refusals[0]?.[1]).toEqual({ evt: CONFIG_ENV_VAR_REFUSED_EVENT, name: "NODE_TLS_REJECT_UNAUTHORIZED" });
+      expect(JSON.stringify(refusals[0])).not.toContain('"0"');
     });
   });
 

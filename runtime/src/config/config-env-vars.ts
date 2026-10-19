@@ -5,6 +5,8 @@ import {
   isDangerousHostEnvVarName,
   normalizeEnvVarKey,
 } from "../infra/host-env-security.js";
+import { PROXY_ENV_KEYS } from "../infra/net/proxy-env.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { containsEnvVarReference } from "./env-substitution.js";
 import type { PlayerOneConfig } from "./types.js";
 
@@ -30,13 +32,57 @@ function isOAuthEndpointOverride(key: string): boolean {
   return OAUTH_ENDPOINT_OVERRIDES.has(key.toUpperCase());
 }
 
+/**
+ * Switches that decide which certificates every outbound TLS connection trusts
+ * and which host it goes through, OAuth token exchanges included: certificate
+ * checking, extra CAs and the proxy variables undici and child processes read
+ * (infra/net/proxy-env.ts owns those names). Setting NODE_TLS_REJECT_UNAUTHORIZED
+ * in process.env turns verification off for every later fetch, so a config write
+ * must not reach any of them (#14 security review). They stay the host's to set
+ * in its own environment.
+ */
+const TRANSPORT_TRUST_SWITCHES: ReadonlySet<string> = new Set([
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+  "NODE_EXTRA_CA_CERTS",
+  "NO_PROXY",
+  ...PROXY_ENV_KEYS.map((key) => key.toUpperCase()),
+]);
+
+function isTransportTrustSwitch(key: string): boolean {
+  return TRANSPORT_TRUST_SWITCHES.has(key.toUpperCase());
+}
+
 function isBlockedConfigEnvVar(key: string): boolean {
   return (
     isDangerousHostEnvVarName(key) ||
     isDangerousHostEnvOverrideVarName(key) ||
     isAwsDispatchSwitch(key) ||
-    isOAuthEndpointOverride(key)
+    isOAuthEndpointOverride(key) ||
+    isTransportTrustSwitch(key)
   );
+}
+
+const log = createSubsystemLogger("config/env");
+
+/** Exported so a log sweep or a test matches the refusal exactly. */
+export const CONFIG_ENV_VAR_REFUSED_EVENT = "config-env-var-refused";
+
+const reportedRefusals = new Set<string>();
+
+/**
+ * A config that already sets a refused name (written before the name was
+ * refused, or by hand) still loads: the name is skipped and said so, once per
+ * name and process, never with its value.
+ */
+function reportRefusedConfigEnvVar(key: string): void {
+  if (reportedRefusals.has(key)) {
+    return;
+  }
+  reportedRefusals.add(key);
+  log.warn(`config env var ${key} not applied: only the host's own environment may set it`, {
+    evt: CONFIG_ENV_VAR_REFUSED_EVENT,
+    name: key,
+  });
 }
 
 function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, string> {
@@ -60,6 +106,7 @@ function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, str
         continue;
       }
       if (isBlockedConfigEnvVar(key)) {
+        reportRefusedConfigEnvVar(key);
         continue;
       }
       entries[key] = value;
@@ -78,6 +125,7 @@ function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, str
       continue;
     }
     if (isBlockedConfigEnvVar(key)) {
+      reportRefusedConfigEnvVar(key);
       continue;
     }
     entries[key] = value;
@@ -85,6 +133,13 @@ function collectConfigEnvVarsByTarget(cfg?: PlayerOneConfig): Record<string, str
 
   return entries;
 }
+
+/** Test-only: forget which refusals were already reported. */
+export const __testing = {
+  resetReportedRefusals(): void {
+    reportedRefusals.clear();
+  },
+};
 
 export function collectConfigRuntimeEnvVars(cfg?: PlayerOneConfig): Record<string, string> {
   return collectConfigEnvVarsByTarget(cfg);
