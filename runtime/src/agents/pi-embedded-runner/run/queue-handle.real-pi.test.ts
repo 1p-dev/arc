@@ -11,13 +11,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../../sessions/team-chat.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
-import { __testingPendingSteers } from "../../steering-pending.js";
+import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../../steering.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure } from "./queue-handle.js";
+import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 
 /**
  * A run pi starts through `agent.continue()` takes a mid-turn steer like any
@@ -343,6 +344,23 @@ function offerWebchatMessage(text: string): string | undefined {
   return pushed ? "pushed" : refusal;
 }
 
+/** A webchat message accepted mid-turn and tracked to its drain: how it settled is pushed onto `settled`. */
+function sendTrackedWebchatMessage(text: string, settled: string[]): boolean {
+  return steerIntoActiveRun(SESSION_ID, text, {
+    source: "user",
+    steerId: `user-${text}`,
+    displayText: text,
+    origin: { provider: "webchat" },
+    sessionKey: SESSION_KEY,
+    onDrained: () => {
+      settled.push("drained");
+    },
+    onLost: (reason) => {
+      settled.push(`lost:${reason}`);
+    },
+  });
+}
+
 /** A work-bearing timer callback from the session-input drain: refused reason or "pushed". */
 function offerTimerCallback(text: string): string | undefined {
   let refusal: string | undefined;
@@ -419,7 +437,7 @@ describe("a run's queue handle with the real pi session", () => {
   });
 
   describe("a typed system-entry turn run without tools or with its reply hidden", () => {
-    it.each([
+    it.each<[string, { disableTools?: boolean; suppressAssistantDisplay?: boolean }]>([
       ["without tools", { disableTools: true }],
       ["with its reply hidden, as the voice prime is", { suppressAssistantDisplay: true }],
     ])("is closed to mid-turn messages when it runs %s, so each keeps a turn of its own", async (_label, passive) => {
@@ -579,27 +597,46 @@ describe("a run's queue handle with the real pi session", () => {
           }),
       ],
     ])(
-      "nor %s stopped while its provider reports the abort as an error, as the OpenAI WebSocket stream does",
+      "nor %s stopped while its provider reports the abort as an error, as the OpenAI WebSocket stream does: the user's message is kept for them",
       async (_label, prepare) => {
         const sessionManager = SessionManager.inMemory("queue-handle-aborted-as-error");
         const turn = createHeldCallTurn("error");
         const session = await createSession(turn, sessionManager);
         const runAbort = new AbortController();
+        // Behind the guard the attempt installs: once the run's signal has
+        // aborted, a model call is answered as aborted and never sent.
+        session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, runAbort.signal);
         const start = prepare(session, sessionManager, runAbort.signal);
         const handle = registerRun(session);
+        const settled: string[] = [];
 
         const run = start();
         await turn.callStarted;
-        expect(sendRuntimeSteer("ANNOUNCE_BEFORE_STOP")).toBe(true);
+        expect(sendTrackedWebchatMessage("USER_BEFORE_STOP", settled)).toBe(true);
         // What the attempt's abortRun does on Stop or a run timeout: its own
         // signal first, then the session.
         runAbort.abort(new Error("stopped"));
         session.agent.abort();
         await run;
+        // The attempt's teardown: a steer the run never took is lost, as aborted.
+        flushPendingMidTurnSteersForSession(
+          SESSION_ID,
+          (ref) => session.messages.includes(ref as (typeof session.messages)[number]),
+          true,
+        );
 
-        // The call ended as an error, not as aborted; the attempt's signal stops the run.
-        expect(session.agent.state.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "error" });
+        // Run again, pi drained the message into an empty aborted turn and it
+        // was settled as delivered, so Stop's paused queue never got it back.
+        // The guard kept that turn's call from the provider either way.
+        expect(settled).toEqual(["lost:aborted"]);
+        expect(session.agent.hasQueuedMessages()).toBe(true);
+        expect(session.messages.some((message) => messageText(message).includes("USER_BEFORE_STOP"))).toBe(false);
         expect(turn.calls).toHaveLength(1);
+        // The held call ended as an error, not as aborted, and nothing followed it.
+        expect(session.agent.state.messages.at(-1)).toMatchObject({
+          role: "assistant",
+          stopReason: "error",
+        });
         clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
       },
     );

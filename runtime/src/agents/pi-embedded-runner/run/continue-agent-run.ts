@@ -18,13 +18,18 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-se
  * safeguard), which has no lost-steer fallback of its own.
  *
  * An aborted run is not run again: the attempt has already stopped waiting for
- * it, and a tracked steer left queued is settled lost and requeued by its owner.
- * The attempt's own abort signal (Stop, a run timeout, a yield) decides, because
- * a provider's stream can report an abort as an error: the OpenAI WebSocket
- * stream (`openai-ws-stream.ts`) rejects with `Error("aborted")` and its error
- * path ends the message with `stopReason: "error"`, which pi takes as given. On
- * that stopReason alone a steer still queued after Stop started another paid
- * call, with a fresh controller, on a session about to be disposed. The aborted
+ * it, and a tracked steer left queued is settled lost with reason "aborted", so
+ * its owner keeps it (webchat's Stop holds it in the paused queue) or requeues
+ * it (an external channel). The attempt's own abort signal (Stop, a run
+ * timeout, a yield) decides, because a provider's stream can report an abort as
+ * an error: the OpenAI WebSocket stream (`openai-ws-stream.ts`) rejects with
+ * `Error("aborted")` and its error path ends the message with
+ * `stopReason: "error"`, which pi takes as given. On that stopReason alone the
+ * loop ran pi again after Stop. No call reached the provider, because the
+ * attempt's guard (`run-abort-stream-guard.ts`) answers every call after the
+ * signal as aborted, but pi drained the queued steer into that empty aborted
+ * turn: the steer was swallowed, settled as delivered, with an empty aborted
+ * reply after it in the transcript, and neither kept nor requeued. The aborted
  * stopReason stays as a second guard for a session aborted without the signal.
  */
 export async function continueAgentRun(
