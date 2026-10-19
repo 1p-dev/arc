@@ -90,7 +90,7 @@ That is a machine-level copy. Admin > Backups (`/admin/backups`) is the other ki
 
 Three practical rules follow from the layout. Copy each `.db` with its `-wal` and `-shm` sidecars, or stop the runtime first, because a database copied without its write-ahead log is a database missing its most recent writes. Move both roots or neither, since external systems hold absolute paths into an existing tree. And check for files sitting where the layout says nothing should be before you conclude a tree is complete: `1p doctor` is otherwise disabled, but it still lists stray state files, and the usual finding is a database written into the wrong root by something that resolved its own path.
 
-Agents cannot damage any of this by accident. The protected-path policy in `runtime/src/infra/agent-protected-path.ts` refuses every agent read, write, move and delete against the databases and their sidecars, the agent tree, the credential roots, the vault key material, the identity store, the config backups and the config file itself, whatever the request looks like. Workspace files stay writable, which is the point of the split.
+Agents cannot damage any of this by accident. The protected-path policy in `runtime/src/infra/agent-protected-path.ts` refuses every agent read, write, move and delete against the databases and their sidecars, the agent tree, the credential roots, the vault key material, the identity store, the config backups, the config file itself, the environment files (`<stateDir>/.env` and the gateway's `<cwd>/.env`) and the AWS SDK's profiles and credentials (`~/.aws` and any file `AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` names), whatever the request looks like. Workspace files stay writable, which is the point of the split.
 
 ## Related
 

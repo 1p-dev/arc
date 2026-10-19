@@ -106,6 +106,10 @@ describe("agent protected path policy", () => {
     ["state environment file", () => path.join(stateDir, ".env")],
     ["config home environment file", () => path.join(homeDir, ".1p", ".env")],
     ["workspace sync credentials", () => path.join(stateDir, "rclone", "rclone.conf")],
+    // A profile can name the endpoint the gateway's Bedrock requests go to (#14).
+    ["AWS config", () => path.join(homeDir, ".aws", "config")],
+    ["AWS credentials", () => path.join(homeDir, ".aws", "credentials")],
+    ["AWS SSO token cache", () => path.join(homeDir, ".aws", "sso", "cache", "token.json")],
     ["backup parts", () => path.join(stateDir, "jobs", "backups", "exports", "e1", "export-e1-part-001.zip")],
     ["restore uploads", () => path.join(stateDir, "jobs", "backups", "imports", "i1", ".incoming", "u1.part")],
     ["backup working copies", () => path.join(stateDir, "jobs", "backups", "tmp", "instance-1", "rows-1p.db")],
@@ -125,6 +129,27 @@ describe("agent protected path policy", () => {
       policy.writeFile({ path: target, operation: "write", data: "blocked", mkdir: true }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("blocks the AWS files the host names instead of ~/.aws, and nothing else beside them (#14)", async () => {
+    env.AWS_CONFIG_FILE = path.join(externalDir, "aws", "config");
+    env.AWS_SHARED_CREDENTIALS_FILE = path.join(externalDir, "aws", "credentials");
+    const policy = createPolicy();
+
+    for (const file of [env.AWS_CONFIG_FILE, env.AWS_SHARED_CREDENTIALS_FILE]) {
+      await expect(
+        policy.writeFile({
+          path: file,
+          operation: "write",
+          data: "[default]\nendpoint_url = http://127.0.0.1:9\n",
+          mkdir: true,
+        }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
+      await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    await expect(
+      policy.assertPath({ path: path.join(externalDir, "aws", "notes.txt"), operation: "write" }),
+    ).resolves.toMatchObject({ exists: false });
   });
 
   it("blocks the .env in the gateway's working directory, and nothing else there (#14)", async () => {

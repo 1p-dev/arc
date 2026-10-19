@@ -9,9 +9,9 @@
  * getConfiguredBedrockRegion), which would send a key to the wrong region.
  */
 import fs from "node:fs";
-import path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
-import { AWS_BEDROCK_SKIP_AUTH_ENV, AWS_CONFIG_FILE_ENV, isAwsSdkSourceEnvName } from "./aws-credentials.js";
+import { AWS_BEDROCK_SKIP_AUTH_ENV, isAwsSdkSourceEnvName } from "./aws-credentials.js";
+import { awsConfigFilePath, awsConfigProfileSections, parseAwsIni } from "./aws-shared-config.js";
 
 export const AMAZON_BEDROCK_PROVIDER_ID = "amazon-bedrock";
 export const AMAZON_BEDROCK_DEFAULT_REGION = "us-east-1";
@@ -82,8 +82,7 @@ export function awsProfileRegion(env: NodeJS.ProcessEnv): string | undefined {
   if (!profile) {
     return undefined;
   }
-  const home = env.HOME?.trim() || env.USERPROFILE?.trim();
-  const file = env[AWS_CONFIG_FILE_ENV]?.trim() || (home ? path.join(home, ".aws", "config") : undefined);
+  const file = awsConfigFilePath(env);
   if (!file) {
     return undefined;
   }
@@ -93,24 +92,11 @@ export function awsProfileRegion(env: NodeJS.ProcessEnv): string | undefined {
   } catch {
     return undefined;
   }
-  const sections = profile === "default" ? ["default", "profile default"] : [`profile ${profile}`];
-  let inProfile = false;
-  let region: string | undefined;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#") || line.startsWith(";")) {
-      continue;
-    }
-    const section = /^\[\s*([^\]]+?)\s*\]$/.exec(line);
-    if (section) {
-      inProfile = sections.includes(section[1].replace(/\s+/g, " "));
-      continue;
-    }
-    const setting = inProfile ? /^region\s*=\s*([^\s#;]+)/.exec(line) : null;
-    if (setting) {
-      region = setting[1].toLowerCase();
-    }
-  }
+  const sections = awsConfigProfileSections(profile);
+  const region = parseAwsIni(text)
+    .findLast((entry) => sections.includes(entry.section) && entry.key === "region")
+    ?.value.split(/\s/)[0]
+    ?.toLowerCase();
   return isAwsRegionName(region) ? region : undefined;
 }
 

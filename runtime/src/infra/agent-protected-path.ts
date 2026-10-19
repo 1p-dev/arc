@@ -3,6 +3,7 @@ import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { AWS_CONFIG_FILE_ENV, AWS_SHARED_CREDENTIALS_FILE_ENV } from "../agents/aws-credentials.js";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { resolveConfigHomeFile } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
@@ -239,6 +240,32 @@ function resolveUploadSessionsDir(): string | null {
   }
 }
 
+/**
+ * The AWS SDK's profiles and credentials: the `~/.aws` tree (config,
+ * credentials, the SSO token cache) under the home the SDK reads, and the
+ * files the host names instead through AWS_CONFIG_FILE and
+ * AWS_SHARED_CREDENTIALS_FILE. A profile can carry `endpoint_url`, or name a
+ * `[services]` section that does, and the SDK sends the gateway's Bedrock
+ * requests there; the env names that move these files are refused from config
+ * and skill env (agents/aws-credentials.ts), and this keeps the files
+ * themselves out of the file tools' reach (#14 security review).
+ */
+function resolveAwsSharedFileSpecs(params: {
+  env: NodeJS.ProcessEnv;
+  homedir: () => string;
+}): InternalProtectedPathSpec[] {
+  const homes = new Set([params.env.HOME?.trim(), params.homedir()].filter((home): home is string => Boolean(home)));
+  const files = [params.env[AWS_CONFIG_FILE_ENV]?.trim(), params.env[AWS_SHARED_CREDENTIALS_FILE_ENV]?.trim()].filter(
+    (file): file is string => Boolean(file),
+  );
+  return [
+    ...[...homes].map((home) => treePathSpec(path.join(home, ".aws"), "AWS profiles and credentials")),
+    ...files.map((file) =>
+      exactPathSpec(resolveInputPath(file, process.cwd(), params.homedir), "AWS profiles and credentials"),
+    ),
+  ];
+}
+
 /** `<cwd>/.env`, or null when the working directory is gone. */
 function resolveWorkingDirEnvFile(): string | null {
   try {
@@ -316,6 +343,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...(rcloneConfig
       ? [exactPathSpec(resolveInputPath(rcloneConfig, process.cwd(), params.homedir), "workspace sync credentials")]
       : []),
+    ...resolveAwsSharedFileSpecs(params),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
     // A backup's parts and manifest before download or move, a restore's
     // uploaded parts and the files read from them, and the working copies an

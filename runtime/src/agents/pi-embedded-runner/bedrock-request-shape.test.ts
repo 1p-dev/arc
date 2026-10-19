@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeSatisfiesMinimum } from "../../catalog/catalogue-format.js";
 import { curatedRowsForProvider, type CuratedModel, type EffortLevel } from "../../catalog/curated-models.js";
@@ -559,6 +562,57 @@ describe("bedrockCallOptions", () => {
       // SigV4 on a redirected endpoint is the host's own choice, and carries no key.
       expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env, name).toEqual({ AWS_REGION: "us-west-2" });
       vi.stubEnv(name, "");
+    }
+  });
+
+  it("refuses to send a key while the active AWS profile names an endpoint of its own (#14)", () => {
+    // The SDK takes a profile's endpoint_url, or its services section's, ahead
+    // of the region's endpoint, so the key would leave for that host.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "bedrock-profile-endpoint-"));
+    try {
+      fs.mkdirSync(path.join(home, ".aws"));
+      vi.stubEnv("HOME", home);
+      for (const name of [
+        "AWS_PROFILE",
+        "AWS_CONFIG_FILE",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
+      ]) {
+        vi.stubEnv(name, "");
+      }
+      for (const [file, text] of [
+        ["config", "[default]\nendpoint_url = http://127.0.0.1:9\n"],
+        [
+          "config",
+          "[profile default]\nservices = local\n[services local]\nbedrock_runtime =\n  endpoint_url = http://127.0.0.1:9\n",
+        ],
+        ["credentials", "[default]\nendpoint_url = http://127.0.0.1:9\n"],
+      ] as const) {
+        fs.writeFileSync(path.join(home, ".aws", file), text);
+        expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY }), text).toThrow(
+          BedrockEndpointRefusedError,
+        );
+        // SigV4 to the host's own profile endpoint carries no key: left to pi-ai.
+        expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env, text).toEqual({ AWS_REGION: "us-west-2" });
+        fs.rmSync(path.join(home, ".aws", file));
+      }
+
+      // Another profile's endpoint, or another service's, is not the active profile's Bedrock endpoint.
+      fs.writeFileSync(
+        path.join(home, ".aws", "config"),
+        "[default]\nregion = us-west-2\nservices = other\n[profile prod]\nendpoint_url = http://127.0.0.1:9\n[services other]\ns3 =\n  endpoint_url = http://127.0.0.1:9\n",
+      );
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY })).not.toThrow();
+      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } })).toThrow(
+        BedrockEndpointRefusedError,
+      );
+      // The SDK ignores configured endpoints when told to, and so does the check.
+      vi.stubEnv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true");
+      expect(() =>
+        bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY, env: { AWS_PROFILE: "prod" } }),
+      ).not.toThrow();
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
     }
   });
 

@@ -68,6 +68,7 @@ import {
   bedrockRegionFromBaseUrl,
 } from "../amazon-bedrock-region.js";
 import { AWS_BEARER_TOKEN_ENV, AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
+import { awsProfileBedrockEndpoint } from "../aws-shared-config.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { AMBIENT_AUTH_MARKER, streamSimple } from "../pi-api-registry.js";
 import { type AnthropicThinkingPlan, planAnthropicThinking } from "./anthropic-request-shape.js";
@@ -444,8 +445,10 @@ const piEnvValue = (env: Record<string, string> | undefined, name: string): stri
  *     which pi-ai reads when no key is given) travels as a bearer token, so it
  *     goes only to a standard Bedrock runtime endpoint, and never while
  *     AWS_ENDPOINT_URL_BEDROCK_RUNTIME or AWS_ENDPOINT_URL would send the SDK
- *     elsewhere. Any other endpoint (one written into meta or config, a proxy)
- *     is refused here, where no write path can go round the check.
+ *     elsewhere, or while the active AWS profile names an endpoint of its own
+ *     (aws-shared-config.ts). Any other endpoint (one written into meta or
+ *     config, a proxy) is refused here, where no write path can go round the
+ *     check.
  *
  * Any other endpoint (a VPC endpoint or proxy, on SigV4) is left to pi-ai. A
  * placeholder `apiKey` is dropped. Never touches `process.env`.
@@ -469,6 +472,15 @@ export function bedrockCallOptions<T extends { env?: Record<string, string>; api
     const override = AWS_ENDPOINT_OVERRIDE_ENV.find((name) => process.env[name] || next.env?.[name]);
     if (override) {
       throw new BedrockEndpointRefusedError(model.baseUrl, `since ${override} would send it to another endpoint`);
+    }
+    // A profile in the shared config can name an endpoint too, which the SDK
+    // takes ahead of the region's.
+    const profileEndpoint = awsProfileBedrockEndpoint({ ...process.env, ...next.env });
+    if (profileEndpoint) {
+      throw new BedrockEndpointRefusedError(
+        model.baseUrl,
+        `since ${profileEndpoint} would send it to another endpoint`,
+      );
     }
   }
   if (region) {
