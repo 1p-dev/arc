@@ -1,7 +1,7 @@
 import type { ChannelId } from "../channels/plugins/types.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { withTimeout } from "../utils/with-timeout.js";
 import {
   CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
@@ -352,9 +352,14 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           try {
             if (status.running) {
               try {
-                await withTimeout(channelManager.stopChannel(channel, accountId), stopTimeoutMs);
+                // Stop waiting only: a stop is not abortable, so a late one may still land, and the
+                // restart is refused rather than racing a duplicate channel task against it.
+                await withTimeout(() => channelManager.stopChannel(channel, accountId), {
+                  timeoutMs: stopTimeoutMs,
+                  label: "health monitor stop",
+                });
               } catch (err) {
-                if (err instanceof Error && err.message === "timeout") {
+                if (TimeoutError.is(err)) {
                   const diagnostic = `health monitor stop timed out after ${stopTimeoutMs}ms; refusing to start a duplicate channel task`;
                   record.exhausted = true;
                   channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);

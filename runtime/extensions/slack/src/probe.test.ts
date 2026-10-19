@@ -26,7 +26,9 @@ describe("probeSlack", () => {
         test: authTestMock,
       },
     });
-    withTimeoutMock.mockImplementation(async (promise: Promise<unknown>) => await promise);
+    withTimeoutMock.mockImplementation(
+      async (work: (signal: AbortSignal) => Promise<unknown>) => await work(new AbortController().signal),
+    );
     ({ probeSlack } = await import("./probe.js"));
   });
 
@@ -51,7 +53,7 @@ describe("probeSlack", () => {
       apiAppId: "A123",
     });
     expect(createSlackWebClientMock).toHaveBeenCalledWith("xoxb-test");
-    expect(withTimeoutMock).toHaveBeenCalledWith(expect.any(Promise), 2500);
+    expect(withTimeoutMock).toHaveBeenCalledWith(expect.any(Function), { timeoutMs: 2500, label: "Slack auth.test" });
   });
 
   it("keeps optional auth metadata fields undefined when Slack omits them", async () => {

@@ -29,7 +29,7 @@ describe("probeLineBot", () => {
     ({ probeLineBot } = await import("./probe.js"));
   });
 
-  it("returns timeout when bot info stalls", async () => {
+  it("reports the deadline, with its budget, when bot info stalls", async () => {
     vi.useFakeTimers();
     getBotInfoMock.mockImplementation(() => new Promise(() => {}));
 
@@ -38,7 +38,7 @@ describe("probeLineBot", () => {
     const result = await probePromise;
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("timeout");
+    expect(result.error).toBe("LINE bot info timed out after 10ms");
   });
 
   it("returns bot info when available", async () => {

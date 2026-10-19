@@ -6,7 +6,7 @@ import type { ModelsProviderData } from "../../../../src/auto-reply/reply/comman
 import * as dispatcherModule from "../../../../src/auto-reply/reply/provider-dispatcher.js";
 import type { PlayerOneConfig } from "../../../../src/config/config.js";
 import * as globalsModule from "../../../../src/globals.js";
-import * as timeoutModule from "../../../../src/utils/with-timeout.js";
+import * as timeoutModule from "../../../../src/infra/timeout.js";
 import * as modelPickerPreferencesModule from "./model-picker-preferences.js";
 import * as modelPickerModule from "./model-picker.js";
 import { createModelsProviderData as createBaseModelsProviderData } from "./model-picker.test-utils.js";
@@ -304,7 +304,11 @@ describe("Discord model picker interactions", () => {
       .spyOn(modelPickerPreferencesModule, "recordDiscordModelPickerRecentModel")
       .mockResolvedValue();
     const dispatchSpy = vi.spyOn(dispatcherModule, "dispatchReplyWithDispatcher").mockResolvedValue({} as never);
-    const withTimeoutSpy = vi.spyOn(timeoutModule, "withTimeout").mockRejectedValue(new Error("timeout"));
+    // The dispatch starts and keeps going; only the wait for it ends at the deadline.
+    const withTimeoutSpy = vi.spyOn(timeoutModule, "withTimeout").mockImplementation(async (work) => {
+      void work(new AbortController().signal);
+      throw new timeoutModule.TimeoutError("Discord model picker dispatch", 12000);
+    });
 
     await runModelSelect({ context });
 

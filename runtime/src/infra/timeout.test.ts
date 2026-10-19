@@ -80,13 +80,13 @@ describe("withTimeout", () => {
 
   it("unrefs its timer so a pending deadline never holds the process open", async () => {
     const armed = vi.spyOn(globalThis, "setTimeout");
-    const pending = withTimeout(() => never(), { timeoutMs: 1000 });
+    const pending = settle(withTimeout(() => never(), { timeoutMs: 1000 }));
     const timer = armed.mock.results[0]?.value as NodeJS.Timeout | undefined;
     armed.mockRestore();
 
     expect(timer?.hasRef()).toBe(false);
     await vi.advanceTimersByTimeAsync(1000);
-    await settle(pending);
+    await pending;
   });
 
   it("passes a caller's abort through with the caller's reason, never a TimeoutError", async () => {

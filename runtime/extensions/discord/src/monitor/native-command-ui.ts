@@ -27,7 +27,7 @@ import type { PlayerOneConfig, loadConfig } from "player-one/plugin-sdk/config-r
 import { resolveStorePath, SessionStore } from "player-one/plugin-sdk/config-runtime";
 import type { ResolvedAgentRoute } from "player-one/plugin-sdk/routing";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
-import { chunkItems, withTimeout } from "player-one/plugin-sdk/text-runtime";
+import { chunkItems, TimeoutError, withTimeout } from "player-one/plugin-sdk/text-runtime";
 import { normalizeDiscordSlug } from "./allow-list.js";
 import { resolveDiscordChannelInfo } from "./message-utils.js";
 import {
@@ -669,24 +669,27 @@ export async function handleDiscordModelPickerInteraction(params: {
     }
 
     try {
+      // Stop waiting only: the dispatch takes no signal and keeps going, which is what the
+      // "still processing" follow-up below tells the user.
       await withTimeout(
-        params.dispatchCommandInteraction({
-          interaction,
-          prompt: selectionCommand.prompt,
-          command: selectionCommand.command,
-          commandArgs: selectionCommand.args,
-          cfg: ctx.cfg,
-          discordConfig: ctx.discordConfig,
-          accountId: ctx.accountId,
-          sessionPrefix: ctx.sessionPrefix,
-          preferFollowUp: true,
-          threadBindings: ctx.threadBindings,
-          suppressReplies: true,
-        }),
-        12000,
+        () =>
+          params.dispatchCommandInteraction({
+            interaction,
+            prompt: selectionCommand.prompt,
+            command: selectionCommand.command,
+            commandArgs: selectionCommand.args,
+            cfg: ctx.cfg,
+            discordConfig: ctx.discordConfig,
+            accountId: ctx.accountId,
+            sessionPrefix: ctx.sessionPrefix,
+            preferFollowUp: true,
+            threadBindings: ctx.threadBindings,
+            suppressReplies: true,
+          }),
+        { timeoutMs: 12000, label: "Discord model picker dispatch" },
       );
     } catch (error) {
-      if (error instanceof Error && error.message === "timeout") {
+      if (TimeoutError.is(error)) {
         await params.safeInteractionCall("model picker follow-up", () =>
           interaction.followUp({
             ...buildDiscordModelPickerNoticePayload(

@@ -12,7 +12,7 @@ export async function probeLineBot(channelAccessToken: string, timeoutMs = 5000)
   });
 
   try {
-    const profile = await withTimeout(client.getBotInfo(), timeoutMs);
+    const profile = await withTimeout(() => client.getBotInfo(), { timeoutMs, label: "LINE bot info" });
 
     return {
       ok: true,
