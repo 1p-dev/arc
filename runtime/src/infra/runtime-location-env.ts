@@ -2,10 +2,12 @@ import { normalizeEnvVarKey } from "./host-env-security.js";
 
 /**
  * Names only the host may set: where the runtime finds its own state, config
- * and credentials, the code it loads and the programs it runs. The runtime
- * reads them from process.env when it uses them, so a value put there after
- * boot moves the gateway onto a file or a program of the writer's choosing; a
- * program path is code execution as the gateway's user. A config write (config/config-env-vars.ts) and a skill's
+ * and credentials, the code it loads and the programs it runs, and where and
+ * whether it writes temp files and debug captures. The runtime reads them from
+ * process.env when it uses them, so a value put there after boot moves the
+ * gateway onto a file or a program of the writer's choosing; a program path is
+ * code execution as the gateway's user, and a capture written where an agent
+ * can read it hands over whole request payloads. A config write (config/config-env-vars.ts) and a skill's
  * env (agents/skills/env-overrides.ts) both reach the gateway's own
  * process.env, and an agent can make either, so neither may set these: only
  * the host does, in its own environment (#14 security review).
@@ -41,9 +43,13 @@ const PATH_SUFFIXES = [
 
 const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   // The runtime's own names outside the rule: the profile picks the state dir,
-  // workspace dir and service names; the shell is the program exec runs.
+  // workspace dir and service names; the shell is the program exec runs; the
+  // debug captures write whole request payloads and model streams to disk.
   "PLAYER_ONE_PROFILE",
   "PLAYER_ONE_SHELL",
+  "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
+  "PLAYER_ONE_RAW_STREAM",
+  "PLAYER_ONE_CACHE_TRACE",
   // The home the config home hangs off, and its fallbacks.
   "HOME",
   "USERPROFILE",
@@ -53,7 +59,10 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "PI_CODING_AGENT_DIR",
   "AGENCY_BUNDLED_TEMPLATES_DIR",
   "WORKSPACE_BASE_PATH",
-  // XDG roots.
+  // Temp and XDG roots.
+  "TMPDIR",
+  "TMP",
+  "TEMP",
   "XDG_CONFIG_HOME",
   "XDG_CACHE_HOME",
   "XDG_BIN_HOME",

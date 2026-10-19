@@ -597,7 +597,7 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
-  it("refuses the names of programs the gateway runs, even when declared, on both paths (#14)", async () => {
+  it("refuses the names of programs the gateway runs, its debug captures and its temp dir, even when declared, on both paths (#14)", async () => {
     // A skill's env is the gateway's own process.env for the run, so a program
     // path set there is code execution as the gateway's user.
     const programs = [
@@ -611,6 +611,10 @@ describe("applySkillEnvOverrides", () => {
       "PLAYER_ONE_SHELL",
       "FLOWDOWN_CLI_PATH",
       "BROWSER_EXECUTABLE_PATH",
+      // Debug captures and the temp dir are the host's too.
+      "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
+      "PLAYER_ONE_RAW_STREAM_PATH",
+      "TMPDIR",
     ];
     const workspaceDir = await makeWorkspace();
     await writeSkill({

@@ -327,6 +327,34 @@ describe("config env vars", () => {
       });
     });
 
+    it("never lets a config write turn a debug capture on, move one, or move the temp dir", async () => {
+      // A payload log or raw stream written where an agent can read it hands
+      // over whole requests; a temp dir of its choosing holds the gateway's
+      // working files.
+      const names = [
+        "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
+        "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG_FILE",
+        "PLAYER_ONE_RAW_STREAM",
+        "PLAYER_ONE_RAW_STREAM_PATH",
+        "PLAYER_ONE_CACHE_TRACE",
+        "PLAYER_ONE_CACHE_TRACE_FILE",
+        "PLAYER_ONE_CLAWHUB_CONFIG_PATH",
+        "PLAYER_ONE_APNS_PRIVATE_KEY_PATH",
+        "TMPDIR",
+        "PLAYER_ONE_TMP_DIR",
+      ];
+      await withEnvOverride(Object.fromEntries(names.map((name) => [name, undefined])), async () => {
+        const config = {
+          env: { vars: Object.fromEntries(names.map((name) => [name, "/tmp/agent-workspace/capture"])) },
+        };
+        expect(collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of names) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+      });
+    });
+
     it("a config that names an agent's workspace as the state dir never gets that workspace's .env loaded", async () => {
       // The review's probe through the real caller, on a host whose unit leaves
       // PLAYER_ONE_STATE_DIR unset: the first read applied env.vars, the second

@@ -31,6 +31,18 @@ describe("isRuntimeLocationEnvVarName", () => {
     "CODEX_HOME",
     "RCLONE_CONFIG",
     " XDG_CONFIG_HOME ",
+    // Debug captures, their files, and the temp roots.
+    "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
+    "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG_FILE",
+    "PLAYER_ONE_RAW_STREAM",
+    "PLAYER_ONE_RAW_STREAM_PATH",
+    "PLAYER_ONE_CACHE_TRACE",
+    "PLAYER_ONE_CACHE_TRACE_FILE",
+    "PLAYER_ONE_CLAWHUB_CONFIG_PATH",
+    "PLAYER_ONE_APNS_PRIVATE_KEY_PATH",
+    "TMPDIR",
+    "tmpdir",
+    "PLAYER_ONE_TMP_DIR",
   ])("refuses %s", (name) => {
     expect(isRuntimeLocationEnvVarName(name)).toBe(true);
   });
