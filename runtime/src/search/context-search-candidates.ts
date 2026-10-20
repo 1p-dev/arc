@@ -783,7 +783,7 @@ function buildChat(rows: UnifiedResult[]): Built {
     /^agent:\S+$/.test(title);
   const labelHead = titleSaysNothing ? date : head;
   const sources = [...new Set(rows.flatMap(sourcesOf))];
-  const chatTag = `agent ${chat.agentId}${chat.publicChat ? " · public chat" : ""}`;
+  const chatTag = `agent ${chat.agentId}${chat.publicChat ? ` · public chat${chat.publicChatUnverified ? " (unverified)" : ""}` : ""}`;
   const lead = messages[0].speaker;
   // The title is made from the chat's user rows: a stranger's chat fences it
   // even when only the agent's replies matched.

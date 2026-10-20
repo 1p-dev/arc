@@ -17,7 +17,14 @@
  */
 
 import { chatRowSpeaker, type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
-import { chatFenceSender, createPublicChatAccess, fenceChatText, isPublicChat } from "../sessions/public-chat.js";
+import {
+  chatFenceSender,
+  createPublicChatAccess,
+  createPublicChatVerdicts,
+  fenceChatText,
+  isUnverifiedVerdict,
+  publicChatGround,
+} from "../sessions/public-chat.js";
 
 /** The full-text document types that come from a chat's transcript, each
  *  carrying the chat it belongs to. */
@@ -33,13 +40,19 @@ function hitString(hit: Record<string, unknown>, key: string): string | undefine
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function speakerOf(hit: Record<string, unknown>, sessionKey: string, publicChat: boolean): ChatRowSpeaker {
+function speakerOf(
+  hit: Record<string, unknown>,
+  sessionKey: string,
+  publicChat: boolean,
+  publicChatUnverified: boolean,
+): ChatRowSpeaker {
   const indexedKind = hitString(hit, "message_speaker");
   return chatRowSpeaker({
     sessionKey,
     docType: hitString(hit, "type"),
     role: hitString(hit, "message_role"),
     publicChat,
+    ...(publicChatUnverified ? { publicChatUnverified } : {}),
     ...(indexedKind ? { indexedKind } : {}),
   });
 }
@@ -57,7 +70,7 @@ export function admitChatHits<T extends Record<string, unknown>>(
   hits: readonly T[],
   reader: ChatHitReader,
 ): Array<AdmittedHit<T>> {
-  const accessOf = createPublicChatAccess({ requesterAgentId: reader.requesterAgentId, optIn: reader.publicChats });
+  const verdictOf = createPublicChatVerdicts({ requesterAgentId: reader.requesterAgentId, optIn: reader.publicChats });
   const admitted: Array<AdmittedHit<T>> = [];
   for (const hit of hits) {
     if (!FULL_TEXT_CHAT_TYPES.has(hitString(hit, "type") ?? "")) {
@@ -68,11 +81,14 @@ export function admitChatHits<T extends Record<string, unknown>>(
     if (!sessionKey) {
       continue;
     }
-    const access = accessOf(sessionKey, indexedPublic(hit));
-    if (access === "hidden") {
+    const verdict = verdictOf(sessionKey, indexedPublic(hit));
+    if (verdict.access === "hidden") {
       continue;
     }
-    admitted.push({ hit, speaker: speakerOf(hit, sessionKey, access === "fenced") });
+    admitted.push({
+      hit,
+      speaker: speakerOf(hit, sessionKey, verdict.access === "fenced", isUnverifiedVerdict(verdict)),
+    });
   }
   return admitted;
 }
@@ -116,19 +132,25 @@ function speakerWire(speaker: ChatRowSpeaker): ChatHitSpeakerWire {
 export function describeChatHits<T extends Record<string, unknown>>(
   hits: readonly T[],
 ): Array<T & { speaker?: ChatHitSpeakerWire; public_chat?: boolean }> {
-  const publicByKey = new Map<string, boolean>();
+  const groundByKey = new Map<string, ReturnType<typeof publicChatGround> | null>();
   return hits.map((hit) => {
     const sessionKey = hitString(hit, "session_key");
     if (!sessionKey || !FULL_TEXT_CHAT_TYPES.has(hitString(hit, "type") ?? "")) {
       return hit;
     }
-    let publicChat = publicByKey.get(sessionKey);
-    if (publicChat === undefined) {
-      publicChat = isPublicChat(sessionKey);
-      publicByKey.set(sessionKey, publicChat);
+    let ground = groundByKey.get(sessionKey);
+    if (ground === undefined) {
+      ground = publicChatGround(sessionKey) ?? null;
+      groundByKey.set(sessionKey, ground);
     }
-    publicChat ||= indexedPublic(hit);
-    return { ...hit, speaker: speakerWire(speakerOf(hit, sessionKey, publicChat)), public_chat: publicChat };
+    // The index's own record is definite; an outage's guess is labelled as one.
+    const publicChat = indexedPublic(hit) || ground !== null;
+    const unverified = !indexedPublic(hit) && (ground === "marks_unreadable" || ground === "registry_unreadable");
+    return {
+      ...hit,
+      speaker: speakerWire(speakerOf(hit, sessionKey, publicChat, unverified)),
+      public_chat: publicChat,
+    };
   });
 }
 

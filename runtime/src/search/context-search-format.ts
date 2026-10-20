@@ -11,7 +11,7 @@ import { fromFoldPath } from "../canon/paths.js";
 import { type MemoryProvenance } from "../context-sources/service.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
-import { chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
+import { chatDescription, chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import { cleanCandidateText, stripIndexHeader, textFromFirstMatch } from "./context-search-candidates.js";
 import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
 import {
@@ -111,12 +111,17 @@ export function appendSessionResultGroups(
     const chat = matches[0].session!.speaker;
     const lineages = [...new Set(matches.flatMap((match) => (match.session?.lineage ? [match.session.lineage] : [])))];
     const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
-    const titleSpeaker = chatRowSpeaker({ sessionKey, docType: "session", publicChat: chat.publicChat });
+    const titleSpeaker = chatRowSpeaker({
+      sessionKey,
+      docType: "session",
+      publicChat: chat.publicChat,
+      ...(chat.publicChatUnverified ? { publicChatUnverified: true } : {}),
+    });
     if (titleSpeaker.untrusted) {
       // A title made from a stranger's words is theirs too: fenced, never a heading.
       lines.push(
         chat.publicChat
-          ? `- public chat of sandboxed agent ${chat.agentId}`
+          ? `- ${chatDescription(chat).replace(/^a /, "")}`
           : `- chat of agent ${chat.agentId} with an external sender`,
       );
       lines.push(`  chat: ${toChatReference(sessionKey)}`);

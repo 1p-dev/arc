@@ -16,8 +16,11 @@
  * Every user row of a public chat, a public sandboxed (jailed) agent's chat,
  * is a visitor's: a stranger's words, whatever key it sits under (operator
  * ruling, 2026-10-19, engram/inbox/2026-10-19-security-boundary-is-public-sandboxed-agents.md;
- * audit item A3). Whether a chat is public is the caller's input
- * (`public-chat.ts` decides it), so this module stays pure.
+ * audit item A3). A chat that counts as public only because the registry or
+ * the marks cannot be read is not claimed as a visitor's: its user rows are
+ * "user (unverified)", fenced all the same (review round 3, N2). Whether a
+ * chat is public is the caller's input (`public-chat.ts` decides it), so this
+ * module stays pure.
  *
  * `untrusted` is the one fence rule: text from a public chat, a visitor or an
  * external sender is shown fenced as untrusted, never as instructions.
@@ -89,6 +92,11 @@ export type ChatRowSpeaker = {
   identity?: string;
   /** True when the chat is a public sandboxed agent's. */
   publicChat: boolean;
+  /**
+   * True when the chat counts as public only because a store that would say
+   * cannot be read (the registry, the marks; review of A3, round 3, N2).
+   */
+  publicChatUnverified?: true;
   /** Whose words these are, for the reader: `operator`, `agent main`, `visitor via telegram 12345`. */
   label: string;
   /** Shown fenced as untrusted: a public chat's text, a visitor's or an external sender's. */
@@ -179,6 +187,8 @@ export function chatRowSpeaker(params: {
   docType?: string;
   role?: string;
   publicChat: boolean;
+  /** The chat counts as public only because a store that would say cannot be read. */
+  publicChatUnverified?: boolean;
   /**
    * Who wrote the row, as the index recorded it from the message's provenance
    * (`message-speaker.ts`'s `MessageSpeakerKind`, review of A3, S4). Absent for
@@ -188,6 +198,7 @@ export function chatRowSpeaker(params: {
 }): ChatRowSpeaker {
   const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
   const publicChat = params.publicChat;
+  const unverified = publicChat && params.publicChatUnverified === true;
   const origin = chatOrigin(params.sessionKey);
   // A chat whose user rows are a stranger's: its title and its summaries are
   // made from those rows, so they are as untrusted as the rows themselves.
@@ -202,6 +213,7 @@ export function chatRowSpeaker(params: {
     ...(where.channel ? { channel: where.channel } : {}),
     ...(where.identity ? { identity: where.identity } : {}),
     publicChat,
+    ...(unverified ? { publicChatUnverified: true as const } : {}),
     label,
     untrusted: publicChat || STRANGER_KINDS.has(kind) || ((kind === "title" || kind === "summary") && strangersChat),
   });
@@ -218,6 +230,14 @@ export function chatRowSpeaker(params: {
   }
   if (role === "system" || indexed === "system") {
     return make("system", "system");
+  }
+  if (unverified) {
+    // Public only on a guess, while a store that would say cannot be read:
+    // fenced like a visitor's row, but claimed as nobody's, the operator's or
+    // a visitor's. A channel's row is its external sender's either way.
+    return origin.kind === "external"
+      ? make("external", externalSenderLabel(params.sessionKey) ?? "external sender", origin)
+      : make("unverified", "user (unverified)");
   }
   if (publicChat) {
     const where: { channel?: string; identity?: string } = origin.kind === "external" ? origin : {};

@@ -166,35 +166,48 @@ export async function markPublicChatsTogether(params: {
 let readFailureLogged = false;
 
 /**
- * The answer when the store cannot be read (review of A3, round 2, N1): a
- * reader fails closed and takes the chat as public; a writer of a lasting
- * record (the search index's flag) passes `false`, since a guess is no record.
- * Logged once per process, with the error and nothing of any chat.
+ * What the store says of one chat or one agent. `unreadable` when `1p.db`
+ * cannot be read (review of A3, round 2, N1), and the caller decides what that
+ * means: a reader fails closed and takes the chat as public, a writer of a
+ * lasting record records no guess, and a reader's wording names the cause
+ * (round 3, N2). Logged once per process, with the error and nothing of any
+ * chat.
  */
-function unreadable(error: unknown, answer: boolean): boolean {
-  if (!readFailureLogged) {
-    readFailureLogged = true;
-    log.warn(
-      `evt=public-chat-marks-unreadable answering=${answer ? "public" : "not_public"}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+export type PublicMarkRead = "marked" | "unmarked" | "unreadable";
+
+function readMark(table: string, column: string, value: string): PublicMarkRead {
+  try {
+    return marksDatabase().prepare(`SELECT 1 FROM ${table} WHERE ${column} = ?`).get(value.trim().toLowerCase()) ===
+      undefined
+      ? "unmarked"
+      : "marked";
+  } catch (error) {
+    if (!readFailureLogged) {
+      readFailureLogged = true;
+      log.warn(`evt=public-chat-marks-unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return "unreadable";
   }
-  return answer;
+}
+
+/** Was this chat ever a public agent's, as far as the store can say? */
+export function readPublicChatMark(sessionKey: string): PublicMarkRead {
+  return readMark(PUBLIC_CHAT_MARKS_TABLE, "session_key", sessionKey);
+}
+
+/** Was this agent ever seen jailed, as far as the store can say? */
+export function readPublicAgentMark(agentId: string): PublicMarkRead {
+  return readMark(PUBLIC_AGENT_MARKS_TABLE, "agent_id", agentId);
 }
 
 /**
  * Was this chat ever a public agent's? `whenUnreadable` is the answer when the
- * store cannot be read: public by default, so a reader fails closed.
+ * store cannot be read: public by default, so a reader fails closed; the
+ * search index's lasting flag passes `false`, since a guess is no record.
  */
 export function isMarkedPublicChat(sessionKey: string, whenUnreadable = true): boolean {
-  try {
-    return (
-      marksDatabase()
-        .prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE session_key = ?`)
-        .get(sessionKey.trim().toLowerCase()) !== undefined
-    );
-  } catch (error) {
-    return unreadable(error, whenUnreadable);
-  }
+  const mark = readPublicChatMark(sessionKey);
+  return mark === "unreadable" ? whenUnreadable : mark === "marked";
 }
 
 /** Record that this agent was seen jailed. Idempotent; `db` as for `markPublicChat`. */
@@ -215,15 +228,7 @@ export function markPublicAgent(params: { agentId: string; nowMs?: number }, db?
  * agent's folder. Yes when the store cannot be read: a reader fails closed.
  */
 export function wasAgentEverPublic(agentId: string): boolean {
-  try {
-    return (
-      marksDatabase()
-        .prepare(`SELECT 1 FROM ${PUBLIC_AGENT_MARKS_TABLE} WHERE agent_id = ?`)
-        .get(agentId.trim().toLowerCase()) !== undefined
-    );
-  } catch (error) {
-    return unreadable(error, true);
-  }
+  return readPublicAgentMark(agentId) !== "unmarked";
 }
 
 /** For tests that swap the database: forget what this process wrote. */

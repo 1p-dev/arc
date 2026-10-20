@@ -1,7 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { createPublicChatAccess, publicChatRefusal } from "../../sessions/public-chat.js";
+import { createPublicChatVerdicts, publicChatRefusal } from "../../sessions/public-chat.js";
 import {
   listSpawnedSessionKeys,
   resolveInternalSessionKey,
@@ -286,7 +286,7 @@ export async function createSessionVisibilityGuard(params: {
   // its last messages) is where a public chat's strangers would reach this
   // agent; sending to one or asking its status is not (audit item A3).
   const readsChat = params.action === "history" || params.action === "list";
-  const publicChatAccess = createPublicChatAccess({ requesterAgentId, optIn: params.publicChats === true });
+  const publicChatVerdict = createPublicChatVerdicts({ requesterAgentId, optIn: params.publicChats === true });
 
   const checkVisibility = (targetSessionKey: string): SessionAccessResult => {
     const targetAgentId = resolveAgentIdFromSessionKey(targetSessionKey);
@@ -356,13 +356,13 @@ export async function createSessionVisibilityGuard(params: {
     if (!verdict.allowed || !readsChat) {
       return verdict;
     }
-    const access = publicChatAccess(targetSessionKey);
+    const { access, why } = publicChatVerdict(targetSessionKey);
     if (access === "hidden") {
       return {
         allowed: false,
         status: "forbidden",
         reason: "public_chat",
-        error: publicChatRefusal({ what: "This session", sessionKey: targetSessionKey }),
+        error: publicChatRefusal({ what: "This session", sessionKey: targetSessionKey, why }),
       };
     }
     return access === "fenced" ? { allowed: true, publicChat: true } : verdict;

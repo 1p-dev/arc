@@ -15,7 +15,13 @@
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { chatRowSpeaker } from "../../sessions/chat-row-speaker.js";
-import { chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE } from "../../sessions/public-chat.js";
+import {
+  chatDescription,
+  chatFenceSender,
+  fenceChatText,
+  isUnverifiedPublicChat,
+  UNTRUSTED_CHAT_NOTICE,
+} from "../../sessions/public-chat.js";
 import { historyMessageLabel, historyRecord, isSystemHistoryMessage } from "./sessions-history-format.js";
 
 /** The fields a public chat's message keeps: the platform's own, and its text (fenced). */
@@ -45,20 +51,43 @@ function capitalised(label: string): string {
 
 /**
  * Who said a message of a public chat: every user row is a visitor's, an
- * assistant row the chat's agent's, a typed system entry the platform's.
+ * assistant row the chat's agent's, a typed system entry the platform's. A
+ * chat that counts as public only because the registry or the marks cannot be
+ * read claims its user rows as nobody's: "User (unverified)" (review of A3,
+ * round 3, N2). `unverified` is that answer when the caller has it already.
  */
-export function publicChatMessageLabel(message: unknown, sessionKey: string): string {
+export function publicChatMessageLabel(
+  message: unknown,
+  sessionKey: string,
+  unverified: boolean = isUnverifiedPublicChat(sessionKey),
+): string {
   const record = historyRecord(message);
   if (!record || isSystemHistoryMessage(record) || (record.role !== "user" && record.role !== "assistant")) {
     return historyMessageLabel(message);
   }
   return capitalised(
-    chatRowSpeaker({ sessionKey, docType: "session_message", role: String(record.role), publicChat: true }).label,
+    chatRowSpeaker({
+      sessionKey,
+      docType: "session_message",
+      role: String(record.role),
+      publicChat: true,
+      publicChatUnverified: unverified,
+    }).label,
   );
 }
 
-function fenceFrom(label: string, sessionKey: string, publicChat = true): string {
-  return chatFenceSender({ label, agentId: resolveAgentIdFromSessionKey(sessionKey), publicChat });
+function fenceFrom(
+  label: string,
+  sessionKey: string,
+  publicChat = true,
+  unverified: boolean = publicChat && isUnverifiedPublicChat(sessionKey),
+): string {
+  return chatFenceSender({
+    label,
+    agentId: resolveAgentIdFromSessionKey(sessionKey),
+    publicChat,
+    ...(unverified ? { publicChatUnverified: true as const } : {}),
+  });
 }
 
 function fenceBlock(block: unknown, fence: (text: string) => string): unknown {
@@ -90,7 +119,14 @@ function fenceBlock(block: unknown, fence: (text: string) => string): unknown {
  * its text fenced, and only the fields in `KEPT_FIELDS`.
  */
 export function projectPublicChatMessage(message: unknown, sessionKey: string): unknown {
-  return projectFencedMessage(message, sessionKey, publicChatMessageLabel(message, sessionKey), true);
+  const unverified = isUnverifiedPublicChat(sessionKey);
+  return projectFencedMessage(
+    message,
+    sessionKey,
+    publicChatMessageLabel(message, sessionKey, unverified),
+    true,
+    unverified,
+  );
 }
 
 /**
@@ -99,15 +135,22 @@ export function projectPublicChatMessage(message: unknown, sessionKey: string): 
  * the caller decided it, its text fenced, only the platform's own fields kept.
  */
 export function projectExternalSenderMessage(message: unknown, sessionKey: string, speaker: string): unknown {
-  return projectFencedMessage(message, sessionKey, speaker, false);
+  return projectFencedMessage(message, sessionKey, speaker, false, false);
 }
 
-function projectFencedMessage(message: unknown, sessionKey: string, speaker: string, publicChat: boolean): unknown {
+function projectFencedMessage(
+  message: unknown,
+  sessionKey: string,
+  speaker: string,
+  publicChat: boolean,
+  unverified: boolean,
+): unknown {
   const record = historyRecord(message);
   if (!record) {
     return message;
   }
-  const fence = (text: string) => fenceChatText(text, fenceFrom(speaker, sessionKey, publicChat));
+  const from = fenceFrom(speaker, sessionKey, publicChat, unverified);
+  const fence = (text: string) => fenceChatText(text, from);
   const kept: Record<string, unknown> = {};
   for (const field of KEPT_FIELDS) {
     if (record[field] !== undefined) {
@@ -148,8 +191,9 @@ export function fencePublicChatSummaryRow<T extends { excerpt: string }>(
   message: unknown,
   sessionKey: string,
 ): T & { speaker: string } {
-  const speaker = publicChatMessageLabel(message, sessionKey);
-  return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey)) };
+  const unverified = isUnverifiedPublicChat(sessionKey);
+  const speaker = publicChatMessageLabel(message, sessionKey, unverified);
+  return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey, true, unverified)) };
 }
 
 /** A summary row of an external sender's message in an ordinary chat: named, its excerpt fenced. */
@@ -158,12 +202,12 @@ export function fenceExternalSenderSummaryRow<T extends { excerpt: string }>(
   speaker: string,
   sessionKey: string,
 ): T & { speaker: string } {
-  return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey, false)) };
+  return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey, false, false)) };
 }
 
 /** An external sender's text in an ordinary chat, fenced, said to be from `speaker`. */
 export function fenceExternalSenderText(text: string, speaker: string, sessionKey: string): string {
-  return fenceChatText(text, fenceFrom(speaker, sessionKey, false));
+  return fenceChatText(text, fenceFrom(speaker, sessionKey, false, false));
 }
 
 /** One piece of a public chat's text, fenced, said to be from `speaker`. */
@@ -188,5 +232,10 @@ export function publicChatMarker(sessionKey: string): { agentId: string; notice:
 
 /** The line a text payload opens with for a public chat. */
 export function publicChatHeaderLine(sessionKey: string): string {
-  return `Public chat of sandboxed agent ${resolveAgentIdFromSessionKey(sessionKey)}: every message is fenced. ${UNTRUSTED_CHAT_NOTICE}`;
+  const chat = chatDescription({
+    agentId: resolveAgentIdFromSessionKey(sessionKey),
+    publicChat: true,
+    ...(isUnverifiedPublicChat(sessionKey) ? { publicChatUnverified: true as const } : {}),
+  });
+  return `${capitalised(chat.replace(/^a /, ""))}: every message is fenced. ${UNTRUSTED_CHAT_NOTICE}`;
 }
