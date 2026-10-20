@@ -11,6 +11,7 @@ import {
   SANDBOXED_CONVERSION_REFUSED,
   UNREADABLE_REGISTRY_CONVERSION_REFUSED,
 } from "./summarise-file-sandbox-conversion.js";
+import { createSandboxConversionGate } from "./summarise-file-sandbox-gate.js";
 import { __testing, createSummariseFileTool, SUMMARISE_FILE_CHUNK_BYTES } from "./summarise-file-tool.js";
 
 const principal = vi.hoisted(() => ({ jailed: new Set<string>(), unknown: new Set<string>() }));
@@ -442,5 +443,60 @@ describe("summarise_file never converts a sandboxed agent's document on the host
     expect(hostConvert).toHaveBeenCalledTimes(1);
     expect(runCommand).not.toHaveBeenCalled();
     expect(result.details).toMatchObject({ status: "ready", format: "document", extractedBytes: 9 });
+  });
+
+  it("converts a document once for the probe and the summary that follows it", async () => {
+    principal.jailed.add("support");
+    const runCommand = sandboxAnswers({ stdout: Buffer.from("# Brochure\nOpening hours.") });
+    const runtime = {
+      preparedAgentTask: {
+        run: vi.fn(async () => ({ taskId: "t", hiddenSessionKey: "agent:passthrough:t", status: "complete" as const })),
+        start: vi.fn(),
+      },
+    } as unknown as Pick<PluginRuntime, "preparedAgentTask">;
+    const tool = createSummariseFileTool(
+      {
+        agentId: "support",
+        sessionKey: "agent:support:visitor",
+        sandbox: {
+          root: "/host/agents/support",
+          bridge: inMemorySandboxBridge({ "brochure.pdf": Buffer.from("%PDF") }),
+          runCommand,
+        },
+      },
+      { runtime, conversionGate: createSandboxConversionGate() },
+    );
+
+    await tool.execute("probe", { path: "brochure.pdf" });
+    await tool.execute("summarise", { path: "brochure.pdf", limit: 1 });
+
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs one of an agent's conversions at a time, however many chats ask at once", async () => {
+    principal.jailed.add("support");
+    let running = 0;
+    let mostAtOnce = 0;
+    const runCommand = vi.fn(async (): Promise<SandboxBackendCommandResult> => {
+      running += 1;
+      mostAtOnce = Math.max(mostAtOnce, running);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running -= 1;
+      return { code: 0, stdout: Buffer.from("# Text"), stderr: Buffer.alloc(0) };
+    });
+    const files = Object.fromEntries(["a.pdf", "b.pdf", "c.pdf"].map((name) => [name, Buffer.from(`%PDF ${name}`)]));
+    const tool = createSummariseFileTool(
+      {
+        agentId: "support",
+        sessionKey: "agent:support:visitor",
+        sandbox: { root: "/host/agents/support", bridge: inMemorySandboxBridge(files), runCommand },
+      },
+      { conversionGate: createSandboxConversionGate() },
+    );
+
+    await Promise.all(Object.keys(files).map((name) => tool.execute(name, { path: name })));
+
+    expect(runCommand).toHaveBeenCalledTimes(3);
+    expect(mostAtOnce).toBe(1);
   });
 });

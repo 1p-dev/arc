@@ -22,6 +22,7 @@ import {
   type SandboxCommandRunner,
   UNREADABLE_REGISTRY_CONVERSION_REFUSED,
 } from "./summarise-file-sandbox-conversion.js";
+import { sandboxConversionGate, type SandboxConversionGate } from "./summarise-file-sandbox-gate.js";
 
 export const SUMMARISE_FILE_CHUNK_BYTES = 30_000;
 export const SUMMARISE_FILE_MAX_SUMMARIES = 5;
@@ -81,6 +82,8 @@ type DocumentCommandRunner = (command: string, args: readonly string[]) => Promi
 
 type ByteReader = {
   size: number;
+  /** When the source last changed, where the reader knows it. */
+  mtimeMs?: number;
   readRange: (offset: number, length: number) => Promise<Buffer>;
   close: () => Promise<void>;
 };
@@ -119,6 +122,8 @@ type SummariseFileToolDependencies = {
   convertDocument?: (inputPath: string, outputPath: string) => Promise<void>;
   runDocumentCommand?: DocumentCommandRunner;
   randomId?: () => string;
+  /** Bounds concurrent sandbox conversions and keeps their Markdown between calls. */
+  conversionGate?: SandboxConversionGate;
 };
 
 const SummariseFileSchema = Type.Object(
@@ -253,6 +258,7 @@ async function openSandboxReader(params: {
   }
   return {
     size: stat.size,
+    mtimeMs: stat.mtimeMs,
     readRange: (offset, length) =>
       params.bridge.readFileRange!({
         filePath: params.filePath,
@@ -478,11 +484,20 @@ async function prepareRawSource(
  */
 type DocumentConversion =
   | { where: "host"; convert: (inputPath: string, outputPath: string) => Promise<void> }
-  | { where: "sandbox"; run: SandboxCommandRunner; root: string; bridge: SandboxFsBridge };
+  | {
+      where: "sandbox";
+      run: SandboxCommandRunner;
+      root: string;
+      bridge: SandboxFsBridge;
+      /** Whose conversions queue behind one another. */
+      agentKey: string;
+      gate: SandboxConversionGate;
+    };
 
 function documentConversionFor(
   context: SummariseFileToolContext,
   convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
+  gate: SandboxConversionGate,
 ): DocumentConversion {
   // Both the session key's agent and the run's own agent are asked, since the
   // jail ceiling follows the run's; with neither known, the run counts as
@@ -501,6 +516,8 @@ function documentConversionFor(
     run: context.sandbox.runCommand,
     root: context.sandbox.root,
     bridge: context.sandbox.bridge,
+    agentKey: context.runAgentId?.trim() || context.agentId?.trim() || context.sandbox.root,
+    gate,
   };
 }
 
@@ -508,10 +525,13 @@ async function prepareSource(
   context: SummariseFileToolContext,
   filePath: string,
   convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
+  gate: SandboxConversionGate,
 ): Promise<PreparedSource> {
   const extension = path.extname(filePath).toLowerCase();
   // Decided before the file is opened, so a refusal touches nothing.
-  const conversion = DOCUMENT_EXTENSIONS.has(extension) ? documentConversionFor(context, convertOnHost) : undefined;
+  const conversion = DOCUMENT_EXTENSIONS.has(extension)
+    ? documentConversionFor(context, convertOnHost, gate)
+    : undefined;
   const raw = await prepareRawSource(context, filePath);
   let readerClosed = false;
   let authorityReleased = false;
@@ -564,11 +584,12 @@ async function prepareSource(
       // bridge resolved and checked above (the script refuses any other route
       // to it); only the Markdown, bounded by the output limit, comes back.
       await closeRaw();
-      const markdown = await convertDocumentInSandbox({
-        run: conversion.run,
-        sourcePath: conversion.bridge.resolvePath({ filePath, cwd: conversion.root }).containerPath,
-        rootPath: conversion.bridge.resolvePath({ filePath: ".", cwd: conversion.root }).containerPath,
-        extension,
+      const sourcePath = conversion.bridge.resolvePath({ filePath, cwd: conversion.root }).containerPath;
+      const rootPath = conversion.bridge.resolvePath({ filePath: ".", cwd: conversion.root }).containerPath;
+      const markdown = await conversion.gate.convert({
+        agentKey: conversion.agentKey,
+        cacheKey: [conversion.agentKey, sourcePath, raw.reader.size, raw.reader.mtimeMs ?? ""].join("\0"),
+        convert: () => convertDocumentInSandbox({ run: conversion.run, sourcePath, rootPath, extension }),
       });
       await fs.writeFile(extractedPath, markdown, { flag: "wx", mode: 0o600 });
     } else {
@@ -758,6 +779,7 @@ export function createSummariseFileTool(
     ((inputPath, outputPath) =>
       runDocumentConversion(inputPath, outputPath, dependencies.runDocumentCommand ?? runDocumentCommand));
   const randomId = dependencies.randomId ?? randomUUID;
+  const conversionGate = dependencies.conversionGate ?? sandboxConversionGate;
   return {
     name: "summarise_file",
     label: "Summarise large file",
@@ -775,7 +797,7 @@ export function createSummariseFileTool(
       if (!context.sessionKey?.trim()) {
         throw new Error("summarise_file_requires_session");
       }
-      const source = await prepareSource(context, filePath, convertDocument);
+      const source = await prepareSource(context, filePath, convertDocument, conversionGate);
       const chunks = totalChunks(source.size);
       if (limit === undefined) {
         await source.cleanup();

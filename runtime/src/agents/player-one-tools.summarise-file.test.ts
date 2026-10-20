@@ -70,11 +70,12 @@ describe("summarise_file in a sandboxed run", () => {
       agentSessionKey: "agent:main:main",
       requesterAgentIdOverride: "shopbot",
       sandboxRoot: "/host/agents/shopbot",
-      sandboxFsBridge: inMemorySandboxBridge({ "menu.pdf": Buffer.from("%PDF-1.7") }),
+      sandboxFsBridge: inMemorySandboxBridge({ "wine-list.pdf": Buffer.from("%PDF-1.7") }),
       sandboxBackend: { runShellCommand },
     }).find((tool) => tool.name === "summarise_file");
 
-    await summarise!.execute("preview", { path: "menu.pdf" });
+    // Its own file: the instance's conversion gate keeps Markdown between calls.
+    await summarise!.execute("preview", { path: "wine-list.pdf" });
 
     expect(runShellCommand).toHaveBeenCalledTimes(1);
   });
