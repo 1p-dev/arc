@@ -31,6 +31,12 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
+// The rich editor the tab asks for with a lazy import (FileTabEditor.tsx), loaded with the file's other imports. Its
+// first load transforms and runs the editor's whole module graph: under a second here, but on a loaded battery runner
+// (run 39448764806) it outlasted both rich-editor cases, past twenty seconds, so each failed at the Suspense fallback
+// waiting for the editor; imports have no such budget. The tab still asks for the chunk itself through lazyWithRetry,
+// which now finds it in the module cache.
+import "@/components/right-panel/FileTabRichEditor";
 
 function base64Of(text: string): string {
   let binary = "";
@@ -71,6 +77,13 @@ function scrollReadingTo(el: Element) {
     scroller.scrollTop = topInView(el) + scroller.scrollTop;
   });
 }
+
+/**
+ * The rich editor, once it has drawn the paragraphs. Drawing it builds the editor's plugins and parses the Markdown:
+ * about half a second here, and several times that on a starved core, where findBy's 1 s default ran out with the
+ * Suspense fallback still on screen. How fast the editor draws is not what these cases test, so the wait has room.
+ */
+const findRichEditor = () => screen.findByText("bold", { selector: "[data-slate-editor] *" }, { timeout: 10_000 });
 
 /** The block in the rich editor holding `text`. */
 function editorBlock(text: string): HTMLElement {
@@ -119,7 +132,7 @@ describe("starting to edit keeps the reader's place", () => {
     const { band } = renderInTab("notes/paragraphs.md");
     scrollReadingTo(await screen.findByText("Paragraph 30 has", { exact: false }));
     fireEvent.click(band.getByRole("button", { name: "Edit paragraphs.md" }));
-    await screen.findByText("bold", { selector: "[data-slate-editor] *" });
+    await findRichEditor();
     // Past the editor's old focus-on-mount timer, which put the caret, and the view, at the start of the document.
     await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
     expect(topInView(editorBlock("Paragraph 30 has"))).toBe(0);
@@ -152,7 +165,7 @@ describe("starting to edit keeps the reader's place", () => {
     const words = Array.from(paragraph.childNodes).find((node) => node.textContent === " words.") as Text;
     window.getSelection()?.setBaseAndExtent(words, 1, words, 6);
     fireEvent.doubleClick(paragraph, { clientY: 5 });
-    await screen.findByText("bold", { selector: "[data-slate-editor] *" });
+    await findRichEditor();
     await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
     const selection = window.getSelection();
     expect(selection?.anchorNode?.textContent).toBe(" words.");
@@ -242,13 +255,13 @@ describe("other moments the place used to be lost", () => {
     const { band } = renderInTab("notes/paragraphs.md");
     scrollReadingTo(await screen.findByText("Paragraph 30 has", { exact: false }));
     fireEvent.click(band.getByRole("button", { name: "Edit paragraphs.md" }));
-    await screen.findByText("bold", { selector: "[data-slate-editor] *" });
+    await findRichEditor();
     fireEvent.click(screen.getByTitle("Raw markdown"));
     const field = screen.getByRole("textbox", { name: "Edit paragraphs.md" }) as HTMLTextAreaElement;
     // Each paragraph and the blank line after it are two lines of the raw text: paragraph 30 starts on line 59.
     expect(scrollerAround(field).scrollTop).toBe(58 * LINE);
     fireEvent.click(screen.getByTitle("Rich editor"));
-    await screen.findByText("bold", { selector: "[data-slate-editor] *" });
+    await findRichEditor();
     expect(topInView(editorBlock("Paragraph 30 has"))).toBe(0);
   });
 
