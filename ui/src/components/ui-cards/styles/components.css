@@ -1546,9 +1546,10 @@
   font-size: 12.5px;
   color: var(--uc-muted-fg);
 }
-/* A row of small muted facts: a choice's meta line, and the vault's head line */
+/* A row of small muted facts: a choice's meta line, the vault's head line and the long vault field's Choose file line */
 .ui-card .uc-choice-meta,
-.ui-card .uc-vault-head {
+.ui-card .uc-vault-head,
+.ui-card .uc-vault-pick {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1786,6 +1787,39 @@
 .ui-card .uc-vault-persist input {
   accent-color: var(--uc-primary);
   margin: 0;
+}
+/* The long vault field (VaultField variant longText, vault-block.tsx): a paste target three lines high that never holds
+   a character, Choose file under it; once a secret is taken, one line in its place with the summary and Clear, the
+   input's own hairline round it */
+.ui-card .uc-vault-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* While the block's own module loads, its place: the paste target and the Choose file line under it */
+.ui-card .uc-vault-block[data-loading] {
+  min-height: 117px;
+}
+.ui-card .uc-vault .uc-vault-paste {
+  resize: none;
+  cursor: text;
+  letter-spacing: normal;
+}
+.ui-card .uc-vault-held {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 3px 3px 3px 12px;
+  border-radius: 10px;
+  box-shadow: var(--uc-sh-input);
+  font-size: 13px;
+  color: var(--uc-fg);
+}
+.ui-card .uc-vault-held-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 /* ── FormFlow: header, body and footer in a grid; only the body animates height, the footer never moves ── */

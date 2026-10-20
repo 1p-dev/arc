@@ -10,6 +10,7 @@
 // DOM never holds the value after submit; a failed staging keeps the card open
 // with the server's reason and sends nothing; a refused answer that carried a
 // secret asks for it again.
+import { generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
@@ -338,5 +339,50 @@ describe("the chat mount with a vault field", () => {
     expect(route.fetch).not.toHaveBeenCalled();
     expect(await screen.findByText(/cannot reach the vault right now/)).toHaveAttribute("data-ui-cards", "refusal");
     expect(gateway.calls("agent")).toHaveLength(0);
+  });
+});
+
+/** jsdom's Blob has no `arrayBuffer()` either: the body's bytes, as the capture route would read them. */
+function blobBytes(blob: Blob): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve([...new Uint8Array(reader.result as ArrayBuffer)]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+// The long vault field (VaultField variant longText): a key of several lines, pasted, goes the same way as a one-line
+// secret, and reaches the capture route as the bytes that were pasted (operator, 2026-10-20).
+describe("the chat mount with a long vault field", () => {
+  it("stages a pasted key on the capture route byte for byte, and the press carries only the ticket id", async () => {
+    // A throwaway key made for this run alone.
+    const pem = String(generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
+    const body = pem.split("\n")[1];
+    const gateway = new FakeGateway();
+    gateway.card = record({
+      spec: { ...SECRET_CARD.spec, components: SECRET_CARD.spec.components.map((c) => (c.component === "VaultField" ? { ...c, variant: "longText" } : c)) },
+    });
+    const route = captureRoute();
+    const { container } = mount(gateway);
+    const target = await screen.findByLabelText("Server root password");
+    expect(target.tagName).toBe("TEXTAREA");
+    fireEvent.paste(target, { clipboardData: { getData: (type: string) => (type === "text/plain" ? pem : ""), files: [] } });
+    expect(container.innerHTML).not.toContain(body);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+
+    expect(route.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = route.fetch.mock.calls[0];
+    expect(url).toBe(`mock://gateway/__jobs__/vault/capture/${encodeURIComponent(TICKET)}`);
+    expect(await blobBytes(init.body as Blob)).toEqual([...new TextEncoder().encode(pem)]);
+    await act(async () => {
+      route.answer(200, { staged: { ticketId: TICKET_ID, name: "deploy_pw", expiresAt: Date.now() + 120_000 } });
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(gateway.calls("agent")[0].uiResponse).toMatchObject({ values: { "__vault/deploy_pw": TICKET_ID } });
+    expect(JSON.stringify(gateway.request.mock.calls)).not.toContain(body);
+    expect(container.innerHTML).not.toContain(body);
   });
 });

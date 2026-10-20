@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useContext, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { SecretAnswer } from "../chat/SecretAnswer";
@@ -9,6 +9,9 @@ import { AnsweredSecretsContext, useFormField } from "./form-context-b";
 import { ChromeIcon } from "./icons";
 import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
+
+/** The long shape's control, loaded the first time a card draws one: most cards hold no such field. */
+const VaultBlock = lazy(() => import("./vault-block"));
 
 export type VaultItemKind = "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
 
@@ -34,6 +37,8 @@ export type VaultFieldProps = {
   description?: string;
   required?: boolean;
   placeholder?: string;
+  /** TextField's shape of the text: `longText` is a secret of several lines, taken by paste or from a file (vault-block.tsx). */
+  variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
   persist?: VaultPersist;
   /** The `<name>` of the field's `/__vault/<name>` binding, passed by the host (the resolved value carries no path). Without it nothing can be captured. */
@@ -52,6 +57,12 @@ export type VaultFieldProps = {
  * After the capture the input is gone and the field shows "Stored in the
  * vault"; a capture the host refuses brings the input back with a line that
  * says so. No network and no vault logic live here.
+ *
+ * In the long shape (`variant: "longText"`) the control is the block of
+ * vault-block.tsx instead of the masked input, and the value waits in the
+ * block's `SecretTextHold` (a private field no prop, state or developer panel
+ * lists) until the form's submit takes it through the `take` the block binds;
+ * the capture, the stored line and the read-back are the same.
  */
 export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly, density } = props;
@@ -63,13 +74,27 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const [stored, setStored] = useState(false);
   const [refused, setRefused] = useState(false);
   const captured = Boolean(props.value) || stored;
+  const block = props.variant === "longText";
+  // The long shape's way to its value, bound by the block while it is drawn.
+  const blockTake = useRef<(() => string) | null>(null);
+  const bindBlock = useCallback((take: (() => string) | null) => {
+    blockTake.current = take;
+  }, []);
+
+  /** The value, out of its control: the masked input's own value, or the block's hold. */
+  const take = (): string => {
+    if (block) return blockTake.current?.() ?? "";
+    const el = input.current;
+    if (!el) return "";
+    const value = el.value;
+    el.value = "";
+    return value;
+  };
 
   const flush = () => {
-    const el = input.current;
-    if (!el || captured || !wired) return;
-    const value = el.value;
+    if (captured || !wired) return;
+    const value = take();
     if (!value) return;
-    el.value = "";
     setHasValue(false);
     setStored(true);
     setRefused(false);
@@ -114,30 +139,50 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             </motion.div>
           ) : (
             <motion.div key="input" exit={{ opacity: 0 }}>
-              <input
-                id={inputId}
-                ref={input}
-                className="uc-input"
-                type="password"
-                autoComplete={disablePasswordManager ? "off" : "new-password"}
-                autoCapitalize="off"
-                spellCheck={false}
-                data-1p-ignore={disablePasswordManager ? "true" : undefined}
-                data-lpignore={disablePasswordManager ? "true" : undefined}
-                data-bwignore={disablePasswordManager ? "true" : undefined}
-                placeholder={placeholder ?? "••••••••••••"}
-                disabled={locked}
-                aria-describedby={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
-                aria-required={required ? "true" : undefined}
-                aria-invalid={held ? "true" : undefined}
-                onInput={(e) => {
-                  setHasValue(Boolean((e.target as HTMLInputElement).value));
-                  changed();
-                }}
-                onBlur={() => {
-                  if (!inForm && hasValue) flush();
-                }}
-              />
+              {block ? (
+                // Its own boundary, so the block loading holds its place and never hides the card around it.
+                <Suspense fallback={<div className="uc-vault-block" data-loading="" aria-busy="true" />}>
+                  <VaultBlock
+                    inputId={inputId}
+                    labelId={ids.label}
+                    bind={bindBlock}
+                    disabled={locked}
+                    placeholder={placeholder}
+                    describedBy={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
+                    required={required}
+                    invalid={held}
+                    onHeld={(next) => {
+                      setHasValue(next);
+                      changed();
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <input
+                  id={inputId}
+                  ref={input}
+                  className="uc-input"
+                  type="password"
+                  autoComplete={disablePasswordManager ? "off" : "new-password"}
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  data-1p-ignore={disablePasswordManager ? "true" : undefined}
+                  data-lpignore={disablePasswordManager ? "true" : undefined}
+                  data-bwignore={disablePasswordManager ? "true" : undefined}
+                  placeholder={placeholder ?? "••••••••••••"}
+                  disabled={locked}
+                  aria-describedby={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
+                  aria-required={required ? "true" : undefined}
+                  aria-invalid={held ? "true" : undefined}
+                  onInput={(e) => {
+                    setHasValue(Boolean((e.target as HTMLInputElement).value));
+                    changed();
+                  }}
+                  onBlur={() => {
+                    if (!inForm && hasValue) flush();
+                  }}
+                />
+              )}
             </motion.div>
           )}
         </AnimatePresence>
