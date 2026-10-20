@@ -1,14 +1,15 @@
 /**
- * Answering a file read from a file that is already open, for the
- * workspace-file route (`handler.ts`).
+ * Answering a file read from a file that is already open, for the two file
+ * reads in `handler.ts`: the workspace-file route and the media-file route.
  *
- * The route checks a file's real path first (`realFileWithin`). Opening that
+ * Each route checks a file's real path first (`realFileWithin`). Opening that
  * path by name again to stream it followed a folder on the way that an agent
- * had swapped for a link in between, so a file outside the workspace was
- * served (found beside the PowerPoint preview's same gap, 2026-10-20). The file
- * is opened once, through the safe reader (`openSafeExistingFileAsync`: the
- * descriptor walk, no link anywhere on the way), and everything the answer
- * says, its size, its validators and its bytes, comes from that handle.
+ * had swapped for a link in between, so a file outside the workspace or the
+ * media store was served (found beside the PowerPoint preview's same gap,
+ * 2026-10-20). The file is opened once, through the safe reader
+ * (`openSafeExistingFileAsync`: the descriptor walk, no link anywhere on the
+ * way), and everything the answer says, its size, its validators and its
+ * bytes, comes from that handle.
  */
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
@@ -21,14 +22,23 @@ import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from
 const UNSAFE = "workspace_file_unsafe";
 const UNREADABLE = "workspace_file_unreadable";
 
-/** An open file and what is served from it. The caller hands it to `answerFromOpenFile`, which closes it. */
-export type OpenFile = { handle: FileHandle; size: number; mtime: Date };
+/**
+ * An open file and what is served from it; the caller hands it to
+ * `answerFromOpenFile`, which closes it. `mtimeMs` is the stat's own number,
+ * which the ETag is built from (`buildWorkspaceFileEtag` truncates it, and
+ * `mtime` is rounded to the millisecond), and `mtime` gives Last-Modified.
+ */
+export type OpenFile = { handle: FileHandle; size: number; mtimeMs: number; mtime: Date };
 
 /** The regular file at `realPath` inside `realRoot`, opened through the safe reader, or why it was not. */
 export async function openInsideRoot(realRoot: string, realPath: string): Promise<OpenFile | "missing" | "unsafe"> {
   try {
     const opened = await openSafeExistingFileAsync(realRoot, realPath, UNSAFE, UNREADABLE);
-    return opened ? { handle: opened.handle, size: opened.stats.size, mtime: opened.stats.mtime } : "missing";
+    if (!opened) {
+      return "missing";
+    }
+    const { size, mtimeMs, mtime } = opened.stats;
+    return { handle: opened.handle, size, mtimeMs, mtime };
   } catch (error) {
     // Unreadable is answered as missing, as a failed stat always was.
     return (error as Error | undefined)?.message === UNSAFE ? "unsafe" : "missing";
@@ -69,7 +79,7 @@ export async function answerFromOpenFile(
   let streaming = false;
   try {
     const rangeHeader = req.headers?.range;
-    if (!rangeHeader && isNotModified(req, { etag: answer.etag, mtimeMs: file.mtime.getTime() })) {
+    if (!rangeHeader && isNotModified(req, { etag: answer.etag, mtimeMs: file.mtimeMs })) {
       res.writeHead(304, answer.headers);
       res.end();
       return;

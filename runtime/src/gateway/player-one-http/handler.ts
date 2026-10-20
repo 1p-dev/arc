@@ -45,7 +45,7 @@ const getConfigPath = (): string => resolvePlayerOneConfigPath();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const statePath = playerOneStatePath;
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { createReadStream, readFileSync } from "fs";
+import { readFileSync } from "fs";
 import {
   appendFile,
   lstat,
@@ -935,13 +935,13 @@ async function powerPointPreview(
   res: ServerResponse,
   realRoot: string,
   realDeck: string,
-  deckModified: Date,
+  deckModified: Pick<OpenFile, "mtimeMs" | "mtime">,
 ): Promise<{ file: OpenFile; etag: string } | null> {
   try {
     const preview = await renderPowerPointPreviewPdf({ root: realRoot, path: realDeck });
     const handle = preview.kind === "pdf" ? await openPrivateFile(preview.path) : null;
     if (preview.kind === "pdf" && handle) {
-      const file = { handle, size: (await handle.stat()).size, mtime: deckModified };
+      const file = { handle, size: (await handle.stat()).size, ...deckModified };
       return { file, etag: `"pdf-${preview.key.slice(0, 32)}"` };
     }
     if (preview.kind === "refused" && preview.reason !== "too_large") {
@@ -1039,7 +1039,10 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   // (`open-file-response.ts`): the preview's cached PDF, or the checked file through the safe reader.
   let body: { file: OpenFile; etag: string };
   if (wantsPowerPointPreview) {
-    const preview = await powerPointPreview(res, contained.root, realAbs, fileStat.mtime);
+    const preview = await powerPointPreview(res, contained.root, realAbs, {
+      mtimeMs: fileStat.mtimeMs,
+      mtime: fileStat.mtime,
+    });
     if (!preview) {
       return;
     }
@@ -1050,7 +1053,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
       refuseUnopened(res, opened);
       return;
     }
-    body = { file: opened, etag: buildWorkspaceFileEtag(opened.size, opened.mtime.getTime()) };
+    body = { file: opened, etag: buildWorkspaceFileEtag(opened.size, opened.mtimeMs) };
   }
   const mime = wantsPowerPointPreview ? "application/pdf" : workspaceFileMime(abs);
   const forceDownload = url.searchParams.get("download") === "1";
@@ -1121,12 +1124,11 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     res.end(contained.status === 403 ? "Forbidden" : "File not found");
     return;
   }
+  // The checked real path. The file is opened from it once, through the safe reader, as the workspace route does.
   const realAbs = contained.path;
 
-  let fileStat: Awaited<ReturnType<typeof stat>>;
   try {
-    fileStat = await stat(realAbs);
-    if (!fileStat.isFile()) {
+    if (!(await stat(realAbs)).isFile()) {
       res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
       res.end("Not a file");
       return;
@@ -1136,19 +1138,29 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     res.end("File not found");
     return;
   }
+  const opened = await openInsideRoot(contained.root, realAbs);
+  if (typeof opened === "string") {
+    refuseUnopened(res, opened);
+    return;
+  }
 
   const mime = workspaceFileMime(abs);
-  const fileSize = fileStat.size;
-  res.writeHead(200, {
-    ...CORS_HEADERS,
-    ...inboundSvgHeaders(mime, relativeWithin(mediaRoot, abs), MEDIA_STORE_INBOUND_DIR),
-    "Content-Type": mime,
-    "Content-Length": fileSize,
-    // Names browser-native saves; media URLs otherwise save as "media-file".
-    "Content-Disposition": buildContentDisposition(basename(abs), "inline"),
-    "Cache-Control": "private, max-age=86400, immutable",
+  const etag = buildWorkspaceFileEtag(opened.size, opened.mtimeMs);
+  await answerFromOpenFile(req, res, opened, {
+    etag,
+    headers: {
+      ...CORS_HEADERS,
+      ...inboundSvgHeaders(mime, relativeWithin(mediaRoot, abs), MEDIA_STORE_INBOUND_DIR),
+      "Content-Type": mime,
+      "Accept-Ranges": "bytes",
+      // Names browser-native saves; media URLs otherwise save as "media-file".
+      "Content-Disposition": buildContentDisposition(basename(abs), "inline"),
+      "Cache-Control": "private, max-age=86400, immutable",
+      ETag: etag,
+      "Last-Modified": opened.mtime.toUTCString(),
+    },
+    baseHeaders: CORS_HEADERS,
   });
-  createReadStream(realAbs).pipe(res);
 }
 
 async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
