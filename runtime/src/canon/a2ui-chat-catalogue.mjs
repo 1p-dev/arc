@@ -47,7 +47,8 @@
 //     and a Card's page (`href`), on one allow-list (`isAllowedLinkHref`).
 //   - a `TextField` with `variant: "obscured"` is REFUSED, not fixed: a secret
 //     typed into a plain field would reach the model. `VaultField` exists for
-//     that, and its value can only ever be a `/__vault/<name>` binding.
+//     that, and its value can only ever be a `/__vault/<name>` binding; a
+//     secret of several lines is a `VaultField` with `variant: "longText"`.
 //   - the Button `label` / `icon` / `iconEnd` shorthand is compiled into the
 //     standard `child` form, an icon-only button gets an accessibility label
 //     from its icon, the bare `{call, args, message}` check spelling the
@@ -653,6 +654,12 @@ export const COMPONENTS = Object.freeze({
       required: isRequired,
       // A form's secret field takes a placeholder too.
       placeholder,
+      // TextField's own words for the shape of the text. `longText` is a secret
+      // of several lines (a private key, a certificate, a credential file): a
+      // one-line password input drops a pasted value's line breaks, which runs
+      // a PEM key's BEGIN and END lines into its body. The renderer takes it by
+      // paste or from a chosen file, keeps it byte for byte and never draws it.
+      variant: p("enum", { enum: ["shortText", "longText"] }),
       disablePasswordManager: p("boolean"),
       // The "Save permanently" offer: what the vault stores the capture under.
       persist: p("object"),

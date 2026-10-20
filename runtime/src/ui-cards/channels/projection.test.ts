@@ -231,6 +231,42 @@ describe("what a channel cannot answer", () => {
     expect(cardPressAt(card, 0)).toBeNull();
   });
 
+  // A secret of several lines is a vault field all the same: the channel, which has no vault capture, gets the pointer
+  // to the web card and never a field to type a key into (operator, 2026-10-20).
+  it("sends a long vault field (a key, a certificate) to the web card, never as a field to fill", () => {
+    const stored = validateCardStructure({
+      components: [
+        { id: "root", component: "FormFlow", action: { event: { name: "save" } }, children: ["intro", "key"] },
+        { id: "intro", component: "Text", text: "Add the deploy key." },
+        {
+          id: "key",
+          component: "VaultField",
+          variant: "longText",
+          kind: "private-key",
+          label: "Private key",
+          placeholder: "Paste the whole .pem file",
+          value: { path: "/__vault/deploy-key" },
+        },
+      ],
+    });
+    expect(stored.ok).toBe(true);
+    const card: CardProjectionInput = {
+      uiId: UI_ID,
+      title: "Deploy key",
+      spec: (stored as { card: CardSpec }).card,
+      data: {},
+      finalActions: ["save"],
+      wait: true,
+      revision: 1,
+    };
+    expect(projectCard(card)).toEqual({
+      kind: "link",
+      reason: "secret",
+      text: "**Deploy key**\n\nAdd the deploy key.\n\n🔐 → Player One",
+    });
+    expect(cardPressAt(card, 0)).toBeNull();
+  });
+
   it("sends a form to the web card", () => {
     const card = frozenCard("form", {
       title: "Your details",

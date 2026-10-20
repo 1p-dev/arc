@@ -16,6 +16,7 @@
  * ownership, the kind kept) refuse through the same path and give the lock
  * back. Values are obvious placeholders; nothing here is a credential shape.
  */
+import { generateKeyPairSync } from "node:crypto";
 import * as fs from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -147,7 +148,13 @@ type Persist = { name: string; kind?: string; tags?: string[]; aliases?: string[
  * secret field, as an agent would ask. Not skippable: skip has no secret to carry.
  */
 async function showStripeCard(
-  options: { persist?: Persist | null; agentId?: string; sessionKey?: string; secrets?: string[] } = {},
+  options: {
+    persist?: Persist | null;
+    agentId?: string;
+    sessionKey?: string;
+    secrets?: string[];
+    variant?: "shortText" | "longText";
+  } = {},
 ) {
   const persist =
     options.persist === null
@@ -172,6 +179,7 @@ async function showStripeCard(
       component: "VaultField",
       label,
       disablePasswordManager: true,
+      ...(options.variant ? { variant: options.variant } : {}),
       ...(index === 0 && persist ? { persist: { ...persist, title: persist.title ?? label } } : {}),
       value: { path: `/__vault/${id}` },
     };
@@ -367,6 +375,31 @@ describe("staging and promotion", () => {
       ),
     ).rejects.toThrow();
     expect(tickets.size.staged).toBe(0);
+  });
+
+  // The long vault field (VaultField variant longText) takes a key of several lines; from its ticket to the vault the
+  // runtime trims and rewrites nothing, so the line breaks, a CRLF ending and the trailing break all arrive.
+  it("promotes a secret of several lines from a long vault field byte for byte", async () => {
+    const { uiId } = await showStripeCard({
+      variant: "longText",
+      persist: { name: "deploy-key", kind: "private-key" },
+    });
+    // A throwaway key made for this run, never stored anywhere but this test's own vault.
+    const pem = String(generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
+    const sent = Buffer.from(`${pem}${pem.replace(/\n/g, "\r\n")}  \t\n`, "utf8");
+    const grant = await ticketFor(uiId);
+    expect(tickets.stage(grant.ticket, Buffer.from(sent), { persist: true })).toMatchObject({ ok: true });
+    const result = await press(uiId, { "answers/account": "acct-placeholder", "__vault/stripe_key": grant.ticketId });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(pem.split("\n")[1]);
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("deploy-key"),
+      sourceType: "user-prompt",
+    });
+    expect(material && Buffer.compare(material, sent)).toBe(0);
+    expect((await service.findImportedItem(operator, userPromptVaultSourceId("deploy-key")))?.metadata.kind).toBe(
+      "private-key",
+    );
   });
 
   it("saves an unticked capture under its own capture name, titled by the field, never as the persist name", async () => {

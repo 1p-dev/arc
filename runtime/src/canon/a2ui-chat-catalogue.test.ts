@@ -892,6 +892,26 @@ describe("rule: the vault field", () => {
   it("refuses a kind outside the vault's own list", () => {
     expect(refused(form(vault("k", { path: "/__vault/x" }, { kind: "apikey" })))[0].hint).toBe("did you mean api-key?");
   });
+
+  // A secret of several lines (a PEM key, a certificate, a credential file) is a vault field in TextField's longText
+  // shape: a one-line password input drops the line breaks of what is pasted into it (operator, 2026-10-20).
+  it("takes variant longText for a secret of several lines, and only TextField's two shapes of text", () => {
+    const at = (variant: unknown) =>
+      form(vault("k", { path: "/__vault/deploy-key" }, { variant, kind: "private-key" }));
+    expect(stored(at("longText"), "k")).toMatchObject({ variant: "longText", value: { path: "/__vault/deploy-key" } });
+    expect(stored(at("shortText"), "k").variant).toBe("shortText");
+    expect(refused(at("longtext"))[0]).toMatchObject({ path: "/components/2/variant", hint: "did you mean longText?" });
+    for (const variant of ["obscured", "number", { path: "/shape" }]) {
+      expect(refused(at(variant))[0].path, JSON.stringify(variant)).toBe("/components/2/variant");
+    }
+    // Still a vault field: the long shape binds under /__vault and nowhere else, inside a FormFlow.
+    expect(refused(form(vault("k", { path: "/key" }, { variant: "longText" })))[0].path).toBe(
+      "/components/2/value/path",
+    );
+    expect(
+      refused(card(column("root", ["k"]), vault("k", { path: "/__vault/x" }, { variant: "longText" })))[0].message,
+    ).toContain("inside a FormFlow");
+  });
 });
 
 describe("rule: links and media only on allowed protocols", () => {
