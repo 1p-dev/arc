@@ -848,8 +848,8 @@ describe("the chat mount", () => {
     const readBack = (question: string) => screen.getByText(question, { selector: ".uc-field-label" }).closest(".uc-field")?.querySelector(".uc-field-answer");
     expect(document.querySelector('[data-ui-cards="mount"] input')).toBeNull();
     expect(readBack("Nights")).toHaveTextContent(/^3$/);
-    // The secret the chat's row names reads "secret", as the answer bubble says it; the one it does not, "Not given".
-    expect(readBack("Hotel login")).toHaveTextContent(/^secret$/);
+    // The secret the chat's row names reads "Saved to vault", as the answer bubble says it; the one it does not, "Not given".
+    expect(readBack("Hotel login")).toHaveTextContent(/^Saved to vault$/);
     expect(readBack("Door code")).toHaveTextContent(/^Not given$/);
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();

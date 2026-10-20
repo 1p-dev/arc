@@ -54,7 +54,7 @@ export const FormHeldContext = createContext<string | null>(null);
 /**
  * The vault fields an answered card's answer carried, by the `<name>` of their `/__vault/<name>` binding, from the
  * chat's row about the answer (the host's, chat/transcript.ts): an answered VaultField that this page did not see
- * captured reads "secret" by it. Null where the host does not know.
+ * captured reads "Saved to vault" by it. Null where the host does not know.
  */
 export const AnsweredSecretsContext = createContext<readonly string[] | null>(null);
 

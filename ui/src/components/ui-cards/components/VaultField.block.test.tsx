@@ -297,7 +297,7 @@ describe("where the long vault field cannot reach the vault", () => {
       </FormFlow>,
     );
     const answer = document.querySelector(".uc-field-answer") as HTMLElement;
-    expect(answer).toHaveTextContent(/^secret$/);
+    expect(answer).toHaveTextContent(/^Saved to vault$/);
     expect(answer.querySelector(".uc-secret svg.uc-secret-lock")).not.toBeNull();
     expect(document.querySelector("textarea, .uc-vault-held")).toBeNull();
   });

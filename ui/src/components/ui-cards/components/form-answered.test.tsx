@@ -1,7 +1,7 @@
 /**
  * An answered form reads as its answers: each field its short label in the muted tone over the answer as plain text,
  * as the demo reads an answered form back (its review's facts), with no box, nothing to edit and no help line; a secret
- * reads "secret" behind a lock, as the answer bubble draws it; an empty answer says "Not given". A form that is only
+ * reads "Saved to vault" behind a lock, as the answer bubble draws it; an empty answer says "Not given". A form that is only
  * read-only (a press on its way, another chat's card) keeps its controls, locked. Ported by hand from the form-keys
  * lane's d384ee2c0 onto today's fields, with the four it left out (Segmented, Slider, ConfirmField, VaultField).
  */
@@ -97,8 +97,8 @@ describe("an answered form reads as its answers", () => {
     expect(answer("Mode")).toHaveTextContent(/^Live$/);
     expect(answer("Seats")).toHaveTextContent(/^12$/);
     expect(answer("Go ahead?")).toHaveTextContent(/^Yes, connect$/);
-    // A secret reads only "secret" behind the lock, as the answer bubble draws it; a required one cannot have been sent empty.
-    expect(answer("Secret API key")).toHaveTextContent(/^secret$/);
+    // A secret reads only "Saved to vault" behind the lock, as the answer bubble draws it; a required one cannot have been sent empty.
+    expect(answer("Secret API key")).toHaveTextContent(/^Saved to vault$/);
     expect(answer("Secret API key").querySelector(".uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
     // An optional one the page knows nothing of was not given.
     expect(answer("Webhook signing secret")).toHaveTextContent(/^Not given$/);
@@ -170,8 +170,8 @@ describe("the fields recipe, answered, through the real surface", () => {
     // Drawn answered, it opens on the step it was sent from, the keys; Done stands alone in the footer.
     expect(screen.getByText("Step 2 of 2 · Keys")).toBeInTheDocument();
     expect(document.querySelector("input")).toBeNull();
-    expect(answer("Secret API key")).toHaveTextContent(/^secret$/);
-    expect(answer("Webhook signing secret")).toHaveTextContent(/^secret$/);
+    expect(answer("Secret API key")).toHaveTextContent(/^Saved to vault$/);
+    expect(answer("Webhook signing secret")).toHaveTextContent(/^Saved to vault$/);
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
@@ -187,7 +187,7 @@ describe("the fields recipe, answered, through the real surface", () => {
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(captureSecret).toHaveBeenCalledWith(expect.objectContaining({ name: "api_key", value: "sk_test_123" }));
     rerender(<UiSurface card={formCard("answered")} onAction={onAction} captureSecret={captureSecret} readOnly answered="submit" density="comfortable" live />); // secret-scan-ok: a spy
-    expect(answer("Secret API key")).toHaveTextContent(/^secret$/);
+    expect(answer("Secret API key")).toHaveTextContent(/^Saved to vault$/);
     expect(answer("Secret API key").querySelector(".uc-secret-lock")).not.toBeNull();
     expect(answer("Webhook signing secret")).toHaveTextContent(/^Not given$/);
     // The secret itself is nowhere on the page.
@@ -246,7 +246,7 @@ describe("an answered field reads back under its short label, over its answer", 
   it("draws a secret as the lock and the word, never a value", () => {
     render(<SampleBanking />);
     const key = answer("Private key");
-    expect(key.querySelector(".uc-secret")?.textContent).toBe("secret");
+    expect(key.querySelector(".uc-secret")?.textContent).toBe("Saved to vault");
     expect(key.querySelector(".uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
     expect(document.querySelector("input")).toBeNull();
   });

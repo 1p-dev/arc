@@ -330,7 +330,7 @@ describe("a press with several answers: the receipt", () => {
     expect(bubble.querySelector(".uc-response-title")).toHaveTextContent(/^Sample Banking$/);
     expect(fields(bubble)).toEqual([
       { label: "Application ID", value: APP_ID },
-      { label: "Private key", value: "secret" },
+      { label: "Private key", value: "Saved to vault" },
     ]);
     // Nothing joined on one line, and the form's only button is not named: the title says what was answered.
     expect(bubble.textContent).not.toContain(" · ");
@@ -346,7 +346,7 @@ describe("a press with several answers: the receipt", () => {
     expect(bubble.querySelector(".uc-response-title")).toHaveTextContent(/^Sample Banking$/);
     expect(fields(bubble)).toEqual([
       { label: "Application id", value: APP_ID },
-      { label: "Private key", value: "secret" },
+      { label: "Private key", value: "Saved to vault" },
     ]);
   });
 
@@ -366,7 +366,7 @@ describe("a press with several answers: the receipt", () => {
     await waitFor(() => expect(fields(bubbles[0])[1]?.label).toBe("Private key"));
     for (const bubble of bubbles) {
       const masked = bubble.querySelector('.uc-response-field[data-secret="true"]') as HTMLElement;
-      expect(masked.querySelector(".uc-response-value")).toHaveTextContent(/^secret$/);
+      expect(masked.querySelector(".uc-response-value")).toHaveTextContent(/^Saved to vault$/);
       expect(masked.querySelector(".uc-response-value .uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
       expect(bubble.textContent).not.toContain("vt_");
       expect(bubble.textContent).not.toContain("item-7f3a");
@@ -385,7 +385,7 @@ describe("a press with several answers: the receipt", () => {
   });
 
   it("gives the same words as plain text, the title and each field on a line of its own", () => {
-    expect(describeUiResponse(parseUiResponseEntry(durableText)!, form).text).toBe(`Sample Banking\nApplication ID: ${APP_ID}\nPrivate key: secret`);
+    expect(describeUiResponse(parseUiResponseEntry(durableText)!, form).text).toBe(`Sample Banking\nApplication ID: ${APP_ID}\nPrivate key: Saved to vault`);
   });
 
   // The same day: the answered card itself read each field back under its whole label, help and all, in a column that

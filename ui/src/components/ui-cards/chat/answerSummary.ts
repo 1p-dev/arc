@@ -8,7 +8,7 @@
  * one line with " · " under labels that were the fields' whole help text). The short label and the word a secret reads
  * as come from readBack.ts, which the answered card's own fields read too. The layout follows from the press alone, so
  * the row keeps its shape when the record arrives after it was drawn. A field left empty is left out, a vault field
- * reads only "secret" (never its ticket id or its vault reference), and a value of several lines shows its first.
+ * reads only "Saved to vault" (never its ticket id or its vault reference), and a value of several lines shows its first.
  */
 import type { CardRecord } from "../host/cardRecord";
 import { deckMarkCounts, revealVerdict } from "./quiz";

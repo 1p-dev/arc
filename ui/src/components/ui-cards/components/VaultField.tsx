@@ -122,7 +122,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
     }
   };
   // Answered: a secret went if this page captured it, if the chat's row about the answer names it, or if the field is
-  // required (the form cannot be sent without it). It reads as the answer bubble's own marker: the lock and "secret".
+  // required (the form cannot be sent without it). It reads as the answer bubble's own marker: the lock and "Saved to vault".
   const secrets = useContext(AnsweredSecretsContext); // secret-scan-ok: vault field names, never values
   const { inForm, locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     flush,

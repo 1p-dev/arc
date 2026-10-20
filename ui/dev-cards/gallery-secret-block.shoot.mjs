@@ -121,7 +121,7 @@ const failed = checks.filter(
     c.captured?.length !== 1 ||
     c.captured[0].bytes !== c.expected.bytes ||
     c.captured[0].lines !== c.expected.lines ||
-    c.answeredReadBack !== "secret" ||
+    c.answeredReadBack !== "Saved to vault" ||
     c.lockedTarget.disabled !== true,
 );
 console.log(JSON.stringify(checks.map(({ at, heldSummary, refusal, captured, expected, heldLeaks, storedLeaks, answeredReadBack, placeHeld, errors }) => ({ at, heldSummary, refusal, captured, expected, heldLeaks, storedLeaks, answeredReadBack, placeHeld, errors })), null, 1));

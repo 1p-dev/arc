@@ -20,7 +20,7 @@ describe("the composer's preview for a press, the runtime's readable lines", () 
   });
 
   it("never shows a vault reference's id, and caps the text", () => {
-    expect(pressPreviewText("T", "a", { key: { source: "vault", id: "vault-12345" } })).toBe("T: a\nkey: secret");
+    expect(pressPreviewText("T", "a", { key: { source: "vault", id: "vault-12345" } })).toBe("T: a\nkey: Saved to vault");
     const long = pressPreviewText("T", "a", { text: "x".repeat(2000) });
     expect(long.length).toBe(600);
     expect(long.endsWith("…")).toBe(true);

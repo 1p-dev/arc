@@ -147,7 +147,7 @@ describe("the row a card press leaves in the chat", () => {
     expect((await chip()).outerHTML).toBe(drawnFirst);
   });
 
-  it("reads a secret as 'secret' on the preview, where the press carries the vault ticket, as the runtime's row does with its reference", async () => {
+  it("reads a secret as 'Saved to vault' on the preview, where the press carries the vault ticket, as the runtime's row does with its reference", async () => {
     // The preview's values hold the ticket id under the field's key; the runtime's row the vault reference.
     const { preview } = press("choose", { selection: "pro" }, "press-3");
     const envelope: UiResponseEnvelope = { uiId: ID, round: 1, revision: 1, action: "choose", values: { selection: "pro", "__vault/apiKey": "tkt_0123456789abcdef" }, idempotencyKey: "press-3" };
@@ -155,7 +155,7 @@ describe("the row a card press leaves in the chat", () => {
     const first = await chip();
     // Two answers: the receipt, the card's title over a line per field.
     const lines = () => [...first.querySelectorAll(".uc-response-field")].map((field) => field.textContent);
-    await waitFor(() => expect(lines()).toEqual(["Pro", "API key: secret"]));
+    await waitFor(() => expect(lines()).toEqual(["Pro", "API key: Saved to vault"]));
     expect(first).toHaveAttribute("data-layout", "receipt");
     expect(first.querySelector(".uc-response-title")?.textContent).toBe("Pick a hosting plan");
     expect(document.body.textContent).not.toContain("tkt_");

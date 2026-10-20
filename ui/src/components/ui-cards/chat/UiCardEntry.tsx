@@ -181,7 +181,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   // And which row's control, when it had a context: only that one shows Done (live check 2026-10-12, fault 2).
   const answeredContextJson = useAuiState((s) => lastCardContext(s.thread.messages as never, uiId));
   const answeredContext = useMemo(() => (answeredContextJson ? (JSON.parse(answeredContextJson) as Record<string, unknown>) : undefined), [answeredContextJson]);
-  // Which secrets that answer carried: an answered form reads them back as "secret" (components/field.tsx).
+  // Which secrets that answer carried: an answered form reads them back as "Saved to vault" (components/field.tsx).
   const secretNames = useAuiState((s) => lastCardSecrets(s.thread.messages as never, uiId));
   const answeredSecrets = useMemo(() => (secretNames ? secretNames.split(" ") : undefined), [secretNames]);
   // The card chunk, its download started as the card first mounts, beside the record's read: the card draws in the

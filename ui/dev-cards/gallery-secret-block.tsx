@@ -9,7 +9,7 @@
  * - `held`: a key pasted: only its summary and Clear.
  * - `refused`: a file that is not text chosen: the field says so and holds nothing.
  * - `stored`: a key pasted and the form sent: "Stored in the vault", then the card answered.
- * - `answered`: drawn answered, as on a reload: the key reads back as the lock and "secret".
+ * - `answered`: drawn answered, as on a reload: the key reads back as the lock and "Saved to vault".
  * - `locked`: a field the host gave no vault name: not connected, nothing to paste into.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-secret-block.html`.

@@ -6,8 +6,11 @@
  * the card chunk imports it from here. Pure: no React.
  */
 
-/** What a vault field reads as, wherever its answer is shown: never the value, its ticket or its vault reference. */
-export const SECRET_ANSWER = "secret";
+/**
+ * What a vault field reads as, wherever its answer is shown: never the value, its ticket or its vault reference, and
+ * what happened to it rather than what it is (operator ruling, 2026-10-20: "Saved to vault", not "secret").
+ */
+export const SECRET_ANSWER = "Saved to vault";
 
 /** The longest label a read-back shows; past it the label is cut at a word. */
 const SHORT_LABEL_MAX_CHARS = 40;

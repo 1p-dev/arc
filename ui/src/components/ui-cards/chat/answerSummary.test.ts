@@ -36,7 +36,7 @@ describe("a value in an answer row", () => {
 // The long vault field (VaultField variant longText) takes a key of several lines; its receipt reads as every vault
 // field's does, the lock and the marker, never the key, its ticket or its vault reference (operator, 2026-10-20).
 describe("a long vault field in an answer row", () => {
-  it("reads as the secret marker under its short label, never the reference or a line of the key", () => {
+  it("reads as the vault marker under its short label, never the reference or a line of the key", () => {
     const ref = { source: "vault", provider: "player-one", id: "item-0000" };
     const record = {
       title: "Sample Banking",
@@ -56,9 +56,9 @@ describe("a long vault field in an answer row", () => {
     const summary = describeUiResponse(entry, record);
     expect(summary.rows).toEqual([
       { label: "Application ID", value: "app-1" },
-      { label: "Private key", value: "secret", secret: true },
+      { label: "Private key", value: "Saved to vault", secret: true },
     ]);
-    expect(summary.text).toBe("Sample Banking\nApplication ID: app-1\nPrivate key: secret");
+    expect(summary.text).toBe("Sample Banking\nApplication ID: app-1\nPrivate key: Saved to vault");
     expect(JSON.stringify(summary)).not.toContain(ref.id);
   });
 });

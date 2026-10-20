@@ -70,7 +70,7 @@ export function lastCardContext(rows: readonly ThreadRow[] | undefined, uiId: st
  * The vault fields that answer carried, by the `<name>` of their binding
  * (`__vault/<name>`, a ticket or a vault reference, never a value), joined by
  * spaces so a store selector can return it as it is: an answered form reads
- * each back as "secret".
+ * each back as "Saved to vault".
  */
 export function lastCardSecrets(rows: readonly ThreadRow[] | undefined, uiId: string | null): string {
   const values = lastCardAnswer(rows, uiId)?.values ?? {};

@@ -6,6 +6,8 @@
  * framing, so the preview and the durable row read the same. The runtime
  * writes the durable text itself (BUILD.md S5); this is the browser's preview.
  */
+import { SECRET_ANSWER } from "./readBack";
+
 const PREVIEW_MAX_CHARS = 600;
 
 function escapeReadable(value: string): string {
@@ -21,8 +23,8 @@ function readableValue(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) return value.map((item) => readableValue(item)).join(", ");
-  // A vault reference names a secret; the preview never shows where it went.
-  if ((value as { source?: unknown }).source === "vault") return "secret";
+  // A vault reference names a secret; the preview never shows where it went, only that it was saved, as the receipt says.
+  if ((value as { source?: unknown }).source === "vault") return SECRET_ANSWER;
   return escapeReadable(JSON.stringify(value));
 }
 
