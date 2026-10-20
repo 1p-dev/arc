@@ -30,9 +30,20 @@ import { SandboxPathEscapeError, type SandboxFsBridge, type SandboxResolvedPath 
  * its symlink-resolved spelling, and a listing's directory too; the entries of
  * a listing are regular files (the walk skips links and does not descend into
  * linked directories), so the resolved directory joined with an entry is where
- * that file is. A backend without the op keeps the lexical rule alone. What
- * remains is a race: a link swapped between this check and the bridge's own
- * read, which needs code running in the jail at that moment.
+ * that file is. A backend without the op keeps the lexical rule alone.
+ *
+ * AND THE READ IS OF WHAT WAS JUDGED (A4 review, round 2). A link swapped in
+ * between this check and the bridge's own read, by code running in the jail at
+ * that moment, would otherwise carry the read somewhere unjudged. On a backend
+ * that `readsWithoutFollowing` (the SSH bridge every jailed agent uses), a read,
+ * ranged read, stat or listing is handed the resolved path that was judged,
+ * with `noFollow`: the bridge reads exactly that path and refuses a link
+ * anywhere on it. A path an outer guard already resolved arrives with
+ * `noFollow` set and is judged and passed on as given, never resolved again.
+ * Writes keep the check-then-use order (a jailed agent has no write tool), and
+ * so do backends that cannot read without following (the local Docker bridge,
+ * whose open pins the mount but follows a link inside it, and OpenShell, which
+ * has no `canonicalPath`).
  *
  * NO ANSWER IS A NO (A4 review, round 2). When the backend cannot say where a
  * path leads (a remote command that failed or timed out, a directory it may
@@ -68,30 +79,58 @@ export function hidePathsFromFsBridge(
     return containerPath === lexical.containerPath ? "same" : { relativePath: containerPath, containerPath };
   };
 
-  const hidden = async (params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<boolean> => {
+  /**
+   * Hidden, or the container path that was judged: the resolved one when links
+   * lead elsewhere, the path as named when they do not, none when the bridge
+   * refused it (the operation repeats the refusal).
+   */
+  const judge = async (params: {
+    filePath: string;
+    cwd?: string;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<{ hidden: true } | { hidden: false; judgedPath?: string }> => {
     let resolved: SandboxResolvedPath;
     try {
       resolved = bridge.resolvePath(params);
     } catch {
-      return false;
+      return { hidden: false };
     }
     if (isHidden(resolved)) {
-      return true;
+      return { hidden: true };
+    }
+    if (params.noFollow) {
+      // Resolved by an outer guard already: judged as given, read as given.
+      return { hidden: false };
     }
     const canonical = await canonicalOf(params, resolved);
-    if (canonical === "unknown") {
-      return true;
+    if (canonical === "unknown" || (typeof canonical === "object" && isHidden(canonical))) {
+      return { hidden: true };
     }
-    return typeof canonical === "object" && isHidden(canonical);
+    if (canonical === "escape") {
+      return { hidden: false };
+    }
+    return { hidden: false, judgedPath: canonical === "same" ? resolved.containerPath : canonical.containerPath };
   };
 
+  const hidden = async (params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<boolean> =>
+    (await judge(params)).hidden;
+
+  /** The params to read with: the judged path, without following, where the backend can. */
+  const readOf = <P extends { filePath: string; noFollow?: boolean }>(params: P, judgedPath?: string): P =>
+    bridge.readsWithoutFollowing && judgedPath !== undefined
+      ? { ...params, filePath: judgedPath, noFollow: true }
+      : params;
+
   const wrapped: SandboxFsBridge = {
+    ...(bridge.readsWithoutFollowing ? { readsWithoutFollowing: true } : {}),
     resolvePath: (params) => bridge.resolvePath(params),
     readFile: async (params) => {
-      if (await hidden(params)) {
+      const judged = await judge(params);
+      if (judged.hidden) {
         throw notPresent(params.filePath, "open");
       }
-      return await bridge.readFile(params);
+      return await bridge.readFile(readOf(params, judged.judgedPath));
     },
     writeFile: async (params) => {
       if (await hidden(params)) {
@@ -121,10 +160,11 @@ export function hidePathsFromFsBridge(
       await bridge.rename(params);
     },
     stat: async (params) => {
-      if (await hidden(params)) {
+      const judged = await judge(params);
+      if (judged.hidden) {
         return null;
       }
-      return await bridge.stat(params);
+      return await bridge.stat(readOf(params, judged.judgedPath));
     },
   };
 
@@ -134,10 +174,11 @@ export function hidePathsFromFsBridge(
   // what a backend claims it can do.
   if (bridge.readFileRange) {
     wrapped.readFileRange = async (params) => {
-      if (await hidden(params)) {
+      const judged = await judge(params);
+      if (judged.hidden) {
         throw notPresent(params.filePath, "read");
       }
-      return await bridge.readFileRange!(params);
+      return await bridge.readFileRange!(readOf(params, judged.judgedPath));
     };
   }
   if (bridge.canonicalPath) {
@@ -145,14 +186,22 @@ export function hidePathsFromFsBridge(
   }
   if (bridge.listFiles) {
     wrapped.listFiles = async (params) => {
-      const files = await bridge.listFiles!(params);
       const dir = { filePath: params.dir ?? ".", cwd: params.cwd, signal: params.signal };
       const base = listedDirectory(bridge, dir);
+      if (params.noFollow) {
+        // Resolved by an outer guard already: listed as given, judged as named.
+        const files = await bridge.listFiles!(params);
+        return files.filter((rel) => !isHidden(joinResolved(base, rel)));
+      }
       const canonicalBase = await canonicalOf(dir, base);
       if (canonicalBase === "unknown" || canonicalBase === "escape") {
-        // The walk ran somewhere this guard cannot place: list nothing.
+        // The walk would run somewhere this guard cannot place: list nothing.
         return [];
       }
+      const judgedDir = canonicalBase === "same" ? base.containerPath : canonicalBase.containerPath;
+      const files = await bridge.listFiles!(
+        bridge.readsWithoutFollowing && judgedDir ? { ...params, dir: judgedDir, noFollow: true } : params,
+      );
       return files.filter(
         (rel) =>
           !isHidden(joinResolved(base, rel)) &&

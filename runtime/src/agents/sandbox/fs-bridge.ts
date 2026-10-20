@@ -50,14 +50,23 @@ export type SandboxFsStat = {
 };
 
 export type SandboxFsBridge = {
+  /**
+   * True when the read ops honour `noFollow`: given a path a caller already
+   * resolved (`canonicalPath`), they read exactly it, refusing any symlink on
+   * the way, so a link swapped in after the caller judged the path fails the
+   * read instead of redirecting it. A backend without it reads as it always
+   * has. See `hidden-paths-bridge.ts`.
+   */
+  readonly readsWithoutFollowing?: boolean;
   resolvePath(params: { filePath: string; cwd?: string }): SandboxResolvedPath;
-  readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer>;
+  readFile(params: { filePath: string; cwd?: string; noFollow?: boolean; signal?: AbortSignal }): Promise<Buffer>;
   /** Read a bounded byte range without materialising the whole file. */
   readFileRange?(params: {
     filePath: string;
     cwd?: string;
     offset: number;
     length: number;
+    noFollow?: boolean;
     signal?: AbortSignal;
   }): Promise<Buffer>;
   writeFile(params: {
@@ -77,7 +86,12 @@ export type SandboxFsBridge = {
     signal?: AbortSignal;
   }): Promise<void>;
   rename(params: { from: string; to: string; cwd?: string; signal?: AbortSignal }): Promise<void>;
-  stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null>;
+  stat(params: {
+    filePath: string;
+    cwd?: string;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<SandboxFsStat | null>;
   /**
    * List regular files under `dir` (default: the workspace root), returned as
    * paths relative to `dir` (posix, no leading `./`), capped at `maxFiles`.
@@ -86,7 +100,13 @@ export type SandboxFsBridge = {
    * (e.g. sandbox_search) degrade gracefully. Each returned path is still meant to
    * be read via readFile, which re-validates the sandbox boundary per file.
    */
-  listFiles?(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]>;
+  listFiles?(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<string[]>;
   /**
    * The container path `filePath` really names: every symlink on the way
    * resolved, a missing tail kept as named. Throws when the target escapes the

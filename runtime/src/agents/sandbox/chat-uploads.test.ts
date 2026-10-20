@@ -15,6 +15,7 @@ import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-reso
 import { registerSandboxBackend } from "./backend.js";
 import { chatUploadFolderName, isAnotherChatsUpload } from "./chat-uploads.js";
 import { resolveSandboxContext } from "./context.js";
+import type { SandboxFsBridge } from "./fs-bridge.js";
 import { createRemoteShellSandboxFsBridge, type RemoteShellSandboxHandle } from "./remote-fs-bridge.js";
 
 /**
@@ -81,11 +82,32 @@ beforeEach(() => {
     buildExecSpec: async () => ({ argv: ["true"], env: process.env, stdinMode: "pipe-closed" }),
     runShellCommand: async () => ({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: 0 }),
     createFsBridge: ({ sandbox }) =>
-      createRemoteShellSandboxFsBridge({ sandbox, runtime: localShellJail(params.workspaceDir) }),
+      observeCanonicalPath(createRemoteShellSandboxFsBridge({ sandbox, runtime: localShellJail(params.workspaceDir) })),
   }));
 });
 
+/** Called once each time the bridge has said where a path leads: the moment a race would strike. */
+let afterCanonicalPath: (() => void) | undefined;
+
+/** The bridge, with `afterCanonicalPath` run right after every `canonicalPath` answer. */
+function observeCanonicalPath(bridge: SandboxFsBridge): SandboxFsBridge {
+  return new Proxy(bridge, {
+    get(target, property, receiver) {
+      if (property === "canonicalPath") {
+        return async (params: Parameters<NonNullable<SandboxFsBridge["canonicalPath"]>>[0]) => {
+          const answer = await target.canonicalPath!(params);
+          afterCanonicalPath?.();
+          return answer;
+        };
+      }
+      const value = Reflect.get(target, property, receiver) as unknown;
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
 afterEach(() => {
+  afterCanonicalPath = undefined;
   restoreBackend();
   vi.unstubAllEnvs();
   invalidateAgentLocalResourcePrincipalCache();
@@ -315,6 +337,36 @@ describe("file sets a paired instance sent a jailed agent", () => {
     expect(await bridge.listFiles!({ dir: "inbox", cwd: agentWorkspace, maxFiles: 100 })).toEqual([
       `${chatUploadFolderName(CHAT_B)}/5e6f7a8b/notes.txt`,
     ]);
+  });
+});
+
+describe("a link swapped in after the guard has judged the path", () => {
+  it("fails the read instead of carrying it into another chat's folder", async () => {
+    const given = (await visitorSends(CHAT_A, receivedFile("notes---0001.txt", SECRET))).MediaPath!;
+    const knowledge = path.join(agentWorkspace, "KNOWLEDGE");
+    fs.mkdirSync(knowledge, { recursive: true });
+    fs.writeFileSync(path.join(knowledge, "notes---0001.txt"), "the public opening hours");
+    const { bridge } = await toolsOf(CHAT_B);
+    // Code in the jail swaps KNOWLEDGE for a link into chat A's folder the
+    // moment after the guard learns where the path leads, and before the read.
+    let swapped = false;
+    afterCanonicalPath = () => {
+      if (!swapped) {
+        swapped = true;
+        fs.renameSync(knowledge, `${knowledge}.before`);
+        fs.symlinkSync(path.dirname(path.join(agentWorkspace, ...given.split("/"))), knowledge);
+      }
+    };
+
+    const read = bridge.readFile({ filePath: "KNOWLEDGE/notes---0001.txt", cwd: agentWorkspace }).then(
+      (bytes) => bytes.toString("utf8"),
+      (error: Error) => `THREW: ${error.message}`,
+    );
+
+    const answer = await read;
+    expect(swapped).toBe(true);
+    expect(answer).not.toContain(SECRET);
+    expect(answer).toMatch(/^THREW:/);
   });
 });
 

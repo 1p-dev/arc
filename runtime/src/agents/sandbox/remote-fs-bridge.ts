@@ -2,6 +2,7 @@ import path from "node:path";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "./backend.js";
 import { SANDBOX_PINNED_MUTATION_PYTHON } from "./fs-bridge-mutation-helper.js";
+import { SANDBOX_PINNED_READ_SCRIPT } from "./fs-bridge-pinned-read.js";
 import {
   parseListedFilePaths,
   SandboxPathEscapeError,
@@ -38,6 +39,9 @@ export function createRemoteShellSandboxFsBridge(params: {
 }
 
 class RemoteShellSandboxFsBridge implements SandboxFsBridge {
+  /** `noFollow` reads walk the path with the pinned helper (`fs-bridge-pinned-read.ts`). */
+  readonly readsWithoutFollowing = true;
+
   constructor(
     private readonly sandbox: SandboxContext,
     private readonly runtime: RemoteShellSandboxHandle,
@@ -51,8 +55,17 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     };
   }
 
-  async readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer> {
+  async readFile(params: {
+    filePath: string;
+    cwd?: string;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<Buffer> {
     const target = this.resolveTarget(params);
+    if (params.noFollow) {
+      const pinned = this.pinnedTarget(target.containerPath);
+      return (await this.runPinnedRead(["read", pinned.root, pinned.rel], params.signal)).stdout;
+    }
     const canonical = await this.resolveCanonicalPath({
       containerPath: target.containerPath,
       action: "read files",
@@ -76,6 +89,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     cwd?: string;
     offset: number;
     length: number;
+    noFollow?: boolean;
     signal?: AbortSignal;
   }): Promise<Buffer> {
     if (
@@ -87,6 +101,11 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       throw new Error("invalid_file_range");
     }
     const target = this.resolveTarget(params);
+    if (params.noFollow) {
+      const pinned = this.pinnedTarget(target.containerPath);
+      const args = ["read-range", pinned.root, pinned.rel, String(params.offset), String(params.length)];
+      return (await this.runPinnedRead(args, params.signal)).stdout;
+    }
     const canonical = await this.resolveCanonicalPath({
       containerPath: target.containerPath,
       action: "read files",
@@ -224,8 +243,20 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
   }
 
-  async stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null> {
+  async stat(params: {
+    filePath: string;
+    cwd?: string;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<SandboxFsStat | null> {
     const target = this.resolveTarget(params);
+    if (params.noFollow) {
+      const pinned = this.pinnedTarget(target.containerPath);
+      const output = (await this.runPinnedRead(["stat", pinned.root, pinned.rel], params.signal)).stdout
+        .toString("utf8")
+        .trim();
+      return output === "missing" ? null : parseStatLine(output);
+    }
     const exists = await this.remotePathExists(target.containerPath, params.signal);
     if (!exists) {
       return null;
@@ -245,13 +276,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       args: [canonical],
       signal: params.signal,
     });
-    const output = result.stdout.toString("utf8").trim();
-    const [kindRaw = "", sizeRaw = "0", mtimeRaw = "0"] = output.split("|");
-    return {
-      type: kindRaw === "directory" ? "directory" : kindRaw === "regular file" ? "file" : "other",
-      size: Number(sizeRaw),
-      mtimeMs: Number(mtimeRaw) * 1000,
-    };
+    return parseStatLine(result.stdout.toString("utf8").trim());
   }
 
   async canonicalPath(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<string> {
@@ -263,8 +288,20 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
   }
 
-  async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
+  async listFiles(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    noFollow?: boolean;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
+    if (params.noFollow) {
+      const pinned = this.pinnedTarget(target.containerPath);
+      const max = String(Math.max(0, Math.floor(params.maxFiles)));
+      const result = await this.runPinnedRead(["list", pinned.root, pinned.rel, max], params.signal);
+      return parseListedFilePaths(result.stdout.toString("utf8"));
+    }
     const exists = await this.remotePathExists(target.containerPath, params.signal);
     if (!exists) {
       return [];
@@ -284,6 +321,20 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       allowFailure: true,
     });
     return parseListedFilePaths(result.stdout.toString("utf8"));
+  }
+
+  /** The mount holding `containerPath` and the path within it, for the pinned helper; refused outside every mount. */
+  private pinnedTarget(containerPath: string): { root: string; rel: string } {
+    const normalized = normalizeContainerPath(containerPath);
+    const mount = this.resolveMountByContainerPath(this.getMounts(), normalized);
+    if (!mount) {
+      throw new SandboxPathEscapeError(`Sandbox path escapes allowed mounts; cannot access: ${containerPath}`);
+    }
+    return { root: mount.containerRoot, rel: path.posix.relative(mount.containerRoot, normalized) || "." };
+  }
+
+  private async runPinnedRead(args: string[], signal?: AbortSignal) {
+    return await this.runRemoteScript({ script: SANDBOX_PINNED_READ_SCRIPT, args, signal });
   }
 
   private getMounts(): MountInfo[] {
@@ -544,4 +595,14 @@ function normalizeContainerPath(value: string): string {
 
 function toPosixRelative(root: string, candidate: string): string {
   return path.relative(root, candidate).split(path.sep).filter(Boolean).join(path.posix.sep);
+}
+
+/** One `kind|size|mtime` line, as `stat -c "%F|%s|%Y"` and the pinned helper both print it. */
+function parseStatLine(output: string): SandboxFsStat {
+  const [kindRaw = "", sizeRaw = "0", mtimeRaw = "0"] = output.split("|");
+  return {
+    type: kindRaw === "directory" ? "directory" : kindRaw === "regular file" ? "file" : "other",
+    size: Number(sizeRaw),
+    mtimeMs: Number(mtimeRaw) * 1000,
+  };
 }
