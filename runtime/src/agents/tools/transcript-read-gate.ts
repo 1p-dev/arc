@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { relativeWithin, resolvePlayerOneAgentsDir } from "../../canon/paths.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { isMarkedPublicSession } from "../../sessions/public-chat-marks.js";
+import { wasAgentEverPublic } from "../../sessions/public-chat-marks.js";
 import { publicChatAccess, publicChatRefusal } from "../../sessions/public-chat.js";
 import { historyRecord } from "./sessions-history-format.js";
 import { fencePublicChatReportText, projectPublicChatMessage } from "./sessions-public-chat.js";
@@ -70,14 +70,14 @@ export function gateChatRead(params: {
   if (!key) {
     return { kind: "visible" };
   }
-  // A file is known by its agent and session id: a mark made under the chat's
-  // key still finds it (`public-chat-marks.ts`).
-  const sessionId = params.transcriptFile ? path.basename(realPath(params.transcriptFile)).split(".jsonl")[0] : "";
+  // A file in the folder of an agent that was ever jailed is public: no file
+  // name ties it to one chat with certainty (a later session of a marked chat,
+  // a topic or fork file), so the agent's mark decides (round 2, S2).
   const access = publicChatAccess({
     requesterAgentId: params.requesterAgentId,
     sessionKey: key,
     optIn: params.optIn,
-    knownPublic: Boolean(fileAgent && sessionId && isMarkedPublicSession(fileAgent, sessionId)),
+    knownPublic: Boolean(fileAgent && wasAgentEverPublic(fileAgent)),
   });
   if (access === "hidden") {
     return { kind: "refused", error: publicChatRefusal({ what: "This transcript", sessionKey: key }) };

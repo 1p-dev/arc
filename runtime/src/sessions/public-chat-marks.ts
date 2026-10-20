@@ -23,8 +23,19 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 
 export const PUBLIC_CHAT_MARKS_TABLE = "public_chat_marks";
 
+/**
+ * Agents ever seen jailed, one row each (review of A3, round 2, S2). A
+ * transcript read by its file cannot be tied to one chat with certainty: a
+ * chat goes through several sessions (a reset, a rotation), and topic and
+ * fork files are named after more than the session id. So a file in the
+ * folder of an agent that was ever jailed counts as public, whatever the
+ * agent is now; chats read by their key keep the finer per-chat mark.
+ */
+export const PUBLIC_AGENT_MARKS_TABLE = "public_agent_marks";
+
 /** Every column, in table order; the migration's `verify` reads this list. */
 export const PUBLIC_CHAT_MARKS_COLUMNS = ["session_key", "agent_id", "session_id", "marked_at"] as const;
+export const PUBLIC_AGENT_MARKS_COLUMNS = ["agent_id", "marked_at"] as const;
 
 export const PUBLIC_CHAT_MARKS_DDL = `
   CREATE TABLE IF NOT EXISTS ${PUBLIC_CHAT_MARKS_TABLE} (
@@ -35,20 +46,29 @@ export const PUBLIC_CHAT_MARKS_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_public_chat_marks_session
     ON ${PUBLIC_CHAT_MARKS_TABLE}(agent_id, session_id);
+  CREATE TABLE IF NOT EXISTS ${PUBLIC_AGENT_MARKS_TABLE} (
+    agent_id  TEXT PRIMARY KEY CHECK (length(agent_id) BETWEEN 1 AND 128),
+    marked_at INTEGER NOT NULL
+  );
 `;
 
 export function ensurePublicChatMarksTable(db: DatabaseSync): void {
   db.exec(PUBLIC_CHAT_MARKS_DDL);
 }
 
-/** Does the table exist with every column? Answered from the schema. */
-export function publicChatMarksTableMatches(db: DatabaseSync): boolean {
+function tableHas(db: DatabaseSync, table: string, wanted: readonly string[]): boolean {
   const columns = new Set(
-    (db.prepare(`PRAGMA table_info(${PUBLIC_CHAT_MARKS_TABLE})`).all() as Array<{ name: string }>).map(
-      (row) => row.name,
-    ),
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name),
   );
-  return PUBLIC_CHAT_MARKS_COLUMNS.every((column) => columns.has(column));
+  return wanted.every((column) => columns.has(column));
+}
+
+/** Do both tables exist with every column? Answered from the schema. */
+export function publicChatMarksTableMatches(db: DatabaseSync): boolean {
+  return (
+    tableHas(db, PUBLIC_CHAT_MARKS_TABLE, PUBLIC_CHAT_MARKS_COLUMNS) &&
+    tableHas(db, PUBLIC_AGENT_MARKS_TABLE, PUBLIC_AGENT_MARKS_COLUMNS)
+  );
 }
 
 let connection: DatabaseSync | null = null;
@@ -79,12 +99,16 @@ export function markPublicChat(
   if (!sessionKey || (!db && MARKED_HERE.has(sessionKey))) {
     return;
   }
-  (db ?? marksDatabase())
+  const target = db ?? marksDatabase();
+  const agentId = params.agentId.trim().toLowerCase();
+  const nowMs = params.nowMs ?? Date.now();
+  target
     .prepare(
       `INSERT INTO ${PUBLIC_CHAT_MARKS_TABLE} (session_key, agent_id, session_id, marked_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(session_key) DO UPDATE SET session_id = COALESCE(${PUBLIC_CHAT_MARKS_TABLE}.session_id, excluded.session_id)`,
+       ON CONFLICT(session_key) DO NOTHING`,
     )
-    .run(sessionKey, params.agentId.trim().toLowerCase(), params.sessionId?.trim() || null, params.nowMs ?? Date.now());
+    .run(sessionKey, agentId, params.sessionId?.trim() || null, nowMs);
+  markPublicAgent({ agentId, nowMs }, target);
   if (db) {
     return;
   }
@@ -107,13 +131,26 @@ export function isMarkedPublicChat(sessionKey: string): boolean {
   }
 }
 
-/** The same question for a transcript known by its agent and session id (a file read). */
-export function isMarkedPublicSession(agentId: string, sessionId: string): boolean {
+/** Record that this agent was seen jailed. Idempotent; `db` as for `markPublicChat`. */
+export function markPublicAgent(params: { agentId: string; nowMs?: number }, db?: DatabaseSync): void {
+  const agentId = params.agentId.trim().toLowerCase();
+  if (!agentId) {
+    return;
+  }
+  (db ?? marksDatabase())
+    .prepare(
+      `INSERT INTO ${PUBLIC_AGENT_MARKS_TABLE} (agent_id, marked_at) VALUES (?, ?) ON CONFLICT(agent_id) DO NOTHING`,
+    )
+    .run(agentId, params.nowMs ?? Date.now());
+}
+
+/** Was this agent ever seen jailed? For a transcript read by its file, in the agent's folder. */
+export function wasAgentEverPublic(agentId: string): boolean {
   try {
     return (
       marksDatabase()
-        .prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE agent_id = ? AND session_id = ?`)
-        .get(agentId.trim().toLowerCase(), sessionId.trim()) !== undefined
+        .prepare(`SELECT 1 FROM ${PUBLIC_AGENT_MARKS_TABLE} WHERE agent_id = ?`)
+        .get(agentId.trim().toLowerCase()) !== undefined
     );
   } catch {
     return false;

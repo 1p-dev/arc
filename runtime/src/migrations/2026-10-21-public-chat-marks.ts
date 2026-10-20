@@ -5,7 +5,9 @@ import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import {
   ensurePublicChatMarksTable,
+  markPublicAgent,
   markPublicChat,
+  PUBLIC_AGENT_MARKS_TABLE,
   PUBLIC_CHAT_MARKS_TABLE,
   publicChatMarksTableMatches,
 } from "../sessions/public-chat-marks.js";
@@ -58,8 +60,11 @@ function unmarkedCount(db: DatabaseSync): number {
   if (!publicChatMarksTableMatches(db)) {
     return Number.POSITIVE_INFINITY;
   }
-  const marked = db.prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE session_key = ?`);
-  return jailedAgentChats().filter((chat) => marked.get(chat.sessionKey.toLowerCase()) === undefined).length;
+  const chatMarked = db.prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE session_key = ?`);
+  const agentMarked = db.prepare(`SELECT 1 FROM ${PUBLIC_AGENT_MARKS_TABLE} WHERE agent_id = ?`);
+  const chats = jailedAgentChats().filter((chat) => chatMarked.get(chat.sessionKey.toLowerCase()) === undefined);
+  const agents = listAgentIdsWithPrincipal("sandboxed").filter((agentId) => agentMarked.get(agentId) === undefined);
+  return chats.length + agents.length;
 }
 
 export const migration: PlayerOneMigration = {
@@ -70,6 +75,11 @@ export const migration: PlayerOneMigration = {
     agentRegistryReadable() ? undefined : "the agent registry cannot be read, so the jailed agents are not known",
   run: ({ db, log }) => {
     ensurePublicChatMarksTable(db);
+    // Every jailed agent, a chat or none: its folder's transcripts are public
+    // to a reader by file (round 2, S2).
+    for (const agentId of listAgentIdsWithPrincipal("sandboxed")) {
+      markPublicAgent({ agentId }, db);
+    }
     const chats = jailedAgentChats();
     for (const chat of chats) {
       markPublicChat(chat, db);

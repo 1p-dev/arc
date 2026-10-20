@@ -3,16 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
+import { gateChatRead } from "../agents/tools/transcript-read-gate.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { installPublicChatMarkHooks, markIfPublicChat } from "../sessions/public-chat-mark-hooks.js";
-import {
-  isMarkedPublicChat,
-  isMarkedPublicSession,
-  resetPublicChatMarksForTests,
-} from "../sessions/public-chat-marks.js";
+import { isMarkedPublicChat, wasAgentEverPublic, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
 import { isPublicChat, publicChatAccess } from "../sessions/public-chat.js";
 import { captureEnv } from "../test-utils/env.js";
 import { migration } from "./2026-10-21-public-chat-marks.js";
@@ -81,8 +78,29 @@ describe("a chat seen with its agent jailed stays public", () => {
     expect(isPublicChat(VISITOR_CHAT)).toBe(true);
     expect(publicChatAccess({ requesterAgentId: "main", sessionKey: VISITOR_CHAT, optIn: false })).toBe("hidden");
     expect(publicChatAccess({ requesterAgentId: "main", sessionKey: VISITOR_CHAT, optIn: true })).toBe("fenced");
-    // A transcript read by its file finds the same mark.
-    expect(isMarkedPublicSession("support", "sid-7")).toBe(true);
+    expect(wasAgentEverPublic("support")).toBe(true);
+  });
+
+  it("keeps every transcript in a once-jailed agent's folder public to a reader by file (round 2, S2)", () => {
+    markIfPublicChat({ sessionKey: VISITOR_CHAT, agentId: "support", sessionId: "sid-1" });
+    writeConfig(UNJAILED);
+    const sessions = path.join(root, "state", "agents", "support", "sessions");
+    fs.mkdirSync(sessions, { recursive: true });
+    // A later session of the marked chat, and a topic file named past its session id.
+    for (const name of ["sid-2.jsonl", "sid-1-topic-refunds.jsonl"]) {
+      const file = path.join(sessions, name);
+      fs.writeFileSync(file, "{}");
+      expect(gateChatRead({ requesterAgentId: "main", transcriptFile: file, optIn: false }).kind).toBe("refused");
+      expect(gateChatRead({ requesterAgentId: "main", transcriptFile: file, optIn: true }).kind).toBe("fenced");
+    }
+    // An agent never seen jailed keeps its transcripts ordinary.
+    const mainSessions = path.join(root, "state", "agents", "main", "sessions");
+    fs.mkdirSync(mainSessions, { recursive: true });
+    fs.writeFileSync(path.join(mainSessions, "sid-3.jsonl"), "{}");
+    expect(
+      gateChatRead({ requesterAgentId: "main", transcriptFile: path.join(mainSessions, "sid-3.jsonl"), optIn: false })
+        .kind,
+    ).toBe("visible");
   });
 
   it("stays public after the agent is deleted", () => {
@@ -139,6 +157,8 @@ describe("the boot migration", () => {
     expect(isPublicChat(VISITOR_CHAT)).toBe(true);
     expect(isPublicChat("agent:support:a2a:77")).toBe(true);
     expect(isPublicChat("agent:main:aa:1")).toBe(false);
+    expect(wasAgentEverPublic("support")).toBe(true);
+    expect(wasAgentEverPublic("main")).toBe(false);
     // Running it again is a no-op the runner reports as already done.
     const second = runPlayerOneMigrations({ migrations: [migration], log });
     expect(second.results.find((result) => result.id === migration.id)?.outcome).not.toBe("ran");
