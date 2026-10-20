@@ -408,6 +408,16 @@ describe("the faults from the live run on mai", () => {
     expect(block(chat, ".ui-card .uc-response-value[data-whole] {")).toMatch(/grid-column:\s*1 \/ -1/);
   });
 
+  it("stacks a receipt on a phone, each label over its value, as the answered card does (operator ruling, 2026-10-20)", () => {
+    const phone = rules().filter((rule) => rule.file === "chat.css" && rule.context === "@media (max-width: 520px)");
+    const body = (selector: string) => phone.find((rule) => rule.selector === selector)?.body ?? "";
+    expect(body(".ui-card .uc-response-fields")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(body(".ui-card .uc-response-label")).toMatch(/max-width:\s*none/);
+    expect(body(".ui-card .uc-response-field + .uc-response-field > :first-child")).toMatch(/margin-top:\s*6px/);
+    // Wider than a phone, the label keeps its column.
+    expect(block(stripped["chat.css"], ".ui-card .uc-response-fields {")).toMatch(/fit-content\(35%\) minmax\(0, 1fr\)/);
+  });
+
   it("wraps a receipt's value as an answered card wraps its answer: at its spaces and hyphens, a long token only where it would overflow (operator, 2026-10-20)", () => {
     const wrapOf = (text: string, selector: string) => block(text, selector).match(/overflow-wrap:\s*([a-z-]+)/)?.[1];
     const value = block(stripped["chat.css"], ".ui-card .uc-response-value {");

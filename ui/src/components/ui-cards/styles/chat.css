@@ -171,6 +171,21 @@
 .ui-card .uc-response-value[data-whole] {
   grid-column: 1 / -1;
 }
+/* On a phone the receipt stacks as the answered card does (components.css, .uc-field[data-answered]): each label over
+   its value, so the value has the receipt's whole width (operator ruling, 2026-10-20: beside the label column a value
+   had about 155 px at 390, and an ID or an email wrapped). The family's narrow-screen width, as the deck's overlay */
+@media (max-width: 520px) {
+  .ui-card .uc-response-fields {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .ui-card .uc-response-label {
+    max-width: none;
+  }
+  .ui-card .uc-response-field + .uc-response-field > :first-child {
+    margin-top: 6px;
+  }
+}
 /* A secret reads as a marker, never a value: the lock and the word, in the label's muted colour (chat/SecretAnswer.tsx).
    The receipt and the answered card's own field draw the one marker, so it lives here, in the sheet both load */
 .ui-card .uc-secret {
