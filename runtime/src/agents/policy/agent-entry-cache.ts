@@ -39,10 +39,9 @@
  * that boots a real gateway. Every caller below builds its cache on first use.
  */
 
-import * as fs from "node:fs";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { configSourceCacheKey } from "../../config/config-source-key.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { readConfigSourceForProjection } from "../../config/io.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /** The shape a projection sees. Deliberately loose: each reader wants its own keys. */
@@ -121,7 +120,11 @@ export function createAgentEntryCache<TProjection>(params: {
     let entries: readonly AgentEntryRecord[];
     let defaults: AgentEntryRecord | undefined;
     try {
-      const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8"))) as {
+      // Read as the runtime reads it (JSON5, `$include`s, agent files): a
+      // stricter read disagreed with the runtime about which agents exist,
+      // and with the jail status failing closed that became wrong answers
+      // (review of the jail floor trim follow-ups, 2026-10-20, should-fix 1).
+      const config = readConfigSourceForProjection(configPath) as {
         agents?: { list?: AgentEntryRecord[]; defaults?: AgentEntryRecord };
       };
       entries = Array.isArray(config.agents?.list) ? config.agents.list : [];

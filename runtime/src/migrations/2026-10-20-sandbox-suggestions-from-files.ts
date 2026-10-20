@@ -33,6 +33,7 @@ import {
 import { insertImportedSandboxSuggestions, storedSandboxSuggestionIds } from "../agents/sandbox/suggestions/store.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { readConfigSourceForProjection } from "../config/io.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext, PlayerOneMigrationLogger } from "./types.js";
 
@@ -53,14 +54,13 @@ function readPrepared(context: PlayerOneMigrationContext): SuggestionsFromFilesP
 }
 
 async function readComposedConfig(): Promise<PlayerOneConfig> {
+  const configPath = resolvePlayerOneConfigPath();
   try {
-    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolvePlayerOneConfigPath(), "utf8")));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return composeAgentsIntoConfig({});
-    }
-    throw error;
+    await fs.access(configPath);
+  } catch {
+    return composeAgentsIntoConfig({});
   }
+  return readConfigSourceForProjection(configPath) as PlayerOneConfig;
 }
 
 export function createSandboxSuggestionsFromFilesMigration(

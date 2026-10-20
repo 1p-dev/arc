@@ -38,7 +38,7 @@ On container hosts the writable overlay is wiped on every restart while the conf
 
 ## The tool floor
 
-Whether an agent is jailed is read off its registration (`readAgentJailStatus` in `runtime/src/agents/policy/local-resource-principal.ts`). When the registry cannot be read and has no last good answer for the agent, the status is `unknown`: `isAgentJailed` then answers yes, so every jail-shaped decision takes the jailed branch, and the turn's tools phase gives the run no tool at all. The cron drop of jailed agents' timers asks for a positive `jailed`, because it destroys jobs.
+Whether an agent is jailed is read off its registration (`readAgentJailStatus` in `runtime/src/agents/policy/local-resource-principal.ts`), which reads the config file as the runtime does, through `readConfigSourceForProjection` in `runtime/src/config/io.ts`: JSON5, `$include`s and the per-agent files. When the registry cannot be read and has no last good answer for the agent, the status is `unknown`: `isAgentJailed` then answers yes, so every jail-shaped decision takes the jailed branch, and the turn's tools phase gives the run no tool at all. The cron drop of jailed agents' timers asks for a positive `jailed`, because it destroys jobs.
 
 Reachability is decided by one fail-closed predicate, `isToolReachableBySandboxAgent` in `runtime/src/agents/sandbox/reachability.ts`, read both at call time in `runtime/src/gateway/tools-invoke-http.ts`, which answers 403 with `type: "sandbox_boundary"`, and by the `tool_reachable` verification tool. It reads the allowlist persisted on the agent, never the permissive default, and an unset list reaches nothing.
 

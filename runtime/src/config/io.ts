@@ -1248,6 +1248,29 @@ function resolveConfigIncludesForRead(
   });
 }
 
+/**
+ * The config file as the runtime parses it, for a cheap projection that must
+ * agree with the runtime about what it says: JSON first and JSON5 for a
+ * hand-edited file, `$include`s resolved with the loader's guards, and the
+ * per-agent files composed into `agents.list`. Nothing else the loader does
+ * (no env substitution, no validation, no defaults, no side effects).
+ *
+ * The one owner of that read for the projections built on it, the agent
+ * registry above all (`agents/policy/agent-entry-cache.ts`): reading the file
+ * with a strict `JSON.parse` and no includes, as it did until 2026-10-20, made
+ * the registry disagree with the runtime about which agents exist, and so
+ * about which are jailed. Throws when the file cannot be read or parsed.
+ */
+export function readConfigSourceForProjection(configPath: string): Record<string, unknown> {
+  const deps = normalizeDeps({ configPath });
+  const parsed = deps.json5.parse(deps.fs.readFileSync(configPath, "utf-8"));
+  const resolved = resolveConfigIncludesForRead(parsed, configPath, deps);
+  if (!resolved || typeof resolved !== "object" || Array.isArray(resolved)) {
+    throw new Error(`config at ${configPath} is not an object`);
+  }
+  return composeAgentsListFromFiles(resolved as PlayerOneConfig, { env: deps.env }) as Record<string, unknown>;
+}
+
 function resolveConfigForRead(resolvedIncludes: unknown, env: NodeJS.ProcessEnv): ConfigReadResolution {
   // Apply config.env to process.env BEFORE substitution so ${VAR} can reference config-defined vars.
   if (resolvedIncludes && typeof resolvedIncludes === "object" && "env" in resolvedIncludes) {

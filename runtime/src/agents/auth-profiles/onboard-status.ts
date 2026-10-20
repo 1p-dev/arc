@@ -32,7 +32,7 @@ import {
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -174,7 +174,7 @@ export function listAgentDirs(stateDir: string): string[] {
   // Read config to find the agentDir the runtime actually uses per agent.
   for (const configPath of findConfigFiles(stateDir)) {
     try {
-      const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
+      const config = readConfigSourceForProjection(configPath) as { agents?: { list?: any[] } };
       const agents: any[] = config?.agents?.list ?? [];
       for (const agent of agents) {
         if (agent.agentDir) {

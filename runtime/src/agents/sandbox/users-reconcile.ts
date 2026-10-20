@@ -29,7 +29,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import { promisify } from "util";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { readConfigSourceForProjection } from "../../config/io.js";
 import { waitForBootWindowToClear, type BootWindowOptions, type BootWindowWait } from "../../infra/boot-window.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { isActiveSandboxMode } from "./sandboxed-agents.js";
@@ -45,8 +45,9 @@ type AgentEntry = {
 
 /** Sandboxed agent ids from agents.list, by the shared classifier. */
 async function listSandboxedAgentIds(): Promise<string[]> {
-  const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
-  const config = composeAgentsIntoConfig(JSON.parse(raw));
+  // Read as the runtime reads it (JSON5, `$include`s, agent files), so the
+  // sweep sees the same jailed agents the jail checks do.
+  const config = readConfigSourceForProjection(resolvePlayerOneConfigPath()) as { agents?: { list?: AgentEntry[] } };
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
   return (
     list
