@@ -142,7 +142,7 @@ function formatApprovalCommand(command: string): { inline: boolean; text: string
 /**
  * The approval for a channel with no buttons of its own: the question the web
  * card asks, the command, and how to answer. Once, Always and No, with Always
- * left out where it would not be kept (a recursive forced delete).
+ * left out where it would not be kept.
  */
 function buildRequestMessage(cfg: PlayerOneConfig, request: ExecApprovalRequest) {
   const question = describeExecApprovalRequestQuestion(

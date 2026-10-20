@@ -60,9 +60,9 @@ export type ExecApprovalQuestionRequest = {
 
 /**
  * The answer to `/approve <id> always`, or a stale Always button, where Always
- * would not be kept: a recursive forced delete, or a command the gate could
- * store nothing for. The approval stays open for Once or No; before this it
- * quietly ran once while the reply said "Always".
+ * would not be kept: a command the gate could store nothing for. The approval
+ * stays open for Once or No; before this it quietly ran once while the reply
+ * said "Always".
  */
 export const EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE =
   "Always would not be kept for this command, so nothing was run. Answer once or no.";
@@ -164,18 +164,17 @@ export function describeExecApprovalRequestQuestion(
 
 /**
  * The answers a request offers. Always means the program, with any arguments,
- * for good; it is left out where it would not be kept: a recursive forced
- * delete (an Always there would switch the protection off), a command the gate
- * says it cannot keep an entry for, or a policy with nothing durable to write.
+ * for good; it is left out where it would not be kept: a command the gate says
+ * it cannot keep an entry for, or a policy with nothing durable to write. A
+ * recursive forced delete offers it like any other command since 2026-10-20:
+ * the agent's own confirmation and the hard stops run every time, whatever the
+ * allowlist holds (exec-confirm/gate.ts).
  */
 export function execApprovalAllowedDecisions(
   request: ExecApprovalQuestionRequest,
 ): readonly ExecApprovalReplyDecision[] {
   const security = request.security?.trim() ?? "";
-  const keepsAlways =
-    request.recursiveForceDelete !== true &&
-    request.alwaysAllowPersists !== false &&
-    (security === "" || security === "allowlist");
+  const keepsAlways = request.alwaysAllowPersists !== false && (security === "" || security === "allowlist");
   return keepsAlways ? ["allow-once", "allow-always", "deny"] : ["allow-once", "deny"];
 }
 

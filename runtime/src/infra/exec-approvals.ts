@@ -84,7 +84,10 @@ export type ExecApprovalRequestPayload = {
   alwaysAllowPersists?: boolean | null;
   /** Every program the command needs that is not allowed yet, which the card's question names. */
   programs?: string[] | null;
-  /** A recursive forced delete: asked about as a delete, with Once and No only. */
+  /**
+   * A recursive forced delete the agent has already confirmed, asked about as
+   * a delete ("Can Nova delete build/?"), with Always like any other command.
+   */
   recursiveForceDelete?: boolean | null;
   /** What that delete would remove, read off the rendered command. */
   deleteTargets?: string[] | null;

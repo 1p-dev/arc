@@ -343,7 +343,7 @@ describe("exec approval forwarder", () => {
     expect(text).not.toContain("Security:");
   });
 
-  it("asks the card's question, by the agent's name, with Once and No only for a forced delete", async () => {
+  it("asks the card's question, by the agent's name, with Always for a confirmed forced delete", async () => {
     vi.useFakeTimers();
     const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main", identity: { name: "Nova" } }] } } as PlayerOneConfig;
     const { deliver, forwarder } = createForwarder({ cfg });
@@ -355,14 +355,14 @@ describe("exec approval forwarder", () => {
         command: "rm -rf build/",
         recursiveForceDelete: true,
         deleteTargets: ["build/"],
-        alwaysAllowPersists: false,
+        alwaysAllowPersists: true,
       },
     });
     await Promise.resolve();
 
     const text = getFirstDeliveryText(deliver);
     expect(text).toContain("🔒 Can Nova delete build/?");
-    expect(text).toContain("Reply /approve req-1 once or no.");
+    expect(text).toContain("Reply /approve req-1 once, always or no.");
   });
 
   it("says which answer was given, in the card's words", async () => {

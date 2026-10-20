@@ -1256,8 +1256,12 @@ describe.skipIf(process.platform === "win32")("the shapes agents write, under Mo
     }
   });
 
-  it("keeps nothing for a recursive forced delete, wherever it hides", () => {
-    const { dir } = bin([...EVERYDAY, "rm"]);
+  // Operator ruling 2026-10-20: Always keeps rm for a recursive forced delete
+  // like any other program. The agent's own confirmation and the hard stops
+  // still run every time (agents/exec-confirm/gate.ts), so a kept rm only
+  // spares the operator the card.
+  it("keeps rm for a recursive forced delete like any other program, wherever it hides", () => {
+    const { dir, paths } = bin([...EVERYDAY, "rm"]);
     for (const command of [
       "echo $(rm -rf build)",
       "for d in a b; do rm -rf $d; done",
@@ -1267,15 +1271,9 @@ describe.skipIf(process.platform === "win32")("the shapes agents write, under Mo
       const verdict = evaluateShellAllowlist({ command, ...context(dir, mostThings) });
       expect(verdict.allowlistSatisfied, command).toBe(false);
       expect(
-        planAllowAlways({
-          command,
-          security: "allowlist",
-          ask: "on-miss",
-          gate: "recursive-force-delete",
-          ...context(dir, mostThings),
-        }),
+        planAllowAlways({ command, security: "allowlist", ask: "on-miss", ...context(dir, mostThings) }),
         command,
-      ).toEqual({ keep: [], interpreters: [], shortfall: "gate" });
+      ).toEqual({ keep: [paths.rm], interpreters: [] });
     }
   });
 });
@@ -1405,8 +1403,8 @@ describe.skipIf(process.platform === "win32")("builtins that run no program, and
     }
   });
 
-  it("asks about a recursive forced delete in the body of an if [ ... ] or a while read, with no Always", () => {
-    const { dir } = bin(PROGRAMS);
+  it("asks about a recursive forced delete in the body of an if [ ... ] or a while read, and Always keeps rm", () => {
+    const { dir, paths } = bin(PROGRAMS);
     for (const command of [
       "if [ -d build ]; then rm -rf build; fi",
       'while read l; do rm -rf "$l"; done < in.txt',
@@ -1414,15 +1412,9 @@ describe.skipIf(process.platform === "win32")("builtins that run no program, and
     ]) {
       expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(false);
       expect(
-        planAllowAlways({
-          command,
-          security: "allowlist",
-          ask: "on-miss",
-          gate: "recursive-force-delete",
-          ...context(dir, mostThings),
-        }),
+        planAllowAlways({ command, security: "allowlist", ask: "on-miss", ...context(dir, mostThings) }).keep,
         command,
-      ).toEqual({ keep: [], interpreters: [], shortfall: "gate" });
+      ).toEqual([paths.rm]);
     }
   });
 });

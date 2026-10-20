@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -96,10 +97,11 @@ import {
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
+import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
-import { failedTextResult, textResult } from "./tools/common.js";
+import { failedTextResult, textResult, ToolInputError } from "./tools/common.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
@@ -449,12 +451,15 @@ export function createExecTool(
   const parsedAgentSession = parseAgentSessionKey(defaults?.sessionKey);
   const agentId =
     defaults?.agentId ?? (parsedAgentSession ? resolveAgentIdFromSessionKey(defaults?.sessionKey) : undefined);
+  // What a confirmation token is bound to as "this run": the run id when the
+  // runner gave one, else this tool instance, which lives for one run.
+  const confirmRunId = defaults?.runId?.trim() || `exec-tool:${randomUUID()}`;
 
   return {
     name: "exec",
     label: "exec",
     description:
-      "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
+      "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents). A recursive forced delete (rm -rf in any spelling) does not run on the first call: exec answers confirm-required with what each target is and a one-time token; check the targets, then run the same command again with confirm and a reason. Nothing unlocks a delete of the filesystem root, a home folder, Player One's own folders or a protected path.",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
       const given = args as {
@@ -477,11 +482,22 @@ export function createExecTool(
         node?: string;
         shell?: string;
         maxOutput?: number;
+        confirm?: string;
+        reason?: string;
       };
       const params = withCurrentVaultLauncher(given);
 
       if (!params.command) {
         throw new Error("Provide a command to start.");
+      }
+      // The agent's own confirmation of a confirm-class command, which needs a
+      // reason (exec-confirm/gate.ts). Checked here, before anything is spent.
+      const confirmArg = params.confirm?.trim() || undefined;
+      const confirmReason = params.reason?.trim() || undefined;
+      if (confirmArg && !confirmReason) {
+        throw new ToolInputError(
+          "confirm needs a reason: say in a sentence why this command is needed, and run it again with the same confirm token.",
+        );
       }
       // Deferred rather than thrown here: a Sidekick computer substitutes
       // environment values itself, and which computer this is is not known
@@ -929,6 +945,7 @@ export function createExecTool(
       // mode, a command that named no host and falls through to this computer
       // meets the same gate as one that named the gateway.
       const meetsGatewayGate = host === "gateway" || (permission !== null && host === "sandbox" && !sandbox);
+      let confirmedRun: Awaited<ReturnType<typeof processGatewayAllowlist>>["confirmedRun"];
       if (meetsGatewayGate && !bypassApprovals) {
         const gatewayResult = await processGatewayAllowlist({
           command: params.command,
@@ -968,10 +985,16 @@ export function createExecTool(
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
           vaultConnectionUse: Boolean(connectionRef),
+          workspaceRoots: [projectWorkspace?.workspaceDir, trustedWorkspaceRoot].filter(
+            (root): root is string => typeof root === "string" && root.trim() !== "",
+          ),
+          runId: confirmRunId,
+          ...(confirmArg && confirmReason ? { confirm: { token: confirmArg, reason: confirmReason } } : {}),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;
         }
+        confirmedRun = gatewayResult.confirmedRun;
       }
 
       const explicitTimeoutSec = typeof params.timeout === "number" ? params.timeout : null;
@@ -1259,6 +1282,9 @@ export function createExecTool(
           ...(outputFile ? { outputFile } : {}),
           onUpdate,
         });
+        if (confirmedRun) {
+          void recordConfirmedRun(confirmedRun);
+        }
       } catch (err) {
         releaseExecMemoryReservation(memoryReservationId);
         await releasePreparedVaultUse();

@@ -190,7 +190,12 @@ describe("the approval question", () => {
 
   it("offers Always only where it would be kept", () => {
     expect(execApprovalAllowedDecisions({ security: "allowlist" })).toEqual(["allow-once", "allow-always", "deny"]);
-    expect(execApprovalAllowedDecisions({ recursiveForceDelete: true })).toEqual(["allow-once", "deny"]);
+    // A confirmed recursive forced delete offers Always like any other command (2026-10-20).
+    expect(execApprovalAllowedDecisions({ recursiveForceDelete: true })).toEqual([
+      "allow-once",
+      "allow-always",
+      "deny",
+    ]);
     expect(execApprovalAllowedDecisions({ alwaysAllowPersists: false })).toEqual(["allow-once", "deny"]);
     expect(execApprovalAllowedDecisions({ security: "full" })).toEqual(["allow-once", "deny"]);
   });

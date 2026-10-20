@@ -325,7 +325,7 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
     });
   });
 
-  it("asks about a recursive forced delete as a delete, with no Always", async () => {
+  it("asks about a confirmed recursive forced delete as a delete, with Always like any other command", async () => {
     const { ctx } = createTestContext();
     const onToolResult = vi.fn();
     ctx.params.onToolResult = onToolResult;
@@ -350,7 +350,7 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
             programs: ["rm"],
             recursiveForceDelete: true,
             deleteTargets: ["build/"],
-            alwaysAllowPersists: false,
+            alwaysAllowPersists: true,
             security: "allowlist",
           },
         },
@@ -359,8 +359,10 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
 
     const payload = onToolResult.mock.calls[0]?.[0] as { text: string; channelData: Record<string, unknown> };
     expect(payload.text).toContain("Can Nova delete build/?");
-    expect(payload.text).toContain("Or reply /approve 12345678 once or no.");
-    expect(payload.channelData.execApproval).toMatchObject({ allowedDecisions: ["allow-once", "deny"] });
+    expect(payload.text).toContain("Or reply /approve 12345678 once, always or no.");
+    expect(payload.channelData.execApproval).toMatchObject({
+      allowedDecisions: ["allow-once", "allow-always", "deny"],
+    });
   });
 
   it("emits a deterministic unavailable payload when the initiating surface cannot approve", async () => {

@@ -136,6 +136,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // approval gate interrupted, which is why it is listed in
   // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   "exec-approval",
+  // An agent confirmed a command of a confirm class itself (a recursive forced
+  // delete) and it ran (agents/exec-confirm/record.ts, operator ruling
+  // 2026-10-20). PASSIVE: it joins the running turn or is recorded with no
+  // turn, and the chat shows it, with the agent's reason.
+  "exec-confirmed",
   // A Vault access request was raised or decided. The requested entry is
   // passive; the decision is delivered back into the requesting chat so the
   // agent can retry the operation the missing grant blocked, which is why it
@@ -457,6 +462,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-pair-revoked": "keep",
   "a2a-chat-joined": "keep", // who from another installation joined
   "audio-transcript-ready": "keep", // where a recording's transcript was saved
+  "exec-confirmed": "keep", // what a confirmed delete removed, and why
   "system-events": "keep", // what happened around the chat; reached memory before, as the sender's words
   "prepared-agent-task": "keep", // a worker's task
   "prepared-agent-result": "keep", // a worker's result

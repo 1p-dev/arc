@@ -808,7 +808,7 @@ export function planAllowAlways(
     security: ExecSecurity;
     ask: ExecAsk;
     /** A gate that asks whatever the list holds. Inline code also stores nothing. */
-    gate?: "heredoc" | "file-redirect" | "inline-eval" | "obfuscation" | "recursive-force-delete";
+    gate?: "heredoc" | "file-redirect" | "inline-eval" | "obfuscation";
     /**
      * Under a permission mode, Always saves an interpreter like any program
      * (the operator's decision 5 of 2026-09-24, undoing f52ffdd6e): inline
@@ -834,7 +834,7 @@ export function planAllowAlways(
   // programs the card asked about.
   const asked = evaluation.segments.filter((_, index) => !evaluation.segmentSatisfiedBy[index]);
   const patterns =
-    params.gate === "inline-eval" || params.gate === "recursive-force-delete"
+    params.gate === "inline-eval"
       ? []
       : resolveAllowAlwaysPatterns({ segments: asked, cwd: params.cwd, env: params.env, platform: params.platform });
   const split = params.interpretersAllowed

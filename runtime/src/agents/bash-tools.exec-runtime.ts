@@ -252,6 +252,20 @@ export const execSchema = Type.Object({
         "the rest at the source.",
     }),
   ),
+  confirm: Type.Optional(
+    Type.String({
+      maxLength: 200,
+      description:
+        "The one-time token from a confirm-required result, to run that exact command, in the same workdir and this run, " +
+        "once you have checked its targets. Pass reason with it.",
+    }),
+  ),
+  reason: Type.Optional(
+    Type.String({
+      maxLength: 500,
+      description: "With confirm: one sentence on why this command is needed. It is shown in the chat and logged.",
+    }),
+  ),
 });
 
 export type ExecProcessFailureKind =

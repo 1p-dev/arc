@@ -1,0 +1,196 @@
+/**
+ * The agent-confirm gate's token (operator ruling 2026-10-20): a token runs the
+ * exact command it was issued for once, in that folder and that run, while the
+ * targets are as they were; anything else gets a fresh confirm-required.
+ * Real folders under the test's temp root, so a replaced or swapped target is
+ * a real one.
+ */
+
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { analyzeCompleteShellCommand } from "../../infra/exec-approvals-allowlist.js";
+import { runExecConfirmGate, type ExecConfirmGateOutcome } from "./gate.js";
+import { resolveHardStopAnchors } from "./hard-stops.js";
+import { clearConfirmTokensForTest, EXEC_CONFIRM_TOKEN_TTL_MS } from "./tokens.js";
+
+let root: string;
+let workspace: string;
+let clock: number;
+
+async function gate(
+  command: string,
+  options: { token?: string; cwd?: string; runId?: string; sessionKey?: string } = {},
+): Promise<ExecConfirmGateOutcome> {
+  const cwd = options.cwd ?? workspace;
+  const offered = options.token;
+  const env = { HOME: path.join(root, "home"), PATH: process.env.PATH };
+  return await runExecConfirmGate(
+    {
+      line: { command, segments: analyzeCompleteShellCommand({ command, cwd, env, platform: "linux" }) },
+      context: { cwd, env, platform: "linux" },
+      workspaceRoots: [workspace],
+      sessionKey: options.sessionKey ?? "agent:main:main",
+      runId: options.runId ?? "run-1",
+      ...(offered ? { presented: { token: offered, reason: "clearing the old build" } } : {}),
+    },
+    {
+      now: () => clock,
+      anchors: async () =>
+        await resolveHardStopAnchors(
+          { HOME: path.join(root, "home"), PLAYER_ONE_STATE_DIR: path.join(root, "state") },
+          () => path.join(root, "home"),
+        ),
+    },
+  );
+}
+
+async function tokenFor(command: string, options: { cwd?: string } = {}): Promise<string> {
+  const first = await gate(command, options);
+  if (first.kind !== "required") {
+    throw new Error(`expected confirm-required for ${command}, got ${first.kind}`);
+  }
+  return first.payload.confirm.token;
+}
+
+function refusalOf(outcome: ExecConfirmGateOutcome): string | undefined {
+  return outcome.kind === "required" ? outcome.payload.tokenNotAccepted : undefined;
+}
+
+describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
+  beforeEach(async () => {
+    clearConfirmTokensForTest();
+    clock = 1_000_000;
+    root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-exec-confirm-")));
+    workspace = path.join(root, "workspace");
+    await fs.mkdir(path.join(workspace, "build", "sub"), { recursive: true });
+    await fs.mkdir(path.join(workspace, "other"), { recursive: true });
+    await fs.writeFile(path.join(workspace, "build", "a.txt"), "a");
+  });
+
+  afterEach(async () => {
+    clearConfirmTokensForTest();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it("does not run a recursive forced delete without a token, and hands the agent one", async () => {
+    const first = await gate("rm -rf build");
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    expect(first.payload).toMatchObject({
+      status: "confirm-required",
+      class: "recursive-force-delete",
+      command: "rm -rf build",
+      cwd: workspace,
+      targets: [{ operand: "build", path: path.join(workspace, "build"), type: "directory", inWorkspace: true }],
+    });
+    expect(first.payload.confirm.token).toMatch(/^confirm-/u);
+    expect(first.payload.checklist.length).toBeGreaterThan(0);
+  });
+
+  it("lets nothing else through: a line with no confirm class passes", async () => {
+    expect((await gate("rm -r build")).kind).toBe("pass");
+    expect((await gate("ls -la")).kind).toBe("pass");
+  });
+
+  it("runs the exact command once with a valid token, and the same token again is refused", async () => {
+    const token = await tokenFor("rm -rf build");
+
+    const confirmed = await gate("rm -rf build", { token });
+    expect(confirmed.kind).toBe("confirmed");
+    if (confirmed.kind === "confirmed") {
+      expect(confirmed.run).toMatchObject({
+        reason: "clearing the old build",
+        targets: [path.join(workspace, "build")],
+      });
+    }
+
+    const again = await gate("rm -rf build", { token });
+    expect(again.kind).toBe("required");
+    expect(refusalOf(again)).toContain("already used");
+  });
+
+  it.each([
+    ["another command", { command: "rm -rf other" }, "different command"],
+    ["another working directory", { cwd: "other" }, "different working directory"],
+    ["another run", { runId: "run-2" }, "another run"],
+    ["another session", { sessionKey: "agent:main:other" }, "another run"],
+  ])("refuses a token presented for %s, and spends it", async (_label, change, words) => {
+    const token = await tokenFor("rm -rf build");
+    const cwd = "cwd" in change ? path.join(workspace, change.cwd) : undefined;
+
+    const presented = await gate("command" in change ? change.command : "rm -rf build", {
+      token,
+      ...(cwd ? { cwd } : {}),
+      ...("runId" in change ? { runId: change.runId } : {}),
+      ...("sessionKey" in change ? { sessionKey: change.sessionKey } : {}),
+    });
+    expect(presented.kind).toBe("required");
+    expect(refusalOf(presented)).toContain(words);
+
+    // Spent: the right command no longer takes it either.
+    const original = await gate("rm -rf build", { token });
+    expect(refusalOf(original)).toContain("already used");
+  });
+
+  it("refuses an expired token and issues a fresh one", async () => {
+    const token = await tokenFor("rm -rf build");
+    clock += EXEC_CONFIRM_TOKEN_TTL_MS;
+
+    const late = await gate("rm -rf build", { token });
+
+    expect(refusalOf(late)).toContain("expired");
+    expect(late.kind === "required" && late.payload.confirm.token).not.toBe(token);
+  });
+
+  it("asks again when a target was replaced between the calls", async () => {
+    const token = await tokenFor("rm -rf build");
+    // A new folder made while the old one still exists has another inode.
+    await fs.rename(path.join(workspace, "build"), path.join(workspace, "build.old"));
+    await fs.mkdir(path.join(workspace, "build"));
+
+    const presented = await gate("rm -rf build", { token });
+
+    expect(refusalOf(presented)).toContain("targets changed");
+  });
+
+  it("asks again when a target was swapped for a symlink between the calls", async () => {
+    const token = await tokenFor("rm -rf build");
+    await fs.rename(path.join(workspace, "build"), path.join(workspace, "build.old"));
+    await fs.symlink(path.join(workspace, "other"), path.join(workspace, "build"));
+
+    const presented = await gate("rm -rf build", { token });
+
+    expect(presented.kind).toBe("required");
+    expect(refusalOf(presented)).toContain("targets changed");
+    expect(presented.kind === "required" && presented.payload.targets[0]).toMatchObject({
+      type: "symlink",
+      symlinkTo: path.join(workspace, "other"),
+    });
+  });
+
+  it("asks again when a pattern matches something new between the calls", async () => {
+    const token = await tokenFor("rm -rf bu*");
+    await fs.mkdir(path.join(workspace, "bundle"));
+
+    expect(refusalOf(await gate("rm -rf bu*", { token }))).toContain("targets changed");
+  });
+
+  it("checks the targets again before a card's answer runs the command", async () => {
+    const token = await tokenFor("rm -rf build");
+    const confirmed = await gate("rm -rf build", { token });
+    if (confirmed.kind !== "confirmed") {
+      throw new Error(`expected confirmed, got ${confirmed.kind}`);
+    }
+    expect(await confirmed.run.stillAsConfirmed()).toBe(true);
+
+    await fs.rename(path.join(workspace, "build"), path.join(workspace, "build.old"));
+    await fs.symlink(root, path.join(workspace, "build"));
+
+    expect(await confirmed.run.stillAsConfirmed()).toBe(false);
+  });
+});

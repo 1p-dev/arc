@@ -469,11 +469,16 @@ export class AgentProtectedPathPolicy {
   }
 
   /**
-   * For an operation on a folder as a whole (moving it, registering it): the
-   * folder is neither inside a protected path nor holds one.
+   * For an operation on a folder as a whole (moving it, registering it,
+   * deleting it): the folder is neither inside a protected path nor holds one.
+   * A delete passes `allowHardlinks`: removing one name of a hardlinked file
+   * leaves the others, so the hardlink rule has nothing to guard there.
    */
-  async assertFolderHoldsNoProtectedPath(request: AgentPathRequest): Promise<ValidatedAgentPath> {
-    const validated = await this.assertPath(request);
+  async assertFolderHoldsNoProtectedPath(
+    request: AgentPathRequest,
+    options: AgentPathCheckOptions = {},
+  ): Promise<ValidatedAgentPath> {
+    const validated = await this.assertPath(request, options);
     for (const spec of await this.#getResolvedProtectedPathSpecs()) {
       if (
         isPathInside(validated.absolutePath, spec.lexicalPath) ||

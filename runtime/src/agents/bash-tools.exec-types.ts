@@ -2,6 +2,7 @@ import type { ExecAsk, ExecHost, ExecSecurity } from "../infra/exec-approvals.js
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import type { ConfirmRequiredPayload } from "./exec-confirm/result.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 
 export type ExecToolDefaults = {
@@ -27,6 +28,8 @@ export type ExecToolDefaults = {
   allowBackground?: boolean;
   scopeKey?: string;
   sessionKey?: string;
+  /** The run this tool serves; a confirmation token is bound to it (`exec-confirm/tokens.ts`). */
+  runId?: string;
   messageProvider?: string;
   currentChannelId?: string;
   currentThreadTs?: string;
@@ -110,7 +113,9 @@ export type ExecToolDetails =
       cwd?: string;
       nodeId?: string;
       warningText?: string;
-    };
+    }
+  /** A confirm-class command that did not run: its facts and the agent's one-time token (`exec-confirm/result.ts`). */
+  | ConfirmRequiredPayload;
 
 /**
  * What the approval asks, as the card asks it (planning/exec-approvals/

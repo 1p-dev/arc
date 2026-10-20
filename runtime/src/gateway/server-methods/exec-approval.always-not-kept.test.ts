@@ -53,10 +53,10 @@ async function openApproval(request: Record<string, unknown>) {
 }
 
 describe("an Always that would not be kept", () => {
-  it("is refused for a recursive forced delete, and the card stays open for Once or No", async () => {
+  it("is refused where the gate keeps nothing, and the card stays open for Once or No", async () => {
     const { manager, id, resolve, requested } = await openApproval({
+      command: "python3 -c 1",
       alwaysAllowPersists: false,
-      recursiveForceDelete: true,
     });
 
     const always = await resolve("allow-always");
@@ -70,11 +70,24 @@ describe("an Always that would not be kept", () => {
     await requested;
   });
 
-  it("is refused wherever the gate said it would keep nothing", async () => {
+  it("is refused wherever the gate said it would keep nothing, and No still answers", async () => {
     const { resolve, requested } = await openApproval({ command: "python3 -c 1", alwaysAllowPersists: false });
 
     expect((await resolve("allow-always"))?.ok).toBe(false);
     expect((await resolve("deny"))?.ok).toBe(true);
+    await requested;
+  });
+
+  // Operator ruling 2026-10-20: the card a confirmed rm -rf raises offers
+  // Always like any other command, and takes it.
+  it("is taken for a recursive forced delete the agent confirmed, where it would be kept", async () => {
+    const { resolve, requested } = await openApproval({
+      command: "rm -rf build",
+      alwaysAllowPersists: true,
+      recursiveForceDelete: true,
+    });
+
+    expect((await resolve("allow-always"))?.ok).toBe(true);
     await requested;
   });
 

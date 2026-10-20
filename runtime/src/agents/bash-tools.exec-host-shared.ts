@@ -53,8 +53,6 @@ export function describeAskGates(params: {
   fileWrite?: boolean;
   inlineEval?: boolean;
   obfuscated?: boolean;
-  /** A recursive forced delete, which every permission mode asks about. */
-  recursiveForceDelete?: boolean;
 }): string[] {
   const gates: string[] = [];
   if (params.ask === "always") {
@@ -78,9 +76,6 @@ export function describeAskGates(params: {
   if (params.obfuscated) {
     gates.push("obfuscation (the command looks obfuscated)");
   }
-  if (params.recursiveForceDelete) {
-    gates.push("recursive forced delete (rm -rf asks in every permission mode, and cannot be allowed for good)");
-  }
   return gates.length > 0 ? gates : ["ask (an approval policy on this host)"];
 }
 
@@ -98,11 +93,25 @@ export function describeAskGates(params: {
  *
  * So the gate answers in the tool result instead, where the caller can read it:
  * which gate stopped the command, and the three things that make it runnable.
+ *
+ * A command of a confirm class (a recursive forced delete) needs two steps
+ * where the mode also asks the operator: the agent's own confirmation, then
+ * the operator's answer on a card. `confirmClass` names it, and the refusal
+ * says that this run could give only the first (operator, 2026-10-20).
  */
-export function buildUnattendedApprovalRefusal(params: { gates: string[]; host: "gateway" | "node" }): string {
+export function buildUnattendedApprovalRefusal(params: {
+  gates: string[];
+  host: "gateway" | "node";
+  confirmClass?: string;
+}): string {
   return [
     `exec denied: this command needs an interactive approval on host=${params.host} and this run has nobody to ask.`,
     `Failing gates: ${params.gates.join(", ")}`,
+    ...(params.confirmClass
+      ? [
+          `It is also a ${params.confirmClass}, which takes two steps here: your own confirmation (exec answers confirm-required with a token), then the operator's approval on a card. This run can give only the first, so it was not asked for.`,
+        ]
+      : []),
     "An unattended run -- a scheduled task, a spawned subagent, a job worker, an agent-RPC / CLI / HTTP turn, a voice call or the session-memory hook -- raises no approval card, because a card nobody answers expires and drops the command.",
     "Fix-it keys:",
     "- an allow-always allowlist entry for this command (approve it once from a chat turn, or add it under agents.<id>.allowlist in exec-approvals.json)",

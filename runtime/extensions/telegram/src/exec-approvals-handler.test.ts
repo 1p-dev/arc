@@ -92,7 +92,9 @@ describe("TelegramExecApprovalHandler", () => {
    * offered for it: it would switch the protection off for good
    * (planning/exec-approvals/agent-permission-modes.md, section 4).
    */
-  it("offers Once and No only for a recursive forced delete", async () => {
+  // Operator ruling 2026-10-20: a card for an rm -rf the agent has confirmed
+  // offers Always like any other command.
+  it("asks a recursive forced delete as a delete, with Once, Always and No", async () => {
     const cfg = {
       agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
       channels: {
@@ -115,23 +117,14 @@ describe("TelegramExecApprovalHandler", () => {
         programs: ["rm"],
         recursiveForceDelete: true,
         deleteTargets: ["build/"],
-        alwaysAllowPersists: false,
+        alwaysAllowPersists: true,
       },
     });
 
     const [, text, options] = sendMessage.mock.calls[0] ?? [];
     expect(text).toContain("Can Nova delete build/?");
-    expect(text).toContain("Or reply /approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 once or no.");
-    expect(options).toEqual(
-      expect.objectContaining({
-        buttons: [
-          [
-            { text: "Once", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once" },
-            { text: "No", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 deny" },
-          ],
-        ],
-      }),
-    );
+    expect(text).toContain("Or reply /approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 once, always or no.");
+    expect(JSON.stringify(options)).toContain("/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-always");
   });
 
   it("falls back to approver DMs when channel routing is unavailable", async () => {

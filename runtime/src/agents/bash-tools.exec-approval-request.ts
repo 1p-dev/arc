@@ -45,7 +45,7 @@ export type ExecApprovalCardFacts = {
   timeoutMs?: number;
   /** Every program the command needs that is not allowed yet: "Can Nova use Python and rsync?". */
   programs?: string[];
-  /** A recursive forced delete: asked about as a delete, with Once and No only. */
+  /** A recursive forced delete the agent has confirmed: asked about as a delete. */
   recursiveForceDelete?: boolean;
   /** The agent's permission mode, which the card's link draws. */
   permissionMode?: string;

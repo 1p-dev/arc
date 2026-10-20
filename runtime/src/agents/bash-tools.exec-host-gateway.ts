@@ -1,14 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import {
-  describeProgram,
-  looksLikeRecursiveDelete,
-  mentionsRecursiveForceDelete,
-  PERMISSION_APPROVAL_WINDOW_MS,
-  programNameOf,
-  runsCode,
-  segmentHasDynamicProgramWord,
-  segmentMayRecursivelyForceDelete,
-} from "../canon/exec-permission-modes.js";
+import { describeProgram, PERMISSION_APPROVAL_WINDOW_MS, programNameOf } from "../canon/exec-permission-modes.js";
 import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { execApprovalDeleteTargets } from "../infra/exec-approval-reply.js";
@@ -64,6 +55,9 @@ import {
 } from "./bash-tools.exec-host-shared.js";
 import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { runExecConfirmGate, type ConfirmedRun } from "./exec-confirm/gate.js";
+import { recordConfirmedRun } from "./exec-confirm/record.js";
+import { buildConfirmRequiredResult } from "./exec-confirm/result.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type ProcessGatewayAllowlistParams = {
@@ -121,6 +115,15 @@ export type ProcessGatewayAllowlistParams = {
   vaultBindingUse?: boolean;
   /** A strict connected-tool command whose Vault item access is checked before spawn. */
   vaultConnectionUse?: boolean;
+  /**
+   * The agent's workspaces (its own and, in a project session, the
+   * project's), for the agent-confirm gate's facts and its symlink stop.
+   */
+  workspaceRoots?: readonly string[];
+  /** This run, which a confirmation token is bound to (`exec-confirm/tokens.ts`). */
+  runId?: string;
+  /** exec's `confirm` and `reason`: the agent's confirmation of a confirm-class command. */
+  confirm?: { token: string; reason: string };
 };
 
 /**
@@ -195,6 +198,8 @@ export async function enforceProcessInspectionGrant(params: {
 
 export type ProcessGatewayAllowlistResult = {
   pendingResult?: AgentToolResult<ExecToolDetails>;
+  /** The agent confirmed this command itself; the caller records it when it starts (`exec-confirm/record.ts`). */
+  confirmedRun?: ConfirmedRun;
 };
 
 function isPlayerOneVaultExecutable(executable: string | undefined): boolean {
@@ -819,45 +824,13 @@ export async function processGatewayAllowlist(
   if (obfuscation.detected) {
     params.warnings.push(`⚠️ Obfuscated command detected: ${obfuscation.reasons.join("; ")}`);
   }
-  // Every permission mode asks about a recursive forced delete, wherever it
-  // sits in the line, and none may answer it Always (section 4 of the plan).
-  // Under Everything this is the only gate, so it reads the line three ways:
-  // the text scan (catches quote-split names and permuted flags), every parsed
-  // segment's argv (catches one inside $(...) or a loop, and rm with a dynamic
-  // arg that could be -rf), and, when the parse was refused or a program came
-  // from an expansion, a loose text scan that fires only on a recursive hint.
-  const rfdSegments = analyzeCompleteShellCommand({
+  // The complete parse, which the agent-confirm gate reads below.
+  const completeSegments = analyzeCompleteShellCommand({
     command: params.command,
     cwd: params.workdir,
     env: params.env,
     platform,
   });
-  const rfdParseRefused = rfdSegments === null;
-  // A dynamic program word is not always the segment's first word: a launcher
-  // builtin (`command $c`, `env $c`, `timeout 5 $c`) runs the inner program, so
-  // the effective program can be an expansion the parser did not flag on the
-  // segment itself.
-  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) =>
-    segmentHasDynamicProgramWord(segment.resolution?.effectiveArgv ?? segment.argv, segment.programDynamic),
-  );
-  // A here-document or here-string that feeds a shell or an interpreter runs its
-  // body as code, where a dynamic program or a hidden flag (`${x:-rm} -rf`) the
-  // parse does not judge could delete. The body text is in `params.command`, so
-  // the loose scan reads it once this shape is present.
-  const rfdHeredocToRunner = (rfdSegments ?? []).some(
-    (segment) =>
-      segment.heredoc === true && runsCode(programNameOf((segment.resolution?.effectiveArgv ?? segment.argv)[0] ?? "")),
-  );
-  const recursiveForceDelete =
-    permission !== null &&
-    (mentionsRecursiveForceDelete(params.command) ||
-      (rfdSegments ?? []).some((segment) =>
-        segmentMayRecursivelyForceDelete(segment.resolution?.effectiveArgv ?? segment.argv, {
-          programDynamic: segment.programDynamic,
-          argDynamic: segment.argDynamic,
-        }),
-      ) ||
-      ((rfdParseRefused || rfdProgramDynamic || rfdHeredocToRunner) && looksLikeRecursiveDelete(params.command)));
   // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
   // above runs at the exec tool's own host branch, which is the only place that
   // knows whether the command gets a jail. This function is reached for
@@ -895,8 +868,7 @@ export async function processGatewayAllowlist(
       })) ||
     requiresHeredocApproval ||
     requiresInlineEvalApproval ||
-    obfuscation.detected ||
-    recursiveForceDelete;
+    obfuscation.detected;
   if (requiresHeredocApproval) {
     params.warnings.push("Warning: heredoc execution requires explicit approval in allowlist mode.");
   }
@@ -909,11 +881,34 @@ export async function processGatewayAllowlist(
     );
   }
 
+  // The agent-confirm gate (operator ruling 2026-10-20), in every permission
+  // mode and before any card: a command of a confirm class (a recursive forced
+  // delete) runs only once the agent has seen its targets and confirmed it with
+  // a one-time token, and never against a hard stop. It asks no operator: once
+  // confirmed, the command meets the gates above exactly as any other command.
+  const confirmGate =
+    permission === null
+      ? ({ kind: "pass" } as const)
+      : await runExecConfirmGate({
+          line: { command: params.command, segments: completeSegments },
+          context: { cwd: params.workdir, env: params.env, platform },
+          workspaceRoots: params.workspaceRoots ?? [],
+          sessionKey: params.sessionKey ?? "",
+          runId: params.runId ?? "",
+          ...(params.confirm ? { presented: params.confirm } : {}),
+        });
+  if (confirmGate.kind === "refused") {
+    logInfo(`exec: agent-confirm hard stop (gateway): class=${confirmGate.classId}`);
+    throw new PlatformRefusalError(confirmGate.message);
+  }
+
   // Nobody to ask in this run. A teammate the operator's own chat started asks
   // there: the card is raised in that chat, and this run waits on it as a chat
   // turn's would. Anything else gets no card: the run is told which gate
   // stopped it and what makes the command runnable, in the tool result it can
-  // act on.
+  // act on. A confirm-class command that would still ask the operator after
+  // the agent's own confirmation is refused before that confirmation, naming
+  // both steps, since this run can take only the first.
   const leadChat = requiresAsk && params.attended !== true ? params.askLeadChat?.() : undefined;
   if (requiresAsk && params.attended !== true && !leadChat) {
     throw new PlatformRefusalError(
@@ -928,11 +923,26 @@ export async function processGatewayAllowlist(
           fileWrite: fileWriteAsks,
           inlineEval: requiresInlineEvalApproval,
           obfuscated: obfuscation.detected,
-          recursiveForceDelete,
         }),
+        ...(confirmGate.kind === "pass"
+          ? {}
+          : {
+              confirmClass:
+                confirmGate.kind === "required" ? confirmGate.payload.classLabel : confirmGate.run.classLabel,
+            }),
       }),
     );
   }
+  if (confirmGate.kind === "required") {
+    logInfo(
+      `exec: agent-confirm required (gateway): class=${confirmGate.payload.class} targets=${confirmGate.payload.targets.length} unresolved=${confirmGate.payload.unresolved.length}`,
+    );
+    return { pendingResult: buildConfirmRequiredResult(confirmGate.payload) };
+  }
+  const confirmedRun = confirmGate.kind === "confirmed" ? confirmGate.run : undefined;
+  // The card for a confirmed delete still asks it as a delete ("Can Nova
+  // delete build/?"), with Always like any other command (2026-10-20).
+  const recursiveForceDelete = confirmedRun?.classId === "recursive-force-delete";
 
   if (requiresAsk) {
     // Worked out once, when the card is raised (#792): whether the card offers
@@ -964,17 +974,15 @@ export async function processGatewayAllowlist(
       command: params.command,
       security: hostSecurity,
       ask: hostAsk,
-      gate: recursiveForceDelete
-        ? "recursive-force-delete"
-        : requiresInlineEvalApproval
-          ? "inline-eval"
-          : requiresHeredocApproval || heredocAlwaysAsks
-            ? "heredoc"
-            : fileWriteAlwaysAsks
-              ? "file-redirect"
-              : obfuscation.detected
-                ? "obfuscation"
-                : undefined,
+      gate: requiresInlineEvalApproval
+        ? "inline-eval"
+        : requiresHeredocApproval || heredocAlwaysAsks
+          ? "heredoc"
+          : fileWriteAlwaysAsks
+            ? "file-redirect"
+            : obfuscation.detected
+              ? "obfuscation"
+              : undefined,
       // Under a mode Always saves the program for good, interpreters included,
       // stored by name when PATH finds it (the operator's rulings, 2026-09-24).
       interpretersAllowed: permission !== null,
@@ -1138,8 +1146,13 @@ export async function processGatewayAllowlist(
       if (outcome.status === "denied") {
         throw new PlatformRefusalError(`exec denied: ${outcome.reason}`);
       }
+      if (confirmedRun && !(await confirmedRun.stillAsConfirmed().catch(() => false))) {
+        throw new PlatformRefusalError(
+          "exec denied: the targets changed while the approval waited, so nothing ran. Run the command again to see them and confirm afresh.",
+        );
+      }
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
-      return {};
+      return confirmedRun ? { confirmedRun } : {};
     }
 
     // The run is reported by a follow-up turn, so a Once or Always pressed in
@@ -1171,6 +1184,16 @@ export async function processGatewayAllowlist(
 
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
       const { grant } = outcome;
+      // The agent confirmed the targets before the card; a person has answered
+      // since, so the targets are checked again before anything is removed.
+      if (confirmedRun && !(await confirmedRun.stillAsConfirmed().catch(() => false))) {
+        await sendExecApprovalFollowupResult(followupTarget, {
+          status: "failed",
+          reason: "confirmed-targets-changed",
+          grant,
+        });
+        return;
+      }
 
       let run: Awaited<ReturnType<typeof runExecProcess>> | null = null;
       let prepared: { execCommand: string; env: Record<string, string> } | undefined;
@@ -1207,6 +1230,9 @@ export async function processGatewayAllowlist(
           sessionKey: params.notifySessionKey,
           timeoutSec: effectiveTimeout,
         });
+        if (confirmedRun) {
+          void recordConfirmedRun(confirmedRun);
+        }
       } catch {
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
@@ -1265,7 +1291,7 @@ export async function processGatewayAllowlist(
                 deleteTargets: execApprovalDeleteTargets(renderExecApprovalCommandText(params.command)),
               }
             : {}),
-          alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined && !recursiveForceDelete,
+          alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined,
           security: hostSecurity,
         },
         approvalId,
@@ -1286,5 +1312,5 @@ export async function processGatewayAllowlist(
     resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir) ?? undefined,
   );
 
-  return {};
+  return confirmedRun ? { confirmedRun } : {};
 }

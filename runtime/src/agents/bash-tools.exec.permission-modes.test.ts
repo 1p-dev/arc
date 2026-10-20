@@ -72,8 +72,18 @@ type Run = {
   refusal?: string;
 };
 
+/** The first call of a recursive forced delete: it did not run, and no card was raised. */
+function expectConfirmRequired(asked: Run, label: string): void {
+  expect(asked.status, `${label}: ${asked.refusal ?? ""}`).toBe("confirm-required");
+  expect(asked.requests, label).toHaveLength(0);
+  expect(asked.details, label).toMatchObject({ class: "recursive-force-delete" });
+}
+
 /** Run one command as a live chat turn would, naming no host unless asked. */
-async function run(command: string, options: { decision?: string; host?: "gateway" } = {}): Promise<Run> {
+async function run(
+  command: string,
+  options: { decision?: string; host?: "gateway"; attended?: boolean } = {},
+): Promise<Run> {
   const requests: Array<Record<string, unknown>> = [];
   vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
     if (method === "exec.approval.request") {
@@ -85,7 +95,11 @@ async function run(command: string, options: { decision?: string; host?: "gatewa
     }
     return { ok: true };
   });
-  const tool = createExecTool({ attended: true, approvalRunningNoticeMs: 0, sessionKey: "agent:main:main" });
+  const tool = createExecTool({
+    ...(options.attended === false ? {} : { attended: true }),
+    approvalRunningNoticeMs: 0,
+    sessionKey: "agent:main:main",
+  });
   try {
     const result = await tool.execute("call-pm", {
       command,
@@ -176,31 +190,29 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect((await run("seq 1")).status).toBe("completed");
   });
 
-  it("asks about a recursive forced delete in every mode, wherever it sits, and never offers Always", async () => {
-    await writeApprovals({ defaults: { mode: "everything" } });
+  // Operator ruling 2026-10-20: a recursive forced delete is the agent's to
+  // confirm, in every mode, and raises no card on the first call. The rest of
+  // that flow is in bash-tools.exec.agent-confirm.test.ts.
+  it("answers a recursive forced delete with confirm-required in every mode, wherever it sits, with no card", async () => {
+    for (const mode of ["conservative", "most-things", "everything"]) {
+      await writeApprovals({ defaults: { mode } });
 
-    const direct = await run("rm -rf /tmp/player-one-permission-modes-probe-that-does-not-exist");
-    expect(direct.status).toBe("approval-pending");
-    expect(direct.requests[0]?.alwaysAllowPersists).toBe(false);
+      const direct = await run("rm -rf /tmp/player-one-permission-modes-probe-that-does-not-exist");
+      expectConfirmRequired(direct, `${mode}: direct`);
+      expect(direct.details).toMatchObject({
+        targets: [{ path: "/tmp/player-one-permission-modes-probe-that-does-not-exist", exists: false }],
+      });
 
-    sessionInputMocks.deliver.mockClear();
-    const wrapped = await run("sh -c 'rm -fr /tmp/player-one-permission-modes-probe-that-does-not-exist'");
-    expect(wrapped.status).toBe("approval-pending");
+      const wrapped = await run("sh -c 'rm -fr /tmp/player-one-permission-modes-probe-that-does-not-exist'");
+      expectConfirmRequired(wrapped, `${mode}: wrapped`);
+    }
   });
 
-  it("tells the run's own chat what the card asks: the programs, or the delete and its targets", async () => {
+  it("tells the run's own chat what the card asks: the programs it needs", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
     const python = await run("python3 --version && rsync --version");
     expect(python.details).toMatchObject({ agentId: "main", programs: ["rsync"], alwaysAllowPersists: true });
-
-    sessionInputMocks.deliver.mockClear();
-    const deletion = await run("rm -rf /tmp/player-one-permission-modes-probe-that-does-not-exist");
-    expect(deletion.details).toMatchObject({
-      recursiveForceDelete: true,
-      deleteTargets: ["/tmp/player-one-permission-modes-probe-that-does-not-exist"],
-      alwaysAllowPersists: false,
-    });
   });
 
   // mai, 2026-09-28: the card for `cd dir && weasyprint a.html a.pdf 2>&1 |
@@ -517,7 +529,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       expect(await fs.readFile(target, "utf8")).toContain("/");
     });
 
-    it("asks about a recursive forced delete inside $(...), a loop, after a redirect or a continuation, in every mode", async () => {
+    it("asks the agent to confirm a recursive forced delete inside $(...), a loop, after a redirect or a continuation, in every mode", async () => {
       const probe = "/tmp/player-one-epr-probe-that-does-not-exist";
       for (const mode of ["most-things", "everything"]) {
         await writeApprovals({ defaults: { mode } });
@@ -530,12 +542,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
           `rm -r"f" ${probe}`,
         ]) {
           sessionInputMocks.deliver.mockClear();
-          const asked = await run(command);
-          expect(asked.status, `${mode}: ${command}`).toBe("approval-pending");
-          expect(asked.requests[0], `${mode}: ${command}`).toMatchObject({
-            recursiveForceDelete: true,
-            alwaysAllowPersists: false,
-          });
+          expectConfirmRequired(await run(command), `${mode}: ${command}`);
         }
       }
     });
@@ -623,7 +630,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       expect((await run("true && export X=1 && ls -d /")).status).toBe("completed");
     });
 
-    it("asks about a recursive forced delete in an if [ ... ] or while read body, with no Always, in every mode", async () => {
+    it("asks the agent to confirm a recursive forced delete in an if [ ... ] or while read body, in every mode", async () => {
       const probe = "/tmp/player-one-epr-builtin-probe-that-does-not-exist";
       const home = process.env.HOME ?? "";
       await fs.writeFile(path.join(home, "in.txt"), `${probe}\n`);
@@ -634,12 +641,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
           `cd ${home} && while read l; do rm -rf "$l"; done < in.txt`,
         ]) {
           sessionInputMocks.deliver.mockClear();
-          const asked = await run(command);
-          expect(asked.status, `${mode}: ${command}`).toBe("approval-pending");
-          expect(asked.requests[0], `${mode}: ${command}`).toMatchObject({
-            recursiveForceDelete: true,
-            alwaysAllowPersists: false,
-          });
+          expectConfirmRequired(await run(command), `${mode}: ${command}`);
         }
       }
     });
@@ -685,15 +687,15 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       expect(asked.requests[0]?.programs).toEqual(["find"]);
     });
 
-    it("asks under Everything for a recursive delete hidden by quotes and arithmetic", async () => {
+    it("asks the agent under Everything to confirm a recursive delete hidden by quotes and arithmetic", async () => {
       const probe = "/tmp/player-one-epr-hidden-probe-that-does-not-exist";
       await writeApprovals({ defaults: { mode: "everything" } });
 
       // `r""m` reads as rm; the delete only runs when $((x)) evaluates the value.
       const asked = await run(`x='a[$(r""m -rf ${probe})]'; echo $((x))`);
 
-      expect(asked.status).toBe("approval-pending");
-      expect(asked.requests[0]).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+      expectConfirmRequired(asked, "hidden by arithmetic");
+      expect(asked.details?.extraCare).toBe(true);
     });
 
     it("still runs the safe arithmetic and integer tests without a card", async () => {
@@ -744,12 +746,13 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
 
     const EVERYTHING_RM = ["f=-rf; rm $f zz", "c=rm; $c -rf zz", "{rm,cp} -rf zz", "rm --rec --forc zz", "rm zz -f -r"];
-    it.each(EVERYTHING_RM)("asks under Everything for a hidden recursive delete: %j", async (command) => {
-      await writeApprovals({ defaults: { mode: "everything" } });
-      const asked = await run(command);
-      expect(asked.status, command).toBe("approval-pending");
-      expect(asked.requests[0], command).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
-    });
+    it.each(EVERYTHING_RM)(
+      "asks the agent under Everything to confirm a hidden recursive delete: %j",
+      async (command) => {
+        await writeApprovals({ defaults: { mode: "everything" } });
+        expectConfirmRequired(await run(command), command);
+      },
+    );
 
     it("does not ask under Everything for a plain non-recursive rm, even in a subshell", async () => {
       await writeApprovals({ defaults: { mode: "everything" } });
@@ -817,11 +820,16 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       "lua <<EOF\nos.execute('$c -rf zz')\nEOF",
       "tclsh <<EOF\nexec $c -rf zz\nEOF",
     ];
-    it.each(EVERYTHING_ASK)("asks under Everything: %j", async (command) => {
+    it.each(EVERYTHING_ASK)("asks the agent under Everything to confirm: %j", async (command) => {
       await writeApprovals({ defaults: { mode: "everything" } });
-      const asked = await run(command);
-      expect(asked.status, command).toBe("approval-pending");
-      expect(asked.requests[0], command).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+      expectConfirmRequired(await run(command), command);
+    });
+
+    // The same hidden forms with nobody to ask: the agent's own confirmation
+    // needs nobody, so an unattended run is not refused under Everything.
+    it.each(EVERYTHING_ASK)("asks an unattended run under Everything to confirm: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      expectConfirmRequired(await run(command, { attended: false }), command);
     });
 
     // The operator hates needless approvals: a dynamic program with no forcing

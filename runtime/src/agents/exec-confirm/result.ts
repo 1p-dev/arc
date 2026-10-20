@@ -1,0 +1,117 @@
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ExecToolDetails } from "../bash-tools.exec-types.js";
+import type { ConfirmFacts } from "./confirm-facts.js";
+import type { TargetFacts } from "./target-facts.js";
+import type { TokenRefusal } from "./tokens.js";
+import type { ExecConfirmClass, UnresolvedOperand } from "./types.js";
+
+/**
+ * The confirm-required result: what exec answers, instead of running, the
+ * first time a command hits a confirm class. One lead sentence and the facts
+ * as JSON, so the agent reads the targets, the checklist and the token the
+ * same way every time.
+ */
+
+/** How many targets the result lists in full; the rest are counted. */
+const LISTED_TARGETS = 25;
+
+const TOKEN_REFUSAL_WORDS: Readonly<Record<TokenRefusal, string>> = {
+  "unknown-or-used": "that token is unknown or was already used; a token works once",
+  expired: "that token expired; a token lasts about two minutes",
+  "other-run": "that token was issued to another run",
+  "other-command": "that token was issued for a different command",
+  "other-cwd": "that token was issued for a different working directory",
+  "other-class": "that token was issued for a different kind of command",
+  "targets-changed": "the targets changed since that token was issued, so check them again",
+};
+
+export type ConfirmRequiredTarget = {
+  operand: string;
+  path: string;
+  exists: boolean;
+  type?: string;
+  symlinkTo?: string;
+  resolvesTo?: string;
+  /** Present when the delete removes something other than `path` (a link followed by a trailing /). */
+  removes?: string;
+  inWorkspace: boolean;
+  fromPattern?: string;
+  contents?: TargetFacts["contents"];
+  git?: TargetFacts["git"];
+};
+
+export type ConfirmRequiredPayload = {
+  status: "confirm-required";
+  class: ExecConfirmClass["id"];
+  classLabel: string;
+  command: string;
+  cwd: string;
+  targets: ConfirmRequiredTarget[];
+  moreTargets?: number;
+  unresolved: UnresolvedOperand[];
+  /** A target outside the workspace or one that could not be resolved: look twice. */
+  extraCare: boolean;
+  tokenNotAccepted?: string;
+  checklist: readonly string[];
+  confirm: { token: string; expiresAtMs: number; expiresInSeconds: number; how: string };
+};
+
+function describeTarget(target: TargetFacts): ConfirmRequiredTarget {
+  return {
+    operand: target.operand,
+    path: target.path,
+    exists: target.exists,
+    ...(target.kind ? { type: target.kind } : {}),
+    ...(target.symlink ? { symlinkTo: target.symlink.destination } : {}),
+    ...(target.symlink?.resolves ? { resolvesTo: target.symlink.resolves } : {}),
+    ...(target.removes !== target.path ? { removes: target.removes } : {}),
+    inWorkspace: target.inWorkspace,
+    ...(target.pattern ? { fromPattern: target.pattern } : {}),
+    ...(target.contents ? { contents: target.contents } : {}),
+    ...(target.git ? { git: target.git } : {}),
+  };
+}
+
+export function buildConfirmRequiredPayload(params: {
+  cls: ExecConfirmClass;
+  command: string;
+  cwd: string;
+  facts: ConfirmFacts;
+  token: string;
+  expiresAtMs: number;
+  now: number;
+  refusal?: TokenRefusal;
+}): ConfirmRequiredPayload {
+  const { token } = params;
+  const listed = params.facts.targets.slice(0, LISTED_TARGETS);
+  const more = params.facts.targets.length - listed.length;
+  return {
+    status: "confirm-required",
+    class: params.cls.id,
+    classLabel: params.cls.label,
+    command: params.command,
+    cwd: params.cwd,
+    targets: listed.map(describeTarget),
+    ...(more > 0 ? { moreTargets: more } : {}),
+    unresolved: params.facts.unresolved,
+    extraCare: params.facts.extraCare,
+    ...(params.refusal ? { tokenNotAccepted: TOKEN_REFUSAL_WORDS[params.refusal] } : {}),
+    checklist: params.cls.checklist,
+    confirm: {
+      token,
+      expiresAtMs: params.expiresAtMs,
+      expiresInSeconds: Math.max(0, Math.round((params.expiresAtMs - params.now) / 1000)),
+      how: "Run exec again with exactly the same command and workdir, confirm set to this token and reason set to why it is needed. It works once, in this run only.",
+    },
+  };
+}
+
+export function buildConfirmRequiredResult(payload: ConfirmRequiredPayload): AgentToolResult<ExecToolDetails> {
+  const lead =
+    `This is a ${payload.classLabel}, so it did not run and nobody was asked. ` +
+    "Check the facts below, then confirm it yourself or change the command.";
+  return {
+    content: [{ type: "text", text: `${lead}\n${JSON.stringify(payload, null, 2)}` }],
+    details: payload,
+  };
+}
