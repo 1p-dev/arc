@@ -1,6 +1,7 @@
-import { Suspense, lazy, useCallback, useContext, useRef, useState } from "react";
+import { Suspense, useCallback, useContext, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { SecretAnswer } from "../chat/SecretAnswer";
 import { vaultFieldTakesLongText } from "../host/canon";
 import { SuccessTick } from "./Button";
@@ -11,8 +12,12 @@ import { ChromeIcon } from "./icons";
 import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
 
-/** The long shape's control, loaded the first time a card draws one: most cards hold no such field. */
-const VaultBlock = lazy(() => import("./vault-block"));
+/**
+ * The long shape's control, loaded the first time a card draws one: most cards hold no such field. Through the app's
+ * retry policy, as the lightbox's zoom is: after a deploy the old chunk is gone, and a plain lazy load would take the
+ * card down with it.
+ */
+const VaultBlock = lazyWithRetry(() => import("./vault-block"));
 
 export type VaultItemKind = "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
 
