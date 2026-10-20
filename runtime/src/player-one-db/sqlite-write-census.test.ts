@@ -492,6 +492,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "boot-once: drops the five template tables and copies each card's recipe name into ui_instances.recipe_json, inside the migration runner's own transaction, before any handler or run exists.",
   },
+  "migrations/2026-10-20-catalogue-last-text-markers.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "boot-once: rewrites session_index.lastText for the rows whose preview holds a card answer marker, inside the migration runner's own transaction, before any handler or run exists.",
+  },
   "ui-cards/channels/deliveries.ts": {
     store: "1p.db",
     route: "sync",
