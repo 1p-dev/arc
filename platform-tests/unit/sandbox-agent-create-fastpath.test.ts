@@ -63,7 +63,8 @@ type Damage =
   | "sshd-dropin-content"
   | "authorized-keys"
   | "authorized-keys-content"
-  | "identity-key";
+  | "identity-key"
+  | "login-shell";
 
 let tempDir = "";
 
@@ -84,6 +85,8 @@ type Layout = {
   workspace: string;
   trace: string;
   userMarker: string;
+  /** The jail user's login shell, as the stubbed passwd database reports it. */
+  shellMarker: string;
   configPath: string;
 };
 
@@ -107,6 +110,7 @@ function layout(): Layout {
     workspace: path.join(agentHome, "workspace"),
     trace: path.join(tempDir, "trace.log"),
     userMarker: path.join(tempDir, "user-exists"),
+    shellMarker: path.join(tempDir, "login-shell"),
     configPath,
   };
 }
@@ -124,6 +128,7 @@ function provisionFully(l: Layout): void {
   fs.chmodSync(l.keyDir, 0o700);
   fs.chmodSync(l.authKeysDir, 0o755);
   fs.writeFileSync(l.userMarker, "1");
+  fs.writeFileSync(l.shellMarker, "/bin/sh");
 }
 
 function applyDamage(l: Layout, damage: Damage): void {
@@ -167,6 +172,11 @@ function applyDamage(l: Layout, damage: Damage): void {
     case "identity-key":
       fs.rmSync(path.join(l.keyDir, AGENT));
       break;
+    case "login-shell":
+      // A jail made before the login shell changed: bash reads ~/.bashrc for
+      // every command sshd runs, and the home is the jail user's to write.
+      fs.writeFileSync(l.shellMarker, "/bin/bash");
+      break;
   }
 }
 
@@ -184,6 +194,7 @@ set -euo pipefail
 TRACE=${q(l.trace)}
 HOME_ROOT=${q(l.homeRoot)}
 USER_MARKER=${q(l.userMarker)}
+SHELL_MARKER=${q(l.shellMarker)}
 : >"$TRACE"
 
 # Rewrite the script's hardcoded /home/<user> onto the temp tree.
@@ -199,7 +210,15 @@ require_privilege() { :; }
 require_sudo() { :; }
 sudo() { while [ "\${1:-}" = "-n" ] || [ "\${1:-}" = "-u" ]; do [ "$1" = "-u" ] && shift 2 || shift; done; "$@"; }
 
-useradd() { _trace "useradd $*"; : >"$USER_MARKER"; }
+useradd() {
+  _trace "useradd $*"
+  : >"$USER_MARKER"
+  while [ $# -gt 0 ]; do [ "$1" = "-s" ] && { printf '%s' "$2" >"$SHELL_MARKER"; shift 2; continue; }; shift; done
+}
+usermod() {
+  _trace "usermod $*"
+  while [ $# -gt 0 ]; do [ "$1" = "-s" ] && { printf '%s' "$2" >"$SHELL_MARKER"; shift 2; continue; }; shift; done
+}
 ssh-keygen() {
   _trace "ssh-keygen $*"
   local out=""
@@ -254,7 +273,7 @@ getent() {
     passwd)
       if [ "\${2:-}" = ${q(USER)} ]; then
         _user_exists || return 2
-        printf '%s\\n' ${q(`${USER}:x:${FAKE_UID}:${FAKE_UID}::/home/${USER}:/bin/bash`)}
+        printf '%s:%s\\n' ${q(`${USER}:x:${FAKE_UID}:${FAKE_UID}::/home/${USER}`)} "$(cat "$SHELL_MARKER" 2>/dev/null || printf /bin/sh)"
         return 0
       fi
       return 2 ;;
@@ -304,7 +323,7 @@ function runCreate(opts: { damage?: Damage } = {}): {
 /** The commands that cost the boot span: privileged writes, sshd parse, reload. */
 function mutations(trace: string[]): string[] {
   return trace.filter((line) =>
-    /^(useradd|install|ssh-keygen|sshd|reload_sshd|tee) /.test(line) || line === "reload_sshd",
+    /^(useradd|usermod|install|ssh-keygen|sshd|reload_sshd|tee) /.test(line) || line === "reload_sshd",
   );
 }
 
@@ -349,6 +368,7 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
     ["authorized-keys", /^install /],
     ["authorized-keys-content", /^install /],
     ["identity-key", /^ssh-keygen /],
+    ["login-shell", /^usermod -s \/bin\/sh /],
   ];
 
   for (const [damage, expected] of damageCases) {
@@ -362,6 +382,11 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(done).toContain("reload_sshd");
     });
   }
+
+  it("creates a new jail user with /bin/sh, which reads no rc file", () => {
+    const { trace } = runCreate({ damage: "user" });
+    expect(trace.find((line) => line.startsWith("useradd "))).toMatch(/ -s \/bin\/sh /);
+  });
 
   it("never skips on the PVC-side key alone -- the wrong-skip regression", () => {
     // The key pair survives a pod roll; nothing else does. A check that reads

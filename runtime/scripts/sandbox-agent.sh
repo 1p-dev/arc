@@ -3,7 +3,8 @@
 #
 # MODEL (Phase 1: plain Unix)
 #   Each agent gets an unprivileged Linux user, SSH keypair, and a workspace
-#   under its home. SSH lands in a normal login shell as the agent user.
+#   under its home. SSH runs commands as the agent user under /bin/sh, which
+#   reads no rc file (see SANDBOX_LOGIN_SHELL).
 #   Isolation between agents in the same pod is by uid + mode-700 homes.
 #   Isolation between tenants is by pod boundary (K8s). No bwrap, no
 #   namespaces, no special capabilities -- works in default-capability
@@ -85,6 +86,17 @@ SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-}"
 GATEWAY_USER_DEFAULT="${GATEWAY_USER:-${SUDO_USER:-${USER:-$(id -un)}}}"
 SSHD_DROPIN_DIR="/etc/ssh/sshd_config.d"
 AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
+
+# The jail user's login shell. sshd runs every command the runtime sends as
+# `<login shell> -c <command>`, and bash run that way by sshd sources ~/.bashrc
+# (Debian and Ubuntu build it with SSH_SOURCE_BASHRC). The home is the jail
+# user's own, so anything that ever ran as that user -- a converter subverted by
+# a crafted document, say -- could plant a ~/.bashrc that runs before every
+# later bridge read and conversion, for every chat. `sh -c` reads no rc file at
+# all (dash, and bash in POSIX mode, read $ENV only when interactive), and the
+# drop-in already refuses ~/.ssh/rc (PermitUserRC no). Root-owned dotfiles would
+# not hold: the user can rename them out of a home it owns.
+SANDBOX_LOGIN_SHELL="/bin/sh"
 
 die()  { echo "error: $*" >&2; exit 1; }
 warn() { echo "warn: $*" >&2; }
@@ -341,15 +353,17 @@ _dir_is() {
 # be skipped over for ever.
 #
 # Any doubt answers 1 and the full idempotent path runs. `repair` reaches
-# `agent create` only for the four findings cmd_check raises -- drop-in,
-# authorized_keys, home and workspace missing -- and each of those is a "no"
-# here, so repair keeps fixing exactly what it always fixed.
+# `agent create` only for the five findings cmd_check raises -- drop-in,
+# authorized_keys, home and workspace missing, and a login shell other than
+# SANDBOX_LOGIN_SHELL -- and each of those is a "no" here, so repair fixes
+# exactly what check reports.
 sandbox_agent_provisioned() {
   local agent_id="$1" user="$2" home_dir="$3" workspace="$4" key_dir="$5" sshd_cfg="$6" \
     policy="$7" gw_user="$8"
   local uid gid
 
   getent passwd "$user" >/dev/null 2>&1 || return 1
+  [ "$(getent passwd "$user" | cut -d: -f7)" = "$SANDBOX_LOGIN_SHELL" ] || return 1
   uid=$(id -u "$user" 2>/dev/null) || return 1
   gid=$(id -g "$user" 2>/dev/null) || return 1
 
@@ -453,7 +467,11 @@ cmd_agent_create() {
   # where PAM is enabled (bare-metal), so this is safe cross-platform.
   if ! getent passwd "$user" >/dev/null 2>&1; then
     local uid; uid=$(allocate_uid)
-    sudo useradd -u "$uid" -s /bin/bash -d "$home_dir" -M -p '*' "$user"
+    sudo useradd -u "$uid" -s "$SANDBOX_LOGIN_SHELL" -d "$home_dir" -M -p '*' "$user"
+  fi
+  # A jail made before the login shell changed keeps bash until this runs.
+  if [ "$(getent passwd "$user" | cut -d: -f7)" != "$SANDBOX_LOGIN_SHELL" ]; then
+    sudo usermod -s "$SANDBOX_LOGIN_SHELL" "$user"
   fi
   local uid; uid=$(id -u "$user")
   local gid; gid=$(id -g "$user")
@@ -473,7 +491,7 @@ cmd_agent_create() {
   sudo install -m 644 -o root -g root \
     "$key_dir/$agent_id.pub" "$AUTH_KEYS_DIR/$user"
 
-  # 4. sshd drop-in (lock down forwarding, but keep a normal login shell)
+  # 4. sshd drop-in (lock down forwarding)
   printf '%s\n' "$policy" | sudo tee "$sshd_cfg" >/dev/null
   if ! sudo sshd -t 2>/dev/null; then
     sudo rm -f "$sshd_cfg"
@@ -1142,6 +1160,9 @@ cmd_check() {
       [ -f "$sshd_cfg" ]            || issues+=("$(_issue error agent "$agent_id" "sshd drop-in missing"       true)")
       [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
       sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
+      local login_shell; login_shell=$(getent passwd "$name" | cut -d: -f7)
+      [ "$login_shell" = "$SANDBOX_LOGIN_SHELL" ] \
+        || issues+=("$(_issue error agent "$agent_id" "login shell '$login_shell' reads rc files (want $SANDBOX_LOGIN_SHELL)" true)")
       sudo test -d "$home/workspace" || issues+=("$(_issue warn agent "$agent_id" "workspace missing"          true)")
       # The per-agent identity key is an ssh-backend artifact only. Resolve the
       # composed per-agent/default config and honour a custom identityFile or

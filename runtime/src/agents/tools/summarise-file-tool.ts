@@ -583,6 +583,10 @@ async function prepareSource(
       // The file is converted where it lies in the sandbox, at the path the
       // bridge resolved and checked above (the script refuses any other route
       // to it); only the Markdown, bounded by the output limit, comes back.
+      // The bridge is only ever the run's own (`SandboxContext.fsBridge`,
+      // wrapped at its one construction site in `sandbox/context.ts` so it hides
+      // what the jail must not reach), never one built from the backend, and
+      // the root comes from that same bridge.
       await closeRaw();
       const sourcePath = conversion.bridge.resolvePath({ filePath, cwd: conversion.root }).containerPath;
       const rootPath = conversion.bridge.resolvePath({ filePath: ".", cwd: conversion.root }).containerPath;

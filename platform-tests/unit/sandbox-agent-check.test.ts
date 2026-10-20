@@ -95,7 +95,7 @@ type RepairOutput = { skipped: Array<Record<string, unknown>>; skippedCount: num
 function runSandboxCli(
   action: "check" | "repair",
   configPath: string,
-  opts: { stateDir?: string; unreadableIdentity?: string } = {},
+  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string } = {},
 ): unknown {
   const sshdDir = path.join(tempDir, "sshd");
   const authDir = path.join(tempDir, "authorized-keys");
@@ -134,11 +134,11 @@ function runSandboxCli(
       '  if [ "$#" -gt 1 ]; then key="$2"; fi',
       '  if [ "$database" = "passwd" ]; then',
       '    if [ -z "$key" ]; then',
-      `      printf '%s\\n' ${shellQuote(`gateway:x:1000:1000::${passwdPath(gatewayHome)}:/bin/bash`)} ${shellQuote(`oc-sandbox-test:x:20000:20000::${passwdPath(agentHome)}:/bin/bash`)}`,
+      `      printf '%s\\n' ${shellQuote(`gateway:x:1000:1000::${passwdPath(gatewayHome)}:/bin/bash`)} ${shellQuote(`oc-sandbox-test:x:20000:20000::${passwdPath(agentHome)}:${opts.agentShell ?? "/bin/sh"}`)}`,
       '    elif [ "$key" = "gateway" ]; then',
       `      printf '%s\\n' ${shellQuote(`gateway:x:1000:1000::${passwdPath(gatewayHome)}:/bin/bash`)}`,
       '    elif [ "$key" = "oc-sandbox-test" ]; then',
-      `      printf '%s\\n' ${shellQuote(`oc-sandbox-test:x:20000:20000::${passwdPath(agentHome)}:/bin/bash`)}`,
+      `      printf '%s\\n' ${shellQuote(`oc-sandbox-test:x:20000:20000::${passwdPath(agentHome)}:${opts.agentShell ?? "/bin/sh"}`)}`,
       "    else",
       "      return 2",
       "    fi",
@@ -167,7 +167,7 @@ function runSandboxCli(
 
 function runCheck(
   configPath: string,
-  opts: { stateDir?: string; unreadableIdentity?: string } = {},
+  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string } = {},
 ): CheckOutput {
   return runSandboxCli("check", configPath, opts) as CheckOutput;
 }
@@ -536,5 +536,23 @@ describe("sandbox-agent check SSH identity resolution", () => {
     const result = identityStatus({ configPath });
     expect(result.status).toBe("config");
     expect(result.value).toContain("per-agent config");
+  });
+});
+
+describe("sandbox-agent check, the jail user's login shell", () => {
+  it("flags a jail user whose login shell reads rc files, and passes /bin/sh", () => {
+    const configPath = writeConfig();
+    writeAgent(configPath, { id: "sandbox-test", sandbox: { backend: "ssh", ssh: { identityData: "inline" } } });
+
+    expect(runCheck(configPath, { agentShell: "/bin/bash" }).issues).toContainEqual(
+      expect.objectContaining({
+        type: "agent",
+        resource: "sandbox-test",
+        problem: "login shell '/bin/bash' reads rc files (want /bin/sh)",
+      }),
+    );
+    expect(runCheck(configPath).issues).not.toContainEqual(
+      expect.objectContaining({ problem: expect.stringContaining("login shell") }),
+    );
   });
 });
