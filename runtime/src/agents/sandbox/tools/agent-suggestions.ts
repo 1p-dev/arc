@@ -13,6 +13,7 @@
 import { assertOwnerOrThrow } from "../ownership.js";
 import { formatSuggestionsForOwner } from "../suggestions/owner-view.js";
 import {
+  countPendingSandboxSuggestions,
   listSandboxSuggestions,
   setSandboxSuggestionStatus,
   SUGGESTION_STATUSES,
@@ -92,7 +93,15 @@ export function createAgentSuggestionsTool(callerAgentId: string, deps: { nowMs?
           ...(status === "all" ? {} : { status }),
           limit,
         });
-        return text(formatSuggestionsForOwner({ agentId, suggestions, total, status }));
+        return text(
+          formatSuggestionsForOwner({
+            agentId,
+            suggestions,
+            total,
+            status,
+            pending: countPendingSandboxSuggestions(agentId),
+          }),
+        );
       }
 
       if (params.action === "mark") {

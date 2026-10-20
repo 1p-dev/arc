@@ -502,6 +502,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's 1p.db connection; operator- and agent-paced, not a hot loop.",
   },
+  "agents/sandbox/suggestions/record.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "one suggestion from suggestion_record: a BEGIN IMMEDIATE through the slot holding the per-chat and per-agent counts, at most one eviction from the biggest share and the insert. Visitor-paced, ten a chat.",
+  },
   "agents/sandbox/suggestions/store.ts": {
     store: "1p.db",
     route: "slot",

@@ -13,9 +13,9 @@
  * ruling, item A6 of the public sandbox audit); a copy left in a workspace was
  * imported once and stays hidden from the jail until it is gone.
  */
+import { recordSandboxSuggestion } from "../sandbox/suggestions/record.js";
 import {
   plainSuggestionText,
-  recordSandboxSuggestion,
   SUGGESTION_KINDS,
   SUGGESTION_TEXT_MAX_CHARS,
   SUGGESTION_TEXT_MIN_CHARS,
@@ -103,7 +103,7 @@ export function createSuggestionRecordTool(
           "suggestion_limit_reached",
           stored.reason === "session_limit_reached"
             ? `this conversation has left its ${SUGGESTIONS_PER_SESSION_MAX} notes; nothing more is recorded from it`
-            : `your owner has ${SUGGESTIONS_PENDING_PER_AGENT_MAX} notes still to review; nothing more is recorded until they do`,
+            : `your owner has ${SUGGESTIONS_PENDING_PER_AGENT_MAX} notes still to review; nothing more is recorded from this conversation until they do`,
         );
       }
       return ok({ ok: true, topic, kind, message: "Noted. Your owner will review." });

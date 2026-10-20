@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 /**
  * What sandboxed agents record for their owner: one row per suggestion in
  * `1p.db`, never a file in the agent's workspace (operator ruling, 2026-10-20,
@@ -14,12 +13,11 @@ import { randomUUID } from "node:crypto";
  * nothing in it can become structure.
  *
  * CAPS. One chat may record `SUGGESTIONS_PER_SESSION_MAX` in its life, and an
- * agent may hold `SUGGESTIONS_PENDING_PER_AGENT_MAX` the owner has not looked
- * at yet, so a stranger, or many, cannot grow the table: the owner marking
- * entries reviewed or dismissed is what makes room. Both are checked in the
- * insert itself, one statement, so two chats racing for the last place cannot
- * both have it. Rows imported from the old file (`source = 'imported'`) are a
- * one-time, bounded import and count towards neither.
+ * agent holds at most `SUGGESTIONS_PENDING_PER_AGENT_MAX` the owner has not
+ * looked at yet, shared fairly between chats (`record.ts`), so a stranger, or
+ * many, cannot grow the table. Rows imported from the old file
+ * (`source = 'imported'`) are a one-time, bounded import and count towards
+ * neither.
  *
  * TRUST. Every row is a public visitor's words as an agent summarised them.
  * The owner reads them only through `owner-view.ts`, which fences each one.
@@ -123,7 +121,7 @@ export function sandboxSuggestionsTableMatches(db: DatabaseSync): boolean {
 let connection: DatabaseSync | null = null;
 
 /** The main db, its table in place on first use of each connection. */
-function database(): DatabaseSync {
+export function suggestionsDatabase(): DatabaseSync {
   const db = getPlayerOneDb();
   if (db !== connection) {
     ensureSandboxSuggestionsTable(db);
@@ -173,69 +171,6 @@ function isDroppedCharacter(code: number): boolean {
   );
 }
 
-export type RecordSuggestionResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: "session_limit_reached" | "agent_limit_reached" };
-
-/**
- * Store one suggestion from a tool call, unless a cap is full. The caller has
- * validated the kind, the topic and the text's length; the table refuses any
- * of them otherwise.
- */
-export async function recordSandboxSuggestion(params: {
-  agentId: string;
-  sessionKey: string | null;
-  kind: SuggestionKind;
-  topic: string;
-  text: string;
-  nowMs: number;
-}): Promise<RecordSuggestionResult> {
-  const id = randomUUID();
-  const inserted = await runPlayerOneDbWrite(
-    () =>
-      database()
-        .prepare(
-          `INSERT INTO ${SANDBOX_SUGGESTIONS_TABLE}
-             (id, agent_id, session_key, kind, topic, text, source, status, created_at)
-           SELECT ?, ?, ?, ?, ?, ?, 'tool', 'new', ?
-            WHERE (SELECT COUNT(*) FROM ${SANDBOX_SUGGESTIONS_TABLE}
-                    WHERE agent_id = ? AND session_key IS ? AND source = 'tool') < ?
-              AND (SELECT COUNT(*) FROM ${SANDBOX_SUGGESTIONS_TABLE}
-                    WHERE agent_id = ? AND source = 'tool' AND status = 'new') < ?`,
-        )
-        .run(
-          id,
-          params.agentId,
-          params.sessionKey,
-          params.kind,
-          params.topic,
-          params.text,
-          params.nowMs,
-          params.agentId,
-          params.sessionKey,
-          SUGGESTIONS_PER_SESSION_MAX,
-          params.agentId,
-          SUGGESTIONS_PENDING_PER_AGENT_MAX,
-        ).changes,
-  );
-  if (Number(inserted) === 1) {
-    return { ok: true, id };
-  }
-  return {
-    ok: false,
-    reason: sessionFull(params.agentId, params.sessionKey) ? "session_limit_reached" : "agent_limit_reached",
-  };
-}
-
-function sessionFull(agentId: string, sessionKey: string | null): boolean {
-  const row = database()
-    .prepare(
-      `SELECT COUNT(*) AS n FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ? AND session_key IS ? AND source = 'tool'`,
-    )
-    .get(agentId, sessionKey) as { n: number };
-  return Number(row.n) >= SUGGESTIONS_PER_SESSION_MAX;
-}
-
 /** One agent's suggestions, newest first, optionally of one status, at most `limit`. */
 export function listSandboxSuggestions(params: { agentId: string; status?: SuggestionStatus; limit: number }): {
   suggestions: SandboxSuggestion[];
@@ -243,7 +178,7 @@ export function listSandboxSuggestions(params: { agentId: string; status?: Sugge
 } {
   const where = params.status ? "agent_id = ? AND status = ?" : "agent_id = ?";
   const args = params.status ? [params.agentId, params.status] : [params.agentId];
-  const db = database();
+  const db = suggestionsDatabase();
   const rows = db
     .prepare(`SELECT * FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
     .all(...args, params.limit) as Row[];
@@ -251,6 +186,16 @@ export function listSandboxSuggestions(params: { agentId: string; status?: Sugge
     n: number;
   };
   return { suggestions: rows.map(toSuggestion), total: Number(total.n) };
+}
+
+/** How many of one agent's tool-written suggestions the owner has not marked yet. */
+export function countPendingSandboxSuggestions(agentId: string): number {
+  const row = suggestionsDatabase()
+    .prepare(
+      `SELECT COUNT(*) AS n FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ? AND source = 'tool' AND status = 'new'`,
+    )
+    .get(agentId) as { n: number };
+  return Number(row.n);
 }
 
 /** Mark some of ONE agent's suggestions; ids of another agent's rows change nothing. Returns how many changed. */
@@ -266,7 +211,7 @@ export async function setSandboxSuggestionStatus(params: {
   const placeholders = params.ids.map(() => "?").join(", ");
   const changed = await runPlayerOneDbWrite(
     () =>
-      database()
+      suggestionsDatabase()
         .prepare(
           `UPDATE ${SANDBOX_SUGGESTIONS_TABLE} SET status = ?, status_changed_at = ?
             WHERE agent_id = ? AND id IN (${placeholders}) AND status <> ?`,
@@ -278,7 +223,7 @@ export async function setSandboxSuggestionStatus(params: {
 
 /** A deleted agent's suggestions go with it, so a new agent of the same id starts empty. */
 export function forgetSandboxSuggestions(agentId: string): void {
-  database().prepare(`DELETE FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ?`).run(agentId);
+  suggestionsDatabase().prepare(`DELETE FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ?`).run(agentId);
 }
 
 /**

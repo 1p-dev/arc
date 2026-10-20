@@ -11,7 +11,7 @@
  * early or open a new one.
  */
 import { wrapExternalContent } from "../../../security/external-content.js";
-import type { SandboxSuggestion } from "./store.js";
+import { type SandboxSuggestion, SUGGESTIONS_PENDING_PER_AGENT_MAX } from "./store.js";
 
 /** Said once, above the entries, to the model that reads them. */
 export const SUGGESTIONS_UNTRUSTED_NOTICE = [
@@ -33,9 +33,15 @@ export function formatSuggestionsForOwner(params: {
   suggestions: readonly SandboxSuggestion[];
   total: number;
   status: string;
+  /** Unreviewed notes the agent wrote, against the cap that makes it refuse more. */
+  pending: number;
 }): string {
-  const { agentId, suggestions, total, status } = params;
-  const heading = `Suggestions from sandboxed agent ${agentId} (status ${status}): ${suggestions.length} shown of ${total}.`;
+  const { agentId, suggestions, total, status, pending } = params;
+  const full =
+    pending >= SUGGESTIONS_PENDING_PER_AGENT_MAX
+      ? ` The queue is full (${pending} unreviewed): a new note is refused unless it can replace one from a busier conversation, so mark what you have dealt with.`
+      : "";
+  const heading = `Suggestions from sandboxed agent ${agentId} (status ${status}): ${suggestions.length} shown of ${total}.${full}`;
   if (suggestions.length === 0) {
     return heading;
   }

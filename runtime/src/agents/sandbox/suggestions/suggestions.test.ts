@@ -136,6 +136,54 @@ describe("suggestion_record", () => {
   });
 });
 
+describe("the per-agent cap, shared fairly between chats", () => {
+  /** Fill the queue straight through the table, the way many chats would. */
+  async function fill(sessions: number, perSession: number): Promise<void> {
+    await record("Seed the table so it exists.", "agent:shopbot:seed");
+    const db = getPlayerOneDb();
+    db.prepare("DELETE FROM sandbox_suggestions").run();
+    const insert = db.prepare(
+      "INSERT INTO sandbox_suggestions (id, agent_id, session_key, kind, topic, text, source, status, created_at) VALUES (?, ?, ?, 'observation', 'refunds', 'a flood entry', 'tool', 'new', ?)",
+    );
+    let n = 0;
+    for (let chat = 0; chat < sessions; chat += 1) {
+      for (let i = 0; i < perSession; i += 1) {
+        insert.run(`flood-${chat}-${i}`, AGENT, `agent:shopbot:flood-${chat}`, NOW - 1_000_000 + n);
+        n += 1;
+      }
+    }
+  }
+
+  it("lets a visitor with one note in when one visitor's many chats filled the queue", async () => {
+    // Twenty chats of ten: the whole queue, one visitor's.
+    await fill(SUGGESTIONS_PENDING_PER_AGENT_MAX / SUGGESTIONS_PER_SESSION_MAX, SUGGESTIONS_PER_SESSION_MAX);
+    expect(await record("A different visitor asks about refunds.", "agent:shopbot:legit")).toMatchObject({ ok: true });
+    const pending = listSandboxSuggestions({ agentId: AGENT, status: "new", limit: 50 });
+    expect(pending.total).toBe(SUGGESTIONS_PENDING_PER_AGENT_MAX);
+    expect(pending.suggestions.some((row) => row.sessionKey === "agent:shopbot:legit")).toBe(true);
+    // What made room was the oldest note of the biggest share.
+    const flood0 = listSandboxSuggestions({ agentId: AGENT, limit: 50 });
+    expect(flood0.suggestions.some((row) => row.id === "flood-0-0")).toBe(false);
+  });
+
+  it("never lets a chat push out a share no bigger than its own", async () => {
+    // Two hundred chats of one: every share the size a new chat would have.
+    await fill(SUGGESTIONS_PENDING_PER_AGENT_MAX, 1);
+    expect(await record("Yet another visitor's note.", "agent:shopbot:late")).toMatchObject({
+      error: "suggestion_limit_reached",
+    });
+    expect(listSandboxSuggestions({ agentId: AGENT, status: "new", limit: 1 }).total).toBe(
+      SUGGESTIONS_PENDING_PER_AGENT_MAX,
+    );
+  });
+
+  it("tells the owner the queue is full", async () => {
+    await fill(SUGGESTIONS_PENDING_PER_AGENT_MAX, 1);
+    const out = await createAgentSuggestionsTool("main").execute("list", { action: "list", agentId: AGENT, limit: 1 });
+    expect(out.content[0]?.text ?? "").toContain("The queue is full");
+  });
+});
+
 describe("agent_suggestions, the owner's view", () => {
   it("fences each entry as a visitor's words, with the forged header only inside the fence", async () => {
     await record(FORGED);
