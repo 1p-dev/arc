@@ -126,11 +126,24 @@ async function removeAllButOperatorCopies(chatDir: string): Promise<void> {
  * reading `jailed-timers.ts` takes for the same reason). Best effort: a chat's
  * deletion never waits on, or fails for, its files. Logged by the chat's
  * digest, never its session key.
+ *
+ * A CHAT RECREATED MEANWHILE KEEPS ITS FOLDERS (cleanup review, note 1). A
+ * visitor's next message can bring the same key back, and place a file, between
+ * the session going and this running. So, in the folders' turn, before anything
+ * goes: when the chat is live again (`isLiveAgain`, the session store asked
+ * afresh) nothing is deleted, and a folder holding any file newer than
+ * `deletedAt`, when the deletion began, is kept. Files the old chat left in a
+ * kept folder stay with the new one under the same key; eviction can take them
+ * later.
  */
 export async function deleteJailedChatUploads(params: {
   cfg?: PlayerOneConfig;
   agentId: string;
   sessionKeys: readonly string[];
+  /** When the deletion began, in ms since the epoch. */
+  deletedAt: number;
+  /** Does a session hold one of `sessionKeys` again? A throw is a yes. */
+  isLiveAgain?: () => boolean;
 }): Promise<void> {
   const log = getTaggedLogger("sandbox-uploads");
   try {
@@ -152,7 +165,21 @@ export async function deleteJailedChatUploads(params: {
     const folders = [...new Set(keys.map(name))];
     const workspaceDir = resolveAgentWorkspaceDirSync(params.agentId, { config: params.cfg });
     await withChatFoldersOf(workspaceDir, async () => {
+      if (isLiveAgain(params.isLiveAgain)) {
+        log.info(
+          { evt: "chat-uploads-kept", agent: params.agentId, reason: "recreated" },
+          "a deleted chat is live again under the same key; its files stay with it",
+        );
+        return;
+      }
       for (const folder of folders) {
+        if ((await newestChatFileMs(workspaceDir, folder)) > params.deletedAt) {
+          log.info(
+            { evt: "chat-uploads-kept", agent: params.agentId, folder, reason: "recreated" },
+            "a deleted chat's folder took a new file while it was being deleted; its files stay",
+          );
+          continue;
+        }
         const removal = await removeChatFolder(workspaceDir, folder);
         if (!removal.ok) {
           log.warn(
@@ -185,4 +212,36 @@ export async function deleteJailedChatUploads(params: {
       "a jailed agent's chat was deleted, but its files could not be; they stay",
     );
   }
+}
+
+function isLiveAgain(ask: (() => boolean) | undefined): boolean {
+  try {
+    return ask?.() ?? false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * When the newest file in a chat's folders, under both roots, was last
+ * written, in ms; 0 for none. Walked without following a link.
+ */
+async function newestChatFileMs(workspaceDir: string, chatFolder: string): Promise<number> {
+  let newest = 0;
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(abs);
+      } else if (entry.isFile()) {
+        const stat = await fs.lstat(abs).catch(() => null);
+        newest = Math.max(newest, stat?.mtimeMs ?? 0);
+      }
+    }
+  };
+  for (const root of CHAT_FOLDER_ROOTS) {
+    await walk(path.join(workspaceDir, ...root.split("/"), chatFolder));
+  }
+  return newest;
 }

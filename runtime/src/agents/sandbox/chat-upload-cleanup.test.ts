@@ -40,11 +40,15 @@ function config(): PlayerOneConfig {
   } as PlayerOneConfig;
 }
 
-/** A file in an agent's workspace, `relative` posix. */
-function onDisk(agentId: string, relative: string, content = "a stranger's file"): string {
+/** When the files a test leaves arrived: well before any deletion it starts. */
+const EARLIER = new Date("2026-10-01T00:00:00.000Z");
+
+/** A file in an agent's workspace, `relative` posix, that arrived at `at`. */
+function onDisk(agentId: string, relative: string, content = "a stranger's file", at = EARLIER): string {
   const file = path.join(workspaceOf(agentId), ...relative.split("/"));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
+  fs.utimesSync(file, at, at);
   return file;
 }
 
@@ -85,7 +89,7 @@ describe("deleting a jailed agent's chat", () => {
     onDisk(JAILED, "attachments/2026/oct/20/plan.pdf");
     onDisk(JAILED, "KNOWLEDGE/prices.md");
 
-    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT] });
+    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT], deletedAt: Date.now() });
 
     expect(exists(JAILED, `media/inbound/${own}`)).toBe(false);
     expect(exists(JAILED, `inbox/${own}`)).toBe(false);
@@ -117,7 +121,7 @@ describe("deleting a jailed agent's chat", () => {
     fs.mkdirSync(path.join(workspaceOf(JAILED), "inbox", own), { recursive: true });
     fs.symlinkSync(path.join("..", "..", "media", "inbound", other), path.join(workspaceOf(JAILED), "inbox", own, "x"));
 
-    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT] });
+    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT], deletedAt: Date.now() });
 
     expect(exists(JAILED, `media/inbound/${own}`)).toBe(false);
     expect(exists(JAILED, `inbox/${own}`)).toBe(false);
@@ -142,7 +146,7 @@ describe("deleting a jailed agent's chat", () => {
     const otherRoot = linked === "inbox" ? "media/inbound" : "inbox";
     onDisk(JAILED, `${otherRoot}/${own}/photo.jpg`);
 
-    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT] });
+    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT], deletedAt: Date.now() });
 
     expect(fs.readFileSync(path.join(target, "credentials.txt"), "utf8")).toBe("the gateway user's file");
     expect(exists(JAILED, `${otherRoot}/${own}/photo.jpg`)).toBe(true);
@@ -170,7 +174,7 @@ describe("deleting a jailed agent's chat", () => {
     onDisk(JAILED, `inbox/${own}/1a2b3c4d/ledger.pdf`);
     fs.rmSync(resolveA2aIdentityPath());
 
-    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT] });
+    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT], deletedAt: Date.now() });
 
     expect(exists(JAILED, `media/inbound/${own}/photo.jpg`)).toBe(true);
     expect(exists(JAILED, `inbox/${own}/1a2b3c4d/ledger.pdf`)).toBe(true);
@@ -202,6 +206,56 @@ describe("deleting a jailed agent's chat", () => {
     expect(fs.readFileSync(path.join(outside, "credentials.txt"), "utf8")).toBe("the gateway user's file");
   });
 
+  it("keeps the folders of a chat brought back under the same key while it was being deleted", async () => {
+    const own = chatUploadFolderName(CHAT)!;
+    const deletedAt = Date.now() - 60_000;
+    onDisk(JAILED, `media/inbound/${own}/photo.jpg`);
+    // The visitor wrote again: a new session under the same key placed this after the deletion began.
+    onDisk(JAILED, `inbox/${own}/1a2b3c4d/new.pdf`, "the new chat's file", new Date());
+
+    await deleteJailedChatUploads({ cfg: config(), agentId: JAILED, sessionKeys: [CHAT], deletedAt });
+
+    expect(exists(JAILED, `inbox/${own}/1a2b3c4d/new.pdf`)).toBe(true);
+    expect(exists(JAILED, `media/inbound/${own}/photo.jpg`)).toBe(true);
+  });
+
+  it("deletes nothing when the chat is live again by the time its folders' turn comes", async () => {
+    const own = chatUploadFolderName(CHAT)!;
+    onDisk(JAILED, `media/inbound/${own}/photo.jpg`);
+    let asked = 0;
+
+    await deleteJailedChatUploads({
+      cfg: config(),
+      agentId: JAILED,
+      sessionKeys: [CHAT],
+      deletedAt: Date.now(),
+      isLiveAgain: () => {
+        asked += 1;
+        return true;
+      },
+    });
+
+    expect(asked).toBe(1);
+    expect(exists(JAILED, `media/inbound/${own}/photo.jpg`)).toBe(true);
+  });
+
+  it("deletes nothing when whether the chat is live again cannot be told", async () => {
+    const own = chatUploadFolderName(CHAT)!;
+    onDisk(JAILED, `media/inbound/${own}/photo.jpg`);
+
+    await deleteJailedChatUploads({
+      cfg: config(),
+      agentId: JAILED,
+      sessionKeys: [CHAT],
+      deletedAt: Date.now(),
+      isLiveAgain: () => {
+        throw new Error("the session store could not be read");
+      },
+    });
+
+    expect(exists(JAILED, `media/inbound/${own}/photo.jpg`)).toBe(true);
+  });
+
   it("removes nothing for a name that is not a chat folder's", async () => {
     onDisk(JAILED, "media/inbound/old---0000.jpg");
     onDisk(JAILED, "inbox/9c0d1e2f/old.pdf");
@@ -217,7 +271,12 @@ describe("deleting a jailed agent's chat", () => {
     const own = chatUploadFolderName(`agent:${OPEN}:telegram:direct:111`)!;
     onDisk(OPEN, `media/inbound/${own}/photo.jpg`);
 
-    await deleteJailedChatUploads({ cfg: config(), agentId: OPEN, sessionKeys: [`agent:${OPEN}:telegram:direct:111`] });
+    await deleteJailedChatUploads({
+      cfg: config(),
+      agentId: OPEN,
+      sessionKeys: [`agent:${OPEN}:telegram:direct:111`],
+      deletedAt: Date.now(),
+    });
 
     expect(exists(OPEN, `media/inbound/${own}/photo.jpg`)).toBe(true);
   });

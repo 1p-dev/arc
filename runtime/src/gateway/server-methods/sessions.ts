@@ -2218,6 +2218,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     });
   },
   "sessions.delete": async ({ params, respond, client, isWebchatConnect, context }) => {
+    const deleteStartedAt = Date.now();
     if (!assertValidParams(params, validateSessionsDeleteParams, "sessions.delete", respond)) {
       return;
     }
@@ -3000,10 +3001,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // (`agents/sandbox/chat-upload-cleanup.ts`). A move to Trash never comes
       // here, and a Trash generation purged while the chat lives on keeps them.
       // Best effort, and never in the way of the delete.
+      const chatKeys = [key, target.canonicalKey ?? "", canonicalKey ?? "", legacyKey ?? ""];
       await deleteJailedChatUploads({
         cfg,
         agentId: target.agentId,
-        sessionKeys: [key, target.canonicalKey ?? "", canonicalKey ?? "", legacyKey ?? ""],
+        sessionKeys: chatKeys,
+        // A visitor's next message can bring the key back meanwhile: then its
+        // files stay with the new chat (asked again in the folders' turn).
+        deletedAt: deleteStartedAt,
+        isLiveAgain: () => chatKeys.some((chatKey) => chatKey !== "" && loadSessionEntry(chatKey).entry !== undefined),
       });
     }
 

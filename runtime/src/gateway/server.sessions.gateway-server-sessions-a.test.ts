@@ -165,7 +165,14 @@ vi.mock("../acp/control-plane/manager.js", () => ({
 // What a deleted chat's own folders are and how they go is
 // `agents/sandbox/chat-upload-cleanup.test.ts`; here, only when it is asked.
 const chatUploadCleanupMocks = vi.hoisted(() => ({
-  deleteJailedChatUploads: vi.fn(async (_params: { agentId: string; sessionKeys: readonly string[] }) => {}),
+  deleteJailedChatUploads: vi.fn(
+    async (_params: {
+      agentId: string;
+      sessionKeys: readonly string[];
+      deletedAt: number;
+      isLiveAgain?: () => boolean;
+    }) => {},
+  ),
 }));
 vi.mock("../agents/sandbox/chat-upload-cleanup.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../agents/sandbox/chat-upload-cleanup.js")>();
@@ -2053,10 +2060,25 @@ describe("gateway server sessions", () => {
       >;
       expect(store[sessionKey]).toBeUndefined();
       expect(store[parentKey]?.childSessionKeys).toEqual([]);
-      // Deleted for good: the chat's own upload folders are asked to go too.
+      // Deleted for good: the chat's own upload folders are asked to go too,
+      // unless a visitor brings the key back meanwhile (asked again in their turn).
       expect(chatUploadCleanupMocks.deleteJailedChatUploads).toHaveBeenCalledWith(
-        expect.objectContaining({ agentId: "main", sessionKeys: expect.arrayContaining([sessionKey]) }),
+        expect.objectContaining({
+          agentId: "main",
+          sessionKeys: expect.arrayContaining([sessionKey]),
+          deletedAt: expect.any(Number),
+          isLiveAgain: expect.any(Function),
+        }),
       );
+      const cleanup = chatUploadCleanupMocks.deleteJailedChatUploads.mock.calls[0][0];
+      expect(cleanup.deletedAt).toBeLessThanOrEqual(Date.now());
+      expect(cleanup.isLiveAgain?.()).toBe(false);
+      const afterPurge = loadSessionStore(storePath, "test");
+      await writeSessionStore({
+        entries: { ...afterPurge, [sessionKey]: { sessionId: "sess-recreated", updatedAt: Date.now() } },
+      });
+      expect(cleanup.isLiveAgain?.()).toBe(true);
+      await writeSessionStore({ entries: afterPurge });
 
       const retried = await rpcReq<{
         ok: true;
