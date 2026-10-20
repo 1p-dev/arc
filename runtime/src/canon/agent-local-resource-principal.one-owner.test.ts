@@ -175,6 +175,7 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
 const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/agent-scope.ts",
   "agents/player-one-tools.ts",
+  "agents/pi-tools.search-regex-gate.ts",
   "agents/memory/save-memory.ts",
   "agents/policy/imported-agents.ts",
   "agents/prompt/bootstrap-hook.ts",
