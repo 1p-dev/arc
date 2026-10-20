@@ -251,6 +251,15 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     };
   }
 
+  async canonicalPath(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<string> {
+    const target = this.resolveTarget(params);
+    return await this.resolveCanonicalPath({
+      containerPath: target.containerPath,
+      action: "resolve paths",
+      signal: params.signal,
+    });
+  }
+
   async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
     const exists = await this.remotePathExists(target.containerPath, params.signal);

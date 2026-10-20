@@ -154,6 +154,14 @@ describe("a jailed agent's write-only workspace files", () => {
       expect(fs.readFileSync(path.join(root, "SUGGESTIONS.md"), "utf8")).toContain(SECRET);
     });
 
+    it("refuses the notebook through a link that names it otherwise", async () => {
+      fs.symlinkSync("SUGGESTIONS.md", path.join(root, "notes.md"));
+      const bridge = jailedBridge();
+
+      await expect(bridge.readFile({ filePath: "notes.md", cwd: root })).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(bridge.stat({ filePath: "notes.md", cwd: root })).resolves.toBeNull();
+    });
+
     it("passes an out-of-workspace path through to the bridge's own refusal", async () => {
       const bridge = jailedBridge();
       await expect(bridge.readFile({ filePath: "../escape.md", cwd: root })).rejects.toThrow();

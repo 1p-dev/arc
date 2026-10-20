@@ -42,9 +42,8 @@ import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
  * WHAT THIS DOES NOT COVER, stated rather than implied. The jail is one Unix
  * user per agent, so code that escaped the tools into a shell as that user
  * could read every chat's folder; per-chat users or per-chat jails are a
- * different design. And the rule is on the path, so a symlink into another
- * chat's folder would be followed by the bridge after this check; a jailed
- * agent has no way to create one.
+ * different design. A symlink into another chat's folder is judged where it
+ * leads (`hidden-paths-bridge.ts`), on every backend that can say.
  */
 
 const INBOUND_SEGMENTS = INBOUND_MEDIA_RELATIVE_DIR.split("/");

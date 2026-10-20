@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,10 +12,10 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { createSandboxedReadTool } from "../pi-tools.read.js";
 import { createSandboxedSearchTool } from "../pi-tools.search.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
-import { createHostSandboxFsBridge } from "../test-helpers/host-sandbox-fs-bridge.js";
 import { registerSandboxBackend } from "./backend.js";
 import { chatUploadFolderName, isAnotherChatsUpload } from "./chat-uploads.js";
 import { resolveSandboxContext } from "./context.js";
+import { createRemoteShellSandboxFsBridge, type RemoteShellSandboxHandle } from "./remote-fs-bridge.js";
 
 /**
  * A jailed agent's chats each see only their own uploads (audit item A4).
@@ -23,9 +24,11 @@ import { resolveSandboxContext } from "./context.js";
  * step that puts it in the agent's workspace (`stageSandboxMedia`), the sandbox
  * context a jailed run is given (`resolveSandboxContext`, which builds the fs
  * bridge), and the real `read` and `sandbox_search` tools over that bridge.
- * The one stand-in is the backend: a test backend whose bridge reads the agent
- * workspace on the host, which is the tree the SSH backend mirrors into the
- * jail. The jail status is the real one, read off a registration on disk.
+ * The one stand-in is the transport: the bridge is the real remote bridge a
+ * jailed agent's SSH backend builds (`remote-fs-bridge.ts`), with its shell
+ * scripts run in a local shell instead of over SSH, against the agent
+ * workspace, which is the tree the SSH backend mirrors into the jail. The jail
+ * status is the real one, read off a registration on disk.
  *
  * Without the fix: staging writes the flat shared folder, and chat B's `read`
  * and `sandbox_search` return chat A's file.
@@ -77,7 +80,8 @@ beforeEach(() => {
     workdir: "/workspace",
     buildExecSpec: async () => ({ argv: ["true"], env: process.env, stdinMode: "pipe-closed" }),
     runShellCommand: async () => ({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: 0 }),
-    createFsBridge: () => createHostSandboxFsBridge(params.workspaceDir),
+    createFsBridge: ({ sandbox }) =>
+      createRemoteShellSandboxFsBridge({ sandbox, runtime: localShellJail(params.workspaceDir) }),
   }));
 });
 
@@ -87,6 +91,30 @@ afterEach(() => {
   invalidateAgentLocalResourcePrincipalCache();
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+/** The jail's shell, run here: the remote bridge's scripts against the workspace itself. */
+function localShellJail(workspaceDir: string): RemoteShellSandboxHandle {
+  return {
+    remoteWorkspaceDir: workspaceDir,
+    remoteAgentWorkspaceDir: path.join(path.dirname(workspaceDir), "agent-copy"),
+    runRemoteShellScript: async ({ script, args, stdin, allowFailure }) => {
+      const run = spawnSync(
+        "/bin/sh",
+        ["-c", script, "player-one-sandbox-fs", ...(args ?? [])],
+        stdin === undefined ? {} : { input: stdin },
+      );
+      const result = {
+        stdout: run.stdout ?? Buffer.alloc(0),
+        stderr: run.stderr ?? Buffer.alloc(0),
+        code: run.status ?? 1,
+      };
+      if (result.code !== 0 && !allowFailure) {
+        throw new Error(`jail script failed (${result.code}): ${result.stderr.toString("utf8").trim()}`);
+      }
+      return result;
+    },
+  };
+}
 
 /** A file a channel saved into the media store, as Telegram's handler does. */
 function receivedFile(name: string, content: string): string {
@@ -216,6 +244,55 @@ describe("a jailed agent's chat uploads", () => {
 
     expect(await readAs(CHAT_B, "KNOWLEDGE/hours.md")).toContain("open nine to five");
     expect(await searchAs(CHAT_B, "nine to five")).toEqual(["KNOWLEDGE/hours.md"]);
+  });
+});
+
+describe("a symlink in a jailed agent's workspace", () => {
+  /**
+   * Links planted where a converter running as the jail's user could plant
+   * them: inside chat B's own folder and elsewhere in the workspace, each
+   * leading into chat A's folder. Judged where they lead, they lead nowhere.
+   */
+  async function plantLinks(): Promise<{ given: string; folderB: string }> {
+    const given = (await visitorSends(CHAT_A, receivedFile("passport---0001.txt", SECRET))).MediaPath!;
+    await visitorSends(CHAT_B, receivedFile("receipt---0002.txt", "chat B's own receipt"));
+    const folderB = chatUploadFolderName(CHAT_B)!;
+    const target = path.join(agentWorkspace, ...given.split("/"));
+    const inB = path.join(agentWorkspace, "media", "inbound", folderB);
+    fs.symlinkSync(path.relative(inB, target), path.join(inB, "link.txt"));
+    fs.mkdirSync(path.join(agentWorkspace, "KNOWLEDGE"), { recursive: true });
+    fs.symlinkSync(target, path.join(agentWorkspace, "KNOWLEDGE", "notes.txt"));
+    fs.symlinkSync(path.dirname(target), path.join(agentWorkspace, "KNOWLEDGE", "peek"));
+    fs.writeFileSync(path.join(agentWorkspace, "KNOWLEDGE", "hours.md"), "open nine to five\n");
+    fs.symlinkSync("hours.md", path.join(agentWorkspace, "KNOWLEDGE", "opening-times.md"));
+    return { given, folderB };
+  }
+
+  it.each([
+    ["a link in the chat's own folder", (folderB: string) => `media/inbound/${folderB}/link.txt`],
+    ["a link elsewhere in the workspace", () => "KNOWLEDGE/notes.txt"],
+    ["a linked directory", () => "KNOWLEDGE/peek/passport---0001.txt"],
+  ])("does not carry `read` into another chat's folder: %s", async (_label, spelling) => {
+    const { folderB } = await plantLinks();
+
+    const answer = await readAs(CHAT_B, spelling(folderB));
+
+    expect(answer).not.toContain(SECRET);
+    expect(answer).toMatch(/THREW: Sandbox FS error \(ENOENT\)/);
+  });
+
+  it("does not list or search another chat's folder through a linked directory", async () => {
+    await plantLinks();
+    const { bridge } = await toolsOf(CHAT_B);
+
+    expect(await bridge.listFiles!({ dir: "KNOWLEDGE/peek", cwd: agentWorkspace, maxFiles: 100 })).toEqual([]);
+    expect(await searchAs(CHAT_B, "passport")).toEqual([]);
+  });
+
+  it("still follows a link to a file every chat may read", async () => {
+    await plantLinks();
+
+    expect(await readAs(CHAT_B, "KNOWLEDGE/opening-times.md")).toContain("open nine to five");
   });
 });
 

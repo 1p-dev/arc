@@ -32,13 +32,10 @@ import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
  * owner's older build reads, which is the same defect wearing the other coat.
  * The guard stays for as long as a left-over copy can be in a workspace.
  *
- * WHAT THIS DOES NOT COVER, stated rather than implied. A symlink inside the
- * workspace pointing at the notebook under another name would be followed: both
- * bridges canonicalise after this guard has run, and the guard sees only the
- * path the caller named. A jailed agent cannot create one -- no shell, and no
- * symlink-creating tool on the floor -- so the only author would be the owner,
- * on their own workspace, deliberately. Listings are unaffected either way:
- * both bridges exclude symlinks from the walk.
+ * SYMLINKS. A link inside the workspace pointing at the notebook under another
+ * name is judged where it leads as well as where it says, on every backend
+ * that offers `canonicalPath` (`./hidden-paths-bridge.ts`). Listings skip links
+ * either way: both bridges exclude them from the walk.
  */
 export function hideWriteOnlyWorkspaceFiles(bridge: SandboxFsBridge): SandboxFsBridge {
   return hidePathsFromFsBridge(

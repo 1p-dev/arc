@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import type { SandboxBackendCommandResult } from "./backend.js";
 import { runDockerSandboxShellCommand } from "./docker-backend.js";
 import {
@@ -10,6 +12,7 @@ import {
 import { SandboxFsPathGuard } from "./fs-bridge-path-safety.js";
 import { buildStatPlan, type SandboxFsCommandPlan } from "./fs-bridge-shell-command-plans.js";
 import { buildSandboxFsMounts, resolveSandboxFsPathWithMounts, type SandboxResolvedFsPath } from "./fs-paths.js";
+import { resolveSandboxHostPathViaExistingAncestor } from "./host-paths.js";
 import { listRegularFilesUnderHostPath } from "./list-workspace-files.js";
 import type { SandboxContext, SandboxWorkspaceAccess } from "./types.js";
 
@@ -70,6 +73,14 @@ export type SandboxFsBridge = {
    * be read via readFile, which re-validates the sandbox boundary per file.
    */
   listFiles?(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]>;
+  /**
+   * The container path `filePath` really names: every symlink on the way
+   * resolved, a missing tail kept as named. Throws when the target escapes the
+   * sandbox's mounts, as the operations themselves do.
+   * OPTIONAL: a guard that hides paths (`hidden-paths-bridge.ts`) judges this
+   * spelling too when the backend offers it, so a symlink cannot lead past it.
+   */
+  canonicalPath?(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<string>;
 };
 
 export function createSandboxFsBridge(params: { sandbox: SandboxContext }): SandboxFsBridge {
@@ -263,6 +274,21 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
       size: Number.isFinite(size) ? size : 0,
       mtimeMs: Number.isFinite(mtime) ? mtime : 0,
     };
+  }
+
+  async canonicalPath(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<string> {
+    const target = this.resolveResolvedPath(params);
+    const canonicalHost = resolveSandboxHostPathViaExistingAncestor(target.hostPath);
+    const ordered = [...this.mounts].toSorted((a, b) => b.hostRoot.length - a.hostRoot.length);
+    for (const mount of ordered) {
+      const rel = relativeWithin(resolveSandboxHostPathViaExistingAncestor(mount.hostRoot), canonicalHost, {
+        realpath: false,
+      });
+      if (rel !== null) {
+        return rel ? path.posix.join(mount.containerRoot, rel.split(path.sep).join("/")) : mount.containerRoot;
+      }
+    }
+    throw new Error(`Sandbox path escapes allowed mounts; cannot resolve: ${target.containerPath}`);
   }
 
   async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {

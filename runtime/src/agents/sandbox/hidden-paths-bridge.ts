@@ -20,80 +20,123 @@ import type { SandboxFsBridge, SandboxResolvedPath } from "./fs-bridge.js";
  * path the bridge refuses to resolve is passed through for the bridge to refuse
  * in its own words. A listing entry is judged as the path it names: the listed
  * directory's resolution joined with the entry.
+ *
+ * AND ON WHERE IT REALLY LEADS. A symlink anywhere in the workspace would
+ * otherwise carry a path that passes the rule to a file the rule hides: the
+ * bridges follow links after this check. Once a document converter runs inside
+ * the jail, a bug in it can plant one as the jail's user, so "only the owner
+ * can make a link" no longer holds (A5 review, 2026-10-20). When the backend
+ * offers `canonicalPath`, every operation's target is judged a second time in
+ * its symlink-resolved spelling, and a listing's directory too; the entries of
+ * a listing are regular files (the walk skips links and does not descend into
+ * linked directories), so the resolved directory joined with an entry is where
+ * that file is. A backend without the op keeps the lexical rule alone. What
+ * remains is a race: a link swapped between this check and the bridge's own
+ * read, which needs code running in the jail at that moment.
  */
 export function hidePathsFromFsBridge(
   bridge: SandboxFsBridge,
   isHidden: (resolved: SandboxResolvedPath) => boolean,
 ): SandboxFsBridge {
-  const hidden = (params: { filePath: string; cwd?: string }): boolean => {
+  /** Where `params` leads once links are followed, when that differs from where it says. */
+  const canonicalOf = async (
+    params: { filePath: string; cwd?: string; signal?: AbortSignal },
+    lexical: SandboxResolvedPath,
+  ): Promise<SandboxResolvedPath | undefined> => {
+    if (!bridge.canonicalPath) {
+      return undefined;
+    }
+    let containerPath: string;
+    try {
+      containerPath = await bridge.canonicalPath(params);
+    } catch {
+      // Escaping the mounts is the bridge's refusal, made by the operation itself.
+      return undefined;
+    }
+    return containerPath === lexical.containerPath ? undefined : { relativePath: containerPath, containerPath };
+  };
+
+  const hidden = async (params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<boolean> => {
     let resolved: SandboxResolvedPath;
     try {
       resolved = bridge.resolvePath(params);
     } catch {
       return false;
     }
-    return isHidden(resolved);
+    if (isHidden(resolved)) {
+      return true;
+    }
+    const canonical = await canonicalOf(params, resolved);
+    return canonical !== undefined && isHidden(canonical);
   };
 
   const wrapped: SandboxFsBridge = {
     resolvePath: (params) => bridge.resolvePath(params),
     readFile: async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         throw notPresent(params.filePath, "open");
       }
       return await bridge.readFile(params);
     },
     writeFile: async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         throw notPresent(params.filePath, "open");
       }
       await bridge.writeFile(params);
     },
     mkdirp: async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         throw notPresent(params.filePath, "mkdir");
       }
       await bridge.mkdirp(params);
     },
     remove: async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         throw notPresent(params.filePath, "unlink");
       }
       await bridge.remove(params);
     },
     rename: async (params) => {
-      if (hidden({ filePath: params.from, cwd: params.cwd })) {
+      if (await hidden({ filePath: params.from, cwd: params.cwd, signal: params.signal })) {
         throw notPresent(params.from, "rename");
       }
-      if (hidden({ filePath: params.to, cwd: params.cwd })) {
+      if (await hidden({ filePath: params.to, cwd: params.cwd, signal: params.signal })) {
         throw notPresent(params.to, "rename");
       }
       await bridge.rename(params);
     },
     stat: async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         return null;
       }
       return await bridge.stat(params);
     },
   };
 
-  // Both optional ops stay optional: `summarise_file` branches on
-  // `readFileRange` and `sandbox_search` on `listFiles`, so inventing either
-  // would change what a backend claims it can do.
+  // The optional ops stay optional: `summarise_file` branches on
+  // `readFileRange`, `sandbox_search` on `listFiles`, and a guard wrapped
+  // around this one on `canonicalPath`, so inventing any of them would change
+  // what a backend claims it can do.
   if (bridge.readFileRange) {
     wrapped.readFileRange = async (params) => {
-      if (hidden(params)) {
+      if (await hidden(params)) {
         throw notPresent(params.filePath, "read");
       }
       return await bridge.readFileRange!(params);
     };
   }
+  if (bridge.canonicalPath) {
+    wrapped.canonicalPath = async (params) => await bridge.canonicalPath!(params);
+  }
   if (bridge.listFiles) {
     wrapped.listFiles = async (params) => {
       const files = await bridge.listFiles!(params);
-      const base = listedDirectory(bridge, params);
-      return files.filter((rel) => !isHidden(joinResolved(base, rel)));
+      const dir = { filePath: params.dir ?? ".", cwd: params.cwd, signal: params.signal };
+      const base = listedDirectory(bridge, dir);
+      const canonicalBase = await canonicalOf(dir, base);
+      return files.filter(
+        (rel) => !isHidden(joinResolved(base, rel)) && !(canonicalBase && isHidden(joinResolved(canonicalBase, rel))),
+      );
     };
   }
 
@@ -106,9 +149,9 @@ export function hidePathsFromFsBridge(
  * entries are judged by their own relative spelling, which still carries every
  * segment below the listed directory.
  */
-function listedDirectory(bridge: SandboxFsBridge, params: { dir?: string; cwd?: string }): SandboxResolvedPath {
+function listedDirectory(bridge: SandboxFsBridge, params: { filePath: string; cwd?: string }): SandboxResolvedPath {
   try {
-    return bridge.resolvePath({ filePath: params.dir ?? ".", cwd: params.cwd });
+    return bridge.resolvePath(params);
   } catch {
     return { relativePath: "", containerPath: "" };
   }
