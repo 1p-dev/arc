@@ -32,6 +32,11 @@ import { SANDBOX_PINNED_WALK_PYTHON } from "./fs-bridge-pinned-walk.js";
  * than recursing, writes names as their bytes, and lists nothing for a path
  * that is missing, not a directory or cannot be opened. `stat` answers
  * `missing` for a path through a file as for one that is not there.
+ *
+ * Also: run as `python3 -I`, so the jail user's environment and user site
+ * cannot change what the helper answers; a refusal is one line on stderr,
+ * `<Error>: <reason>`, not a traceback; a file is opened `O_NONBLOCK` so a FIFO
+ * is refused at once instead of blocking the read until the run is cancelled.
  */
 export const SANDBOX_PINNED_READ_PYTHON = [
   SANDBOX_PINNED_WALK_PYTHON,
@@ -44,7 +49,7 @@ export const SANDBOX_PINNED_READ_PYTHON = [
   "        raise OSError(errno.EISDIR, 'not a file', rel_path)",
   "    parent_fd = walk_dir(root_fd, '/'.join(segments[:-1]), False)",
   "    try:",
-  "        fd = os.open(segments[-1], READ_FLAGS, dir_fd=parent_fd)",
+  "        fd = os.open(segments[-1], READ_FLAGS | os.O_NONBLOCK, dir_fd=parent_fd)",
   "    finally:",
   "        os.close(parent_fd)",
   "    info = os.fstat(fd)",
@@ -154,17 +159,20 @@ export const SANDBOX_PINNED_READ_PYTHON = [
   "    else:",
   "        raise RuntimeError('unknown sandbox read operation: ' + operation)",
   "",
-  "root_fd = open_dir(sys.argv[2])",
   "try:",
-  "    run(root_fd)",
-  "finally:",
-  "    os.close(root_fd)",
+  "    root_fd = open_dir(sys.argv[2])",
+  "    try:",
+  "        run(root_fd)",
+  "    finally:",
+  "        os.close(root_fd)",
+  "except OSError as err:",
+  "    sys.exit(type(err).__name__ + ': ' + str(err))",
 ].join("\n");
 
 /** The shell script that runs the helper, its source on fd 3 so stdin stays free. */
 export const SANDBOX_PINNED_READ_SCRIPT = [
   "set -eu",
-  "python3 /dev/fd/3 \"$@\" 3<<'PY'",
+  "python3 -I /dev/fd/3 \"$@\" 3<<'PY'",
   SANDBOX_PINNED_READ_PYTHON,
   "PY",
 ].join("\n");

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "./backend.js";
-import { SANDBOX_PINNED_MUTATION_PYTHON } from "./fs-bridge-mutation-helper.js";
+import { SANDBOX_PINNED_MUTATION_SCRIPT } from "./fs-bridge-mutation-helper.js";
 import { SANDBOX_PINNED_READ_SCRIPT } from "./fs-bridge-pinned-read.js";
 import {
   parseListedFilePaths,
@@ -563,7 +563,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     allowFailure?: boolean;
   }) {
     await this.runRemoteScript({
-      script: ["set -eu", "python3 /dev/fd/3 \"$@\" 3<<'PY'", SANDBOX_PINNED_MUTATION_PYTHON, "PY"].join("\n"),
+      script: SANDBOX_PINNED_MUTATION_SCRIPT,
       args: params.args,
       stdin: params.stdin,
       signal: params.signal,

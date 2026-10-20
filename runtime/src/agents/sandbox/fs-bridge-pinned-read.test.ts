@@ -161,4 +161,42 @@ describe("the pinned read helper", () => {
       expect(run("stat", root, "media/inbound/own/receipt.txt/x")).toMatchObject({ code: 0, out: "missing\n" });
     });
   });
+
+  describe("cannot be steered or stalled from inside the jail", () => {
+    it("ignores the Python environment of whoever runs it", () => {
+      const hook = path.join(root, "..", `${path.basename(root)}-hook`);
+      fs.mkdirSync(hook, { recursive: true });
+      const marker = path.join(hook, "ran");
+      fs.writeFileSync(path.join(hook, "sitecustomize.py"), `open(${JSON.stringify(marker)}, "w").write("x")\n`);
+      try {
+        const result = runWith({ PYTHONPATH: hook }, "read", root, "media/inbound/own/receipt.txt");
+
+        expect(result).toMatchObject({ code: 0, out: "own receipt" });
+        expect(fs.existsSync(marker)).toBe(false);
+      } finally {
+        fs.rmSync(hook, { recursive: true, force: true });
+      }
+    });
+
+    it("refuses a FIFO at once instead of waiting for a writer", () => {
+      const fifo = path.join(root, "media", "inbound", "own", "pipe");
+      expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+
+      const result = run("read", root, "media/inbound/own/pipe");
+
+      expect(result.signal).toBeNull();
+      expect(result.code).not.toBe(0);
+    });
+
+    it("says why in one line, not a traceback", () => {
+      fs.symlinkSync("../other/secret.txt", path.join(root, "media/inbound/own/link.txt"));
+
+      const result = run("read", root, "media/inbound/own/link.txt");
+
+      expect(result.code).not.toBe(0);
+      expect(result.err).not.toContain("Traceback");
+      expect(result.err.trim().split("\n")).toHaveLength(1);
+      expect(result.err).toMatch(/^OSError: \[Errno 40\]/);
+    });
+  });
 });

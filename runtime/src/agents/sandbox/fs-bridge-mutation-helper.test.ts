@@ -3,7 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempDir } from "../../test-helpers/temp-dir.js";
-import { buildPinnedWritePlan, SANDBOX_PINNED_MUTATION_PYTHON } from "./fs-bridge-mutation-helper.js";
+import {
+  buildPinnedWritePlan,
+  SANDBOX_PINNED_MUTATION_PYTHON,
+  SANDBOX_PINNED_MUTATION_SCRIPT,
+} from "./fs-bridge-mutation-helper.js";
 
 function runMutation(args: string[], input?: string) {
   return spawnSync("python3", ["-c", SANDBOX_PINNED_MUTATION_PYTHON, ...args], {
@@ -155,4 +159,27 @@ describe("sandbox pinned mutation helper", () => {
       });
     },
   );
+
+  // Run as `python3 -I`: the environment and user site of whoever runs it
+  // (the jail user, for the SSH bridge) cannot change what it does (A4 review, round 3).
+  it.runIf(process.platform !== "win32")("ignores the Python environment of whoever runs it", async () => {
+    await withTempDir({ prefix: "player-one-mutation-helper-" }, async (root) => {
+      const workspace = path.join(root, "workspace");
+      const hook = path.join(root, "hook");
+      await fs.mkdir(workspace, { recursive: true });
+      await fs.mkdir(hook, { recursive: true });
+      const marker = path.join(hook, "ran");
+      await fs.writeFile(path.join(hook, "sitecustomize.py"), `open(${JSON.stringify(marker)}, "w").write("x")\n`);
+
+      const result = spawnSync(
+        "sh",
+        ["-c", SANDBOX_PINNED_MUTATION_SCRIPT, "moltbot-sandbox-fs", "write", workspace, "", "note.txt", "1"],
+        { input: "hello", encoding: "utf8", env: { ...process.env, PYTHONPATH: hook } },
+      );
+
+      expect(result.status).toBe(0);
+      await expect(fs.readFile(path.join(workspace, "note.txt"), "utf8")).resolves.toBe("hello");
+      await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+  });
 });

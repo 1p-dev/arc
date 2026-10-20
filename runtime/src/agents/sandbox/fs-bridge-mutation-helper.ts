@@ -195,12 +195,24 @@ export const SANDBOX_PINNED_MUTATION_PYTHON = [
   "    raise RuntimeError('unknown sandbox mutation operation: ' + operation)",
 ].join("\n");
 
+/**
+ * The shell script that runs the mutation helper: its source on fd 3, so stdin
+ * stays free for a write's payload bytes, and `python3 -I`, so the environment
+ * and user site of whoever runs it (the jail user, for the SSH bridge) cannot
+ * change what it does (A4 review, round 3).
+ */
+export const SANDBOX_PINNED_MUTATION_SCRIPT = [
+  "set -eu",
+  "python3 -I /dev/fd/3 \"$@\" 3<<'PY'",
+  SANDBOX_PINNED_MUTATION_PYTHON,
+  "PY",
+].join("\n");
+
 function buildPinnedMutationPlan(params: { args: string[]; checks: PathSafetyCheck[] }): SandboxFsCommandPlan {
   return {
     checks: params.checks,
     recheckBeforeCommand: true,
-    // Feed the helper source over fd 3 so stdin stays available for write payload bytes.
-    script: ["set -eu", "python3 /dev/fd/3 \"$@\" 3<<'PY'", SANDBOX_PINNED_MUTATION_PYTHON, "PY"].join("\n"),
+    script: SANDBOX_PINNED_MUTATION_SCRIPT,
     args: params.args,
   };
 }
