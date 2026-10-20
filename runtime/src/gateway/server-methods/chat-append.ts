@@ -38,6 +38,7 @@ import { hasDynamicSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
+import { isChatUiClient } from "../../utils/message-channel.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
@@ -112,7 +113,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "chat.appendMessage": async ({ params, respond, context }: any) => {
+  "chat.appendMessage": async ({ params, respond, context, client }: any) => {
     const p = (params ?? {}) as {
       sessionKey?: string;
       message?: string;
@@ -181,9 +182,10 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     }
 
     try {
-      if (role === "user") {
+      if (role === "user" && isChatUiClient(client?.connect?.client)) {
         // A jailed agent's chat: the operator's web uploads move into the
-        // chat's own folder, where its run can read them.
+        // chat's own folder, where its run can read them. Only the chat UI's
+        // own send.
         const placed = await placeJailedChatWebUploads({ cfg: loadConfig(), sessionKey, message });
         if (placed !== message) {
           displayText = displayText === message ? placed : displayText;

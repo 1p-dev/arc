@@ -49,6 +49,16 @@ vi.mock("../session-utils.js", async (importOriginal) => {
   };
 });
 
+// The jailed-chat web upload placement, as a spy: what is pinned here is WHO
+// the door hands a message to it for, not what it does
+// (`sessions/jailed-chat-web-uploads.test.ts`).
+const placement = vi.hoisted(() => ({
+  place: vi.fn(async ({ message }: { message: string }) => message),
+}));
+vi.mock("../../sessions/jailed-chat-web-uploads.js", () => ({
+  placeJailedChatWebUploads: placement.place,
+}));
+
 const { agentHandlers } = await import("./agent.js");
 const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import("../../player-one-db/database.js");
 const { installUiCards } = await import("../../ui-cards/index.js");
@@ -58,6 +68,18 @@ const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js
 const { GATEWAY_CLIENT_NAMES } = await import("../protocol/client-info.js");
 
 type Runtime = ReturnType<typeof installUiCards>;
+
+/** A manifest naming a web upload, as the browser appends one. */
+const MANIFEST = `<chat-attachments>${JSON.stringify([
+  {
+    workspaceId: "ws-main",
+    path: "attachments/2026/oct/20/plan.pdf",
+    fileName: "plan.pdf",
+    mimeType: "application/pdf",
+    size: 4,
+  },
+])}</chat-attachments>`;
+
 type CardSpecShape = import("../../ui-cards/types.js").CardSpec;
 
 const SESSION = "agent:main:main";
@@ -174,6 +196,7 @@ function card() {
 }
 
 beforeEach(() => {
+  placement.place.mockClear();
   commandSpy.mockReset();
   commandSpy.mockResolvedValue({ runId: "run-1" });
   session.sendPolicy = undefined;
@@ -345,5 +368,30 @@ describe("a card press through the agent door", () => {
       const second = await press({ idempotencyKey: "press-2", uiResponse: uiResponse({ idempotencyKey: "press-2" }) });
       expect(refusal(second)?.details).toMatchObject({ reason: "not_open", state: "pending" });
     });
+  });
+});
+
+describe("the jailed-chat web upload placement at the agent door", () => {
+  it("never sees a card press, whatever its composed text holds", async () => {
+    const respond = await press({ uiResponse: uiResponse({ values: { note: MANIFEST } }) });
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(placement.place).not.toHaveBeenCalled();
+  });
+
+  it("is handed the chat UI's own send", async () => {
+    await press({ message: `Here is the plan\n\n${MANIFEST}` });
+
+    expect(placement.place).toHaveBeenCalledTimes(1);
+    expect(placement.place.mock.calls[0]?.[0]).toMatchObject({ sessionKey: SESSION });
+  });
+
+  it("is not handed another client's send", async () => {
+    await press(
+      { message: `Here is the plan\n\n${MANIFEST}` },
+      { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.CLI } } },
+    );
+
+    expect(placement.place).not.toHaveBeenCalled();
   });
 });

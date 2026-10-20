@@ -21,6 +21,16 @@ const state = vi.hoisted(() => ({
   contexts: [] as MsgContext[],
 }));
 
+// The jailed-chat web upload placement, as a spy: what is pinned here is WHO
+// the door hands a message to it for, not what it does
+// (`sessions/jailed-chat-web-uploads.test.ts`).
+const placement = vi.hoisted(() => ({
+  place: vi.fn(async ({ message }: { message: string }) => message),
+}));
+vi.mock("../../sessions/jailed-chat-web-uploads.js", () => ({
+  placeJailedChatWebUploads: placement.place,
+}));
+
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: vi.fn(),
@@ -83,6 +93,18 @@ type CardSpecShape = import("../../ui-cards/types.js").CardSpec;
 
 const SESSION = "agent:main:main";
 const UI_ID = "ui_abcdefghijklmnopqrst";
+
+/** A manifest naming a web upload, as the browser appends one. */
+const MANIFEST = `<chat-attachments>${JSON.stringify([
+  {
+    workspaceId: "ws-main",
+    path: "attachments/2026/oct/20/plan.pdf",
+    fileName: "plan.pdf",
+    mimeType: "application/pdf",
+    size: 4,
+  },
+])}</chat-attachments>`;
+
 const LIMITS = {
   maxComponents: 120,
   maxDepth: 12,
@@ -172,6 +194,7 @@ function uiResponse(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
+  placement.place.mockClear();
   state.fail = null;
   state.contexts = [];
   fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-ui-response-"));
@@ -298,5 +321,20 @@ describe("a card press through chat.send", () => {
     expect(refusal(node)?.details?.reason).toBe("not_operator");
     expect(state.contexts).toEqual([]);
     expect(runtime.store.get(UI_ID)?.state).toBe("open");
+  });
+});
+
+describe("the jailed-chat web upload placement at the chat.send door", () => {
+  it("never sees a card press, whatever its composed text holds", async () => {
+    const respond = await send({ uiResponse: uiResponse({ values: { note: MANIFEST } }) });
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(placement.place).not.toHaveBeenCalled();
+  });
+
+  it("is handed the chat UI's own send", async () => {
+    await send({ message: `Here is the plan\n\n${MANIFEST}`, idempotencyKey: "send-1" });
+
+    expect(placement.place).toHaveBeenCalledTimes(1);
   });
 });

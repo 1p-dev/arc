@@ -1498,14 +1498,18 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, systemReceiptResult.error));
       return;
     }
-    // A jailed agent's chat: the operator's web uploads move into the chat's
-    // own folder, where its run can read them.
-    const inboundMessage = await placeJailedChatWebUploads({
-      cfg: loadConfig(),
-      sessionKey: rawSessionKey,
-      message: sanitizedMessageResult.message,
-    });
     const chatUiClient = isChatUiClient(client?.connect?.client);
+    // A jailed agent's chat: the operator's web uploads move into the chat's
+    // own folder, where its run can read them. Only the chat UI's own send: a
+    // card press never carries an upload.
+    const inboundMessage =
+      chatUiClient && !uiPress
+        ? await placeJailedChatWebUploads({
+            cfg: loadConfig(),
+            sessionKey: rawSessionKey,
+            message: sanitizedMessageResult.message,
+          })
+        : sanitizedMessageResult.message;
     // What the CALLER declared, kept apart from the default below. chat.send
     // tags every turn `external_user` unless the ACP bridge says otherwise, so
     // the default says nothing about who sent this turn -- only the declaration

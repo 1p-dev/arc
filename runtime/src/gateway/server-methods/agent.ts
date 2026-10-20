@@ -1632,9 +1632,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       typeof routingVoiceMode === "boolean" ||
       routingAccount !== undefined;
 
-    if (resolvedSessionKey) {
+    if (resolvedSessionKey && chatUiClient && !uiPress) {
       // A jailed agent's chat: the operator's web uploads move into the chat's
-      // own folder, where its run can read them.
+      // own folder, where its run can read them. Only the chat UI's own send:
+      // a card press never carries an upload, and a channel's press reaches
+      // this door too.
       message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
     }
     dispatchAgentRunFromGateway({

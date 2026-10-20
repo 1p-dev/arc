@@ -43,13 +43,19 @@ const manifest = (filePath: string) =>
 const SENT = `Here is the plan\n\n${manifest("attachments/2026/oct/20/plan.pdf")}`;
 const PLACED = `Here is the plan\n\n${manifest("media/inbound/0123456789abcdef0123456789abcdef/plan.pdf")}`;
 
-async function append(params: Record<string, unknown>): Promise<{ ok: boolean; payload?: unknown }> {
+const CHAT_UI = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "webchat-ui" } } };
+
+async function append(
+  params: Record<string, unknown>,
+  client: Record<string, unknown> = CHAT_UI,
+): Promise<{ ok: boolean; payload?: unknown }> {
   const handler = (chatAppendHandlers as unknown as Record<string, (options: unknown) => Promise<void>>)[
     "chat.appendMessage"
   ];
   let response: { ok: boolean; payload?: unknown } | undefined;
   await handler?.({
     params,
+    client,
     context: { logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } },
     respond: (ok: boolean, payload?: unknown) => {
       response = { ok, payload };
@@ -90,5 +96,15 @@ describe("a web chat message with attachments", () => {
     expect(response).toMatchObject({ ok: true });
     expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: SESSION, message: SENT }));
     expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({ input: { kind: "user", text: PLACED } });
+  });
+
+  it("leaves another client's append as it was", async () => {
+    await append(
+      { sessionKey: SESSION, role: "user", message: SENT, idempotencyKey: "send-2", startTurn: true },
+      { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "cli" } } },
+    );
+
+    expect(mocks.place).not.toHaveBeenCalled();
+    expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({ input: { kind: "user", text: SENT } });
   });
 });

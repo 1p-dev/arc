@@ -35,10 +35,12 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * before the message came back still loads, and a retried send finds the same
  * copy (`placeInboundFile` reuses a file with the same content).
  *
- * WHO MAY ASK. Only the operator's own entry points call this
- * (`chat.appendMessage`, `agent`, `chat.send`): a manifest there is the
- * browser's. A visitor's words never come through them, so a manifest a visitor
- * typed is never honoured here. Only a regular file under `attachments/` of the
+ * WHO MAY ASK. Only the chat UI's own send calls this, at the three doors the
+ * web chat sends through (`chat.appendMessage`, `agent`, `chat.send`), and
+ * never for a card press (A4 review, round 3): a channel's press reaches the
+ * `agent` door with an operator client, and a press never carries an upload.
+ * A manifest here is the browser's; a visitor's words never come through this,
+ * so a manifest a visitor typed is never honoured. Only a regular file under `attachments/` of the
  * chat agent's own workspace is copied; anything else in a manifest is left as
  * it was. The operator's own files are not held to the visitors' upload quota.
  *
