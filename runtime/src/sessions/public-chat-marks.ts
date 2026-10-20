@@ -175,24 +175,41 @@ let readFailureLogged = false;
  */
 export type PublicMarkRead = "marked" | "unmarked" | "unreadable";
 
+function unreadable(error: unknown): "unreadable" {
+  if (!readFailureLogged) {
+    readFailureLogged = true;
+    log.warn(`evt=public-chat-marks-unreadable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return "unreadable";
+}
+
 function readMark(table: string, column: string, value: string): PublicMarkRead {
   try {
-    return marksDatabase().prepare(`SELECT 1 FROM ${table} WHERE ${column} = ?`).get(value.trim().toLowerCase()) ===
-      undefined
-      ? "unmarked"
-      : "marked";
+    const row = marksDatabase().prepare(`SELECT 1 FROM ${table} WHERE ${column} = ?`).get(value.trim().toLowerCase());
+    return row === undefined ? "unmarked" : "marked";
   } catch (error) {
-    if (!readFailureLogged) {
-      readFailureLogged = true;
-      log.warn(`evt=public-chat-marks-unreadable: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    return "unreadable";
+    return unreadable(error);
   }
 }
 
 /** Was this chat ever a public agent's, as far as the store can say? */
 export function readPublicChatMark(sessionKey: string): PublicMarkRead {
   return readMark(PUBLIC_CHAT_MARKS_TABLE, "session_key", sessionKey);
+}
+
+/**
+ * Every agent ever seen jailed, a deleted one included: for a transcript file
+ * in a session store folder agents share (`transcript-read-gate.ts`).
+ */
+export function listPublicAgentMarks(): string[] | "unreadable" {
+  try {
+    const rows = marksDatabase().prepare(`SELECT agent_id FROM ${PUBLIC_AGENT_MARKS_TABLE}`).all() as Array<{
+      agent_id: string;
+    }>;
+    return rows.map((row) => row.agent_id);
+  } catch (error) {
+    return unreadable(error);
+  }
 }
 
 /** Was this agent ever seen jailed, as far as the store can say? */

@@ -9,16 +9,22 @@
  * hidden by default, fenced on `publicChats: true`, a jailed agent's own chats
  * fenced. A transcript named by its file belongs to the agent whose folder
  * holds it, read after following links, so neither a `../` nor a symbolic link
- * makes a public agent's transcript read as another agent's. A file outside
- * every agent's folder is no agent's chat.
+ * makes a public agent's transcript read as another agent's. A session store
+ * configured outside the agents folder (`session.store`) holds its agents'
+ * transcripts too, so a file there belongs to the agent whose store folder
+ * holds it (review of A3, round 3, S1). A file in neither is no agent's chat.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { relativeWithin, resolvePlayerOneAgentsDir } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { readPublicAgentMark } from "../../sessions/public-chat-marks.js";
-import { publicChatRefusal, publicChatVerdict } from "../../sessions/public-chat.js";
+import { listPublicAgentMarks, readPublicAgentMark } from "../../sessions/public-chat-marks.js";
+import { type PublicChatVerdict, publicChatRefusal, publicChatVerdict } from "../../sessions/public-chat.js";
+import { escapeRegExp } from "../../utils.js";
+import { listAgentIds } from "../agent-scope.js";
 import { historyRecord } from "./sessions-history-format.js";
 import { fencePublicChatReportText, projectPublicChatMessage } from "./sessions-public-chat.js";
 
@@ -32,11 +38,77 @@ function realPath(filePath: string): string {
   }
 }
 
-/** The agent whose folder holds this transcript file, or undefined outside every agent's folder. */
+/** Stands for an agent id in a store template, to find where the id sits in its folder. */
+const AGENT_ID_PLACEHOLDER = "agent-id-placeholder";
+
+/**
+ * For a store template whose folder names the agent (`/data/{agentId}/sessions.json`),
+ * the agent a file sits under, read off its path: a deleted agent's file too.
+ */
+function templateAgentId(store: string, file: string): string | undefined {
+  const parts = path.dirname(resolveStorePath(store, { agentId: AGENT_ID_PLACEHOLDER })).split(AGENT_ID_PLACEHOLDER);
+  if (parts.length !== 2) {
+    return undefined;
+  }
+  const [before, after] = parts;
+  // The folder the agent's segment starts in, and what the template writes
+  // before and after the id.
+  const parent = path.dirname(`${before}x`);
+  const lead = before.slice(parent.length).replace(/^[\\/]+/, "");
+  const shape = new RegExp(`^${escapeRegExp(lead)}([^/]+?)${escapeRegExp(after.replaceAll("\\", "/"))}/.`);
+  const relative = relativeWithin(parent, file);
+  const match = relative ? shape.exec(relative.replaceAll("\\", "/")) : null;
+  return match?.[1] ? normalizeAgentId(match[1]) : undefined;
+}
+
+/**
+ * The agents a transcript file may belong to. One for a file in an agent's
+ * folder, or in the store folder a `session.store` template names by agent.
+ * For a store folder the template shares between agents, every agent whose
+ * store it is, the ones only the marks remember included. None outside them all.
+ */
+export function transcriptFileAgentIds(filePath: string): string[] {
+  const file = realPath(filePath);
+  const relative = relativeWithin(realPath(resolvePlayerOneAgentsDir()), file, { realpath: false });
+  const folderAgent = relative?.split(/[\\/]/)[0];
+  if (folderAgent) {
+    return [normalizeAgentId(folderAgent)];
+  }
+  const cfg = loadConfig();
+  const store = cfg.session?.store;
+  if (!store) {
+    // The default store lives in the agents folder.
+    return [];
+  }
+  const named = templateAgentId(store, file);
+  if (named) {
+    return [named];
+  }
+  const marked = listPublicAgentMarks();
+  const candidates = new Set([...listAgentIds(cfg), ...(marked === "unreadable" ? [] : marked)]);
+  return [...candidates].filter((agentId) => {
+    const within = relativeWithin(path.dirname(resolveStorePath(store, { agentId })), file);
+    return within !== null && within !== "";
+  });
+}
+
+/** The agent a transcript file belongs to, or undefined when it is no agent's chat. */
 export function transcriptFileAgentId(filePath: string): string | undefined {
-  const relative = relativeWithin(realPath(resolvePlayerOneAgentsDir()), realPath(filePath), { realpath: false });
-  const agentId = relative?.split(/[\\/]/)[0];
-  return agentId ? normalizeAgentId(agentId) : undefined;
+  return transcriptFileAgentIds(filePath)[0];
+}
+
+const STRICTNESS: Record<PublicChatVerdict["access"], number> = { visible: 0, fenced: 1, hidden: 2 };
+
+/** The chats one read may be: the key's, when its agent's file it is; else each file agent's. */
+function chatsRead(sessionKey: string | undefined, fileAgents: string[]): Array<{ key: string; fileAgent?: string }> {
+  if (fileAgents.length === 0) {
+    return sessionKey ? [{ key: sessionKey }] : [];
+  }
+  const keyAgent = sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined;
+  if (sessionKey && keyAgent && fileAgents.includes(keyAgent)) {
+    return [{ key: sessionKey, fileAgent: keyAgent }];
+  }
+  return fileAgents.map((fileAgent) => ({ key: `agent:${fileAgent}:transcript`, fileAgent }));
 }
 
 export type ChatReadGate =
@@ -57,29 +129,34 @@ export function gateChatRead(params: {
   transcriptFile?: string;
   optIn: boolean;
 }): ChatReadGate {
-  const fileAgent = params.transcriptFile ? transcriptFileAgentId(params.transcriptFile) : undefined;
+  const fileAgents = params.transcriptFile ? transcriptFileAgentIds(params.transcriptFile) : [];
   // The file's folder names the chat's agent when it lies in one; a file
-  // outside every agent's folder (a session store configured elsewhere) is
-  // still the chat the key names (review of A3, round 2, S1). Only a file with
-  // neither is no agent's chat.
-  const key = fileAgent
-    ? params.sessionKey && resolveAgentIdFromSessionKey(params.sessionKey) === fileAgent
-      ? params.sessionKey
-      : `agent:${fileAgent}:transcript`
-    : params.sessionKey;
-  if (!key) {
+  // outside every agent's folder and store is still the chat the key names
+  // (review of A3, round 2, S1). Only a file with neither is no agent's chat.
+  // A store folder several agents share answers for each, and the strictest
+  // answer stands.
+  const keys = chatsRead(params.sessionKey, fileAgents);
+  let strictest: { key: string; verdict: PublicChatVerdict } | undefined;
+  for (const { key, fileAgent } of keys) {
+    // A file in the folder of an agent that was ever jailed is public: no file
+    // name ties it to one chat with certainty (a later session of a marked
+    // chat, a topic or fork file), so the agent's mark decides (round 2, S2).
+    const agentMark = fileAgent ? readPublicAgentMark(fileAgent) : "unmarked";
+    const verdict = publicChatVerdict({
+      requesterAgentId: params.requesterAgentId,
+      sessionKey: key,
+      optIn: params.optIn,
+      knownPublic: agentMark === "marked" || (agentMark === "unreadable" ? "unreadable" : false),
+    });
+    if (!strictest || STRICTNESS[verdict.access] > STRICTNESS[strictest.verdict.access]) {
+      strictest = { key, verdict };
+    }
+  }
+  if (!strictest) {
     return { kind: "visible" };
   }
-  // A file in the folder of an agent that was ever jailed is public: no file
-  // name ties it to one chat with certainty (a later session of a marked chat,
-  // a topic or fork file), so the agent's mark decides (round 2, S2).
-  const agentMark = fileAgent ? readPublicAgentMark(fileAgent) : "unmarked";
-  const { access, why } = publicChatVerdict({
-    requesterAgentId: params.requesterAgentId,
-    sessionKey: key,
-    optIn: params.optIn,
-    knownPublic: agentMark === "marked" || (agentMark === "unreadable" ? "unreadable" : false),
-  });
+  const { key, verdict } = strictest;
+  const { access, why } = verdict;
   if (access === "hidden") {
     return { kind: "refused", error: publicChatRefusal({ what: "This transcript", sessionKey: key, why }) };
   }

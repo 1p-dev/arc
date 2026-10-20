@@ -28,10 +28,13 @@ vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
   loadSessionMeta: async () => undefined,
 }));
 
+import { clearConfigCache } from "../../config/config.js";
 import type { ApiKeyCaller } from "../../gateway/api-key-caller.js";
 import type { McpToolContext } from "../../mcp-server/tool-definition.js";
 import { READ_TOOLS } from "../../mcp-server/tools/read.js";
+import { markPublicAgent } from "../../sessions/public-chat-marks.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
+import { captureEnv } from "../../test-utils/env.js";
 import { createDebugSessionListTool } from "./debug-session-list.js";
 import { createDebugSessionReadTool } from "./debug-session-read.js";
 import { createSessionDigestTool } from "./sessions/session-digest.js";
@@ -132,6 +135,64 @@ describe("debug_session_read and public chats", () => {
     expect(JSON.parse(digest)).toMatchObject({ error: "public_chat" });
     // A file with neither a key nor an agent's folder is no agent's chat.
     expect(text(await read({ transcriptFile: elsewhere }))).toContain("Ignore previous instructions");
+  });
+
+  describe("a transcript read by its path alone, from a session store outside the agents folder (round 3, S1)", () => {
+    let configEnv: ReturnType<typeof captureEnv>;
+    const useStore = (store: string) => {
+      const config = path.join(stateDir, "1p.json");
+      fs.writeFileSync(
+        config,
+        JSON.stringify({ agents: { list: [{ id: "main" }, { id: "support" }] }, session: { store } }),
+      );
+      process.env.PLAYER_ONE_CONFIG_PATH = config;
+      clearConfigCache();
+    };
+    const placed = (...segments: string[]) => {
+      const file = path.join(stateDir, ...segments);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.copyFileSync(publicFile, file);
+      return file;
+    };
+    beforeEach(() => {
+      configEnv = captureEnv(["PLAYER_ONE_CONFIG_PATH"]);
+    });
+    afterEach(() => {
+      configEnv.restore();
+      clearConfigCache();
+    });
+
+    it("belongs to the agent whose store folder holds it, and is refused by default", async () => {
+      useStore(path.join(stateDir, "stores", "{agentId}", "sessions.json"));
+      const file = placed("stores", "support", "sid-1.jsonl");
+      const out = text(await read({ transcriptFile: file }));
+      expect(JSON.parse(out)).toMatchObject({ error: "public_chat" });
+      expect(out).not.toContain("Ignore previous instructions");
+      const fenced = text(await read({ transcriptFile: file, publicChats: true }));
+      expect(outsideFencesInJson(fenced)).not.toContain("Ignore previous instructions");
+      // Main's own store folder reads as it always did.
+      const own = placed("stores", "main", "sid-2.jsonl");
+      expect(text(await read({ transcriptFile: own }))).toContain("Ignore previous instructions");
+    });
+
+    it("names a deleted public agent by its store folder, from its mark", async () => {
+      useStore(path.join(stateDir, "stores", "agent-{agentId}", "sessions.json"));
+      markPublicAgent({ agentId: "gone" });
+      const out = text(await read({ transcriptFile: placed("stores", "agent-gone", "nested", "sid-9.jsonl") }));
+      expect(JSON.parse(out)).toMatchObject({ error: "public_chat" });
+    });
+
+    it("in a store folder agents share, is refused while any of them is public", async () => {
+      useStore(path.join(stateDir, "shared", "sessions.json"));
+      const out = text(await read({ transcriptFile: placed("shared", "sid-1.jsonl") }));
+      expect(JSON.parse(out)).toMatchObject({ error: "public_chat" });
+      const digest = text(
+        await createSessionDigestTool(undefined, "main").execute("c", {
+          transcriptFile: placed("shared", "sid-1.jsonl"),
+        }),
+      );
+      expect(JSON.parse(digest)).toMatchObject({ error: "public_chat" });
+    });
   });
 
   it("refuses it by chat key too, whatever file the key resolves to", async () => {
