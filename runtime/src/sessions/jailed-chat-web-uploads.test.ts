@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
+import { withChatFoldersOf } from "../agents/sandbox/chat-upload-cleanup.js";
 import { chatUploadFolderName, isAnotherChatsUpload } from "../agents/sandbox/chat-uploads.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
@@ -116,6 +117,27 @@ describe("a web upload in a chat with a jailed agent", () => {
     // Readable in this chat, hidden from every other.
     expect(isAnotherChatsUpload(placed.attachments[0].path, own)).toBe(false);
     expect(isAnotherChatsUpload(placed.attachments[0].path, chatUploadFolderName(VISITOR_CHAT))).toBe(true);
+  });
+
+  it("is copied only in its workspace's chat-folder turn, never beside an eviction or a deletion", async () => {
+    const message = sent([uploaded(JAILED, "attachments/2026/oct/20/plan.pdf")]);
+    const copy = path.join(workspaceOf(JAILED), "media", "inbound", chatUploadFolderName(OPERATOR_CHAT)!);
+    let release!: () => void;
+    // An eviction or a deleted chat's folders going, under way in the agent's workspace.
+    const held = withChatFoldersOf(workspaceOf(JAILED), async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    const placing = placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fs.existsSync(copy)).toBe(false);
+    release();
+    await held;
+    expect(extractAttachmentManifestFromText(await placing).attachments[0].path).toMatch(/^media\/inbound\//);
+    expect(fs.existsSync(copy)).toBe(true);
   });
 
   it("is placed once, however often the send is retried", async () => {

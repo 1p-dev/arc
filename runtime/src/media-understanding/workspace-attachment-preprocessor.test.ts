@@ -10,6 +10,7 @@ vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) =
 }));
 
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { withChatFoldersOf } from "../agents/sandbox/chat-upload-cleanup.js";
 import { chatUploadFolderName } from "../agents/sandbox/chat-uploads.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
@@ -282,6 +283,62 @@ describe("prepareWorkspaceAttachmentInput", () => {
       transcript,
     );
     await expect(fs.stat(path.join(workspaceRoot, "attachments"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("writes a jailed agent's long transcript only in its workspace's chat-folder turn", async () => {
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
+    const sessionKey = "agent:jailbot:main";
+    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+    const folder = path.join(workspaceRoot, "media", "inbound", chatUploadFolderName(sessionKey)!);
+    let release!: () => void;
+    // An eviction or a deleted chat's folders going, under way in the agent's workspace.
+    const held = withChatFoldersOf(workspaceRoot, async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    const preparing = prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-jailed-transcript-turn",
+      sessionKey,
+      message: "Summarise the main claims.",
+      attachments: [reference("interview.m4a", size, "audio/mp4")],
+      cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
+      dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await expect(fs.stat(folder)).rejects.toMatchObject({ code: "ENOENT" });
+    release();
+    await held;
+    expect((await preparing).systemEntry?.data).toMatchObject({ source: "audio-transcript" });
+    expect((await fs.readdir(path.join(folder, "transcripts"))).length).toBe(1);
+  });
+
+  it("never writes a jailed agent's long transcript through a linked chat folder", async () => {
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
+    const sessionKey = "agent:jailbot:main";
+    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+    const elsewhere = path.join(testRoot, "elsewhere");
+    await fs.mkdir(elsewhere);
+    await fs.mkdir(path.join(workspaceRoot, "media"));
+    await fs.symlink(elsewhere, path.join(workspaceRoot, "media", "inbound"));
+
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-jailed-transcript-linked",
+        sessionKey,
+        message: "Summarise the main claims.",
+        attachments: [reference("interview.m4a", size, "audio/mp4")],
+        cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
+        dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
+      }),
+    ).rejects.toMatchObject({ code: "transcript_persist_failed" });
+    expect(await fs.readdir(elsewhere)).toEqual([]);
   });
 
   it("keeps large audio transcripts on the ordinary prompt path when the turn includes an image", async () => {

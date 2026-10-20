@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasNoLinkOnTheWay } from "../../agents/sandbox/chat-folder-links.js";
-import { withChatFoldersOf } from "../../agents/sandbox/chat-upload-cleanup.js";
+import { withChatFoldersOf } from "../../agents/sandbox/chat-folder-queue.js";
 import { admitChatUpload } from "../../agents/sandbox/chat-upload-eviction.js";
 import type { ChatUploadLimits, ChatUploadRefusal } from "../../agents/sandbox/chat-upload-quota.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
@@ -29,9 +29,11 @@ import { getTaggedLogger } from "../../logging/tagged-log.js";
  * the least recently active other chats' folders if that makes room
  * (`chat-upload-eviction.ts`).
  * The measure, the decision and the copy run one at a time per workspace, and
- * never beside a deleted chat's folders going (`withChatFoldersOf`), so two
- * uploads arriving together cannot both take the last of the room. A refusal
- * is a value, never a throw, and is logged once here.
+ * never beside an eviction or a deleted chat's folders going
+ * (`withChatFoldersOf`), so two uploads arriving together cannot both take the
+ * last of the room. A refusal is a value, never a throw, and is logged once
+ * here. Every jailed chat's placement takes the same turn, the operator's
+ * web-upload copy (no quota) included.
  */
 export type PlaceInboundFileParams = {
   source: string;
@@ -45,8 +47,10 @@ export type PlaceInboundFileParams = {
   /** A jailed chat's quota, with the agent it is charged to (for the log line). */
   quota?: { limits: ChatUploadLimits; agentId: string };
   /**
-   * A jailed chat's placement: refuse (code `ELINKEDFOLDER`) when a folder on
-   * the way to `relativeDir` is a link, rather than write wherever it points
+   * A jailed chat's placement, with or without a quota: it runs in the
+   * workspace's chat-folder queue (`agents/sandbox/chat-folder-queue.ts`), and
+   * refuses (code `ELINKEDFOLDER`) when a folder on the way to `relativeDir`
+   * is a link, rather than write wherever it points
    * (`agents/sandbox/chat-folder-links.ts`).
    */
   refuseLinkedFolders?: boolean;
@@ -58,7 +62,7 @@ export type PlaceInboundFileResult = { ok: true; relativePath: string } | { ok: 
 const MAX_NAME_ATTEMPTS = 50;
 
 export async function placeInboundFile(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
-  if (!params.quota) {
+  if (!params.quota && !params.refuseLinkedFolders) {
     return await placeUnderFreeName(params);
   }
   return await withChatFoldersOf(params.workspaceDir, async () => await placeUnderFreeName(params));

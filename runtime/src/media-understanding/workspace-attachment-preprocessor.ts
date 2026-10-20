@@ -5,6 +5,8 @@ import path from "node:path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
+import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
+import { withChatFoldersOf } from "../agents/sandbox/chat-folder-queue.js";
 import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -530,19 +532,37 @@ function safeTranscriptDeliveryId(deliveryId: string): string {
 
 async function persistLargeAudioTranscript(params: {
   workspaceRoot: string;
-  /** Workspace-relative folder the transcript goes to (`transcriptDirectoryFor`). */
-  directory: string;
+  /** Workspace-relative folder the transcript goes to, and whether it is a jailed chat's (`transcriptDirectoryFor`). */
+  directory: TranscriptDirectory;
   deliveryId: string;
   transcript: string;
 }): Promise<{ relativePath: string; bytes: number }> {
-  const relativePath = `${params.directory}/audio-transcript-${safeTranscriptDeliveryId(params.deliveryId)}.txt`;
+  const { directory, jailedChat } = params.directory;
+  const relativePath = `${directory}/audio-transcript-${safeTranscriptDeliveryId(params.deliveryId)}.txt`;
   const filePath = path.join(params.workspaceRoot, ...relativePath.split("/"));
-  try {
+  const write = async () => {
     await writeTextAtomic(filePath, params.transcript, {
       mode: 0o600,
       ensureDirMode: 0o700,
       appendTrailingNewline: true,
     });
+  };
+  try {
+    if (jailedChat) {
+      // A jailed chat's folder: written in its workspace's chat-folder turn,
+      // so an eviction or a deletion never takes it from under the reference
+      // this returns, and never through a link (`agents/sandbox/`).
+      await withChatFoldersOf(params.workspaceRoot, async () => {
+        if (!(await hasNoLinkOnTheWay(params.workspaceRoot, directory))) {
+          throw Object.assign(new Error("a folder on the way to the chat's folder is a link"), {
+            code: "ELINKEDFOLDER",
+          });
+        }
+        await write();
+      });
+    } else {
+      await write();
+    }
   } catch (cause) {
     throw new WorkspaceAttachmentPreparationError(
       "transcript_persist_failed",
@@ -564,9 +584,13 @@ async function persistLargeAudioTranscript(params: {
  * instance cannot name keeps the old place, which its run cannot read: that
  * fails closed rather than open.
  */
-function transcriptDirectoryFor(agentId: string, sessionKey: string): string {
+type TranscriptDirectory = { directory: string; jailedChat: boolean };
+
+function transcriptDirectoryFor(agentId: string, sessionKey: string): TranscriptDirectory {
   const chatDir = isAgentJailed(agentId) ? chatUploadRelativeDir(sessionKey) : undefined;
-  return chatDir ? `${chatDir}/transcripts` : AUDIO_TRANSCRIPT_DIRECTORY;
+  return chatDir
+    ? { directory: `${chatDir}/transcripts`, jailedChat: true }
+    : { directory: AUDIO_TRANSCRIPT_DIRECTORY, jailedChat: false };
 }
 
 function buildLargeTranscriptReferenceMessage(params: {

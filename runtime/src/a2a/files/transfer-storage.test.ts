@@ -18,12 +18,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { withChatFoldersOf } from "../../agents/sandbox/chat-upload-cleanup.js";
+import { chatUploadFolderName } from "../../agents/sandbox/chat-uploads.js";
 import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js";
 import { resetStorageAdmissionForTests, storageOutstandingBytes } from "../../infra/storage-admission.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
+import { loadA2aInstanceIdentity } from "../identity.js";
 import { a2aTransferSetTag, A2A_TRANSFER_INBOX_FOLDER } from "./transfer-destination.js";
 import {
   a2aTransferArrivedRefs,
@@ -39,6 +42,7 @@ import {
 const DEFAULT_AGENT = "main";
 const HOST_AGENT = "transfer-storage-host";
 const OTHER_AGENT = "transfer-storage-other";
+const JAILED_AGENT = "transfer-storage-jailed";
 const SET_ID = "e".repeat(64);
 const FOLDER = `${A2A_TRANSFER_INBOX_FOLDER}/${a2aTransferSetTag(SET_ID)}`;
 
@@ -68,7 +72,14 @@ const hostRoot = () => workspaceOf.get(HOST_AGENT)!.localPath;
 
 beforeAll(async () => {
   env = createA2aTestEnvironment("a2a-transfer-storage-");
-  env.writeAgentsConfig([{ id: DEFAULT_AGENT, default: true }, { id: HOST_AGENT }, { id: OTHER_AGENT }]);
+  // The identity a gateway makes at first boot: it keys a jailed chat's folder name.
+  expect(loadA2aInstanceIdentity().ok).toBe(true);
+  env.writeAgentsConfig([
+    { id: DEFAULT_AGENT, default: true },
+    { id: HOST_AGENT },
+    { id: OTHER_AGENT },
+    { id: JAILED_AGENT, sandbox: { mode: "all" } },
+  ]);
   // Workspaces are PROVISIONED below, which creates directories. Refuse to run
   // unless they fall inside the throwaway home the shared setup installs.
   // Compared as spelled AND as the temp root really is, without `realpath` on
@@ -78,7 +89,7 @@ beforeAll(async () => {
   if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
     throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
   }
-  for (const agentId of [DEFAULT_AGENT, HOST_AGENT, OTHER_AGENT]) {
+  for (const agentId of [DEFAULT_AGENT, HOST_AGENT, OTHER_AGENT, JAILED_AGENT]) {
     const workspace = await workspaceCreate({
       name: `${agentId} workspace`,
       localPath: path.join(env.directory, "workspaces", agentId),
@@ -199,6 +210,36 @@ describe("a file this instance receives", () => {
     expect(fs.readFileSync(path.join(hostRoot(), FOLDER, "book/chapters/one.md"), "utf8")).toBe("chapter one");
     // Never an absolute path: a reference is what crosses into a chat entry.
     expect(published.publishedRef).not.toContain(hostRoot());
+  });
+
+  it("writes a jailed chat's set only in its workspace's chat-folder turn, never beside an eviction or a deletion", async () => {
+    const sessionKey = await chatOf(JAILED_AGENT);
+    const destination = encodeA2aTransferDestination({ sessionKey, setId: SET_ID });
+    const jailedRoot = workspaceOf.get(JAILED_AGENT)!.localPath;
+    const folder = path.join(jailedRoot, A2A_TRANSFER_INBOX_FOLDER, chatUploadFolderName(sessionKey)!);
+    let release!: () => void;
+    // An eviction or a deleted chat's folders going, under way in the agent's workspace.
+    const held = withChatFoldersOf(jailedRoot, async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    const publishing = publishA2aTransferFile({
+      tempPath: partial("a set's file"),
+      relativePath: "one.md",
+      destination,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fs.existsSync(path.join(folder, a2aTransferSetTag(SET_ID), "one.md"))).toBe(false);
+    release();
+    await held;
+    const published = await publishing;
+    if ("ok" in published) {
+      throw new Error(`refused: ${published.reason}`);
+    }
+    expect(fs.readFileSync(path.join(folder, a2aTransferSetTag(SET_ID), "one.md"), "utf8")).toBe("a set's file");
   });
 
   it("answers a publish repeated across a crash as done, and refuses to replace a DIFFERENT file", async () => {

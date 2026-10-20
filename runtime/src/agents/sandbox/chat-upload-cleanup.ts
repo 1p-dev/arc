@@ -2,11 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
-import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { hasNoLinkOnTheWay } from "./chat-folder-links.js";
 import { chatUploadFolderNamer, isChatFolderName } from "./chat-folder-name.js";
+import { withChatFoldersOf } from "./chat-folder-queue.js";
 import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
 
 /**
@@ -39,20 +39,12 @@ import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
  * host racing itself, and even then the reach is a folder named by this
  * chat's digest.
  *
- * ONE AT A TIME. Placement, eviction and deletion of a workspace's chat
- * folders run one at a time (`withChatFoldersOf`), so a deletion never removes
- * a folder a placement is measuring or writing into.
+ * ONE AT A TIME. Every writer into a workspace's chat folders, eviction and
+ * deletion run one at a time (`withChatFoldersOf`, `chat-folder-queue.ts`), so
+ * a deletion never removes a file a writer is placing.
  */
 
-const chatFolderQueue = new KeyedAsyncQueue();
-
-/**
- * Run `task` while nothing else places into, evicts from or deletes this
- * workspace's chat folders. Not reentrant: a task must not ask again.
- */
-export async function withChatFoldersOf<T>(workspaceDir: string, task: () => Promise<T>): Promise<T> {
-  return await chatFolderQueue.enqueue(path.resolve(workspaceDir), task);
-}
+export { withChatFoldersOf };
 
 export type ChatFolderRemoval =
   | { ok: true; removed: number }

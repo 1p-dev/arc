@@ -46,6 +46,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { isChatFolderName } from "../../agents/sandbox/chat-folder-name.js";
+import { withChatFoldersOf } from "../../agents/sandbox/chat-folder-queue.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import {
   AgentProtectedPathError,
@@ -65,6 +67,7 @@ import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { resolveAccessibleRef, structuralPathRefusal } from "../../workspaces/tools/shared.js";
 import { resolveA2aTransferDestination } from "./transfer-destination.js";
+import { A2A_TRANSFER_INBOX_FOLDER } from "./transfer-inbox-folder.js";
 
 const refuse = (reason: TransferRefusal["reason"]): TransferRefusal => ({ ok: false, reason });
 
@@ -352,12 +355,20 @@ export async function publishA2aTransferFile(p: {
     return refuse("destination_unavailable");
   }
   try {
-    const written = await writeWorkspaceFileFromLocalPath(
-      { provider: "local", uri: landing.workspaceRoot },
-      landing.path,
-      p.tempPath,
-      false,
-    );
+    const commit = async () =>
+      await writeWorkspaceFileFromLocalPath(
+        { provider: "local", uri: landing.workspaceRoot },
+        landing.path,
+        p.tempPath,
+        false,
+      );
+    // A jailed chat's set (`inbox/<chat>/<set>/`) is written in its workspace's
+    // chat-folder turn, so an eviction or a deleted chat's folders going never
+    // takes a file from under the reference this returns
+    // (`agents/sandbox/chat-folder-queue.ts`).
+    const written = isJailedChatInboxPath(landing.path)
+      ? await withChatFoldersOf(landing.workspaceRoot, commit)
+      : await commit();
     return publishedRef(landing, written.path);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
@@ -369,4 +380,10 @@ export async function publishA2aTransferFile(p: {
     // filesystem may get over is retryable, inside the component's bounded attempts.
     return refuse(code ? "unavailable" : "destination_unavailable");
   }
+}
+
+/** `inbox/<chat>/...`: the shape a jailed chat's set folder has, and no other set's (`a2aTransferInboxFolder`). */
+function isJailedChatInboxPath(relativePath: string): boolean {
+  const [root, folder] = relativePath.split("/");
+  return root === A2A_TRANSFER_INBOX_FOLDER && folder !== undefined && isChatFolderName(folder);
 }
