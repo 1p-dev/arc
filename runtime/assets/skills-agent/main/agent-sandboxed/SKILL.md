@@ -83,7 +83,7 @@ call time — the floor is fixed and narrow:
 
 - **`read`**: its own workspace only. The sandbox fs-bridge blocks absolute, parent and symlink escapes. Shared workspaces are not visible here; `sandbox_search_get_file` serves them separately.
 - **`summarise_file`**: bounded summarisation of files the agent can already read.
-- **`timer`**, **`todo`** and **`oc_context_usage`**: caller-session-only support tools. They cannot inspect or alter another session.
+- **`todo`** and **`oc_context_usage`**: caller-session-only support tools. They cannot inspect or alter another session.
 - **`sandbox_search`** — own-workspace filename + content search.
 - **`sandbox_memory_search`** — semantic search over the memory systems the
   agent is granted (its knowledge base). Runs host-side; Fold credentials
@@ -107,7 +107,7 @@ call time — the floor is fixed and narrow:
   external action, each a fixed verb with a fixed input shape (see
   `agent-tools-sandboxed`).
 
-Not in the floor, by design: shell/exec, file writes/edits, `serve_file` (it took arbitrary host paths), internal `context_search`, web access, loading global skills, spawning agents, the vault, and `operator_notify`: every turn of a jailed agent is a member of the public's, so a push to you would be theirs to word and repeat. What the agent meets reaches you through `suggestion_record`, and nothing reaches you in real time. Adding to the floor is an owner decision made through a `sandbox_` tool, never a broadening of the base.
+Not in the floor, by design: shell/exec, file writes/edits, `serve_file` (it took arbitrary host paths), internal `context_search`, web access, loading global skills, spawning agents, the vault, `operator_notify` and `timer`. Every turn of a jailed agent is a member of the public's, so a push to you would be theirs to word and repeat, and a timer would be a paid turn they could schedule. What the agent meets reaches you through `suggestion_record`, and nothing reaches you in real time. Adding to the floor is an owner decision made through a `sandbox_` tool, never a broadening of the base.
 
 ## Use it for
 

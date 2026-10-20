@@ -50,7 +50,8 @@ describe("the sandbox jail floor", () => {
       // owner-only, so a stranger's turn never sees it, and it is never on a
       // public link. Here because the operator can ask any agent.
       "team_chat_display",
-      "timer",
+      // `timer` left 2026-10-20 (operator ruling): a paid turn a visitor could
+      // schedule, its system message returning as a system entry.
       "todo",
       // Added 2026-10-08 (planning/ui-cards DECISIONS 48): how a jailed agent
       // asks, a card in its own chat. Built-in templates only, so no saved

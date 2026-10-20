@@ -171,7 +171,7 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
   const jailInputs = (over: Partial<ToolVisibilityTurnInputs>): ToolVisibilityTurnInputs => ({
     agentId: "jailed",
     isSandbox: true,
-    effective: { forceLoaded: ["read", "summarise_file", "sandbox_probe", "timer"], hinted: [] },
+    effective: { forceLoaded: ["read", "summarise_file", "sandbox_probe", "todo"], hinted: [] },
     allowlist: null,
     toolPolicy: null,
     loadedTools: [],
@@ -183,24 +183,24 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
   it("keeps the whole kernel when no persisted allowlist exists", () => {
     expect(
       resolveTurnAllowList(jailInputs({ sandboxFloor: { persistedAllow: [], deny: [] } })),
-    ).toEqual(["read", "summarise_file", "sandbox_probe", "timer"]);
+    ).toEqual(["read", "summarise_file", "sandbox_probe", "todo"]);
   });
 
   it("clamps the kernel to the persisted allowlist, keeping sandbox_ dynamics, kernel order first", () => {
     expect(
       resolveTurnAllowList(
         jailInputs({
-          sandboxFloor: { persistedAllow: ["read", "timer", "suggestion_record"], deny: [] },
+          sandboxFloor: { persistedAllow: ["read", "todo", "suggestion_record"], deny: [] },
         }),
       ),
-    ).toEqual(["read", "sandbox_probe", "timer", "suggestion_record"]);
+    ).toEqual(["read", "sandbox_probe", "todo", "suggestion_record"]);
   });
 
   it("deny always wins, even over the persisted allowlist and the kernel", () => {
     expect(
       resolveTurnAllowList(
         jailInputs({
-          sandboxFloor: { persistedAllow: ["read", "timer"], deny: ["timer", "sandbox_probe"] },
+          sandboxFloor: { persistedAllow: ["read", "todo"], deny: ["todo", "sandbox_probe"] },
         }),
       ),
     ).toEqual(["read"]);
@@ -229,7 +229,7 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
       "read",
       "summarise_file",
       "sandbox_probe",
-      "timer",
+      "todo",
     ]);
   });
 });
@@ -343,12 +343,12 @@ describe("the run tool plan the decider produces", () => {
     const jailed = planInputs({
       agentId: "jailed",
       isSandbox: true,
-      effective: { forceLoaded: ["read", "sandbox_probe", "timer"], hinted: [] },
+      effective: { forceLoaded: ["read", "sandbox_probe", "todo"], hinted: [] },
       allowlist: null,
-      sandboxFloor: { persistedAllow: ["read", "timer"], deny: [] },
+      sandboxFloor: { persistedAllow: ["read", "todo"], deny: [] },
     });
     expect(resolveTurnToolPlan(jailed, flagged)).toBe(INERT_RUN_TOOL_PLAN);
     expect(resolveTurnAllowList(jailed, flagged)).toEqual(resolveTurnAllowList(jailed));
-    expect(resolveTurnAllowList(jailed, flagged)).toEqual(["read", "sandbox_probe", "timer"]);
+    expect(resolveTurnAllowList(jailed, flagged)).toEqual(["read", "sandbox_probe", "todo"]);
   });
 });

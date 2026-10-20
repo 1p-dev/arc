@@ -2,11 +2,13 @@ import { Type } from "@sinclair/typebox";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { optionalStringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { resolveInternalSessionKey, resolveMainAliasTargetKey, resolveMainSessionAlias } from "./sessions-helpers.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 const MIN_DELAY_SECONDS = 2;
 const MAX_REPEAT_COUNT = 10;
@@ -100,8 +102,9 @@ function timerName(uiMessage: string): string {
 
 /**
  * Collect this chat's timers: sessionInput cron jobs bound to the caller's
- * resolved session key. The timer tool is available to every ordinary role
- * (including sandbox), so cancel/list must never see another session's jobs.
+ * resolved session key. The timer tool is available to every ordinary role,
+ * so cancel/list must never see another session's jobs. A sandboxed agent
+ * does not have it (operator ruling, 2026-10-20), and the tool refuses one.
  */
 async function listChatTimers(params: {
   callGateway: typeof callGatewayTool;
@@ -141,6 +144,12 @@ function describeTimer(job: TimerCronJob) {
   };
 }
 
+function jailedTimerRefusal(): PlatformRefusalError {
+  return new PlatformRefusalError(
+    "timer is not available to a sandboxed agent. Answer in this turn, or record a follow-up for the owner with suggestion_record.",
+  );
+}
+
 export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps): AnyAgentTool {
   const callGateway = deps?.callGatewayTool ?? callGatewayTool;
   const nowMs = deps?.nowMs ?? (() => Date.now());
@@ -175,6 +184,14 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
         requesterInternalKey: rawSessionKey,
         mainTargetKey,
       });
+
+      // A sandboxed agent does not have this tool (operator ruling,
+      // 2026-10-20): every action is refused for its chats, set, list and
+      // cancel alike. The floor, the ceiling and every turn's allow list leave
+      // it out; this is the refusal for a path that did not.
+      if (isAgentJailed(resolveSessionAgentId({ sessionKey, config: cfg }))) {
+        throw jailedTimerRefusal();
+      }
 
       if (action === "list") {
         const timers = await listChatTimers({ callGateway, sessionKey });

@@ -758,13 +758,11 @@ export function getEffectiveToolsConfig(
   // ordinary agent also holds `ui_update`. A discoverable card tool was found
   // by tools_search and then passed over on the first live run (2026-10-08).
   // A sandboxed agent holds `ui_show` alone (SANDBOX_BUILTINS), named here too
-  // so an agent whose stored list predates it still gets it.
+  // so an agent whose stored list predates it still gets it, and no `timer`
+  // (operator ruling, 2026-10-20: its callbacks are paid turns a visitor could
+  // schedule).
   const universallyRequired =
-    agentId === "passthrough"
-      ? []
-      : isSandbox
-        ? ["todo", "timer", "ui_show"]
-        : ["todo", "timer", "ui_show", "ui_update"];
+    agentId === "passthrough" ? [] : isSandbox ? ["todo", "ui_show"] : ["todo", "timer", "ui_show", "ui_update"];
   const universallyRequiredVault = !isSandbox && agentId !== "passthrough" ? ["oc_vault"] : [];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");

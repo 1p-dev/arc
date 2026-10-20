@@ -115,8 +115,10 @@ export async function start(state: CronServiceState) {
   startSessionReaper(state);
 
   const startupInterruptedJobIds = new Set<string>();
+  let droppedOnStart: string[] = [];
   await locked(state, async () => {
     await ensureLoaded(state, { skipRecompute: true });
+    droppedOnStart = dropJobsOnStart(state);
     const jobs = state.store?.jobs ?? [];
     for (const job of jobs) {
       if (typeof job.state.runningAtMs === "number") {
@@ -128,10 +130,14 @@ export async function start(state: CronServiceState) {
         startupInterruptedJobIds.add(job.id);
       }
     }
-    if (startupInterruptedJobIds.size > 0) {
+    if (startupInterruptedJobIds.size > 0 || droppedOnStart.length > 0) {
       await persist(state);
     }
   });
+  for (const jobId of droppedOnStart) {
+    unlinkScheduledTaskFromProjects(state, jobId);
+    emit(state, { jobId, action: "removed" });
+  }
 
   // Load-governor safe mode (#138 Phase 4): after a probable-OOM boot the
   // missed-jobs replay is exactly the workload rebuild we must not do. Skip
@@ -174,6 +180,38 @@ export async function start(state: CronServiceState) {
       "cron: started",
     );
   });
+}
+
+/**
+ * Remove the jobs `deps.dropOnStart` names, under the start's lock and before
+ * the catch-up, so none of them runs once more on the way out. Returns their
+ * ids. Logs ids and the reason, never a payload.
+ */
+function dropJobsOnStart(state: CronServiceState): string[] {
+  const decide = state.deps.dropOnStart;
+  if (!decide || !state.store) {
+    return [];
+  }
+  const dropped: string[] = [];
+  state.store.jobs = state.store.jobs.filter((job) => {
+    let reason: string | undefined;
+    try {
+      reason = decide(job);
+    } catch (err) {
+      state.deps.log.warn(
+        { jobId: job.id, error: String(err) },
+        "cron: could not decide whether to drop a job on start; kept",
+      );
+      return true;
+    }
+    if (!reason) {
+      return true;
+    }
+    state.deps.log.info({ jobId: job.id, agentId: job.agentId, reason }, "cron: removed a job on start");
+    dropped.push(job.id);
+    return false;
+  });
+  return dropped;
 }
 
 export function stop(state: CronServiceState) {

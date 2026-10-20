@@ -142,11 +142,11 @@ describe("a turn on a public link", () => {
   it("narrows the jail and never widens it: a tool the jail denies stays denied with the switch on", () => {
     const restored = resolveTurnAllowList(
       turn({
-        sandboxFloor: { persistedAllow: [...SANDBOX_BUILTINS], deny: ["timer", "read"] },
+        sandboxFloor: { persistedAllow: [...SANDBOX_BUILTINS], deny: ["ui_show", "read"] },
         openTurn: { restoreWithheldTools: true },
       }),
     );
-    expect(restored).not.toContain("timer");
+    expect(restored).not.toContain("ui_show");
     expect(restored).not.toContain("read");
   });
 
@@ -192,8 +192,8 @@ describe("THE EMPTY-LIST TRAP: an empty allow list means 'no filter' at the atte
   it("answers the same way when the jail's own list leaves an open turn nothing", () => {
     const decided = resolveTurnAllowList(
       turn({
-        effective: { forceLoaded: ["timer"], hinted: [] },
-        sandboxFloor: { persistedAllow: ["timer"], deny: [] },
+        effective: { forceLoaded: ["ui_show"], hinted: [] },
+        sandboxFloor: { persistedAllow: ["ui_show"], deny: [] },
         openTurn: { restoreWithheldTools: false },
       }),
     );

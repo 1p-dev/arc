@@ -211,7 +211,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `team_chat_display` | Read or set how messages between agents show in the operator's chats, for the whole instance: show (every card), compact (each run folds into one line) or hide (a small marker). | deferred | - | coordinator, main, sandbox, support, worker | floor |
 | `teammate` | Start a new chat with an agent or send an explicit message to an exact existing agent session. | core | `job-admin`, `sessions`, `teammates` | coordinator, main, worker | - |
 | `teammate_inbox` | Legacy audit view of job messages. | deferred | `teammates` | coordinator, main, worker | - |
-| `timer` | Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run. | core | - | coordinator, main, sandbox, support, worker | floor |
+| `timer` | Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run. | core | - | coordinator, main, support, worker | - |
 | `todo` | View or replace the TODO list for the CURRENT conversation. | deferred | - | coordinator, main, sandbox, support, worker | floor |
 | `tool_create` | Author a new dynamic tool that sandboxed agents can call. | deferred | - | main | - |
 | `tool_list` | Return the catalogue of dynamic tools currently registered, with their targeting, version, and creation metadata. | deferred | - | main | - |
@@ -336,7 +336,7 @@ The rest of an agent's allowed surface is deferred: it is found with `tools_sear
 | `main` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 | `passthrough` | none |
 | `support` | `skills_load`, `tools_load`, `save_memory`, `todo`, `read`, `timer`, `ui_show` |
-| `support`, sandboxed | `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `ui_show`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
+| `support`, sandboxed | `read`, `summarise_file`, `todo`, `oc_context_usage`, `ui_show`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
 | `worker` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 
 ## Core sections

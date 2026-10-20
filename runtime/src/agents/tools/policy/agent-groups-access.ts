@@ -289,9 +289,6 @@ export const SANDBOX_BUILTINS = [
   // and throws `file_path_outside_workspace` otherwise
   // (runtime summarise-file-tool.ts).
   "summarise_file",
-  // Schedules a bounded callback into the caller's OWN current chat. No host
-  // path, no other session.
-  "timer",
   // Caller-scoped session metadata only.
   "todo",
   // Zero-param, reads the caller's own session usage.
@@ -385,6 +382,12 @@ export const SANDBOX_BUILTINS = [
  *   escalation. What a jailed agent meets reaches the owner through
  *   `suggestion_record`, which the owner reads as a visitor's words, on their
  *   own time.
+ * - `timer` -- operator ruling, 2026-10-20. Its callback is a paid turn a
+ *   visitor can schedule, with no cap on how far ahead or how many, and its
+ *   `system_message` comes back into the chat as a system entry, which carries
+ *   more weight than the visitor's own words did. Timers set before the ruling
+ *   are dropped when the cron service starts
+ *   (`agents/sandbox/jailed-timers.ts`).
  *
  * DO NOT rename these built-ins to `sandbox_*`. `read` (and only `read`, here)
  * is a core tool, which is what makes `stripPluginOnlyAllowlist`

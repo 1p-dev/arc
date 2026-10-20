@@ -279,8 +279,9 @@ describe("getEffectiveToolsConfig", () => {
       "jailed",
       true,
     );
-    // ui_show even when the stored list predates it (DECISIONS 48: cards replace user_prompt).
-    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer", "ui_show"]);
+    // ui_show even when the stored list predates it (DECISIONS 48: cards replace user_prompt),
+    // and no timer (operator ruling, 2026-10-20).
+    expect(resolved.forceLoaded).toEqual(["read", "todo", "ui_show"]);
     expect(resolved.forceLoaded).not.toContain("oc_vault");
     expect(resolved.forceLoaded).not.toContain("ui_update");
   });

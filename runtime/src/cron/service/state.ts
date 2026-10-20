@@ -153,6 +153,14 @@ export type CronServiceDeps = {
    * ticks instead). Fail-open: absent or throwing means "run the catch-up".
    */
   skipStartupCatchup?: () => boolean;
+  /**
+   * Jobs to remove when the service starts, before the missed-job catch-up can
+   * run any of them: a reason for a job to drop, or undefined to keep it. The
+   * gateway wires the timers of sandboxed agents' chats here (operator ruling,
+   * 2026-10-20; `agents/sandbox/jailed-timers.ts`). A throw keeps the job: a
+   * predicate that fails must not cost an operator their schedules.
+   */
+  dropOnStart?: (job: CronJob) => string | undefined;
 };
 
 export type CronServiceDepsInternal = Omit<CronServiceDeps, "nowMs"> & {

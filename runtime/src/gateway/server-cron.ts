@@ -1,4 +1,5 @@
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { jailedAgentTimerDropReason } from "../agents/sandbox/jailed-timers.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { installBackupAdapters, type ScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -456,6 +457,9 @@ export function buildGatewayCronService(params: {
       });
     },
     skipStartupCatchup: () => isSafeModeActive(),
+    // Timers set in sandboxed agents' chats before `timer` left the jail
+    // (operator ruling, 2026-10-20): removed before the catch-up can run one.
+    dropOnStart: (job) => jailedAgentTimerDropReason(job),
     planGovernorDeferral: ({ jobs, nowMs }) => {
       // Partition exemptions FIRST: a tick whose due batch is entirely
       // exempt must not consult (and thus not count) a governor decision —

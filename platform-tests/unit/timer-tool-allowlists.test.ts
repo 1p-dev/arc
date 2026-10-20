@@ -21,20 +21,22 @@ const EMPTY_CONFIG: PromptConfig = {
 };
 
 describe("timer tool policy", () => {
-  it("allows and advertises timer to every ordinary role, including sandbox", () => {
-    for (const tools of [
-      TOOLS_ANY_ACTIVE,
-      MAIN_EXTRA_TOOLS,
-      COORDINATOR_TOOLS,
-      WORKER_TOOLS,
-      SUPPORT_TOOLS,
-      SANDBOX_BUILTINS,
-    ]) {
+  it("allows and advertises timer to every ordinary role", () => {
+    for (const tools of [TOOLS_ANY_ACTIVE, MAIN_EXTRA_TOOLS, COORDINATOR_TOOLS, WORKER_TOOLS, SUPPORT_TOOLS]) {
       expect(tools).toContain("timer");
     }
     expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).toContain("timer");
-    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "support-1", true).forceLoaded).toContain("timer");
     expect(getTool("timer")?.source).toBe("player-one");
+  });
+
+  it("keeps timer off a sandboxed agent (operator ruling, 2026-10-20)", () => {
+    // Its callbacks are paid turns a public visitor could schedule, and its
+    // system message comes back as a system entry.
+    expect(SANDBOX_BUILTINS).not.toContain("timer");
+    expect(getEffectiveToolsConfig(EMPTY_CONFIG, "support-1", true).forceLoaded).not.toContain("timer");
+    // Even a stored prompt config that still names it.
+    const stale = { ...EMPTY_CONFIG, tools: { forceLoaded: ["read", "timer"], hinted: [] } };
+    expect(getEffectiveToolsConfig(stale, "support-1", true).forceLoaded).not.toContain("timer");
   });
 
   it("keeps timer out of Engram and passthrough", () => {

@@ -93,16 +93,15 @@ export const OPEN_TURN_TOOLS: readonly string[] = [
 
 /**
  * On the floor and WITHHELD from a public link, each for its own reason
- * (`planning/a2a-agent-sharing/docs/open-publications.md`): `timer` schedules
- * paid turns no limit can see, `ui_show` has no renderer on the other end,
- * `suggestion_record` is the write half of a read-back through the owner,
- * `call_say` speaks on the owner's phone line, and the other two are out
- * because they are not in. One per-publication switch restores all six
- * together. (`operator_notify` was the seventh until the operator ruled it off
- * the jail altogether, 2026-10-20.)
+ * (`planning/a2a-agent-sharing/docs/open-publications.md`): `ui_show` has no
+ * renderer on the other end, `suggestion_record` is the write half of a
+ * read-back through the owner, `call_say` speaks on the owner's phone line,
+ * and the other two are out because they are not in. One per-publication
+ * switch restores all five together. (`operator_notify` and `timer` were on
+ * this list until the operator ruled them off the jail altogether,
+ * 2026-10-20.)
  */
 export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
-  "timer",
   "todo",
   "ui_show",
   "onboarding_complete",

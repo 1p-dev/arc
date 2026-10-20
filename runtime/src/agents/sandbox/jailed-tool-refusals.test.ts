@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { createOperatorNotifyTool } from "../tools/operator/notify.js";
+import { createTimerTool } from "../tools/timer-tool.js";
 import { isThrownPlatformRefusal } from "../tools/tool-refusal.js";
 
 const { notifyOperator } = vi.hoisted(() => ({
@@ -66,5 +67,42 @@ describe("operator_notify", () => {
       message: "the build is red",
     });
     expect(notifyOperator).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("timer", () => {
+  const callGatewayTool = vi.fn(async (method: string) =>
+    method === "cron.list"
+      ? { jobs: [], nextOffset: null }
+      : { id: "job-1", state: { nextRunAtMs: Date.now() + 60_000 } },
+  );
+  const timerFor = (agentId: string, sessionKey: string) =>
+    createTimerTool({ agentSessionKey: sessionKey, config: {} }, { callGatewayTool: callGatewayTool as never });
+  const SET = {
+    system_message: "Ask them again whether the refund went through.",
+    ui_message: "Checking",
+    delay_seconds: 60,
+  };
+
+  beforeEach(() => {
+    callGatewayTool.mockClear();
+  });
+
+  it("refuses every action for a jailed agent's chat and schedules nothing", async () => {
+    const tool = timerFor(JAILED, `agent:${JAILED}:telegram:direct:4711`);
+    for (const args of [SET, { action: "list" }, { action: "cancel", timer_id: "job-1" }]) {
+      const err = await refusal(() => tool.execute("call-3", args));
+      expect(isThrownPlatformRefusal(err), JSON.stringify(args)).toBe(true);
+    }
+    expect(callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("still schedules for an agent out of the jail (the control)", async () => {
+    await timerFor(ORDINARY, `agent:${ORDINARY}:main`).execute("call-4", SET);
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.add",
+      expect.anything(),
+      expect.objectContaining({ agentId: ORDINARY }),
+    );
   });
 });

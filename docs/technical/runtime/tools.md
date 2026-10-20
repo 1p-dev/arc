@@ -60,7 +60,7 @@ Every non-jailed agent keeps a small discovery kernel force-loaded (`teammate`, 
 
 ## Sandboxed agents
 
-A sandboxed agent is pinned to the `support` group regardless of its role, and stored overrides cannot widen it. Its surface is the jail floor `SANDBOX_BUILTINS`: workspace-jailed reads and search, its own timers and todos, `suggestion_record` and the sandbox knowledge proxies. It has no `operator_notify` (operator ruling, 2026-10-20). It has no `tools_load`, its hint rows are suppressed, and its advertised list is the persisted jail allowlist rather than a role kernel, so nothing can be attached later and a narrowed jail never advertises what the invoke gate would refuse. Custom tools granted to a jailed agent must carry the `sandbox_` prefix. See [Sandboxed agents](../subsystems/sandbox.md).
+A sandboxed agent is pinned to the `support` group regardless of its role, and stored overrides cannot widen it. Its surface is the jail floor `SANDBOX_BUILTINS`: workspace-jailed reads and search, its own todos, `suggestion_record` and the sandbox knowledge proxies. It has no `operator_notify` and no `timer` (operator ruling, 2026-10-20). It has no `tools_load`, its hint rows are suppressed, and its advertised list is the persisted jail allowlist rather than a role kernel, so nothing can be attached later and a narrowed jail never advertises what the invoke gate would refuse. Custom tools granted to a jailed agent must carry the `sandbox_` prefix. See [Sandboxed agents](../subsystems/sandbox.md).
 
 ## Where it is changed
 
