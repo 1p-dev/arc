@@ -55,9 +55,15 @@ export async function openPrivateFile(filePath: string): Promise<FileHandle | nu
   return handle;
 }
 
-/** Streams the open file, whole or one range; the stream closes the file when it ends or fails. */
-function streamOpenFile(file: OpenFile, res: ServerResponse, range?: { start: number; end: number }): void {
-  pipeline(file.handle.createReadStream(range ?? { start: 0 }), res, () => {
+/**
+ * Streams `[start, end]` of the open file; the stream closes the file when it
+ * ends or fails. The end is always given, so the body is bounded to what the
+ * length header promised: a file that grew after its size was read does not
+ * spill extra bytes onto a keep-alive socket, where they would sit in front of
+ * the next response. The caller never streams an empty range (`end >= start`).
+ */
+function streamOpenFile(file: OpenFile, res: ServerResponse, start: number, end: number): void {
+  pipeline(file.handle.createReadStream({ start, end }), res, () => {
     // A client that went away mid-stream: the stream, and with it the file, is closed already.
   });
 }
@@ -86,8 +92,14 @@ export async function answerFromOpenFile(
     }
     if (!rangeHeader) {
       res.writeHead(200, { ...answer.headers, "Content-Length": file.size });
+      if (file.size === 0) {
+        // No stream for an empty file: a read stream with end -1 throws, and
+        // `{ start: 0 }` would run to EOF and could spill bytes a grow added.
+        res.end();
+        return;
+      }
       streaming = true;
-      streamOpenFile(file, res);
+      streamOpenFile(file, res, 0, file.size - 1);
       return;
     }
     // Through the shared parser (`./byte-range.ts`), which is where this route's own two defects were fixed: a
@@ -105,7 +117,7 @@ export async function answerFromOpenFile(
       "Content-Range": satisfiedContentRange(start, end, file.size),
     });
     streaming = true;
-    streamOpenFile(file, res, { start, end });
+    streamOpenFile(file, res, start, end);
   } finally {
     if (!streaming) {
       await file.handle.close();
