@@ -551,8 +551,9 @@ async function prepareSource(
   let extracted: ByteReader | undefined;
   try {
     if (conversion.where === "sandbox") {
-      // The file is converted where it lies in the sandbox; only the Markdown,
-      // bounded by the sandbox's output limit, comes back to the host.
+      // The file is converted where it lies in the sandbox, at the path the
+      // bridge resolved and checked above (the script refuses any other route
+      // to it); only the Markdown, bounded by the output limit, comes back.
       await closeRaw();
       const markdown = await convertDocumentInSandbox({
         run: conversion.run,

@@ -75,8 +75,11 @@ const EXIT = {
  * success stdout is the Markdown and nothing else.
  *
  * The source is canonicalised and must still be a regular, singly linked file
- * under the canonical workspace root: the bridge checked it a moment ago, and
- * this closes the gap between that check and the converter opening it.
+ * under the canonical workspace root, reached by the very path the bridge
+ * resolved and checked: no symlink below the root, so the converter never
+ * opens a file the bridge hides (another chat's upload folder, a write-only
+ * file) through a link. That also closes the gap between the bridge's check
+ * and the converter opening the file.
  * MarkItDown first, pdftotext for a PDF when MarkItDown is absent, as on the
  * host. Python ignores SIGXFSZ and fails with EFBIG instead, so an output file
  * that reached the size limit is read as "too large" whatever the exit status.
@@ -95,6 +98,7 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   '  "$root_path"/*) ;;',
   `  *) exit ${EXIT.sourceRefused} ;;`,
   "esac",
+  `[ "\${source_path#"$root_path"/}" = "\${src#"$root"/}" ] || exit ${EXIT.sourceRefused}`,
   `[ -f "$source_path" ] || exit ${EXIT.sourceRefused}`,
   `[ "$(stat -c %h -- "$source_path")" = 1 ] || exit ${EXIT.sourceRefused}`,
   "for tool in prlimit timeout nice mktemp; do",

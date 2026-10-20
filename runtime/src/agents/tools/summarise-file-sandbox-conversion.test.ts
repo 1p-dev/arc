@@ -195,6 +195,15 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
       },
     },
     {
+      name: "a symlink to a file the bridge would hide inside the workspace",
+      place: async (target: Jail) => {
+        await fs.mkdir(path.join(target.workspace, "media", "inbound", "other-chat"), { recursive: true });
+        await fs.writeFile(path.join(target.workspace, "media", "inbound", "other-chat", "upload.pdf"), "theirs");
+        await fs.symlink("media/inbound/other-chat/upload.pdf", path.join(target.workspace, "mine.pdf"));
+        return path.join(target.workspace, "mine.pdf");
+      },
+    },
+    {
       name: "a hard link to a file outside it",
       place: async (target: Jail) => {
         await fs.link(path.join(target.root, "outside.pdf"), path.join(target.workspace, "linked.pdf"));
