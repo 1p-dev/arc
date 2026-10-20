@@ -409,6 +409,13 @@ describe("the faults from the live run on mai", () => {
     expect(block(chat, ".ui-card .uc-response-value[data-whole] {")).toMatch(/grid-column:\s*1 \/ -1/);
   });
 
+  it("draws a secret's marker in the sheet the chat and the card both load, so the receipt and the answered card draw it alike (operator, 2026-10-20)", () => {
+    const chat = stripped["chat.css"];
+    expect(block(chat, ".ui-card .uc-secret {")).toMatch(/font-weight:\s*400;\s*color:\s*var\(--uc-muted-fg\)/);
+    expect(block(chat, ".ui-card .uc-secret-lock {")).toMatch(/margin-right:\s*4px/);
+    expect(stripped["components.css"]).not.toMatch(/uc-secret/);
+  });
+
   it("maps the dark brand to the app's dark primary, as the demo did", () => {
     const dark = block(stripped["tokens.css"], ".dark .ui-card,");
     expect(dark).toMatch(/--uc-brand:\s*hsl\(var\(--primary\)\);/);

@@ -1,6 +1,7 @@
 import { useContext, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
+import { SecretAnswer } from "../chat/SecretAnswer";
 import { SuccessTick } from "./Button";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
@@ -81,7 +82,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
     }
   };
   // Answered: a secret went if this page captured it, if the chat's row about the answer names it, or if the field is
-  // required (the form cannot be sent without it). It reads "secret", as the answer bubble says it.
+  // required (the form cannot be sent without it). It reads as the answer bubble's own marker: the lock and "secret".
   const secrets = useContext(AnsweredSecretsContext); // secret-scan-ok: vault field names, never values
   const { inForm, locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     flush,
@@ -92,7 +93,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const inputId = ids.control;
   const locked = readOnly || formLocked || !wired;
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
-  const answer = answered ? (captured || required || secrets?.includes(vaultName ?? "") ? "secret" : "") : undefined;
+  const answer = answered ? (captured || required || secrets?.includes(vaultName ?? "") ? <SecretAnswer /> : "") : undefined;
 
   return (
     <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} held={held} answer={answer} density={density} as="label" fieldRef={fieldRef}>

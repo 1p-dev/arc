@@ -5,12 +5,14 @@
  *
  * One answer reads as the demo's one-line chip ("Book · Harbour House"). Two or more read as a receipt: the card's
  * title, then one field per line, its short label and then its value (operator, 2026-10-20: a two-field form joined on
- * one line with " · " under labels that were the fields' whole help text). The layout follows from the press alone, so
+ * one line with " · " under labels that were the fields' whole help text). The short label and the word a secret reads
+ * as come from readBack.ts, which the answered card's own fields read too. The layout follows from the press alone, so
  * the row keeps its shape when the record arrives after it was drawn. A field left empty is left out, a vault field
  * reads only "secret" (never its ticket id or its vault reference), and a value of several lines shows its first.
  */
 import type { CardRecord } from "../host/cardRecord";
 import { deckMarkCounts, revealVerdict } from "./quiz";
+import { cutAtWord, SECRET_ANSWER, shortFieldLabel } from "./readBack";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import type { UiResponseEntry } from "./uiResponseEntry";
 import { VAULT_VALUE_PREFIX } from "./vaultCapture";
@@ -88,9 +90,6 @@ function keyLabel(key: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
-/** What a vault field reads as, wherever its answer is shown: never the value, its ticket or its vault reference. */
-export const SECRET_ANSWER = "secret";
-
 function plain(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
@@ -105,46 +104,8 @@ function plain(value: unknown): string {
   return "";
 }
 
-/** The longest label a row shows; past it the label is cut at a word. */
-const SHORT_LABEL_MAX_CHARS = 40;
-/** A bracketed aside longer than this is help ("(from the Sample Banking control panel)"), not a unit ("(EUR)"). */
-const ASIDE_MAX_CHARS = 12;
 /** The longest value a row shows; a longer one is cut, so one pasted wall of text cannot fill the thread. */
 const VALUE_MAX_CHARS = 200;
-
-const ASIDE_RE = /\s*[(（[]([^)）\]]*)[)）\]]/gu;
-/** Where a label's own words end and its help begins: a colon or semicolon, a spaced dash, or a full stop before more. */
-const CUT_BEFORE_RE = /[:：;；]|\s[-–—]\s|。|\.(?=\s+\S)/u;
-/** A question or an exclamation that more words follow: the label ends with it, its mark kept. */
-const CUT_AFTER_RE = /[?？!！](?=\s*\S)/u;
-
-function cutAtWord(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = text.slice(0, max - 1);
-  const space = head.lastIndexOf(" ");
-  return `${(space > max / 2 ? head.slice(0, space) : head).replace(/[\s,;:、，]+$/u, "")}…`;
-}
-
-/**
- * A field's label as an answer row names it. The canon gives every input two texts (`a2ui-chat-catalogue.mjs`): `label`,
- * the question it asks, up to `maxFieldLabelChars` (400), and `description`, the help under it. The row reads the label
- * and never the description; and since agents still write help into the label ("Private key: open the .pem file in a
- * text editor and paste all of it"), it keeps the label's own words: up to its first colon, spaced dash or sentence
- * end, without a long bracketed aside, cut at a word past 40 characters. The marks are read in their full-width forms
- * too; nothing here reads a word of any language.
- */
-export function shortFieldLabel(label: string): string {
-  const flat = label.replace(/\s+/g, " ").trim();
-  // A mark inside brackets ("(e.g. Acme)") never ends the label: the search runs over the text with its asides blanked.
-  const blanked = flat.replace(ASIDE_RE, (aside) => "_".repeat(aside.length));
-  let short = flat;
-  const before = blanked.search(CUT_BEFORE_RE);
-  if (before > 0) short = flat.slice(0, before);
-  const after = blanked.slice(0, short.length).search(CUT_AFTER_RE);
-  if (after > 0) short = flat.slice(0, after + 1);
-  short = short.replace(ASIDE_RE, (aside, inner: string) => (inner.trim().length > ASIDE_MAX_CHARS ? "" : aside)).trim();
-  return cutAtWord(short || flat, SHORT_LABEL_MAX_CHARS);
-}
 
 /** A value as one row shows it: its first line, marked when more follow, and never longer than the cap. */
 export function answerValue(text: string): string {

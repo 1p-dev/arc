@@ -12,16 +12,18 @@
  * and a reopen carry their own glyph, and the reopen row is never itself
  * "changed". The answer to a question whose answer the card reveals (DECISIONS
  * 88) carries the reveal's own mark, a green tick when right and a red cross
- * when wrong. A vault field reads only "secret", behind a lock. The marker is
+ * when wrong. A vault field reads only "secret", behind a lock (SecretAnswer.tsx,
+ * the answered card's own marker too). The marker is
  * never shown. The browser's own preview of a press (useChatSync's optimistic
  * row, which carries the press as metadata) draws this same row, so the row
  * has its final size from its first frame.
  */
 import { useCallback, useSyncExternalStore } from "react";
-import { Check, Lock, RotateCcw, X } from "lucide-react";
+import { Check, RotateCcw, X } from "lucide-react";
 import { useAuiState } from "@assistant-ui/store";
 import { answerVerdict, describeUiResponse, type UiResponseKind, type UiResponseSummary } from "./answerSummary";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
+import { SecretAnswer } from "./SecretAnswer";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -45,8 +47,7 @@ function Receipt({ summary }: { summary: UiResponseSummary }) {
               </span>
             ) : null}
             <span className="uc-response-value" data-whole={row.label ? undefined : "true"}>
-              {row.secret ? <Lock className="uc-response-lock" size={12} strokeWidth={2} aria-hidden="true" /> : null}
-              {row.value}
+              {row.secret ? <SecretAnswer /> : row.value}
             </span>
           </span>
         ))}

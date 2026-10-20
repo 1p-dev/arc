@@ -11,6 +11,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
+import UiSurface from "../UiSurface";
 import { ensureCardRecord, resetCardRecordsForTest } from "./cardRecords";
 import { answerVerdict, describeUiResponse } from "./answerSummary";
 import { UiResponseCard } from "./UiResponseCard";
@@ -366,7 +367,7 @@ describe("a press with several answers: the receipt", () => {
     for (const bubble of bubbles) {
       const masked = bubble.querySelector('.uc-response-field[data-secret="true"]') as HTMLElement;
       expect(masked.querySelector(".uc-response-value")).toHaveTextContent(/^secret$/);
-      expect(masked.querySelector(".uc-response-value svg.uc-response-lock")).toHaveAttribute("aria-hidden", "true");
+      expect(masked.querySelector(".uc-response-value .uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
       expect(bubble.textContent).not.toContain("vt_");
       expect(bubble.textContent).not.toContain("item-7f3a");
       expect(bubble.textContent).not.toContain('"source"');
@@ -385,5 +386,27 @@ describe("a press with several answers: the receipt", () => {
 
   it("gives the same words as plain text, the title and each field on a line of its own", () => {
     expect(describeUiResponse(parseUiResponseEntry(durableText)!, form).text).toBe(`Sample Banking\nApplication ID: ${APP_ID}\nPrivate key: secret`);
+  });
+
+  // The same day: the answered card itself read each field back under its whole label, help and all, in a column that
+  // left its value a few characters wide. The card and the receipt now read a field back from one rule.
+  it("names each field and draws the secret as the answered card's own read-back does", async () => {
+    const answered: CardRecord = { ...form, spec: { root: "root", components: form.spec.components }, data: { answers: { application_id: APP_ID } }, state: "answered" };
+    render(
+      <>
+        <UiResponseCard entry={parseUiResponseEntry(durableText)!} />
+        <UiSurface card={answered} onAction={vi.fn()} readOnly answered="submit" answeredSecrets={["private_key"]} density="comfortable" live />
+      </>,
+    );
+    ensureCardRecord(formGateway, FORM_ID, "agent:main:aa:test");
+    const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
+    await waitFor(() => expect(fields(bubble)[0]?.label).toBe("Application ID"));
+    const readBack = [...document.querySelectorAll<HTMLElement>(".uc-field[data-answered]")];
+    expect(readBack.map((field) => field.querySelector(".uc-field-label")?.textContent)).toEqual(fields(bubble).map((field) => field.label));
+    expect(readBack.map((field) => field.querySelector(".uc-field-answer")?.textContent)).toEqual(fields(bubble).map((field) => field.value));
+    // One marker, drawn alike: the lock and the word.
+    const secrets = [bubble, readBack[1]].map((where) => where.querySelector(".uc-secret")?.outerHTML);
+    expect(secrets[0]).toBeTruthy();
+    expect(secrets[1]).toBe(secrets[0]);
   });
 });

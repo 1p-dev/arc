@@ -14,7 +14,7 @@ import path from "node:path";
 const STYLES = path.resolve(__dirname, "../styles/components.css");
 
 /** The top-level rules of components.css as `{ selector, body }`; at-rule blocks are left out. */
-function topRules(): Array<{ selector: string; body: string }> {
+export function topRules(): Array<{ selector: string; body: string }> {
   const text = fs.readFileSync(STYLES, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const out: Array<{ selector: string; body: string }> = [];
   let index = 0;

@@ -7,18 +7,21 @@
  * failing is announced. When the form held a submit or a step on the field
  * (`held`) and no check of its own says why, the same block says "Required"
  * until the field is filled: the form's own way of saying it. Once its form is
- * answered, a field reads its answer back instead (`answer`): the question in
- * the muted tone and the answer as plain text beside it, as the demo reads an
+ * answered, a field reads its answer back instead (`answer`): its short label
+ * in the muted tone over the answer as plain text, as the demo reads an
  * answered form back (its review's facts), with no control, help line or
- * checks; an empty answer says "Not given". A single control
- * uses a real `<label for>`; a group (chips, radios, a segmented track, a
- * key-value list) names itself through `aria-labelledby`, so the label is a
+ * checks; an empty answer says "Not given". The short label is the answer
+ * row's own (chat/readBack.ts), so the card and the receipt in the chat name a
+ * field alike, and never by the help an agent wrote into its label. A single
+ * control uses a real `<label for>`; a group (chips, radios, a segmented track,
+ * a key-value list) names itself through `aria-labelledby`, so the label is a
  * span.
  */
 import type { ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { shortFieldLabel } from "../chat/readBack";
 import type { FieldIds } from "./field-ids";
 import type { CheckResult, Density } from "./types";
 import { InlineMarkdown } from "./Text";
@@ -57,11 +60,15 @@ export function RequiredLine() {
   );
 }
 
-/** A field of an answered form: its question and its answer, read back as plain text; an empty answer says so. */
+/**
+ * A field of an answered form: its short label over its answer, read back as plain text; an empty answer says so. The
+ * two stack, so the answer has the field's whole width (operator, 2026-10-20: beside a column as wide as the whole
+ * label, a UUID broke after every hyphen).
+ */
 export function AnsweredField({ view, label, answer, fieldRef }: { view: string; label?: string; answer: ReactNode; fieldRef?: (element: HTMLElement | null) => void }) {
   return (
     <div ref={fieldRef} className="uc-field" data-view={view} data-answered="">
-      <span className="uc-field-label">{label}</span>
+      <span className="uc-field-label">{label ? shortFieldLabel(label) : null}</span>
       <span className="uc-field-answer">{answer === "" || answer == null ? <span className="uc-field-none">Not given</span> : answer}</span>
     </div>
   );

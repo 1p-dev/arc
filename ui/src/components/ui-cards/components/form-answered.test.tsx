@@ -1,7 +1,7 @@
 /**
- * An answered form reads as its answers: each field the question in the muted tone and the answer as plain text
- * beside it, as the demo reads an answered form back (its review's facts), with no box, nothing to edit and no help
- * line; a secret reads "secret", as the answer bubble says it; an empty answer says "Not given". A form that is only
+ * An answered form reads as its answers: each field its short label in the muted tone over the answer as plain text,
+ * as the demo reads an answered form back (its review's facts), with no box, nothing to edit and no help line; a secret
+ * reads "secret" behind a lock, as the answer bubble draws it; an empty answer says "Not given". A form that is only
  * read-only (a press on its way, another chat's card) keeps its controls, locked. Ported by hand from the form-keys
  * lane's d384ee2c0 onto today's fields, with the four it left out (Segmented, Slider, ConfirmField, VaultField).
  */
@@ -23,6 +23,7 @@ import Slider from "./Slider";
 import TextField from "./TextField";
 import VaultField from "./VaultField";
 import { host } from "./test-host";
+import { topRules } from "./test-styles";
 
 /** The fields recipe as it ships (runtime/assets/ui-cards/recipes/fields.json). */
 const FORM = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/fields.json"), "utf8")) as {
@@ -96,8 +97,9 @@ describe("an answered form reads as its answers", () => {
     expect(answer("Mode")).toHaveTextContent(/^Live$/);
     expect(answer("Seats")).toHaveTextContent(/^12$/);
     expect(answer("Go ahead?")).toHaveTextContent(/^Yes, connect$/);
-    // A secret reads only "secret", as the answer bubble says it; a required one cannot have been sent empty.
+    // A secret reads only "secret" behind the lock, as the answer bubble draws it; a required one cannot have been sent empty.
     expect(answer("Secret API key")).toHaveTextContent(/^secret$/);
+    expect(answer("Secret API key").querySelector(".uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
     // An optional one the page knows nothing of was not given.
     expect(answer("Webhook signing secret")).toHaveTextContent(/^Not given$/);
     // Nothing to fill in or be told about: no help line, no checks block, no vault chrome.
@@ -186,9 +188,66 @@ describe("the fields recipe, answered, through the real surface", () => {
     expect(captureSecret).toHaveBeenCalledWith(expect.objectContaining({ name: "api_key", value: "sk_test_123" }));
     rerender(<UiSurface card={formCard("answered")} onAction={onAction} captureSecret={captureSecret} readOnly answered="submit" density="comfortable" live />); // secret-scan-ok: a spy
     expect(answer("Secret API key")).toHaveTextContent(/^secret$/);
+    expect(answer("Secret API key").querySelector(".uc-secret-lock")).not.toBeNull();
     expect(answer("Webhook signing secret")).toHaveTextContent(/^Not given$/);
     // The secret itself is nowhere on the page.
     expect(document.body.textContent).not.toContain("sk_test_123");
     expect(within(document.body).queryByDisplayValue("sk_test_123")).toBeNull();
+  });
+});
+
+// Operator, 2026-10-20: the answered "Sample Banking credentials" card read each field back under its whole label, help
+// and all, in a column as wide as that label, so the value beside it was a few characters wide and a UUID broke after
+// every hyphen.
+describe("an answered field reads back under its short label, over its answer", () => {
+  const APP_ID = "5e1f0a2b-0d3e-4c55-9a8e-1b2c3d4e5f60";
+  const APP_LABEL = "Application ID (from the Sample Banking control panel)";
+  const KEY_LABEL = "Private key: open the .pem file in a text editor and paste all of it, including the BEGIN and END lines";
+
+  function SampleBanking() {
+    return (
+      <FormFlow {...host({ id: "f", answered: "submit" })} action={submit}>
+        <TextField {...host({ id: "app" })} label={APP_LABEL} description="Under API applications, the long id beside the name." value={APP_ID} />
+        <VaultField {...host({ id: "key" })} label={KEY_LABEL} vaultName="private_key" required />
+      </FormFlow>
+    );
+  }
+
+  it("names a field by its short label, never by the help an agent wrote into it or by its description", () => {
+    render(<SampleBanking />);
+    const labels = [...document.querySelectorAll(".uc-field[data-answered] > .uc-field-label")].map((label) => label.textContent);
+    expect(labels).toEqual(["Application ID", "Private key"]);
+    expect(document.body.textContent).not.toMatch(/control panel|BEGIN|text editor|Under API applications/);
+  });
+
+  it("stacks the label over the answer, so a UUID has the field's whole width and wraps only where a line must end", () => {
+    render(<SampleBanking />);
+    const app = field("Application ID");
+    // The label, then the answer, each a box of its own: the answer one text, nothing inserted to break it.
+    expect([...app.children].map((child) => child.className)).toEqual(["uc-field-label", "uc-field-answer"]);
+    const value = answer("Application ID");
+    expect(value.childNodes).toHaveLength(1);
+    expect(value.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(value.textContent).toBe(APP_ID);
+    // jsdom lays nothing out, so the layout is read from the rules: the field is the shared field's column, and no rule
+    // about an answered field puts the label and the answer side by side again.
+    const rules = topRules();
+    const body = (selector: string) => rules.find((rule) => rule.selector === selector)?.body ?? "";
+    expect(body(".ui-card .uc-field")).toMatch(/display:\s*flex;[\s\S]*flex-direction:\s*column/);
+    const answeredRules = rules.filter((rule) => rule.selector.includes("data-answered"));
+    expect(answeredRules.length).toBeGreaterThan(0);
+    for (const rule of answeredRules) expect(rule.body, rule.selector).not.toMatch(/display:\s*(grid|contents|inline)|grid-template|flex-direction:\s*row|float/);
+    // The answer wraps at its spaces and breaks a word only where it would overflow: never anywhere, never every hyphen.
+    const wrap = body(".ui-card .uc-field-answer");
+    expect(wrap).toMatch(/overflow-wrap:\s*break-word/);
+    expect(wrap).not.toMatch(/anywhere|break-all|word-break|hyphens:\s*auto/);
+  });
+
+  it("draws a secret as the lock and the word, never a value", () => {
+    render(<SampleBanking />);
+    const key = answer("Private key");
+    expect(key.querySelector(".uc-secret")?.textContent).toBe("secret");
+    expect(key.querySelector(".uc-secret svg.uc-secret-lock")).toHaveAttribute("aria-hidden", "true");
+    expect(document.querySelector("input")).toBeNull();
   });
 });

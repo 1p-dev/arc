@@ -169,12 +169,13 @@
 .ui-card .uc-response-value[data-whole] {
   grid-column: 1 / -1;
 }
-/* A secret reads as a marker, never a value: the lock and the word, in the label's muted colour */
-.ui-card .uc-response-field[data-secret] .uc-response-value {
+/* A secret reads as a marker, never a value: the lock and the word, in the label's muted colour (chat/SecretAnswer.tsx).
+   The receipt and the answered card's own field draw the one marker, so it lives here, in the sheet both load */
+.ui-card .uc-secret {
   font-weight: 400;
   color: var(--uc-muted-fg);
 }
-.ui-card .uc-response-lock {
+.ui-card .uc-secret-lock {
   display: inline-block;
   margin-right: 4px;
   vertical-align: -1px;

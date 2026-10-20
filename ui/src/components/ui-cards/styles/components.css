@@ -851,39 +851,33 @@
   position: absolute;
 }
 /* An answered form's field (field.tsx, AnsweredField), read back as the demo reads an answered form back (its review's
-   facts): the question muted and the answer in the body tone beside it, 13 px on the 1.5 line, no box. The fields of a
-   step share one pair of columns, the question's as wide as its longest, rows 8 px apart and 16 px between the two; a
-   help line under a field goes with the controls, as every affordance does once a card locks */
-.ui-card .uc-field[data-answered],
-.ui-card .uc-form-step > .uc-column:has(> .uc-field[data-answered]) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px 16px;
-}
-.ui-card .uc-form-step > .uc-column:has(> .uc-field[data-answered]) > * {
-  grid-column: 1 / -1;
-}
-.ui-card .uc-form-step > .uc-column > .uc-field[data-answered] {
-  display: contents;
+   facts): the field's short label muted over its answer in the body tone and medium weight, 13 px on the 1.5 line, no
+   box, the step's 14 px between fields. Stacked, so the answer has the card's whole width (operator, 2026-10-20: a step
+   whose fields shared one pair of columns gave the label column a whole help-text label and broke a UUID after every
+   hyphen). The answer wraps at its spaces and keeps its own line breaks; a word longer than the card (a key, a token)
+   breaks only where it would overflow. A help line under a field goes with the controls, as every affordance does
+   once a card locks */
+.ui-card .uc-field[data-answered] {
+  gap: 2px;
 }
 .ui-card .uc-form-step > .uc-column > .uc-field[data-answered] + .uc-text[data-variant="caption"] {
   display: none;
 }
 .ui-card .uc-field[data-answered] :is(.uc-field-label, .uc-field-answer) {
   font-size: 13px;
-  font-weight: 400;
   line-height: 1.5;
-}
-.ui-card .uc-field[data-answered] .uc-field-label,
-.ui-card .uc-field-none {
-  color: var(--uc-muted-fg);
 }
 .ui-card .uc-field-answer {
   color: var(--uc-fg);
+  font-weight: 500;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   min-width: 0;
+}
+.ui-card .uc-field[data-answered] .uc-field-label,
+.ui-card .uc-field-none {
+  font-weight: 400;
+  color: var(--uc-muted-fg);
 }
 
 /* Inputs: the shadcn Input and the native ones, restyled to the inset hairline */
