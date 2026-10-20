@@ -152,6 +152,31 @@ describe("agent tools RPC policy authority", () => {
     });
   });
 
+  it("reports a jailed agent with no stored override as the support group", async () => {
+    // The jail used to be recognised by `onboarding_complete` in its lists; the
+    // operator ruled that tool off the jail (2026-10-20), so the jail block
+    // itself is the mark now. Without it this agent read as a Worker.
+    const floor = ["read", "suggestion_record", "ui_show"];
+    const jailed = {
+      id: "shopbot",
+      sandbox: { mode: "all" },
+      tools: { allow: floor, sandbox: { tools: { allow: floor, deny: ["onboarding_complete"] } } },
+    };
+    fs.mkdirSync(path.join(directory, "agents", "shopbot"), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "agents", "shopbot", "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: jailed }, null, 2)}\n`,
+    );
+    state.entry = jailed;
+
+    const response = await call("agent.tools.get", { agentId: "shopbot" });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: expect.objectContaining({ agentId: "shopbot", stored: false, group: "support" }),
+    });
+  });
+
   it("treats clear without an operator override as an idempotent no-op", async () => {
     const response = await call("agent.tools.set", { agentId: "scout", clear: true });
 

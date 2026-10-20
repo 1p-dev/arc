@@ -108,12 +108,13 @@ describe("onboarding_complete", () => {
     fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# follow me");
     fs.writeFileSync(path.join(ws, "ONBOARDING.md"), "# or me");
 
-    const t = createOnboardingCompleteTool("jailbot", "agent:jailbot:webchat:abc-123", ws);
+    // In a chat another instance started, so the card stays out of it.
+    const t = createOnboardingCompleteTool("main", "agent:main:a2a:abc-123", ws);
     const out = payload(await t.execute("t", {}));
     expect(out).toMatchObject({
       ok: true,
-      agentId: "jailbot",
-      sessionKey: "agent:jailbot:webchat:abc-123",
+      agentId: "main",
+      sessionKey: "agent:main:a2a:abc-123",
       sessionId: "abc-123",
       deleted: ["BOOTSTRAP.md", "ONBOARDING.md"],
       identityChanged: [],
@@ -126,8 +127,22 @@ describe("onboarding_complete", () => {
     expect(typeof written.setupCompletedAt).toBe("string");
     // No identity params -> the config writer is never touched.
     expect(siteAdmin.calls).toEqual([]);
-    // A sandboxed agent finishing its own docs never reads or makes the operator's card.
+    // Finishing where the card is withheld never reads or makes the operator's card.
     expect(card()).toBeNull();
+  });
+
+  it("refuses a sandboxed agent outright and changes nothing (operator ruling, 2026-10-20)", async () => {
+    // Every turn a jailed agent has is a stranger's, so a stranger would be the
+    // one naming it. Its owner names it and sets it up.
+    fs.writeFileSync(path.join(ws, "ONBOARDING.md"), "# meet your first customer");
+    const t = createOnboardingCompleteTool("jailbot", "agent:jailbot:webchat:abc-123", ws);
+    expect(payload(await t.execute("t", { name: "Visitor's choice", emoji: "😈" }))).toMatchObject({
+      ok: false,
+      reason: "access_denied",
+    });
+    expect(fs.existsSync(path.join(ws, "ONBOARDING.md"))).toBe(true);
+    expect(fs.existsSync(stateFile())).toBe(false);
+    expect(siteAdmin.calls).toEqual([]);
   });
 
   it("hands the identity writer exactly the name/emoji field set", async () => {

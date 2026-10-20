@@ -22,7 +22,7 @@ import { resolveAgentTools } from "../registry/provision-tool-policy.js";
 import type { SandboxDockerConfig } from "./types.docker.js";
 
 /** What the operator ruled a jailed agent does not have (2026-10-20). */
-const RULED_OFF_THE_JAIL = ["operator_notify", "timer"];
+const RULED_OFF_THE_JAIL = ["operator_notify", "timer", "onboarding_complete"];
 
 const { pluginStubs } = vi.hoisted(() => {
   // Every name the plugin layer registers that a jailed agent has ever been

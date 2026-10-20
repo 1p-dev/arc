@@ -30,7 +30,7 @@ import { resolveAgentTools } from "../registry/provision-tool-policy.js";
 import { resolveTurnToolDispatch, type ToolVisibilityTurnInputs } from "../tools/policy/turn-allow-list.js";
 
 /** What the operator ruled a jailed agent does not have (2026-10-20). */
-const RULED_OFF_THE_JAIL = ["operator_notify", "timer"];
+const RULED_OFF_THE_JAIL = ["operator_notify", "timer", "onboarding_complete"];
 
 /** The jail floor as it stood before the ruling, as an agent persisted it then. */
 const FLOOR_BEFORE_THE_RULING = [

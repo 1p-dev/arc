@@ -57,6 +57,8 @@ actually land for the bot".
 
 Critical rules lifted from the skill so you don't miss them here:
 
+- **You name it and set it up; it never onboards itself.** A sandboxed agent has no `onboarding_complete` and never sees a `BOOTSTRAP.md` or `ONBOARDING.md`: every turn it has is a stranger's, so a stranger would be the one naming it. Give it its name and emoji when you create it, write its ROLE.md and knowledge before handover, and change its name later with `site_admin update_agent`.
+
 - **Verify the sandbox after `agent_create`**. Run `sudo sandbox-agent check`
   before touching anything else. The `sudo` is required, not decoration: the
   sudoers grant covers the `sandbox-agent` binary itself, so a bare

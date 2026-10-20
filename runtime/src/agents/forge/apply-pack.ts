@@ -111,9 +111,9 @@ export interface ApplyPackResult {
  * conducts onboarding up-front (gathers the essentials from the operator and
  * writes them into ROLE.md / KNOWLEDGE/ / memory before handover) and then
  * confirms the agent works -- see the create-agent / sandboxed-agent skills.
- * (ONBOARDING.md used to be written here for sandboxed agents; existing
- * agents that still carry one keep working -- it stays always-loaded and
- * `onboarding_complete` still clears it.)
+ * (ONBOARDING.md used to be written here for sandboxed agents. A sandboxed
+ * agent never reads one now and has no `onboarding_complete` to clear it
+ * (operator ruling, 2026-10-20): its owner sets it up.)
  *
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)

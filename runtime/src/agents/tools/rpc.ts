@@ -633,7 +633,11 @@ function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
   if (tools.deny?.includes("*")) {
     return "passthrough";
   }
-  if (tools.allow?.includes("onboarding_complete") || tools.sandbox?.tools?.allow?.includes("onboarding_complete")) {
+  // A jail block is the support group's alone, and `onboarding_complete` in a
+  // bare allow is a non-sandboxed support agent's. The jail no longer names
+  // `onboarding_complete` (operator ruling, 2026-10-20), so it cannot be the
+  // mark for a jailed agent any more.
+  if (tools.sandbox?.tools || tools.allow?.includes("onboarding_complete")) {
     return "support";
   }
   if (tools.profile === "messaging") {

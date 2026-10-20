@@ -9,6 +9,7 @@ import {
   getEnabledCustomFiles,
   getPromptConfigCached,
   isBootstrapFileEnabled,
+  isSelfOnboardingPlaybook,
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
@@ -45,9 +46,10 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       // and engram agents skip the hierarchy and keep AGENTS.md here, which is
       // the only instruction file they ever see. Shared predicate so the two
       // call sites cannot disagree -- see instruction-files.ts.
+      const jailed = isAgentJailed(ctx.agentId);
       const rendersHierarchy = rendersInstructionHierarchy({
         agentId: ctx.agentId,
-        sandboxed: isAgentJailed(ctx.agentId),
+        sandboxed: jailed,
       });
 
       // Filter bootstrap files: remove missing files and apply config toggles
@@ -65,6 +67,12 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
         }
         // Force-disabled files are always stripped, regardless of config
         if (FORCE_DISABLED_FILES.includes(name)) {
+          return false;
+        }
+        // A jailed agent never onboards itself (operator ruling, 2026-10-20):
+        // it has no `onboarding_complete`, so a playbook here could never be
+        // finished, and the person it would interview is a public visitor.
+        if (jailed && isSelfOnboardingPlaybook(name)) {
           return false;
         }
         if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
@@ -90,6 +98,9 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       }
 
       for (const customPath of customPaths) {
+        if (jailed && isSelfOnboardingPlaybook(nodePath.basename(customPath))) {
+          continue;
+        }
         try {
           const absPath = nodePath.join(ctx.workspaceDir, customPath);
           if (existingPaths.has(absPath)) {

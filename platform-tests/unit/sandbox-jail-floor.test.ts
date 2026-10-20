@@ -28,7 +28,8 @@ describe("the sandbox jail floor", () => {
       // -- it drives the one registered on the caller's own chat and nothing
       // else, and hands back ok or the refusal rather than the provider's body.
       "call_say",
-      "onboarding_complete",
+      // `onboarding_complete` left 2026-10-20 (operator ruling): a stranger
+      // would be the one naming the agent; its owner sets it up.
       "oc_context_usage",
       // `operator_notify` left 2026-10-20 (operator ruling): a push to the
       // operator worded by a turn a public visitor drives.

@@ -7,7 +7,7 @@
  *      `.1p/workspace-state.json` (the marker the runtime + UI read to
  *      decide onboarding is done and to stop re-seeding the bootstrap doc),
  *   2. removes the bootstrap doc the agent was following -- `BOOTSTRAP.md`
- *      (main first-run) and/or `ONBOARDING.md` (sandboxed/support agents),
+ *      (main first-run) and/or `ONBOARDING.md` (an older support agent's),
  *   3. fills the operator's contact card from what the first-run chat learned
  *      (`operator`: their name, language, time zone and notes for agents), and
  *   4. (optionally) sets the agent's display identity (name/emoji) via the same
@@ -35,8 +35,13 @@
  * nearest valid values before anything changes (`infra/speech-language.ts`,
  * `infra/iana-time-zone.ts`), so the agent can correct it and call again.
  *
- * NEVER A SANDBOXED AGENT'S CARD WRITE, and never in a chat another instance
- * started: `operator` is refused there, as `operator_notes` is.
+ * NEVER A SANDBOXED AGENT. A jailed agent does not have this tool (operator
+ * ruling, 2026-10-20): every turn it has is a stranger's, so a stranger would
+ * be the one naming it and finishing its setup. Its owner names it and sets it
+ * up from the operator side. The floor, the ceiling and every turn's allow
+ * list leave the tool out, and the handler refuses a jailed caller before it
+ * reads or writes anything. In a chat another instance started, `operator` is
+ * refused, as `operator_notes` is.
  *
  * On success it returns the caller's session identifiers so the agent can form
  * the chat URL (via the `web-ui-pages` skill) and navigate the operator into the
@@ -338,6 +343,14 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       if (!agentId) {
         return jsonText({ ok: false, reason: "no_agent_id" });
       }
+      if (isAgentJailed(agentId)) {
+        return jsonText(
+          refusal(
+            "access_denied",
+            "onboarding_complete is not available to a sandboxed agent. Its owner names it and sets it up; nothing was changed.",
+          ),
+        );
+      }
 
       const name = typeof params.name === "string" ? params.name.trim() : "";
       const emoji = typeof params.emoji === "string" ? params.emoji.trim() : "";
@@ -375,17 +388,17 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
 
       // The operator's card: read and planned before anything changes. Only a
       // turn the operator is driving may write it (the `operator_notes` rule):
-      // a sandboxed agent, or a chat somebody on another instance started, is
-      // talking to somebody else. Asked only when the card is in play, so a
-      // sandboxed agent finishing its own ONBOARDING.md touches nothing here.
+      // a chat somebody on another instance started is talking to somebody
+      // else. (A sandboxed agent was refused above.) Asked only when the card
+      // is in play, so an agent finishing its own ONBOARDING.md touches
+      // nothing here.
       const cardInPlay = operatorFacts !== null || priorBootstrap !== null;
-      const withheld =
-        cardInPlay && (isAgentJailed(agentId) || Boolean(sessionKey && resolveA2aHostedTurn(sessionKey)));
+      const withheld = cardInPlay && Boolean(sessionKey && resolveA2aHostedTurn(sessionKey));
       if (operatorFacts && withheld) {
         return jsonText(
           refusal(
             "access_denied",
-            "The operator's card is not written from a sandboxed agent or from a chat somebody on another instance started. Call onboarding_complete without operator.",
+            "The operator's card is not written from a chat somebody on another instance started. Call onboarding_complete without operator.",
           ),
         );
       }

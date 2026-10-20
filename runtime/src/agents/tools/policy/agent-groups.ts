@@ -145,7 +145,16 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
     sandbox: {
       tools: {
         allow: [...SANDBOX_BUILTINS],
-        deny: ["save_memory", "serve_file", "oc_resource_status", "process", "skills_load", "operator_notify", "timer"],
+        deny: [
+          "save_memory",
+          "serve_file",
+          "oc_resource_status",
+          "process",
+          "skills_load",
+          "operator_notify",
+          "timer",
+          "onboarding_complete",
+        ],
       },
     },
     notes:

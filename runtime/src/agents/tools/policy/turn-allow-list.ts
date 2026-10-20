@@ -96,18 +96,12 @@ export const OPEN_TURN_TOOLS: readonly string[] = [
  * (`planning/a2a-agent-sharing/docs/open-publications.md`): `ui_show` has no
  * renderer on the other end, `suggestion_record` is the write half of a
  * read-back through the owner, `call_say` speaks on the owner's phone line,
- * and the other two are out because they are not in. One per-publication
- * switch restores all five together. (`operator_notify` and `timer` were on
- * this list until the operator ruled them off the jail altogether,
+ * and `todo` is out because it is not in. One per-publication switch restores
+ * all four together. (`operator_notify`, `timer` and `onboarding_complete`
+ * were on this list until the operator ruled them off the jail altogether,
  * 2026-10-20.)
  */
-export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
-  "todo",
-  "ui_show",
-  "onboarding_complete",
-  "suggestion_record",
-  "call_say",
-];
+export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = ["todo", "ui_show", "suggestion_record", "call_say"];
 
 /**
  * On the floor, and offered ONLY in a jailed agent's connection chat: the send

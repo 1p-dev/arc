@@ -306,8 +306,6 @@ export const SANDBOX_BUILTINS = [
   // operator and the chat's own peer may press, and a peer's press runs as an
   // external user. Withheld from public links (OPEN_TURN_WITHHELD_TOOLS).
   "ui_show",
-  // Control plane, no filesystem argument.
-  "onboarding_complete",
   // One-way append to the caller's own workspace SUGGESTIONS.md. The jail's
   // record of what it met: the owner reads it, the agent cannot read it back,
   // so nothing written here can steer a later turn -- or a later customer's.
@@ -388,6 +386,10 @@ export const SANDBOX_BUILTINS = [
  *   more weight than the visitor's own words did. Timers set before the ruling
  *   are dropped when the cron service starts
  *   (`agents/sandbox/jailed-timers.ts`).
+ * - `onboarding_complete` -- operator ruling, 2026-10-20. It renames the
+ *   agent (a config write) and deletes its setup playbook, and every turn a
+ *   jailed agent has is a stranger's, so a stranger would be the one finishing
+ *   its setup. The owner names it and sets it up from the operator side.
  *
  * DO NOT rename these built-ins to `sandbox_*`. `read` (and only `read`, here)
  * is a core tool, which is what makes `stripPluginOnlyAllowlist`

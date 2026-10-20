@@ -102,12 +102,12 @@ call time — the floor is fixed and narrow:
   and continuity for a returning customer comes from their own sticky session.
   YOU keep every write path: seed its Memory Space at create time, edit ROLE.md
   and the workspace, grant it read access to more systems.
-- **`ui_show`** (ask the customer with a card, from the yes-or-no, fields, pick-one and one-tap recipes), **`onboarding_complete`**.
+- **`ui_show`**: ask the customer with a card, from the yes-or-no, fields, pick-one and one-tap recipes.
 - **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
   external action, each a fixed verb with a fixed input shape (see
   `agent-tools-sandboxed`).
 
-Not in the floor, by design: shell/exec, file writes/edits, `serve_file` (it took arbitrary host paths), internal `context_search`, web access, loading global skills, spawning agents, the vault, `operator_notify` and `timer`. Every turn of a jailed agent is a member of the public's, so a push to you would be theirs to word and repeat, and a timer would be a paid turn they could schedule. What the agent meets reaches you through `suggestion_record`, and nothing reaches you in real time. Adding to the floor is an owner decision made through a `sandbox_` tool, never a broadening of the base.
+Not in the floor, by design: shell/exec, file writes/edits, `serve_file` (it took arbitrary host paths), internal `context_search`, web access, loading global skills, spawning agents, the vault, `operator_notify`, `timer` and `onboarding_complete`. Every turn of a jailed agent is a member of the public's, so a push to you would be theirs to word and repeat, a timer would be a paid turn they could schedule, and finishing its own setup would let them name it. You name it and set it up (see `agent-create-sandboxed`). What the agent meets reaches you through `suggestion_record`, and nothing reaches you in real time. Adding to the floor is an owner decision made through a `sandbox_` tool, never a broadening of the base.
 
 ## Use it for
 

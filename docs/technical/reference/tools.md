@@ -144,7 +144,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `oc_tts`<br>core id `tts` | Convert text to speech | core | `voice` | main | - |
 | `oc_vault` | Fuzzy-search encrypted-vault metadata, page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare... | deferred | `teammates` | coordinator, main, worker | hard-excluded (sandboxed and passthrough agents) |
 | `oc_vault_manage` | Operator vault administration for the default agent. | deferred | - | - | hard-excluded (every agent) |
-| `onboarding_complete` | Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), sets your display identity... | deferred | - | main, sandbox, support | floor |
+| `onboarding_complete` | Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), sets your display identity... | deferred | - | main, support | - |
 | `operator_answer` | Pass the operator's answer to an open question that another chat sent to them and that was delivered into this conversation. | deferred | `operator` | main | - |
 | `operator_ask` | Ask the human operator a question and wait briefly for a reply. | deferred | `coordinator-control`, `operator` | coordinator, main | - |
 | `operator_channel_config` | Configure how the operator wants to be reached. | deferred | - | main | - |
@@ -336,7 +336,7 @@ The rest of an agent's allowed surface is deferred: it is found with `tools_sear
 | `main` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 | `passthrough` | none |
 | `support` | `skills_load`, `tools_load`, `save_memory`, `todo`, `read`, `timer`, `ui_show` |
-| `support`, sandboxed | `read`, `summarise_file`, `todo`, `oc_context_usage`, `ui_show`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
+| `support`, sandboxed | `read`, `summarise_file`, `todo`, `oc_context_usage`, `ui_show`, `suggestion_record`, `team_chat_display` |
 | `worker` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 
 ## Core sections

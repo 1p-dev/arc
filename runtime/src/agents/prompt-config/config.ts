@@ -113,6 +113,16 @@ export type SkillsRoleHint =
  */
 const ALWAYS_LOADED_FILES = ["BOOTSTRAP.md", "ONBOARDING.md"] as const;
 
+/**
+ * The always-loaded files are the self-onboarding playbooks: an agent follows
+ * one until `onboarding_complete` clears it. A sandboxed agent has no
+ * `onboarding_complete` (operator ruling, 2026-10-20) and its owner sets it
+ * up, so the bootstrap hook leaves these out of a jailed agent's prompt.
+ */
+export function isSelfOnboardingPlaybook(filename: string): boolean {
+  return (ALWAYS_LOADED_FILES as readonly string[]).includes(filename);
+}
+
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
   "ROLE.md",
