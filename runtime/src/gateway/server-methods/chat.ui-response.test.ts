@@ -144,9 +144,13 @@ async function send(
   });
   // A paused turn settles nothing in the dedupe map by design; its caller waits on the card instead.
   if (respond.mock.calls[0]?.[0] === true && options.settles !== false) {
-    await vi.waitFor(() => {
-      expect(context.dedupe.has(`chat:${idempotencyKey}`)).toBe(true);
-    });
+    // A loaded battery runner can take longer than vi.waitFor's 1 s default to settle the turn.
+    await vi.waitFor(
+      () => {
+        expect(context.dedupe.has(`chat:${idempotencyKey}`)).toBe(true);
+      },
+      { timeout: 10_000 },
+    );
   }
   return respond;
 }
