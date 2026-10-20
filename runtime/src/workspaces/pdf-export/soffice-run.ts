@@ -3,9 +3,14 @@
  * file's "Download as PDF".
  *
  * - The profile is seeded before the run (`seedSofficeProfile`): macros never
- *   run, and every fetch a document asks for (a linked picture, an OLE link)
+ *   run; `BlockUntrustedRefererLinks` refuses every link an untrusted document
+ *   names on load, which is the control that stops a deck's `file://` linked
+ *   picture or OLE object being read and embedded during conversion (a default
+ *   LibreOffice follows them; checked against 24.2.7 for .pptx, .odp and .odt,
+ *   N8); and every network fetch (a linked picture over http, an OLE link)
  *   goes to a proxy on a closed local port, so a document cannot reach the
- *   network or the instance's own services through the converter.
+ *   network or the instance's own services through the converter. Both the
+ *   preview and "Download as PDF" convert through this one profile.
  * - The child gets a bare environment, never the gateway's: no runtime token,
  *   no provider keys, and the same dead proxy for anything that reads the
  *   standard variables.
@@ -35,6 +40,9 @@ export const SOFFICE_PROFILE_SETTINGS = [
   '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
   prop("/org.openoffice.Office.Common/Security/Scripting", "MacroSecurityLevel", "3"),
   prop("/org.openoffice.Office.Common/Security/Scripting", "DisableMacrosExecution", "true"),
+  // Load-bearing: this refuses the links an untrusted document names, so a `file://` linked
+  // picture or OLE object in a deck is not read and embedded during conversion (N8). The dead
+  // proxy below covers only network links. `soffice-link-blocking.test.ts` pins it.
   prop("/org.openoffice.Office.Common/Security/Scripting", "BlockUntrustedRefererLinks", "true"),
   prop("/org.openoffice.Inet/Settings", "ooInetProxyType", "2"),
   prop("/org.openoffice.Inet/Settings", "ooInetHTTPProxyName", DEAD_PROXY_HOST),
