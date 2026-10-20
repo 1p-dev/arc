@@ -187,6 +187,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/registry/agent-workspace.ts",
   "agents/registry/provision-tool-policy.ts",
   "agents/sandbox/chat-upload-cleanup.ts",
+  "agents/sandbox/chat-upload-eviction.ts",
   "agents/sandbox/chat-uploads.ts",
   "agents/sandbox/context.ts",
   "agents/sandbox/jailed-timers.ts",

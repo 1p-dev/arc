@@ -17,6 +17,7 @@ import {
   setChatCatalogDbPathForTests,
 } from "../../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { setGlobalPluginLogger } from "../../logging/tagged-log.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -242,12 +243,17 @@ describe("a jailed agent's chat folder behind a link", () => {
 describe("a jailed agent's upload quota", () => {
   const MB = 1024 * KB;
 
-  /** Files already in the agent's workspace, as earlier chats and transfers left them. */
-  function onDisk(relative: string, bytes: number): void {
+  /** Files already in the agent's workspace, as earlier chats and transfers left them, arrived at `at`. */
+  function onDisk(relative: string, bytes: number, at?: string): void {
     const file = path.join(agentWorkspace(JAILED), ...relative.split("/"));
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, Buffer.alloc(bytes));
+    if (at) {
+      fs.utimesSync(file, new Date(at), new Date(at));
+    }
   }
+
+  const inWorkspace = (relative: string) => fs.existsSync(path.join(agentWorkspace(JAILED), ...relative.split("/")));
 
   /** Another chat's folder name: the shape `chat-folder-name.ts` gives one. */
   const otherChat = (n: number) => `${String(n).padStart(2, "0")}${"ab".repeat(15)}`;
@@ -256,28 +262,30 @@ describe("a jailed agent's upload quota", () => {
     return await deliver({ agentId: JAILED, sessionKey: chatOf(JAILED, peer), mediaPath: received(name, bytes), cfg });
   }
 
-  it("refuses the file that would pass the agent's ceiling, counting every chat's uploads and file sets but nothing from before", async () => {
+  it("makes room when a file would pass the agent's ceiling, counting every chat's uploads and file sets but nothing from before", async () => {
     const cfg = config(2);
     registerAgents(cfg);
     // 1.8 MB in other chats' folders: uploads, and a set a paired instance sent.
-    onDisk(`media/inbound/${otherChat(1)}/a.bin`, 900 * KB);
-    onDisk(`inbox/${otherChat(2)}/1a2b3c4d/b.bin`, 900 * KB);
-    // 4 MB from before the folders were per chat: not counted.
-    onDisk("media/inbound/old---0000.bin", 2 * MB);
-    onDisk("inbox/9c0d1e2f/old.bin", 2 * MB);
+    onDisk(`media/inbound/${otherChat(1)}/a.bin`, 900 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`inbox/${otherChat(2)}/1a2b3c4d/b.bin`, 900 * KB, "2026-10-02T00:00:00.000Z");
+    // 4 MB from before the folders were per chat: not counted, and never deleted.
+    onDisk("media/inbound/old---0000.bin", 2 * MB, "2026-09-01T00:00:00.000Z");
+    onDisk("inbox/9c0d1e2f/old.bin", 2 * MB, "2026-09-01T00:00:00.000Z");
 
     const fits = await send(cfg, "211", "a---0001.bin", 100 * KB);
-    const secondPath = received("b---0002.bin", 300 * KB);
-    const over = await deliver({ agentId: JAILED, sessionKey: chatOf(JAILED, "212"), mediaPath: secondPath, cfg });
+    // 2.2 MB with this one: the oldest other chat's 900 KB makes room, and only it.
+    const over = await send(cfg, "212", "b---0002.bin", 300 * KB);
 
     expect(fits.refs).toHaveLength(1);
-    expect(over.refs).toEqual([]);
-    // Not staged: the message keeps the media-store path, as a file too large to stage does.
-    expect(over.stagedPath).toBe(secondPath);
-    expect(
-      filesUnder(path.join(agentWorkspace(JAILED), "media", "inbound", chatUploadFolderName(chatOf(JAILED, "212"))!)),
-    ).toEqual([]);
-    expect(fs.existsSync(path.join(agentWorkspace(JAILED), "media", "inbound", "old---0000.bin"))).toBe(true);
+    expect(over.refs).toEqual([
+      expect.objectContaining({
+        path: `media/inbound/${chatUploadFolderName(chatOf(JAILED, "212"))}/b---0002.bin`,
+      }),
+    ]);
+    expect(inWorkspace(`media/inbound/${otherChat(1)}`)).toBe(false);
+    expect(inWorkspace(`inbox/${otherChat(2)}/1a2b3c4d/b.bin`)).toBe(true);
+    expect(inWorkspace("media/inbound/old---0000.bin")).toBe(true);
+    expect(inWorkspace("inbox/9c0d1e2f/old.bin")).toBe(true);
   });
 
   it("lets one chat hold at most a quarter, its file sets included, and leaves the other chats room", async () => {
@@ -314,28 +322,32 @@ describe("a jailed agent's upload quota", () => {
     expect(stagedPath).toBe(own);
   });
 
-  it("counts files as well as bytes", async () => {
+  it("counts files as well as bytes, and makes room by them too", async () => {
     for (let index = 0; index < CHAT_UPLOAD_MAX_FILES; index++) {
-      onDisk(`media/inbound/${otherChat(index % 5)}/tiny-${index}.txt`, 1);
+      onDisk(`media/inbound/${otherChat(index % 5)}/tiny-${index}.txt`, 1, `2026-10-0${1 + (index % 5)}T00:00:00.000Z`);
     }
 
     const { refs } = await send(config(), "241", "one-more---0001.txt", 1);
 
-    expect(refs).toEqual([]);
+    expect(refs).toHaveLength(1);
+    expect(inWorkspace(`media/inbound/${otherChat(0)}`)).toBe(false);
+    expect(inWorkspace(`media/inbound/${otherChat(1)}`)).toBe(true);
   });
 
   it("admits one of two files that arrive together when there is room for one", async () => {
     const cfg = config(4);
     registerAgents(cfg);
-    onDisk(`media/inbound/${otherChat(1)}/a.bin`, 3 * MB + 300 * KB);
+    const sessionKey = chatOf(JAILED, "251");
+    // 300 KB of the chat's 1 MB share is taken: room for one of two 600 KB files.
+    onDisk(`inbox/${chatUploadFolderName(sessionKey)}/1a2b3c4d/a.bin`, 300 * KB);
 
     const results = await Promise.all(
-      ["251", "252"].map((peer, index) =>
+      [0, 1].map((index) =>
         importInboundMedia({
           ctx: { Body: "", MediaPath: received(`together---000${index}.bin`, 600 * KB), MediaType: "image/jpeg" },
           cfg,
           agentId: JAILED,
-          sessionKey: chatOf(JAILED, peer),
+          sessionKey,
           workspaceDir: agentWorkspace(JAILED),
         }),
       ),
@@ -370,5 +382,146 @@ describe("a jailed agent's upload quota", () => {
       maxFiles: 500,
       perChat: { maxBytes: 128 * MB, maxFiles: 125 },
     });
+  });
+});
+
+describe("making room in a jailed agent's quota", () => {
+  let lines: string[];
+
+  beforeEach(() => {
+    lines = [];
+    const record = (line: string) => void lines.push(line);
+    setGlobalPluginLogger({ info: record, warn: record, error: record });
+  });
+
+  afterEach(() => {
+    setGlobalPluginLogger(null as never);
+  });
+
+  function onDisk(relative: string, bytes: number, at: string): void {
+    const file = path.join(agentWorkspace(JAILED), ...relative.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.alloc(bytes));
+    fs.utimesSync(file, new Date(at), new Date(at));
+  }
+
+  const inWorkspace = (relative: string) => fs.existsSync(path.join(agentWorkspace(JAILED), ...relative.split("/")));
+
+  /** A chat of the jailed agent in the chat index, last active at `updatedAt`. */
+  function chatActiveAt(peer: string, updatedAt: string): string {
+    const sessionKey = chatOf(JAILED, peer);
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(sessionKey, `sid-${sessionKey}`, JAILED, DEFAULT_PROJECT_ID, updatedAt, updatedAt);
+    return sessionKey;
+  }
+
+  it("evicts the least recently active chats, oldest first, until the file fits, and never the uploading chat's own", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    // The uploading chat is the least recently active of all, and keeps its folder.
+    const own = chatUploadFolderName(chatActiveAt("401", "2026-09-30T00:00:00.000Z"))!;
+    const oldest = chatUploadFolderName(chatActiveAt("402", "2026-10-01T00:00:00.000Z"))!;
+    // Its files are old, but the chat was active on 10 October.
+    const busy = chatUploadFolderName(chatActiveAt("403", "2026-10-10T00:00:00.000Z"))!;
+    const newest = chatUploadFolderName(chatActiveAt("404", "2026-10-19T00:00:00.000Z"))!;
+    // No chat names it any more: as old as its newest file.
+    const orphan = `07${"ab".repeat(15)}`;
+    onDisk(`media/inbound/${own}/earlier.bin`, 100 * KB, "2026-09-30T00:00:00.000Z");
+    onDisk(`media/inbound/${oldest}/a.bin`, 100 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`media/inbound/${oldest}/transcripts/voice-note.md`, 10 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`inbox/${oldest}/1a2b3c4d/b.bin`, 40 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`media/inbound/${orphan}/c.bin`, 150 * KB, "2026-10-05T00:00:00.000Z");
+    onDisk(`inbox/${busy}/5e6f7a8b/d.bin`, 600 * KB, "2026-09-01T00:00:00.000Z");
+    onDisk(`inbox/${newest}/9a8b7c6d/e.bin`, 900 * KB, "2026-10-19T00:00:00.000Z");
+
+    // 1.9 MB held, and 400 KB more is 252 KB over: the oldest chat and the orphan make room.
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "401"),
+      mediaPath: received("photo---0401.bin", 400 * KB),
+      cfg,
+    });
+
+    expect(refs).toEqual([expect.objectContaining({ path: `media/inbound/${own}/photo---0401.bin` })]);
+    expect(inWorkspace(`media/inbound/${oldest}`)).toBe(false);
+    expect(inWorkspace(`inbox/${oldest}`)).toBe(false);
+    expect(inWorkspace(`media/inbound/${orphan}`)).toBe(false);
+    expect(inWorkspace(`media/inbound/${own}/earlier.bin`)).toBe(true);
+    expect(inWorkspace(`inbox/${busy}/5e6f7a8b/d.bin`)).toBe(true);
+    expect(inWorkspace(`inbox/${newest}/9a8b7c6d/e.bin`)).toBe(true);
+    // One line per eviction, by the folder's digest; never a session key.
+    const evicted = lines.filter((line) => line.includes("evt=chat-upload-evicted"));
+    expect(evicted).toEqual([expect.stringContaining(`folder=${oldest}`), expect.stringContaining(`folder=${orphan}`)]);
+    expect(lines.join("\n")).not.toContain("telegram:direct");
+  });
+
+  it("refuses at once, evicting nothing, when the uploading chat's own quarter is full", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const own = chatUploadFolderName(chatActiveAt("411", "2026-10-19T00:00:00.000Z"))!;
+    const oldest = chatUploadFolderName(chatActiveAt("412", "2026-10-01T00:00:00.000Z"))!;
+    onDisk(`inbox/${own}/1a2b3c4d/ledger.bin`, 500 * KB, "2026-10-19T00:00:00.000Z");
+    onDisk(`media/inbound/${oldest}/a.bin`, 1400 * KB, "2026-10-01T00:00:00.000Z");
+
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "411"),
+      mediaPath: received("photo---0411.bin", 100 * KB),
+      cfg,
+    });
+
+    expect(refs).toEqual([]);
+    expect(inWorkspace(`media/inbound/${oldest}/a.bin`)).toBe(true);
+    expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
+  });
+
+  it("refuses, deleting nothing, when the chats that would make room lie behind a link", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const oldest = chatUploadFolderName(chatActiveAt("422", "2026-10-01T00:00:00.000Z"))!;
+    chatActiveAt("421", "2026-10-19T00:00:00.000Z");
+    // inbox/ is a link to somewhere a folder by that chat's name holds 1.9 MB.
+    const outside = path.join(root, "gateway-home");
+    fs.mkdirSync(path.join(outside, oldest, "1a2b3c4d"), { recursive: true });
+    fs.writeFileSync(path.join(outside, oldest, "1a2b3c4d", "big.bin"), Buffer.alloc(1900 * KB));
+    fs.mkdirSync(agentWorkspace(JAILED), { recursive: true });
+    fs.symlinkSync(outside, path.join(agentWorkspace(JAILED), "inbox"));
+
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "421"),
+      mediaPath: received("photo---0421.bin", 300 * KB),
+      cfg,
+    });
+
+    expect(refs).toEqual([]);
+    expect(fs.existsSync(path.join(outside, oldest, "1a2b3c4d", "big.bin"))).toBe(true);
+    expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
+  });
+
+  it("refuses, deleting nothing, when the agent's jail status cannot be read", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const oldest = chatUploadFolderName(chatActiveAt("432", "2026-10-01T00:00:00.000Z"))!;
+    chatActiveAt("431", "2026-10-19T00:00:00.000Z");
+    onDisk(`media/inbound/${oldest}/a.bin`, 1900 * KB, "2026-10-01T00:00:00.000Z");
+    // The registration was read once, then became unreadable, and the agent is no longer named.
+    fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify({ agents: { list: [] } }));
+    invalidateAgentLocalResourcePrincipalCache();
+    fs.writeFileSync(path.join(stateDir, "1p.json"), "{ not json");
+
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "431"),
+      mediaPath: received("photo---0431.bin", 300 * KB),
+      cfg,
+    });
+
+    expect(refs).toEqual([]);
+    expect(inWorkspace(`media/inbound/${oldest}/a.bin`)).toBe(true);
   });
 });

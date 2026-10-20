@@ -37,10 +37,14 @@ import { isChatFolderName } from "./chat-folder-name.js";
  * `FILE_SCAN_CAP` (2,000) files, so enough of them would crowd the agent's own
  * knowledge out of its search. 500 keeps well clear of that cap.
  *
- * NOTHING IS EVER DELETED HERE. A full agent refuses new files until the owner
- * clears some out. A deleted chat's folders go with it
- * (`chat-upload-cleanup.ts`); nothing beside the chats' folders is ever
- * deleted.
+ * MAKING ROOM (operator ruling of 2026-10-20). An upload that would pass the
+ * agent's ceiling first evicts the folders of the agent's least recently
+ * active chats, oldest first, never the uploading chat's own
+ * (`chat-upload-eviction.ts`); only when that cannot make room is it refused.
+ * A chat over its own quarter is refused at once: evicting other chats gives
+ * it nothing. A deleted chat's folders go with it (`chat-upload-cleanup.ts`).
+ * Nothing beside the chats' folders is ever deleted: what was there before
+ * them is the owner's to clear.
  */
 
 /** The default ceiling for one jailed agent's chat uploads, in MB. `sandbox.uploadQuotaMb` overrides it. */
@@ -62,6 +66,9 @@ const MB = 1024 * 1024;
 export const CHAT_FOLDER_ROOTS: readonly string[] = [INBOUND_MEDIA_RELATIVE_DIR, A2A_TRANSFER_INBOX_FOLDER];
 
 export type ChatUploadUsage = { bytes: number; files: number };
+
+/** What one chat's folders hold, and when the newest of its files arrived (0 for none). */
+export type ChatFolderUsage = ChatUploadUsage & { newestMs: number };
 
 export type ChatUploadLimits = {
   maxBytes: number;
@@ -128,27 +135,46 @@ export function decideChatUpload(
  * counted, and nothing beside the chats' folders is (see the header).
  */
 export async function measureChatUploads(workspaceDir: string, chatFolder: string): Promise<ChatUploadMeasure> {
+  return chatUploadMeasureOf(await measureChatFolders(workspaceDir), chatFolder);
+}
+
+/** The agent's and one chat's totals, from what each chat's folders hold. */
+export function chatUploadMeasureOf(
+  folders: ReadonlyMap<string, ChatUploadUsage>,
+  chatFolder: string,
+): ChatUploadMeasure {
   const measure: ChatUploadMeasure = { agent: { bytes: 0, files: 0 }, chat: { bytes: 0, files: 0 } };
+  for (const [folder, usage] of folders) {
+    measure.agent.bytes += usage.bytes;
+    measure.agent.files += usage.files;
+    if (folder === chatFolder) {
+      measure.chat = { bytes: usage.bytes, files: usage.files };
+    }
+  }
+  return measure;
+}
+
+/**
+ * What each chat's folders hold, by the chat's folder name, its two roots
+ * together. Counted as `measureChatUploads` counts.
+ */
+export async function measureChatFolders(workspaceDir: string): Promise<Map<string, ChatFolderUsage>> {
+  const folders = new Map<string, ChatFolderUsage>();
   for (const root of CHAT_FOLDER_ROOTS) {
     const rootDir = path.join(workspaceDir, ...root.split("/"));
     for (const entry of await readDirOrEmpty(rootDir)) {
       if (!entry.isDirectory() || !isChatFolderName(entry.name)) {
         continue;
       }
-      const usage: ChatUploadUsage = { bytes: 0, files: 0 };
+      const usage = folders.get(entry.name) ?? { bytes: 0, files: 0, newestMs: 0 };
       await addDirectory(path.join(rootDir, entry.name), usage);
-      measure.agent.bytes += usage.bytes;
-      measure.agent.files += usage.files;
-      if (entry.name === chatFolder) {
-        measure.chat.bytes += usage.bytes;
-        measure.chat.files += usage.files;
-      }
+      folders.set(entry.name, usage);
     }
   }
-  return measure;
+  return folders;
 }
 
-async function addDirectory(dir: string, usage: ChatUploadUsage): Promise<void> {
+async function addDirectory(dir: string, usage: ChatFolderUsage): Promise<void> {
   for (const entry of await readDirOrEmpty(dir)) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -158,6 +184,7 @@ async function addDirectory(dir: string, usage: ChatUploadUsage): Promise<void> 
       if (stat?.isFile()) {
         usage.bytes += stat.size;
         usage.files += 1;
+        usage.newestMs = Math.max(usage.newestMs, stat.mtimeMs);
       }
     }
   }

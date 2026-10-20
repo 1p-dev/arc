@@ -4,12 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { hasNoLinkOnTheWay } from "../../agents/sandbox/chat-folder-links.js";
 import { withChatFoldersOf } from "../../agents/sandbox/chat-upload-cleanup.js";
-import {
-  decideChatUpload,
-  measureChatUploads,
-  type ChatUploadLimits,
-  type ChatUploadRefusal,
-} from "../../agents/sandbox/chat-upload-quota.js";
+import { admitChatUpload } from "../../agents/sandbox/chat-upload-eviction.js";
+import type { ChatUploadLimits, ChatUploadRefusal } from "../../agents/sandbox/chat-upload-quota.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 
@@ -29,7 +25,9 @@ import { getTaggedLogger } from "../../logging/tagged-log.js";
  *
  * QUOTA. With `limits` (a jailed agent's chat, `chat-upload-quota.ts`), a new
  * copy is admitted only when the chat's own folders and the agent's chat
- * folders together both still have room for it.
+ * folders together both still have room for it, the latter after evicting
+ * the least recently active other chats' folders if that makes room
+ * (`chat-upload-eviction.ts`).
  * The measure, the decision and the copy run one at a time per workspace, and
  * never beside a deleted chat's folders going (`withChatFoldersOf`), so two
  * uploads arriving together cannot both take the last of the room. A refusal
@@ -102,7 +100,15 @@ async function refuseOverQuota(params: PlaceInboundFileParams): Promise<ChatUplo
   const incomingBytes = (await fs.stat(params.source)).size;
   // The folder a placement writes to is the chat's own: `media/inbound/<chat>`.
   const chatFolder = path.posix.basename(params.relativeDir);
-  const refusal = decideChatUpload(await measureChatUploads(params.workspaceDir, chatFolder), incomingBytes, limits);
+  // Room is made first, by evicting the least recently active chats' folders,
+  // when that is what it takes (`chat-upload-eviction.ts`).
+  const refusal = await admitChatUpload({
+    workspaceDir: params.workspaceDir,
+    agentId,
+    chatFolder,
+    incomingBytes,
+    limits,
+  });
   if (refusal) {
     // No file name, no session key: the folder is the chat's digest. Once per
     // agent and reason in five minutes, because a full agent refuses every
