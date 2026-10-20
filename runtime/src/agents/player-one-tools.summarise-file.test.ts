@@ -6,6 +6,8 @@ const principal = vi.hoisted(() => ({ jailed: new Set<string>() }));
 vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentJailed: (agentId: string | null | undefined) => principal.jailed.has(agentId ?? ""),
+  readAgentJailStatus: (agentId: string | null | undefined) =>
+    principal.jailed.has(agentId ?? "") ? "jailed" : "not_jailed",
 }));
 
 import { createPlayerOneTools } from "./player-one-tools.js";
@@ -53,5 +55,27 @@ describe("summarise_file in a sandboxed run", () => {
     expect(runShellCommand).toHaveBeenCalledTimes(1);
     expect(runShellCommand.mock.calls[0][0].args?.[0]).toBe("/jail/workspace/menu.pdf");
     expect(result.details).toMatchObject({ status: "ready", format: "document", extractedBytes: 23 });
+  });
+
+  it("converts in the sandbox when the run is for a jailed agent under another agent's session key", async () => {
+    principal.jailed.add("shopbot");
+    const runShellCommand = vi.fn(
+      async (_command: SandboxBackendCommandParams): Promise<SandboxBackendCommandResult> => ({
+        code: 0,
+        stdout: Buffer.from("# Menu"),
+        stderr: Buffer.alloc(0),
+      }),
+    );
+    const summarise = createPlayerOneTools({
+      agentSessionKey: "agent:main:main",
+      requesterAgentIdOverride: "shopbot",
+      sandboxRoot: "/host/agents/shopbot",
+      sandboxFsBridge: inMemorySandboxBridge({ "menu.pdf": Buffer.from("%PDF-1.7") }),
+      sandboxBackend: { runShellCommand },
+    }).find((tool) => tool.name === "summarise_file");
+
+    await summarise!.execute("preview", { path: "menu.pdf" });
+
+    expect(runShellCommand).toHaveBeenCalledTimes(1);
   });
 });

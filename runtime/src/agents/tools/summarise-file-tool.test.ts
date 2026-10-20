@@ -6,13 +6,18 @@ import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js"
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "../sandbox/backend.js";
 import { inMemorySandboxBridge } from "../sandbox/in-memory-fs-bridge.test-helpers.js";
-import { SANDBOX_CONVERSION_SCRIPT, SANDBOXED_CONVERSION_REFUSED } from "./summarise-file-sandbox-conversion.js";
+import {
+  SANDBOX_CONVERSION_SCRIPT,
+  SANDBOXED_CONVERSION_REFUSED,
+  UNREADABLE_REGISTRY_CONVERSION_REFUSED,
+} from "./summarise-file-sandbox-conversion.js";
 import { __testing, createSummariseFileTool, SUMMARISE_FILE_CHUNK_BYTES } from "./summarise-file-tool.js";
 
-const principal = vi.hoisted(() => ({ jailed: new Set<string>() }));
+const principal = vi.hoisted(() => ({ jailed: new Set<string>(), unknown: new Set<string>() }));
 vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isAgentJailed: (agentId: string | null | undefined) => principal.jailed.has(agentId ?? ""),
+  readAgentJailStatus: (agentId: string | null | undefined) =>
+    principal.jailed.has(agentId ?? "") ? "jailed" : principal.unknown.has(agentId ?? "") ? "unknown" : "not_jailed",
 }));
 
 const temporaryDirectories: string[] = [];
@@ -25,6 +30,7 @@ async function workspace(): Promise<string> {
 
 afterEach(async () => {
   principal.jailed.clear();
+  principal.unknown.clear();
   await Promise.all(
     temporaryDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })),
   );
@@ -360,6 +366,57 @@ describe("summarise_file never converts a sandboxed agent's document on the host
 
     await expect(tool.execute("preview", { path: "slides.pptx" })).rejects.toThrow(SANDBOXED_CONVERSION_REFUSED);
     expect(hostConvert).not.toHaveBeenCalled();
+  });
+
+  it("decides on the run's own agent too, not only the session key's", async () => {
+    principal.jailed.add("support");
+    const root = await workspace();
+    await fs.writeFile(path.join(root, "upload.pdf"), Buffer.from("%PDF crafted"));
+    const hostCommand = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      { agentId: "main", runAgentId: "support", sessionKey: "agent:main:main", workspaceDir: root },
+      { runDocumentCommand: hostCommand },
+    );
+
+    await expect(tool.execute("preview", { path: "upload.pdf" })).rejects.toThrow(SANDBOXED_CONVERSION_REFUSED);
+    expect(hostCommand).not.toHaveBeenCalled();
+  });
+
+  it("treats a run with no agent to ask about as sandboxed", async () => {
+    const runCommand = sandboxAnswers({ stdout: Buffer.from("# Notes") });
+    const hostConvert = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      {
+        sessionKey: "agent:support:visitor",
+        sandbox: {
+          root: "/host/agents/support",
+          bridge: inMemorySandboxBridge({ "notes.docx": Buffer.from("PK") }),
+          runCommand,
+        },
+      },
+      { convertDocument: hostConvert },
+    );
+
+    await tool.execute("preview", { path: "notes.docx" });
+
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(hostConvert).not.toHaveBeenCalled();
+  });
+
+  it("refuses with the registry as the reason when it cannot be read", async () => {
+    principal.unknown.add("main");
+    const root = await workspace();
+    await fs.writeFile(path.join(root, "report.pdf"), Buffer.from("%PDF"));
+    const hostCommand = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      { agentId: "main", sessionKey: "agent:main:main", workspaceDir: root },
+      { runDocumentCommand: hostCommand },
+    );
+
+    await expect(tool.execute("preview", { path: "report.pdf" })).rejects.toThrow(
+      UNREADABLE_REGISTRY_CONVERSION_REFUSED,
+    );
+    expect(hostCommand).not.toHaveBeenCalled();
   });
 
   it("still converts on the host, as before, for an agent that is not sandboxed", async () => {

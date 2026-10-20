@@ -233,6 +233,7 @@ export function createPlayerOneTools(
       ? null
       : createSummariseFileTool({
           agentId: requesterAgentId,
+          runAgentId: options?.requesterAgentIdOverride,
           sessionKey: options?.agentSessionKey,
           ...(options?.modelProvider ? { modelProvider: options.modelProvider } : {}),
           ...(options?.modelId ? { modelId: options.modelId } : {}),

@@ -150,6 +150,9 @@ export const SANDBOX_CONVERSION_SCRIPT = [
 export const SANDBOXED_CONVERSION_REFUSED =
   "document_extraction_refused: this agent is sandboxed, so its documents are converted only inside its sandbox, and this call has no sandbox to convert in";
 
+export const UNREADABLE_REGISTRY_CONVERSION_REFUSED =
+  "document_extraction_refused: the agent registry cannot be read, so whether this agent is sandboxed is unknown, and its documents are not converted outside a sandbox until it can be";
+
 function stderrText(result: SandboxBackendCommandResult): string {
   return result.stderr.subarray(-STDERR_TAIL_BYTES).toString("utf8").trim();
 }

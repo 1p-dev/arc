@@ -10,7 +10,7 @@ import { hasErrnoCode } from "../../infra/errors.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { preparedAgentTaskSessionKey } from "../prepared-agent-task.js";
 import { SUMMARISE_FILE_ROUTING_SCOPE } from "../routing/needs.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
@@ -20,6 +20,7 @@ import {
   convertDocumentInSandbox,
   SANDBOXED_CONVERSION_REFUSED,
   type SandboxCommandRunner,
+  UNREADABLE_REGISTRY_CONVERSION_REFUSED,
 } from "./summarise-file-sandbox-conversion.js";
 
 export const SUMMARISE_FILE_CHUNK_BYTES = 30_000;
@@ -95,7 +96,10 @@ type PreparedSource = {
 };
 
 export type SummariseFileToolContext = {
+  /** The session key's agent. */
   agentId?: string;
+  /** The agent the run was built for, when its caller names it apart from the session key. */
+  runAgentId?: string;
   sessionKey?: string;
   /** The model the calling turn runs on: the account its chunk summaries stay on. */
   modelProvider?: string;
@@ -480,12 +484,17 @@ function documentConversionFor(
   context: SummariseFileToolContext,
   convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
 ): DocumentConversion {
-  // Fail closed: an agent whose registration cannot be read counts as jailed.
-  if (!isAgentJailed(context.agentId)) {
+  // Both the session key's agent and the run's own agent are asked, since the
+  // jail ceiling follows the run's; with neither known, the run counts as
+  // jailed, and so does one whose registration cannot be read.
+  const agentIds = [context.agentId, context.runAgentId].filter((id): id is string => Boolean(id?.trim()));
+  const statuses = new Set(agentIds.map((id) => readAgentJailStatus(id)));
+  const jailed = agentIds.length === 0 || statuses.has("jailed");
+  if (!jailed && !statuses.has("unknown")) {
     return { where: "host", convert: convertOnHost };
   }
   if (!context.sandbox?.runCommand) {
-    throw new Error(SANDBOXED_CONVERSION_REFUSED);
+    throw new Error(jailed ? SANDBOXED_CONVERSION_REFUSED : UNREADABLE_REGISTRY_CONVERSION_REFUSED);
   }
   return {
     where: "sandbox",
