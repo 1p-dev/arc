@@ -64,6 +64,11 @@ vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   SessionStore: sessionStoreMocks,
 }));
 
+const sessionStorePages = vi.hoisted(() => ({
+  pages: [] as Array<Array<Record<string, unknown>>>,
+  calls: [] as Array<{ limit?: number; cursor?: string; includeTranscriptUsageFallback?: boolean }>,
+}));
+
 vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   // The hub reaches the subagent registry and, through it, the channel
   // extensions, which this lane cannot resolve. The trash handlers take their
@@ -86,6 +91,23 @@ vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   // store they cannot open.
   loadSessionEntriesForKeys: () => ({}),
   readChatDescriptions: () => new Map<string, string>(),
+  // The reindex walks the session store through the paged sessions.list
+  // (090b080c59). Each case sets the store's pages; the cursor is the next
+  // page's index, opaque to the walk as the real one is.
+  listSessionsPageCooperatively: async (params: {
+    opts: { limit?: number; cursor?: string };
+    includeTranscriptUsageFallback?: boolean;
+  }) => {
+    sessionStorePages.calls.push({
+      limit: params.opts.limit,
+      cursor: params.opts.cursor,
+      includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
+    });
+    const index = params.opts.cursor ? Number(params.opts.cursor) : 0;
+    const sessions = sessionStorePages.pages[index] ?? [];
+    const nextCursor = index + 1 < sessionStorePages.pages.length ? String(index + 1) : undefined;
+    return { sessions, count: sessions.length, nextCursor };
+  },
   buildSessionGroupMember: (params: { key: string; depth: number; parentKey?: string; childKeys: string[] }) => ({
     key: params.key,
     agentId: params.key.split(":")[1] ?? "main",
@@ -107,6 +129,7 @@ vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) =>
 
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createProject, DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
+import { SESSIONS_LIST_MAX_LIMIT } from "../../runtime/src/gateway/sessions-list-paging.js";
 import { sessionIndexHandlers } from "../../runtime/src/gateway/server-methods/session-index.js";
 import { trashHandlers } from "../../runtime/src/gateway/server-methods/trash.js";
 
@@ -949,35 +972,39 @@ describe("queries", () => {
     expect((await call(methods, "session_index.usage", { windowHours: 24 })).payload.windowHours).toBe(24);
   });
 
-  it("reindex requires sessions, copies only saved titles and publishes the rebuild", async () => {
-    const methods = install();
-    expect(await call(methods, "session_index.reindex", { sessions: [] })).toEqual({
-      ok: false,
-      payload: { error: "No sessions provided. The UI should pass sessions from sessions.list." },
-    });
-    const response = await call(methods, "session_index.reindex", {
-      sessions: [
-        { key: "agent:main:aa:r1", sessionId: "sid-r1", title: "Kept", titleSource: "user", updatedAt: 1_700_000_000_000, messageCount: 4 },
-        { key: "agent:main:aa:r2", sessionId: "sid-r2", title: "Derived", titleSource: "display", lastMessagePreview: "preview" },
-        { key: "agent:main:aa:r3", sessionId: "" },
+  // The gateway rebuilds the catalogue from the session store itself (090b080c59): the request no longer carries
+  // the sessions, so an empty or absent array is not a refusal any more, and an older UI bundle's array is ignored.
+  it("reindex walks the session store page by page, ignores a session array, copies only stored titles and publishes the rebuild", async () => {
+    sessionStorePages.calls = [];
+    sessionStorePages.pages = [
+      [{ key: "agent:main:aa:r1", sessionId: "sid-r1", kind: "direct", title: "Kept", titleSource: "user", updatedAt: 1_700_000_000_000 }],
+      [
+        // A display name, a derived title and a preview are not stored titles.
+        { key: "agent:main:aa:r2", sessionId: "sid-r2", kind: "direct", displayName: "Shown", derivedTitle: "Derived", lastMessagePreview: "preview", updatedAt: null },
+        { key: "agent:main:aa:r3", sessionId: "", kind: "direct", updatedAt: null },
       ],
+    ];
+    const methods = install();
+    const response = await call(methods, "session_index.reindex", {
+      sessions: [{ key: "agent:main:aa:from-the-browser", sessionId: "sid-browser", title: "Posted", titleSource: "user" }],
     });
     expect(response.ok).toBe(true);
-    expect(response.payload).toMatchObject({ ok: true, processed: 2, created: 2, updated: 0, stats: expect.objectContaining({ total: 2 }) });
-    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", {
-      action: "reindex",
-      processed: 2,
-      created: 2,
-      updated: 0,
-    });
+    const summary = { pages: 2, scanned: 3, processed: 2, created: 2, updated: 0, skipped: 1 };
+    expect(response.payload).toMatchObject({ ok: true, alreadyRunning: false, ...summary, stats: expect.objectContaining({ total: 2 }) });
+    // Every page at the largest size, resumed by the cursor the last one returned, and no transcript read for usage.
+    expect(sessionStorePages.calls).toEqual([
+      { limit: SESSIONS_LIST_MAX_LIMIT, cursor: undefined, includeTranscriptUsageFallback: false },
+      { limit: SESSIONS_LIST_MAX_LIMIT, cursor: "1", includeTranscriptUsageFallback: false },
+    ]);
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith("*", { action: "reindex", ...summary });
     expect(sessionIndexGet("agent:main:aa:r1")).toMatchObject({
       title: "Kept",
       titleSource: "user",
-      messageCount: 4,
       updatedAt: new Date(1_700_000_000_000).toISOString(),
     });
-    expect(sessionIndexGet("agent:main:aa:r2")).toMatchObject({ title: "Derived", titleSource: null, lastText: "preview" });
+    expect(sessionIndexGet("agent:main:aa:r2")).toMatchObject({ title: null, titleSource: null, lastText: null });
     expect(sessionIndexGet("agent:main:aa:r3")).toBeNull();
+    expect(sessionIndexGet("agent:main:aa:from-the-browser")).toBeNull();
   });
 
   it("context_usage needs a key, reports not_found for an unknown chat and answers for a known one", async () => {
