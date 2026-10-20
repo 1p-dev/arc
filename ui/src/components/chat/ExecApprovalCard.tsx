@@ -43,6 +43,7 @@ import {
   APPROVAL_EXPIRES_SOON_MS,
   approvalProgramsOf,
   describeAlwaysAllow,
+  describeAlwaysChoice,
   expiredApprovalMessage,
   readStringList,
   resolveExecApproval,
@@ -201,6 +202,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const offerOnce = !parked;
   const offerAlways = alwaysAllow.offered;
   const labels = joinInWords(programLabels(programs)) || "this program";
+  const alwaysChoice = describeAlwaysChoice({ recursiveForceDelete, programs, agentName });
 
   return (
     <div
@@ -268,8 +270,8 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
             {offerAlways ? (
               <DecisionButton
                 icon={InfinityIcon}
-                label="Always"
-                title={`Let ${agentName ?? "this agent"} use ${labels} from now on, with any arguments`}
+                label={alwaysChoice.label}
+                title={alwaysChoice.title}
                 disabled={busy}
                 onClick={() => void decide("allow-always")}
               />
@@ -287,6 +289,11 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               </span>
             ) : null}
           </div>
+          {offerAlways && alwaysChoice.note ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
+              {alwaysChoice.note}
+            </p>
+          ) : null}
           {failed ? (
             <p role="alert" className="mt-1 text-[11px] text-destructive">
               This answer could not be saved. Try again.

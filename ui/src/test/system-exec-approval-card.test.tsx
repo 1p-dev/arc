@@ -110,22 +110,34 @@ describe("the approval card", () => {
   });
 
   // Operator ruling 2026-10-20: the card a confirmed rm -rf raises (where the
-  // mode asks the operator) offers Always like any other command.
-  it("asks about a recursive forced delete as a delete, with Once, Always and No", () => {
+  // mode asks the operator) offers Always like any other command. The
+  // coordinator's decision of the same day: that Always saves rm, not this
+  // delete, so the button says so and the agent's confirmation is named.
+  it("asks about a recursive forced delete as a delete, and words Always as what it saves", () => {
     render(rmCard());
 
     expect(screen.getByText("Can Nova delete build/?")).toBeInTheDocument();
     expect(document.querySelector('[data-program-icon="Trash2"]')).not.toBeNull();
     expect(document.querySelector("[data-exec-approval-delete-warning]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Once" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Always" })).toBeInTheDocument();
+    const always = screen.getByRole("button", { name: "Always allow rm" });
+    expect(always).toHaveAttribute("title", expect.stringContaining("Nova still confirms each delete itself."));
+    expect(screen.getByText("Nova still confirms each delete itself.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+  });
+
+  it("keeps the plain Always, with no delete note, on any other card", () => {
+    render(pythonCard());
+
+    expect(screen.getByRole("button", { name: "Always" })).toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-always-note]")).toBeNull();
   });
 
   it("offers no Always for a forced delete the runtime says it would not keep", () => {
     render(rmCard({ alwaysAllowPersists: false }));
 
-    expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Always/ })).not.toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-always-note]")).toBeNull();
   });
 
   it("offers no Always where the runtime says it would not keep it", () => {

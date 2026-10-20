@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { joinInWords, programLabels } from "@/lib/execApprovalQuestion";
 import type { GatewayClient } from "./client";
 import { useGateway } from "./hooks";
 
@@ -13,9 +14,10 @@ export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
  * so per request in `alwaysAllowPersists`: a command the host cannot keep an
  * entry for is not kept. A recursive forced delete offers Always like any other
  * command (operator, 2026-10-20): the agent confirms it itself every time, and
- * Always only spares the operator the card. Under a policy with nothing durable to write (anything but `allowlist`)
- * there is no Always to give. A request that does not say its policy (an older
- * runtime) is offered it, and the runtime treats it as Once if it cannot keep it.
+ * Always only spares the operator the card. Under a policy with nothing durable
+ * to write (anything but `allowlist`) there is no Always to give. A request
+ * that does not say its policy (an older runtime) is offered it, and the
+ * runtime treats it as Once if it cannot keep it.
  */
 export function describeAlwaysAllow(request: {
   security?: string | null;
@@ -28,6 +30,26 @@ export function describeAlwaysAllow(request: {
   const resolved = typeof request.resolvedPath === "string" ? request.resolvedPath.trim() : "";
   const program = resolved ? resolved.split(/[\\/]/).filter(Boolean).pop() : undefined;
   return { offered: true, ...(program ? { program } : {}) };
+}
+
+/**
+ * How the Always choice is worded. On a card for a recursive forced delete the
+ * question is about the delete ("Can Nova delete build/?"), but Always saves
+ * the program, `rm`, for good, and the agent still confirms each delete itself
+ * (coordinator, 2026-10-20). So that button says what it saves, "Always allow
+ * rm", with the note beside it; every other card keeps the plain "Always".
+ */
+export function describeAlwaysChoice(request: {
+  recursiveForceDelete?: boolean | null;
+  programs: readonly string[];
+  agentName?: string | null;
+}): { label: string; title: string; note?: string } {
+  const who = request.agentName?.trim() || "this agent";
+  const labels = joinInWords(programLabels(request.programs)) || "this program";
+  const title = `Let ${who} use ${labels} from now on, with any arguments`;
+  if (request.recursiveForceDelete !== true) return { label: "Always", title };
+  const note = `${who.charAt(0).toUpperCase()}${who.slice(1)} still confirms each delete itself.`;
+  return { label: `Always allow ${labels}`, title: `${title}. ${note}`, note };
 }
 
 /**

@@ -46,6 +46,7 @@ import { useGateway } from "@/gateway/hooks";
 import {
   approvalProgramsOf,
   describeAlwaysAllow,
+  describeAlwaysChoice,
   expiredApprovalMessage,
   useExecApprovals,
   type ExecApprovalRequest,
@@ -1126,6 +1127,11 @@ export default function OperatorInbox() {
                 const sessionKey = approval.request.sessionKey?.trim();
                 const alwaysAllow = describeAlwaysAllow(approval.request);
                 const programs = approvalProgramsOf(approval.request);
+                const alwaysChoice = describeAlwaysChoice({
+                  recursiveForceDelete: approval.request.recursiveForceDelete,
+                  programs,
+                  agentName: agentNameOf(approval.request.agentId),
+                });
                 const answer = (decision: "allow-once" | "allow-always" | "deny") => {
                   void resolveExecApproval(approval.id, decision).then((result) => {
                     if (!result.ok) toast.error(resolveFailureText(result));
@@ -1169,12 +1175,12 @@ export default function OperatorInbox() {
                             <button
                               type="button"
                               disabled={resolving}
-                              title="Let this agent use the program from now on, with any arguments"
+                              title={alwaysChoice.title}
                               onClick={() => answer("allow-always")}
                               className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                             >
                               <InfinityIcon className="h-3 w-3" />
-                              Always
+                              {alwaysChoice.label}
                             </button>
                           ) : null}
                           <button
@@ -1201,6 +1207,11 @@ export default function OperatorInbox() {
                             </button>
                           ) : null}
                         </div>
+                        {alwaysAllow.offered && alwaysChoice.note ? (
+                          <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
+                            {alwaysChoice.note}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </div>
