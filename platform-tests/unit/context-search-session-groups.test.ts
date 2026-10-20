@@ -113,7 +113,8 @@ describe("context_search session grouping", () => {
     );
     expect(result.text.match(/^\[fts5:sessions\]$/gm)).toHaveLength(1);
     expect(result.text).toContain("2 chats, 7 matching messages");
-    expect(result.text).toContain("- Documentary production (main)");
+    // A chat's heading names its agent as "agent <id>" (review of audit item A3).
+    expect(result.text).toContain("- Documentary production (agent main)");
     expect(result.text).toContain("  chat: chat:main/aa/chat-a");
     expect(result.text).not.toContain(chatA);
     expect(result.text).not.toContain("lineage-a");
@@ -121,7 +122,7 @@ describe("context_search session grouping", () => {
     expect(result.text).not.toContain(`ref: session:${chatA}@a-1`);
     expect(result.text).not.toContain("aroundEntry=a-5");
     expect(result.text).not.toContain("aroundEntry=a-6");
-    expect(result.text).toContain("- Export follow-up (main)");
+    expect(result.text).toContain("- Export follow-up (agent main)");
     expect(result.text).toContain("  chat: chat:main/aa/chat-b");
     expect(result.text).not.toContain(chatB);
     expect(result.text).not.toContain("lineage-b");
