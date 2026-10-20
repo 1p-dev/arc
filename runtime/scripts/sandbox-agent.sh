@@ -341,6 +341,50 @@ _dir_is() {
   [ "$observed" = "$want" ] || return 1
 }
 
+# A quarantine folder is sound when it is a real directory, not a link, that
+# root owns at 700: the jail user cannot have made one, read it or put anything
+# in it. Anything else at that name was planted, and root must not follow it.
+quarantine_is_sound() {
+  local dir="$1"
+  [ -d "$dir" ] && [ ! -L "$dir" ] && _dir_is '%u:%g:%a' "$dir" "0:0:700"
+}
+
+# Moves everything in a jail home but its workspace into a root-only folder in
+# that home, where the jail user can no longer read, change or be served it: a
+# home the user owned until now may hold an rc file, a ~/.pam_environment, user
+# systemd units or a Python user site its user planted. A workspace that is not
+# a real directory (a planted link) goes too, so the chown that follows cannot
+# be pointed elsewhere. Kept rather than deleted, for whoever looks into it; the
+# folder is the operator's to clear.
+#
+# Runs after the home has become root's, so the user can no longer add, rename
+# or swap anything in it while this runs. Nothing here follows a link the user
+# may have planted before that: whatever sits at the quarantine's name and is
+# not a sound quarantine is removed (rm removes a link, not its target), the
+# folder is made with mkdir (which fails on a link rather than following it) and
+# chown -h, and mv moves a link itself, never what it points at.
+quarantine_home_entries() {
+  local home_dir="$1" entry name stamp
+  local quarantine="$home_dir/$SANDBOX_HOME_QUARANTINE"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  if { [ -e "$quarantine" ] || [ -L "$quarantine" ]; } && ! quarantine_is_sound "$quarantine"; then
+    sudo rm -rf -- "$quarantine"
+  fi
+  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
+    [ "$name" = "$SANDBOX_HOME_QUARANTINE" ] && continue
+    if [ "$name" = "workspace" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
+      continue
+    fi
+    if [ ! -e "$quarantine" ]; then
+      sudo mkdir -m 700 -- "$quarantine"
+      sudo chown -h root:root -- "$quarantine"
+    fi
+    sudo mv -- "$entry" "$quarantine/$name.$stamp"
+  done
+}
+
 # Is this agent ALREADY provisioned, exactly as `agent create` would leave it?
 #
 # The boot sweep re-runs `agent create` for every sandboxed agent on every boot,
@@ -370,27 +414,6 @@ _dir_is() {
 # authorized_keys, home and workspace missing, a login shell other than
 # SANDBOX_LOGIN_SHELL and a home that is not root's -- and each of those is a
 # "no" here, so repair fixes exactly what check reports.
-# Moves everything in a jail home but its workspace into a root-only folder in
-# that home, where the jail user can no longer read, change or be served it: a
-# home the user owned until now may hold an rc file, a ~/.pam_environment, user
-# systemd units or a Python user site its user planted. A workspace that is not
-# a real directory (a planted link) goes too, so the chown that follows cannot
-# be pointed elsewhere. Kept rather than deleted, for whoever looks into it.
-quarantine_home_entries() {
-  local home_dir="$1" entry name stamp
-  stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
-    [ -e "$entry" ] || [ -L "$entry" ] || continue
-    name="${entry##*/}"
-    [ "$name" = "$SANDBOX_HOME_QUARANTINE" ] && continue
-    if [ "$name" = "workspace" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
-      continue
-    fi
-    sudo install -d -m 700 -o root -g root "$home_dir/$SANDBOX_HOME_QUARANTINE"
-    sudo mv -- "$entry" "$home_dir/$SANDBOX_HOME_QUARANTINE/$name.$stamp"
-  done
-}
-
 sandbox_agent_provisioned() {
   local agent_id="$1" user="$2" home_dir="$3" workspace="$4" key_dir="$5" sshd_cfg="$6" \
     policy="$7" gw_user="$8"
