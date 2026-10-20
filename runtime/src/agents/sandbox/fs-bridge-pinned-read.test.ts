@@ -29,8 +29,21 @@ describe("the pinned read helper", () => {
   });
 
   function run(...args: string[]) {
-    const result = spawnSync("/bin/sh", ["-c", SANDBOX_PINNED_READ_SCRIPT, "pinned-read", ...args]);
-    return { code: result.status, out: result.stdout.toString("utf8"), err: result.stderr.toString("utf8") };
+    return runWith({}, ...args);
+  }
+
+  function runWith(env: Record<string, string>, ...args: string[]) {
+    const result = spawnSync("/bin/sh", ["-c", SANDBOX_PINNED_READ_SCRIPT, "pinned-read", ...args], {
+      env: { ...process.env, ...env },
+      timeout: 10_000,
+    });
+    return {
+      code: result.status,
+      signal: result.signal,
+      out: result.stdout.toString("utf8"),
+      bytes: result.stdout,
+      err: result.stderr.toString("utf8"),
+    };
   }
 
   it("reads a regular file, a range of it and its stat", () => {
@@ -86,6 +99,66 @@ describe("the pinned read helper", () => {
     expect(listed).toEqual(["media/inbound/other/secret.txt", "media/inbound/own/receipt.txt"]);
     expect(run("list", root, "media/inbound/own", "100").out).toBe("receipt.txt\n");
     expect(run("list", root, "media/inbound/own", "0").out).toBe("");
-    expect(run("list", root, "peek", "100").code).not.toBe(0);
+    // Through a linked directory it lists nothing, as for any path it cannot open.
+    expect(run("list", root, "peek", "100")).toMatchObject({ code: 0, out: "" });
+  });
+
+  /**
+   * The walk it replaced (`find … 2>/dev/null` with failure allowed) skipped
+   * what it could not read; one such entry anywhere must not blind a whole
+   * listing (A4 review, round 3).
+   */
+  describe("is as forgiving as the find walk it replaced", () => {
+    it.runIf(process.getuid?.() !== 0)("skips a directory it cannot read and lists the rest", () => {
+      const locked = path.join(root, "media", "inbound", "locked");
+      fs.mkdirSync(locked);
+      fs.writeFileSync(path.join(locked, "inside.txt"), "x");
+      fs.chmodSync(locked, 0o000);
+      try {
+        const result = run("list", root, "media/inbound", "100");
+
+        expect(result.code).toBe(0);
+        expect(result.out.trim().split("\n").toSorted()).toEqual(["other/secret.txt", "own/receipt.txt"]);
+      } finally {
+        fs.chmodSync(locked, 0o700);
+      }
+    });
+
+    it("walks a very deep tree without failing, listing what lies within the depth it walks", () => {
+      const deep = path.join(root, "deep", ...Array.from({ length: 1000 }, () => "d"));
+      fs.mkdirSync(deep, { recursive: true });
+      fs.writeFileSync(path.join(deep, "bottom.txt"), "x");
+      fs.writeFileSync(path.join(root, "deep", "top.txt"), "x");
+
+      const result = run("list", root, "deep", "100");
+
+      expect(result.code).toBe(0);
+      expect(result.out).toBe("top.txt\n");
+    });
+
+    it("lists a name that is not UTF-8 as its bytes, whatever the output encoding", () => {
+      const name = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x2e, 0x74, 0x78, 0x74]); // "caf\xe9.txt"
+      fs.writeFileSync(Buffer.concat([Buffer.from(`${path.join(root, "media", "inbound", "own")}/`), name]), "x");
+
+      const result = runWith(
+        { PYTHONIOENCODING: "utf-8:strict", LC_ALL: "C.UTF-8" },
+        "list",
+        root,
+        "media/inbound/own",
+        "100",
+      );
+
+      expect(result.code).toBe(0);
+      expect(result.bytes.includes(Buffer.concat([name, Buffer.from("\n")]))).toBe(true);
+      expect(result.out).toContain("receipt.txt\n");
+    });
+
+    it("lists nothing for a path that is a file", () => {
+      expect(run("list", root, "media/inbound/own/receipt.txt", "100")).toMatchObject({ code: 0, out: "" });
+    });
+
+    it("answers missing for a stat through a file", () => {
+      expect(run("stat", root, "media/inbound/own/receipt.txt/x")).toMatchObject({ code: 0, out: "missing\n" });
+    });
   });
 });
