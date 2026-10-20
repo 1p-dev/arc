@@ -19,7 +19,10 @@
  * connection run it.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+
+const log = createSubsystemLogger("public-chat-marks");
 
 export const PUBLIC_CHAT_MARKS_TABLE = "public_chat_marks";
 
@@ -118,16 +121,37 @@ export function markPublicChat(
   MARKED_HERE.add(sessionKey);
 }
 
-/** Was this chat ever a public agent's? False when the store cannot be read. */
-export function isMarkedPublicChat(sessionKey: string): boolean {
+let readFailureLogged = false;
+
+/**
+ * The answer when the store cannot be read (review of A3, round 2, N1): a
+ * reader fails closed and takes the chat as public; a writer of a lasting
+ * record (the search index's flag) passes `false`, since a guess is no record.
+ * Logged once per process, with the error and nothing of any chat.
+ */
+function unreadable(error: unknown, answer: boolean): boolean {
+  if (!readFailureLogged) {
+    readFailureLogged = true;
+    log.warn(
+      `evt=public-chat-marks-unreadable answering=${answer ? "public" : "not_public"}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return answer;
+}
+
+/**
+ * Was this chat ever a public agent's? `whenUnreadable` is the answer when the
+ * store cannot be read: public by default, so a reader fails closed.
+ */
+export function isMarkedPublicChat(sessionKey: string, whenUnreadable = true): boolean {
   try {
     return (
       marksDatabase()
         .prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE session_key = ?`)
         .get(sessionKey.trim().toLowerCase()) !== undefined
     );
-  } catch {
-    return false;
+  } catch (error) {
+    return unreadable(error, whenUnreadable);
   }
 }
 
@@ -144,7 +168,10 @@ export function markPublicAgent(params: { agentId: string; nowMs?: number }, db?
     .run(agentId, params.nowMs ?? Date.now());
 }
 
-/** Was this agent ever seen jailed? For a transcript read by its file, in the agent's folder. */
+/**
+ * Was this agent ever seen jailed? For a transcript read by its file, in the
+ * agent's folder. Yes when the store cannot be read: a reader fails closed.
+ */
 export function wasAgentEverPublic(agentId: string): boolean {
   try {
     return (
@@ -152,8 +179,8 @@ export function wasAgentEverPublic(agentId: string): boolean {
         .prepare(`SELECT 1 FROM ${PUBLIC_AGENT_MARKS_TABLE} WHERE agent_id = ?`)
         .get(agentId.trim().toLowerCase()) !== undefined
     );
-  } catch {
-    return false;
+  } catch (error) {
+    return unreadable(error, true);
   }
 }
 
@@ -161,4 +188,5 @@ export function wasAgentEverPublic(agentId: string): boolean {
 export function resetPublicChatMarksForTests(): void {
   MARKED_HERE.clear();
   connection = null;
+  readFailureLogged = false;
 }

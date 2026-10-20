@@ -51,7 +51,11 @@ export function isPublicChat(sessionKey: string): boolean {
  * registry's guess, which reading already treats as jailed.
  */
 export function isRecordedPublicChat(sessionKey: string): boolean {
-  return readAgentJailStatus(resolveAgentIdFromSessionKey(sessionKey)) === "jailed" || isMarkedPublicChat(sessionKey);
+  return (
+    readAgentJailStatus(resolveAgentIdFromSessionKey(sessionKey)) === "jailed" ||
+    // An unreadable mark store is no evidence either.
+    isMarkedPublicChat(sessionKey, false)
+  );
 }
 
 /**
