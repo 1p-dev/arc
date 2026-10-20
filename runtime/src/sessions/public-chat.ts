@@ -16,8 +16,8 @@
  *  - an agent that is not jailed gets nothing from a public chat by default;
  *  - it may opt in (`publicChats: true`, when the operator asks what visitors
  *    have been asking), and then every line comes back fenced as untrusted;
- *  - a jailed agent reads its own chats, fenced, and never another agent's
- *    public chats, opt-in or not.
+ *  - a jailed agent reads its own chats, fenced, and no other agent's chats
+ *    at all, opt-in or not.
  *
  * A chat is public when its agent is jailed now. `isAgentJailed` answers yes
  * when the registry cannot be read, so an unreadable registry hides chats
@@ -63,16 +63,15 @@ export function createPublicChatAccess(params: {
   };
   return (sessionKey) => {
     const target = resolveAgentIdFromSessionKey(sessionKey);
+    // The reader first: a jailed reader reads its own chats, fenced, since
+    // they are strangers' words, and nothing else at all, an ordinary
+    // agent's chat included (review of A3, S1). When the registry cannot be
+    // read every agent counts as jailed, so every reader keeps to its own.
+    if (requester !== null && isJailed(requester)) {
+      return target === requester ? "fenced" : "hidden";
+    }
     if (!isJailed(target)) {
       return "visible";
-    }
-    if (target === requester) {
-      // Its own chats: still strangers' words, so fenced.
-      return "fenced";
-    }
-    if (requester !== null && isJailed(requester)) {
-      // One public agent never reads another's visitors.
-      return "hidden";
     }
     return params.optIn ? "fenced" : "hidden";
   };

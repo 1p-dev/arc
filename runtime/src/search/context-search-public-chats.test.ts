@@ -280,12 +280,15 @@ describe("every chat row says whose chat it is and who said it", () => {
 });
 
 describe("a public agent's own chats", () => {
-  it("are still found by its own search, fenced, and another public agent's never are", async () => {
+  it("are still found by its own search, fenced, and no other agent's chat ever is", async () => {
     for (const params of [RAW, { ...RAW, publicChats: true }]) {
       const out = await search("support", params);
       expect(out).toContain("- visitor via telegram 4477 | aroundEntry=p-1");
       expect(outsideFences(out)).not.toContain(INJECTION);
       expect(out).not.toContain("kiosk");
+      // The operator's own chats are not a public agent's to read (review of A3, S1).
+      expect(out).not.toContain("can we issue a refund");
+      expect(out).not.toContain("please refund me now");
     }
   });
 });

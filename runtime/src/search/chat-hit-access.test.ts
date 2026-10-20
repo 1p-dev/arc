@@ -103,10 +103,10 @@ describe("search_query and public chats", () => {
     expect(unfenced).not.toContain(INJECTION);
   });
 
-  it("lets a public agent search its own chats, fenced", async () => {
+  it("lets a public agent search its own chats, fenced, and no other agent's", async () => {
     const result = await searchQuery("support", {});
-    expect(result.hits.map((hit) => hit.id)).toEqual(["j-1", "m-1", "p-1", "p-2"]);
-    expect(result.hits[2].untrusted_text).toContain(INJECTION);
+    expect(result.hits.map((hit) => hit.id)).toEqual(["j-1", "p-1", "p-2"]);
+    expect(result.hits[1].untrusted_text).toContain(INJECTION);
   });
 });
 
