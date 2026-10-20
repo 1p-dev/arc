@@ -101,12 +101,12 @@ describe("debug_session_list", () => {
   });
 
   it("is named debug_session_list", () => {
-    expect(createDebugSessionListTool().name).toBe("debug_session_list");
+    expect(createDebugSessionListTool("main").name).toBe("debug_session_list");
   });
 
   it("projects the row and renders updatedAt as ISO", async () => {
     files.listSessionKeys.mockResolvedValue([row()]);
-    const out = parse(await createDebugSessionListTool().execute("t", {}));
+    const out = parse(await createDebugSessionListTool("main").execute("t", {}));
     expect(out.sessions[0]).toEqual({
       sessionKey: "agent:main:web:a",
       sessionId: "sid",
@@ -126,33 +126,33 @@ describe("debug_session_list", () => {
 
   it("falls back to displayName when the row has no label", async () => {
     files.listSessionKeys.mockResolvedValue([row({ label: undefined, displayName: "Shown" })]);
-    const out = parse(await createDebugSessionListTool().execute("t", {}));
+    const out = parse(await createDebugSessionListTool("main").execute("t", {}));
     expect(out.sessions[0].label).toBe("Shown");
   });
 
   it("shows fifty by default and reports the full total", async () => {
     files.listSessionKeys.mockResolvedValue(Array.from({ length: 60 }, () => row()));
-    const out = parse(await createDebugSessionListTool().execute("t", {}));
+    const out = parse(await createDebugSessionListTool("main").execute("t", {}));
     expect(out).toMatchObject({ total: 60, showing: 50 });
   });
 
   it("turns hoursAgo into a minUpdatedAt floor, and omits it otherwise", async () => {
     files.listSessionKeys.mockResolvedValue([]);
     const before = Date.now();
-    await createDebugSessionListTool().execute("t", { agentId: "main", label: "x", hoursAgo: 3 });
+    await createDebugSessionListTool("main").execute("t", { agentId: "main", label: "x", hoursAgo: 3 });
     const arg = files.listSessionKeys.mock.calls[0]![0] as { minUpdatedAt: number };
     expect(arg).toMatchObject({ agentId: "main", labelContains: "x" });
     expect(arg.minUpdatedAt).toBeGreaterThanOrEqual(before - 3 * 3600_000 - 5_000);
 
     files.listSessionKeys.mockClear();
-    await createDebugSessionListTool().execute("t", {});
+    await createDebugSessionListTool("main").execute("t", {});
     expect(files.listSessionKeys.mock.calls[0]![0]).toMatchObject({ minUpdatedAt: undefined });
   });
 });
 
 describe("debug_session_read", () => {
   it("is named debug_session_read", () => {
-    expect(createDebugSessionReadTool().name).toBe("debug_session_read");
+    expect(createDebugSessionReadTool("main").name).toBe("debug_session_read");
   });
 
   it("forgives the `session:` lane-id prefix people paste from indexer logs", async () => {
@@ -161,13 +161,13 @@ describe("debug_session_read", () => {
     files.loadSessionMeta.mockResolvedValue({ sessionId: "sid" });
     files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
     scripts.readTranscript.mockResolvedValue({ entries: [], total: 0, fileBytes: 1 });
-    await createDebugSessionReadTool().execute("t", { sessionKey: "session:agent:main:web:a" });
+    await createDebugSessionReadTool("main").execute("t", { sessionKey: "session:agent:main:web:a" });
     expect(files.loadSessionMeta).toHaveBeenCalledWith("agent:main:web:a");
   });
 
   it("refuses a transcriptFile that is not there, naming it", async () => {
     const out = parse(
-      await createDebugSessionReadTool().execute("t", { transcriptFile: "/no/such.jsonl" }),
+      await createDebugSessionReadTool("main").execute("t", { transcriptFile: "/no/such.jsonl" }),
     );
     expect(out.error).toBe("file_not_found");
     expect(out.message).toContain("/no/such.jsonl");
@@ -179,7 +179,7 @@ describe("debug_session_read", () => {
     files.findDeletedTranscriptById.mockResolvedValue("/t/deleted.jsonl");
     scripts.readTranscript.mockResolvedValue({ entries: [], total: 0, fileBytes: 2 });
     const out = parse(
-      await createDebugSessionReadTool().execute("t", {
+      await createDebugSessionReadTool("main").execute("t", {
         sessionKey: "agent:main:web:a",
         sessionId: "sid-x",
       }),
@@ -192,7 +192,7 @@ describe("debug_session_read", () => {
     files.loadSessionMeta.mockResolvedValue(null);
     files.parseAgentIdFromKey.mockReturnValue(undefined);
     const out = parse(
-      await createDebugSessionReadTool().execute("t", { sessionKey: "agent:main:web:gone" }),
+      await createDebugSessionReadTool("main").execute("t", { sessionKey: "agent:main:web:gone" }),
     );
     expect(out.error).toBe("session_not_found");
   });

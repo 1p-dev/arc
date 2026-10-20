@@ -2,6 +2,7 @@
 
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
+import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
 
 export const WorkspaceRefInput = {
   type: "object",
@@ -1338,6 +1339,7 @@ export const DebugSessionListInput = {
       type: "number",
       description: "Maximum number of sessions to return. Default 50.",
     },
+    [PUBLIC_CHATS_PARAM]: { type: "boolean", description: PUBLIC_CHATS_PARAM_DESCRIPTION },
   },
 } as const;
 
@@ -1428,6 +1430,7 @@ export const DebugSessionReadInput = {
       type: "boolean",
       description: "If true, include a token breakdown by role (system, user, assistant, tool calls, tool results).",
     },
+    [PUBLIC_CHATS_PARAM]: { type: "boolean", description: PUBLIC_CHATS_PARAM_DESCRIPTION },
   },
 } as const;
 
@@ -1468,5 +1471,6 @@ export const SessionDigestInput = {
       type: "number",
       description: "Maximum characters in the output. Default 30000. Reduce for shorter digests.",
     },
+    [PUBLIC_CHATS_PARAM]: { type: "boolean", description: PUBLIC_CHATS_PARAM_DESCRIPTION },
   },
 } as const;

@@ -130,6 +130,11 @@ export function fencePublicChatSummaryRow<T extends { excerpt: string }>(
   return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey)) };
 }
 
+/** One piece of a public chat's text, fenced, said to be from `speaker`. */
+export function fencePublicChatText(text: string, speaker: string, sessionKey: string): string {
+  return fenceChatText(text, fenceFrom(speaker, sessionKey));
+}
+
 /** A compaction report of a public chat: an account of strangers' words, fenced. */
 export function fencePublicChatReportText(report: string, sessionKey: string): string {
   return fenceChatText(report, fenceFrom("compaction summary", sessionKey));

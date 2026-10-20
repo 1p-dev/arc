@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../sessions/public-chat.js";
 import {
   loadSessionMeta,
   resolveSessionFile,
@@ -13,8 +14,15 @@ import {
   mapTranscriptEntryForDebug,
 } from "../../sessions/transcript-read.js";
 import { DebugSessionReadInput } from "./registry/tool-schemas.js";
+import { fencePublicChatListField } from "./sessions-public-chat.js";
+import { gateChatRead, projectPublicChatDebugEntry } from "./transcript-read-gate.js";
 
-export function createDebugSessionReadTool() {
+/**
+ * `requesterAgentId` is the calling agent: a public sandboxed agent's
+ * transcript is refused unless it passes `publicChats: true`, and then every
+ * line comes fenced (`transcript-read-gate.ts`, audit item A3).
+ */
+export function createDebugSessionReadTool(requesterAgentId: string) {
   return {
     name: "debug_session_read",
     label: "Read Session",
@@ -111,6 +119,18 @@ export function createDebugSessionReadTool() {
         };
       }
 
+      // Decided on the file actually read, before a byte of it is.
+      const gate = gateChatRead({
+        requesterAgentId,
+        ...(sessionKey ? { sessionKey } : {}),
+        transcriptFile: filePath,
+        optIn: params[PUBLIC_CHATS_PARAM] === true,
+      });
+      if (gate.kind === "refused") {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "public_chat", message: gate.error }) }] };
+      }
+      const publicChatKey = gate.kind === "fenced" ? gate.sessionKey : undefined;
+
       const { entries, total, fileBytes } = await readTranscript(filePath, {
         offset,
         limit: limit ?? 100,
@@ -135,11 +155,19 @@ export function createDebugSessionReadTool() {
       // One shared mapper with the debug.session.read runtime RPC -- surfaces
       // compaction summaries, system entries (playerOneSystem), real per-message
       // usage, and metadata. See mapTranscriptEntryForDebug in the runtime (sessions/transcript-read.ts).
-      result.messages = entries.map((entry, idx) => mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx));
+      result.messages = entries.map((entry, idx) =>
+        publicChatKey
+          ? projectPublicChatDebugEntry(entry, (offset ?? 0) + idx, publicChatKey)
+          : mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
+      );
+      if (publicChatKey) {
+        result.publicChat = { notice: UNTRUSTED_CHAT_NOTICE };
+      }
 
       if (fullSystemPrompt) {
         const sysPrompt = await readSystemPrompt(filePath);
-        result.systemPrompt = sysPrompt;
+        result.systemPrompt =
+          sysPrompt && publicChatKey ? fencePublicChatListField(sysPrompt, "system prompt", publicChatKey) : sysPrompt;
         if (sysPrompt) {
           result.systemPromptLength = sysPrompt.length;
           result.systemPromptEstimatedTokens = estimateTokens(sysPrompt);
@@ -151,9 +179,11 @@ export function createDebugSessionReadTool() {
       }
 
       if (meta) {
+        const visitorText = (value: unknown, field: string) =>
+          typeof value === "string" && publicChatKey ? fencePublicChatListField(value, field, publicChatKey) : value;
         result.meta = {
-          label: (meta as any).label,
-          displayName: (meta as any).displayName,
+          label: visitorText((meta as any).label, "label"),
+          displayName: visitorText((meta as any).displayName, "display name"),
           inputTokens: (meta as any).inputTokens,
           outputTokens: (meta as any).outputTokens,
           totalTokens: (meta as any).totalTokens,

@@ -1925,6 +1925,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "limit": {
         "type": "number",
         "description": "Maximum number of sessions to return. Default 50."
+      },
+      "publicChats": {
+        "type": "boolean",
+        "description": "true: also public sandboxed agents' chats (strangers), fenced as untrusted. Only when the operator asks about visitors."
       }
     }
   },
@@ -2013,6 +2017,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "tokenAnalysis": {
         "type": "boolean",
         "description": "If true, include a token breakdown by role (system, user, assistant, tool calls, tool results)."
+      },
+      "publicChats": {
+        "type": "boolean",
+        "description": "true: also public sandboxed agents' chats (strangers), fenced as untrusted. Only when the operator asks about visitors."
       }
     }
   },
@@ -2050,6 +2058,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "maxChars": {
         "type": "number",
         "description": "Maximum characters in the output. Default 30000. Reduce for shorter digests."
+      },
+      "publicChats": {
+        "type": "boolean",
+        "description": "true: also public sandboxed agents' chats (strangers), fenced as untrusted. Only when the operator asks about visitors."
       }
     }
   }

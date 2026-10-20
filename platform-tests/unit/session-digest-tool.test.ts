@@ -64,17 +64,17 @@ beforeEach(() => {
 
 describe("session_digest resolution", () => {
   it("registers under the contract name with the shared input schema", () => {
-    const tool = createSessionDigestTool("agent:main:aa:caller");
+    const tool = createSessionDigestTool("agent:main:aa:caller", "main");
     expect(tool.name).toBe("session_digest");
     expect(tool.parameters).toMatchObject({ type: "object" });
   });
 
   it("resolves 'self' to the caller's key and refuses it when there is no caller", async () => {
-    const withCaller = createSessionDigestTool("agent:main:aa:caller");
+    const withCaller = createSessionDigestTool("agent:main:aa:caller", "main");
     await withCaller.execute("1", { sessionKey: "self" });
     expect(files.loadSessionMeta).toHaveBeenCalledWith("agent:main:aa:caller");
 
-    const without = createSessionDigestTool();
+    const without = createSessionDigestTool(undefined, "main");
     expect(JSON.parse(text(await without.execute("2", { sessionKey: "self" })))).toEqual({
       error: "no_self_session",
       message: "Cannot resolve 'self' -- caller session key not available.",
@@ -82,7 +82,7 @@ describe("session_digest resolution", () => {
   });
 
   it("forgives a pasted 'session:' lane id and reads the transcript through the store", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     files.readTranscript.mockResolvedValue(
       entries({ message: { role: "user", content: "Hello there" } }),
     );
@@ -96,7 +96,7 @@ describe("session_digest resolution", () => {
   });
 
   it("falls back to a deleted transcript when the store has no entry, else reports session_not_found", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     files.loadSessionMeta.mockResolvedValue(null);
     files.findDeletedTranscriptById.mockResolvedValueOnce("/transcripts/deleted.jsonl");
     files.readTranscript.mockResolvedValue(entries({ message: { role: "assistant", content: "Back" } }));
@@ -111,7 +111,7 @@ describe("session_digest resolution", () => {
   });
 
   it("reads a transcriptFile directly and reports file_not_found for a missing one", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-digest-"));
     const file = nodePath.join(dir, "t.jsonl");
     nodeFs.writeFileSync(file, "");
@@ -130,7 +130,7 @@ describe("session_digest resolution", () => {
 
 describe("session_digest content", () => {
   it("keeps only operator and assistant text, strips thinking and tool blocks, and counts what it kept", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     files.readTranscript.mockResolvedValue({
       entries: [
         { message: { role: "user", content: "  Question?  " } },
@@ -170,7 +170,7 @@ describe("session_digest content", () => {
   });
 
   it("truncates at maxChars, keeps a partial block only when there is room, and says so in the header", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     const long = "L".repeat(600);
     files.readTranscript.mockResolvedValue(
       entries(
@@ -193,7 +193,7 @@ describe("session_digest content", () => {
   // Typed system entries are stored as user rows; the digest Engram reads put
   // a Sidekick line and a mode change under "### Operator".
   it("never puts a typed system entry under Operator, and keeps only the durable ones", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     const messages = typedEntryChatMessages();
     files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
     const digest = text(await tool.execute("12", { sessionKey: "agent:main:aa:x" }));
@@ -223,7 +223,7 @@ describe("session_digest content", () => {
   // The 0.3.274 shakedown: main's own teammate sends and a teammate's reply
   // were filed under "### Operator". Only the operator's own words are.
   it("puts only the operator's words under Operator and names every other speaker", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     const messages = otherSpeakerChatMessages();
     files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
     const digest = text(await tool.execute("13", { sessionKey: "agent:main:aa:x" }));
@@ -246,7 +246,7 @@ describe("session_digest content", () => {
   });
 
   it("answers plainly when no conversation content survives", async () => {
-    const tool = createSessionDigestTool();
+    const tool = createSessionDigestTool(undefined, "main");
     files.readTranscript.mockResolvedValue(
       entries({ message: { role: "tool", content: "x" } }, { message: { role: "user", content: "   " } }),
     );

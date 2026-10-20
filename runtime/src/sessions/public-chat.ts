@@ -28,13 +28,10 @@ import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import type { ChatRowSpeaker } from "./chat-row-speaker.js";
+import { PUBLIC_CHATS_PARAM } from "./public-chat-param.js";
 
-/** The opt-in, one name on every tool that reads chats. */
-export const PUBLIC_CHATS_PARAM = "publicChats";
-
-/** Short: it is paid on every turn the tool is visible. */
-export const PUBLIC_CHATS_PARAM_DESCRIPTION =
-  "true: also public sandboxed agents' chats (strangers), fenced as untrusted. Only when the operator asks about visitors.";
+/** The opt-in, one name on every tool that reads chats; owned by the dependency-free `public-chat-param.ts`. */
+export { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "./public-chat-param.js";
 
 /** `visible`: an ordinary chat. `fenced`: a public chat this reader may see, fenced. `hidden`: left out. */
 export type PublicChatAccess = "visible" | "fenced" | "hidden";
@@ -47,12 +44,14 @@ export function isPublicChat(sessionKey: string): boolean {
 /**
  * What one reader may see of the chats it reads, memoised per agent for the
  * life of one call. `optIn` is the reader's `publicChats: true`.
+ * `requesterAgentId` is null for a reader that is no agent of this instance (a
+ * coding harness over MCP): never jailed, and no chat is its own.
  */
 export function createPublicChatAccess(params: {
-  requesterAgentId: string;
+  requesterAgentId: string | null;
   optIn: boolean;
 }): (sessionKey: string) => PublicChatAccess {
-  const requester = normalizeAgentId(params.requesterAgentId);
+  const requester = params.requesterAgentId === null ? null : normalizeAgentId(params.requesterAgentId);
   const jailed = new Map<string, boolean>();
   const isJailed = (agentId: string) => {
     let value = jailed.get(agentId);
@@ -71,7 +70,7 @@ export function createPublicChatAccess(params: {
       // Its own chats: still strangers' words, so fenced.
       return "fenced";
     }
-    if (isJailed(requester)) {
+    if (requester !== null && isJailed(requester)) {
       // One public agent never reads another's visitors.
       return "hidden";
     }
@@ -81,7 +80,7 @@ export function createPublicChatAccess(params: {
 
 /** One answer, for a caller that reads a single chat. */
 export function publicChatAccess(params: {
-  requesterAgentId: string;
+  requesterAgentId: string | null;
   sessionKey: string;
   optIn: boolean;
 }): PublicChatAccess {

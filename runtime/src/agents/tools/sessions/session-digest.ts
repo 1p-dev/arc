@@ -16,6 +16,7 @@
 
 import * as fs from "fs/promises";
 import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
+import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../../sessions/public-chat.js";
 import {
   findDeletedTranscriptById,
   loadSessionMeta,
@@ -29,6 +30,8 @@ import {
 } from "../../../sessions/system-entry-reader.js";
 import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
 import { SessionDigestInput } from "../registry/tool-schemas.js";
+import { fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
+import { gateChatRead } from "../transcript-read-gate.js";
 
 // ---------------------------------------------------------------------------
 // Content extraction
@@ -69,6 +72,8 @@ function extractTextContent(content: unknown): string {
 function buildDigest(
   entries: TranscriptEntry[],
   maxChars: number,
+  /** A public chat's key: each speaker named by the platform, each text fenced (audit item A3). */
+  publicChatKey?: string,
 ): { text: string; truncated: boolean; messageCount: number } {
   const lines: string[] = [];
   let charCount = 0;
@@ -97,21 +102,25 @@ function buildDigest(
       continue;
     }
 
-    const label = systemEntry
-      ? systemEntryLabel(msg)
-      : msg.role !== "user"
-        ? "Assistant"
-        : isOperatorMessage(msg)
-          ? "Operator"
-          : userSpeakerLabel(msg);
-    const block = `### ${label}\n\n${text}\n`;
+    const label = publicChatKey
+      ? publicChatMessageLabel(msg, publicChatKey)
+      : systemEntry
+        ? systemEntryLabel(msg)
+        : msg.role !== "user"
+          ? "Assistant"
+          : isOperatorMessage(msg)
+            ? "Operator"
+            : userSpeakerLabel(msg);
+    // A public chat's text is fenced after any cut, so no cut drops the fence's end.
+    const shown = (value: string) => (publicChatKey ? fencePublicChatText(value, label, publicChatKey) : value);
+    const block = `### ${label}\n\n${shown(text)}\n`;
 
     if (charCount + block.length > maxChars) {
       truncated = true;
       // Include partial if we have room for at least 200 chars
       const remaining = maxChars - charCount;
       if (remaining > 200) {
-        lines.push(`### ${label}\n\n${text.slice(0, remaining - 50)}\n\n*(truncated)*`);
+        lines.push(`### ${label}\n\n${shown(text.slice(0, remaining - 50))}\n\n*(truncated)*`);
         messageCount++;
       }
       break;
@@ -133,7 +142,12 @@ function buildDigest(
 // Tool factory
 // ---------------------------------------------------------------------------
 
-export function createSessionDigestTool(callerSessionKey?: string) {
+/**
+ * `requesterAgentId` is the calling agent: a public sandboxed agent's chat is
+ * refused unless it passes `publicChats: true`, and then comes fenced
+ * (`transcript-read-gate.ts`, audit item A3).
+ */
+export function createSessionDigestTool(callerSessionKey: string | undefined, requesterAgentId: string) {
   return {
     name: "session_digest",
     label: "Session Digest",
@@ -226,6 +240,20 @@ export function createSessionDigestTool(callerSessionKey?: string) {
         };
       }
 
+      // Decided on the file actually read, before a byte of it is.
+      const gate = gateChatRead({
+        requesterAgentId,
+        ...(sessionKey ? { sessionKey } : {}),
+        transcriptFile: filePath,
+        optIn: params[PUBLIC_CHATS_PARAM] === true,
+      });
+      if (gate.kind === "refused") {
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify({ error: "public_chat", message: gate.error }) }],
+        };
+      }
+      const publicChatKey = gate.kind === "fenced" ? gate.sessionKey : undefined;
+
       // --- Read and digest ---
 
       const { entries, total } = await readTranscript(filePath, {
@@ -233,7 +261,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
         roles: ["user", "assistant"], // Skip system and tool at the read level
       });
 
-      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars);
+      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars, publicChatKey);
 
       if (!text) {
         return {
@@ -250,6 +278,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
         `# Session Digest`,
         "",
         `Messages: ${messageCount} of ${total} (conversation only)${truncated ? " *(truncated)*" : ""}`,
+        ...(publicChatKey ? ["", UNTRUSTED_CHAT_NOTICE] : []),
         "",
         "---",
         "",

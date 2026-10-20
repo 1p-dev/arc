@@ -610,8 +610,8 @@ export function installCoreAgentTools(): void {
   api.registerTool((_ctx: any) => createSearchReindexTool());
 
   // --- Debug / session inspection (registration only; role policy decides reachability) ---
-  api.registerTool((_ctx: any) => createDebugSessionListTool());
-  api.registerTool((_ctx: any) => createDebugSessionReadTool());
+  api.registerTool((ctx: any) => createDebugSessionListTool(ctx.agentId));
+  api.registerTool((ctx: any) => createDebugSessionReadTool(ctx.agentId));
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
@@ -626,7 +626,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createCliMirrorTool(ctx));
 
   // --- Session digest (clean transcript for Engram) ---
-  api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey, ctx.agentId));
 
   // --- Skills search & refresh ---
   api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));

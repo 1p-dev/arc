@@ -8,7 +8,18 @@ import {
   readHistoryMarker,
   sanitizeHistoryMessage,
 } from "../../agents/tools/sessions-history-format.js";
+import {
+  fencePublicChatListField,
+  fencePublicChatText,
+  publicChatMessageLabel,
+} from "../../agents/tools/sessions-public-chat.js";
+import { gateChatRead } from "../../agents/tools/transcript-read-gate.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
+import {
+  createPublicChatAccess,
+  PUBLIC_CHATS_PARAM_DESCRIPTION,
+  UNTRUSTED_CHAT_NOTICE,
+} from "../../sessions/public-chat.js";
 import { MCP_BUDGET } from "../budget.js";
 import { defineMcpTool, McpToolError, type McpToolDefinition } from "../tool-definition.js";
 
@@ -115,6 +126,7 @@ const chatsList = defineMcpTool({
     project: z.string().min(1).optional().describe("A project id, from a chats_list row. Omit for every project."),
     agent: z.string().min(1).optional().describe("An agent id, from agents_list. Omit for every agent."),
     cursor: z.string().optional().describe("The cursor a previous chats_list returned, for the next, older page."),
+    publicChats: z.boolean().optional().describe(PUBLIC_CHATS_PARAM_DESCRIPTION),
   },
   async run(ctx, args) {
     const offset = args.cursor === undefined ? 0 : Number(args.cursor);
@@ -137,15 +149,26 @@ const chatsList = defineMcpTool({
       offset,
     });
     const sessions = payload.sessions ?? [];
-    const page = sessions.slice(0, limit);
+    const rawPage = sessions.slice(0, limit);
     const nextCursor = sessions.length > limit ? String(offset + limit) : undefined;
+    // A harness is no agent here: a public sandboxed agent's chats are left
+    // out unless it opts in, and then their title and last message are fenced
+    // (audit item A3).
+    const accessOf = createPublicChatAccess({ requesterAgentId: null, optIn: args.publicChats === true });
+    const page = rawPage.filter((row) => accessOf(row.sessionKey) !== "hidden");
+    const publicChatsHidden = rawPage.length - page.length;
+    const visitorText = (row: (typeof page)[number], value: string, field: string) =>
+      accessOf(row.sessionKey) === "fenced" ? fencePublicChatListField(value, field, row.sessionKey) : value;
     const chats = page.map((row) => ({
       chat: row.sessionKey,
-      title: row.title?.trim() || "Untitled",
+      ...(accessOf(row.sessionKey) === "fenced" ? { publicChat: true } : {}),
+      title: visitorText(row, row.title?.trim() || "Untitled", "title"),
       ...(row.agentId ? { agent: row.agentId } : {}),
       ...(row.projectId ? { project: row.projectId } : {}),
       ...(row.lastTextAt ? { lastMessageAt: row.lastTextAt } : {}),
-      ...(row.lastText?.trim() ? { lastMessage: clip(row.lastText.trim(), "message") } : {}),
+      ...(row.lastText?.trim()
+        ? { lastMessage: visitorText(row, clip(row.lastText.trim(), "message"), "last message") }
+        : {}),
       pinned: row.isPinned === true,
       unread: (row.unreadAgentCount ?? 0) > 0,
     }));
@@ -165,10 +188,25 @@ const chatsList = defineMcpTool({
         lines.push(`  ${chat.lastMessage}`);
       }
     }
+    if (chats.some((chat) => chat.publicChat)) {
+      lines.push(UNTRUSTED_CHAT_NOTICE);
+    }
+    if (publicChatsHidden > 0) {
+      lines.push(
+        `${publicChatsHidden} public sandboxed agent chat${publicChatsHidden === 1 ? "" : "s"} left out: pass publicChats: true to list them, fenced.`,
+      );
+    }
     if (nextCursor) {
       lines.push(`Older chats: chats_list with cursor "${nextCursor}".`);
     }
-    return { text: lines.join("\n"), structured: { chats, ...(nextCursor ? { cursor: nextCursor } : {}) } };
+    return {
+      text: lines.join("\n"),
+      structured: {
+        chats,
+        ...(publicChatsHidden > 0 ? { publicChatsHidden } : {}),
+        ...(nextCursor ? { cursor: nextCursor } : {}),
+      },
+    };
   },
 });
 
@@ -203,8 +241,16 @@ const chatRead = defineMcpTool({
   inputSchema: {
     chat: z.string().min(1).describe("The chat id, from chats_list or chat_start."),
     after: z.number().int().min(0).optional().describe("The cursor a previous chat_read or chat_send returned."),
+    publicChats: z.boolean().optional().describe(PUBLIC_CHATS_PARAM_DESCRIPTION),
   },
   async run(ctx, args) {
+    // A public sandboxed agent's chat: refused before it is read unless the
+    // harness opts in, and then every message fenced (audit item A3).
+    const gate = gateChatRead({ requesterAgentId: null, sessionKey: args.chat, optIn: args.publicChats === true });
+    if (gate.kind === "refused") {
+      throw new McpToolError("invalid_argument", gate.error);
+    }
+    const publicChatKey = gate.kind === "fenced" ? gate.sessionKey : undefined;
     const page = await ctx.call<ChatHistoryPagePayload>("chat.history.page", {
       sessionKey: args.chat,
       limit: MCP_BUDGET.chatReadRows,
@@ -225,10 +271,13 @@ const chatRead = defineMcpTool({
       .map((entry) => entry.message);
     const structuredRows = rows.map((message) => {
       const marker = readHistoryMarker(message);
+      const text = clip(historyMessageText(message, false), "message");
+      const speaker = publicChatKey ? publicChatMessageLabel(message, publicChatKey) : historyMessageLabel(message);
       return {
         ...(marker ? { seq: marker.seq } : {}),
-        speaker: historyMessageLabel(message),
-        text: clip(historyMessageText(message, false), "message"),
+        speaker,
+        // Cut first, fenced after, so no cut drops the fence's end.
+        text: publicChatKey ? fencePublicChatText(text, speaker, publicChatKey) : text,
         ...(marker?.ts === undefined ? {} : { ts: marker.ts }),
       };
     });
@@ -236,8 +285,12 @@ const chatRead = defineMcpTool({
     const more = cursor < (page.latestSeq ?? cursor);
     const lines = [
       `Chat ${args.chat}: ${rows.length === 0 ? "no new messages" : `${rows.length} message${rows.length === 1 ? "" : "s"}`}.`,
+      ...(publicChatKey ? [UNTRUSTED_CHAT_NOTICE] : []),
       "",
-      ...rows.map((message, index) => `${formatHistoryMessageHeader(message)}\n${structuredRows[index].text}\n`),
+      ...rows.map(
+        (message, index) =>
+          `${formatHistoryMessageHeader(message, publicChatKey ? structuredRows[index].speaker : undefined)}\n${structuredRows[index].text}\n`,
+      ),
       more
         ? `More follows: chat_read with after ${cursor}.`
         : `Up to date. Next time, chat_read with after ${cursor} for what is new.`,
