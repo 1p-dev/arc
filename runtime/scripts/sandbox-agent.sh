@@ -106,7 +106,8 @@ AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
 # sshd's StrictModes accepts a root-owned home, the authorized key lives in
 # /etc/ssh/authorized_keys, and the drop-in refuses ~/.ssh/rc. Host PAM
 # configuration is left alone. A jail made before this keeps whatever its user
-# put in the home until `agent create` moves it into $SANDBOX_HOME_QUARANTINE.
+# put in the home until `agent create` moves it into a $SANDBOX_HOME_QUARANTINE.*
+# folder.
 SANDBOX_LOGIN_SHELL="/bin/sh"
 SANDBOX_HOME_MODE="750"
 SANDBOX_HOME_QUARANTINE=".pre-root-home"
@@ -343,61 +344,71 @@ _dir_is() {
 
 # A quarantine folder is sound when it is a real directory, not a link, that
 # root owns at 700: the jail user cannot have made one, read it or put anything
-# in it. Anything else at that name was planted, and root must not follow it.
+# in it. Anything else at a quarantine's name was planted, and root must not
+# follow it.
 quarantine_is_sound() {
   local dir="$1"
   [ -d "$dir" ] && [ ! -L "$dir" ] && _dir_is '%u:%g:%a' "$dir" "0:0:700"
 }
 
-# True when a jail home holds nothing but its workspace and a sound quarantine,
+# Is this home entry a quarantine folder's name? `.pre-root-home` is what the
+# first migrations made; each run since makes `.pre-root-home.<random>`.
+is_quarantine_name() {
+  case "$1" in
+    "$SANDBOX_HOME_QUARANTINE" | "$SANDBOX_HOME_QUARANTINE".*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# True when a jail home holds nothing but its workspace and sound quarantines,
 # which is what a finished migration leaves. A migration interrupted after the
 # home became root's but before every entry was moved answers no here, so the
 # next `agent create` finishes it instead of taking the home as done.
 home_holds_only_jail_entries() {
-  local home_dir="$1" entry
-  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
-    [ -e "$entry" ] || [ -L "$entry" ] || continue
-    case "${entry##*/}" in
-      workspace) ;;
-      "$SANDBOX_HOME_QUARANTINE") quarantine_is_sound "$entry" || return 1 ;;
-      *) return 1 ;;
-    esac
-  done
-}
-
-# Moves everything in a jail home but its workspace into a root-only folder in
-# that home, where the jail user can no longer read, change or be served it: a
-# home the user owned until now may hold an rc file, a ~/.pam_environment, user
-# systemd units or a Python user site its user planted. A workspace that is not
-# a real directory (a planted link) goes too, so the chown that follows cannot
-# be pointed elsewhere. Kept rather than deleted, for whoever looks into it; the
-# folder is the operator's to clear.
-#
-# Runs after the home has become root's, so the user can no longer add, rename
-# or swap anything in it while this runs. Nothing here follows a link the user
-# may have planted before that: whatever sits at the quarantine's name and is
-# not a sound quarantine is removed (rm removes a link, not its target), the
-# folder is made with mkdir (which fails on a link rather than following it) and
-# chown -h, and mv moves a link itself, never what it points at.
-quarantine_home_entries() {
-  local home_dir="$1" entry name stamp
-  local quarantine="$home_dir/$SANDBOX_HOME_QUARANTINE"
-  stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  if { [ -e "$quarantine" ] || [ -L "$quarantine" ]; } && ! quarantine_is_sound "$quarantine"; then
-    sudo rm -rf -- "$quarantine"
-  fi
+  local home_dir="$1" entry name
   for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     name="${entry##*/}"
-    [ "$name" = "$SANDBOX_HOME_QUARANTINE" ] && continue
+    [ "$name" = "workspace" ] && continue
+    is_quarantine_name "$name" && quarantine_is_sound "$entry" && continue
+    return 1
+  done
+}
+
+# Moves everything in a jail home but its workspace and sound quarantines into
+# a fresh root-only folder in that home, where the jail user can no longer read,
+# change or be served it: a home the user owned until now may hold an rc file, a
+# ~/.pam_environment, user systemd units or a Python user site its user
+# planted. A workspace that is not a real directory (a planted link) goes too,
+# so the chown that follows cannot be pointed elsewhere, and so does anything
+# planted at a quarantine's name. Kept rather than deleted, for whoever looks
+# into it; the folders are the operator's to clear, and may hold links the jail
+# user planted (see docs/technical/subsystems/sandbox.md).
+#
+# Runs after the home has become root's and the user's processes are gone, so
+# the user can no longer add, rename or swap anything in the home while this
+# runs. Nothing here deletes or follows what the user may have planted before
+# that. Each entry is renamed into the folder with `mv -T`: one rename, which
+# nothing still writing inside a planted directory can block (an rm -rf of one
+# could be stalled for ever), and which moves a link itself, never what it
+# points at, nor into a directory a link names. The folder is made by mktemp,
+# which creates a new name exclusively as root at mode 700.
+quarantine_home_entries() {
+  local home_dir="$1" entry name quarantine=""
+  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
     if [ "$name" = "workspace" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
       continue
     fi
-    if [ ! -e "$quarantine" ]; then
-      sudo mkdir -m 700 -- "$quarantine"
+    if is_quarantine_name "$name" && quarantine_is_sound "$entry"; then
+      continue
+    fi
+    if [ -z "$quarantine" ]; then
+      quarantine=$(sudo mktemp -d -- "$home_dir/$SANDBOX_HOME_QUARANTINE.XXXXXXXX")
       sudo chown -h root:root -- "$quarantine"
     fi
-    sudo mv -- "$entry" "$quarantine/$name.$stamp"
+    sudo mv -T -- "$entry" "$quarantine/$name"
   done
 }
 
@@ -552,6 +563,9 @@ cmd_agent_create() {
 
   # 2. Home, root's (see SANDBOX_HOME_MODE), and the user's own workspace in it.
   sudo install -d -m "$SANDBOX_HOME_MODE" -o root -g "$user" "$home_dir"
+  # A jail runs nothing long-lived of its own; a process still running as its
+  # user is a payload that could keep writing in what it planted. None found is fine.
+  sudo pkill -KILL -u "$user" || true
   quarantine_home_entries "$home_dir"
   sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
 

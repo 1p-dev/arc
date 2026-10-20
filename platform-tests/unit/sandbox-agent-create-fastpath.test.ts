@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -245,6 +245,7 @@ sshd() { _trace "sshd $*"; }
 reload_sshd() { _trace "reload_sshd"; }
 setfacl() { _trace "setfacl $*"; }
 chown() { _trace "chown $*"; }
+pkill() { _trace "pkill $*"; }
 tee() { _trace "tee \${*: -1}"; command tee "$@"; }
 
 install() {
@@ -271,10 +272,14 @@ stat() {
     [ -d "$target" ] || return 1
     owner=${FAKE_UID}
     if [ "$target" = "$AGENT_HOME_MAPPED" ]; then owner=$(cat "$HOME_OWNER_MARKER"); fi
-    if [ "$target" = "$AGENT_HOME_MAPPED/.pre-root-home" ]; then
-      printf '%s:%s\\n' "$(cat "$QUARANTINE_OWNER_MARKER" 2>/dev/null || printf 0:0)" "$(command stat -c %a -- "$target")"
-      return 0
-    fi
+    case "$target" in
+      "$AGENT_HOME_MAPPED/.pre-root-home")
+        printf '%s:%s\\n' "$(cat "$QUARANTINE_OWNER_MARKER" 2>/dev/null || printf 0:0)" "$(command stat -c %a -- "$target")"
+        return 0 ;;
+      "$AGENT_HOME_MAPPED/.pre-root-home."*)
+        printf '0:0:%s\\n' "$(command stat -c %a -- "$target")"
+        return 0 ;;
+    esac
     printf '%s:%s:%s\\n' "$owner" ${FAKE_UID} "$(command stat -c %a -- "$target")"
     return 0
   fi
@@ -362,6 +367,22 @@ function mutations(trace: string[]): string[] {
   );
 }
 
+/** The home's entries, with each fresh quarantine's random suffix written as XXXXXXXX. */
+function homeEntries(): string[] {
+  return fs
+    .readdirSync(path.join(tempDir, "home", USER))
+    .map((name) => name.replace(/^\.pre-root-home\.\w{8}$/, ".pre-root-home.XXXXXXXX"))
+    .toSorted();
+}
+
+/** The folder this run moved the home's entries into. */
+function freshQuarantine(): string {
+  const home = path.join(tempDir, "home", USER);
+  const [name] = fs.readdirSync(home).filter((entry) => /^\.pre-root-home\.\w{8}$/.test(entry));
+  expect(name, "no fresh quarantine").toBeDefined();
+  return path.join(home, name ?? "");
+}
+
 describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast path (#669)", () => {
   it("does NO work when every overlay-side artefact is already correct", () => {
     const { trace, stdout, status, stderr } = runCreate();
@@ -436,12 +457,8 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
     });
     expect(status, stderr).toBe(0);
 
-    const home = path.join(tempDir, "home", USER);
-    expect(fs.readdirSync(home).toSorted()).toEqual([".pre-root-home", "workspace"]);
-    const moved = fs
-      .readdirSync(path.join(home, ".pre-root-home"))
-      .map((name) => name.replace(/\.\d{8}T\d{6}Z$/, ""));
-    expect(moved.toSorted()).toEqual([".bashrc", ".config", ".local", ".pam_environment"]);
+    expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
+    expect(fs.readdirSync(freshQuarantine()).toSorted()).toEqual([".bashrc", ".config", ".local", ".pam_environment"]);
   });
 
   it("replaces a workspace that is a link rather than following it", () => {
@@ -458,7 +475,7 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
 
     const workspace = path.join(tempDir, "home", USER, "workspace");
     expect(fs.lstatSync(workspace).isDirectory()).toBe(true);
-    expect(fs.readdirSync(path.join(tempDir, "home", USER, ".pre-root-home"))).toHaveLength(1);
+    expect(fs.readdirSync(freshQuarantine())).toEqual(["workspace"]);
     expect(fs.statSync(elsewhere).mode & 0o777).toBe(0o755);
   });
 
@@ -480,7 +497,7 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(fs.readdirSync(target.dir)).toEqual(["passwd"]);
     }
 
-    it("at .pre-root-home is removed, not followed, on the first migration", () => {
+    it("at .pre-root-home is moved aside, not followed, on the first migration", () => {
       const target = outside();
       const { status, stderr } = runCreate({
         damage: "home-owner",
@@ -492,9 +509,10 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(status, stderr).toBe(0);
 
       expectUntouched(target);
-      const quarantine = path.join(tempDir, "home", USER, ".pre-root-home");
-      expect(fs.lstatSync(quarantine).isDirectory()).toBe(true);
-      expect(fs.readdirSync(quarantine).map((name) => name.replace(/\.\d{8}T\d{6}Z$/, ""))).toEqual([".bashrc"]);
+      expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
+      const quarantine = freshQuarantine();
+      expect(fs.readdirSync(quarantine).toSorted()).toEqual([".bashrc", ".pre-root-home"]);
+      expect(fs.lstatSync(path.join(quarantine, ".pre-root-home")).isSymbolicLink()).toBe(true);
     });
 
     it("at .pre-root-home in a home already root's is not taken for a finished migration", () => {
@@ -506,7 +524,7 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
 
       expect(mutations(trace)).not.toEqual([]);
       expectUntouched(target);
-      expect(fs.existsSync(path.join(tempDir, "home", USER, ".pre-root-home"))).toBe(false);
+      expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
     });
 
     it("under another name is moved as a link, its target left alone", () => {
@@ -518,12 +536,10 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(status, stderr).toBe(0);
 
       expectUntouched(target);
-      const quarantine = path.join(tempDir, "home", USER, ".pre-root-home");
-      const [moved] = fs.readdirSync(quarantine);
-      expect(fs.lstatSync(path.join(quarantine, moved)).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(path.join(freshQuarantine(), ".profile")).isSymbolicLink()).toBe(true);
     });
 
-    it("inside a .pre-root-home the jail user owns is not followed: that folder is replaced", () => {
+    it("inside a .pre-root-home the jail user owns is not followed: that folder is moved aside whole", () => {
       const target = outside();
       const { status, stderr } = runCreate({
         damage: "home-owner",
@@ -538,9 +554,48 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(status, stderr).toBe(0);
 
       expectUntouched(target);
-      const quarantine = path.join(tempDir, "home", USER, ".pre-root-home");
-      expect(fs.readdirSync(quarantine).map((name) => name.replace(/\.\d{8}T\d{6}Z$/, ""))).toEqual([".bashrc"]);
+      expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
+      const quarantine = freshQuarantine();
+      expect(fs.readdirSync(quarantine).toSorted()).toEqual([".bashrc", ".pre-root-home"]);
+      expect(fs.readdirSync(path.join(quarantine, ".pre-root-home"))).toEqual(["trap"]);
     });
+  });
+
+  it("finishes the move while a payload is still writing inside a folder it planted", async () => {
+    const planted = path.join(tempDir, "home", USER, ".pre-root-home");
+    const writers: ChildProcess[] = [];
+    const { status, stderr } = runCreate({
+      damage: "home-owner",
+      plant: (l) => {
+        fs.mkdirSync(planted);
+        fs.writeFileSync(l.quarantineOwnerMarker, `${FAKE_UID}:${FAKE_UID}`);
+        fs.writeFileSync(path.join(l.agentHome, ".pam_environment"), "LD_PRELOAD DEFAULT=/x.so\n");
+        // Writers the kill could not reach, filling the planted folder as fast as they can.
+        for (let i = 0; i < 4; i += 1) {
+          writers.push(
+            spawn("sh", ["-c", 'n=0; while :; do n=$((n + 1)); : > "$1/f$2.$n" 2>/dev/null; done', "writer", planted, String(i)], {
+              stdio: "ignore",
+            }),
+          );
+        }
+        spawnSync("sleep", ["0.2"]);
+      },
+    });
+    for (const writer of writers) {
+      writer.kill("SIGKILL");
+    }
+    expect(status, stderr).toBe(0);
+
+    expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
+    expect(fs.readdirSync(freshQuarantine()).toSorted()).toEqual([".pam_environment", ".pre-root-home"]);
+  });
+
+  it("stops the jail user's processes once its home is root's", () => {
+    const { trace } = runCreate({ damage: "home-owner" });
+    const flip = trace.findIndex((line) => /^install -d -m 750 -o root /.test(line));
+    const kill = trace.findIndex((line) => line === `pkill -KILL -u ${USER}`);
+    expect(flip).toBeGreaterThanOrEqual(0);
+    expect(kill).toBeGreaterThan(flip);
   });
 
   it("finishes a migration interrupted after the home became root's, rather than taking it as done", () => {
@@ -550,17 +605,19 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
     expect(status, stderr).toBe(0);
 
     expect(mutations(trace)).not.toEqual([]);
-    const home = path.join(tempDir, "home", USER);
-    expect(fs.readdirSync(home).toSorted()).toEqual([".pre-root-home", "workspace"]);
+    expect(homeEntries()).toEqual([".pre-root-home.XXXXXXXX", "workspace"]);
   });
 
-  it("takes a home holding its workspace and a root-only quarantine as done", () => {
-    const { trace, status, stderr } = runCreate({
-      plant: (l) => fs.mkdirSync(path.join(l.agentHome, ".pre-root-home"), { mode: 0o700 }),
-    });
-    expect(status, stderr).toBe(0);
-    expect(mutations(trace)).toEqual([]);
-  });
+  it.each([".pre-root-home", ".pre-root-home.a1b2c3d4"])(
+    "takes a home holding its workspace and a root-only quarantine (%s) as done",
+    (name) => {
+      const { trace, status, stderr } = runCreate({
+        plant: (l) => fs.mkdirSync(path.join(l.agentHome, name), { mode: 0o700 }),
+      });
+      expect(status, stderr).toBe(0);
+      expect(mutations(trace)).toEqual([]);
+    },
+  );
 
   it("never skips on the PVC-side key alone -- the wrong-skip regression", () => {
     // The key pair survives a pod roll; nothing else does. A check that reads
