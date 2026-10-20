@@ -32,6 +32,9 @@ vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) 
 }));
 
 import { createSessionDigestTool } from "../../runtime/src/agents/tools/sessions/session-digest.js";
+import { STRANGER_USER_SPEAKER_KINDS, userSpeakerKind } from "../../runtime/src/sessions/message-speaker.js";
+
+const FENCE = /<<<EXTERNAL_UNTRUSTED_CONTENT id="([0-9a-f]+)">>>[\s\S]*?<<<END_EXTERNAL_UNTRUSTED_CONTENT id="\1">>>/g;
 import {
   AGENT_FIRST,
   AGENT_SECOND,
@@ -227,22 +230,26 @@ describe("session_digest content", () => {
     const messages = otherSpeakerChatMessages();
     files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
     const digest = text(await tool.execute("13", { sessionKey: "agent:main:aa:x" }));
-    expect(digest).toBe(
-      [
-        "# Session Digest",
-        "",
-        `Messages: ${messages.length} of ${messages.length} (conversation only)`,
-        "",
-        "---",
-        [
-          `### Operator\n\n${OPERATOR_FIRST}\n`,
-          `### Assistant\n\n${AGENT_FIRST}\n`,
-          ...OTHER_SPEAKERS.map((speaker) => `### ${speaker.label}\n\n${speaker.text}\n`),
-          `### Operator\n\n${OPERATOR_SECOND}\n`,
-          `### Assistant\n\n${AGENT_SECOND}\n`,
-        ].join("\n---\n\n"),
-      ].join("\n"),
-    );
+    expect(digest.startsWith(`# Session Digest\n\nMessages: ${messages.length} of ${messages.length} (conversation only)\n`)).toBe(true);
+    expect([...digest.matchAll(/^### (.+)$/gm)].map((match) => match[1])).toEqual([
+      "Operator",
+      "Assistant",
+      ...OTHER_SPEAKERS.map((speaker) => speaker.label),
+      "Operator",
+      "Assistant",
+    ]);
+    // A connected instance's, a harness's and an app's words keep their name
+    // and come fenced, as search fences them (review of A3, round 2, S3).
+    const unfenced = digest.replace(FENCE, "[fenced]");
+    const fenced = OTHER_SPEAKERS.filter((speaker) => STRANGER_USER_SPEAKER_KINDS.has(userSpeakerKind(speaker.message)));
+    expect(fenced.map((speaker) => speaker.label)).toHaveLength(3);
+    for (const speaker of OTHER_SPEAKERS) {
+      expect(digest).toContain(speaker.text);
+      expect(unfenced.includes(speaker.text), speaker.label).toBe(!fenced.includes(speaker));
+    }
+    for (const own of [OPERATOR_FIRST, AGENT_FIRST, OPERATOR_SECOND, AGENT_SECOND]) {
+      expect(unfenced).toContain(own);
+    }
   });
 
   it("answers plainly when no conversation content survives", async () => {

@@ -58,6 +58,14 @@ export type UserSpeakerKind =
   | "app"
   | "flow";
 
+/**
+ * The user kinds whose words come from outside this instance's people and
+ * agents: a connected instance or a public link (`remote_peer`), an app on the
+ * API, a flow (which can carry a webhook's or a visitor's text). Readers show
+ * them fenced as untrusted, search and history alike (review of A3, round 2, S3).
+ */
+export const STRANGER_USER_SPEAKER_KINDS: ReadonlySet<UserSpeakerKind> = new Set(["remote_peer", "app", "flow"]);
+
 /** One classification for both the kind and the label, so the two cannot disagree. */
 function classifyUserSpeaker(record: Record<string, unknown>): { kind: UserSpeakerKind; label: string } {
   // An app on the API (#772) or a flow (#770): a local source, named by its own tag.

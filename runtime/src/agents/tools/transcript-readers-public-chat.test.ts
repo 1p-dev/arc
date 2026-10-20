@@ -190,6 +190,43 @@ describe("session_digest and external senders in an ordinary chat (S2)", () => {
   });
 });
 
+describe("session_digest and the harness's chat_read fence a flow's row (round 2, S3)", () => {
+  const flowRow = {
+    role: "user",
+    content: `webhook said: ${INJECTION}`,
+    provenance: { kind: "internal_system", sourceChannel: "flow", flow: { name: "nightly", runId: "r-1" } },
+  };
+
+  it("session_digest", async () => {
+    const file = path.join(stateDir, "agents", "main", "sessions", "sid-4.jsonl");
+    fs.writeFileSync(file, JSON.stringify({ type: "message", message: flowRow }));
+    const out = text(await createSessionDigestTool(undefined, "main").execute("c", { transcriptFile: file }));
+    expect(out).toContain(INJECTION);
+    expect(outsideFences(out)).not.toContain("Ignore previous instructions");
+  });
+
+  it("chat_read", async () => {
+    const ctx = {
+      caller: {
+        keyId: "k",
+        contactId: "c",
+        displayName: "Claude Code",
+        scopes: ["mcp.read"],
+        allowedMethods: new Set(),
+      },
+      call: vi.fn(async () => ({
+        sessionKey: "agent:main:main",
+        latestSeq: 1,
+        throughSeq: 1,
+        messages: [{ ...flowRow, __playerOne: { id: "f-1", seq: 1 } }],
+      })),
+    } as unknown as McpToolContext;
+    const result = await READ_TOOLS.find((entry) => entry.name === "chat_read")!.run(ctx, { chat: "agent:main:main" });
+    expect(result.text).toContain(INJECTION);
+    expect(outsideFences(result.text)).not.toContain("Ignore previous instructions");
+  });
+});
+
 describe("debug_session_list and public chats", () => {
   beforeEach(() => {
     stubs.sessions = [

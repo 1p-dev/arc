@@ -24,7 +24,7 @@
  */
 
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
-import type { MessageSpeakerKind } from "./message-speaker.js";
+import { STRANGER_USER_SPEAKER_KINDS, type MessageSpeakerKind, type UserSpeakerKind } from "./message-speaker.js";
 import {
   deriveSessionChatType,
   isA2aSessionKeyShape,
@@ -52,7 +52,12 @@ export type ChatRowSpeakerKind =
   | "title";
 
 /** The kinds a reader shows fenced, whatever chat they are in. */
-const STRANGER_KINDS: ReadonlySet<ChatRowSpeakerKind> = new Set(["visitor", "external", "remote_peer", "app", "flow"]);
+const STRANGER_KINDS: ReadonlySet<ChatRowSpeakerKind> = new Set<ChatRowSpeakerKind>([
+  "visitor",
+  "external",
+  // The same user kinds history fences (`message-speaker.ts`): one list.
+  ...(STRANGER_USER_SPEAKER_KINDS as ReadonlySet<ChatRowSpeakerKind & UserSpeakerKind>),
+]);
 
 /** The index's speaker kinds (`MessageSpeakerKind`, stored per row) a reader understands. */
 const INDEXED_KINDS: ReadonlySet<string> = new Set<MessageSpeakerKind>([

@@ -32,7 +32,7 @@ import { readTranscript, type TranscriptEntry } from "../../../sessions/transcri
 import { SessionDigestInput } from "../registry/tool-schemas.js";
 import { historyMessageSpeaker } from "../sessions-history-format.js";
 import { fenceExternalSenderText, fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
-import { gateChatRead } from "../transcript-read-gate.js";
+import { gateChatRead, transcriptFileAgentId } from "../transcript-read-gate.js";
 
 // ---------------------------------------------------------------------------
 // Content extraction
@@ -77,6 +77,8 @@ function buildDigest(
   publicChatKey?: string,
   /** The chat's key, when known: a stranger on a channel is named by it and fenced (review of A3, S2). */
   sessionKey?: string,
+  /** Whose chat a fence names when the key is not known: the transcript file's agent. */
+  fenceKey?: string,
 ): { text: string; truncated: boolean; messageCount: number } {
   const lines: string[] = [];
   let charCount = 0;
@@ -105,10 +107,10 @@ function buildDigest(
       continue;
     }
 
+    // A stranger in an ordinary chat: an external sender on a channel, or a
+    // flow's, an app's or a remote peer's row (round 2, S3).
     const external =
-      !publicChatKey && !systemEntry && msg.role === "user" && isOperatorMessage(msg) && sessionKey
-        ? historyMessageSpeaker(msg, sessionKey)
-        : undefined;
+      !publicChatKey && !systemEntry && msg.role === "user" ? historyMessageSpeaker(msg, sessionKey) : undefined;
     const label = publicChatKey
       ? publicChatMessageLabel(msg, publicChatKey)
       : external?.untrusted
@@ -124,8 +126,8 @@ function buildDigest(
     const shown = (value: string) =>
       publicChatKey
         ? fencePublicChatText(value, label, publicChatKey)
-        : external?.untrusted && sessionKey
-          ? fenceExternalSenderText(value, label, sessionKey)
+        : external?.untrusted
+          ? fenceExternalSenderText(value, label, sessionKey ?? fenceKey ?? "agent:unknown:transcript")
           : value;
     const block = `### ${label}\n\n${shown(text)}\n`;
 
@@ -275,7 +277,14 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
         roles: ["user", "assistant"], // Skip system and tool at the read level
       });
 
-      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars, publicChatKey, sessionKey);
+      const fileAgent = transcriptFileAgentId(filePath);
+      const { text, truncated, messageCount } = buildDigest(
+        entries,
+        effectiveMaxChars,
+        publicChatKey,
+        sessionKey,
+        fileAgent ? `agent:${fileAgent}:transcript` : undefined,
+      );
 
       if (!text) {
         return {

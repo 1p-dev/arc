@@ -1,6 +1,11 @@
 import { redactSensitiveText } from "../../logging/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
-import { OPERATOR_SPEAKER_LABEL, userSpeakerLabel } from "../../sessions/message-speaker.js";
+import {
+  OPERATOR_SPEAKER_LABEL,
+  STRANGER_USER_SPEAKER_KINDS,
+  userSpeakerKind,
+  userSpeakerLabel,
+} from "../../sessions/message-speaker.js";
 import { isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
@@ -154,8 +159,9 @@ export function historyMessageLabel(value: unknown): string {
 export type HistorySpeaker = { label: string; untrusted: boolean };
 
 /**
- * `historyMessageLabel` for a reader that knows the chat's key. A user row
- * that names nobody (no team-chat, peer or local-source provenance) is the
+ * `historyMessageLabel` for a reader that knows the chat's key. A flow's, an
+ * app's or a remote peer's row keeps its name and is fenced. A user row that
+ * names nobody (no team-chat, peer or local-source provenance) is the
  * operator's only where the operator writes: in a chat on a channel, an A2A
  * link or an inbound hook it is an external sender's, named by the channel
  * and the sender id the key holds, and its text is fenced (review of audit
@@ -165,7 +171,15 @@ export type HistorySpeaker = { label: string; untrusted: boolean };
 export function historyMessageSpeaker(value: unknown, sessionKey?: string): HistorySpeaker {
   const label = historyMessageLabel(value);
   const message = historyRecord(value);
-  if (sessionKey && message?.role === "user" && !isSystemHistoryMessage(message) && label === OPERATOR_SPEAKER_LABEL) {
+  if (!message || message.role !== "user" || isSystemHistoryMessage(message)) {
+    return { label, untrusted: false };
+  }
+  // A flow's, an app's or a remote peer's words keep their name and are
+  // fenced, as search fences them (round 2, S3).
+  if (STRANGER_USER_SPEAKER_KINDS.has(userSpeakerKind(message))) {
+    return { label, untrusted: true };
+  }
+  if (sessionKey && label === OPERATOR_SPEAKER_LABEL) {
     const external = externalSenderLabel(sessionKey);
     if (external) {
       return { label: `${external[0].toUpperCase()}${external.slice(1)}`, untrusted: true };

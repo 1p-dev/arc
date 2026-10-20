@@ -169,6 +169,42 @@ describe("sessions_history and external senders in an ordinary chat (review of A
   });
 });
 
+describe("sessions_history fences a flow's, an app's and a remote peer's rows as search does (round 2, S3)", () => {
+  const rows = [
+    {
+      role: "user",
+      content: `webhook said: ${INJECTION}`,
+      provenance: { kind: "internal_system", sourceChannel: "flow", flow: { name: "nightly", runId: "r-1" } },
+      __playerOne: { id: "f-1", seq: 1 },
+    },
+    {
+      role: "user",
+      content: `an app says: ${INJECTION}`,
+      provenance: { kind: "external_user", sourceChannel: "openai-http" },
+      __playerOne: { id: "a-1", seq: 2 },
+    },
+    {
+      role: "user",
+      content: `a peer says: ${INJECTION}`,
+      provenance: { kind: "remote_peer", remoteAuthor: { displayName: "Dana", peerId: "p1" } },
+      __playerOne: { id: "r-1", seq: 3 },
+    },
+    { role: "user", content: "the operator's own words", __playerOne: { id: "o-1", seq: 4 } },
+  ];
+
+  it("in the chat, summary and json formats, keeping each row's own name", async () => {
+    const { tool } = historyTool("agent:main:main", { messages: rows, found: true });
+    for (const format of ["chat", "summary"]) {
+      const out = text(await tool.execute("s3", { sessionKey: MAIN_CHAT, format }));
+      expect(outsideFences(out)).not.toContain("Ignore previous instructions");
+      expect(out).toContain("the operator's own words");
+      expect(outsideFences(out)).toContain("the operator's own words");
+    }
+    const json = text(await tool.execute("s3j", { sessionKey: MAIN_CHAT, format: "json" }));
+    expect(outsideFencesInJson(json)).not.toContain("Ignore previous instructions");
+  });
+});
+
 describe("session_reports and public chats", () => {
   const reports = [
     {
