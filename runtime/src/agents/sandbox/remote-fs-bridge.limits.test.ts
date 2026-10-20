@@ -71,3 +71,17 @@ describe("a whole-file read past the channel's cap", () => {
     expect(readFileRange).toHaveBeenCalledWith(expect.objectContaining({ offset: 0, length: 64 * 1024 }));
   });
 });
+
+describe("a range read", () => {
+  it.each([
+    { length: 30_000, cap: 30_000 },
+    { length: 2 ** 31, cap: SANDBOX_DEFAULT_MAX_STDOUT_BYTES },
+  ])("asks the channel for at most $cap bytes when $length are wanted", async ({ length, cap }) => {
+    const { bridge, runRemoteShellScript } = remoteBridge(async () => answer("x"));
+
+    await bridge.readFileRange!({ filePath: "notes.txt", cwd: "/host/ws", offset: 0, length });
+
+    const read = runRemoteShellScript.mock.calls.find(([params]) => params.script.includes("dd if="));
+    expect(read?.[0].maxStdoutBytes).toBe(cap);
+  });
+});

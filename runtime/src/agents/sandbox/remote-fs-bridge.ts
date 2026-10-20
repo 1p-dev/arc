@@ -132,7 +132,8 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       script: 'set -eu\ndd if="$1" bs=1 skip="$2" count="$3" status=none',
       args: [canonical, String(params.offset), String(params.length)],
       signal: params.signal,
-      maxStdoutBytes: params.length,
+      // Never above the default, whatever length a caller derived from the jail's own stat.
+      maxStdoutBytes: Math.min(params.length, SANDBOX_DEFAULT_MAX_STDOUT_BYTES),
     });
     return result.stdout;
   }
