@@ -1,16 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { agentRegistryReadable, listAgentIdsWithPrincipal } from "../agents/policy/local-resource-principal.js";
-import { loadConfig } from "../config/config.js";
-import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import {
   ensurePublicChatMarksTable,
-  markPublicAgent,
-  markPublicChat,
   PUBLIC_AGENT_MARKS_TABLE,
   PUBLIC_CHAT_MARKS_TABLE,
   publicChatMarksTableMatches,
 } from "../sessions/public-chat-marks.js";
+import { listJailedAgentChats, markJailedAgentChats } from "../sessions/public-chat-sweep.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -31,38 +27,13 @@ import type { PlayerOneMigration } from "./types.js";
  * also carry who wrote them.
  */
 
-const PAGE = 500;
-
-function jailedAgentChats(): Array<{ sessionKey: string; agentId: string; sessionId?: string }> {
-  const cfg = loadConfig();
-  const chats: Array<{ sessionKey: string; agentId: string; sessionId?: string }> = [];
-  for (const agentId of listAgentIdsWithPrincipal("sandboxed")) {
-    const storePath = resolveStorePath(cfg.session?.store, { agentId });
-    for (let offset = 0; ; offset += PAGE) {
-      const rows = SessionStore.list(storePath, { limit: PAGE, offset });
-      for (const row of rows) {
-        const sessionId = row.entry.sessionId?.trim();
-        chats.push({
-          sessionKey: toAgentStoreSessionKey({ agentId, requestKey: row.sessionKey, mainKey: cfg.session?.mainKey }),
-          agentId,
-          ...(sessionId ? { sessionId } : {}),
-        });
-      }
-      if (rows.length < PAGE) {
-        break;
-      }
-    }
-  }
-  return chats;
-}
-
 function unmarkedCount(db: DatabaseSync): number {
   if (!publicChatMarksTableMatches(db)) {
     return Number.POSITIVE_INFINITY;
   }
   const chatMarked = db.prepare(`SELECT 1 FROM ${PUBLIC_CHAT_MARKS_TABLE} WHERE session_key = ?`);
   const agentMarked = db.prepare(`SELECT 1 FROM ${PUBLIC_AGENT_MARKS_TABLE} WHERE agent_id = ?`);
-  const chats = jailedAgentChats().filter((chat) => chatMarked.get(chat.sessionKey.toLowerCase()) === undefined);
+  const chats = listJailedAgentChats().filter((chat) => chatMarked.get(chat.sessionKey.toLowerCase()) === undefined);
   const agents = listAgentIdsWithPrincipal("sandboxed").filter((agentId) => agentMarked.get(agentId) === undefined);
   return chats.length + agents.length;
 }
@@ -76,15 +47,10 @@ export const migration: PlayerOneMigration = {
   run: ({ db, log }) => {
     ensurePublicChatMarksTable(db);
     // Every jailed agent, a chat or none: its folder's transcripts are public
-    // to a reader by file (round 2, S2).
-    for (const agentId of listAgentIdsWithPrincipal("sandboxed")) {
-      markPublicAgent({ agentId }, db);
-    }
-    const chats = jailedAgentChats();
-    for (const chat of chats) {
-      markPublicChat(chat, db);
-    }
-    log.info(`public_chat_marks: ${chats.length} chat(s) of jailed agents marked`);
+    // to a reader by file (round 2, S2). The mark hooks run the same sweep
+    // again after a registry outage (round 2, N2).
+    const marked = markJailedAgentChats(db);
+    log.info(`public_chat_marks: ${marked} chat(s) of jailed agents marked`);
   },
   // An unreadable registry lists no jailed agent, which would read as "all
   // marked": never done while it cannot be read.

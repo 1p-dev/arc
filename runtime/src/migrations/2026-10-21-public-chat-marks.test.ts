@@ -8,7 +8,12 @@ import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
-import { installPublicChatMarkHooks, markIfPublicChat } from "../sessions/public-chat-mark-hooks.js";
+import {
+  installPublicChatMarkHooks,
+  markIfPublicChat,
+  publicChatSweepForTests,
+  resetPublicChatSweepForTests,
+} from "../sessions/public-chat-mark-hooks.js";
 import { isMarkedPublicChat, wasAgentEverPublic, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
 import { isPublicChat, publicChatAccess } from "../sessions/public-chat.js";
 import { captureEnv } from "../test-utils/env.js";
@@ -66,6 +71,7 @@ afterEach(() => {
   delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
   closePlayerOneDb();
   resetPublicChatMarksForTests();
+  resetPublicChatSweepForTests();
   env.restore();
   invalidateAgentLocalResourcePrincipalCache();
   fs.rmSync(root, { recursive: true, force: true });
@@ -136,6 +142,33 @@ describe("a chat seen with its agent jailed stays public", () => {
     writeConfig(UNJAILED);
     expect(isPublicChat("agent:support:aa:1")).toBe(true);
     expect(isPublicChat("agent:support:aa:2")).toBe(true);
+  });
+});
+
+describe("a registry outage (round 2, N2)", () => {
+  it("leaves no visitor chat unmarked: the hooks sweep the jailed agents' chats once it ends", async () => {
+    await seedSession("support", VISITOR_CHAT, "sid-1");
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+    installPublicChatMarkHooks({
+      on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, handler),
+      logger: { warn: () => {} },
+    } as unknown as PlayerOnePluginApi);
+    const write = (sessionKey: string, agentId: string) =>
+      handlers.get("before_message_write")!({ message: {} }, { sessionKey, agentId });
+
+    // The visitor's whole chat happens while the registry cannot be read.
+    fs.writeFileSync(path.join(root, "state", "1p.json"), '{"agents": {"list": [{"id": "support", "sandbox"');
+    invalidateAgentLocalResourcePrincipalCache();
+    write(VISITOR_CHAT, "support");
+    expect(publicChatSweepForTests()).toBeNull();
+
+    // It recovers; the next write anywhere starts the sweep.
+    writeConfig(JAILED);
+    write("agent:main:aa:1", "main");
+    await publicChatSweepForTests();
+    writeConfig(UNJAILED);
+    expect(isPublicChat(VISITOR_CHAT)).toBe(true);
+    expect(wasAgentEverPublic("support")).toBe(true);
   });
 });
 
