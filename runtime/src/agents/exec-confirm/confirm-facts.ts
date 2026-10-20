@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { deadlineSignal } from "../../infra/timeout.js";
+import { anchorByIdentity, resolveAnchorIdentities, type AnchorIdentity } from "./anchor-identity.js";
 import { expandGlob } from "./glob.js";
 import {
   anchorReachedByPattern,
@@ -46,12 +47,24 @@ function describe(target: string, label: string, anchor: string): string {
 async function hardStopFor(
   facts: TargetFacts,
   anchors: readonly HardStopAnchor[],
+  identities: () => Promise<ReadonlyMap<string, AnchorIdentity>>,
   workspaceRoots: readonly string[],
 ): Promise<string | undefined> {
   for (const candidate of new Set([facts.path, facts.removes])) {
     const anchor = anchorRemovedBy(candidate, anchors);
     if (anchor) {
       return describe(candidate, anchor.label, anchor.path);
+    }
+  }
+  // By identity too: a bind mount or a case variant spells an anchor otherwise.
+  // A link is removed as itself, so only a real entry is compared.
+  const removed = await fs.lstat(facts.removes).catch(() => null);
+  if (removed && !removed.isSymbolicLink()) {
+    const hit = anchorByIdentity(`${removed.dev}:${removed.ino}`, await identities());
+    if (hit) {
+      return hit.self
+        ? `${facts.removes} is the same folder as ${hit.anchor.label} (${hit.anchor.path})`
+        : `${facts.removes} is the same folder as ${hit.path}, which holds ${hit.anchor.label} (${hit.anchor.path})`;
     }
   }
   if (leavesWorkspaceThroughLink(facts, workspaceRoots)) {
@@ -110,6 +123,8 @@ export async function gatherConfirmFacts(params: {
   const deadline = deadlineSignal({ timeoutMs: FACTS_DEADLINE_MS, label: "exec confirm facts" });
   const budget: WalkBudget = { entriesLeft: MAX_ENTRIES_WALKED, signal: deadline.signal };
   const seen = new Set<string>();
+  let identities: Promise<ReadonlyMap<string, AnchorIdentity>> | undefined;
+  const anchorIdentities = () => (identities ??= resolveAnchorIdentities(params.anchors));
   const addTarget = async (operand: string, rawPath: string, pattern?: string) => {
     const key = `${operand}\u0000${rawPath}`;
     // Once a hard stop is found the answer is a refusal, so nothing more is read.
@@ -126,7 +141,7 @@ export async function gatherConfirmFacts(params: {
     }
     const facts = await gatherTargetFacts({ operand, rawPath, workspaceRoots, budget, pattern });
     targets.push(facts);
-    hardStop ??= await hardStopFor(facts, params.anchors, workspaceRoots);
+    hardStop ??= await hardStopFor(facts, params.anchors, anchorIdentities, workspaceRoots);
   };
   try {
     for (const ref of scan.refs) {

@@ -3,13 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { isWithin, resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { AgentProtectedPathError, keptAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
+import { resolvePlayerOnePackageRoot } from "../../infra/player-one-root.js";
 import { globMatchesPath } from "./glob.js";
 import { isInsideAny, type TargetFacts } from "./target-facts.js";
 
 /**
  * The targets no confirmation unlocks (operator ruling 2026-10-20): the
  * filesystem root, any user's home folder itself, Player One's state
- * directory and config home, the protected paths the file tools refuse
+ * directory and config home, Player One's own installation and its packages
+ * (security review, 2026-10-20), the protected paths the file tools refuse
  * (`infra/agent-protected-path.ts`), and a target inside the agent's workspace
  * that a symlink carries out of it. A target is stopped when it IS one of these
  * places or holds one, read from the path as written and from what the delete
@@ -59,6 +61,14 @@ async function readPasswdHomes(): Promise<string[]> {
   }
 }
 
+let installRoot: Promise<string | null> | undefined;
+
+/** The folder the running runtime is installed in (`/app` in the image), found once. */
+function runtimeInstallRoot(): Promise<string | null> {
+  installRoot ??= resolvePlayerOnePackageRoot({ moduleUrl: import.meta.url }).catch(() => null);
+  return installRoot;
+}
+
 async function withReal(anchor: { path: string; label: string }): Promise<HardStopAnchor> {
   const real = await fs.realpath(anchor.path).catch(() => undefined);
   return real && real !== anchor.path ? { ...anchor, real } : anchor;
@@ -68,6 +78,7 @@ async function withReal(anchor: { path: string; label: string }): Promise<HardSt
 export async function resolveHardStopAnchors(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
+  install: () => Promise<string | null> = runtimeInstallRoot,
 ): Promise<HardStopAnchor[]> {
   const listed: Array<{ path: string; label: string }> = [{ path: "/", label: "the filesystem root" }];
   const homes = new Set<string>([homedir(), env.HOME ?? "", "/root", ...(await readPasswdHomes())]);
@@ -81,6 +92,11 @@ export async function resolveHardStopAnchors(
   }
   listed.push({ path: resolvePlayerOneStateDir(env), label: "Player One's state directory" });
   listed.push({ path: resolvePlayerOneConfigHome(env, homedir), label: "Player One's config home" });
+  const installed = await install();
+  if (installed) {
+    listed.push({ path: installed, label: "Player One's own installation" });
+    listed.push({ path: path.join(installed, "node_modules"), label: "Player One's installed packages" });
+  }
   return await Promise.all(listed.map(withReal));
 }
 

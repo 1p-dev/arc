@@ -21,6 +21,7 @@ let home: string;
 let state: string;
 let workspace: string;
 let outside: string;
+let install: string;
 
 async function gate(command: string, token?: string): Promise<ExecConfirmGateOutcome> {
   const env = { HOME: home, PLAYER_ONE_STATE_DIR: state, PATH: process.env.PATH };
@@ -33,7 +34,14 @@ async function gate(command: string, token?: string): Promise<ExecConfirmGateOut
       runId: "run-1",
       ...(token ? { presented: { token, reason: "testing a hard stop" } } : {}),
     },
-    { anchors: async () => await resolveHardStopAnchors(env, () => home) },
+    {
+      anchors: async () =>
+        await resolveHardStopAnchors(
+          env,
+          () => home,
+          async () => install,
+        ),
+    },
   );
 }
 
@@ -60,6 +68,9 @@ describe.skipIf(process.platform === "win32")("the agent-confirm hard stops", ()
     state = path.join(root, "state");
     workspace = path.join(home, "workspace");
     outside = path.join(root, "outside");
+    install = path.join(root, "app");
+    await fs.mkdir(path.join(install, "node_modules", "left-pad"), { recursive: true });
+    await fs.mkdir(path.join(install, "dist"), { recursive: true });
     await fs.mkdir(path.join(workspace, "build"), { recursive: true });
     await fs.mkdir(path.join(outside, "precious"), { recursive: true });
     await fs.mkdir(path.join(home, ".aws"), { recursive: true });
@@ -105,6 +116,9 @@ describe.skipIf(process.platform === "win32")("the agent-confirm hard stops", ()
     ["a hard stop inside sh -c", () => "sh -c 'rm -rf ~'", "home folder"],
     ["a hard stop after a cd", () => `cd ${root} && rm -rf home`, "home folder"],
     ["a hard stop through a literal variable", () => `D=${home}; rm -rf $D`, "home folder"],
+    ["Player One's own installation", () => `rm -rf ${install}`, "own installation"],
+    ["Player One's installed packages", () => `rm -rf ${install}/node_modules`, "installed packages"],
+    ["the installed packages through a pattern", () => `rm -rf ${install}/node_*`, "installed packages"],
   ];
 
   it.each(STOPS)("refuses %s on the first call", async (_label, command, words) => {
@@ -148,11 +162,22 @@ describe.skipIf(process.platform === "win32")("the agent-confirm hard stops", ()
         sessionKey: "agent:main:main",
         runId: "run-1",
       },
-      { anchors: async () => await resolveHardStopAnchors(env, () => home) },
+      {
+        anchors: async () =>
+          await resolveHardStopAnchors(
+            env,
+            () => home,
+            async () => install,
+          ),
+      },
     );
 
     expect(outcome.kind).toBe("required");
     expect(outcome.kind === "required" && outcome.payload.targets[0]).toMatchObject({ inWorkspace: true });
+  });
+
+  it("lets a folder inside the installation be confirmed, such as its build output", async () => {
+    expect((await gate(`rm -rf ${install}/dist`)).kind).toBe("required");
   });
 
   it("does not stop a link itself, a link inside the workspace, or a folder outside it", async () => {
