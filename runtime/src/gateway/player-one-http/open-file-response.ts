@@ -45,9 +45,15 @@ export async function openInsideRoot(realRoot: string, realPath: string): Promis
   }
 }
 
-/** A file the gateway wrote itself (the preview's cached PDF), opened without following a link; null when it is gone. */
+/**
+ * A file the gateway wrote itself (the preview's cached PDF), opened without
+ * following a link and without blocking on a FIFO (O_NONBLOCK), then refused
+ * unless it is a regular file. The cache is gateway-only, but a non-regular
+ * entry swapped in at a known key must neither hang a libuv thread nor stream.
+ */
 export async function openPrivateFile(filePath: string): Promise<FileHandle | null> {
-  const handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => null);
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const handle = await open(filePath, flags).catch(() => null);
   if (handle && !(await handle.stat()).isFile()) {
     await handle.close();
     return null;

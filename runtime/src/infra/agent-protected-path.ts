@@ -380,6 +380,11 @@ function buildDefaultProtectedPathSpecs(params: {
     ...[...restoreDirs].map((restoreDir) => treePathSpec(restoreDir, "restore staging")),
     // Uploads in progress: each session's record says where its bytes go.
     ...(uploadSessionsDir ? [treePathSpec(uploadSessionsDir, "uploads in progress")] : []),
+    // The PowerPoint preview's converted PDFs and conversion work directories
+    // (`workspaces/pptx-preview.ts`): gateway-only, so an agent cannot plant a
+    // PDF under a deck's known key for an operator to preview, nor read one to
+    // attach. The rest of `state/cache` stays writable.
+    treePathSpec(path.join(stateDir, "cache", "pptx-preview"), "PowerPoint preview cache"),
     treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),

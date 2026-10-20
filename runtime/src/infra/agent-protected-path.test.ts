@@ -135,6 +135,8 @@ describe("agent protected path policy", () => {
       "upload sessions",
       () => path.join(resolveManagedPlayerOneTmpDir(), "workspace-uploads", `${path.basename(root)}.json`),
     ],
+    // The PowerPoint preview cache (#14 S3): an agent must not plant a PDF under a deck's key, nor read one to attach.
+    ["PowerPoint preview cache", () => path.join(stateDir, "cache", "pptx-preview", "deadbeef.pdf")],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();

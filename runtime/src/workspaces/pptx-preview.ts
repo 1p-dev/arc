@@ -1,6 +1,7 @@
 /**
  * PowerPoint preview for the Workspace file route: a .pptx/.ppt as a PDF,
- * converted by headless LibreOffice and cached under the managed temp root.
+ * converted by headless LibreOffice and cached in a gateway-only state path
+ * (`resolvePptxPreviewCacheRoot`).
  *
  * The deck is opened through the safe reader (the descriptor walk, no link
  * anywhere on the way) and identified by its opened handle's own `fstat`. A
@@ -24,7 +25,7 @@
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
-import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { resolveSystemSoffice } from "../infra/system-soffice.js";
 import type { OpenedEntry } from "../knowledge/memory-space-open-step.js";
 import { withSafeExistingFileAsync } from "../knowledge/memory-space-safe-read.js";
@@ -87,6 +88,22 @@ export function isPowerPointPath(filePath: string): boolean {
   return extension === ".pptx" || extension === ".ppt";
 }
 
+/**
+ * Where the converted PDFs and the conversion work directories live: the state
+ * dir's runtime cache, which a backup leaves behind (`backup/census.ts`,
+ * `state/cache`). It is gateway-only: it is not one of the media roots that
+ * outbound delivery reads (`media/local-roots.ts`), and it is registered as a
+ * protected tree so an agent's file tools cannot write a PDF here for an
+ * operator to preview or read one from here to attach
+ * (`infra/agent-protected-path.ts`). Before 2026-10-20 the cache sat under the
+ * managed temp root, which agents are told to write to and outbound media may
+ * read, so an agent could plant a PDF under its deck's known key (adversarial
+ * review, S3).
+ */
+export function resolvePptxPreviewCacheRoot(): string {
+  return playerOneStatePath("cache", "pptx-preview");
+}
+
 class SourceTooLarge extends Error {}
 
 /**
@@ -143,7 +160,7 @@ async function isCachedPdf(filePath: string): Promise<boolean> {
 }
 
 export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}): PptxPreviewService {
-  const cacheRoot = resolve(options.cacheRoot ?? join(resolveManagedPlayerOneTmpDir(), "pptx-preview"));
+  const cacheRoot = resolve(options.cacheRoot ?? resolvePptxPreviewCacheRoot());
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

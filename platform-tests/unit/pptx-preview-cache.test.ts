@@ -22,8 +22,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import type { PptxPreviewRunner } from "../../runtime/src/workspaces/pptx-preview.js";
+import { resolveStateDir } from "../../runtime/src/config/paths.js";
 
-const { createPptxPreviewService } = await import("../../runtime/src/workspaces/pptx-preview.js");
+const { createPptxPreviewService, resolvePptxPreviewCacheRoot } =
+  await import("../../runtime/src/workspaces/pptx-preview.js");
 
 const tempRoots: string[] = [];
 
@@ -155,6 +157,13 @@ describe("the PowerPoint preview caps concurrent conversions", () => {
     expect(runner).toHaveBeenCalledTimes(1);
     // One work directory for the five concurrent requests: the copy was shared.
     expect(mkdtempCalls.count).toBe(1);
+  });
+});
+
+describe("the preview cache is a gateway-only state path", () => {
+  it("lives under the state dir's cache, not a media or agent-writable root", () => {
+    const cacheRoot = resolvePptxPreviewCacheRoot();
+    expect(cacheRoot).toBe(join(resolveStateDir(), "cache", "pptx-preview"));
   });
 });
 
