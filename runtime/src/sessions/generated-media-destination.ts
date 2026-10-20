@@ -1,8 +1,14 @@
 import * as nodePath from "path";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { resolveChatUploadLimits, type ChatUploadLimits } from "../agents/sandbox/chat-upload-quota.js";
+import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
+import { INBOUND_MEDIA_RELATIVE_DIR } from "./inbound-media-dir.js";
+
+export { INBOUND_MEDIA_RELATIVE_DIR };
 
 /**
  * Where a session's generated media belongs: `<workspace>/media/generated/`.
@@ -36,6 +42,8 @@ export type GeneratedMediaDestination = {
   dir: string;
   /** `media/generated`, the manifest's workspace-relative prefix. */
   relativeDir: string;
+  /** A jailed agent's upload quota, which a copy into `dir` is held to. Absent for every other chat. */
+  uploadLimits?: ChatUploadLimits;
 };
 
 export const GENERATED_MEDIA_RELATIVE_DIR = nodePath.posix.join("media", "generated");
@@ -57,10 +65,10 @@ export function resolveGeneratedMediaDir(params: GeneratedMediaParams): {
   workspaceDir: string;
   dir: string;
 } | null {
-  const projectWorkspace = resolveSessionProjectWorkspace(params.sessionKey);
+  const projectWorkspace = sessionProjectWorkspace(params);
   const workspaceDir =
     projectWorkspace?.workspaceDir ??
-    resolveAgentWorkspaceDirSync(params.agentId?.trim() || "main", {
+    resolveAgentWorkspaceDirSync(sessionAgentId(params), {
       runtimeWorkspaceDir: params.runtimeWorkspaceDir,
       config: params.config,
     });
@@ -74,9 +82,6 @@ export function resolveGeneratedMediaDestination(params: GeneratedMediaParams): 
   return resolveSessionMediaDestination(params, GENERATED_MEDIA_RELATIVE_DIR);
 }
 
-/** `media/inbound`: where a channel message's files land in the chat's workspace. */
-export const INBOUND_MEDIA_RELATIVE_DIR = nodePath.posix.join("media", "inbound");
-
 /**
  * Where the files a person sent over a channel (Telegram, WhatsApp, ...) belong:
  * `<workspace>/media/inbound/`, in the same workspace and under the same rules
@@ -84,9 +89,34 @@ export const INBOUND_MEDIA_RELATIVE_DIR = nodePath.posix.join("media", "inbound"
  * on the message, which is what the web chat draws, exactly as for a web upload.
  * `null` means no workspace id resolves: the message keeps no manifest and the
  * file stays in the media store.
+ *
+ * A JAILED AGENT'S CHAT is a stranger's (audit item A4): its files go to the
+ * chat's own folder, `media/inbound/<chat>/`, in the agent's own workspace,
+ * which is what its jail mirrors, and carry the agent's upload quota
+ * (`agents/sandbox/chat-uploads.ts`). Never a project's workspace, for any of
+ * its media: that is the operator's, on the host and outside the jail. A
+ * jailed chat with no session key has no folder of its own and gets `null`.
  */
 export function resolveInboundMediaDestination(params: GeneratedMediaParams): GeneratedMediaDestination | null {
-  return resolveSessionMediaDestination(params, INBOUND_MEDIA_RELATIVE_DIR);
+  const agentId = sessionAgentId(params);
+  if (!isAgentJailed(agentId)) {
+    return resolveSessionMediaDestination(params, INBOUND_MEDIA_RELATIVE_DIR);
+  }
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey) {
+    return null;
+  }
+  const destination = resolveSessionMediaDestination(params, chatUploadRelativeDir(sessionKey));
+  return destination ? { ...destination, uploadLimits: resolveChatUploadLimits(params.config, agentId) } : null;
+}
+
+function sessionAgentId(params: GeneratedMediaParams): string {
+  return params.agentId?.trim() || "main";
+}
+
+/** The session's project workspace, never for a jailed agent: its jail cannot see one. */
+function sessionProjectWorkspace(params: GeneratedMediaParams) {
+  return isAgentJailed(sessionAgentId(params)) ? null : resolveSessionProjectWorkspace(params.sessionKey);
 }
 
 function resolveSessionMediaDestination(
@@ -97,7 +127,7 @@ function resolveSessionMediaDestination(
   if (!resolved) {
     return null;
   }
-  const projectWorkspace = resolveSessionProjectWorkspace(params.sessionKey);
+  const projectWorkspace = sessionProjectWorkspace(params);
   const workspaceId = projectWorkspace?.workspaceId ?? resolveWorkspaceIdForLocalPathSync(resolved.workspaceDir);
   if (!workspaceId) {
     return null;

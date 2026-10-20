@@ -1,5 +1,6 @@
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
+import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
 
 /**
  * The jail's write-only files, made write-only at the floor.
@@ -40,94 +41,11 @@ import type { SandboxFsBridge } from "./fs-bridge.js";
  * both bridges exclude symlinks from the walk.
  */
 export function hideWriteOnlyWorkspaceFiles(bridge: SandboxFsBridge): SandboxFsBridge {
-  const hidden = (params: { filePath: string; cwd?: string }): boolean => {
-    let resolved: ReturnType<SandboxFsBridge["resolvePath"]>;
-    try {
-      resolved = bridge.resolvePath(params);
-    } catch {
-      // A path that escapes the sandbox is the bridge's refusal to make, in its
-      // own words. Passing it through keeps one answer for one mistake.
-      return false;
-    }
-    return (
+  return hidePathsFromFsBridge(
+    bridge,
+    (resolved) =>
       isAgentWriteOnlyWorkspaceFile(resolved.containerPath) ||
       isAgentWriteOnlyWorkspaceFile(resolved.hostPath) ||
-      isAgentWriteOnlyWorkspaceFile(resolved.relativePath)
-    );
-  };
-
-  const wrapped: SandboxFsBridge = {
-    resolvePath: (params) => bridge.resolvePath(params),
-    readFile: async (params) => {
-      if (hidden(params)) {
-        throw notPresent(params.filePath, "open");
-      }
-      return await bridge.readFile(params);
-    },
-    writeFile: async (params) => {
-      if (hidden(params)) {
-        throw notPresent(params.filePath, "open");
-      }
-      await bridge.writeFile(params);
-    },
-    mkdirp: async (params) => {
-      if (hidden(params)) {
-        throw notPresent(params.filePath, "mkdir");
-      }
-      await bridge.mkdirp(params);
-    },
-    remove: async (params) => {
-      if (hidden(params)) {
-        throw notPresent(params.filePath, "unlink");
-      }
-      await bridge.remove(params);
-    },
-    rename: async (params) => {
-      if (hidden({ filePath: params.from, cwd: params.cwd })) {
-        throw notPresent(params.from, "rename");
-      }
-      if (hidden({ filePath: params.to, cwd: params.cwd })) {
-        throw notPresent(params.to, "rename");
-      }
-      await bridge.rename(params);
-    },
-    stat: async (params) => {
-      if (hidden(params)) {
-        return null;
-      }
-      return await bridge.stat(params);
-    },
-  };
-
-  // Both optional ops stay optional: `summarise_file` branches on
-  // `readFileRange` and `sandbox_search` on `listFiles`, so inventing either
-  // would change what a backend claims it can do.
-  if (bridge.readFileRange) {
-    wrapped.readFileRange = async (params) => {
-      if (hidden(params)) {
-        throw notPresent(params.filePath, "read");
-      }
-      return await bridge.readFileRange!(params);
-    };
-  }
-  if (bridge.listFiles) {
-    wrapped.listFiles = async (params) => {
-      const files = await bridge.listFiles!(params);
-      // Entries come back relative to the directory they were listed from, so
-      // the basename rule applies to them as given: no second resolve, and a
-      // nested copy is covered by the same line.
-      return files.filter((rel) => !isAgentWriteOnlyWorkspaceFile(rel));
-    };
-  }
-
-  return wrapped;
-}
-
-function notPresent(filePath: string, syscall: string): NodeJS.ErrnoException {
-  const error = new Error(`ENOENT: no such file or directory, ${syscall} '${filePath}'`) as NodeJS.ErrnoException;
-  error.code = "ENOENT";
-  error.errno = -2;
-  error.syscall = syscall;
-  error.path = filePath;
-  return error;
+      isAgentWriteOnlyWorkspaceFile(resolved.relativePath),
+  );
 }

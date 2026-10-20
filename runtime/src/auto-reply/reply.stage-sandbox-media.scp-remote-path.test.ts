@@ -15,7 +15,13 @@ const childProcessMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../agents/sandbox.js", () => sandboxMocks);
-vi.mock("node:child_process", () => childProcessMocks);
+// Only `spawn` is replaced: staging reaches modules that bind `execFile` at
+// load (the jailed-chat upload rules read the agent's config), and a mock
+// without it fails the import before any test runs.
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  spawn: childProcessMocks.spawn,
+}));
 
 import { stageSandboxMedia } from "./reply/stage-sandbox-media.js";
 

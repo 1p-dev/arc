@@ -532,6 +532,7 @@ export const AgentSandboxSchema = z
     ssh: SandboxSshSchema,
     browser: SandboxBrowserSchema,
     prune: SandboxPruneSchema,
+    uploadQuotaMb: z.number().int().positive().optional(),
   })
   .strict()
   .superRefine((data, ctx) => {

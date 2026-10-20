@@ -1,0 +1,131 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+  decideChatUpload,
+  measureChatUploads,
+  type ChatUploadLimits,
+  type ChatUploadRefusal,
+} from "../../agents/sandbox/chat-upload-quota.js";
+import { copyFileWithinRoot } from "../../infra/fs-safe.js";
+import { getTaggedLogger } from "../../logging/tagged-log.js";
+import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+
+/**
+ * Put one received file into a folder of a workspace, and say where it went.
+ *
+ * Shared by the two steps that copy a message's files: the workspace import
+ * that gives the message its manifest (`inbound-media-attachments.ts`) and the
+ * sandbox staging that gives a jailed run its path (`stage-sandbox-media.ts`).
+ * For a jailed chat both write the same file to the same folder, so the second
+ * finds the first's copy and adds nothing, and the quota is charged once.
+ *
+ * NAMES. The given name is used when it is free, or when the file already there
+ * is this same file (a retried turn, or the other step). Any other file already
+ * holding the name keeps it, and this one takes the next free `<name>-<n>`, so a
+ * reference can never point at somebody else's file.
+ *
+ * QUOTA. With `limits` (a jailed agent's chat, `chat-upload-quota.ts`), a new
+ * copy is admitted only when the agent's chat folders still have room for it.
+ * The measure, the decision and the copy run one at a time per workspace, so
+ * two uploads arriving together cannot both take the last of the room. A
+ * refusal is a value, never a throw, and is logged once here.
+ */
+export type PlaceInboundFileParams = {
+  source: string;
+  /** The workspace root: the copy stays inside it (`copyFileWithinRoot`). */
+  workspaceDir: string;
+  /** Workspace-relative posix folder the file goes to. */
+  relativeDir: string;
+  /** The name to try first. Default: the source's own. */
+  fileName?: string;
+  maxBytes: number;
+  /** A jailed chat's quota, with the agent it is charged to (for the log line). */
+  quota?: { limits: ChatUploadLimits; agentId: string };
+};
+
+export type PlaceInboundFileResult = { ok: true; relativePath: string } | { ok: false; refusal: ChatUploadRefusal };
+
+/** How many `<name>-<n>` alternatives to try before giving a file up. */
+const MAX_NAME_ATTEMPTS = 50;
+
+const quotaQueue = new KeyedAsyncQueue();
+
+export async function placeInboundFile(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
+  if (!params.quota) {
+    return await placeUnderFreeName(params);
+  }
+  return await quotaQueue.enqueue(path.resolve(params.workspaceDir), async () => await placeUnderFreeName(params));
+}
+
+async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
+  const parsed = path.parse(params.fileName ?? path.basename(params.source));
+  const dir = path.join(params.workspaceDir, ...params.relativeDir.split("/"));
+  for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt++) {
+    const name = attempt === 0 ? parsed.base : `${parsed.name}-${attempt}${parsed.ext}`;
+    const relativePath = path.posix.join(params.relativeDir, name);
+    const existing = await fs.lstat(path.join(dir, name)).catch(() => null);
+    if (!existing) {
+      const refusal = params.quota ? await refuseOverQuota(params) : null;
+      if (refusal) {
+        return { ok: false, refusal };
+      }
+      await copyFileWithinRoot({
+        sourcePath: params.source,
+        rootDir: params.workspaceDir,
+        relativePath,
+        maxBytes: params.maxBytes,
+        rejectSourceHardlinks: true,
+      });
+      return { ok: true, relativePath };
+    }
+    if (existing.isFile() && (await isSameContent(params.source, path.join(dir, name), existing.size))) {
+      return { ok: true, relativePath };
+    }
+  }
+  throw Object.assign(new Error("no free name in the inbound media folder"), { code: "ENAMECLASH" });
+}
+
+async function refuseOverQuota(params: PlaceInboundFileParams): Promise<ChatUploadRefusal | null> {
+  const { limits, agentId } = params.quota!;
+  const incomingBytes = (await fs.stat(params.source)).size;
+  const refusal = decideChatUpload(await measureChatUploads(params.workspaceDir), incomingBytes, limits);
+  if (refusal) {
+    // No file name, no session key: the folder is the chat's digest. Once per
+    // agent and reason in five minutes, because a full agent refuses every
+    // file a visitor's script sends and one line says it.
+    getTaggedLogger("sandbox-uploads").infoDedup(
+      {
+        evt: "chat-upload-refused",
+        sig: `${agentId}:${refusal.reason}`,
+        agent: agentId,
+        reason: refusal.reason,
+        folder: path.posix.basename(params.relativeDir),
+        usedBytes: refusal.used.bytes,
+        usedFiles: refusal.used.files,
+        incomingBytes,
+        maxBytes: limits.maxBytes,
+        maxFiles: limits.maxFiles,
+      },
+      "a jailed agent's upload quota is full; the file stays out of its workspace and its jail",
+    );
+  }
+  return refusal;
+}
+
+async function isSameContent(source: string, target: string, targetSize: number): Promise<boolean> {
+  if ((await fs.stat(source)).size !== targetSize) {
+    return false;
+  }
+  const [left, right] = await Promise.all([sha256(source), sha256(target)]);
+  return left === right;
+}
+
+async function sha256(file: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest("hex");
+}

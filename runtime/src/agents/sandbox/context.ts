@@ -5,10 +5,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
 import { resolveUserPath } from "../../utils.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { syncSkillsToWorkspace } from "../skills.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR } from "../workspace.js";
 import { requireSandboxBackendFactory } from "./backend.js";
 import { ensureSandboxBrowser } from "./browser.js";
+import { hideOtherChatsUploads } from "./chat-uploads.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 import { createSandboxFsBridge } from "./fs-bridge.js";
 import { maybePruneSandboxes } from "./prune.js";
@@ -206,10 +208,15 @@ export async function resolveSandboxContext(params: {
 
   // The one site where a sandbox's bridge is built, local or remote, so the
   // write-only files are hidden here once rather than at each tool that reads
-  // through it. See `./write-only-files.ts`.
-  sandboxContext.fsBridge = hideWriteOnlyWorkspaceFiles(
+  // through it. See `./write-only-files.ts`. A jailed run also sees only its
+  // own chat's uploads: every chat of the agent shares this jail
+  // (`./chat-uploads.ts`).
+  const fsBridge = hideWriteOnlyWorkspaceFiles(
     backend.createFsBridge?.({ sandbox: sandboxContext }) ?? createSandboxFsBridge({ sandbox: sandboxContext }),
   );
+  sandboxContext.fsBridge = isAgentJailed(resolved.runtime.agentId)
+    ? hideOtherChatsUploads(fsBridge, rawSessionKey)
+    : fsBridge;
 
   return sandboxContext;
 }

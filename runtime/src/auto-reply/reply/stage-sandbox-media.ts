@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { assertSandboxPath } from "../../agents/sandbox-paths.js";
 import { ensureSandboxWorkspaceForSession } from "../../agents/sandbox.js";
+import { resolveJailedChatUploads, type JailedChatUploads } from "../../agents/sandbox/chat-uploads.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
@@ -11,8 +13,10 @@ import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { normalizeScpRemoteHost, normalizeScpRemotePath } from "../../infra/scp-host.js";
 import { isInboundPathAllowed, resolveIMessageRemoteAttachmentRoots } from "../../media/inbound-path-policy.js";
 import { getMediaDir, MEDIA_MAX_BYTES } from "../../media/store.js";
+import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { CONFIG_DIR } from "../../utils.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
+import { placeInboundFile } from "./inbound-media-placement.js";
 
 const STAGED_MEDIA_MAX_BYTES = MEDIA_MAX_BYTES;
 
@@ -49,6 +53,11 @@ export async function stageSandboxMedia(params: {
     accountId: ctx.AccountId,
   });
 
+  // A jailed agent's chat stages into its own folder under the agent's quota;
+  // every other sandbox keeps the shared folder (`agents/sandbox/chat-uploads.ts`).
+  const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
+  const jailedChat = sandbox ? resolveJailedChatUploads({ cfg, agentId, sessionKey }) : null;
+
   const usedNames = new Set<string>();
   const staged = new Map<string, string>(); // absolute source -> relative sandbox path
 
@@ -69,7 +78,21 @@ export async function stageSandboxMedia(params: {
     if (!fileName) {
       continue;
     }
-    const relativeDest = sandbox ? path.join("media", "inbound", fileName) : fileName;
+    if (jailedChat) {
+      const stagedPath = await stageIntoJailedChat({
+        source,
+        fileName,
+        mediaRemoteHost: ctx.MediaRemoteHost,
+        workspaceDir: effectiveWorkspaceDir,
+        jailedChat,
+        agentId,
+      });
+      if (stagedPath) {
+        staged.set(source, stagedPath);
+      }
+      continue;
+    }
+    const relativeDest = sandbox ? path.join(...INBOUND_MEDIA_RELATIVE_DIR.split("/"), fileName) : fileName;
     const dest = path.join(effectiveWorkspaceDir, relativeDest);
 
     try {
@@ -90,19 +113,12 @@ export async function stageSandboxMedia(params: {
         });
       }
     } catch (err) {
-      if (err instanceof SafeOpenError && err.code === "too-large") {
-        // The source path carries the attachment's original file name, so it stays out of the log.
-        logVerbose(`Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes`);
-      } else {
-        // A file-system error message repeats the path too, so only its code is logged.
-        const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : "error");
-        logVerbose(`Failed to stage inbound media: ${code}`);
-      }
+      logStagingFailure(err);
       continue;
     }
 
     // For sandbox use relative path, for remote cache use absolute path
-    const stagedPath = sandbox ? path.posix.join("media", "inbound", fileName) : dest;
+    const stagedPath = sandbox ? path.posix.join(INBOUND_MEDIA_RELATIVE_DIR, fileName) : dest;
     staged.set(source, stagedPath);
   }
 
@@ -113,6 +129,68 @@ export async function stageSandboxMedia(params: {
     staged,
     hasPathsArray,
   });
+}
+
+/**
+ * Stage one file into a jailed chat's own folder, through the placement the
+ * workspace import uses, so the copy the import already made is found rather
+ * than made twice and the agent's quota is charged once. Returns the
+ * workspace-relative path, or null when the file stays out: over the quota
+ * (logged by the placement) or failed (logged here). A file that stays out
+ * keeps its media-store path in the message, as a file too large to stage does.
+ */
+async function stageIntoJailedChat(params: {
+  source: string;
+  fileName: string;
+  mediaRemoteHost?: string;
+  workspaceDir: string;
+  jailedChat: JailedChatUploads;
+  agentId: string;
+}): Promise<string | null> {
+  const place = async (localSource: string) =>
+    await placeInboundFile({
+      source: localSource,
+      workspaceDir: params.workspaceDir,
+      relativeDir: params.jailedChat.relativeDir,
+      fileName: params.fileName,
+      maxBytes: STAGED_MEDIA_MAX_BYTES,
+      quota: { limits: params.jailedChat.limits, agentId: params.agentId },
+    });
+  try {
+    const placed = params.mediaRemoteHost
+      ? await withDownloadedRemoteFile(params.mediaRemoteHost, params.source, place)
+      : await place(params.source);
+    return placed.ok ? placed.relativePath : null;
+  } catch (err) {
+    logStagingFailure(err);
+    return null;
+  }
+}
+
+async function withDownloadedRemoteFile<T>(
+  remoteHost: string,
+  remotePath: string,
+  use: (localPath: string) => Promise<T>,
+): Promise<T> {
+  const tmpDir = await createManagedTempDir("stage-sandbox-media");
+  const tmpPath = path.join(tmpDir, "download");
+  try {
+    await scpFile(remoteHost, remotePath, tmpPath);
+    return await use(tmpPath);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function logStagingFailure(err: unknown): void {
+  if (err instanceof SafeOpenError && err.code === "too-large") {
+    // The source path carries the attachment's original file name, so it stays out of the log.
+    logVerbose(`Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes`);
+  } else {
+    // A file-system error message repeats the path too, so only its code is logged.
+    const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : "error");
+    logVerbose(`Failed to stage inbound media: ${code}`);
+  }
 }
 
 async function stageLocalFileIntoRoot(params: {
@@ -136,19 +214,14 @@ async function stageRemoteFileIntoRoot(params: {
   relativeDestPath: string;
   maxBytes?: number;
 }): Promise<void> {
-  const tmpDir = await createManagedTempDir("stage-sandbox-media");
-  const tmpPath = path.join(tmpDir, "download");
-  try {
-    await scpFile(params.remoteHost, params.remotePath, tmpPath);
+  await withDownloadedRemoteFile(params.remoteHost, params.remotePath, async (tmpPath) => {
     await stageLocalFileIntoRoot({
       sourcePath: tmpPath,
       rootDir: params.rootDir,
       relativeDestPath: params.relativeDestPath,
       maxBytes: params.maxBytes,
     });
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
+  });
 }
 
 function resolveRawPaths(ctx: MsgContext): string[] {

@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
-import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { detectMime, normalizeMimeType } from "../../media/mime.js";
 import { extractOriginalFilename, MEDIA_MAX_BYTES, mediaAdmissionLimit } from "../../media/store.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
@@ -15,6 +12,7 @@ import {
 } from "../../sessions/generated-media-destination.js";
 import { resolveInboundMediaNoteEntries } from "../media-note.js";
 import type { MsgContext } from "../templating.js";
+import { placeInboundFile } from "./inbound-media-placement.js";
 import { isMediaStoreSourcePath, resolveInboundMediaAbsolutePath } from "./stage-sandbox-media.js";
 
 /**
@@ -40,6 +38,9 @@ import { isMediaStoreSourcePath, resolveInboundMediaAbsolutePath } from "./stage
  * shows in the bubble and nothing larger is ever copied. A file already
  * copied is not copied again, so a retried turn does no extra work; a different
  * file that already holds the name gets a fresh name beside it, never reuse.
+ * A jailed agent's chat gets its own folder in the agent's own workspace and
+ * is held to the agent's upload quota (`resolveInboundMediaDestination`); a
+ * file over the quota is left out like one that cannot be copied.
  * Never throws: a file that cannot be copied is left out, and the message is no
  * worse than it was.
  */
@@ -105,7 +106,20 @@ export async function importInboundMedia(params: ImportInboundMediaParams): Prom
         logVerbose(`inbound media: a file over ${maxBytes} bytes stays out of the chat's workspace`);
         continue;
       }
-      const relativePath = await placeInWorkspace({ source, destination, maxBytes });
+      const placed = await placeInboundFile({
+        source,
+        workspaceDir: destination.workspaceDir,
+        relativeDir: destination.relativeDir,
+        maxBytes,
+        ...(destination.uploadLimits ? { quota: { limits: destination.uploadLimits, agentId: params.agentId } } : {}),
+      });
+      if (!placed.ok) {
+        // A jailed agent's quota is full: the file stays in the media store,
+        // out of the workspace and the jail, and the message carries no
+        // reference to it. The placement logged the refusal.
+        continue;
+      }
+      const relativePath = placed.relativePath;
       const stat = await fs.stat(path.join(destination.workspaceDir, ...relativePath.split("/")));
       const declared = normalizeMimeType(entry.type);
       const mimeType = declared ?? (await detectMime({ filePath: relativePath })) ?? "application/octet-stream";
@@ -140,58 +154,4 @@ export async function importInboundMedia(params: ImportInboundMediaParams): Prom
  */
 export function resolveInboundMediaCopyMaxBytes(source: string): number {
   return mediaAdmissionLimit(source) ?? MEDIA_MAX_BYTES;
-}
-
-/** How many `<name>-<n>` alternatives to try before giving a file up. */
-const MAX_NAME_ATTEMPTS = 50;
-
-/**
- * Put `source` under the destination and return its workspace-relative path.
- * The media store's own name is used when it is free, or when the file already
- * there is this same file (a retried turn). Any other file already holding the
- * name keeps it, and this one takes the next free `<name>-<n>`, so a manifest
- * can never point at somebody else's file.
- */
-async function placeInWorkspace(params: {
-  source: string;
-  destination: GeneratedMediaDestination;
-  maxBytes: number;
-}): Promise<string> {
-  const parsed = path.parse(path.basename(params.source));
-  for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt++) {
-    const name = attempt === 0 ? parsed.base : `${parsed.name}-${attempt}${parsed.ext}`;
-    const relativePath = path.posix.join(params.destination.relativeDir, name);
-    const target = path.join(params.destination.dir, name);
-    const existing = await fs.lstat(target).catch(() => null);
-    if (!existing) {
-      await copyFileWithinRoot({
-        sourcePath: params.source,
-        rootDir: params.destination.workspaceDir,
-        relativePath,
-        maxBytes: params.maxBytes,
-        rejectSourceHardlinks: true,
-      });
-      return relativePath;
-    }
-    if (existing.isFile() && (await isSameContent(params.source, target, existing.size))) {
-      return relativePath;
-    }
-  }
-  throw Object.assign(new Error("no free name in the inbound media folder"), { code: "ENAMECLASH" });
-}
-
-async function isSameContent(source: string, target: string, targetSize: number): Promise<boolean> {
-  if ((await fs.stat(source)).size !== targetSize) {
-    return false;
-  }
-  const [left, right] = await Promise.all([sha256(source), sha256(target)]);
-  return left === right;
-}
-
-async function sha256(file: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) {
-    hash.update(chunk as Buffer);
-  }
-  return hash.digest("hex");
 }

@@ -39,4 +39,9 @@ export type AgentSandboxConfig = {
   browser?: SandboxBrowserSettings;
   /** Auto-prune sandbox settings. */
   prune?: SandboxPruneSettings;
+  /**
+   * A jailed agent's ceiling, in MB, for the files its chats send it, over all
+   * its chats together (default 512). A file that would pass it is refused.
+   */
+  uploadQuotaMb?: number;
 };

@@ -3898,6 +3898,20 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.sandbox.uploadQuotaMb",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "storage"
+      ],
+      "label": "Sandbox Chat Upload Quota (MB)",
+      "help": "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files). Each chat keeps its files in its own folder and sees only those; a file that would pass the ceiling is refused, and nothing is deleted to make room.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.sandbox.workspaceAccess",
       "kind": "core",
       "type": "string",
@@ -6588,6 +6602,20 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.sandbox.uploadQuotaMb",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "storage"
+      ],
+      "label": "Agent Sandbox Chat Upload Quota (MB)",
+      "help": "Per-agent override for the sandboxed agent's chat upload ceiling in MB.",
       "hasChildren": false
     },
     {

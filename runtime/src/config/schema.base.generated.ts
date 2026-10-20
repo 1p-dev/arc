@@ -3725,6 +3725,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     additionalProperties: false,
                   },
+                  uploadQuotaMb: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
                 },
                 additionalProperties: false,
               },
@@ -5073,6 +5078,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         },
                       },
                       additionalProperties: false,
+                    },
+                    uploadQuotaMb: {
+                      type: "integer",
+                      exclusiveMinimum: 0,
+                      maximum: 9007199254740991,
                     },
                   },
                   additionalProperties: false,
@@ -15645,6 +15655,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "DANGEROUS break-glass override that allows sandbox Docker network mode container:<id>. This joins another container namespace and weakens sandbox isolation.",
       tags: ["security", "access", "storage", "advanced"],
     },
+    "agents.defaults.sandbox.uploadQuotaMb": {
+      label: "Sandbox Chat Upload Quota (MB)",
+      help: "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files). Each chat keeps its files in its own folder and sees only those; a file that would pass the ceiling is refused, and nothing is deleted to make room.",
+      tags: ["storage"],
+    },
     "commands.native": {
       label: "Native Commands",
       help: "Registers native slash/menu commands with channels that support command registration (Discord, Slack, Telegram). Keep enabled for discoverability unless you intentionally run text-only command workflows.",
@@ -17430,6 +17445,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Agent Sandbox Docker Allow Container Namespace Join",
       help: "Per-agent DANGEROUS override for container namespace joins in sandbox Docker network mode.",
       tags: ["security", "access", "storage", "advanced"],
+    },
+    "agents.list[].sandbox.uploadQuotaMb": {
+      label: "Agent Sandbox Chat Upload Quota (MB)",
+      help: "Per-agent override for the sandboxed agent's chat upload ceiling in MB.",
+      tags: ["storage"],
     },
     "discovery.mdns.mode": {
       label: "mDNS Discovery Mode",

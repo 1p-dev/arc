@@ -218,6 +218,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.sandbox.ssh.certificateData` | string \| SecretRef |  |  | next read |
 | `agents.defaults.sandbox.ssh.identityData` | string \| SecretRef |  |  | next read |
 | `agents.defaults.sandbox.ssh.knownHostsData` | string \| SecretRef |  |  | next read |
+| `agents.defaults.sandbox.uploadQuotaMb` | integer | `512` | Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together, with at most 500 files. Each chat keeps its files in its own folder and sees only those; a file past the ceiling is refused and nothing is deleted to make room. | next read |
 | `agents.defaults.sentry` | object |  |  | hot |
 | `agents.defaults.sentry.directPolicy` | `allow` \| `block` |  | Controls whether sentry delivery may target direct/DM chats: "allow" (default) permits DM delivery and "block" suppresses direct-target sends. | hot |
 | `agents.defaults.sentry.suppressToolErrorWarnings` | boolean |  | Suppress tool error warning payloads during sentry runs. | hot |
@@ -262,6 +263,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].sandbox.ssh.certificateData` | string \| SecretRef |  |  | next read |
 | `agents.list[].sandbox.ssh.identityData` | string \| SecretRef |  |  | next read |
 | `agents.list[].sandbox.ssh.knownHostsData` | string \| SecretRef |  |  | next read |
+| `agents.list[].sandbox.uploadQuotaMb` | integer |  | Per-agent override for the sandboxed agent's chat upload ceiling in MB. | next read |
 | `agents.list[].sentry` | object |  |  | next read |
 | `agents.list[].sentry.suppressToolErrorWarnings` | boolean |  | Suppress tool error warning payloads during sentry runs. | next read |
 | `agents.list[].skills` | string[] |  | Optional allowlist of skills for this agent (omit = all skills; empty = no skills). | next read |
