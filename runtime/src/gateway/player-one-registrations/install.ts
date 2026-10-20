@@ -127,6 +127,7 @@ import { removeProjectAvatarImage } from "../../projects/avatars.js";
 import { reconcileOrphanProjectLinks, registerOrchestrationEntityPresenceChecks } from "../../projects/entity-links.js";
 import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
+import { installPublicChatMarkHooks } from "../../sessions/public-chat-mark-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
@@ -645,6 +646,9 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (runtime src/plugins/core-registrations.ts), appended after these in the
   // runner, so this line keeps its place in the order.
   installSessionIndexHooks(api);
+  // Beside them: a chat is marked public for good the moment its agent is
+  // seen jailed (review of audit item A3, S5).
+  installPublicChatMarkHooks(api);
 
   // Prime the per-agent tool-config cache so the provisioning sweep
   // (ensureCoreAgents) sees operator overrides on startup.

@@ -501,10 +501,10 @@ export async function upsertDocumentRows(params: {
        created_at, updated_at, job_id, run_id, task_id, agent_id,
        workspace_id, workspace_path, skill_key, session_key, session_title,
        lineage, seq, entry_id, entry_ts, turn_no, chunk_no, chunk_count,
-       message_role, message_created_at,
+       message_role, message_speaker, public_chat, message_created_at,
        tags, created_at_ts, updated_at_ts,
        source_updated_at, indexed_at, status, last_error)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
      ON CONFLICT(doc_id) DO UPDATE SET
        type = excluded.type,
        source_id = excluded.source_id,
@@ -532,6 +532,8 @@ export async function upsertDocumentRows(params: {
        chunk_no = excluded.chunk_no,
        chunk_count = excluded.chunk_count,
        message_role = excluded.message_role,
+       message_speaker = excluded.message_speaker,
+       public_chat = excluded.public_chat,
        message_created_at = excluded.message_created_at,
        tags = excluded.tags,
        created_at_ts = excluded.created_at_ts,
@@ -581,6 +583,8 @@ export async function upsertDocumentRows(params: {
           doc.chunk_no ?? null,
           doc.chunk_count ?? null,
           doc.message_role ?? null,
+          doc.message_speaker ?? null,
+          doc.public_chat ?? null,
           doc.message_created_at ?? null,
           doc.tags ? JSON.stringify(doc.tags) : null,
           doc.created_at_ts ?? null,
@@ -808,6 +812,8 @@ export function hashDocument(doc: SearchDocument): string {
         tags: doc.tags ?? [],
         session_title: doc.session_title,
         message_role: doc.message_role,
+        message_speaker: doc.message_speaker,
+        public_chat: doc.public_chat,
         lineage: doc.lineage,
         seq: doc.seq,
         entry_id: doc.entry_id,

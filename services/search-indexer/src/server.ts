@@ -332,6 +332,8 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
     chunk_no: row.chunk_no ?? undefined,
     chunk_count: row.chunk_count ?? undefined,
     message_role: row.message_role ?? undefined,
+    message_speaker: row.message_speaker ?? undefined,
+    public_chat: row.public_chat ?? undefined,
     message_created_at: row.message_created_at ?? undefined,
     tags: row.tags ? JSON.parse(String(row.tags)) : undefined,
     _formatted: {
@@ -1342,7 +1344,7 @@ export function createServer(params: {
           d.workspace_id, d.workspace_path, d.skill_key,
           d.session_key, d.session_title, d.lineage, d.seq,
           d.entry_id, d.entry_ts, d.turn_no, d.chunk_no, d.chunk_count,
-          d.message_role, d.message_created_at, d.tags`;
+          d.message_role, d.message_speaker, d.public_chat, d.message_created_at, d.tags`;
 
       const hasFts = combinedFts.length > 0;
       // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.

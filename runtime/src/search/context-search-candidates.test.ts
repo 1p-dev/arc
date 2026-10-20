@@ -78,7 +78,14 @@ function fts(
       ? {
           session: {
             ...session,
-            speaker: chatRowSpeaker({ sessionKey: session.sessionKey, docType, role: session.role, publicChat: false }),
+            // As index v5 records a row with no provenance naming anybody (review of A3, S4).
+            speaker: chatRowSpeaker({
+              sessionKey: session.sessionKey,
+              docType,
+              role: session.role,
+              publicChat: false,
+              indexedKind: session.role === "user" ? "operator" : undefined,
+            }),
           },
         }
       : {}),

@@ -267,6 +267,7 @@ describe("agents registered by file", () => {
           lineage: null,
           title: null,
           excluded: false,
+          publicChat: false,
         }],
       }),
       readHistoryPage: async (sessionKey) => {

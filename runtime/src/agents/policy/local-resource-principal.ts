@@ -160,6 +160,16 @@ export function readAgentJailStatus(agentId: string | null | undefined): AgentJa
   return "unknown";
 }
 
+/**
+ * Can the registry be read now? False while a config that exists does not
+ * parse (the case `readAgentJailStatus` answers `unknown` for). For a caller
+ * that must not take an empty answer for a true one, such as a one-off sweep
+ * over every jailed agent (`2026-10-21-public-chat-marks`).
+ */
+export function agentRegistryReadable(): boolean {
+  return !principals().read().stale || nothingRegisteredAnywhere();
+}
+
 /** No config file and no agent files: a fresh install, where nobody can be jailed. */
 function nothingRegisteredAnywhere(): boolean {
   if (fs.existsSync(resolvePlayerOneConfigPath())) {

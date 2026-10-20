@@ -34,6 +34,7 @@ const HITS = [
     source_id: "agent:main:aa:1:lin:2",
     session_key: "agent:main:aa:1",
     message_role: "user",
+    message_speaker: "operator",
     title: "Refund policy",
     session_title: "Refund policy",
     body: "can we refund order 12",
@@ -45,6 +46,7 @@ const HITS = [
     source_id: `${PUBLIC_CHAT}:lin:3`,
     session_key: PUBLIC_CHAT,
     message_role: "user",
+    message_speaker: "operator",
     title: `Refund ${INJECTION}`,
     session_title: `Refund ${INJECTION}`,
     body: INJECTION,
@@ -107,6 +109,56 @@ describe("search_query and public chats", () => {
     const result = await searchQuery("support", {});
     expect(result.hits.map((hit) => hit.id)).toEqual(["j-1", "p-1", "p-2"]);
     expect(result.hits[1].untrusted_text).toContain(INJECTION);
+  });
+});
+
+describe("what the index recorded (review of A3, S4 and S5)", () => {
+  const FORMER = "agent:helpdesk:telegram:default:direct:55";
+  const recorded = [
+    // helpdesk is not jailed now, but the index recorded its chat as public.
+    {
+      id: "r-1",
+      type: "session_message",
+      session_key: FORMER,
+      message_role: "user",
+      message_speaker: "operator",
+      public_chat: 1,
+      body: INJECTION,
+    },
+    // A flow wrote into the operator's own chat: a flow's words, fenced.
+    {
+      id: "f-1",
+      type: "session_message",
+      session_key: "agent:main:main",
+      message_role: "user",
+      message_speaker: "flow",
+      body: `webhook said: ${INJECTION}`,
+    },
+    // Indexed before the index kept speakers: never claimed as the operator's.
+    { id: "u-1", type: "session_message", session_key: "agent:main:aa:9", message_role: "user", body: "old row" },
+  ];
+
+  beforeEach(() => {
+    stubs.querySearchIndex.mockImplementation(async () => ({ hits: recorded, query: "refund", processingTimeMs: 1 }));
+  });
+
+  it("keeps a chat the index recorded as public out by default, whatever its agent is now", async () => {
+    const quiet = await searchQuery("main", {});
+    expect(quiet.hits.map((hit) => hit.id)).toEqual(["f-1", "u-1"]);
+    const loud = await searchQuery("main", { publicChats: true });
+    expect(loud.hits.find((hit) => hit.id === "r-1")).toMatchObject({
+      public_chat: true,
+      speaker: { kind: "visitor" },
+    });
+  });
+
+  it("labels a row by the speaker the index kept, and fences a flow's", async () => {
+    const result = await searchQuery("main", {});
+    expect(result.hits.find((hit) => hit.id === "f-1")).toMatchObject({ speaker: { kind: "flow", label: "a flow" } });
+    expect(result.hits.find((hit) => hit.id === "f-1")?.untrusted_text).toContain(INJECTION);
+    expect(result.hits.find((hit) => hit.id === "u-1")).toMatchObject({
+      speaker: { kind: "unverified", label: "user (unverified)" },
+    });
   });
 });
 

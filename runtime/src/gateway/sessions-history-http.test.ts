@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { SessionStore } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { markPublicChat, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createApiKey } from "./api-keys-store.js";
 import { readHistoryPage } from "./chat-history-index.js";
@@ -318,6 +319,43 @@ describe("session history HTTP endpoints", () => {
       expect(ambiguous.status).toBe(400);
     } finally {
       await harness.close();
+    }
+  });
+
+  test("tells the indexer who wrote each row and which chats are public (review of A3, S4 and S5)", async () => {
+    const { storePath } = await seedSession({ text: "agent reply" });
+    const publicKey = "agent:main:visitor-chat";
+    await SessionStore.upsert(storePath, publicKey, { sessionId: "sess-visitor", updatedAt: 2 });
+    closePlayerOneDb();
+    resetPublicChatMarksForTests();
+    const harness = await createGatewaySuiteHarness();
+    // As if this chat's agent had been seen jailed: the mark outlives the jail.
+    markPublicChat({ sessionKey: publicKey, agentId: "main", sessionId: "sess-visitor" });
+    try {
+      const headers = apiKeyHeader("history.read");
+      const exact = async (key: string) =>
+        (
+          (await (
+            await fetch(`http://127.0.0.1:${harness.port}/sessions/catalog?sessionKey=${encodeURIComponent(key)}`, {
+              headers,
+            })
+          ).json()) as { sessions: Array<{ publicChat?: boolean }> }
+        ).sessions[0];
+      expect(await exact(publicKey)).toMatchObject({ publicChat: true });
+      expect(await exact("agent:main:main")).toMatchObject({ publicChat: false });
+
+      const history = (await (
+        await fetch(
+          `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?after=0`,
+          {
+            headers,
+          },
+        )
+      ).json()) as { items: Array<{ __playerOne?: { speaker?: string } }> };
+      expect(history.items[0]?.__playerOne?.speaker).toBe("agent");
+    } finally {
+      await harness.close();
+      resetPublicChatMarksForTests();
     }
   });
 

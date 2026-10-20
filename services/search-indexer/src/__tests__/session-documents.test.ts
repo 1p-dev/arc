@@ -90,6 +90,40 @@ describe("gateway session document mapping", () => {
       }));
   });
 
+  it("keeps who wrote each message, and marks every row of a public chat (review of A3, S4 and S5)", () => {
+    const publicCatalog = { ...catalog(), publicChat: true };
+    const [message] = buildSessionMessageDocuments({
+      catalog: publicCatalog,
+      lineage: "lineage-a",
+      item: { role: "user", content: "a flow wrote this", __playerOne: { id: "f", seq: 3, ts: 3, speaker: "flow" } },
+    });
+    expect(message).toEqual(expect.objectContaining({ message_speaker: "flow", public_chat: 1 }));
+    expect(buildSessionDocument({ catalog: publicCatalog, lineage: "lineage-a", rev: "rev-a" }).public_chat).toBe(1);
+    expect(
+      buildCompactionReportDocuments({ catalog: publicCatalog, lineage: "lineage-a", reports: [compactionReport()] })[0]
+        .public_chat,
+    ).toBe(1);
+    // An ordinary chat says so, and a runtime that sends no speaker leaves it out.
+    const [plain] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: { role: "user", content: "an older runtime", __playerOne: { id: "o", seq: 4, ts: 4 } },
+    });
+    expect(plain.public_chat).toBe(0);
+    expect(plain).not.toHaveProperty("message_speaker");
+  });
+
+  it("takes a speaker kind only as the short word the runtime writes", () => {
+    for (const speaker of ["Operator", "visitor via telegram 1", "x".repeat(40), 7]) {
+      const [document] = buildSessionMessageDocuments({
+        catalog: catalog(),
+        lineage: "lineage-a",
+        item: { role: "user", content: "hello there", __playerOne: { id: "s", seq: 5, ts: 5, speaker } },
+      });
+      expect(document).not.toHaveProperty("message_speaker");
+    }
+  });
+
   it("strips injected untrusted-metadata blocks but preserves the message", () => {
     const raw = [
       "Conversation info (untrusted metadata):",
@@ -113,6 +147,7 @@ function catalog(): SessionCatalogEntry {
     lineage: "lineage-a",
     title: "Canonical title",
     excluded: false,
+    publicChat: false,
   };
 }
 

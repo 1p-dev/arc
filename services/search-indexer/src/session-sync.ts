@@ -36,7 +36,7 @@ import {
 } from "./tracking.js";
 
 const SESSION_CURSOR_VERSION = 1;
-const INDEX_VERSION = 4;
+const INDEX_VERSION = 5;
 const FULL_CATALOG_CURSOR_SOURCE = "reindex:v4:sessions";
 export const SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE = "reindex-scope:v4:sessions";
 const SESSION_SCOPE_PREFIX = "session:";
@@ -129,7 +129,7 @@ export function syncRunSummary(counters: SessionSyncCounters): string | undefine
 
 type SessionCursorValue = {
   version: 1;
-  indexVersion: 4;
+  indexVersion: 5;
   lineage: string | null;
   rev: string;
   /**
@@ -143,11 +143,17 @@ type SessionCursorValue = {
   complete: boolean;
   excluded: boolean;
   title: string | null;
+  /**
+   * Whether the rows were built as a public chat's. A chat whose flag moved is
+   * read again from the start, as one whose title moved is, so every row
+   * carries the new flag (review of audit item A3, S5).
+   */
+  publicChat?: boolean;
 };
 
 type FullCatalogCursorValue = {
   version: 1;
-  indexVersion: 4;
+  indexVersion: 5;
   sweepId: string;
   nextCursor?: string;
   catalogComplete: boolean;
@@ -635,6 +641,7 @@ async function syncCatalogSession(params: {
         complete: true,
         excluded: true,
         title: params.catalog.title,
+        publicChat: params.catalog.publicChat === true,
       },
     });
     return;
@@ -646,6 +653,7 @@ async function syncCatalogSession(params: {
     stored.excluded === false &&
     stored.rev === params.catalog.rev &&
     stored.title === params.catalog.title &&
+    (stored.publicChat ?? false) === (params.catalog.publicChat === true) &&
     lineageCompatible(stored.lineage, params.catalog.lineage)
   ) {
     // Report repair is eventually consistent with transcript indexing, so its
@@ -687,6 +695,7 @@ async function syncCatalogSession(params: {
     stored &&
     stored.excluded === false &&
     stored.title === params.catalog.title &&
+    (stored.publicChat ?? false) === (params.catalog.publicChat === true) &&
     lineageCompatible(stored.lineage, params.catalog.lineage)
   ) {
     after = stored.lastSeq;
@@ -770,6 +779,7 @@ async function syncCatalogSession(params: {
       complete: false,
       excluded: false,
       title: params.catalog.title,
+      publicChat: params.catalog.publicChat === true,
     };
     writeSessionCursor({ db: params.db, scopeKey: sessionScope, value: known });
 
@@ -827,6 +837,7 @@ async function syncCatalogSession(params: {
       complete: true,
       excluded: false,
       title: params.catalog.title,
+      publicChat: params.catalog.publicChat === true,
     },
   });
 }

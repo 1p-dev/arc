@@ -19,15 +19,19 @@
  *  - a jailed agent reads its own chats, fenced, and no other agent's chats
  *    at all, opt-in or not.
  *
- * A chat is public when its agent is jailed now. `isAgentJailed` answers yes
- * when the registry cannot be read, so an unreadable registry hides chats
- * rather than unfencing them.
+ * A chat is public when its agent is jailed now, or when it ever was: a chat
+ * once seen with its agent jailed carries a mark for good
+ * (`public-chat-marks.ts`, review of A3, S5), and a reader that has the
+ * search index's own record of it passes that in too. `isAgentJailed`
+ * answers yes when the registry cannot be read, so an unreadable registry
+ * hides chats rather than unfencing them.
  */
 
-import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { isAgentJailed, readAgentJailStatus } from "../agents/policy/local-resource-principal.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import type { ChatRowSpeaker } from "./chat-row-speaker.js";
+import { isMarkedPublicChat } from "./public-chat-marks.js";
 import { PUBLIC_CHATS_PARAM } from "./public-chat-param.js";
 
 /** The opt-in, one name on every tool that reads chats; owned by the dependency-free `public-chat-param.ts`. */
@@ -36,9 +40,18 @@ export { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "./public-cha
 /** `visible`: an ordinary chat. `fenced`: a public chat this reader may see, fenced. `hidden`: left out. */
 export type PublicChatAccess = "visible" | "fenced" | "hidden";
 
-/** Is this a public sandboxed agent's chat? */
+/** Is this a public sandboxed agent's chat, now or ever? Yes too when the registry cannot say. */
 export function isPublicChat(sessionKey: string): boolean {
-  return isAgentJailed(resolveAgentIdFromSessionKey(sessionKey));
+  return isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)) || isMarkedPublicChat(sessionKey);
+}
+
+/**
+ * The same question for a record that outlives the answer (the search index's
+ * flag): yes only on a definite `jailed` or a mark, never on an unreadable
+ * registry's guess, which reading already treats as jailed.
+ */
+export function isRecordedPublicChat(sessionKey: string): boolean {
+  return readAgentJailStatus(resolveAgentIdFromSessionKey(sessionKey)) === "jailed" || isMarkedPublicChat(sessionKey);
 }
 
 /**
@@ -50,7 +63,7 @@ export function isPublicChat(sessionKey: string): boolean {
 export function createPublicChatAccess(params: {
   requesterAgentId: string | null;
   optIn: boolean;
-}): (sessionKey: string) => PublicChatAccess {
+}): (sessionKey: string, knownPublic?: boolean) => PublicChatAccess {
   const requester = params.requesterAgentId === null ? null : normalizeAgentId(params.requesterAgentId);
   const jailed = new Map<string, boolean>();
   const isJailed = (agentId: string) => {
@@ -61,7 +74,7 @@ export function createPublicChatAccess(params: {
     }
     return value;
   };
-  return (sessionKey) => {
+  return (sessionKey, knownPublic) => {
     const target = resolveAgentIdFromSessionKey(sessionKey);
     // The reader first: a jailed reader reads its own chats, fenced, since
     // they are strangers' words, and nothing else at all, an ordinary
@@ -70,7 +83,9 @@ export function createPublicChatAccess(params: {
     if (requester !== null && isJailed(requester)) {
       return target === requester ? "fenced" : "hidden";
     }
-    if (!isJailed(target)) {
+    // `knownPublic`: the caller's own record that the chat was public (the
+    // search index's flag, a mark found by transcript file).
+    if (!knownPublic && !isJailed(target) && !isMarkedPublicChat(sessionKey)) {
       return "visible";
     }
     return params.optIn ? "fenced" : "hidden";
@@ -82,8 +97,9 @@ export function publicChatAccess(params: {
   requesterAgentId: string | null;
   sessionKey: string;
   optIn: boolean;
+  knownPublic?: boolean;
 }): PublicChatAccess {
-  return createPublicChatAccess(params)(params.sessionKey);
+  return createPublicChatAccess(params)(params.sessionKey, params.knownPublic);
 }
 
 /** Said once above fenced chat text, to the model that reads it. */

@@ -5,6 +5,8 @@ import { listAgentIds } from "../agents/agent-scope.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
+import { messageSpeakerKind } from "../sessions/message-speaker.js";
+import { isRecordedPublicChat } from "../sessions/public-chat.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -197,9 +199,10 @@ function paginateSessionMessages(
     ...(after === undefined ? {} : { after }),
     ...(playerOneSessionVersion === undefined ? {} : { playerOneSessionVersion }),
   });
+  const items = page.messages.map(withSpeakerKind);
   return {
-    items: page.messages,
-    messages: page.messages,
+    items,
+    messages: items,
     hasMore: page.hasMore,
     rev: page.rev,
     lineage: page.lineage,
@@ -209,6 +212,25 @@ function paginateSessionMessages(
     ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
     ...(after === undefined && page.hasMore && page.oldestSeq !== null ? { nextCursor: String(page.oldestSeq) } : {}),
   };
+}
+
+/**
+ * The row with who wrote it beside its locator, `__playerOne.speaker`
+ * (`messageSpeakerKind`): read off the message's provenance here, where the
+ * whole message is, because the search index keeps only the text and the
+ * role (review of audit item A3, S4). A row that is no message is left as it is.
+ */
+function withSpeakerKind(message: unknown): unknown {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return message;
+  }
+  const record = message as Record<string, unknown>;
+  const meta = record.__playerOne;
+  const speaker = messageSpeakerKind(record);
+  if (!speaker || !meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return message;
+  }
+  return { ...record, __playerOne: { ...(meta as Record<string, unknown>), speaker } };
 }
 
 function canonicalizePath(value: string | undefined): string | undefined {
@@ -304,6 +326,9 @@ function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[])
       lineage: header?.lineage ?? null,
       title: candidate.title,
       excluded: candidate.excluded,
+      // A public sandboxed agent's chat, now or ever (`public-chat-marks.ts`):
+      // the index records it on every row of the chat (review of A3, S5).
+      publicChat: isRecordedPublicChat(candidate.sessionKey),
     };
   });
 }

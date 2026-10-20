@@ -307,6 +307,7 @@ function ftsHits(): Array<Record<string, unknown>> {
       session_title: "Telegram setup",
       agent_id: "main",
       message_role: "user",
+      message_speaker: "operator",
       entry_id: "a-3",
       entry_ts: 1785060000,
       body: "can we setup telegram so voice notes get transcribed",

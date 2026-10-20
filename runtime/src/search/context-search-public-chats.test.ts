@@ -152,6 +152,8 @@ function message(sessionKey: string, entryId: string, role: string, body: string
     entry_ts: 1760900000000,
     seq: 3,
     message_role: role,
+    // Index v5 keeps who wrote each row (review of A3, S4).
+    message_speaker: role === "user" ? "operator" : "agent",
     body: body.replace(/<\/?mark>/g, ""),
     _formatted: { body },
   };

@@ -50,8 +50,10 @@ export function openDatabase(dbPath: string): Database {
  *   2 - drop tool-result messages; session-title titles on message hits
  *   3 - strip injected "(untrusted metadata)" JSON blocks from message text
  *   4 - gateway-reader identity: session_key + lineage + seq, with locator enrichment
+ *   5 - who wrote each message (message_speaker) and the sticky public_chat flag
+ *       on every row of a public sandboxed agent's chat (review of audit item A3)
  */
-export const CURRENT_INDEX_VERSION = 4;
+export const CURRENT_INDEX_VERSION = 5;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {
@@ -152,6 +154,8 @@ export function ensureSchema(db: Database): void {
   ensureTableColumn(db, "search_documents", "turn_no", "INTEGER");
   ensureTableColumn(db, "search_documents", "chunk_no", "INTEGER");
   ensureTableColumn(db, "search_documents", "chunk_count", "INTEGER");
+  ensureTableColumn(db, "search_documents", "message_speaker", "TEXT");
+  ensureTableColumn(db, "search_documents", "public_chat", "INTEGER");
   dropTableColumnIfPresent(db, "search_documents", "message_index");
   createDocumentIndexes(db);
 

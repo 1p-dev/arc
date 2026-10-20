@@ -16,7 +16,14 @@ type LocatorMetadata = {
   ts?: number;
   turnNo?: number;
   kind?: string;
+  /** Who wrote the row, as the runtime read its provenance (`__playerOne.speaker`). */
+  speaker?: string;
 };
+
+/** The flag every row of a public chat carries (review of audit item A3, S5). */
+function publicChatFlag(catalog: SessionCatalogEntry): 0 | 1 {
+  return catalog.publicChat === true ? 1 : 0;
+}
 
 export function buildSessionDocument(params: {
   catalog: SessionCatalogEntry;
@@ -40,6 +47,7 @@ export function buildSessionDocument(params: {
     session_title: title,
     lineage: params.lineage,
     agent_id: deriveAgentIdFromSessionKey(params.catalog.sessionKey),
+    public_chat: publicChatFlag(params.catalog),
     tags: ["session"],
   };
 }
@@ -80,6 +88,8 @@ export function buildSessionMessageDocuments(params: {
     chunk_no: chunkNo,
     chunk_count: chunks.length,
     message_role: role,
+    ...(metadata.speaker ? { message_speaker: metadata.speaker } : {}),
+    public_chat: publicChatFlag(params.catalog),
     message_created_at: createdAt,
     created_at: createdAt,
     updated_at: createdAt,
@@ -144,6 +154,7 @@ export function buildCompactionReportDocuments(params: {
       updated_at: report.createdAt,
       created_at_ts: createdAtTs,
       updated_at_ts: createdAtTs,
+      public_chat: publicChatFlag(params.catalog),
       tags: ["compaction_report"],
     };
   });
@@ -189,7 +200,14 @@ function readLocatorMetadata(item: SessionHistoryItem): LocatorMetadata | null {
       ? {}
       : { turnNo: positiveInteger(metadata.turnNo) }),
     ...(optionalText(metadata.kind) ? { kind: optionalText(metadata.kind) } : {}),
+    ...(speakerKind(metadata.speaker) ? { speaker: speakerKind(metadata.speaker) } : {}),
   };
+}
+
+/** A speaker kind is a short lowercase word; anything else is not one. */
+function speakerKind(value: unknown): string | undefined {
+  const text = optionalText(value);
+  return text && /^[a-z_]{1,32}$/.test(text) ? text : undefined;
 }
 
 function extractMessageText(message: SessionHistoryItem): string {

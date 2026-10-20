@@ -14,25 +14,100 @@ describe("the speaker of an indexed chat row", () => {
     docType?: string;
     role?: string;
     publicChat?: boolean;
+    indexedKind?: string;
     kind: ChatRowSpeakerKind;
     label: string;
     untrusted: boolean;
   }>([
     {
-      rule: "a user row in the web chat is the operator's",
+      rule: "a user row in the web chat whose provenance names nobody is the operator's",
       sessionKey: "agent:main:aa:6f1c2b9e",
       role: "user",
+      indexedKind: "operator",
       kind: "operator",
       label: "operator",
       untrusted: false,
     },
     {
-      rule: "a user row in the agent's main chat is the operator's",
+      rule: "a user row in the agent's main chat whose provenance names nobody is the operator's",
       sessionKey: "agent:main:main",
       role: "user",
+      indexedKind: "operator",
       kind: "operator",
       label: "operator",
       untrusted: false,
+    },
+    {
+      rule: "a web chat row indexed before the index kept its speaker is never claimed as the operator's",
+      sessionKey: "agent:main:aa:6f1c2b9e",
+      role: "user",
+      kind: "unverified",
+      label: "user (unverified)",
+      untrusted: false,
+    },
+    {
+      rule: "a flow's row in the operator's own chat is a flow's, fenced",
+      sessionKey: "agent:main:main",
+      role: "user",
+      indexedKind: "flow",
+      kind: "flow",
+      label: "a flow",
+      untrusted: true,
+    },
+    {
+      rule: "an app's row via the API is an app's, fenced",
+      sessionKey: "agent:main:aa:1",
+      role: "user",
+      indexedKind: "app",
+      kind: "app",
+      label: "an app via the API",
+      untrusted: true,
+    },
+    {
+      rule: "a remote peer's row in an A2A chat is fenced",
+      sessionKey: "agent:main:a2a:4c1d",
+      role: "user",
+      indexedKind: "remote_peer",
+      kind: "remote_peer",
+      label: "remote peer via a2a",
+      untrusted: true,
+    },
+    {
+      rule: "a teammate's row is a local agent's, not the operator's, and not fenced",
+      sessionKey: "agent:main:aa:1",
+      role: "user",
+      indexedKind: "teammate",
+      kind: "teammate",
+      label: "a teammate agent",
+      untrusted: false,
+    },
+    {
+      rule: "the owner writing privately is the owner",
+      sessionKey: "agent:main:a2a:4c1d",
+      role: "user",
+      indexedKind: "owner",
+      kind: "owner",
+      label: "owner",
+      untrusted: false,
+    },
+    {
+      rule: "an indexed kind the reader does not know is ignored",
+      sessionKey: "agent:main:aa:1",
+      role: "user",
+      indexedKind: "Operator<script>",
+      kind: "unverified",
+      label: "user (unverified)",
+      untrusted: false,
+    },
+    {
+      rule: "a public chat's row is a visitor's whatever the index recorded",
+      sessionKey: "agent:support:aa:1",
+      role: "user",
+      indexedKind: "operator",
+      publicChat: true,
+      kind: "visitor",
+      label: "visitor",
+      untrusted: true,
     },
     {
       rule: "an assistant row is the chat's own agent's",
@@ -142,8 +217,14 @@ describe("the speaker of an indexed chat row", () => {
       label: "compaction summary",
       untrusted: true,
     },
-  ])("$rule", ({ sessionKey, docType, role, publicChat = false, kind, label, untrusted }) => {
-    const speaker = chatRowSpeaker({ sessionKey, docType: docType ?? "session_message", role, publicChat });
+  ])("$rule", ({ sessionKey, docType, role, publicChat = false, indexedKind, kind, label, untrusted }) => {
+    const speaker = chatRowSpeaker({
+      sessionKey,
+      docType: docType ?? "session_message",
+      role,
+      publicChat,
+      ...(indexedKind ? { indexedKind } : {}),
+    });
     expect(speaker).toMatchObject({ kind, label, untrusted, publicChat });
   });
 

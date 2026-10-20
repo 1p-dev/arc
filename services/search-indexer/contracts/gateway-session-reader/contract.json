@@ -28,7 +28,8 @@
             "reportsRev": "string",
             "lineage": "string|null",
             "title": "string|null",
-            "excluded": "boolean"
+            "excluded": "boolean",
+            "publicChat": "boolean"
           }
         }
       },
@@ -42,7 +43,8 @@
             "reportsRev": "0",
             "lineage": null,
             "title": null,
-            "excluded": false
+            "excluded": false,
+            "publicChat": false
           }
         ]
       }
@@ -85,7 +87,8 @@
             "ts": "number"
           },
           "optional": {
-            "turnNo": "integer"
+            "turnNo": "integer",
+            "speaker": "string"
           }
         }
       },
@@ -108,7 +111,8 @@
             "__playerOne": {
               "id": "015393fd",
               "seq": 1,
-              "ts": 1787144807704
+              "ts": 1787144807704,
+              "speaker": "agent"
             }
           }
         ],
@@ -129,7 +133,8 @@
             "__playerOne": {
               "id": "015393fd",
               "seq": 1,
-              "ts": 1787144807704
+              "ts": 1787144807704,
+              "speaker": "agent"
             }
           }
         ],

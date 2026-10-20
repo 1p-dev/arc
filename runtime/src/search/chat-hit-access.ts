@@ -34,12 +34,19 @@ function hitString(hit: Record<string, unknown>, key: string): string | undefine
 }
 
 function speakerOf(hit: Record<string, unknown>, sessionKey: string, publicChat: boolean): ChatRowSpeaker {
+  const indexedKind = hitString(hit, "message_speaker");
   return chatRowSpeaker({
     sessionKey,
     docType: hitString(hit, "type"),
     role: hitString(hit, "message_role"),
     publicChat,
+    ...(indexedKind ? { indexedKind } : {}),
   });
+}
+
+/** The index's own sticky record that the chat was public when indexed (review of A3, S5). */
+function indexedPublic(hit: Record<string, unknown>): boolean {
+  return hit.public_chat === true || hit.public_chat === 1;
 }
 
 /**
@@ -61,7 +68,7 @@ export function admitChatHits<T extends Record<string, unknown>>(
     if (!sessionKey) {
       continue;
     }
-    const access = accessOf(sessionKey);
+    const access = accessOf(sessionKey, indexedPublic(hit));
     if (access === "hidden") {
       continue;
     }
@@ -120,6 +127,7 @@ export function describeChatHits<T extends Record<string, unknown>>(
       publicChat = isPublicChat(sessionKey);
       publicByKey.set(sessionKey, publicChat);
     }
+    publicChat ||= indexedPublic(hit);
     return { ...hit, speaker: speakerWire(speakerOf(hit, sessionKey, publicChat)), public_chat: publicChat };
   });
 }

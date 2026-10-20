@@ -170,6 +170,30 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
+  it("re-reads a chat from the start when the runtime starts calling it public, so every row carries the flag", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:public", [
+      historyItem(1, "public-1", "user", "first"),
+      historyItem(2, "public-2", "assistant", "second"),
+    ]);
+    try {
+      await fixture.server.runFullReindex();
+      expect(
+        fixture.db.prepare("SELECT DISTINCT public_chat FROM search_documents WHERE session_key = 'session:public'").all(),
+      ).toEqual([{ public_chat: 0 }]);
+      fixture.reader.markPublic("session:public");
+
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.historyCalls.at(-1)).toEqual({ sessionKey: "session:public", after: 0 });
+      expect(
+        fixture.db.prepare("SELECT DISTINCT public_chat FROM search_documents WHERE session_key = 'session:public'").all(),
+      ).toEqual([{ public_chat: 1 }]);
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("restarts at seq zero on a lineage rewrite and deletes the old lineage", async () => {
     const fixture = createFixture();
     fixture.reader.addSession("session:rewrite", [
@@ -2440,6 +2464,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
         lineage: options.lineage ?? "lineage-1",
         title: options.title ?? sessionKey,
         excluded: false,
+        publicChat: false,
       },
       items,
       reports: [],
@@ -2466,6 +2491,12 @@ class FakeGatewayReader implements GatewayHistoryReader {
     const session = this.required(sessionKey);
     session.catalog.title = title;
     session.catalog.updatedAt += 1;
+  }
+
+  /** The runtime starts calling the chat public (its agent was jailed, or a mark was found). */
+  markPublic(sessionKey: string): void {
+    const session = this.required(sessionKey);
+    session.catalog.publicChat = true;
   }
 
   exclude(sessionKey: string): void {
@@ -2692,6 +2723,7 @@ class GeneratedReader implements GatewayHistoryReader {
       lineage: "generated-lineage",
       title: "Generated",
       excluded: false,
+      publicChat: false,
     };
   }
 }

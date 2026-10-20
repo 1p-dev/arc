@@ -30,6 +30,11 @@ export type SessionCatalogEntry = {
   lineage: string | null;
   title: string | null;
   excluded: boolean;
+  /**
+   * A public sandboxed agent's chat, now or ever, as the runtime records it
+   * (review of audit item A3, S5). False from a runtime built before the field.
+   */
+  publicChat: boolean;
 };
 
 export type SessionCatalogPage = {
@@ -224,6 +229,7 @@ function parseCatalogRow(entry: unknown): SessionCatalogEntry {
     lineage: nullableText(row.lineage),
     title: nullableText(row.title),
     excluded: row.excluded === true,
+    publicChat: row.publicChat === true,
   };
 }
 

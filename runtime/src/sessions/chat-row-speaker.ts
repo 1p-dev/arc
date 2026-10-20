@@ -2,14 +2,16 @@
  * Who said an indexed chat row, decided from the chat's key and the row's
  * role, for readers that have the index's row and not the transcript message.
  *
- * The full-text index keeps a chat's key, a message's role and its text, not
- * the message's provenance, so `message-speaker.ts` (which reads provenance)
- * cannot answer for a search hit. This answers from what the row does carry,
- * and never claims more than that: a user row is the operator's only on the
- * operator's own surfaces (the web chat and the agent's main chat), and on a
- * channel, an A2A link or an inbound hook it is an external sender's, named by
- * the channel and the sender id the key holds, because the key cannot say
- * whether that sender is the operator on their own phone.
+ * The full-text index keeps a chat's key, a message's role, its text and,
+ * since the review of A3 (S4), the speaker kind `message-speaker.ts` read off
+ * the message's provenance when it was indexed. This answers from those, and
+ * never claims more: a user row is the operator's only when its provenance
+ * named nobody else AND it sits on the operator's own surfaces (the web chat
+ * and the agent's main chat); on a channel, an A2A link or an inbound hook it
+ * is an external sender's, named by the channel and the sender id the key
+ * holds, because the key cannot say whether that sender is the operator on
+ * their own phone; and a row indexed before the index kept its speaker is
+ * "user (unverified)".
  *
  * Every user row of a public chat, a public sandboxed (jailed) agent's chat,
  * is a visitor's: a stranger's words, whatever key it sits under (operator
@@ -22,6 +24,7 @@
  */
 
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import type { MessageSpeakerKind } from "./message-speaker.js";
 import {
   deriveSessionChatType,
   isA2aSessionKeyShape,
@@ -31,14 +34,40 @@ import {
 
 export type ChatRowSpeakerKind =
   | "operator"
+  /** A user row whose index record names nobody, from before the index stored speakers. */
+  | "unverified"
+  /** The instance's owner, writing privately in a chat another instance opened. */
+  | "owner"
   | "agent"
+  | "teammate"
   | "other_agent"
   | "scheduled_job"
+  | "flow"
+  | "app"
+  | "remote_peer"
   | "visitor"
   | "external"
   | "system"
   | "summary"
   | "title";
+
+/** The kinds a reader shows fenced, whatever chat they are in. */
+const STRANGER_KINDS: ReadonlySet<ChatRowSpeakerKind> = new Set(["visitor", "external", "remote_peer", "app", "flow"]);
+
+/** The index's speaker kinds (`MessageSpeakerKind`, stored per row) a reader understands. */
+const INDEXED_KINDS: ReadonlySet<string> = new Set<MessageSpeakerKind>([
+  "operator",
+  "owner",
+  "teammate",
+  "agent_send",
+  "other_agent",
+  "remote_peer",
+  "app",
+  "flow",
+  "agent",
+  "system",
+  "tool",
+]);
 
 export type ChatRowSpeaker = {
   kind: ChatRowSpeakerKind;
@@ -126,6 +155,12 @@ export function chatRowSpeaker(params: {
   docType?: string;
   role?: string;
   publicChat: boolean;
+  /**
+   * Who wrote the row, as the index recorded it from the message's provenance
+   * (`message-speaker.ts`'s `MessageSpeakerKind`, review of A3, S4). Absent for
+   * a row indexed before the index stored it.
+   */
+  indexedKind?: string;
 }): ChatRowSpeaker {
   const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
   const publicChat = params.publicChat;
@@ -144,11 +179,7 @@ export function chatRowSpeaker(params: {
     ...(where.identity ? { identity: where.identity } : {}),
     publicChat,
     label,
-    untrusted:
-      publicChat ||
-      kind === "visitor" ||
-      kind === "external" ||
-      ((kind === "title" || kind === "summary") && strangersChat),
+    untrusted: publicChat || STRANGER_KINDS.has(kind) || ((kind === "title" || kind === "summary") && strangersChat),
   });
   if (params.docType === "session") {
     return make("title", "chat title");
@@ -157,15 +188,36 @@ export function chatRowSpeaker(params: {
     return make("summary", "compaction summary");
   }
   const role = (params.role ?? "").trim().toLowerCase();
-  if (role === "assistant") {
+  const indexed = params.indexedKind && INDEXED_KINDS.has(params.indexedKind) ? params.indexedKind : undefined;
+  if (role === "assistant" || indexed === "agent") {
     return make("agent", `agent ${agentId}`);
   }
-  if (role === "system") {
+  if (role === "system" || indexed === "system") {
     return make("system", "system");
   }
   if (publicChat) {
     const where: { channel?: string; identity?: string } = origin.kind === "external" ? origin : {};
     return make("visitor", `visitor${via(where.channel, where.identity)}`, where);
+  }
+  // What the row's own provenance said, when the index kept it: "operator"
+  // only when nothing on the row named anybody else.
+  switch (indexed) {
+    case "owner":
+      return make("owner", "owner");
+    case "teammate":
+      return make("teammate", "a teammate agent");
+    case "agent_send":
+      return make("agent", `agent ${agentId}, sent to another agent`);
+    case "other_agent":
+      return make("other_agent", "another agent");
+    case "remote_peer":
+      return make("remote_peer", `remote peer${via(origin.kind === "external" ? origin.channel : undefined)}`);
+    case "app":
+      return make("app", "an app via the API");
+    case "flow":
+      return make("flow", "a flow");
+    default:
+      break;
   }
   switch (origin.kind) {
     case "subagent":
@@ -175,6 +227,8 @@ export function chatRowSpeaker(params: {
     case "external":
       return make("external", externalSenderLabel(params.sessionKey) ?? "external sender", origin);
     case "operator_surface":
-      return make("operator", "operator");
+      // The operator's surface, but a row indexed before the index kept who
+      // wrote it may be a teammate's or a flow's: never claimed as theirs.
+      return indexed === "operator" ? make("operator", "operator") : make("unverified", "user (unverified)");
   }
 }

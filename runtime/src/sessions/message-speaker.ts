@@ -1,5 +1,5 @@
 import { isA2aPeerSendRecord } from "../a2a/conversation/peer-send.js";
-import { localSourceModelMarker, normalizeInputProvenance } from "./input-provenance.js";
+import { localSourceModelMarker, normalizeInputProvenance, readFlowInputSource } from "./input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
@@ -42,38 +42,90 @@ function unbracketed(marker: string): string {
   return marker.slice(1, -1);
 }
 
-/** The speaker of a user-role row: `User` for the operator, and a name that says so for anybody else. */
-export function userSpeakerLabel(message: unknown): string {
-  const record = asRecord(message) ?? {};
+/**
+ * Who wrote a user row, as a kind rather than a name: the facts a reader with
+ * no live turn can still tell apart, and what the search index stores beside
+ * each row (`gateway/sessions-history-http.ts`, review of audit item A3, S4).
+ * `operator` is the answer only when nothing on the row names anybody else.
+ */
+export type UserSpeakerKind =
+  | "operator"
+  | "owner"
+  | "teammate"
+  | "agent_send"
+  | "other_agent"
+  | "remote_peer"
+  | "app"
+  | "flow";
+
+/** One classification for both the kind and the label, so the two cannot disagree. */
+function classifyUserSpeaker(record: Record<string, unknown>): { kind: UserSpeakerKind; label: string } {
   // An app on the API (#772) or a flow (#770): a local source, named by its own tag.
   const localSource = localSourceModelMarker(record.provenance);
   if (localSource) {
-    return unbracketed(localSource);
+    return { kind: readFlowInputSource(record.provenance) ? "flow" : "app", label: unbracketed(localSource) };
   }
   const provenance = normalizeInputProvenance(record.provenance);
   if (provenance?.kind === "remote_peer") {
-    return unbracketed(
-      provenance.remoteAuthor
-        ? buildRemoteAuthorModelMarker(provenance.remoteAuthor)
-        : UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
-    );
+    return {
+      kind: "remote_peer",
+      label: unbracketed(
+        provenance.remoteAuthor
+          ? buildRemoteAuthorModelMarker(provenance.remoteAuthor)
+          : UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
+      ),
+    };
   }
   const teamChat = normalizeTeamChatRecord(record.teamChat);
   if (teamChat?.direction === "incoming") {
-    return unbracketed(buildTeamChatModelMarker(teamChat));
+    return { kind: "teammate", label: unbracketed(buildTeamChatModelMarker(teamChat)) };
   }
   if (teamChat?.direction === "outgoing") {
-    return isA2aPeerSendRecord(teamChat)
-      ? "Agent, sent to the other side"
-      : `Agent, sent to agent ${JSON.stringify(teamChat.toAgentId)}`;
+    return {
+      kind: "agent_send",
+      label: isA2aPeerSendRecord(teamChat)
+        ? "Agent, sent to the other side"
+        : `Agent, sent to agent ${JSON.stringify(teamChat.toAgentId)}`,
+    };
   }
   if (provenance?.localAuthor?.kind === "owner") {
-    return unbracketed(OWNER_PRIVATE_AUTHOR_MODEL_MARKER);
+    return { kind: "owner", label: unbracketed(OWNER_PRIVATE_AUTHOR_MODEL_MARKER) };
   }
   if (teamChat || provenance?.kind === "inter_session") {
-    return OTHER_AGENT_SPEAKER_LABEL;
+    return { kind: "other_agent", label: OTHER_AGENT_SPEAKER_LABEL };
   }
-  return OPERATOR_SPEAKER_LABEL;
+  return { kind: "operator", label: OPERATOR_SPEAKER_LABEL };
+}
+
+/** The speaker of a user-role row: `User` for the operator, and a name that says so for anybody else. */
+export function userSpeakerLabel(message: unknown): string {
+  return classifyUserSpeaker(asRecord(message) ?? {}).label;
+}
+
+/** The kind of speaker of a user-role row (`UserSpeakerKind`). */
+export function userSpeakerKind(message: unknown): UserSpeakerKind {
+  return classifyUserSpeaker(asRecord(message) ?? {}).kind;
+}
+
+/** The speaker kind of any transcript row: a user kind, or the agent, the platform or a tool. */
+export type MessageSpeakerKind = UserSpeakerKind | "agent" | "system" | "tool";
+
+/** Who wrote any transcript row, or undefined for a row that is no message. */
+export function messageSpeakerKind(message: unknown): MessageSpeakerKind | undefined {
+  const record = asRecord(message);
+  if (!record || typeof record.role !== "string") {
+    return undefined;
+  }
+  if (isTypedSystemEntry(record) || record.role === "system") {
+    return "system";
+  }
+  if (record.role === "assistant") {
+    return "agent";
+  }
+  if (record.role === "user") {
+    return userSpeakerKind(record);
+  }
+  return "tool";
 }
 
 /** Is this row the operator's own words: a user row that is neither a typed system entry nor anybody else's? */

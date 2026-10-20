@@ -43,6 +43,15 @@ export type SearchDocument = {
   chunk_no?: number;
   chunk_count?: number;
   message_role?: string;
+  /**
+   * Who wrote a message row, as the runtime read it off the message's
+   * provenance (`__playerOne.speaker`: operator, owner, teammate, agent_send,
+   * other_agent, remote_peer, app, flow, agent, system, tool). Absent from a
+   * runtime built before the field existed.
+   */
+  message_speaker?: string;
+  /** 1 on every row of a chat the runtime called public (a public sandboxed agent's, now or ever). */
+  public_chat?: 0 | 1;
   message_created_at?: string;
   tags?: string[];
   /** Unix epoch seconds -- enables numeric date range filtering. */

@@ -17,6 +17,7 @@ import { migration as agentConfigHomePaths } from "./2026-10-15-agent-config-hom
 import { migration as catalogueLastTextMarkers } from "./2026-10-20-catalogue-last-text-markers.js";
 import { migration as sandboxSuggestionsFromFiles } from "./2026-10-20-sandbox-suggestions-from-files.js";
 import { migration as sandboxSuggestions } from "./2026-10-20-sandbox-suggestions.js";
+import { migration as publicChatMarks } from "./2026-10-21-public-chat-marks.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -49,4 +50,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   sandboxSuggestions,
   sandboxSuggestionsFromFiles,
   catalogueLastTextMarkers,
+  publicChatMarks,
 ];

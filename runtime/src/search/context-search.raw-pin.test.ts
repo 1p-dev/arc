@@ -360,6 +360,8 @@ function ftsHits(q: string): Array<Record<string, unknown>> {
       session_title: "Telegram setup",
       agent_id: "main",
       message_role: "user",
+      // Index v5 keeps who wrote each row (review of A3, S4).
+      message_speaker: "operator",
       entry_id: "a-3",
       seq: 3,
       entry_ts: 1725000000,
