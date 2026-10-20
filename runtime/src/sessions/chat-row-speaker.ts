@@ -55,6 +55,11 @@ export type ChatRowSpeakerKind =
 const STRANGER_KINDS: ReadonlySet<ChatRowSpeakerKind> = new Set<ChatRowSpeakerKind>([
   "visitor",
   "external",
+  // Who wrote it is not known (a row indexed before index v5, or one the
+  // gateway could not classify): fenced, so unknown authorship fails closed
+  // (review of A3, round 2, S4). The operator's own old rows are fenced too
+  // until the reindex has rewritten them.
+  "unverified",
   // The same user kinds history fences (`message-speaker.ts`): one list.
   ...(STRANGER_USER_SPEAKER_KINDS as ReadonlySet<ChatRowSpeakerKind & UserSpeakerKind>),
 ]);

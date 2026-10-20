@@ -38,12 +38,12 @@ describe("the speaker of an indexed chat row", () => {
       untrusted: false,
     },
     {
-      rule: "a web chat row indexed before the index kept its speaker is never claimed as the operator's",
+      rule: "a web chat row indexed before the index kept its speaker is never claimed as the operator's, and is fenced",
       sessionKey: "agent:main:aa:6f1c2b9e",
       role: "user",
       kind: "unverified",
       label: "user (unverified)",
-      untrusted: false,
+      untrusted: true,
     },
     {
       rule: "a flow's row in the operator's own chat is a flow's, fenced",
@@ -97,7 +97,7 @@ describe("the speaker of an indexed chat row", () => {
       indexedKind: "Operator<script>",
       kind: "unverified",
       label: "user (unverified)",
-      untrusted: false,
+      untrusted: true,
     },
     {
       rule: "a public chat's row is a visitor's whatever the index recorded",

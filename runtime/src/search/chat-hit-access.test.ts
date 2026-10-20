@@ -156,9 +156,12 @@ describe("what the index recorded (review of A3, S4 and S5)", () => {
     const result = await searchQuery("main", {});
     expect(result.hits.find((hit) => hit.id === "f-1")).toMatchObject({ speaker: { kind: "flow", label: "a flow" } });
     expect(result.hits.find((hit) => hit.id === "f-1")?.untrusted_text).toContain(INJECTION);
+    // Unknown authorship fails closed: fenced (round 2, S4).
     expect(result.hits.find((hit) => hit.id === "u-1")).toMatchObject({
-      speaker: { kind: "unverified", label: "user (unverified)" },
+      speaker: { kind: "unverified", label: "user (unverified)", untrusted: true },
     });
+    expect(result.hits.find((hit) => hit.id === "u-1")?.untrusted_text).toContain("old row");
+    expect(result.hits.find((hit) => hit.id === "u-1")?.body).toBeUndefined();
   });
 });
 
