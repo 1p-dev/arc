@@ -172,10 +172,12 @@ export async function gatherTargetFacts(params: {
   if (!removed) {
     return facts;
   }
-  const git = await readGitWorkTree(removes).catch((error: unknown): { ok: false; root?: string; reason: string } => ({
-    ok: false,
-    reason: `the index could not be read (${String(error)})`,
-  }));
+  const git = await readGitWorkTree(removes, params.budget.signal).catch(
+    (error: unknown): { ok: false; root?: string; reason: string } => ({
+      ok: false,
+      reason: `the index could not be read (${String(error)})`,
+    }),
+  );
   const tree = git?.ok ? git.tree : undefined;
   const seen = new Set<string>();
   let changed = 0;

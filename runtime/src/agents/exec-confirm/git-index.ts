@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 
 /**
  * What git knows about the files under a delete target, read straight from the
@@ -24,7 +25,11 @@ export type GitWorkTree = {
 };
 
 /** Larger indexes are not read; the facts then say git's state is unknown. */
-const MAX_INDEX_BYTES = 64 * 1024 * 1024;
+export const MAX_GIT_INDEX_BYTES = 32 * 1024 * 1024;
+/** No real path is longer (PATH_MAX); a longer name means a damaged or hostile index. */
+const MAX_INDEX_NAME_BYTES = 4096;
+/** Entries parsed between two checks of the deadline and two yields to the event loop. */
+const ENTRIES_PER_SLICE = 2048;
 
 /** The repository folder a `.git` entry names: itself, or the `gitdir:` a worktree or submodule file points to. */
 async function resolveGitDir(dotGit: string): Promise<string | null> {
@@ -69,15 +74,19 @@ async function hashLength(gitDir: string): Promise<number> {
   return /objectformat\s*=\s*sha256/iu.test(config) ? 32 : 20;
 }
 
-function readVarint(buffer: Buffer, start: number): { value: number; next: number } {
+function readVarint(buffer: Buffer, start: number): { value: number; next: number } | null {
   // Git's offset varint (index v4): each continuation adds one before shifting.
+  // Three bytes already exceed any name length allowed here.
   let at = start;
   let byte = buffer[at] ?? 0;
   let value = byte & 0x7f;
   at += 1;
   while (byte & 0x80) {
+    if (at - start >= 3) {
+      return null;
+    }
     byte = buffer[at] ?? 0;
-    value = ((value + 1) << 7) | (byte & 0x7f);
+    value = (value + 1) * 128 + (byte & 0x7f);
     at += 1;
   }
   return { value, next: at };
@@ -89,8 +98,19 @@ export type GitIndexRead = { ok: true; entries: Map<string, GitIndexEntry> } | {
  * Parse an index buffer and keep the entries under `prefix` (relative to the
  * work tree, "" for all). A split or sparse index lists only part of the
  * tree, so it is reported as unreadable rather than half read.
+ *
+ * Bounded, because the index sits in an agent-writable work tree and the parse
+ * runs on the gateway's event loop (security review, 2026-10-20): a name may
+ * not pass 4 KiB, so a damaged version 4 index cannot grow its names without
+ * end; the parse yields every few thousand entries; and it stops, unknown,
+ * once `signal` (the facts' deadline, `infra/timeout.ts`) has fired.
  */
-export function parseGitIndex(buffer: Buffer, prefix: string, hashBytes: number): GitIndexRead {
+export async function parseGitIndex(
+  buffer: Buffer,
+  prefix: string,
+  hashBytes: number,
+  signal?: AbortSignal,
+): Promise<GitIndexRead> {
   if (buffer.length < 12 || buffer.toString("latin1", 0, 4) !== "DIRC") {
     return { ok: false, reason: "the index file is not one git wrote" };
   }
@@ -101,9 +121,21 @@ export function parseGitIndex(buffer: Buffer, prefix: string, hashBytes: number)
   const count = buffer.readUInt32BE(8);
   const entries = new Map<string, GitIndexEntry>();
   const under = prefix === "" ? "" : `${prefix}/`;
+  // Each entry takes at least the fixed fields and one name byte.
+  if (count > (buffer.length - 12) / (40 + hashBytes + 3)) {
+    return { ok: false, reason: "the index file is shorter than the entries it claims" };
+  }
   let at = 12;
   let previous = "";
   for (let index = 0; index < count; index += 1) {
+    if (index % ENTRIES_PER_SLICE === 0) {
+      if (signal?.aborted) {
+        return { ok: false, reason: "the index took too long to read" };
+      }
+      if (index > 0) {
+        await yieldToEventLoop();
+      }
+    }
     const start = at;
     if (at + 40 + hashBytes + 2 > buffer.length) {
       return { ok: false, reason: "the index file ends early" };
@@ -120,17 +152,23 @@ export function parseGitIndex(buffer: Buffer, prefix: string, hashBytes: number)
     let name: string;
     if (version === 4) {
       const strip = readVarint(buffer, at);
+      if (!strip || strip.value > previous.length) {
+        return { ok: false, reason: "the index file is damaged" };
+      }
       at = strip.next;
       const end = buffer.indexOf(0, at);
-      if (end < 0) {
-        return { ok: false, reason: "the index file ends early" };
+      if (end < 0 || end - at > MAX_INDEX_NAME_BYTES) {
+        return { ok: false, reason: end < 0 ? "the index file ends early" : "a name in the index is too long" };
       }
-      name = previous.slice(0, Math.max(0, previous.length - strip.value)) + buffer.toString("utf8", at, end);
+      name = previous.slice(0, previous.length - strip.value) + buffer.toString("utf8", at, end);
+      if (name.length > MAX_INDEX_NAME_BYTES) {
+        return { ok: false, reason: "a name in the index is too long" };
+      }
       at = end + 1;
     } else {
       const end = buffer.indexOf(0, at);
-      if (end < 0) {
-        return { ok: false, reason: "the index file ends early" };
+      if (end < 0 || end - at > MAX_INDEX_NAME_BYTES) {
+        return { ok: false, reason: end < 0 ? "the index file ends early" : "a name in the index is too long" };
       }
       name = buffer.toString("utf8", at, end);
       // Entries are padded with NULs to a multiple of eight bytes.
@@ -162,26 +200,46 @@ export function parseGitIndex(buffer: Buffer, prefix: string, hashBytes: number)
   return { ok: true, entries };
 }
 
+/** At most `limit` bytes of a regular file, or null when it is larger or not a regular file. */
+async function readBounded(file: string, limit: number): Promise<Buffer | null | "absent"> {
+  const handle = await fs.open(file, "r").catch(() => null);
+  if (!handle) {
+    return "absent";
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > limit) {
+      return null;
+    }
+    // Read one byte past the limit, so a file that grew since the stat is caught.
+    const buffer = Buffer.alloc(Math.min(stat.size, limit) + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    return bytesRead > limit ? null : buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
 /** Read the index of the work tree that holds `target`, keeping the entries under it. */
 export async function readGitWorkTree(
   target: string,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; tree: GitWorkTree } | { ok: false; root?: string; reason: string } | null> {
   const found = await findGitWorkTree(target);
   if (!found) {
     return null;
   }
-  const indexPath = path.join(found.gitDir, "index");
-  const stat = await fs.stat(indexPath).catch(() => null);
-  if (!stat) {
+  const buffer = await readBounded(path.join(found.gitDir, "index"), MAX_GIT_INDEX_BYTES);
+  if (buffer === "absent") {
     // A repository with nothing staged yet: every file is untracked.
     return { ok: true, tree: { root: found.root, entries: new Map() } };
   }
-  if (stat.size > MAX_INDEX_BYTES) {
+  if (buffer === null) {
     return { ok: false, root: found.root, reason: "the index is too large to read here" };
   }
   const relative = path.relative(found.root, target);
   const prefix = relative === "" ? "" : relative.split(path.sep).join("/");
-  const parsed = parseGitIndex(await fs.readFile(indexPath), prefix, await hashLength(found.gitDir));
+  const parsed = await parseGitIndex(buffer, prefix, await hashLength(found.gitDir), signal);
   return parsed.ok
     ? { ok: true, tree: { root: found.root, entries: parsed.entries } }
     : { ok: false, root: found.root, reason: parsed.reason };
