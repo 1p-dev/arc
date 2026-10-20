@@ -30,6 +30,13 @@ import { getPlayerOneDb, runPlayerOneDbWrite } from "../../../player-one-db/data
 
 export const SANDBOX_SUGGESTIONS_TABLE = "sandbox_suggestions";
 
+/**
+ * How many unreviewed notes a full queue has pushed out for each agent, so the
+ * owner learns that something was dropped and how much (`record.ts`). One row
+ * per agent, not one per note: a flood must not grow it.
+ */
+export const SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE = "sandbox_suggestion_displacements";
+
 export const SUGGESTION_KINDS = ["observation", "request", "question"] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
 
@@ -76,6 +83,11 @@ export const SANDBOX_SUGGESTIONS_DDL = `
     ON ${SANDBOX_SUGGESTIONS_TABLE}(agent_id, status, created_at);
   CREATE INDEX IF NOT EXISTS idx_sandbox_suggestions_session
     ON ${SANDBOX_SUGGESTIONS_TABLE}(agent_id, session_key);
+  CREATE TABLE IF NOT EXISTS ${SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE} (
+    agent_id  TEXT PRIMARY KEY CHECK (length(agent_id) BETWEEN 1 AND 128),
+    count     INTEGER NOT NULL CHECK (count >= 0),
+    last_at   INTEGER NOT NULL
+  );
 `;
 
 export type SandboxSuggestion = {
@@ -223,7 +235,17 @@ export async function setSandboxSuggestionStatus(params: {
 
 /** A deleted agent's suggestions go with it, so a new agent of the same id starts empty. */
 export function forgetSandboxSuggestions(agentId: string): void {
-  suggestionsDatabase().prepare(`DELETE FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ?`).run(agentId);
+  const db = suggestionsDatabase();
+  db.prepare(`DELETE FROM ${SANDBOX_SUGGESTIONS_TABLE} WHERE agent_id = ?`).run(agentId);
+  db.prepare(`DELETE FROM ${SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE} WHERE agent_id = ?`).run(agentId);
+}
+
+/** How many notes a full queue has pushed out for this agent, and when last. */
+export function readSandboxSuggestionDisplacements(agentId: string): { count: number; lastAtMs: number | null } {
+  const row = suggestionsDatabase()
+    .prepare(`SELECT count, last_at FROM ${SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE} WHERE agent_id = ?`)
+    .get(agentId) as { count: number; last_at: number } | undefined;
+  return row ? { count: Number(row.count), lastAtMs: Number(row.last_at) } : { count: 0, lastAtMs: null };
 }
 
 /**

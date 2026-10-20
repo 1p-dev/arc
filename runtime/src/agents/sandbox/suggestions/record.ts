@@ -14,7 +14,8 @@
  * chats with a bigger share than its own, never one with the same or less:
  * a flood of busy chats gives way to a visitor with one note, a visitor with
  * one note never pushes out another with one, and the queue settles towards
- * equal shares. What it cannot tell apart is one person behind many chats with
+ * equal shares. A note pushed out is deleted and counted per agent
+ * (`sandbox_suggestion_displacements`), and the owner's view says how many. What it cannot tell apart is one person behind many chats with
  * one note each, which is the same shape as many people; that queue stays full
  * until the owner reviews, and the owner's view says so.
  *
@@ -24,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 import { runPlayerOneDbWrite } from "../../../player-one-db/database.js";
 import {
+  SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE,
   SANDBOX_SUGGESTIONS_TABLE,
   suggestionsDatabase,
   SUGGESTIONS_PENDING_PER_AGENT_MAX,
@@ -97,6 +99,10 @@ export async function recordSandboxSuggestion(params: {
               WHERE agent_id = ? AND session_key IS ? AND source = 'tool' AND status = 'new'
               ORDER BY created_at ASC, id ASC LIMIT 1)`,
         ).run(agentId, biggest.session_key);
+        db.prepare(
+          `INSERT INTO ${SANDBOX_SUGGESTION_DISPLACEMENTS_TABLE} (agent_id, count, last_at) VALUES (?, 1, ?)
+           ON CONFLICT(agent_id) DO UPDATE SET count = count + 1, last_at = excluded.last_at`,
+        ).run(agentId, params.nowMs);
         displaced = true;
       }
       db.prepare(

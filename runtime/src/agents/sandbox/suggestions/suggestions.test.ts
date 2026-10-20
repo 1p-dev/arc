@@ -103,6 +103,10 @@ describe("suggestion_record", () => {
     );
   });
 
+  it("refuses a run with no agent, rather than filing the note under nobody", async () => {
+    expect(await record("A note from a run that resolved no agent.", CHAT, "")).toMatchObject({ error: "no_agent" });
+  });
+
   it("refuses an oversized entry", async () => {
     expect(await record("x".repeat(2001))).toMatchObject({ error: "observation_too_long" });
     expect(listSandboxSuggestions({ agentId: AGENT, limit: 1 }).total).toBe(0);
@@ -164,6 +168,9 @@ describe("the per-agent cap, shared fairly between chats", () => {
     // What made room was the oldest note of the biggest share.
     const flood0 = listSandboxSuggestions({ agentId: AGENT, limit: 50 });
     expect(flood0.suggestions.some((row) => row.id === "flood-0-0")).toBe(false);
+    // And the owner is told that a note was pushed out.
+    const view = await createAgentSuggestionsTool("main").execute("list", { action: "list", agentId: AGENT, limit: 1 });
+    expect(view.content[0]?.text ?? "").toContain("1 unreviewed note was pushed out of a full queue");
   });
 
   it("never lets a chat push out a share no bigger than its own", async () => {

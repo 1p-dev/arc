@@ -67,6 +67,12 @@ export function createSuggestionRecordTool(
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      // A note belongs to the agent whose run wrote it. A run that resolved no
+      // agent is refused rather than read as anybody's (review of the jail
+      // floor trim follow-ups, 2026-10-20, note 3).
+      if (!callerAgentId.trim()) {
+        return err("no_agent", "this conversation has no agent to record a note for");
+      }
       const topic = typeof params.topic === "string" ? params.topic : "";
       const kind = typeof params.kind === "string" ? params.kind : "";
       const observation = typeof params.observation === "string" ? plainSuggestionText(params.observation) : "";

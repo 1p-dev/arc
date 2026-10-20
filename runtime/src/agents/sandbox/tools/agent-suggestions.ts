@@ -15,6 +15,7 @@ import { formatSuggestionsForOwner } from "../suggestions/owner-view.js";
 import {
   countPendingSandboxSuggestions,
   listSandboxSuggestions,
+  readSandboxSuggestionDisplacements,
   setSandboxSuggestionStatus,
   SUGGESTION_STATUSES,
   type SuggestionStatus,
@@ -100,6 +101,7 @@ export function createAgentSuggestionsTool(callerAgentId: string, deps: { nowMs?
             total,
             status,
             pending: countPendingSandboxSuggestions(agentId),
+            displaced: readSandboxSuggestionDisplacements(agentId),
           }),
         );
       }

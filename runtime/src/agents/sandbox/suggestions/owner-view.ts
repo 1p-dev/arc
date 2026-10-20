@@ -35,13 +35,19 @@ export function formatSuggestionsForOwner(params: {
   status: string;
   /** Unreviewed notes the agent wrote, against the cap that makes it refuse more. */
   pending: number;
+  /** Notes a full queue pushed out to make room, since the agent was created. */
+  displaced?: { count: number; lastAtMs: number | null };
 }): string {
   const { agentId, suggestions, total, status, pending } = params;
+  const displaced =
+    params.displaced && params.displaced.count > 0
+      ? ` ${params.displaced.count} unreviewed note${params.displaced.count === 1 ? " was" : "s were"} pushed out of a full queue to make room${params.displaced.lastAtMs ? ` (last ${new Date(params.displaced.lastAtMs).toISOString()})` : ""}.`
+      : "";
   const full =
     pending >= SUGGESTIONS_PENDING_PER_AGENT_MAX
       ? ` The queue is full (${pending} unreviewed): a new note is refused unless it can replace one from a busier conversation, so mark what you have dealt with.`
       : "";
-  const heading = `Suggestions from sandboxed agent ${agentId} (status ${status}): ${suggestions.length} shown of ${total}.${full}`;
+  const heading = `Suggestions from sandboxed agent ${agentId} (status ${status}): ${suggestions.length} shown of ${total}.${full}${displaced}`;
   if (suggestions.length === 0) {
     return heading;
   }

@@ -505,7 +505,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",
     route: "slot",
-    note: "one suggestion from suggestion_record: a BEGIN IMMEDIATE through the slot holding the per-chat and per-agent counts, at most one eviction from the biggest share and the insert. Visitor-paced, ten a chat.",
+    note: "one suggestion from suggestion_record: a BEGIN IMMEDIATE through the slot holding the per-chat and per-agent counts, at most one eviction from the biggest share with its per-agent counter upsert, and the insert. Visitor-paced, ten a chat.",
   },
   "agents/sandbox/suggestions/store.ts": {
     store: "1p.db",

@@ -187,35 +187,42 @@ const MARKER_IGNORABLE_CHARS: ReadonlySet<string> = new Set([
 /**
  * The text the marker patterns are matched against: invisible characters
  * dropped, fullwidth letters and look-alike angle brackets folded to ASCII.
- * `origins[i]` is the index in the input of folded character `i`, and
- * `origins[folded.length]` is the input's length, so a match on the folded
+ * Given `origins`, it also records the index in the input of each folded
+ * character `i` at `origins[i]`, and the input's length after the last, so a
+ * match on the folded
  * text maps back to the exact span of the input it came from. Matching the
  * folded text and cutting the input at the folded offsets, as this did until
  * 2026-10-20, put every replacement after a dropped character at the wrong
  * place and could leave fragments of a copied marker behind.
  */
-function foldMarkerText(input: string): { folded: string; origins: number[] } {
+function foldMarkerText(input: string, origins?: number[]): string {
   let folded = "";
-  const origins: number[] = [];
   for (let index = 0; index < input.length; index += 1) {
     const char = input[index];
     if (MARKER_IGNORABLE_CHARS.has(char)) {
       continue;
     }
+    // One UTF-16 unit out for one in: `origins` maps folded positions back
+    // one to one, so a fold that ever produced more would misplace every cut
+    // after it (pinned by the fullwidth-marker case in the tests).
     folded += foldMarkerChar(char);
-    origins.push(index);
+    origins?.push(index);
   }
-  origins.push(input.length);
-  return { folded, origins };
+  origins?.push(input.length);
+  return folded;
 }
 
 function replaceMarkers(content: string): string {
-  const { folded, origins } = foldMarkerText(content);
+  const folded = foldMarkerText(content);
   // Intentionally catch whitespace-delimited spoof variants (space, tab, newline) in addition
   // to the legacy underscore form because LLMs may still parse them as trusted boundary markers.
   if (!/external[\s_]+untrusted[\s_]+content/i.test(folded)) {
     return content;
   }
+  // The offset map only once there is something to cut: most wrapped text
+  // (fetched pages, emails) carries no marker at all.
+  const origins: number[] = [];
+  foldMarkerText(content, origins);
   const replacements: Array<{ start: number; end: number; value: string }> = [];
   // Match markers with or without id attribute (handles both legacy and spoofed markers)
   const patterns: Array<{ regex: RegExp; value: string }> = [
