@@ -131,17 +131,31 @@ export function setGlobalPluginLogger(logger: PluginLogger): void {
   globalBase = logger;
 }
 
+/** One logger per component while the sink stays the same, so `infoDedup` remembers across calls. */
+const taggedLoggers = new Map<string, { base: PluginLogger | null; logger: TaggedLogger }>();
+
 /**
  * Get a tagged logger bound to `component`. Falls back to console if the
  * global plugin logger hasn't been set yet (early-init paths, tests).
+ *
+ * The same component gets the same logger until the sink changes, so a
+ * caller that asks at each event, `getTaggedLogger("x").infoDedup(...)`,
+ * is deduplicated as one that holds its logger is. A fresh logger per call
+ * had a fresh dedup memory per call, and so never deduplicated.
  */
 export function getTaggedLogger(component: string): TaggedLogger {
+  const cached = taggedLoggers.get(component);
+  if (cached && cached.base === globalBase) {
+    return cached.logger;
+  }
   const base: PluginLogger = globalBase ?? {
     info: (m: string) => console.log(m),
     warn: (m: string) => console.warn(m),
     error: (m: string) => console.error(m),
   };
-  return createTaggedLogger(base, component);
+  const logger = createTaggedLogger(base, component);
+  taggedLoggers.set(component, { base: globalBase, logger });
+  return logger;
 }
 
 /**

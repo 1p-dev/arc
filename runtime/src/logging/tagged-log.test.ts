@@ -211,6 +211,26 @@ describe("the global sink", () => {
     expect(lines[0].text).toBe("[orch] lvl=info evt=tick");
   });
 
+  it("deduplicates a caller that asks for its logger at each event", () => {
+    const { lines, base } = recorder();
+    setGlobalPluginLogger(base);
+    getTaggedLogger("uploads").infoDedup({ evt: "full", sig: "agent-a" });
+    getTaggedLogger("uploads").infoDedup({ evt: "full", sig: "agent-a" });
+    getTaggedLogger("uploads").infoDedup({ evt: "full", sig: "agent-b" });
+    expect(lines.map((line) => line.text)).toEqual(["[uploads] lvl=info evt=full", "[uploads] lvl=info evt=full"]);
+  });
+
+  it("starts afresh when the sink changes", () => {
+    const first = recorder();
+    setGlobalPluginLogger(first.base);
+    getTaggedLogger("uploads-sink").infoDedup({ evt: "full" });
+    const second = recorder();
+    setGlobalPluginLogger(second.base);
+    getTaggedLogger("uploads-sink").infoDedup({ evt: "full" });
+    expect(first.lines).toHaveLength(1);
+    expect(second.lines).toHaveLength(1);
+  });
+
   it("falls back to the console before anything registers", () => {
     // Early-boot paths and tests reach getTaggedLogger with no sink; losing the
     // line entirely would be worse than printing it.
