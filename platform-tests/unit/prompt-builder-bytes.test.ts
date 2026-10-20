@@ -243,7 +243,11 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
 
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  // All three jail questions answer from the fixture's registry. The tools phase asks readAgentJailStatus first
+  // (9355765666); left real, it read the config file through the principal cache, and the pin on the tools phase's
+  // one direct disk read counted that file twice.
   isAgentJailed: (agentId: string) => state.sandboxed.has(agentId),
+  readAgentJailStatus: (agentId: string) => (state.sandboxed.has(agentId) ? "jailed" : "not_jailed"),
   resolveAgentLocalResourcePrincipal: (agentId: string) => (state.sandboxed.has(agentId) ? "sandboxed" : "local"),
 }));
 vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
