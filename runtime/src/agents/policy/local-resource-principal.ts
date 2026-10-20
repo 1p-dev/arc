@@ -7,7 +7,9 @@
  * read. One cache, one projection, four questions off it:
  *
  *   resolveAgentLocalResourcePrincipal   local | sandboxed | none
- *   isAgentJailed                        the sandbox arm, for a jail-shaped caller
+ *   isAgentJailed                        the sandbox arm, for a jail-shaped caller;
+ *                                        true when the registry cannot say
+ *   readAgentJailStatus                  jailed | not_jailed | unknown
  *   agentPrincipalOnRegistration         the principal, or null with no
  *                                        registration, for a caller that fails closed
  *   agentExecutionKindForPrincipal       the kind, for the callers that need
@@ -28,12 +30,15 @@
  * remote" at exactly the moment the instance has least idea what is true.
  */
 
+import * as fs from "node:fs";
 import { resolveAgentExecutionKind, type AgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import {
   LOCAL_RESOURCE_PRINCIPAL_DENIAL,
   resolveAgentLocalResourcePrincipalFromEntry,
   type AgentLocalResourcePrincipal,
 } from "../../canon/agent-local-resource-principal.js";
+import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
+import { agentsDirFingerprint } from "../../config/agent-files.js";
 import { createAgentEntryCache, type AgentEntryCache } from "./agent-entry-cache.js";
 
 type PrincipalRow = { principal: AgentLocalResourcePrincipal; kind: AgentExecutionKind | null };
@@ -113,7 +118,55 @@ export function agentHasLocalResourcePrincipal(agentId: string | null | undefine
  * case it has to answer rather than one it can read as "not jailed".
  */
 export function isAgentJailed(agentId: string | null | undefined): boolean {
-  return resolveAgentLocalResourcePrincipal(agentId) === "sandboxed";
+  return readAgentJailStatus(agentId) !== "not_jailed";
+}
+
+/**
+ * Whether this agent is jailed, with a third answer for "cannot tell".
+ *
+ * `isAgentJailed` used to read `local` for any id the registry did not name,
+ * and the registry names nobody when it has never been read: a config that
+ * exists and cannot be parsed, before any good read, made every agent's jail
+ * check say no (review of the jail floor trim, 2026-10-20, note 2). So:
+ *
+ *  - an agent the registration names is `jailed` or `not_jailed` by its
+ *    principal, from the last good read when the current one fails (the
+ *    cache's own rule: a failed read never widens what the instance believes);
+ *  - an agent a FRESH read does not name is `not_jailed`, the resolver's
+ *    reading of an unregistered id;
+ *  - an agent no readable registration names is `unknown`, unless nothing is
+ *    registered anywhere (no config file and no agent files), which is a
+ *    fresh install rather than an unreadable one.
+ *
+ * `isAgentJailed` answers true for `unknown`, so every jail-shaped decision
+ * takes the jailed branch when the registry cannot be read. A caller that
+ * would destroy something on a yes (the cron drop of jailed agents' timers)
+ * asks for `jailed` itself.
+ */
+export type AgentJailStatus = "jailed" | "not_jailed" | "unknown";
+
+export function readAgentJailStatus(agentId: string | null | undefined): AgentJailStatus {
+  if (typeof agentId !== "string" || !agentId) {
+    return "not_jailed";
+  }
+  const { value, stale } = principals().read();
+  const row = value.get(agentId);
+  if (row) {
+    return row.principal === "sandboxed" ? "jailed" : "not_jailed";
+  }
+  if (!stale || nothingRegisteredAnywhere()) {
+    return "not_jailed";
+  }
+  return "unknown";
+}
+
+/** No config file and no agent files: a fresh install, where nobody can be jailed. */
+function nothingRegisteredAnywhere(): boolean {
+  if (fs.existsSync(resolvePlayerOneConfigPath())) {
+    return false;
+  }
+  const agentsDir = agentsDirFingerprint();
+  return agentsDir === null || agentsDir === "absent";
 }
 
 /**

@@ -10,11 +10,11 @@ import { a2aHostedChatOffersRemoteSend } from "../../a2a/conversation/hosted-tur
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isAgentJailed, readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { getPromptConfigCached } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import { OPEN_TURN_NOT_SANDBOXED_ALLOW } from "../tools/policy/turn-allow-list.js";
+import { JAIL_STATUS_UNREADABLE_ALLOW, OPEN_TURN_NOT_SANDBOXED_ALLOW } from "../tools/policy/turn-allow-list.js";
 import { gatherToolVisibilityTurnInputs } from "../tools/policy/turn-visibility.js";
 
 const getConfigPath = resolvePlayerOneConfigPath;
@@ -30,6 +30,13 @@ export async function buildToolsPhaseResult(params: {
   // of the store, where the turn starts, and BEFORE the `try`, because the
   // failure arm below has to know it too.
   const openTurn = resolveA2aOpenTurn(sessionKey);
+  // A run whose jail status cannot be read gets no tool, not a full set
+  // (review of the jail floor trim, 2026-10-20, note 2). Asked before
+  // anything else, because every branch below would otherwise read "not
+  // jailed" off a registry that said nothing.
+  if (readAgentJailStatus(agentId) === "unknown") {
+    return { tools: { allow: [...JAIL_STATUS_UNREADABLE_ALLOW] } };
+  }
   try {
     const agentEntry = (runtimeConfig?.agents?.list ?? []).find(
       (a: any) => a.id === agentId || (a.default && agentId === "main"),

@@ -21,7 +21,7 @@
  */
 import type { CronJob } from "../../cron/types.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 
 /** The reason the cron service logs for each timer it drops. */
 export const JAILED_AGENT_TIMER_DROP_REASON = "timer of a sandboxed agent (operator ruling, 2026-10-20)";
@@ -46,12 +46,21 @@ function jobAgentIds(job: Pick<CronJob, "agentId" | "sessionKey" | "sessionTarge
 }
 
 /**
+ * The registration says jailed, positively. Not `isAgentJailed`, which answers
+ * yes when the registry cannot be read: this drop destroys the job, and a boot
+ * whose config cannot be parsed must not take every agent's timers with it.
+ */
+function registeredAsJailed(agentId: string): boolean {
+  return readAgentJailStatus(agentId) === "jailed";
+}
+
+/**
  * Why the cron service should drop this job when it starts, or undefined to
  * keep it. `isJailed` is the principal check; a test passes its own.
  */
 export function jailedAgentTimerDropReason(
   job: Pick<CronJob, "agentId" | "sessionKey" | "sessionTarget" | "payload">,
-  isJailed: (agentId: string) => boolean = isAgentJailed,
+  isJailed: (agentId: string) => boolean = registeredAsJailed,
 ): string | undefined {
   if (job.payload?.kind !== "sessionInput") {
     return undefined;

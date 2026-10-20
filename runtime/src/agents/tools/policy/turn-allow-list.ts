@@ -141,6 +141,14 @@ export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = ["@open:agent_no
 export const JAILED_TURN_NOTHING_ALLOWED: readonly string[] = ["@jail:nothing_within_the_floor"];
 
 /**
+ * The allow list of a turn whose agent's jail status cannot be read (the
+ * registry has no readable answer for it, `readAgentJailStatus` says
+ * `unknown`): one name that is no tool's, so the turn is built with nothing
+ * rather than with whatever an unjailed agent would have.
+ */
+export const JAIL_STATUS_UNREADABLE_ALLOW: readonly string[] = ["@jail:status_unreadable"];
+
+/**
  * What the turn's MODEL contributes to the decision, which the gather cannot:
  * the tools phase runs before a model is picked, so these arrive at the decide
  * site (attempt.ts) instead of on the gathered inputs.
