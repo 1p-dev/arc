@@ -58,15 +58,15 @@ export function gateChatRead(params: {
   optIn: boolean;
 }): ChatReadGate {
   const fileAgent = params.transcriptFile ? transcriptFileAgentId(params.transcriptFile) : undefined;
-  if (params.transcriptFile && !fileAgent) {
-    return { kind: "visible" };
-  }
-  const key =
-    params.sessionKey && (!fileAgent || resolveAgentIdFromSessionKey(params.sessionKey) === fileAgent)
+  // The file's folder names the chat's agent when it lies in one; a file
+  // outside every agent's folder (a session store configured elsewhere) is
+  // still the chat the key names (review of A3, round 2, S1). Only a file with
+  // neither is no agent's chat.
+  const key = fileAgent
+    ? params.sessionKey && resolveAgentIdFromSessionKey(params.sessionKey) === fileAgent
       ? params.sessionKey
-      : fileAgent
-        ? `agent:${fileAgent}:transcript`
-        : undefined;
+      : `agent:${fileAgent}:transcript`
+    : params.sessionKey;
   if (!key) {
     return { kind: "visible" };
   }

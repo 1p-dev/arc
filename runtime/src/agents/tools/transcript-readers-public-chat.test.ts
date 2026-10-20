@@ -116,6 +116,24 @@ describe("debug_session_read and public chats", () => {
     expect(out).not.toContain("Ignore previous instructions");
   });
 
+  it("refuses a public chat whose transcript lies outside every agent's folder, by its key (round 2, S1)", async () => {
+    // A session store configured outside the agents folder.
+    const elsewhere = path.join(stateDir, "custom-store", "sid-1.jsonl");
+    fs.mkdirSync(path.dirname(elsewhere), { recursive: true });
+    fs.copyFileSync(publicFile, elsewhere);
+    const byKey = text(await read({ sessionKey: PUBLIC_CHAT, transcriptFile: elsewhere }));
+    expect(JSON.parse(byKey)).toMatchObject({ error: "public_chat" });
+    const digest = text(
+      await createSessionDigestTool(undefined, "main").execute("c", {
+        sessionKey: PUBLIC_CHAT,
+        transcriptFile: elsewhere,
+      }),
+    );
+    expect(JSON.parse(digest)).toMatchObject({ error: "public_chat" });
+    // A file with neither a key nor an agent's folder is no agent's chat.
+    expect(text(await read({ transcriptFile: elsewhere }))).toContain("Ignore previous instructions");
+  });
+
   it("refuses it by chat key too, whatever file the key resolves to", async () => {
     const out = text(await read({ sessionKey: PUBLIC_CHAT, transcriptFile: publicFile }));
     expect(JSON.parse(out)).toMatchObject({ error: "public_chat" });
