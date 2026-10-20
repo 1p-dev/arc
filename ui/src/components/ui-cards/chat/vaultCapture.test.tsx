@@ -386,3 +386,33 @@ describe("the chat mount with a long vault field", () => {
     expect(container.innerHTML).not.toContain(body);
   });
 });
+
+// Operator ruling, 2026-10-20 (security review of lane card-secret-block, note 1): in a hosted A2A chat or a jailed
+// agent's chat the runtime issues no ticket and says `secretsRefused`; the field takes no value, says why, and an
+// optional one lets the card be answered without it. The one-line and the long field alike.
+describe("the chat mount in a chat that takes no secret", () => {
+  it.each([["one-line", undefined], ["long", "longText"]])(
+    "draws the %s vault field with no control, says why, and sends the answer without it",
+    async (_shape, variant) => {
+      const gateway = new FakeGateway();
+      gateway.card = record({
+        vaultTickets: undefined,
+        secretsRefused: true,
+        spec: { ...SECRET_CARD.spec, components: SECRET_CARD.spec.components.map((c) => (c.component === "VaultField" && variant ? { ...c, variant } : c)) },
+      });
+      const route = captureRoute();
+      const { container } = mount(gateway);
+      expect(await screen.findByText("Secrets can't be entered in this chat.")).toBeInTheDocument();
+      const field = container.querySelector('[data-view="VaultField"]') as HTMLElement;
+      expect(field.querySelector("input, textarea, button")).toBeNull();
+      expect(screen.queryByText("Goes straight to the vault. The agent never sees it.")).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      });
+      await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+      expect(route.fetch).not.toHaveBeenCalled();
+      const values = (gateway.calls("agent")[0].uiResponse as { values?: Record<string, unknown> }).values ?? {};
+      expect(Object.keys(values).some((key) => key.startsWith("__vault/"))).toBe(false);
+    },
+  );
+});

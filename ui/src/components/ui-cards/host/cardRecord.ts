@@ -32,6 +32,8 @@ export type CardRecord = {
   createdAt: string;
   updatedAt: string;
   answeredEntryId: string | null;
+  /** Set by `ui.cards.get` for a card with a vault field in a chat that takes no secret: the field takes no value. */
+  secretsRefused?: boolean;
 };
 
 /**

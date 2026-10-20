@@ -59,6 +59,13 @@ export const FormHeldContext = createContext<string | null>(null);
 export const AnsweredSecretsContext = createContext<readonly string[] | null>(null);
 
 /**
+ * True when the card's chat takes no secret at all (operator ruling, 2026-10-20: a hosted A2A chat, or a jailed
+ * agent's chat strangers reach), as `ui.cards.get` says on the record (`secretsRefused`). A VaultField there takes no
+ * value and says why; the runtime issues it no capture ticket and refuses a press that carries one.
+ */
+export const SecretsRefusedContext = createContext(false);
+
+/**
  * Where a form is, kept for its card while the card is open (the host's draft, host/draft.ts), so a remount or a
  * reload brings a half-filled form back to the same step. The typed values are kept by the host from the data
  * model; a form keeps its step here, by its component id, and clears the draft on its own submit and skip.

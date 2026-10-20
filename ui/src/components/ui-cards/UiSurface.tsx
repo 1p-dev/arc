@@ -26,7 +26,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { CardSummaryContext } from "./components/card-summary";
-import { AnsweredSecretsContext, FormDraftContext, type FormDraftApi } from "./components/form-context-b";
+import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { clearDraft, readDraft, updateDraft } from "./host/draft";
@@ -268,7 +268,9 @@ export default function UiSurface({
       >
         <CardSummaryContext.Provider value={typeof card.summary === "string" && card.summary.trim() ? card.summary.trim() : null}>
           <FormDraftContext.Provider value={formDraft}>
-            <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>{surface ? <SurfaceView surface={surface} /> : null}</AnsweredSecretsContext.Provider>
+            <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
+              <SecretsRefusedContext.Provider value={card.secretsRefused === true}>{surface ? <SurfaceView surface={surface} /> : null}</SecretsRefusedContext.Provider>
+            </AnsweredSecretsContext.Provider>
           </FormDraftContext.Provider>
         </CardSummaryContext.Provider>
       </HostProvider>

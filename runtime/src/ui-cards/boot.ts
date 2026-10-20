@@ -13,6 +13,7 @@ import { ttlForAgent } from "../vault/secret-transport.js";
 import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { installUiCards, type UiCardsRuntime } from "./index.js";
+import { chatRefusingSecrets } from "./secret-chats.js";
 import { getCardVaultTickets } from "./vault-tickets.js";
 
 /**
@@ -42,6 +43,8 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
       ticketTtlMs: (card) => ttlForAgent(card.ownerAgentId),
       save: saveUserPromptVaultCredential,
       service: getVaultService,
+      // No secret in a hosted A2A chat or a jailed agent's chat (operator ruling, 2026-10-20).
+      closedChat: chatRefusingSecrets,
     },
   });
 }

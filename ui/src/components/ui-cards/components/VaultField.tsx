@@ -7,7 +7,7 @@ import { vaultFieldTakesLongText } from "../host/canon";
 import { SuccessTick } from "./Button";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
-import { AnsweredSecretsContext, useFormField } from "./form-context-b";
+import { AnsweredSecretsContext, SecretsRefusedContext, useFormField } from "./form-context-b";
 import { ChromeIcon } from "./icons";
 import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
@@ -70,11 +70,18 @@ export type VaultFieldProps = {
  * block's `SecretTextHold` (a private field no prop, state or developer panel
  * lists) until the form's submit takes it through the `take` the block binds;
  * the capture, the stored line and the read-back are the same.
+ *
+ * In a chat that takes no secret (`SecretsRefusedContext`, from the record's
+ * `secretsRefused`: a hosted A2A chat or a jailed agent's) the field draws no
+ * control at all and says secrets can't be entered there; an optional one
+ * lets the form be sent without it.
  */
 export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly, density } = props;
   const reduce = useReduce();
-  const wired = typeof vaultName === "string" && vaultName.length > 0;
+  // A chat that takes no secret (a hosted A2A chat, a jailed agent's): the field draws no control and takes nothing.
+  const closed = useContext(SecretsRefusedContext);
+  const wired = typeof vaultName === "string" && vaultName.length > 0 && !closed;
   const input = useRef<HTMLInputElement>(null);
   const [hasValue, setHasValue] = useState(false);
   const [tick, setTick] = useState(Boolean(persist?.default));
@@ -136,7 +143,9 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             <ChromeIcon name="lock" size="sm" />
             Player One Vault
           </span>
-          <span id={`${id}-desc`}>{!wired ? "Not connected to the vault yet." : (description ?? "Goes straight to the vault. The agent never sees it.")}</span>
+          <span id={`${id}-desc`}>
+            {closed ? "Secrets can't be entered in this chat." : !wired ? "Not connected to the vault yet." : (description ?? "Goes straight to the vault. The agent never sees it.")}
+          </span>
         </div>
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (
@@ -145,7 +154,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
               <SuccessTick reduce={reduce} />
               Stored in the vault{savedAs}
             </motion.div>
-          ) : (
+          ) : closed ? null : (
             <motion.div key="input" exit={{ opacity: 0 }}>
               {block ? (
                 // Its own boundary, so the block loading holds its place and never hides the card around it.
@@ -205,7 +214,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             <span>The vault did not take it. Enter it again.</span>
           </span>
         ) : null}
-        {persist && !captured ? (
+        {persist && !captured && !closed ? (
           <label className="uc-vault-persist">
             <input type="checkbox" checked={tick} disabled={locked} onChange={(e) => setTick(e.target.checked)} />
             <span>

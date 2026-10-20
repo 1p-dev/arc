@@ -23,7 +23,10 @@ import { type CardVaultTicketGrant, type CardVaultTickets, isCardVaultTicketId }
  *
  * - `ticketsFor(card, reader)`: the tickets `ui.cards.get` adds to an open
  *   card for its owner only: the operator's chat UI, with write scope, reading
- *   the card's own session. Nobody else, and never the transcript.
+ *   the card's own session. Nobody else, and never the transcript. None at
+ *   all in a chat that takes no secret (`secret-chats.ts`: a hosted A2A chat
+ *   or a jailed agent's), where `secretsRefused(card)` says so for the view
+ *   and a press carrying a vault key is refused.
  * - `observe(store)`: the card store with its moves watched, so a dismissed,
  *   answered, reopened or updated card drops its tickets and staged values,
  *   and so does a session that is deleted or rebuilt.
@@ -60,6 +63,8 @@ export type CardVaultDeps = {
   /** The hardened capture path, `saveUserPromptVaultCredential`. */
   save: CardVaultSave;
   service: () => Promise<VaultService>;
+  /** Whether the card's chat takes no secret at all, and why (`chatRefusingSecrets`); null where it may. */
+  closedChat: (card: CardRecord) => string | null;
 };
 
 /** Who is reading a card, from facts the gateway established at connect. */
@@ -75,6 +80,8 @@ export type CardVaultReader = {
 export type CardVault = {
   deps: CardVaultDeps;
   ticketsFor(card: CardRecord, reader: CardVaultReader): CardVaultTicketGrant[] | undefined;
+  /** True for a card with a vault field in a chat that takes no secret: the view closes the field and says why. */
+  secretsRefused(card: CardRecord): boolean;
   observe(store: UiInstancesStore): UiInstancesStore;
   withPromotion(
     accept: UiResponseAcceptor,
@@ -131,7 +138,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       return undefined;
     }
     const fields = collectVaultFields(card.spec);
-    if (fields.size === 0) {
+    if (fields.size === 0 || deps.closedChat(card)) {
       return undefined;
     }
     const names = [...fields.values()].map((field) => field.name);
@@ -141,6 +148,9 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       deps.ticketTtlMs(card),
     );
   };
+
+  const secretsRefused = (card: CardRecord): boolean =>
+    collectVaultFields(card.spec).size > 0 && deps.closedChat(card) !== null;
 
   const observe = (store: UiInstancesStore): UiInstancesStore => ({
     ...store,
@@ -194,6 +204,22 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
 
       const details = { uiId: response.uiId };
       const card = store.get(response.uiId);
+      // A chat that takes no secret: no ticket was issued there, and a press that carries one anyway is forged.
+      const closed = card ? deps.closedChat(card) : null;
+      if (closed) {
+        log().info("card vault capture refused in a chat that takes no secret", {
+          uiId: response.uiId,
+          sessionKey: input.sessionKey,
+          chat: closed,
+        });
+        return discardOnRefusal(
+          refuse("vault_refused", "Secrets can't be entered in this chat.", {
+            ...details,
+            path: `/values/${vaultEntries[0][0]}`,
+            vault: "secrets_refused",
+          }),
+        );
+      }
       if (card && input.operatorConnection && card.sessionKey === input.sessionKey) {
         // A secret travels only with the card's answer: a repeatable action or a
         // dismiss never takes the lock, so it could never promote.
@@ -363,5 +389,5 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
     };
   };
 
-  return { deps, ticketsFor, observe, withPromotion };
+  return { deps, ticketsFor, secretsRefused, observe, withPromotion };
 }

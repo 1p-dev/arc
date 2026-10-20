@@ -85,6 +85,8 @@ export type UiCardsRuntime = {
     card: CardRecord,
     reader: { client: GatewayClient | null | undefined; sessionKey?: string },
   ) => CardVaultTicketGrant[] | undefined;
+  /** A card whose chat takes no secret (`secret-chats.ts`), for `ui.cards.get` to say so to the view. */
+  secretsRefused: (card: CardRecord) => boolean;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** Unsubscribe the watcher and forget the install. Tests only. */
@@ -201,6 +203,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
         canWrite: operatorScopesSatisfy(reader.client?.connect?.scopes ?? [], WRITE_SCOPE),
         sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
       }),
+    secretsRefused: (card) => vault?.secretsRefused(card) ?? false,
     tools: createUiTools({
       ...deps,
       store,

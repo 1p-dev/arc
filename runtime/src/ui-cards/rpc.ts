@@ -33,6 +33,8 @@ export type UiCardsReadRuntime = {
     card: CardRecord,
     reader: { client: GatewayClient | null | undefined; sessionKey?: string },
   ) => CardVaultTicketGrant[] | undefined;
+  /** True for a card whose chat takes no secret (`secret-chats.ts`): its vault fields take no value, and the view says so. */
+  secretsRefused?: (card: CardRecord) => boolean;
 };
 
 export function createUiCardsHandlers(params: {
@@ -74,7 +76,16 @@ export function createUiCardsHandlers(params: {
       // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
       const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
-      respond(true, { card: readable ? (vaultTickets?.length ? { ...readable, vaultTickets } : readable) : null });
+      const secretsRefused = readable ? runtime.secretsRefused?.(readable) === true : false;
+      respond(true, {
+        card: readable
+          ? {
+              ...readable,
+              ...(vaultTickets?.length ? { vaultTickets } : {}),
+              ...(secretsRefused ? { secretsRefused: true } : {}),
+            }
+          : null,
+      });
     },
     [UI_CARDS_LIST_METHOD]: async ({ params: raw, respond, client }) => {
       const runtime = params.runtime();

@@ -44,6 +44,7 @@ import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
 import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
+import { chatRefusingSecrets } from "./secret-chats.js";
 import type { CardRecord } from "./types.js";
 import { type CardVaultTicketGrant, CardVaultTickets } from "./vault-tickets.js";
 
@@ -75,6 +76,9 @@ const config = {
     list: [
       { id: "main", name: "Alice", default: true },
       { id: "worker-a", name: "Ada" },
+      // A jailed agent: the one strangers reach.
+      { id: "front-desk", name: "Desk", sandbox: { mode: "all" } },
+      { id: "helper", name: "Helper" },
     ],
   },
 };
@@ -120,7 +124,13 @@ beforeEach(async () => {
     schemas: { serverToClient, commonTypes, catalog: playerOneCatalogueSchema(serverToClient) },
     db,
     now: () => clock,
-    vault: { tickets, ticketTtlMs: () => HOUR, save: saveUserPromptVaultCredential, service: async () => service },
+    vault: {
+      tickets,
+      ticketTtlMs: () => HOUR,
+      save: saveUserPromptVaultCredential,
+      service: async () => service,
+      closedChat: chatRefusingSecrets,
+    },
   });
 });
 
@@ -735,6 +745,86 @@ describe("the vault's own rules, through the hardened path", () => {
     const rotated = await press(same.uiId, { "__vault/stripe_key": sameGrant.ticketId });
     expect(rotated.ok, JSON.stringify(rotated)).toBe(true);
     expect(rotated.ok && rotated.message).toContain(`"id":"${existing.ref.id}"`);
+  });
+});
+
+// Operator ruling, 2026-10-20 (security review of lane card-secret-block, note 1): a card in a jailed agent's chat or a
+// hosted A2A chat is worded by a stranger, or by an agent a stranger steers, and may not get the operator to save a
+// secret. Both the one-line and the long vault field are VaultFields, so the rule is one for both.
+describe("a chat that takes no secret", () => {
+  const DESK = "agent:front-desk:main";
+  const HOSTED = "agent:main:a2a:0123456789abcdef";
+  const pressIn = (sessionKey: string, uiId: string, values: Record<string, unknown>) =>
+    runtime.acceptPress({
+      uiResponse: { uiId, round: 1, revision: 1, action: "submit", values, idempotencyKey: `press-${Math.random()}` },
+      sessionKey,
+      operatorConnection: true,
+      transcriptPath: null,
+    });
+
+  it.each([
+    ["a jailed agent's chat", DESK, "front-desk"],
+    ["a hosted A2A chat", HOSTED, "main"],
+  ])(
+    "issues no ticket in %s and tells the view so, for the one-line and the long field alike",
+    async (_name, sessionKey, agentId) => {
+      for (const variant of [undefined, "longText"] as const) {
+        const { uiId } = await showStripeCard({ sessionKey, agentId, ...(variant ? { variant } : {}) });
+        const card = await getCard(uiId, OWNER, sessionKey);
+        expect(card?.vaultTickets, variant ?? "shortText").toBeUndefined();
+        expect(card, variant ?? "shortText").toMatchObject({ secretsRefused: true });
+      }
+      expect(chatRefusingSecrets({ sessionKey, ownerAgentId: agentId })).not.toBeNull();
+    },
+  );
+
+  it("issues tickets and says nothing of the kind in the operator's own chat with an agent that is not jailed", async () => {
+    const { uiId } = await showStripeCard({ sessionKey: "agent:helper:main", agentId: "helper" });
+    const card = await getCard(uiId, OWNER, "agent:helper:main");
+    expect(card?.vaultTickets).toHaveLength(1);
+    expect(card).not.toHaveProperty("secretsRefused");
+  });
+
+  it("refuses a forged press that carries a ticket there, before the lock, and stores nothing", async () => {
+    const { uiId } = await showStripeCard({ sessionKey: DESK, agentId: "front-desk" });
+    // Another card's real ticket, staged with a value: the only kind a forger could hold.
+    const elsewhere = await showStripeCard();
+    const grant = await ticketFor(elsewhere.uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const refused = await pressIn(DESK, uiId, { "answers/account": "acct", "__vault/stripe_key": grant.ticketId });
+    expect(refused).toMatchObject({ ok: false, reason: "vault_refused", details: { vault: "secrets_refused" } });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(await storedStripeItem()).toBeUndefined();
+  });
+
+  it("refuses a ticket issued before the agent was jailed: the chat decides at the answer, not only at the read", async () => {
+    const chat = "agent:helper:main";
+    const { uiId } = await showStripeCard({ sessionKey: chat, agentId: "helper" });
+    const grant = (await getCard(uiId, OWNER, chat))?.vaultTickets?.[0];
+    expect(grant).toBeTruthy();
+    tickets.stage(grant!.ticket, Buffer.from(SECRET), { persist: true });
+    fs.writeFileSync(
+      process.env.PLAYER_ONE_CONFIG_PATH!,
+      JSON.stringify({
+        agents: {
+          list: config.agents.list.map((agent) =>
+            agent.id === "helper" ? { ...agent, sandbox: { mode: "all" } } : agent,
+          ),
+        },
+      }),
+    );
+    invalidateSandboxCache();
+    const refused = await pressIn(chat, uiId, { "answers/account": "acct", "__vault/stripe_key": grant!.ticketId });
+    expect(refused).toMatchObject({ ok: false, reason: "vault_refused", details: { vault: "secrets_refused" } });
+    expect(await storedStripeItem()).toBeUndefined();
+    expect(tickets.size.staged).toBe(0);
+  });
+
+  it("still takes the card's answer without the secret when the field is optional", async () => {
+    const { uiId } = await showStripeCard({ sessionKey: DESK, agentId: "front-desk" });
+    const answered = await pressIn(DESK, uiId, { "answers/account": "acct" });
+    expect(answered.ok, JSON.stringify(answered)).toBe(true);
+    expect(answered.ok && answered.message).not.toContain("__vault");
   });
 });
 
