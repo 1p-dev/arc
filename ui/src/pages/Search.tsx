@@ -15,6 +15,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import { PublicChatBadge, SearchHitSpeakerChip } from "@/components/search/SearchHitSpeaker";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit, SessionIndexRow } from "@/gateway/jobsApi";
 import { GatewayContext } from "@/gateway/store";
@@ -813,8 +814,9 @@ function ResolvedSearchPage() {
                           dangerouslySetInnerHTML={{ __html: title }}
                         />
                       </div>
-                      {(agentName || ts) && (
+                      {(agentName || ts || firstHit.public_chat) && (
                         <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-xs text-muted-foreground">
+                          <PublicChatBadge hit={firstHit} />
                           {agentName && <span>{agentName}</span>}
                           {agentName && ts && <span>&middot;</span>}
                           {ts && <span>{timeAgo(ts)}</span>}
@@ -848,12 +850,9 @@ function ResolvedSearchPage() {
                               <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 mt-0.5 shrink-0" />
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  {msg.message_role && (
-                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0">
-                                      {msg.message_role}
-                                    </span>
-                                  )}
-                                  {msg.type === "compaction_report" && (
+                                  {/* Who said it: operator, agent, visitor or external sender (A3). */}
+                                  <SearchHitSpeakerChip hit={msg} className="text-[11px]" />
+                                  {msg.type === "compaction_report" && !msg.speaker && (
                                     <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0">
                                       Summary
                                     </span>
@@ -1021,7 +1020,9 @@ function ResolvedSearchPage() {
                   const isMessage = hit.type === "session_message";
                   const turnNo = displayTurnNo(hit);
                   const canNavigate = hitRoute(hit) !== null;
-                  const hasMeta = Boolean((isMessage && hit.message_role) || turnNo !== null || agentName || ts);
+                  const hasMeta = Boolean(
+                    (isMessage && (hit.speaker || hit.message_role)) || hit.public_chat || turnNo !== null || agentName || ts,
+                  );
 
                   return (
                     <button
@@ -1044,11 +1045,8 @@ function ResolvedSearchPage() {
                       </div>
                       {hasMeta && (
                         <div className="mt-0.5 flex items-center gap-2 pl-5 text-[11px] text-muted-foreground/60">
-                          {isMessage && hit.message_role && (
-                            <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
-                              {hit.message_role}
-                            </span>
-                          )}
+                          <PublicChatBadge hit={hit} />
+                          {isMessage && <SearchHitSpeakerChip hit={hit} />}
                           {turnNo !== null && <span>Turn {turnNo}</span>}
                           {agentName && <span>{agentName}</span>}
                           {ts && (

@@ -939,6 +939,21 @@ export type SearchHit = {
   created_at_ts?: number;
   updated_at_ts?: number;
   _formatted?: Record<string, string>;
+  /** Chat hits: who said it, as the runtime decides it from the chat and the
+   *  role (`runtime/src/sessions/chat-row-speaker.ts`). Absent on an older
+   *  runtime, where the page falls back to the raw role. */
+  speaker?: SearchHitSpeaker;
+  /** Chat hits: the chat is a public sandboxed agent's (visitors' words). */
+  public_chat?: boolean;
+};
+
+export type SearchHitSpeaker = {
+  kind: string;
+  label: string;
+  agent_id: string;
+  channel?: string;
+  identity?: string;
+  untrusted: boolean;
 };
 
 export type SearchQueryResult = {
