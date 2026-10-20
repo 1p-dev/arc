@@ -389,7 +389,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32).",
   "agents.list[].sandbox.browser.cdpSourceRange": "Per-agent override for CDP source CIDR allowlist.",
   "agents.defaults.sandbox.uploadQuotaMb":
-    "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files). Each chat keeps its files in its own folder and sees only those; a file that would pass the ceiling is refused, and nothing is deleted to make room.",
+    "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files), of which one chat may hold a quarter. Each chat keeps its files in its own folder and sees only those; a file that would pass a ceiling is refused, and nothing is deleted to make room.",
   "agents.list[].sandbox.uploadQuotaMb": "Per-agent override for the sandboxed agent's chat upload ceiling in MB.",
   "gateway.controlUi.basePath": "Optional URL prefix where the Control UI is served (e.g. /player-one).",
   "gateway.controlUi.root":

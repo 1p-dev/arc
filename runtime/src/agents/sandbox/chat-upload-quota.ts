@@ -1,8 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { resolveAgentConfig } from "../agent-scope.js";
+import { isChatFolderName } from "./chat-folder-name.js";
 
 /**
  * How much a jailed agent's chats may leave in its workspace (audit item A4,
@@ -15,11 +17,19 @@ import { resolveAgentConfig } from "../agent-scope.js";
  * is per agent, over all of its chats' folders together, because the disk and
  * the jail copy are per agent.
  *
- * WHAT COUNTS. The files in the chats' own folders, `media/inbound/<chat>/`.
- * The flat files directly in `media/inbound/` are the shared folder's legacy,
- * written before the folders were per chat: nothing adds to them any more, so
- * they cannot grow, and counting them would refuse every upload on a busy agent
- * the moment this shipped.
+ * WHAT COUNTS. The files in the chats' own folders: their uploads,
+ * `media/inbound/<chat>/`, and the file sets paired instances sent them,
+ * `inbox/<chat>/`. A set is counted but not refused here: the transfer has its
+ * own admission, and only a channel upload is placed through this quota. What
+ * sits beside the chats' folders is legacy from before they were per chat (the
+ * shared upload folder's flat files, the shared inbox's sets): nothing adds to
+ * it any more, so it cannot grow, and counting it would refuse every upload on
+ * a busy agent the moment this shipped.
+ *
+ * ONE CHAT, A QUARTER (A4 review, note 2). Without a share of its own, one
+ * visitor could fill the agent's whole quota and every other visitor's files
+ * would be refused until the owner cleared some out. A chat may hold at most a
+ * quarter of the agent's bytes and files, so it takes four chats to fill it.
  *
  * WHY A FILE COUNT AS WELL. Bytes alone let a visitor send thousands of tiny
  * files: each one re-uploads the workspace into the jail, the content signature
@@ -37,15 +47,29 @@ export const DEFAULT_CHAT_UPLOAD_QUOTA_MB = 512;
 /** The most files one jailed agent's chats may leave, over all its chats. */
 export const CHAT_UPLOAD_MAX_FILES = 500;
 
+/** One chat may hold at most this fraction of its agent's bytes and files. */
+export const CHAT_UPLOAD_CHAT_SHARE = 1 / 4;
+
 const MB = 1024 * 1024;
 
-export type ChatUploadLimits = { maxBytes: number; maxFiles: number };
+/** Where a chat's own folders sit, one per root. */
+const CHAT_FOLDER_ROOTS = [INBOUND_MEDIA_RELATIVE_DIR, A2A_TRANSFER_INBOX_FOLDER];
 
 export type ChatUploadUsage = { bytes: number; files: number };
 
+export type ChatUploadLimits = {
+  maxBytes: number;
+  maxFiles: number;
+  /** The most one chat may hold: `CHAT_UPLOAD_CHAT_SHARE` of the above. */
+  perChat: { maxBytes: number; maxFiles: number };
+};
+
+/** What the agent's chats hold together, and what the one chat holds. */
+export type ChatUploadMeasure = { agent: ChatUploadUsage; chat: ChatUploadUsage };
+
 export type ChatUploadRefusal = {
-  reason: "bytes" | "files";
-  used: ChatUploadUsage;
+  reason: "bytes" | "files" | "chat-bytes" | "chat-files";
+  used: ChatUploadMeasure;
   limits: ChatUploadLimits;
 };
 
@@ -59,7 +83,15 @@ export type ChatUploadRefusal = {
 export function resolveChatUploadLimits(cfg: PlayerOneConfig | undefined, agentId: string): ChatUploadLimits {
   const own = cfg ? resolveAgentConfig(cfg, agentId)?.sandbox?.uploadQuotaMb : undefined;
   const quotaMb = own ?? cfg?.agents?.defaults?.sandbox?.uploadQuotaMb ?? DEFAULT_CHAT_UPLOAD_QUOTA_MB;
-  return { maxBytes: quotaMb * MB, maxFiles: CHAT_UPLOAD_MAX_FILES };
+  const maxBytes = quotaMb * MB;
+  return {
+    maxBytes,
+    maxFiles: CHAT_UPLOAD_MAX_FILES,
+    perChat: {
+      maxBytes: Math.floor(maxBytes * CHAT_UPLOAD_CHAT_SHARE),
+      maxFiles: Math.floor(CHAT_UPLOAD_MAX_FILES * CHAT_UPLOAD_CHAT_SHARE),
+    },
+  };
 }
 
 /**
@@ -67,33 +99,47 @@ export function resolveChatUploadLimits(cfg: PlayerOneConfig | undefined, agentI
  * Pure: the caller measures, decides here, and copies only on null.
  */
 export function decideChatUpload(
-  used: ChatUploadUsage,
+  used: ChatUploadMeasure,
   incomingBytes: number,
   limits: ChatUploadLimits,
 ): ChatUploadRefusal | null {
-  if (used.files + 1 > limits.maxFiles) {
-    return { reason: "files", used, limits };
-  }
-  if (used.bytes + incomingBytes > limits.maxBytes) {
-    return { reason: "bytes", used, limits };
-  }
-  return null;
+  const reason =
+    used.chat.files + 1 > limits.perChat.maxFiles
+      ? "chat-files"
+      : used.chat.bytes + incomingBytes > limits.perChat.maxBytes
+        ? "chat-bytes"
+        : used.agent.files + 1 > limits.maxFiles
+          ? "files"
+          : used.agent.bytes + incomingBytes > limits.maxBytes
+            ? "bytes"
+            : null;
+  return reason ? { reason, used, limits } : null;
 }
 
 /**
- * What the chats' own folders under `<workspaceDir>/media/inbound/` hold now.
- * Regular files only: a symlink is neither followed nor counted, and the flat
- * legacy files beside the folders are left out (see the header).
+ * What the chats' own folders hold now, all of them and `chatFolder`'s alone,
+ * under both roots. Regular files only: a symlink is neither followed nor
+ * counted, and nothing beside the chats' folders is (see the header).
  */
-export async function measureChatUploads(workspaceDir: string): Promise<ChatUploadUsage> {
-  const usage: ChatUploadUsage = { bytes: 0, files: 0 };
-  const inboundDir = path.join(workspaceDir, ...INBOUND_MEDIA_RELATIVE_DIR.split("/"));
-  for (const entry of await readDirOrEmpty(inboundDir)) {
-    if (entry.isDirectory()) {
-      await addDirectory(path.join(inboundDir, entry.name), usage);
+export async function measureChatUploads(workspaceDir: string, chatFolder: string): Promise<ChatUploadMeasure> {
+  const measure: ChatUploadMeasure = { agent: { bytes: 0, files: 0 }, chat: { bytes: 0, files: 0 } };
+  for (const root of CHAT_FOLDER_ROOTS) {
+    const rootDir = path.join(workspaceDir, ...root.split("/"));
+    for (const entry of await readDirOrEmpty(rootDir)) {
+      if (!entry.isDirectory() || !isChatFolderName(entry.name)) {
+        continue;
+      }
+      const usage: ChatUploadUsage = { bytes: 0, files: 0 };
+      await addDirectory(path.join(rootDir, entry.name), usage);
+      measure.agent.bytes += usage.bytes;
+      measure.agent.files += usage.files;
+      if (entry.name === chatFolder) {
+        measure.chat.bytes += usage.bytes;
+        measure.chat.files += usage.files;
+      }
     }
   }
-  return usage;
+  return measure;
 }
 
 async function addDirectory(dir: string, usage: ChatUploadUsage): Promise<void> {

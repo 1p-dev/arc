@@ -27,7 +27,8 @@ import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
  * reference can never point at somebody else's file.
  *
  * QUOTA. With `limits` (a jailed agent's chat, `chat-upload-quota.ts`), a new
- * copy is admitted only when the agent's chat folders still have room for it.
+ * copy is admitted only when the chat's own folders and the agent's chat
+ * folders together both still have room for it.
  * The measure, the decision and the copy run one at a time per workspace, so
  * two uploads arriving together cannot both take the last of the room. A
  * refusal is a value, never a throw, and is logged once here.
@@ -90,7 +91,9 @@ async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<Place
 async function refuseOverQuota(params: PlaceInboundFileParams): Promise<ChatUploadRefusal | null> {
   const { limits, agentId } = params.quota!;
   const incomingBytes = (await fs.stat(params.source)).size;
-  const refusal = decideChatUpload(await measureChatUploads(params.workspaceDir), incomingBytes, limits);
+  // The folder a placement writes to is the chat's own: `media/inbound/<chat>`.
+  const chatFolder = path.posix.basename(params.relativeDir);
+  const refusal = decideChatUpload(await measureChatUploads(params.workspaceDir, chatFolder), incomingBytes, limits);
   if (refusal) {
     // No file name, no session key: the folder is the chat's digest. Once per
     // agent and reason in five minutes, because a full agent refuses every
@@ -101,14 +104,18 @@ async function refuseOverQuota(params: PlaceInboundFileParams): Promise<ChatUplo
         sig: `${agentId}:${refusal.reason}`,
         agent: agentId,
         reason: refusal.reason,
-        folder: path.posix.basename(params.relativeDir),
-        usedBytes: refusal.used.bytes,
-        usedFiles: refusal.used.files,
+        folder: chatFolder,
+        usedBytes: refusal.used.agent.bytes,
+        usedFiles: refusal.used.agent.files,
+        chatBytes: refusal.used.chat.bytes,
+        chatFiles: refusal.used.chat.files,
         incomingBytes,
         maxBytes: limits.maxBytes,
         maxFiles: limits.maxFiles,
+        chatMaxBytes: limits.perChat.maxBytes,
+        chatMaxFiles: limits.perChat.maxFiles,
       },
-      "a jailed agent's upload quota is full; the file stays out of its workspace and its jail",
+      "a jailed agent's upload quota, or one chat's share of it, is full; the file stays out of its workspace and its jail",
     );
   }
   return refusal;

@@ -218,7 +218,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.sandbox.ssh.certificateData` | string \| SecretRef |  |  | next read |
 | `agents.defaults.sandbox.ssh.identityData` | string \| SecretRef |  |  | next read |
 | `agents.defaults.sandbox.ssh.knownHostsData` | string \| SecretRef |  |  | next read |
-| `agents.defaults.sandbox.uploadQuotaMb` | integer | `512` | Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together, with at most 500 files. Each chat keeps its files in its own folder and sees only those; a file past the ceiling is refused and nothing is deleted to make room. | next read |
+| `agents.defaults.sandbox.uploadQuotaMb` | integer | `512` | Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together, with at most 500 files; one chat may hold a quarter of each. Each chat keeps its files in its own folder and sees only those; a file past a ceiling is refused and nothing is deleted to make room. | next read |
 | `agents.defaults.sentry` | object |  |  | hot |
 | `agents.defaults.sentry.directPolicy` | `allow` \| `block` |  | Controls whether sentry delivery may target direct/DM chats: "allow" (default) permits DM delivery and "block" suppresses direct-target sends. | hot |
 | `agents.defaults.sentry.suppressToolErrorWarnings` | boolean |  | Suppress tool error warning payloads during sentry runs. | hot |

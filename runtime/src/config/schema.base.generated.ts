@@ -15657,7 +15657,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.sandbox.uploadQuotaMb": {
       label: "Sandbox Chat Upload Quota (MB)",
-      help: "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files). Each chat keeps its files in its own folder and sees only those; a file that would pass the ceiling is refused, and nothing is deleted to make room.",
+      help: "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files), of which one chat may hold a quarter. Each chat keeps its files in its own folder and sees only those; a file that would pass a ceiling is refused, and nothing is deleted to make room.",
       tags: ["storage"],
     },
     "commands.native": {

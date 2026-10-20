@@ -1,10 +1,12 @@
 import path from "node:path";
 import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder.js";
-import { a2aInstanceHmac, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/instance-hmac.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { chatUploadFolderName } from "./chat-folder-name.js";
 import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-quota.js";
+
+export { chatUploadFolderName };
 
 /**
  * A jailed agent's uploads: one folder per chat, and each chat sees only its own
@@ -15,19 +17,9 @@ import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-qu
  * the agent's jail, so the agent in visitor B's chat could list and read
  * visitor A's files with `read` and `sandbox_search`.
  *
- * THE LAYOUT. A chat's files go to `media/inbound/<folder>/`, where the folder
- * is 32 hex characters of an HMAC of the chat's session key under a key only
- * this instance holds (`a2aInstanceHmac`, derived from the instance identity):
- * never the key itself, which can carry a phone number, and not a bare hash of
- * it either, which a list of phone numbers would reverse. Stable for the
- * chat's life, so a retried turn and a later message find the same folder; it
- * changes only if the operator rotates the instance identity, after which each
- * chat starts a new folder and the old ones stay on disk, hidden.
- *
- * NO KEY, NO FOLDER. An instance whose identity file is missing or damaged
- * cannot name a folder. Its jailed chats then stage nothing (a received file
- * keeps its media-store path, as one over the quota does) and every chat folder
- * is hidden from every run: the failure closes.
+ * THE LAYOUT. A chat's files go to `media/inbound/<folder>/`, and file sets a
+ * paired instance sends it to `inbox/<folder>/<set>/`, where the folder is the
+ * chat's own name (`./chat-folder-name.ts`).
  *
  * THE BOUNDARY. All of an agent's chats share one jail (`scope: "agent"`), so
  * every chat's folder is on the jail's disk; what keeps them apart is the fs
@@ -62,16 +54,6 @@ import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-qu
  */
 
 const INBOUND_SEGMENTS = INBOUND_MEDIA_RELATIVE_DIR.split("/");
-
-/**
- * The name of one chat's own upload folder, or undefined when this instance
- * has no identity to key it with. Reads the identity file: callers name a
- * chat's folder once, never per path.
- */
-export function chatUploadFolderName(sessionKey: string): string | undefined {
-  const digest = a2aInstanceHmac(SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE, sessionKey.trim().toLowerCase());
-  return digest ? Buffer.from(digest, "base64url").toString("hex").slice(0, 32) : undefined;
-}
 
 /** `media/inbound/<folder>`: the workspace-relative folder one jailed chat's uploads go to. */
 export function chatUploadRelativeDir(sessionKey: string): string | undefined {

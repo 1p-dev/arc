@@ -220,38 +220,66 @@ describe("a jailed agent's chat filed in a project", () => {
 });
 
 describe("a jailed agent's upload quota", () => {
-  it("refuses the file that would pass the agent's ceiling, counting every chat but not the old shared folder", async () => {
+  const MB = 1024 * KB;
+
+  /** Files already in the agent's workspace, as earlier chats and transfers left them. */
+  function onDisk(relative: string, bytes: number): void {
+    const file = path.join(agentWorkspace(JAILED), ...relative.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.alloc(bytes));
+  }
+
+  /** Another chat's folder name: the shape `chat-folder-name.ts` gives one. */
+  const otherChat = (n: number) => `${String(n).padStart(2, "0")}${"ab".repeat(15)}`;
+
+  async function send(cfg: PlayerOneConfig, peer: string, name: string, bytes: number) {
+    return await deliver({ agentId: JAILED, sessionKey: chatOf(JAILED, peer), mediaPath: received(name, bytes), cfg });
+  }
+
+  it("refuses the file that would pass the agent's ceiling, counting every chat's uploads and file sets but nothing from before", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    // 1.8 MB in other chats' folders: uploads, and a set a paired instance sent.
+    onDisk(`media/inbound/${otherChat(1)}/a.bin`, 900 * KB);
+    onDisk(`inbox/${otherChat(2)}/1a2b3c4d/b.bin`, 900 * KB);
+    // 4 MB from before the folders were per chat: not counted.
+    onDisk("media/inbound/old---0000.bin", 2 * MB);
+    onDisk("inbox/9c0d1e2f/old.bin", 2 * MB);
+
+    const fits = await send(cfg, "211", "a---0001.bin", 100 * KB);
+    const secondPath = received("b---0002.bin", 300 * KB);
+    const over = await deliver({ agentId: JAILED, sessionKey: chatOf(JAILED, "212"), mediaPath: secondPath, cfg });
+
+    expect(fits.refs).toHaveLength(1);
+    expect(over.refs).toEqual([]);
+    // Not staged: the message keeps the media-store path, as a file too large to stage does.
+    expect(over.stagedPath).toBe(secondPath);
+    expect(
+      filesUnder(path.join(agentWorkspace(JAILED), "media", "inbound", chatUploadFolderName(chatOf(JAILED, "212"))!)),
+    ).toEqual([]);
+    expect(fs.existsSync(path.join(agentWorkspace(JAILED), "media", "inbound", "old---0000.bin"))).toBe(true);
+  });
+
+  it("lets one chat hold at most a quarter, its file sets included, and leaves the other chats room", async () => {
     const cfg = config(1);
     registerAgents(cfg);
-    // 2 MB of flat files from before the change: over the 1 MB ceiling on
-    // their own, and not counted, because nothing adds to them any more.
-    const legacy = path.join(agentWorkspace(JAILED), "media", "inbound", "old---0000.bin");
-    fs.mkdirSync(path.dirname(legacy), { recursive: true });
-    fs.writeFileSync(legacy, Buffer.alloc(2 * 1024 * KB));
-    const chatA = chatOf(JAILED, "211");
-    const chatB = chatOf(JAILED, "212");
+    const chatA = chatOf(JAILED, "221");
+    // A set a paired instance sent chat A: 200 KB of its 256 KB share.
+    onDisk(`inbox/${chatUploadFolderName(chatA)}/1a2b3c4d/ledger.bin`, 200 * KB);
 
-    const first = await deliver({
-      agentId: JAILED,
-      sessionKey: chatA,
-      mediaPath: received("a---0001.bin", 600 * KB),
-      cfg,
-    });
-    const secondPath = received("b---0002.bin", 600 * KB);
-    const second = await deliver({ agentId: JAILED, sessionKey: chatB, mediaPath: secondPath, cfg });
+    const firstA = await send(cfg, "221", "a1---0001.bin", 50 * KB);
+    const secondA = await send(cfg, "221", "a2---0002.bin", 50 * KB);
+    const firstB = await send(cfg, "222", "b1---0003.bin", 200 * KB);
 
-    expect(first.refs).toHaveLength(1);
-    expect(second.refs).toEqual([]);
-    // Not staged: the message keeps the media-store path, as a file too large to stage does.
-    expect(second.stagedPath).toBe(secondPath);
-    expect(filesUnder(path.join(agentWorkspace(JAILED), "media", "inbound", chatUploadFolderName(chatB)!))).toEqual([]);
-    expect(fs.existsSync(legacy)).toBe(true);
+    expect(firstA.refs).toHaveLength(1);
+    expect(secondA.refs).toEqual([]);
+    expect(firstB.refs).toHaveLength(1);
   });
 
   it("charges a file once, though both copy steps place it", async () => {
-    const cfg = config(1);
+    const cfg = config(4);
     registerAgents(cfg);
-    const sessionKey = chatOf(JAILED, "221");
+    const sessionKey = chatOf(JAILED, "231");
 
     const { refs, stagedPath } = await deliver({
       agentId: JAILED,
@@ -260,30 +288,26 @@ describe("a jailed agent's upload quota", () => {
       cfg,
     });
 
+    // Its 1 MB share holds 700 KB once, not twice.
     const own = `media/inbound/${chatUploadFolderName(sessionKey)}/big---0001.bin`;
     expect(refs).toEqual([expect.objectContaining({ path: own })]);
     expect(stagedPath).toBe(own);
   });
 
   it("counts files as well as bytes", async () => {
-    const crowded = path.join(agentWorkspace(JAILED), "media", "inbound", "0123456789abcdef");
-    fs.mkdirSync(crowded, { recursive: true });
     for (let index = 0; index < CHAT_UPLOAD_MAX_FILES; index++) {
-      fs.writeFileSync(path.join(crowded, `tiny-${index}.txt`), "x");
+      onDisk(`media/inbound/${otherChat(index % 5)}/tiny-${index}.txt`, 1);
     }
 
-    const { refs } = await deliver({
-      agentId: JAILED,
-      sessionKey: chatOf(JAILED, "231"),
-      mediaPath: received("one-more---0001.txt", "x"),
-    });
+    const { refs } = await send(config(), "241", "one-more---0001.txt", 1);
 
     expect(refs).toEqual([]);
   });
 
   it("admits one of two files that arrive together when there is room for one", async () => {
-    const cfg = config(1);
+    const cfg = config(4);
     registerAgents(cfg);
+    onDisk(`media/inbound/${otherChat(1)}/a.bin`, 3 * MB + 300 * KB);
 
     const results = await Promise.all(
       ["251", "252"].map((peer, index) =>
@@ -300,8 +324,7 @@ describe("a jailed agent's upload quota", () => {
     expect(results.map((result) => result.files.length).toSorted((a, b) => a - b)).toEqual([0, 1]);
   });
 
-  it("is the agent's own setting, else the instance default, else 512 MB and 500 files", () => {
-    const MB = 1024 * KB;
+  it("is the agent's own setting, else the instance default, else 512 MB and 500 files, a quarter for each chat", () => {
     const withDefault = (agentQuota?: number, defaultQuota?: number) =>
       ({
         agents: {
@@ -315,12 +338,17 @@ describe("a jailed agent's upload quota", () => {
         },
       }) as PlayerOneConfig;
 
-    expect(resolveChatUploadLimits(withDefault(5, 50), JAILED)).toEqual({
-      maxBytes: 5 * MB,
+    expect(resolveChatUploadLimits(withDefault(8, 50), JAILED)).toEqual({
+      maxBytes: 8 * MB,
       maxFiles: CHAT_UPLOAD_MAX_FILES,
+      perChat: { maxBytes: 2 * MB, maxFiles: 125 },
     });
     expect(resolveChatUploadLimits(withDefault(undefined, 50), JAILED).maxBytes).toBe(50 * MB);
     expect(resolveChatUploadLimits(withDefault(), JAILED).maxBytes).toBe(DEFAULT_CHAT_UPLOAD_QUOTA_MB * MB);
-    expect(resolveChatUploadLimits(undefined, JAILED)).toEqual({ maxBytes: 512 * MB, maxFiles: 500 });
+    expect(resolveChatUploadLimits(undefined, JAILED)).toEqual({
+      maxBytes: 512 * MB,
+      maxFiles: 500,
+      perChat: { maxBytes: 128 * MB, maxFiles: 125 },
+    });
   });
 });
