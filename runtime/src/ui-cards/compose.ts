@@ -173,6 +173,8 @@ export function escapeUiResponseMarkers(text: string, keep?: (marker: ParsedUiRe
 
 /** Every marker opening, closed or not: a preview's character budget can end a row inside its marker. */
 const MARKER_OPENING_RE = /<!--(?=\s*ui_response:)/g;
+/** One marker as a preview may hold it: its opening, its body, and its close or the end of a text cut short. */
+const MARKER_SPAN_RE = /<!--(\s*ui_response:[\s\S]*?)(?:-->|$)/g;
 
 /**
  * A transcript row's text as a preview may quote it: `sessions.preview`, a
@@ -183,7 +185,10 @@ const MARKER_OPENING_RE = /<!--(?=\s*ui_response:)/g;
  * that carries the press stamp (`uiResponse`), which only the doors write from
  * an accepted press and whose text the door composed itself. On every other
  * row (a message the operator typed, a visitor's in a public chat, an agent's
- * reply) each marker opening is escaped, and the row reads as the words it is.
+ * reply) each marker loses its comment delimiters and reads as the words that
+ * were typed in it, as a list shows them; a text whose markers were nested so
+ * that removing one opens another has every opening left escaped as `&lt;!--`.
+ * Linear either way, and nothing that comes out can be read as a marker.
  */
 export function previewTextWithoutForgedMarkers(message: unknown, text: string): string {
   if (!text.includes("<!--")) {
@@ -194,7 +199,11 @@ export function previewTextWithoutForgedMarkers(message: unknown, text: string):
     typeof message === "object" &&
     (message as { role?: unknown }).role === "user" &&
     readUiResponseStamp(message) !== undefined;
-  return stampedAnswer ? text : text.replace(MARKER_OPENING_RE, "&lt;!--");
+  if (stampedAnswer) {
+    return text;
+  }
+  const words = text.replace(MARKER_SPAN_RE, (_whole, body: string) => body.trim());
+  return words.search(MARKER_OPENING_RE) === -1 ? words : words.replace(MARKER_OPENING_RE, "&lt;!--");
 }
 
 /** Is this the marker of the press the stamp records: same card, action, round and revision? */

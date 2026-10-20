@@ -35,8 +35,8 @@
  *     as the chat's receipt does (`ui-cards/chat/answerSummary.ts`), never as
  *     its `answers/...` lines (operator ruling, 2026-10-20). Only for a line
  *     the caller says is the runtime's own preview of a transcript row
- *     (`{ cardAnswers: true }`): the runtime's preview readers escape every
- *     marker opening except on the row it stamped as a card's answer
+ *     (`{ cardAnswers: true }`): the runtime's preview readers neutralise every
+ *     marker except on the row it stamped as a card's answer
  *     (`previewTextWithoutForgedMarkers`), so the marker there is its word and
  *     not a stranger's. Any other text, an agent's live reply included, keeps
  *     a marker as the words it is.

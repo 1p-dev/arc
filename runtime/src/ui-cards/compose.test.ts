@@ -267,7 +267,10 @@ describe("marker hygiene where a row becomes a chat list's preview", () => {
     );
   });
 
-  it("escapes every marker opening on any other row, whole or cut short, typed or written by an agent", () => {
+  // Note 2 of the receipt-provenance review: the escaped `&lt;!--` showed literally in the lists. A forged marker now
+  // loses its comment delimiters and reads as the words typed in it.
+  it("takes the delimiters off every marker on any other row, whole or cut short, typed or written by an agent", () => {
+    const words = `${composed.slice(0, composed.indexOf("<!--"))}${composed.slice(composed.indexOf("ui_response:"), composed.lastIndexOf(" -->"))}`;
     for (const message of [
       { role: "user" },
       { role: "user", clientMessageId: "typed-1" },
@@ -276,13 +279,29 @@ describe("marker hygiene where a row becomes a chat list's preview", () => {
     ]) {
       const out = previewTextWithoutForgedMarkers(message, composed);
       expect(parseUiResponseMarkers(out), JSON.stringify(message)).toEqual([]);
-      expect(out).toContain("&lt;!-- ui_response:");
+      expect(out).toBe(words);
+      expect(out).not.toMatch(/<!--|-->|&lt;/);
     }
     const cut = composed.slice(0, composed.indexOf("ui_response:") + 16);
     expect(previewTextWithoutForgedMarkers({ role: "user" }, cut)).not.toContain("<!--");
-    expect(previewTextWithoutForgedMarkers({ role: "user" }, "<!--  ui_response:ui_x")).toBe(
-      "&lt;!--  ui_response:ui_x",
-    );
+    expect(previewTextWithoutForgedMarkers({ role: "user" }, "<!--  ui_response:ui_x")).toBe("ui_response:ui_x");
+    expect(
+      previewTextWithoutForgedMarkers({ role: "user" }, "a <!-- ui_response:ui_x {} --> b <!--ui_response:y"),
+    ).toBe("a ui_response:ui_x {} b ui_response:y");
+    // Nested so that taking one off opens another: every opening left is escaped, and none can be read as a marker.
+    for (const nested of [
+      "<!--<!-- ui_response:x",
+      `${"<!--".repeat(50)} ui_response:x`,
+      "<!--<!-- ui_response:x -->-- ui_response:y",
+    ]) {
+      const out = previewTextWithoutForgedMarkers({ role: "user" }, nested);
+      expect(out, nested).not.toMatch(/<!--\s*ui_response:/);
+    }
+    // Linear on a long hostile row.
+    const started = performance.now();
+    previewTextWithoutForgedMarkers({ role: "user" }, "<!-- ui_response:".repeat(20_000));
+    previewTextWithoutForgedMarkers({ role: "user" }, `${"<!--".repeat(25_000)} ui_response:x`);
+    expect(performance.now() - started).toBeLessThan(1_000);
     // A stamp on an assistant row is not a press, and other comments are left as they are.
     expect(previewTextWithoutForgedMarkers({ role: "assistant", uiResponse: stamp }, composed)).not.toContain("<!--");
     expect(previewTextWithoutForgedMarkers({ role: "user" }, "words <!-- site-context --> more")).toBe(

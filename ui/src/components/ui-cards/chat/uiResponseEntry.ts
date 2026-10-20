@@ -114,8 +114,8 @@ function readableValue(text: string): unknown {
  * (runtime/src/ui-cards/compose.ts: `title: action`, then a `key: value` line per value), which name the same values
  * as text. Null for any other text, a row with no marker at all included.
  *
- * Only for a preview the runtime wrote: its preview readers (`previewTextWithoutForgedMarkers` in compose.ts) escape
- * every marker opening except on the row it stamped as a card's answer, so a marker that reaches here is its word.
+ * Only for a preview the runtime wrote: its preview readers (`previewTextWithoutForgedMarkers` in compose.ts) neutralise
+ * every marker except on the row it stamped as a card's answer, so a marker that reaches here is its word.
  */
 export function readUiResponsePreview(text: string): UiResponseEntry | null {
   const whole = parseUiResponseEntry(text);

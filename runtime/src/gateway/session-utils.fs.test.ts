@@ -196,7 +196,7 @@ describe("readLastMessagePreviewFromTranscript", () => {
     write("last-stamped-answer", { role: "user", content: `Card: save\n\n${marker}`, uiResponse: stamp });
     write("last-agent-marker", { role: "assistant", content: `Done.\n\n${marker}` });
     expect(readLastMessagePreviewFromTranscript("last-typed-marker", storePath)).toBe(
-      `Card: save\n\n&lt;${marker.slice(1)}`,
+      `Card: save\n\n${marker.slice("<!-- ".length, -" -->".length)}`,
     );
     expect(readLastMessagePreviewFromTranscript("last-stamped-answer", storePath)).toBe(`Card: save\n\n${marker}`);
     expect(readLastMessagePreviewFromTranscript("last-agent-marker", storePath)).not.toContain("<!--");
@@ -905,7 +905,7 @@ describe("readSessionPreviewItemsFromTranscript", () => {
     ]);
     const items = readPreview(sessionId, 5, 400);
     expect(items.map((item) => item.text.includes("<!-- ui_response:"))).toEqual([true, false, false]);
-    expect(items[1].text).toContain("&lt;!-- ui_response:");
+    expect(items[1].text).toBe(`Card: save\n\n${marker.slice("<!-- ".length, -" -->".length)}`);
   });
 
   // #888: the trailing context is persisted after the operator's message as
