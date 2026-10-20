@@ -125,6 +125,60 @@
   font-size: 11px;
   color: var(--uc-muted-fg);
 }
+/* Two or more answers: a receipt in the same chip, the card's title over one line per field, each its short label
+   (muted, held to a column of its own) and its value (operator, 2026-10-20: a form's answers ran on one line joined
+   with " · "). The tick sits by the title, a value too long for its line wraps, and the "changed" mark keeps to the top */
+.ui-card.uc-response[data-layout="receipt"] {
+  align-items: flex-start;
+}
+.ui-card.uc-response[data-layout="receipt"] :is(.uc-response-tick, .uc-response-was) {
+  margin-top: 1px;
+}
+.ui-card .uc-response-title {
+  display: block;
+  font-weight: 600;
+}
+.ui-card .uc-response-lead {
+  display: block;
+  color: var(--uc-muted-fg);
+}
+/* The label column takes what its labels need up to a third of the receipt, so on a phone a question's words wrap in
+   their column and the value keeps the rest */
+.ui-card .uc-response-fields {
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.ui-card .uc-response-field {
+  display: contents;
+}
+.ui-card .uc-response-label {
+  max-width: 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-response-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.ui-card .uc-response-value[data-whole] {
+  grid-column: 1 / -1;
+}
+/* A secret reads as a marker, never a value: the lock and the word, in the label's muted colour */
+.ui-card .uc-response-field[data-secret] .uc-response-value {
+  font-weight: 400;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-response-lock {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
 /* A question's answer the card has revealed carries the reveal's own mark: a wrong pick the card's red cross, never the
    green tick (live check 2026-10-12, fault 5); a right one keeps the tick */
 .ui-card.uc-response[data-verdict="wrong"] .uc-response-tick {

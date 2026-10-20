@@ -5,7 +5,7 @@
 // operator's text bubble ("Pick a hosting plan: choose / selection: business" under the operator's name, 136 px on mai)
 // and the durable row as the one-line answer chip (36 px), so a thread at its bottom dropped by the difference, 99 px.
 // Here the preview row, through the real converter and the real UserMessage, draws the same chip as the durable row,
-// for an answer, a reopen and an answer carrying a secret. Mocks follow ui-response-registration.test.tsx.
+// for an answer, a reopen and an answer carrying a secret (two answers, so a receipt). Mocks follow ui-response-registration.test.tsx.
 import type { ReactNode } from "react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,7 +153,11 @@ describe("the row a card press leaves in the chat", () => {
     const envelope: UiResponseEnvelope = { uiId: ID, round: 1, revision: 1, action: "choose", values: { selection: "pro", "__vault/apiKey": "tkt_0123456789abcdef" }, idempotencyKey: "press-3" };
     draw(buildOptimisticUserMessage("press-3", preview, undefined, envelope));
     const first = await chip();
-    await waitFor(() => expect(first.textContent).toBe("Pick a hosting plan: Pro · API key: secret"));
+    // Two answers: the receipt, the card's title over a line per field.
+    const lines = () => [...first.querySelectorAll(".uc-response-field")].map((field) => field.textContent);
+    await waitFor(() => expect(lines()).toEqual(["Pro", "API key: secret"]));
+    expect(first).toHaveAttribute("data-layout", "receipt");
+    expect(first.querySelector(".uc-response-title")?.textContent).toBe("Pick a hosting plan");
     expect(document.body.textContent).not.toContain("tkt_");
     const drawnFirst = first.outerHTML;
     cleanup();

@@ -394,6 +394,21 @@ describe("the faults from the live run on mai", () => {
     expect(surface).toMatch(/className="uc-response-tick uc-round"/);
   });
 
+  it("draws a press with several answers as a receipt in the same chip: the tick by the title, a label column and a value that wraps (operator, 2026-10-20)", () => {
+    const chat = stripped["chat.css"];
+    expect(block(chat, '.ui-card.uc-response[data-layout="receipt"] {')).toMatch(/align-items:\s*flex-start/);
+    expect(block(chat, ".ui-card .uc-response-title {")).toMatch(/display:\s*block/);
+    const fields = block(chat, ".ui-card .uc-response-fields {");
+    expect(fields).toMatch(/display:\s*grid/);
+    expect(fields).toMatch(/grid-template-columns:\s*fit-content\(35%\) minmax\(0, 1fr\)/);
+    expect(block(chat, ".ui-card .uc-response-field {")).toMatch(/display:\s*contents/);
+    // A long label wraps in its own column, at most a third of the receipt, and a long value in its own (the phone's
+    // 304 px receipt gave a 34-character question half the width and the value a word a line).
+    expect(block(chat, ".ui-card .uc-response-label {")).toMatch(/max-width:\s*10rem/);
+    expect(block(chat, ".ui-card .uc-response-value {")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(block(chat, ".ui-card .uc-response-value[data-whole] {")).toMatch(/grid-column:\s*1 \/ -1/);
+  });
+
   it("maps the dark brand to the app's dark primary, as the demo did", () => {
     const dark = block(stripped["tokens.css"], ".dark .ui-card,");
     expect(dark).toMatch(/--uc-brand:\s*hsl\(var\(--primary\)\);/);

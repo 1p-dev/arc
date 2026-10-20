@@ -1,17 +1,19 @@
 /** @vitest-environment jsdom */
-// The answer bubble a card press leaves in the chat, the demo's one-line chip:
-// the marker never shows, the line leads with the card's own button label and
-// reads a choice by its option's title and a text field by its label when the
-// page has the card's record, a dismiss and a reopen have their own words and
-// glyph, the title is read to a screen reader, and a later reopen or revision
-// dims the answer and marks it "changed".
+// The answer bubble a card press leaves in the chat. One answer is the demo's
+// one-line chip: the marker never shows, the line leads with the card's own
+// button label and reads a choice by its option's title and a text field by its
+// label when the page has the card's record, a dismiss and a reopen have their
+// own words and glyph, the title is read to a screen reader, and a later reopen
+// or revision dims the answer and marks it "changed". Two or more answers are a
+// receipt: the title, then a line per field under its short label.
 import { useSyncExternalStore } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
 import { ensureCardRecord, resetCardRecordsForTest } from "./cardRecords";
-import { answerVerdict, describeUiResponse, UiResponseCard } from "./UiResponseCard";
+import { answerVerdict, describeUiResponse } from "./answerSummary";
+import { UiResponseCard } from "./UiResponseCard";
 import { parseUiResponseEntry } from "./uiResponseEntry";
 
 const aui = vi.hoisted(() => {
@@ -70,6 +72,8 @@ const record: CardRecord = {
 const gateway = { request: vi.fn(async () => ({ ok: true, payload: { card: record } })) };
 
 const chooseText = `Which hotel?: choose\nselection: opt-0, opt-1\n\n${marker({ action: "choose", round: 1, revision: 1, values: { selection: ["opt-0", "opt-1"], "answers/name": "Ada" } })}`;
+/** The same pick on its own: one answer, the one-line chip. */
+const pickText = `Which hotel?: choose\nselection: opt-0, opt-1\n\n${marker({ action: "choose", round: 1, revision: 1, values: { selection: ["opt-0", "opt-1"] } })}`;
 
 beforeEach(() => {
   resetCardRecordsForTest();
@@ -79,14 +83,21 @@ afterEach(cleanup);
 
 describe("describing a press", () => {
   it("falls back to the keys and values the runtime wrote when the page has no record", () => {
-    const entry = parseUiResponseEntry(chooseText)!;
-    expect(describeUiResponse(entry, null)).toEqual({ title: "Which hotel?", text: "Selection: opt-0, opt-1 · Name: Ada", kind: "answer" });
+    expect(describeUiResponse(parseUiResponseEntry(pickText)!, null)).toMatchObject({ title: "Which hotel?", text: "Selection: opt-0, opt-1", kind: "answer", layout: "line" });
+    // Two answers are a receipt before the record arrives too, so the row keeps its shape when it does.
+    expect(describeUiResponse(parseUiResponseEntry(chooseText)!, null)).toMatchObject({ layout: "receipt", text: "Which hotel?\nSelection: opt-0, opt-1\nName: Ada" });
     expect(describeUiResponse(parseUiResponseEntry(`T: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: {} })}`)!, null).text).toBe("Confirmed");
   });
 
-  it("leads with the card's own button label, then the option titles and the field labels, on one line", () => {
-    const entry = parseUiResponseEntry(chooseText)!;
-    expect(describeUiResponse(entry, record)).toEqual({ title: "Which hotel?", text: "Shortlist · Harbour House, The Old Mill · Your name: Ada", kind: "answer" });
+  it("leads with the card's own button label, then the option titles and the field labels", () => {
+    expect(describeUiResponse(parseUiResponseEntry(pickText)!, record).text).toBe("Shortlist · Harbour House, The Old Mill");
+    // The card has two answers (choose and confirm), so the receipt names the one pressed under its title.
+    expect(describeUiResponse(parseUiResponseEntry(chooseText)!, record)).toMatchObject({
+      title: "Which hotel?",
+      lead: "Shortlist",
+      layout: "receipt",
+      rows: [{ value: "Harbour House, The Old Mill", pick: true }, { label: "Your name", value: "Ada" }],
+    });
     const confirm = parseUiResponseEntry(`Which hotel?: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: { "answers/name": "Ada" } })}`)!;
     expect(describeUiResponse(confirm, record).text).toBe("Book it · Your name: Ada");
   });
@@ -130,20 +141,20 @@ describe("describing a press", () => {
 
   it("says Started over for a deck's Start over, the reopen that clears its marks", () => {
     const startOver = parseUiResponseEntry(`Spanish: food words: reopen\nmarks: {}\n\n${marker({ action: "reopen", round: 1, revision: 1, values: { marks: {} } })}`)!;
-    expect(describeUiResponse(startOver, null)).toEqual({ title: "Spanish: food words", text: "Started over", kind: "withdrawn" });
+    expect(describeUiResponse(startOver, null)).toMatchObject({ title: "Spanish: food words", text: "Started over", kind: "withdrawn", layout: "line" });
     expect(describeUiResponse(startOver, record)).toMatchObject({ text: "Started over", kind: "withdrawn" });
   });
 });
 
 describe("the answer bubble", () => {
   it("never shows the marker, fills in the card's words once the page holds the record, and dims a superseded answer with the demo's changed mark", async () => {
-    const entry = parseUiResponseEntry(chooseText)!;
-    aui.set([{ id: "m1", role: "user", content: chooseText }]);
+    const entry = parseUiResponseEntry(pickText)!;
+    aui.set([{ id: "m1", role: "user", content: pickText }]);
     render(<UiResponseCard entry={entry} messageId="m1" />);
     const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
     expect(bubble.textContent).not.toContain("ui_response");
     expect(bubble.textContent).not.toContain("<!--");
-    expect(screen.getByText("Selection: opt-0, opt-1 · Name: Ada")).toBeInTheDocument();
+    expect(screen.getByText("Selection: opt-0, opt-1")).toBeInTheDocument();
     // One line: a tick, the words, and the title for a screen reader only.
     expect(bubble.querySelector(".uc-response-tick")).toHaveAttribute("aria-hidden", "true");
     expect(bubble.querySelector(".uc-response-tick svg")).not.toBeNull();
@@ -151,7 +162,7 @@ describe("the answer bubble", () => {
     expect(bubble).toHaveAttribute("data-kind", "answer");
 
     ensureCardRecord(gateway, ID, "agent:main:aa:test");
-    await waitFor(() => expect(screen.getByText("Shortlist · Harbour House, The Old Mill · Your name: Ada")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Shortlist · Harbour House, The Old Mill")).toBeInTheDocument());
     expect(bubble).toHaveAttribute("data-superseded", "false");
     expect(screen.queryByText("changed")).toBeNull();
     // A historic answer is not a live region: the chat may mount many together.
@@ -159,14 +170,14 @@ describe("the answer bubble", () => {
 
     act(() => {
       aui.set([
-        { id: "m1", role: "user", content: chooseText },
+        { id: "m1", role: "user", content: pickText },
         { id: "m2", role: "user", content: `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}` },
       ]);
     });
     expect(bubble).toHaveAttribute("data-superseded", "true");
     expect(screen.getByText("changed")).toHaveClass("uc-response-was");
     // The words stay: the answer is dimmed and marked, not replaced.
-    expect(screen.getByText("Shortlist · Harbour House, The Old Mill · Your name: Ada")).toBeInTheDocument();
+    expect(screen.getByText("Shortlist · Harbour House, The Old Mill")).toBeInTheDocument();
   });
 
   it("never marks the reopen row itself as changed, only the answer it withdrew", () => {
@@ -274,5 +285,105 @@ describe("the answer to a question whose answer is shown (live check 2026-10-12,
     expect(wrong).toHaveTextContent(/not right/);
     expect(right).toHaveAttribute("data-verdict", "right");
     expect(right.querySelector(".uc-response-tick svg.lucide-check")).not.toBeNull();
+  });
+});
+
+// Operator, 2026-10-20: a two-field "Save to Vault" form came back as one line, "Save to Vault · Application ID (from
+// the Sample Banking control panel): 5e1f0a2b-... · Private key: open the .pem file in a text editor and paste all of
+// it, including the BEGIN and END lines: secret". The agent had written each field's help into its label.
+describe("a press with several answers: the receipt", () => {
+  const FORM_ID = "ui_samplebankingformqqq";
+  const APP_ID = "5e1f0a2b-0d3e-4c55-9a8e-1b2c3d4e5f60";
+  const form: CardRecord = {
+    ...record,
+    uiId: FORM_ID,
+    title: "Sample Banking",
+    spec: {
+      components: [
+        { id: "root", component: "FormFlow", children: ["app", "key"], submitLabel: "Save to Vault", action: { event: { name: "submit" } } },
+        { id: "app", component: "TextField", label: "Application ID (from the Sample Banking control panel)", description: "Under API applications, the long id beside the name.", value: { path: "/answers/application_id" } },
+        { id: "key", component: "VaultField", label: "Private key: open the .pem file in a text editor and paste all of it, including the BEGIN and END lines", value: { path: "/__vault/private_key" } },
+      ],
+    },
+    data: { answers: { application_id: "" } },
+    finalActions: ["submit"],
+  };
+  const formGateway = { request: vi.fn(async () => ({ ok: true, payload: { card: form } })) };
+  const reference = { source: "vault", provider: "easy", id: "item-7f3a" };
+  /** The runtime's row for the press (runtime/src/ui-cards/compose.ts): the vault field carries its reference. */
+  const values = { "answers/application_id": APP_ID, "__vault/private_key": reference };
+  const readable = Object.entries(values).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  const durableText = `Sample Banking: submit\n${readable.join("\n")}\n\n<!-- ui_response:${FORM_ID} ${JSON.stringify({ action: "submit", round: 1, revision: 1, values })} -->`;
+  const fields = (bubble: HTMLElement) =>
+    [...bubble.querySelectorAll(".uc-response-field")].map((field) => ({
+      label: field.querySelector(".uc-response-label")?.firstChild?.textContent ?? null,
+      value: field.querySelector(".uc-response-value")?.textContent ?? null,
+    }));
+
+  it("draws the card's title, then one field per line, each its short label and its value", async () => {
+    render(<UiResponseCard entry={parseUiResponseEntry(durableText)!} />);
+    ensureCardRecord(formGateway, FORM_ID, "agent:main:aa:test");
+    const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
+    await waitFor(() => expect(fields(bubble)[0]?.label).toBe("Application ID"));
+    expect(bubble).toHaveAttribute("data-layout", "receipt");
+    expect(bubble.querySelector(".uc-response-title")).toHaveTextContent(/^Sample Banking$/);
+    expect(fields(bubble)).toEqual([
+      { label: "Application ID", value: APP_ID },
+      { label: "Private key", value: "secret" },
+    ]);
+    // Nothing joined on one line, and the form's only button is not named: the title says what was answered.
+    expect(bubble.textContent).not.toContain(" · ");
+    expect(bubble.textContent).not.toContain("Save to Vault");
+    // A screen reader hears each label and its value apart.
+    expect(bubble.querySelector(".uc-response-label .sr-only")).toHaveTextContent(":");
+  });
+
+  it("keeps its shape before the record arrives: the receipt from the keys the runtime wrote", () => {
+    render(<UiResponseCard entry={parseUiResponseEntry(durableText)!} />);
+    const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
+    expect(bubble).toHaveAttribute("data-layout", "receipt");
+    expect(bubble.querySelector(".uc-response-title")).toHaveTextContent(/^Sample Banking$/);
+    expect(fields(bubble)).toEqual([
+      { label: "Application id", value: APP_ID },
+      { label: "Private key", value: "secret" },
+    ]);
+  });
+
+  it("never shows a secret field's value, its capture ticket or its vault reference, only the marker behind a lock", async () => {
+    // The browser's preview of the press holds the ticket id; the runtime's row the vault reference.
+    const preview = parseUiResponseEntry("Sample Banking: submit", {
+      uiResponse: { uiId: FORM_ID, action: "submit", round: 1, revision: 1, values: { "answers/application_id": APP_ID, "__vault/private_key": "vt_abcdefghijklmnopqrst" } },
+    })!;
+    render(
+      <>
+        <UiResponseCard entry={preview} />
+        <UiResponseCard entry={parseUiResponseEntry(durableText)!} />
+      </>,
+    );
+    ensureCardRecord(formGateway, FORM_ID, "agent:main:aa:test");
+    const bubbles = [...document.querySelectorAll<HTMLElement>('[data-ui-cards="response"]')];
+    await waitFor(() => expect(fields(bubbles[0])[1]?.label).toBe("Private key"));
+    for (const bubble of bubbles) {
+      const masked = bubble.querySelector('.uc-response-field[data-secret="true"]') as HTMLElement;
+      expect(masked.querySelector(".uc-response-value")).toHaveTextContent(/^secret$/);
+      expect(masked.querySelector(".uc-response-value svg.uc-response-lock")).toHaveAttribute("aria-hidden", "true");
+      expect(bubble.textContent).not.toContain("vt_");
+      expect(bubble.textContent).not.toContain("item-7f3a");
+      expect(bubble.textContent).not.toContain('"source"');
+    }
+    // The preview and the runtime's row draw the same receipt, so the row keeps its size when one replaces the other.
+    expect(bubbles[0].outerHTML).toBe(bubbles[1].outerHTML);
+  });
+
+  it("never takes a field's help text for its label, whether the agent put it in the label or in the description", () => {
+    const summary = describeUiResponse(parseUiResponseEntry(durableText)!, form);
+    expect(summary.rows.map((row) => row.label)).toEqual(["Application ID", "Private key"]);
+    for (const row of summary.rows) {
+      expect(row.label).not.toMatch(/control panel|BEGIN|Under API applications/);
+    }
+  });
+
+  it("gives the same words as plain text, the title and each field on a line of its own", () => {
+    expect(describeUiResponse(parseUiResponseEntry(durableText)!, form).text).toBe(`Sample Banking\nApplication ID: ${APP_ID}\nPrivate key: secret`);
   });
 });
