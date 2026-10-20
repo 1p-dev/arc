@@ -59,7 +59,7 @@ afterEach(async () => {
 
 describe("the search-index tool surface", () => {
   it("pins the three tool names, labels and required parameters", () => {
-    const query = createSearchQueryTool();
+    const query = createSearchQueryTool("main");
     const status = createSearchIndexStatusTool();
     const reindex = createSearchReindexTool();
 
@@ -68,8 +68,10 @@ describe("the search-index tool surface", () => {
     expect([query.label, status.label, reindex.label])
       .toEqual(["Search", "Search Index Status", "Search Reindex"]);
     expect(query.parameters.required).toEqual(["q"]);
+    // publicChats from 2026-10-20 (audit item A3): a public sandboxed agent's
+    // chats come back only on request, fenced.
     expect(Object.keys(query.parameters.properties))
-      .toEqual(["q", "type", "filter", "limit", "offset"]);
+      .toEqual(["q", "type", "filter", "limit", "offset", "publicChats"]);
     // The two admin tools take nothing: an agent cannot narrow or target them.
     expect(status.parameters.properties).toEqual({});
     expect(reindex.parameters.properties).toEqual({});
@@ -90,7 +92,7 @@ describe("search_query", () => {
         estimatedTotalHits: 41,
       },
     };
-    const result = await createSearchQueryTool().execute("call", {
+    const result = await createSearchQueryTool("main").execute("call", {
       q: "needle",
       type: "workspace_file",
       filter: 'scope_key = "job:abc"',
@@ -114,7 +116,7 @@ describe("search_query", () => {
 
   it("reports an indexer failure as a tool error rather than throwing", async () => {
     reply = { status: 500, body: { error: "boom" } };
-    const result = await createSearchQueryTool().execute("call", { q: "needle" });
+    const result = await createSearchQueryTool("main").execute("call", { q: "needle" });
 
     expect(result).toMatchObject({ status: "error", error: "search_query_failed" });
     expect(String((result as unknown as { message: string }).message)).toContain("500");
@@ -122,7 +124,7 @@ describe("search_query", () => {
 
   it("searches for the empty string rather than refusing a missing query", async () => {
     reply = { status: 200, body: { hits: [], query: "", processingTimeMs: 0 } };
-    const result = await createSearchQueryTool().execute("call", {});
+    const result = await createSearchQueryTool("main").execute("call", {});
 
     expect(result).toMatchObject({ status: "ok", hits: [] });
     expect(captured).toHaveLength(1);

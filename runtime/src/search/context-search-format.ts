@@ -10,6 +10,8 @@
 import { fromFoldPath } from "../canon/paths.js";
 import { type MemoryProvenance } from "../context-sources/service.js";
 import { toChatReference } from "../sessions/chat-reference.js";
+import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
+import { chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import { cleanCandidateText, stripIndexHeader, textFromFirstMatch } from "./context-search-candidates.js";
 import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
 import {
@@ -103,11 +105,29 @@ export function appendSessionResultGroups(
   for (const [sessionKey, matches] of groups) {
     const locator = matches.find((match) => match.session?.sessionTitle)?.session;
     const title = truncate(locator?.sessionTitle ?? "Untitled chat", 120);
-    const agentLabel = locator?.agentId ? ` (${locator.agentId})` : "";
+    // Every row names its chat, the chat's agent and who said it (audit item
+    // A3): the agent and whether the chat is public are the chat's, so the
+    // first row's speaker answers for the group.
+    const chat = matches[0].session!.speaker;
     const lineages = [...new Set(matches.flatMap((match) => (match.session?.lineage ? [match.session.lineage] : [])))];
     const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
-    lines.push(`- ${title}${agentLabel}`);
-    lines.push(`  chat: ${toChatReference(sessionKey)}`);
+    const titleSpeaker = chatRowSpeaker({ sessionKey, docType: "session", publicChat: chat.publicChat });
+    if (titleSpeaker.untrusted) {
+      // A title made from a stranger's words is theirs too: fenced, never a heading.
+      lines.push(
+        chat.publicChat
+          ? `- public chat of sandboxed agent ${chat.agentId}`
+          : `- chat of agent ${chat.agentId} with an external sender`,
+      );
+      lines.push(`  chat: ${toChatReference(sessionKey)}`);
+      if (locator?.sessionTitle) {
+        lines.push("  title:");
+        pushIndented(lines, fenceChatText(title, chatFenceSender(titleSpeaker)), "    ");
+      }
+    } else {
+      lines.push(`- ${title} (agent ${chat.agentId})`);
+      lines.push(`  chat: ${toChatReference(sessionKey)}`);
+    }
     if (detail && sharedLineage) {
       lines.push(`  lineage: ${sharedLineage}`);
     }
@@ -126,7 +146,7 @@ export function appendSessionResultGroups(
         : match.score != null
           ? match.score.toFixed(2)
           : "";
-      const kind = session.role ?? match.type ?? "session";
+      const speaker = session.speaker;
       const marker = session.entryId
         ? [
             `aroundEntry=${session.entryId}`,
@@ -136,12 +156,20 @@ export function appendSessionResultGroups(
             ...(detail && !sharedLineage && session.lineage ? [`lineage=${session.lineage}`] : []),
           ].join(" ")
         : "no entry marker (session-level result)";
-      lines.push(`    - ${score ? `${score} | ` : ""}${kind} | ${marker}`);
-      for (const snippetLine of match.snippet.split("\n")) {
-        lines.push(snippetLine ? `      ${snippetLine}` : "");
-      }
+      lines.push(`    - ${score ? `${score} | ` : ""}${speaker.label} | ${marker}`);
+      pushIndented(
+        lines,
+        speaker.untrusted ? fenceChatText(match.snippet, chatFenceSender(speaker)) : match.snippet,
+        "      ",
+      );
     }
     lines.push("");
+  }
+}
+
+function pushIndented(lines: string[], text: string, indent: string): void {
+  for (const line of text.split("\n")) {
+    lines.push(line ? `${indent}${line}` : "");
   }
 }
 
@@ -396,6 +424,12 @@ export function formatResults(opts: {
     // summed a week from such rows and called it complete. One line for the
     // set, not one per hit; the chat reference is on every row.
     lines.push(CHAT_SNIPPET_LABEL);
+    lines.push("");
+  }
+
+  if (opts.results.some((result) => result.session?.speaker.untrusted)) {
+    // Said once for the set: fenced chat text is somebody else's words.
+    lines.push(UNTRUSTED_CHAT_NOTICE);
     lines.push("");
   }
 

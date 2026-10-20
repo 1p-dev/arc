@@ -69,10 +69,18 @@ function workspace(agentId: string): string {
 }
 
 async function search(agentId: string) {
-  return await searchFts5("written style", ALL_FTS5_TYPES, 10, undefined, undefined, undefined, undefined, undefined, {
-    agentId,
-    workspaceDir: workspace(agentId),
-  });
+  return await searchFts5(
+    "written style",
+    ALL_FTS5_TYPES,
+    10,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { agentId, workspaceDir: workspace(agentId) },
+    { requesterAgentId: agentId, publicChats: false },
+  );
 }
 
 function skillNames(results: Awaited<ReturnType<typeof search>>): string[] {

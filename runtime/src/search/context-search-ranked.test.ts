@@ -759,7 +759,7 @@ describe("a ranked search", () => {
         "0.94  skill                   telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
         "0.93  file, via read          fold:player-one planning/models/remote.md:1-112  player-one/player-one@main · planning/models/remote.md:1-112: The model catalogue is hosted remotely as signed JSON.",
         "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677  Telegram channel start-up",
-        '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
+        '0.72  chat                    chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3  [agent main · operator] "Telegram setup" (26 Jul 2026): "can we setup telegram so voice notes get transcribed"',
         "0.71  tool, needs tools_load  telegram_send                 Send a message through the Telegram bot.",
         "0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30  Telegram decision [memory space team-notes, shared]",
         "0.60  tool                    transcribe                    Turn an audio file into text.",

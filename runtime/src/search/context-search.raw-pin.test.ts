@@ -7,10 +7,13 @@
  * mode then came in beside it; this file must pass unchanged, which is how
  * "raw is today's behaviour" stays a fact rather than an intention. A failure
  * here is never fixed by editing an expected string unless the raw output was
- * meant to change, and that is an operator decision. The one such change so
- * far is #827 (operator ruling "fix 827"): full-text job, task and workspace
- * file rows show the matched text, and the Roots block prints host paths or
- * the read action instead of Fold's container paths.
+ * meant to change, and that is an operator decision. Two such changes so far:
+ * #827 (operator ruling "fix 827"): full-text job, task and workspace file
+ * rows show the matched text, and the Roots block prints host paths or the
+ * read action instead of Fold's container paths; and audit item A3 (approved
+ * 2026-10-20, "surely search should mark which user / agent did things?"):
+ * a chat's heading names its agent and each row names who said it, where it
+ * named the bare role.
  *
  * Every backend is stubbed at its lowest seam (the index client, the skill and
  * tool catalogues, the flow searches, the Forge gallery, the agent registry,
@@ -770,16 +773,16 @@ const EXPECTED: Record<string, string> = {
     "  3 tools -- Messaging channel tools: send, edit and react on Telegram and WhatsApp.",
     "",
     "[fts5:sessions]",
-    "- Telegram setup (main)",
+    "- Telegram setup (agent main)",
     "  chat: chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10",
-    "    - session | no entry marker (session-level result)",
+    "    - chat title | no entry marker (session-level result)",
     "      Telegram setup",
-    "    - user | aroundEntry=a-3 seq=3 entryTs=1725000000 turnNo=2",
+    "    - operator | aroundEntry=a-3 seq=3 entryTs=1725000000 turnNo=2",
     "      can we setup telegram so voice notes get transcribed",
     "",
-    "- Compaction",
+    "- Compaction (agent main)",
     "  chat: chat:main/aa/9b3e7d21-44c8-4e0a-8f1b-2a7c5d9e3f42",
-    "    - compaction_report | aroundEntry=cmp-1",
+    "    - compaction summary | aroundEntry=cmp-1",
     "      Earlier: the operator connected Telegram and asked for voice transcription.",
     "",
     "[fold:broken] error: Fold API POST /projects/project-broken/search failed (500)",
@@ -864,9 +867,9 @@ const EXPECTED: Record<string, string> = {
     "  Plans trips and books travel.",
     "",
     "[fts5:sessions]",
-    "- Attachment storage (main)",
+    "- Attachment storage (agent main)",
     "  chat: chat:main/aa/9b3e7d21-44c8-4e0a-8f1b-2a7c5d9e3f42",
-    "    - assistant | aroundEntry=b-7 seq=7 entryTs=1726000000 turnNo=4",
+    "    - agent main | aroundEntry=b-7 seq=7 entryTs=1726000000 turnNo=4",
     "      Channel files land in the inbox folder.",
     "",
     "[fts5:task]",
@@ -1005,19 +1008,19 @@ const EXPECTED: Record<string, string> = {
     "  The bot answers voice notes within a minute.",
     "",
     "[fts5:sessions]",
-    "- Telegram setup (main)",
+    "- Telegram setup (agent main)",
     "  chat: chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10",
     "  lineage: lin-a",
-    "    - session | no entry marker (session-level result)",
+    "    - chat title | no entry marker (session-level result)",
     "      Telegram setup",
-    "    - user | aroundEntry=a-3 seq=3 entryTs=1725000000 turnNo=2",
+    "    - operator | aroundEntry=a-3 seq=3 entryTs=1725000000 turnNo=2",
     "      can we setup telegram so voice notes get transcribed",
-    "    - assistant | aroundEntry=a-5 seq=5 entryTs=1725000060 turnNo=2",
+    "    - agent main | aroundEntry=a-5 seq=5 entryTs=1725000060 turnNo=2",
     "      Paste the bot token from BotFather and I will connect telegram.",
     "",
-    "- Compaction",
+    "- Compaction (agent main)",
     "  chat: chat:main/aa/9b3e7d21-44c8-4e0a-8f1b-2a7c5d9e3f42",
-    "    - compaction_report | aroundEntry=cmp-1",
+    "    - compaction summary | aroundEntry=cmp-1",
     "      Earlier: the operator connected Telegram and asked for voice transcription.",
     "",
     "[fts5:agent]",

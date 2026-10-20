@@ -6,6 +6,7 @@
  * index hits through the providers' own mapping.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { CHAT_SNIPPET_LABEL, FOLD_SUMMARY_LABEL, foldRootLocations, formatResults } from "./context-search-format.js";
 import {
   buildFts5Path,
@@ -165,7 +166,13 @@ describe("raw full-text rows show the matched text (#827)", () => {
 describe("raw full-text chat rows carry one line saying they are snippets (2026-09-29)", () => {
   /** A full-text chat row as searchFts5 maps it, its chat locator included. */
   function chat(docType: string, hit: Record<string, unknown>): UnifiedResult {
-    const session = buildFts5SessionLocator(hit, docType);
+    const speaker = chatRowSpeaker({
+      sessionKey: String(hit.session_key),
+      docType,
+      role: hit.message_role as string | undefined,
+      publicChat: false,
+    });
+    const session = buildFts5SessionLocator(hit, docType, speaker);
     return { ...fts(docType, hit, buildFts5Path(hit, docType)), ...(session ? { session } : {}) };
   }
   const message = (sessionKey: string, entryId: string, body: string) =>

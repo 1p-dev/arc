@@ -28,7 +28,9 @@ import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import { type GateRunOptions } from "../infra/request-gate.js";
 import { type FoldSearchResult } from "../knowledge/fold-client.js";
 import { toChatReference } from "../sessions/chat-reference.js";
+import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";
+import { admitChatHits, readableSessionKeys, type ChatHitReader } from "./chat-hit-access.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
 import {
@@ -66,13 +68,16 @@ export async function searchFts5(
   keywords: string,
   types: string[],
   limit: number,
-  after?: string,
-  before?: string,
-  gateOpts?: GateRunOptions,
-  projectScope?: ProjectContextSearchScope,
-  projectSkillNames?: ReadonlySet<string>,
+  after: string | undefined,
+  before: string | undefined,
+  gateOpts: GateRunOptions | undefined,
+  projectScope: ProjectContextSearchScope | undefined,
+  projectSkillNames: ReadonlySet<string> | undefined,
   /** The caller, as its `skills_load` resolves: which skill rows it may see. */
-  skillCaller: SkillResolutionContext = {},
+  skillCaller: SkillResolutionContext,
+  /** Who reads the chat rows: a public sandboxed agent's chats are left out
+   *  unless this reader may see them (`chat-hit-access.ts`, audit item A3). */
+  chatReader: ChatHitReader,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -100,7 +105,9 @@ export async function searchFts5(
       ...(projectScope
         ? {
             membership: {
-              sessions: [...projectScope.sessions],
+              // The chats this reader may see, so a public chat never takes a
+              // place in the ranked page (the filter below is the guarantee).
+              sessions: readableSessionKeys(projectScope.sessions, chatReader),
               workspaces: [...projectScope.workspaces],
               jobs: [...projectScope.jobs],
               agents: [...projectScope.agents],
@@ -114,13 +121,16 @@ export async function searchFts5(
   const projectHits = projectScope ? filterSearchHitsForProject(result.hits, projectScope) : result.hits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
   const loadableHits = await filterLoadableSkillHits(unshadowedHits, skillCaller);
+  // Without a project there is no membership to narrow, so this is the only
+  // place a public chat is left out; with one, it is the second.
+  const readableHits = admitChatHits(loadableHits, chatReader);
 
-  const mappedHits = loadableHits
-    .map((hit) => {
+  const mappedHits = readableHits
+    .map(({ hit, speaker }) => {
       const docType = (hit.type as string) ?? "";
       const path = buildFts5Path(hit, docType);
       const snippet = buildFts5Snippet(hit, docType);
-      const session = buildFts5SessionLocator(hit, docType);
+      const session = speaker ? buildFts5SessionLocator(hit, docType, speaker) : undefined;
 
       // Skip results with no useful content
       if (!snippet) {
@@ -749,6 +759,8 @@ export function finiteHitNumber(value: unknown): number | undefined {
 export function buildFts5SessionLocator(
   hit: Record<string, unknown>,
   docType: string,
+  /** Who said it, from `admitChatHits`: the locator never exists without one. */
+  speaker: ChatRowSpeaker,
 ): SessionSearchLocator | undefined {
   if (!FULL_TEXT_CHAT_TYPES.has(docType)) {
     return undefined;
@@ -775,6 +787,7 @@ export function buildFts5SessionLocator(
     ...(seq !== undefined ? { seq } : {}),
     ...(lineage ? { lineage } : {}),
     ...(turnNo !== undefined ? { turnNo } : {}),
+    speaker,
   };
 }
 

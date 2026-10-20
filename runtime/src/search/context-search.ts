@@ -11,6 +11,7 @@
 
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../sessions/public-chat.js";
 import { runContextSearchFanOut, type ContextSearchCallerPolicy } from "./context-search-fanout.js";
 import { formatError, formatResults } from "./context-search-format.js";
 import {
@@ -193,6 +194,10 @@ export function createContextSearchTool(
           type: "boolean",
           description:
             "true: the unranked list grouped by source, whatever else is sent. For exact lookups, catalogue sweeps, or after ranking failed.",
+        },
+        [PUBLIC_CHATS_PARAM]: {
+          type: "boolean",
+          description: PUBLIC_CHATS_PARAM_DESCRIPTION,
         },
         limit: {
           type: "number",

@@ -14,6 +14,7 @@
  */
 
 import { fromFoldPath } from "../canon/paths.js";
+import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import {
   applyCatalogueGates,
   buildCandidates,
@@ -70,6 +71,8 @@ export const RANKED_SEARCH_PARAMETERS = [
   "sources",
   "providers",
   "limit",
+  // Public sandboxed agents' chats, fenced, only on request (audit item A3).
+  PUBLIC_CHATS_PARAM,
 ] as const;
 
 const RANKED_ACCEPTED = new Set<string>([...RANKED_SEARCH_PARAMETERS, "raw"]);
@@ -589,6 +592,10 @@ export async function handleRankedSearch(
   // A file with no copy here is named `fold:<slug> <path>:<lines>` and its
   // kind says `via read`, so no row points at a path this host cannot open.
   const notes: string[] = [];
+  if (shown.some(({ candidate }) => candidate.untrusted)) {
+    // Every result that shows fenced chat text says once what the fence means.
+    notes.push(UNTRUSTED_CHAT_NOTICE);
+  }
   const searched = searchedNoteOf(fan, shown);
   if (searched) {
     notes.push(searched);

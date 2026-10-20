@@ -14,6 +14,8 @@ import {
   FOLD_EMBEDDING_UNAVAILABLE_MESSAGE,
   isFoldEmbeddingUnavailableError,
 } from "../knowledge/fold-embedding-outage.js";
+import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
+import { FULL_TEXT_CHAT_TYPES } from "./chat-hit-access.js";
 import { projectScopeIncludesFlow, type ProjectContextSearchScope } from "./context-search-scope.js";
 
 // ---------------------------------------------------------------------------
@@ -113,8 +115,9 @@ export const ALL_FTS5_TYPES = [
 ];
 
 /** The full-text document types that come from a chat's transcript, each
- *  carrying the chat it belongs to (`buildFts5SessionLocator`). */
-export const FULL_TEXT_CHAT_TYPES: ReadonlySet<string> = new Set(["session", "session_message", "compaction_report"]);
+ *  carrying the chat it belongs to (`buildFts5SessionLocator`). Owned by
+ *  `chat-hit-access.ts`, where the public-chat rule reads it. */
+export { FULL_TEXT_CHAT_TYPES };
 
 /**
  * The cap a caller's `limit` sets, one rule for both modes: a whole number
@@ -137,6 +140,8 @@ export type ContextSearchParams = {
   brief?: string;
   /** Today's unranked output, byte for byte (operator decision 6, 2026-09-24). */
   raw?: boolean;
+  /** Also search public sandboxed agents' chats, fenced (`sessions/public-chat.ts`). */
+  publicChats?: boolean;
   query?: string;
   query2?: string;
   keywords?: string;
@@ -277,6 +282,8 @@ export type SessionSearchLocator = {
   /** How many matches this chat had before the per-chat cap, stamped by the
    *  rank step so the formatter can say when a chat's list was cut. */
   matchTotal?: number;
+  /** Who said it, and whether it is shown fenced (`chat-hit-access.ts`). */
+  speaker: ChatRowSpeaker;
 };
 
 export function projectScopeIncludesRuntimeHit(scope: ProjectContextSearchScope, hit: FlowRuntimeHit): boolean {

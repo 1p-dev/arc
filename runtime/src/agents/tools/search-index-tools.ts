@@ -3,12 +3,18 @@
  */
 
 import { getReindexSchedulerStats } from "../../events/init.js";
+import { admitChatHits, agentFacingIndexHit } from "../../search/chat-hit-access.js";
 import {
   getSearchIndexerStatus,
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
+import {
+  PUBLIC_CHATS_PARAM,
+  PUBLIC_CHATS_PARAM_DESCRIPTION,
+  UNTRUSTED_CHAT_NOTICE,
+} from "../../sessions/public-chat.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -22,7 +28,14 @@ function err(code: string, message: string) {
 // search_query — full-text search across all indexed content
 // ---------------------------------------------------------------------------
 
-export function createSearchQueryTool() {
+/**
+ * The index is the instance's, every agent's chats included, so the hits pass
+ * the same public-chat rule `context_search` applies (`search/chat-hit-access.ts`,
+ * audit item A3): a public sandboxed agent's chat is left out unless the caller
+ * opts in, and every chat hit names its speaker, its text fenced when a
+ * visitor's, an external sender's or a public chat's.
+ */
+export function createSearchQueryTool(agentId: string) {
   return {
     name: "search_query",
     label: "Search",
@@ -50,10 +63,15 @@ export function createSearchQueryTool() {
           type: "number",
           description: "Offset for pagination (default 0)",
         },
+        [PUBLIC_CHATS_PARAM]: {
+          type: "boolean",
+          description: PUBLIC_CHATS_PARAM_DESCRIPTION,
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { q, type, filter, limit, offset } = params as SearchQueryParams;
+      const publicChats = params[PUBLIC_CHATS_PARAM] === true;
       try {
         // Bound the queue wait on the shared indexer gate: a saturated
         // backend returns a clean error instead of parking the tool call.
@@ -67,8 +85,10 @@ export function createSearchQueryTool() {
           },
           { admitWithinMs: 8_000 },
         );
+        const hits = admitChatHits(result.hits, { requesterAgentId: agentId, publicChats }).map(agentFacingIndexHit);
         return ok({
-          hits: result.hits,
+          hits,
+          ...(hits.some((hit) => typeof hit.untrusted_text === "string") ? { notice: UNTRUSTED_CHAT_NOTICE } : {}),
           query: result.query,
           processingTimeMs: result.processingTimeMs,
           estimatedTotalHits: result.estimatedTotalHits,

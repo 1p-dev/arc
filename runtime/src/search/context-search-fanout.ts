@@ -89,6 +89,8 @@ export type FanOutQuery = {
   sources?: string[];
   after?: string;
   before?: string;
+  /** Also read public sandboxed agents' chats, fenced (`sessions/public-chat.ts`). */
+  publicChats?: boolean;
 };
 
 export type FanOutBucket = {
@@ -403,6 +405,8 @@ export async function runContextSearchFanOut(
           projectSkillNames,
           // The context skills_load resolves in, so a skill row is one it loads.
           { agentId, workspaceDir, projectId },
+          // Whose chats it may read: public chats only fenced, and only on request.
+          { requesterAgentId: agentId, publicChats: params.publicChats === true },
         ),
       });
     }

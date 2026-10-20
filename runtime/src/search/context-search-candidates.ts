@@ -18,6 +18,8 @@ import path from "node:path";
 import { isSamePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
+import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
+import { chatFenceSender, fenceChatTextInline } from "../sessions/public-chat.js";
 import { isA2aSessionKeyShape, isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { SYSTEM_EVENT_TEXT_PREFIX } from "../sessions/system-entry.js";
 import { FORGE_TEMPLATES_MIN_SCORE, firstSentence, type UnifiedResult } from "./context-search-shared.js";
@@ -78,6 +80,9 @@ export type Candidate = {
   contentKey?: string;
   /** Set by `prioritiseNameMatches` when the name carries every search word. */
   nameMatch?: boolean;
+  /** Chats: its text is a visitor's, an external sender's or a public chat's,
+   *  so its label and the ranker's text are fenced as untrusted. */
+  untrusted?: boolean;
   /** The caller named it (`hasExactName`, #868), or the search's `query` or
    *  `keywords` appears in it as a phrase (`hasExactPhrase`, #855): shown
    *  whatever the ranker scores it. */
@@ -729,13 +734,21 @@ function isSystemEntry(row: UnifiedResult): boolean {
 
 /**
  * One chat, from every full-text row it matched: its title, the date and up
- * to two matched messages as `role: text`. A message counts only when the
+ * to two matched messages as `speaker: text`. A message counts only when the
  * index highlighted a match in its own text; a chat with none matched only on
  * its title and is dropped (decision 11).
+ *
+ * Who said it leads the label, outside any fence and ahead of the shortening:
+ * the chat's agent, whether the chat is public, and the first message's
+ * speaker (audit item A3). When any of it is a visitor's, an external
+ * sender's or a public chat's, the title and the text go inside an untrusted
+ * fence, for the agent and for the ranker alike. The fence is put on last, so
+ * no clipping cuts it and no cleaning strips it.
  */
 function buildChat(rows: UnifiedResult[]): Built {
   const first = rows[0];
   const sessionKey = first.session!.sessionKey;
+  const chat = first.session!.speaker;
   const title =
     cleanCandidateText(rows.find((row) => row.session?.sessionTitle)?.session?.sessionTitle) || "Untitled chat";
   const messages = rows
@@ -746,7 +759,7 @@ function buildChat(rows: UnifiedResult[]): Built {
         !isSystemEntry(row),
     )
     .map((row) => ({
-      role: row.type === "compaction_report" ? "summary" : (row.session?.role ?? "message"),
+      speaker: row.session!.speaker,
       text: cleanCandidateText(row.rank?.matchedText),
       entryId: row.session?.entryId,
       date: formatCandidateDate(row.rank?.createdAt, row.session?.entryTs),
@@ -770,19 +783,33 @@ function buildChat(rows: UnifiedResult[]): Built {
     /^agent:\S+$/.test(title);
   const labelHead = titleSaysNothing ? date : head;
   const sources = [...new Set(rows.flatMap(sourcesOf))];
+  const chatTag = `agent ${chat.agentId}${chat.publicChat ? " · public chat" : ""}`;
+  const lead = messages[0].speaker;
+  // The title is made from the chat's user rows: a stranger's chat fences it
+  // even when only the agent's replies matched.
+  const titleUntrusted = chatRowSpeaker({ sessionKey, docType: "session", publicChat: chat.publicChat }).untrusted;
+  const untrusted = titleUntrusted || messages.some((message) => message.speaker.untrusted);
+  const label = candidateLabel(labelHead ? `${labelHead}: "${messages[0].text}"` : `"${messages[0].text}"`);
+  const text = `${head}: ${messages
+    .map((message) => `${message.speaker.label}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
+    .join(" / ")}`;
+  const from = chatFenceSender({
+    ...chat,
+    label: [...new Set(messages.map((message) => message.speaker.label))].join(" and "),
+  });
+  const fence = (value: string) => (untrusted ? fenceChatTextInline(value, from) : value);
   return {
     candidate: {
       kind: "chat",
       id: toChatReference(sessionKey, messages[0].entryId),
-      label: candidateLabel(labelHead ? `${labelHead}: "${messages[0].text}"` : `"${messages[0].text}"`),
-      text: `${head}: ${messages
-        .map((message) => `${message.role}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
-        .join(" / ")}`,
+      label: `[${chatTag} · ${lead.kind === "agent" ? "the agent" : lead.label}] ${fence(label)}`,
+      text: `[${chatTag}] ${fence(text)}`,
       source: sourceOf(first),
       sources,
       budgetSource: sourceOf(first),
       names: namesOf(title),
       contentKey: messages.map((message) => message.text.toLowerCase()).join("\n"),
+      ...(untrusted ? { untrusted: true } : {}),
     },
   };
 }

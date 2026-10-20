@@ -13,6 +13,11 @@ import { getReindexSchedulerStats } from "../../events/init.js";
  * plugin's, and all five keep the WRITE scope they resolved to as unclassified
  * plugin registrations (`method-scopes.ts`).
  *
+ * `search.query` is the operator's own Search page, so it is not filtered for
+ * public sandboxed agents' chats the way an agent's search is: finding what
+ * visitors said is the page's job. Every chat hit says who said it instead
+ * (`speaker`, `public_chat`; `search/chat-hit-access.ts`, audit item A3).
+ *
  * `search.query`'s project path is the one with judgement in it: the membership
  * goes INTO the indexer's query so ranking and limiting happen inside the
  * authorised set, and the over-fetch and post-filter below it stay as the
@@ -21,6 +26,7 @@ import { getReindexSchedulerStats } from "../../events/init.js";
 import { getLatestDomainEventSeq, listDomainEventsSince } from "../../infra/domain-events/store.js";
 import type { DomainEventType } from "../../infra/domain-events/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
+import { describeChatHits } from "../../search/chat-hit-access.js";
 import { filterSearchHitsForProject, type ProjectSearchMembership } from "../../search/project-membership.js";
 import {
   getSearchIndexerStatus,
@@ -98,10 +104,11 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       if (!projectId) {
         // Interactive UI path: shed fast when the shared indexer gate is
         // saturated rather than parking the user's request behind agent traffic.
-        respond(
-          true,
-          await querySearchIndex({ q: q || "", type, filter, limit, offset, sort }, { admitWithinMs: 4_000 }),
+        const result = await querySearchIndex(
+          { q: q || "", type, filter, limit, offset, sort },
+          { admitWithinMs: 4_000 },
         );
+        respond(true, { ...result, hits: describeChatHits(result.hits) });
         return;
       }
       const membership: ProjectSearchMembership = {
@@ -133,7 +140,7 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       );
       respond(true, {
         ...result,
-        hits: filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit),
+        hits: describeChatHits(filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit)),
         limit: requestedLimit,
       });
     } catch (error) {

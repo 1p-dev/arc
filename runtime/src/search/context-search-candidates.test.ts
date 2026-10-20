@@ -4,6 +4,7 @@
  * merging (decision 12) and the budget (decision 10). Pure; no mocks.
  */
 import { describe, expect, it } from "vitest";
+import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import {
   applyCatalogueGates,
   buildCandidates,
@@ -63,7 +64,7 @@ function fts(
   raw: Record<string, unknown>,
   path: string,
   snippet: string,
-  session?: UnifiedResult["session"],
+  session?: Omit<NonNullable<UnifiedResult["session"]>, "speaker">,
 ) {
   return hit({
     provider: "fts5",
@@ -71,7 +72,16 @@ function fts(
     path,
     snippet,
     rank: buildFts5RankFacts(raw, docType),
-    ...(session ? { session } : {}),
+    // The full-text provider names the speaker of every chat row it admits
+    // (`chat-hit-access.ts`); these rows are ordinary chats.
+    ...(session
+      ? {
+          session: {
+            ...session,
+            speaker: chatRowSpeaker({ sessionKey: session.sessionKey, docType, role: session.role, publicChat: false }),
+          },
+        }
+      : {}),
   });
 }
 
@@ -814,8 +824,8 @@ describe("chats", () => {
       {
         kind: "chat",
         id: "chat:main/aa/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@a-3",
-        label: '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
-        text: '"Telegram setup" (26 Jul 2026): user: can we setup telegram / assistant: Paste the bot token for telegram.',
+        label: '[agent main · operator] "Telegram setup" (26 Jul 2026): "can we setup telegram"',
+        text: '[agent main] "Telegram setup" (26 Jul 2026): operator: can we setup telegram / agent main: Paste the bot token for telegram.',
         source: "fts5",
         sources: ["fts5"],
         budgetSource: "fts5",
@@ -856,7 +866,7 @@ describe("chats", () => {
     expect(candidates[0].label).not.toContain("chat-attachments");
     expect(candidates[0].label).not.toContain("{");
     expect(candidates[0].text).toBe(
-      '"Telegram setup" (30 Aug 2024): user: here is the image / assistant: I saved the image to your inbox',
+      '[agent main] "Telegram setup" (30 Aug 2024): operator: here is the image / agent main: I saved the image to your inbox',
     );
   });
 
@@ -874,10 +884,10 @@ describe("chats", () => {
       "the Local pilot starts in Malta",
       { sessionKey: key, sessionTitle: key, role: "assistant", entryId: "e-1", entryTs: 1725000000 },
     );
-    expect(one(row).label).toBe('30 Aug 2024: "the Local pilot starts in Malta"');
+    expect(one(row).label).toBe('[agent eira · the agent] 30 Aug 2024: "the Local pilot starts in Malta"');
     // A real title stays.
     expect(one(message("a-3", "user", "can we setup <mark>telegram</mark>", "2026-07-26T10:00:00.000Z")).label).toBe(
-      '"Telegram setup" (26 Jul 2026): "can we setup telegram"',
+      '[agent main · operator] "Telegram setup" (26 Jul 2026): "can we setup telegram"',
     );
   });
 
@@ -936,14 +946,18 @@ describe("chats", () => {
         ),
       ).label;
     expect(labelFor("agent:suki:subagent:9f2", "You are running as a subagent (depth 1/3)")).toBe(
-      '30 Aug 2024: "the Local pilot"',
+      '[agent suki · another agent] 30 Aug 2024: "the Local pilot"',
     );
     expect(labelFor("agent:main:cron:daily-digest:run:7", "Reply with exactly this")).toBe(
-      '30 Aug 2024: "the Local pilot"',
+      '[agent main · scheduled job] 30 Aug 2024: "the Local pilot"',
     );
-    expect(labelFor("agent:main:a2a:4c1d", "Hello from the other instance")).toBe('30 Aug 2024: "the Local pilot"');
+    // Another instance's words are an external sender's: fenced, title left out all the same.
+    const a2a = labelFor("agent:main:a2a:4c1d", "Hello from the other instance");
+    expect(a2a).toMatch(/^\[agent main · external sender via a2a\] <<<EXTERNAL_UNTRUSTED_CONTENT id="[0-9a-f]+">>>/);
+    expect(a2a).toContain('--- 30 Aug 2024: "the Local pilot" <<<END_EXTERNAL_UNTRUSTED_CONTENT');
+    expect(a2a).not.toContain("Hello from the other instance");
     expect(labelFor("agent:main:aa:6f1c2b9e", "Example Org pilot")).toBe(
-      '"Example Org pilot" (30 Aug 2024): "the Local pilot"',
+      '[agent main · operator] "Example Org pilot" (30 Aug 2024): "the Local pilot"',
     );
   });
 
@@ -955,7 +969,7 @@ describe("chats", () => {
       "The operator connected Telegram.",
       { sessionKey: CHAT, entryId: "cmp-1" },
     );
-    expect(one(report).text).toBe('"Untitled chat": summary: The operator connected Telegram.');
+    expect(one(report).text).toBe('[agent main] "Untitled chat": compaction summary: The operator connected Telegram.');
   });
 });
 

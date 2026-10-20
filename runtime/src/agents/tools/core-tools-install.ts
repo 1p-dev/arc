@@ -605,7 +605,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createFilesSearchTool(ctx.agentId, ctx.workspaceDir));
 
   // --- Search index (agent tools, legacy -- use context_search instead) ---
-  api.registerTool((_ctx: any) => createSearchQueryTool());
+  api.registerTool((ctx: any) => createSearchQueryTool(ctx.agentId));
   api.registerTool((_ctx: any) => createSearchIndexStatusTool());
   api.registerTool((_ctx: any) => createSearchReindexTool());
 
