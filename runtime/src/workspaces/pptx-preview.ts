@@ -48,6 +48,13 @@ const IDENTITY_MEMO_MAX = 4096;
  * costs one copy just after a write and nothing once it settles.
  */
 const RACY_CLEAN_MARGIN_MS = 2_000;
+/**
+ * How far past the conversion deadline a work directory's age must be before
+ * the sweep treats it as left behind by a crash or restart mid-copy or
+ * mid-conversion. A live run's directory is never older than the copy plus
+ * the deadline, and the copy of the largest deck takes seconds.
+ */
+const WORK_DIR_STALE_MARGIN_MS = 10 * 60 * 1000;
 const COPY_CHUNK_BYTES = 1024 * 1024;
 /** The safe reader's answers for a link or the wrong kind of file, and for anything else it cannot read. */
 const UNSAFE = "pptx_preview_unsafe";
@@ -205,31 +212,45 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
 
   const cachePathForKey = (key: string): string => join(cacheRoot, `${key}.pdf`);
 
-  async function cleanupStaleCache(now: number): Promise<void> {
-    if (now - lastCleanupAt < Math.min(cacheMaxAgeMs, 60 * 60 * 1000)) {
+  /**
+   * At most hourly: cached PDFs older than the cache's age, and work directories
+   * older than the conversion deadline plus a margin. The cache is on the
+   * persistent state volume (`resolvePptxPreviewCacheRoot`), out of the managed
+   * temp reaper's reach, so a `.work-*` directory a crash or restart left mid-copy,
+   * holding a deck copy of up to the byte cap, would otherwise stay for good
+   * (round-2 review, R2). Only real directories are removed, never a link.
+   */
+  async function cleanupStaleCache(at: number): Promise<void> {
+    if (at - lastCleanupAt < Math.min(cacheMaxAgeMs, 60 * 60 * 1000)) {
       return;
     }
-    lastCleanupAt = now;
+    lastCleanupAt = at;
     let entries: string[];
     try {
       entries = await readdir(cacheRoot);
     } catch {
       return;
     }
+    const workDirMaxAgeMs = timeoutMs + WORK_DIR_STALE_MARGIN_MS;
     await Promise.all(
-      entries
-        .filter((entry) => entry.endsWith(".pdf"))
-        .map(async (entry) => {
-          const filePath = join(cacheRoot, entry);
-          try {
-            const fileStat = await lstat(filePath);
-            if (now - fileStat.mtimeMs > cacheMaxAgeMs) {
-              await rm(filePath, { force: true });
-            }
-          } catch {
-            // Another request or the operating system may have removed it.
+      entries.map(async (entry) => {
+        const isPdf = entry.endsWith(".pdf");
+        const isWorkDir = entry.startsWith(".work-");
+        if (!isPdf && !isWorkDir) {
+          return;
+        }
+        const entryPath = join(cacheRoot, entry);
+        try {
+          const entryStat = await lstat(entryPath);
+          if (isPdf && at - entryStat.mtimeMs > cacheMaxAgeMs) {
+            await rm(entryPath, { force: true });
+          } else if (isWorkDir && entryStat.isDirectory() && at - entryStat.mtimeMs > workDirMaxAgeMs) {
+            await rm(entryPath, { recursive: true, force: true });
           }
-        }),
+        } catch {
+          // Another request or the operating system may have removed it.
+        }
+      }),
     );
   }
 
@@ -344,7 +365,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
       }
       await mkdir(cacheRoot, { recursive: true, mode: 0o700 });
       await chmod(cacheRoot, 0o700);
-      void cleanupStaleCache(Date.now());
+      void cleanupStaleCache(now());
 
       const extension = extname(source.path).toLowerCase();
       try {
