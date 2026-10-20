@@ -349,6 +349,22 @@ quarantine_is_sound() {
   [ -d "$dir" ] && [ ! -L "$dir" ] && _dir_is '%u:%g:%a' "$dir" "0:0:700"
 }
 
+# True when a jail home holds nothing but its workspace and a sound quarantine,
+# which is what a finished migration leaves. A migration interrupted after the
+# home became root's but before every entry was moved answers no here, so the
+# next `agent create` finishes it instead of taking the home as done.
+home_holds_only_jail_entries() {
+  local home_dir="$1" entry
+  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "${entry##*/}" in
+      workspace) ;;
+      "$SANDBOX_HOME_QUARANTINE") quarantine_is_sound "$entry" || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # Moves everything in a jail home but its workspace into a root-only folder in
 # that home, where the jail user can no longer read, change or be served it: a
 # home the user owned until now may hold an rc file, a ~/.pam_environment, user
@@ -425,6 +441,7 @@ sandbox_agent_provisioned() {
   gid=$(id -g "$user" 2>/dev/null) || return 1
 
   _dir_is '%u:%g:%a' "$home_dir" "0:$gid:$SANDBOX_HOME_MODE" || return 1
+  home_holds_only_jail_entries "$home_dir" || return 1
   _dir_is '%u:%g:%a' "$workspace" "$uid:$gid:700" || return 1
 
   _dir_is '%U:%G:%a' "$key_dir" "$gw_user:$gw_user:700" || return 1

@@ -315,6 +315,8 @@ id() {
 # and let install record the home's new owner as the forged stat reads it.
 eval "original_$(declare -f quarantine_home_entries)"
 quarantine_home_entries() { original_quarantine_home_entries "$(_map "$1")"; }
+eval "original_$(declare -f home_holds_only_jail_entries)"
+home_holds_only_jail_entries() { original_home_holds_only_jail_entries "$(_map "$1")"; }
 eval "original_$(declare -f install)"
 install() {
   case " $* " in *" -o root "*) [ "$(_map "\${*: -1}")" = "$AGENT_HOME_MAPPED" ] && printf 0 >"$HOME_OWNER_MARKER" ;; esac
@@ -495,6 +497,18 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       expect(fs.readdirSync(quarantine).map((name) => name.replace(/\.\d{8}T\d{6}Z$/, ""))).toEqual([".bashrc"]);
     });
 
+    it("at .pre-root-home in a home already root's is not taken for a finished migration", () => {
+      const target = outside();
+      const { trace, status, stderr } = runCreate({
+        plant: (l) => fs.symlinkSync(target.dir, path.join(l.agentHome, ".pre-root-home")),
+      });
+      expect(status, stderr).toBe(0);
+
+      expect(mutations(trace)).not.toEqual([]);
+      expectUntouched(target);
+      expect(fs.existsSync(path.join(tempDir, "home", USER, ".pre-root-home"))).toBe(false);
+    });
+
     it("under another name is moved as a link, its target left alone", () => {
       const target = outside();
       const { status, stderr } = runCreate({
@@ -527,6 +541,25 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       const quarantine = path.join(tempDir, "home", USER, ".pre-root-home");
       expect(fs.readdirSync(quarantine).map((name) => name.replace(/\.\d{8}T\d{6}Z$/, ""))).toEqual([".bashrc"]);
     });
+  });
+
+  it("finishes a migration interrupted after the home became root's, rather than taking it as done", () => {
+    const { trace, status, stderr } = runCreate({
+      plant: (l) => fs.writeFileSync(path.join(l.agentHome, ".pam_environment"), "LD_PRELOAD DEFAULT=/x.so\n"),
+    });
+    expect(status, stderr).toBe(0);
+
+    expect(mutations(trace)).not.toEqual([]);
+    const home = path.join(tempDir, "home", USER);
+    expect(fs.readdirSync(home).toSorted()).toEqual([".pre-root-home", "workspace"]);
+  });
+
+  it("takes a home holding its workspace and a root-only quarantine as done", () => {
+    const { trace, status, stderr } = runCreate({
+      plant: (l) => fs.mkdirSync(path.join(l.agentHome, ".pre-root-home"), { mode: 0o700 }),
+    });
+    expect(status, stderr).toBe(0);
+    expect(mutations(trace)).toEqual([]);
   });
 
   it("never skips on the PVC-side key alone -- the wrong-skip regression", () => {
