@@ -36,6 +36,15 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
   return { content: [{ type: "text", text: JSON.stringify({ error: code, message, ...extra }) }] };
 }
 
+/**
+ * The tools that change what the dynamic catalogue holds or grants (author,
+ * update, retire, verify, migrate, and the secrets an HTTP tool spends) are
+ * owner-only as well as main-only: the jail's ceiling is the floor plus what
+ * the catalogue grants a jailed agent, so a turn somebody other than the
+ * operator drives on one of main's channels must not be able to widen it
+ * (review of the jail floor trim follow-ups, 2026-10-20, should-fix 2). The
+ * read-only ones (`tool_list`, `tool_secret_list`, `tool_reachable`) are not.
+ */
 function ownerCheck(callerAgentId: string) {
   if (callerAgentId !== OWNER_AGENT) {
     return err("not_owner", `only '${OWNER_AGENT}' may author dynamic tools (called from '${callerAgentId}')`);
@@ -129,6 +138,7 @@ type ApiHandle = {
 export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
   return {
     name: "tool_create",
+    ownerOnly: true,
     label: "Create dynamic tool",
     description:
       "Author a new dynamic tool that sandboxed agents can call. Two kinds: impl.kind 'alias' wraps an existing allowlisted platform tool with pinned args + an input map (no HTTP, no secret); impl.kind 'http' calls an external API via a fixed URL template with {{secret:name}} refs. Both take a strict input schema and response-field whitelist. The tool registers as verification:pending -- invisible to targets until tool_test passes. Owner-only. Follow the `tool-author` skill (and its kind child) before calling.",
@@ -253,6 +263,7 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
 export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
   return {
     name: "tool_update",
+    ownerOnly: true,
     label: "Update dynamic tool",
     description:
       "Replace an existing dynamic tool's definition. Version bumps automatically. The old version is not preserved on disk in v1 -- treat updates as atomic replacements. Owner-only.",
@@ -333,6 +344,7 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
 export function createToolRetireTool(callerAgentId: string) {
   return {
     name: "tool_retire",
+    ownerOnly: true,
     label: "Retire dynamic tool",
     description:
       "Soft-delete a dynamic tool. It stops appearing in agents' allow-lists but the definition stays on disk so audit logs still resolve. Retired tool names remain reserved (cannot be re-used).",
@@ -412,6 +424,7 @@ export function createToolListTool() {
 export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
   return {
     name: "tool_test",
+    ownerOnly: true,
     label: "Test dynamic tool (dry-run or live)",
     description:
       "Preview or execute a dynamic tool against sample input. Defaults to dry-run: returns the resolved URL/headers/body (secrets redacted as '<vault:name>') without hitting the upstream. Set live=true to actually call the upstream; the result is the same projection the sandboxed agent would see. A SUCCESSFUL live test marks the tool verified -- jailed agents refuse to run a tool until this has happened, so testing after tool_create / tool_update is MANDATORY, not optional. For upstreams where a live call has side effects (bookings, payments), test with safe input if at all possible; only if none exists, pass accept_dry_run=true to verify from the dry-run preview alone. Owner-only.",
@@ -523,6 +536,7 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
 export function createToolSecretSetTool(callerAgentId: string, projectId?: string) {
   return {
     name: "tool_secret_set",
+    ownerOnly: true,
     label: "Register a secret for dynamic tools",
     description:
       "Attach an existing Player One Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
@@ -603,6 +617,7 @@ export function createToolSecretListTool(callerAgentId: string) {
 export function createToolSecretDeleteTool(callerAgentId: string) {
   return {
     name: "tool_secret_delete",
+    ownerOnly: true,
     label: "Delete a dynamic-tool secret",
     description:
       "Remove a secret slot. Any dynamic tool referencing this secret will start failing with 'missing_secrets' until the slot is re-registered. Owner-only.",
@@ -711,6 +726,7 @@ export function createToolReachableTool(callerAgentId: string) {
 export function createToolSandboxMigrateTool(callerAgentId: string, api: ApiHandle) {
   return {
     name: "tool_sandbox_migrate",
+    ownerOnly: true,
     label: "Migrate a jailed agent's custom tools to the sandbox_ prefix",
     description:
       "Rename a sandboxed agent's un-prefixed dynamic tools to the sandbox_ prefix so they stay reachable under the sandbox boundary. Each tool is copied to sandbox_<name> and the old name is retired (audit history preserved). Does NOT touch AGENTS.md cues or the provisioned allowlist -- re-run provisioning and update the agent's AGENTS.md afterward. Defaults to dryRun. Owner-only.",
