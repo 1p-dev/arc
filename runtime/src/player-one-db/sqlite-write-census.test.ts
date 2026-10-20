@@ -534,6 +534,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the one-time lineage sweep: chunks of 200 index rows and the player_one_meta cursor, on a boot timer and after a reindex, never on a turn.",
   },
+  "sessions/public-chat-marks.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "the sticky public-chat marks (public_chat_marks, public_agent_marks; review of A3): the sweep after a registry outage writes a page of marks per BEGIN IMMEDIATE through the slot. Synchronous: the tables' CREATE IF NOT EXISTS once per connection, the hooks' one ON CONFLICT DO NOTHING insert per chat per process (remembered after it lands), and the boot migration's marks inside the runner's own transaction.",
+  },
   "sessions/turn-stamping.ts": { store: "1p.db", route: "sync" },
   "trash/store.ts": { store: "1p.db", route: "sync" },
   "ui-prefs/store.ts": { store: "1p.db", route: "sync" },

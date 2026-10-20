@@ -13,36 +13,43 @@ import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { markPublicChat } from "./public-chat-marks.js";
-import { markJailedAgentChats } from "./public-chat-sweep.js";
+import { markJailedAgentChatsPaged } from "./public-chat-sweep.js";
 
 /**
  * A mark was skipped because the registry could not say whether the agent
  * was jailed: once it can again, every jailed agent's chats are swept, so a
  * visitor chat held entirely inside the outage is marked after all (review
- * of A3, round 2, N2). The sweep runs off the hook's own call, after it.
+ * of A3, round 2, N2). The sweep starts from a hook call and runs after it,
+ * a page per transaction, handing the event loop back between pages.
+ *
+ * A sweep that fails leaves the sweep pending, and the first hook call once
+ * `PUBLIC_CHAT_SWEEP_RETRY_MS` has passed starts it again (round 3, N1): a
+ * store that cannot be written is not re-listed on every message written.
  */
+export const PUBLIC_CHAT_SWEEP_RETRY_MS = 60_000;
+
 let sweepAfterOutage = false;
+let sweepNotBefore = 0;
 let sweep: Promise<void> | null = null;
 
 function sweepOnceReadable(warn: (line: string) => void): void {
-  if (!sweepAfterOutage || sweep || !agentRegistryReadable()) {
+  if (!sweepAfterOutage || sweep || Date.now() < sweepNotBefore || !agentRegistryReadable()) {
     return;
   }
   sweepAfterOutage = false;
-  sweep = new Promise<void>((resolve) => {
-    setImmediate(() => {
-      try {
-        markJailedAgentChats();
-      } catch (err) {
-        // Tried again after the next skipped mark.
-        sweepAfterOutage = true;
-        warn(`public-chat-marks: sweep after a registry outage failed: ${textFromUnknown(err)}`);
-      } finally {
-        sweep = null;
-        resolve();
-      }
-    });
-  });
+  sweep = markJailedAgentChatsPaged().then(
+    () => {
+      sweep = null;
+    },
+    (err: unknown) => {
+      sweepAfterOutage = true;
+      sweepNotBefore = Date.now() + PUBLIC_CHAT_SWEEP_RETRY_MS;
+      sweep = null;
+      warn(
+        `public-chat-marks: sweep after a registry outage failed, next try in ${PUBLIC_CHAT_SWEEP_RETRY_MS / 1000}s: ${textFromUnknown(err)}`,
+      );
+    },
+  );
 }
 
 /** For tests: the sweep a registry recovery started, if one is running. */
@@ -50,9 +57,10 @@ export function publicChatSweepForTests(): Promise<void> | null {
   return sweep;
 }
 
-/** For tests: forget a pending sweep. */
+/** For tests: forget a pending sweep and its backoff. */
 export function resetPublicChatSweepForTests(): void {
   sweepAfterOutage = false;
+  sweepNotBefore = 0;
 }
 
 /** Mark this chat if its agent is jailed now. Exported for the hooks' test. */

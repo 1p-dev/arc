@@ -1,20 +1,22 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
 import { gateChatRead } from "../agents/tools/transcript-read-gate.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { closePlayerOneDb } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import {
   installPublicChatMarkHooks,
   markIfPublicChat,
+  PUBLIC_CHAT_SWEEP_RETRY_MS,
   publicChatSweepForTests,
   resetPublicChatSweepForTests,
 } from "../sessions/public-chat-mark-hooks.js";
 import { isMarkedPublicChat, wasAgentEverPublic, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
+import { markJailedAgentChatsPaged } from "../sessions/public-chat-sweep.js";
 import { isPublicChat, publicChatAccess } from "../sessions/public-chat.js";
 import { captureEnv } from "../test-utils/env.js";
 import { migration } from "./2026-10-21-public-chat-marks.js";
@@ -68,6 +70,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
   closePlayerOneDb();
   resetPublicChatMarksForTests();
@@ -169,6 +173,88 @@ describe("a registry outage (round 2, N2)", () => {
     writeConfig(UNJAILED);
     expect(isPublicChat(VISITOR_CHAT)).toBe(true);
     expect(wasAgentEverPublic("support")).toBe(true);
+  });
+});
+
+describe("the sweep on a live gateway (round 3, N1)", () => {
+  it("marks a page per transaction and hands the event loop back before each one", async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await seedSession("support", `agent:support:aa:${i}`, `sid-${i}`);
+    }
+    const db = getPlayerOneDb();
+    const exec = db.exec.bind(db);
+    const order: string[] = [];
+    vi.spyOn(db, "exec").mockImplementation((sql: string) => {
+      if (sql === "COMMIT") {
+        order.push("commit");
+      }
+      exec(sql);
+    });
+    let ticking = true;
+    const tick = () => {
+      if (ticking) {
+        order.push("tick");
+        setImmediate(tick);
+      }
+    };
+    setImmediate(tick);
+    const marked = await markJailedAgentChatsPaged({ pageSize: 2 });
+    ticking = false;
+    expect(marked).toBe(5);
+    // The agents, then pages of two, two and one: a commit each, and a turn
+    // of the loop for everything else before every one.
+    expect(order.filter((entry) => entry === "commit")).toHaveLength(4);
+    expect(order.join(" ")).not.toMatch(/commit commit/);
+    writeConfig(UNJAILED);
+    for (let i = 0; i < 5; i += 1) {
+      expect(isPublicChat(`agent:support:aa:${i}`)).toBe(true);
+    }
+  });
+
+  it("does not list the stores again on every message after a failed sweep, only once the backoff has passed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await seedSession("support", VISITOR_CHAT, "sid-1");
+    const listings = [vi.spyOn(SessionStore, "keys"), vi.spyOn(SessionStore, "list")];
+    for (const spy of listings) {
+      spy.mockImplementation(() => {
+        throw new Error("sessions.db cannot be read");
+      });
+    }
+    const listed = () => listings.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    const warnings: string[] = [];
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+    installPublicChatMarkHooks({
+      on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, handler),
+      logger: { warn: (line: string) => warnings.push(line) },
+    } as unknown as PlayerOnePluginApi);
+    const write = (sessionKey: string, agentId: string) =>
+      handlers.get("before_message_write")!({ message: {} }, { sessionKey, agentId });
+
+    fs.writeFileSync(path.join(root, "state", "1p.json"), '{"agents": {"list": [{"id": "support", "sandbox"');
+    invalidateAgentLocalResourcePrincipalCache();
+    write(VISITOR_CHAT, "support");
+    writeConfig(JAILED);
+    write("agent:main:aa:1", "main");
+    await publicChatSweepForTests();
+    expect(listed()).toBe(1);
+    expect(warnings.join("\n")).toMatch(/sweep after a registry outage failed, next try in 60s/);
+
+    // Messages keep coming: none of them starts a sweep inside the backoff.
+    for (let i = 2; i < 6; i += 1) {
+      write(`agent:main:aa:${i}`, "main");
+      expect(publicChatSweepForTests()).toBeNull();
+    }
+    expect(listed()).toBe(1);
+
+    // Once it has passed, the next message does, and the chat is marked.
+    vi.setSystemTime(Date.now() + PUBLIC_CHAT_SWEEP_RETRY_MS);
+    for (const spy of listings) {
+      spy.mockRestore();
+    }
+    write("agent:main:aa:6", "main");
+    await publicChatSweepForTests();
+    writeConfig(UNJAILED);
+    expect(isPublicChat(VISITOR_CHAT)).toBe(true);
   });
 });
 

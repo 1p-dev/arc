@@ -20,7 +20,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
 
 const log = createSubsystemLogger("public-chat-marks");
 
@@ -112,13 +112,55 @@ export function markPublicChat(
     )
     .run(sessionKey, agentId, params.sessionId?.trim() || null, nowMs);
   markPublicAgent({ agentId, nowMs }, target);
-  if (db) {
-    return;
+  if (!db) {
+    rememberMarked(sessionKey);
   }
+}
+
+function rememberMarked(sessionKey: string): void {
   if (MARKED_HERE.size >= MARKED_HERE_MAX) {
     MARKED_HERE.clear();
   }
   MARKED_HERE.add(sessionKey);
+}
+
+/**
+ * Mark these agents and chats in one transaction, through the write slot: the
+ * hooks' sweep, a page at a time (`public-chat-sweep.ts`, review of A3, round
+ * 3, N1). One commit for the page, and a competing writer is waited out on
+ * the event loop's terms rather than inside SQLite. Idempotent.
+ */
+export async function markPublicChatsTogether(params: {
+  chats: ReadonlyArray<{ sessionKey: string; agentId: string }>;
+  agentIds?: readonly string[];
+}): Promise<void> {
+  const chats = params.chats.filter((chat) => !MARKED_HERE.has(chat.sessionKey.trim().toLowerCase()));
+  const agentIds = params.agentIds ?? [];
+  if (chats.length === 0 && agentIds.length === 0) {
+    return;
+  }
+  // The tables in place before the slot: their first-use DDL is a write of its
+  // own and must not sit inside a run the slot may retry.
+  const db = marksDatabase();
+  const nowMs = Date.now();
+  await runPlayerOneDbWrite(() => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const agentId of agentIds) {
+        markPublicAgent({ agentId, nowMs }, db);
+      }
+      for (const chat of chats) {
+        markPublicChat({ ...chat, nowMs }, db);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  });
+  for (const chat of chats) {
+    rememberMarked(chat.sessionKey.trim().toLowerCase());
+  }
 }
 
 let readFailureLogged = false;
