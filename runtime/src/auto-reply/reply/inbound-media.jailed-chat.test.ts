@@ -219,6 +219,26 @@ describe("a jailed agent's chat filed in a project", () => {
   });
 });
 
+describe("a jailed agent's chat folder behind a link", () => {
+  it("is neither imported into nor staged into, even onto the same file", async () => {
+    const sessionKey = chatOf(JAILED, "301");
+    // The link's target already holds this very file under this chat's folder:
+    // the copy is skipped as a retry would skip it, and the run would be given
+    // a file that lives wherever the link points.
+    const knowledge = path.join(agentWorkspace(JAILED), "KNOWLEDGE");
+    fs.mkdirSync(path.join(knowledge, chatUploadFolderName(sessionKey)!), { recursive: true });
+    fs.writeFileSync(path.join(knowledge, chatUploadFolderName(sessionKey)!, "photo---0009.jpg"), "a stranger's photo");
+    fs.mkdirSync(path.join(agentWorkspace(JAILED), "media"), { recursive: true });
+    fs.symlinkSync("../KNOWLEDGE", path.join(agentWorkspace(JAILED), "media", "inbound"));
+    const mediaPath = received("photo---0009.jpg", "a stranger's photo");
+
+    const { refs, stagedPath } = await deliver({ agentId: JAILED, sessionKey, mediaPath });
+
+    expect(refs).toEqual([]);
+    expect(stagedPath).toBe(mediaPath);
+  });
+});
+
 describe("a jailed agent's upload quota", () => {
   const MB = 1024 * KB;
 

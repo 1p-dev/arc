@@ -162,6 +162,7 @@ async function stageIntoJailedChat(params: {
       fileName: params.fileName,
       maxBytes: STAGED_MEDIA_MAX_BYTES,
       quota: { limits: params.jailedChat.limits, agentId: params.agentId },
+      refuseLinkedFolders: true,
     });
   try {
     const placed = params.mediaRemoteHost

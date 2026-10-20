@@ -164,6 +164,40 @@ describe("a web upload in a chat with a jailed agent", () => {
     expect(fs.existsSync(path.join(workspaceOf(JAILED), "media"))).toBe(false);
   });
 
+  it("is not placed when attachments/ itself is a link, wherever it points", async () => {
+    const outside = path.join(root, "gateway-home");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, "credentials.txt"), "the gateway user's file");
+    fs.symlinkSync(outside, path.join(workspaceOf(JAILED), "attachments"));
+    const message = sent([
+      {
+        workspaceId: `ws-${JAILED}`,
+        path: "attachments/credentials.txt",
+        fileName: "credentials.txt",
+        mimeType: "text/plain",
+        size: 23,
+      },
+    ]);
+
+    expect(await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message })).toBe(message);
+    expect(fs.existsSync(path.join(workspaceOf(JAILED), "media"))).toBe(false);
+  });
+
+  it("is not placed when the chat's folder lies behind a link, even onto the same file", async () => {
+    const ref = uploaded(JAILED, "attachments/2026/oct/20/plan.pdf");
+    // The link's target already holds this very file under this chat's
+    // folder: the copy is skipped as a retry would skip it, and the manifest
+    // would name a file that lives wherever the link points.
+    const knowledge = path.join(workspaceOf(JAILED), "KNOWLEDGE");
+    fs.mkdirSync(path.join(knowledge, chatUploadFolderName(OPERATOR_CHAT)!), { recursive: true });
+    fs.writeFileSync(path.join(knowledge, chatUploadFolderName(OPERATOR_CHAT)!, "plan.pdf"), PLAN);
+    fs.mkdirSync(path.join(workspaceOf(JAILED), "media"), { recursive: true });
+    fs.symlinkSync("../KNOWLEDGE", path.join(workspaceOf(JAILED), "media", "inbound"));
+    const message = sent([ref]);
+
+    expect(await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message })).toBe(message);
+  });
+
   it("leaves an agent that is not jailed exactly as before", async () => {
     const message = sent([uploaded(OPEN, "attachments/2026/oct/20/plan.pdf")]);
 

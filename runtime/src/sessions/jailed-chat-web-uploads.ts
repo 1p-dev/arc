@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
 import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { placeInboundFile } from "../auto-reply/reply/inbound-media-placement.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -42,8 +43,9 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * A manifest here is the browser's; a visitor's words never come through this,
  * so a manifest a visitor typed is never honoured. Only a regular file under
  * `attachments/` of the chat agent's own workspace is copied, and only while it
- * is still under it with every link resolved; anything else in a manifest is
- * left as it was. The operator's own files are not held to the visitors'
+ * is still under it with every link resolved, and while neither `attachments/`
+ * nor the chat's folder (or a folder on the way) is itself a link; anything
+ * else in a manifest is left as it was. The operator's own files are not held to the visitors'
  * upload quota.
  *
  * Every other agent's message is returned unchanged, as is a jailed chat's
@@ -87,11 +89,22 @@ async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: st
   }
   const source = containedPath(workspaceDir, normalised);
   const stat = source ? await fs.lstat(source).catch(() => null) : null;
-  if (!source || !stat?.isFile() || !(await isReallyUnder(path.join(workspaceDir, WEB_CHAT_UPLOADS_DIR), source))) {
+  if (
+    !source ||
+    !stat?.isFile() ||
+    !(await hasNoLinkOnTheWay(workspaceDir, WEB_CHAT_UPLOADS_DIR)) ||
+    !(await isReallyUnder(path.join(workspaceDir, WEB_CHAT_UPLOADS_DIR), source))
+  ) {
     return null;
   }
   try {
-    const placed = await placeInboundFile({ source, workspaceDir, relativeDir: chatDir, maxBytes: stat.size });
+    const placed = await placeInboundFile({
+      source,
+      workspaceDir,
+      relativeDir: chatDir,
+      maxBytes: stat.size,
+      refuseLinkedFolders: true,
+    });
     return placed.ok ? placed.relativePath : null;
   } catch (error) {
     // The path names the operator's file, so only the failure's code is logged.

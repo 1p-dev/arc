@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { hasNoLinkOnTheWay } from "../../agents/sandbox/chat-folder-links.js";
 import {
   decideChatUpload,
   measureChatUploads,
@@ -44,6 +45,12 @@ export type PlaceInboundFileParams = {
   maxBytes: number;
   /** A jailed chat's quota, with the agent it is charged to (for the log line). */
   quota?: { limits: ChatUploadLimits; agentId: string };
+  /**
+   * A jailed chat's placement: refuse (code `ELINKEDFOLDER`) when a folder on
+   * the way to `relativeDir` is a link, rather than write wherever it points
+   * (`agents/sandbox/chat-folder-links.ts`).
+   */
+  refuseLinkedFolders?: boolean;
 };
 
 export type PlaceInboundFileResult = { ok: true; relativePath: string } | { ok: false; refusal: ChatUploadRefusal };
@@ -61,6 +68,9 @@ export async function placeInboundFile(params: PlaceInboundFileParams): Promise<
 }
 
 async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
+  if (params.refuseLinkedFolders && !(await hasNoLinkOnTheWay(params.workspaceDir, params.relativeDir))) {
+    throw Object.assign(new Error("a folder on the way to the chat's folder is a link"), { code: "ELINKEDFOLDER" });
+  }
   const parsed = path.parse(params.fileName ?? path.basename(params.source));
   const dir = path.join(params.workspaceDir, ...params.relativeDir.split("/"));
   for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt++) {

@@ -111,7 +111,9 @@ export async function importInboundMedia(params: ImportInboundMediaParams): Prom
         workspaceDir: destination.workspaceDir,
         relativeDir: destination.relativeDir,
         maxBytes,
-        ...(destination.uploadLimits ? { quota: { limits: destination.uploadLimits, agentId: params.agentId } } : {}),
+        ...(destination.uploadLimits
+          ? { quota: { limits: destination.uploadLimits, agentId: params.agentId }, refuseLinkedFolders: true }
+          : {}),
       });
       if (!placed.ok) {
         // A jailed agent's quota is full: the file stays in the media store,
