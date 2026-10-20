@@ -161,9 +161,11 @@
   overflow-wrap: anywhere;
   color: var(--uc-muted-fg);
 }
+/* A value wraps as an answered card's does (components.css, .uc-field-answer): at its spaces and hyphens, and a word
+   too long for the column (a key, a token) breaks only where it would overflow */
 .ui-card .uc-response-value {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-weight: 500;
 }
 .ui-card .uc-response-value[data-whole] {

@@ -405,8 +405,15 @@ describe("the faults from the live run on mai", () => {
     // A long label wraps in its own column, at most a third of the receipt, and a long value in its own (the phone's
     // 304 px receipt gave a 34-character question half the width and the value a word a line).
     expect(block(chat, ".ui-card .uc-response-label {")).toMatch(/max-width:\s*10rem/);
-    expect(block(chat, ".ui-card .uc-response-value {")).toMatch(/overflow-wrap:\s*anywhere/);
     expect(block(chat, ".ui-card .uc-response-value[data-whole] {")).toMatch(/grid-column:\s*1 \/ -1/);
+  });
+
+  it("wraps a receipt's value as an answered card wraps its answer: at its spaces and hyphens, a long token only where it would overflow (operator, 2026-10-20)", () => {
+    const wrapOf = (text: string, selector: string) => block(text, selector).match(/overflow-wrap:\s*([a-z-]+)/)?.[1];
+    const value = block(stripped["chat.css"], ".ui-card .uc-response-value {");
+    expect(value).toMatch(/overflow-wrap:\s*break-word/);
+    expect(value).not.toMatch(/anywhere|break-all|word-break|hyphens:\s*auto/);
+    expect(wrapOf(stripped["chat.css"], ".ui-card .uc-response-value {")).toBe(wrapOf(stripped["components.css"], ".ui-card .uc-field-answer {"));
   });
 
   it("draws a secret's marker in the sheet the chat and the card both load, so the receipt and the answered card draw it alike (operator, 2026-10-20)", () => {
