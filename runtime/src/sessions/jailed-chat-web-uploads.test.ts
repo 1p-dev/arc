@@ -172,6 +172,11 @@ describe("a web upload in a chat with a jailed agent", () => {
       () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/b.pdf"), path: "attachments/../../outside.pdf" }),
     ],
     [
+      "an absolute path that spells attachments/",
+      () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/d.pdf"), path: "/attachments/2026/oct/20/d.pdf" }),
+    ],
+    ["a name that only begins like attachments/", () => uploaded(JAILED, "attachments-old/2026/oct/20/e.pdf")],
+    [
       "a file that is not there",
       () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/c.pdf"), path: "attachments/2026/oct/20/gone.pdf" }),
     ],

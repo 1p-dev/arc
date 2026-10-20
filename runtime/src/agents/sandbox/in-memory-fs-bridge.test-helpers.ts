@@ -1,4 +1,5 @@
 import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
 
 /**
@@ -12,7 +13,7 @@ export function inMemorySandboxBridge(
 ): SandboxFsBridge {
   // Paths are workspace-relative, or absolute under the host root the caller passes as `cwd`.
   const relative = (filePath: string, cwd?: string) => {
-    const inRoot = cwd && filePath.startsWith(`${cwd}/`) ? filePath.slice(cwd.length + 1) : filePath;
+    const inRoot = (cwd && path.isAbsolute(filePath) && relativeWithin(cwd, filePath, { realpath: false })) || filePath;
     return inRoot === "." ? "" : inRoot.replace(/^\.\//, "");
   };
   const readOnly = async (): Promise<never> => {

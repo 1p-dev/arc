@@ -6,6 +6,7 @@ import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace
 import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
 import { chatOperatorCopiesRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { placeInboundFile } from "../auto-reply/reply/inbound-media-placement.js";
+import { relativeWithin } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
@@ -87,7 +88,9 @@ export async function placeJailedChatWebUploads(params: {
 /** The copy's workspace-relative path, or null when the reference is not a web upload this may move. */
 async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: string): Promise<string | null> {
   const normalised = path.posix.normalize(refPath.replace(/\\/g, "/"));
-  if (!normalised.startsWith(`${WEB_CHAT_UPLOADS_DIR}/`)) {
+  // How the reference is WRITTEN, not where it leads: a file under
+  // `attachments/`, never the folder itself. Where it leads is judged below.
+  if (path.posix.isAbsolute(normalised) || !relativeWithin(WEB_CHAT_UPLOADS_DIR, normalised, { realpath: false })) {
     return null;
   }
   const source = containedPath(workspaceDir, normalised);
@@ -125,5 +128,7 @@ async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: st
  */
 async function isReallyUnder(dir: string, file: string): Promise<boolean> {
   const [realDir, realFile] = await Promise.all([fs.realpath(dir), fs.realpath(file)]).catch(() => [null, null]);
-  return realDir !== null && realFile !== null && realFile.startsWith(`${realDir}${path.sep}`);
+  // Both sides already resolved: the comparison stays lexical, and the file
+  // must be inside the folder, not the folder itself.
+  return realDir !== null && realFile !== null && Boolean(relativeWithin(realDir, realFile, { realpath: false }));
 }

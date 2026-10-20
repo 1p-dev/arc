@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import { resolveSandboxPath } from "../sandbox-paths.js";
 import {
   SandboxPathEscapeError,
@@ -115,8 +116,9 @@ export function createHostSandboxFsBridge(rootDir: string): SandboxFsBridge {
       const hostPath = resolvePath(filePath, cwd).hostPath!;
       const canonical = resolveSandboxHostPathViaExistingAncestor(hostPath);
       const realRoot = resolveSandboxHostPathViaExistingAncestor(root);
-      const relative = path.relative(realRoot, canonical);
-      if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      // Both sides already resolved through their links: compared as written.
+      const relative = relativeWithin(realRoot, canonical, { realpath: false });
+      if (relative === null) {
         throw new SandboxPathEscapeError(`Sandbox path escapes allowed mounts; cannot resolve: ${filePath}`);
       }
       return relative ? path.posix.join("/workspace", relative.split(path.sep).join("/")) : "/workspace";
