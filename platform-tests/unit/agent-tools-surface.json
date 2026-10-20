@@ -58,11 +58,12 @@
   ],
   "operator_notes": [
     "Operator notes",
-    "310b0fb3b74850e4",
+    "92c9ce7f9b2fc514",
     [
       "action",
       "content",
       "language",
+      "name",
       "revision",
       "section",
       "timezone"
