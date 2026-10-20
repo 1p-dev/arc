@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   formatHistoryMessageHeader,
-  historyMessageLabel,
+  historyMessageSpeaker,
   historyMessageText,
   isChatHistoryMessage,
   NON_TEXT_HISTORY_MESSAGE,
@@ -9,6 +9,7 @@ import {
   sanitizeHistoryMessage,
 } from "../../agents/tools/sessions-history-format.js";
 import {
+  fenceExternalSenderText,
   fencePublicChatListField,
   fencePublicChatText,
   publicChatMessageLabel,
@@ -272,12 +273,20 @@ const chatRead = defineMcpTool({
     const structuredRows = rows.map((message) => {
       const marker = readHistoryMarker(message);
       const text = clip(historyMessageText(message, false), "message");
-      const speaker = publicChatKey ? publicChatMessageLabel(message, publicChatKey) : historyMessageLabel(message);
+      // A stranger in an ordinary chat (a channel, an A2A link, a hook) is
+      // named by the chat's key and fenced too (review of A3, S2).
+      const ordinary = historyMessageSpeaker(message, args.chat);
+      const speaker = publicChatKey ? publicChatMessageLabel(message, publicChatKey) : ordinary.label;
       return {
         ...(marker ? { seq: marker.seq } : {}),
         speaker,
         // Cut first, fenced after, so no cut drops the fence's end.
-        text: publicChatKey ? fencePublicChatText(text, speaker, publicChatKey) : text,
+        text: publicChatKey
+          ? fencePublicChatText(text, speaker, publicChatKey)
+          : ordinary.untrusted
+            ? fenceExternalSenderText(text, speaker, args.chat)
+            : text,
+        ...(publicChatKey || ordinary.untrusted ? { fenced: true } : {}),
         ...(marker?.ts === undefined ? {} : { ts: marker.ts }),
       };
     });
@@ -285,11 +294,11 @@ const chatRead = defineMcpTool({
     const more = cursor < (page.latestSeq ?? cursor);
     const lines = [
       `Chat ${args.chat}: ${rows.length === 0 ? "no new messages" : `${rows.length} message${rows.length === 1 ? "" : "s"}`}.`,
-      ...(publicChatKey ? [UNTRUSTED_CHAT_NOTICE] : []),
+      ...(structuredRows.some((row) => row.fenced) ? [UNTRUSTED_CHAT_NOTICE] : []),
       "",
       ...rows.map(
         (message, index) =>
-          `${formatHistoryMessageHeader(message, publicChatKey ? structuredRows[index].speaker : undefined)}\n${structuredRows[index].text}\n`,
+          `${formatHistoryMessageHeader(message, structuredRows[index].speaker)}\n${structuredRows[index].text}\n`,
       ),
       more
         ? `More follows: chat_read with after ${cursor}.`

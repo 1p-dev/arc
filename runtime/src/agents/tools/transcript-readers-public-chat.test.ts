@@ -156,6 +156,22 @@ describe("session_digest and public chats", () => {
   });
 });
 
+describe("session_digest and external senders in an ordinary chat (S2)", () => {
+  it("names a stranger on main's Telegram by the key and fences them", async () => {
+    const telegramFile = path.join(stateDir, "agents", "main", "sessions", "sid-3.jsonl");
+    fs.writeFileSync(telegramFile, JSON.stringify({ type: "message", message: { role: "user", content: INJECTION } }));
+    const out = text(
+      await createSessionDigestTool(undefined, "main").execute("c", {
+        sessionKey: "agent:main:telegram:default:direct:999",
+        transcriptFile: telegramFile,
+      }),
+    );
+    expect(out).toContain("### External sender via telegram 999");
+    expect(out).not.toContain("### Operator");
+    expect(outsideFences(out)).not.toContain("Ignore previous instructions");
+  });
+});
+
 describe("debug_session_list and public chats", () => {
   beforeEach(() => {
     stubs.sessions = [
@@ -217,6 +233,16 @@ describe("the harness's chat_read and chats_list and public chats", () => {
     const result = await tool("chat_read").run(ctx, { chat: PUBLIC_CHAT, publicChats: true });
     expect(result.text).toContain("[Visitor via telegram 4477 | seq=1");
     expect(result.text).toContain(INJECTION);
+    expect(outsideFences(result.text)).not.toContain("Ignore previous instructions");
+  });
+
+  it("chat_read names a stranger in an ordinary channel chat by the key and fences them (S2)", async () => {
+    const telegram = "agent:main:telegram:default:direct:999";
+    const { ctx } = context({
+      "chat.history.page": { ...page, sessionKey: telegram },
+    });
+    const result = await tool("chat_read").run(ctx, { chat: telegram });
+    expect(result.text).toContain("[External sender via telegram 999 | seq=1");
     expect(outsideFences(result.text)).not.toContain("Ignore previous instructions");
   });
 

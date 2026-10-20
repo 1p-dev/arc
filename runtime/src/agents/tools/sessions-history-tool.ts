@@ -4,7 +4,11 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { capArrayByJsonBytes } from "../../gateway/session-utils.fs.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
-import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../sessions/public-chat.js";
+import {
+  PUBLIC_CHATS_PARAM,
+  PUBLIC_CHATS_PARAM_DESCRIPTION,
+  UNTRUSTED_CHAT_NOTICE,
+} from "../../sessions/public-chat.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, textResult } from "./common.js";
@@ -19,6 +23,7 @@ import {
 } from "./sessions-helpers.js";
 import {
   formatHistoryMessage,
+  historyMessageSpeaker,
   type HistoryMarker,
   type HistorySanitizeOptions,
   historyMessageText,
@@ -30,8 +35,10 @@ import {
   sanitizeHistoryMessage,
 } from "./sessions-history-format.js";
 import {
+  fenceExternalSenderSummaryRow,
   fencePublicChatSummaryRow,
   projectedSpeaker,
+  projectExternalSenderMessage,
   projectPublicChatMessage,
   publicChatHeaderLine,
   publicChatMarker,
@@ -370,10 +377,10 @@ function formatChatHistoryPayload(
     bytes: number;
   },
   includeTools: boolean,
-  /** A public chat: its opening line, and each message's speaker as projected. */
-  publicChat?: { header: string },
+  /** The line a chat with fenced messages opens with (a public chat's, or the fence notice). */
+  fencedHeader?: string,
 ): string {
-  const lines = [`Session: ${payload.sessionKey}`, ...(publicChat ? [publicChat.header] : [])];
+  const lines = [`Session: ${payload.sessionKey}`, ...(fencedHeader ? [fencedHeader] : [])];
   const page = payload.page;
   if (page) {
     const firstSeq = typeof page.firstSeq === "number" ? page.firstSeq : "?";
@@ -406,7 +413,8 @@ function formatChatHistoryPayload(
   }
   lines.push("");
   for (const message of payload.messages) {
-    lines.push(formatHistoryMessage(message, includeTools, publicChat ? projectedSpeaker(message) : undefined));
+    // A message this tool projected names its speaker; any other is labelled as usual.
+    lines.push(formatHistoryMessage(message, includeTools, projectedSpeaker(message)));
     lines.push("");
   }
   return lines.join("\n").trimEnd();
@@ -484,6 +492,7 @@ function historySummaryRowLabel(row: HistorySummaryRow): string {
 function formatSummaryHistoryPayload(payload: {
   sessionKey: string;
   publicChat?: { agentId: string; notice: string; header: string };
+  fencedHeader?: string;
   rows: HistorySummaryRow[];
   page?: Record<string, unknown>;
   actions: Record<string, HistoryToolInvocation>;
@@ -496,7 +505,7 @@ function formatSummaryHistoryPayload(payload: {
 }): string {
   const lines = [
     `Session summary: ${payload.sessionKey}`,
-    ...(payload.publicChat ? [payload.publicChat.header] : []),
+    ...(payload.fencedHeader ? [payload.fencedHeader] : []),
     `${payload.rows.length} rows · ${payload.bytes} bytes · excerpts up to ${SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS} characters`,
     `Expand any row with the exact ${SESSIONS_HISTORY_TOOL_NAME} invocation shown beneath it.`,
   ];
@@ -926,16 +935,29 @@ export function createSessionsHistoryTool(opts?: {
       const contentTruncated = sanitizedMessages.some((entry) => entry.truncated);
       const contentRedacted = sanitizedMessages.some((entry) => entry.redacted);
       const sanitizedItems = sanitizedMessages.map((entry) => entry.message);
+      // An ordinary chat's stranger: a user row naming nobody, in a chat on a
+      // channel, an A2A link or a hook, is an external sender's, fenced (S2).
+      const speakerOf = (message: unknown) => historyMessageSpeaker(message, resolvedKey);
+      const strangersFenced = !publicChat && sanitizedItems.some((message) => speakerOf(message).untrusted);
       const projectedItems =
         outputFormat === "summary"
           ? sanitizedItems.map((message) => {
               const row = buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools });
               // The excerpt is cut first and fenced after, so no cut drops the fence's end.
-              return publicChat ? fencePublicChatSummaryRow(row, message, resolvedKey) : row;
+              if (publicChat) {
+                return fencePublicChatSummaryRow(row, message, resolvedKey);
+              }
+              const speaker = speakerOf(message);
+              return speaker.untrusted ? fenceExternalSenderSummaryRow(row, speaker.label, resolvedKey) : row;
             })
-          : publicChat
-            ? sanitizedItems.map((message) => projectPublicChatMessage(message, resolvedKey))
-            : sanitizedItems;
+          : sanitizedItems.map((message) => {
+              if (publicChat) {
+                return projectPublicChatMessage(message, resolvedKey);
+              }
+              const speaker = speakerOf(message);
+              return speaker.untrusted ? projectExternalSenderMessage(message, resolvedKey, speaker.label) : message;
+            });
+      const fencedHeader = publicChat?.header ?? (strangersFenced ? UNTRUSTED_CHAT_NOTICE : undefined);
       const readOutputMarker = outputFormat === "summary" ? readHistorySummaryMarker : readHistoryMarker;
       const retainOldest = Boolean(aroundEntry || turnRange || range || cursor?.direction === "after");
       let cappedMessages = capHistoryItemsByDirection(projectedItems, maxBytes, retainOldest);
@@ -1036,6 +1058,7 @@ export function createSessionsHistoryTool(opts?: {
         const payload = {
           sessionKey: displayKey,
           ...(publicChat ? { publicChat } : {}),
+          ...(fencedHeader ? { fencedHeader } : {}),
           format: "summary" as const,
           excerptLimitChars: SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS,
           rows: hardened.items as HistorySummaryRow[],
@@ -1053,6 +1076,7 @@ export function createSessionsHistoryTool(opts?: {
       const payload = {
         sessionKey: displayKey,
         ...(publicChat ? { publicChat: { agentId: publicChat.agentId, notice: publicChat.notice } } : {}),
+        ...(strangersFenced ? { notice: UNTRUSTED_CHAT_NOTICE } : {}),
         messages: hardened.items,
         ...(page ? { page } : {}),
         truncated: droppedMessages || contentTruncated || hardened.hardCapped,
@@ -1062,7 +1086,7 @@ export function createSessionsHistoryTool(opts?: {
         bytes: hardened.bytes,
       };
       return outputFormat === "chat"
-        ? textResult(formatChatHistoryPayload(payload, includeTools, publicChat), payload)
+        ? textResult(formatChatHistoryPayload(payload, includeTools, fencedHeader), payload)
         : jsonResult(payload);
     },
   };

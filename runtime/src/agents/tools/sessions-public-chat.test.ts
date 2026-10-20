@@ -135,6 +135,40 @@ describe("sessions_history and public chats", () => {
   });
 });
 
+describe("sessions_history and external senders in an ordinary chat (review of A3, S2)", () => {
+  const TELEGRAM = "agent:main:telegram:default:direct:999";
+  const rows = [
+    { role: "user", content: INJECTION, __playerOne: { id: "t-1", seq: 1 } },
+    { role: "assistant", content: "Who is this?", __playerOne: { id: "t-2", seq: 2 } },
+  ];
+
+  it("names a user row that names nobody by the chat's channel and sender, and fences it", async () => {
+    const { tool } = historyTool("agent:main:main", { messages: rows, found: true });
+    const out = text(await tool.execute("x1", { sessionKey: TELEGRAM }));
+    expect(out).toContain("[External sender via telegram 999 | seq=1 entryId=t-1]");
+    expect(out).not.toContain("[User |");
+    expect(out).toContain("[Agent | seq=2 entryId=t-2]\nWho is this?");
+    expect(outsideFences(out)).not.toContain("Ignore previous instructions");
+  });
+
+  it("does the same in the summary and json formats", async () => {
+    const { tool } = historyTool("agent:main:main", { messages: rows, found: true });
+    const summary = text(await tool.execute("x2", { sessionKey: TELEGRAM, format: "summary" }));
+    expect(summary).toContain("[External sender via telegram 999 |");
+    expect(outsideFences(summary)).not.toContain("Ignore previous instructions");
+    const json = text(await tool.execute("x3", { sessionKey: TELEGRAM, format: "json" }));
+    expect(JSON.parse(json).messages[0].speaker).toBe("External sender via telegram 999");
+    expect(outsideFencesInJson(json)).not.toContain("Ignore previous instructions");
+  });
+
+  it("leaves the operator's own web chat as it was", async () => {
+    const { tool } = historyTool("agent:main:main", { messages: rows, found: true });
+    const out = text(await tool.execute("x4", { sessionKey: MAIN_CHAT }));
+    expect(out).toContain("[User | seq=1 entryId=t-1]");
+    expect(out).not.toContain("EXTERNAL_UNTRUSTED_CONTENT");
+  });
+});
+
 describe("session_reports and public chats", () => {
   const reports = [
     {

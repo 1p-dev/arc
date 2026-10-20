@@ -57,8 +57,8 @@ export function publicChatMessageLabel(message: unknown, sessionKey: string): st
   );
 }
 
-function fenceFrom(label: string, sessionKey: string): string {
-  return chatFenceSender({ label, agentId: resolveAgentIdFromSessionKey(sessionKey), publicChat: true });
+function fenceFrom(label: string, sessionKey: string, publicChat = true): string {
+  return chatFenceSender({ label, agentId: resolveAgentIdFromSessionKey(sessionKey), publicChat });
 }
 
 function fenceBlock(block: unknown, fence: (text: string) => string): unknown {
@@ -90,12 +90,24 @@ function fenceBlock(block: unknown, fence: (text: string) => string): unknown {
  * its text fenced, and only the fields in `KEPT_FIELDS`.
  */
 export function projectPublicChatMessage(message: unknown, sessionKey: string): unknown {
+  return projectFencedMessage(message, sessionKey, publicChatMessageLabel(message, sessionKey), true);
+}
+
+/**
+ * One stranger's message in an ordinary chat (an external sender on a channel
+ * the operator's agent answers, review of A3, S2), the same way: `speaker` as
+ * the caller decided it, its text fenced, only the platform's own fields kept.
+ */
+export function projectExternalSenderMessage(message: unknown, sessionKey: string, speaker: string): unknown {
+  return projectFencedMessage(message, sessionKey, speaker, false);
+}
+
+function projectFencedMessage(message: unknown, sessionKey: string, speaker: string, publicChat: boolean): unknown {
   const record = historyRecord(message);
   if (!record) {
     return message;
   }
-  const speaker = publicChatMessageLabel(record, sessionKey);
-  const fence = (text: string) => fenceChatText(text, fenceFrom(speaker, sessionKey));
+  const fence = (text: string) => fenceChatText(text, fenceFrom(speaker, sessionKey, publicChat));
   const kept: Record<string, unknown> = {};
   for (const field of KEPT_FIELDS) {
     if (record[field] !== undefined) {
@@ -111,11 +123,21 @@ export function projectPublicChatMessage(message: unknown, sessionKey: string): 
     kept.text = fence(kept.text);
   }
   kept.speaker = speaker;
+  PROJECTED.add(kept);
   return kept;
 }
 
-/** The speaker `projectPublicChatMessage` stamped, for the chat format's header. */
+/** The messages this module projected: only their `speaker` is the platform's word. */
+const PROJECTED = new WeakSet<object>();
+
+/**
+ * The speaker a projection here stamped, for the chat format's header;
+ * undefined for any message this module did not make, whatever fields it has.
+ */
 export function projectedSpeaker(message: unknown): string | undefined {
+  if (!message || typeof message !== "object" || !PROJECTED.has(message)) {
+    return undefined;
+  }
   const speaker = historyRecord(message)?.speaker;
   return typeof speaker === "string" ? speaker : undefined;
 }
@@ -128,6 +150,20 @@ export function fencePublicChatSummaryRow<T extends { excerpt: string }>(
 ): T & { speaker: string } {
   const speaker = publicChatMessageLabel(message, sessionKey);
   return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey)) };
+}
+
+/** A summary row of an external sender's message in an ordinary chat: named, its excerpt fenced. */
+export function fenceExternalSenderSummaryRow<T extends { excerpt: string }>(
+  row: T,
+  speaker: string,
+  sessionKey: string,
+): T & { speaker: string } {
+  return { ...row, speaker, excerpt: fenceChatText(row.excerpt, fenceFrom(speaker, sessionKey, false)) };
+}
+
+/** An external sender's text in an ordinary chat, fenced, said to be from `speaker`. */
+export function fenceExternalSenderText(text: string, speaker: string, sessionKey: string): string {
+  return fenceChatText(text, fenceFrom(speaker, sessionKey, false));
 }
 
 /** One piece of a public chat's text, fenced, said to be from `speaker`. */

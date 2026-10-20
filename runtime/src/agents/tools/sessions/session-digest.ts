@@ -30,7 +30,8 @@ import {
 } from "../../../sessions/system-entry-reader.js";
 import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
 import { SessionDigestInput } from "../registry/tool-schemas.js";
-import { fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
+import { historyMessageSpeaker } from "../sessions-history-format.js";
+import { fenceExternalSenderText, fencePublicChatText, publicChatMessageLabel } from "../sessions-public-chat.js";
 import { gateChatRead } from "../transcript-read-gate.js";
 
 // ---------------------------------------------------------------------------
@@ -74,6 +75,8 @@ function buildDigest(
   maxChars: number,
   /** A public chat's key: each speaker named by the platform, each text fenced (audit item A3). */
   publicChatKey?: string,
+  /** The chat's key, when known: a stranger on a channel is named by it and fenced (review of A3, S2). */
+  sessionKey?: string,
 ): { text: string; truncated: boolean; messageCount: number } {
   const lines: string[] = [];
   let charCount = 0;
@@ -102,17 +105,28 @@ function buildDigest(
       continue;
     }
 
+    const external =
+      !publicChatKey && !systemEntry && msg.role === "user" && isOperatorMessage(msg) && sessionKey
+        ? historyMessageSpeaker(msg, sessionKey)
+        : undefined;
     const label = publicChatKey
       ? publicChatMessageLabel(msg, publicChatKey)
-      : systemEntry
-        ? systemEntryLabel(msg)
-        : msg.role !== "user"
-          ? "Assistant"
-          : isOperatorMessage(msg)
-            ? "Operator"
-            : userSpeakerLabel(msg);
-    // A public chat's text is fenced after any cut, so no cut drops the fence's end.
-    const shown = (value: string) => (publicChatKey ? fencePublicChatText(value, label, publicChatKey) : value);
+      : external?.untrusted
+        ? external.label
+        : systemEntry
+          ? systemEntryLabel(msg)
+          : msg.role !== "user"
+            ? "Assistant"
+            : isOperatorMessage(msg)
+              ? "Operator"
+              : userSpeakerLabel(msg);
+    // Fenced after any cut, so no cut drops the fence's end.
+    const shown = (value: string) =>
+      publicChatKey
+        ? fencePublicChatText(value, label, publicChatKey)
+        : external?.untrusted && sessionKey
+          ? fenceExternalSenderText(value, label, sessionKey)
+          : value;
     const block = `### ${label}\n\n${shown(text)}\n`;
 
     if (charCount + block.length > maxChars) {
@@ -261,7 +275,7 @@ export function createSessionDigestTool(callerSessionKey: string | undefined, re
         roles: ["user", "assistant"], // Skip system and tool at the read level
       });
 
-      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars, publicChatKey);
+      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars, publicChatKey, sessionKey);
 
       if (!text) {
         return {

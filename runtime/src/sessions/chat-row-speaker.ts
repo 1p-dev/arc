@@ -57,7 +57,7 @@ export type ChatRowSpeaker = {
 };
 
 /** Where a chat's user rows come from, read off its key. */
-type ChatOrigin =
+export type ChatOrigin =
   | { kind: "operator_surface" }
   | { kind: "subagent" }
   | { kind: "cron" }
@@ -71,7 +71,7 @@ function keyRest(sessionKey: string): string[] {
   return parts[0]?.toLowerCase() === "agent" ? parts.slice(2) : parts;
 }
 
-function chatOrigin(sessionKey: string): ChatOrigin {
+export function chatOrigin(sessionKey: string): ChatOrigin {
   if (isSubagentSessionKey(sessionKey)) {
     return { kind: "subagent" };
   }
@@ -100,6 +100,18 @@ function chatOrigin(sessionKey: string): ChatOrigin {
 function via(channel?: string, identity?: string): string {
   const where = [channel, identity].filter(Boolean).join(" ");
   return where ? ` via ${where}` : "";
+}
+
+/**
+ * The label for a user row whose message names nobody (no team-chat, peer or
+ * local-source provenance) in a chat where strangers write: a channel, an A2A
+ * link or an inbound hook. Undefined for any other chat, where such a row is
+ * the operator's. The key cannot say whether the sender is the operator on
+ * their own phone, so it never says so.
+ */
+export function externalSenderLabel(sessionKey: string): string | undefined {
+  const origin = chatOrigin(sessionKey);
+  return origin.kind === "external" ? `external sender${via(origin.channel, origin.identity)}` : undefined;
 }
 
 /**
@@ -161,7 +173,7 @@ export function chatRowSpeaker(params: {
     case "cron":
       return make("scheduled_job", "scheduled job");
     case "external":
-      return make("external", `external sender${via(origin.channel, origin.identity)}`, origin);
+      return make("external", externalSenderLabel(params.sessionKey) ?? "external sender", origin);
     case "operator_surface":
       return make("operator", "operator");
   }
