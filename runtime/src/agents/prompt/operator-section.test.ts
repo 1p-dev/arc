@@ -58,7 +58,8 @@ afterEach(() => {
   }
 });
 
-const UNNAMED = "The operator has not given their name yet, so they go by Player One until they do.";
+const UNNAMED =
+  "The operator has not given their name yet, so they go by Player One until they do; when they tell you it, put it on their card with `operator_notes` (`set_name`).";
 
 describe("buildOperatorPromptBlock", () => {
   it("renders nothing before the gateway registered the card", () => {

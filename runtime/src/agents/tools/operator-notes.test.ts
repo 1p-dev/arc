@@ -1,7 +1,8 @@
 /**
- * `operator_notes`: read, replace a section, append, and set the time zone,
- * against the real store in memory. Revision-checked, size-capped, strict on
- * the zone, and refused to a jailed agent and in a hosted chat.
+ * `operator_notes`: read, replace a section, append, and set the name, the
+ * time zone and the language, against the real store in memory.
+ * Revision-checked, size-capped, strict on the zone, and refused to a jailed
+ * agent and in a hosted chat.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -16,13 +17,18 @@ vi.mock("../../a2a/conversation/hosted-turn.js", () => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
+import { onContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import {
   agentNotesRevision,
   getContact,
   OPERATOR_AGENT_NOTES_MAX_BYTES,
   readOperatorCardNotes,
 } from "../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import {
+  ensureOperatorCard,
+  getOperatorIdentity,
+  OPERATOR_CARD_PLACEHOLDER_NAME,
+} from "../../flowdown/runtime/operator-card.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -197,6 +203,41 @@ describe("operator_notes", () => {
     expect(getContact(ensureOperatorCard().id)?.language).toBe("en");
   });
 
+  it("puts the operator's name on the card the moment they give it, and tells the open pages", async () => {
+    // The UI reads the card again when `contacts.changed` names it
+    // (`ui/src/contexts/OperatorIdentityContext.tsx`), so this write is what
+    // shows the name in the first-run chat before onboarding finishes.
+    const changed: string[] = [];
+    const stop = onContactsChanged(({ ids }) => changed.push(...ids));
+    try {
+      const cardId = ensureOperatorCard().id;
+      expect(getOperatorIdentity()).toMatchObject({ displayName: OPERATOR_CARD_PLACEHOLDER_NAME });
+      changed.length = 0;
+
+      expect(await call({ action: "set_name", name: "  Ada \n  Lovelace " })).toEqual({
+        status: "ok",
+        name: "Ada Lovelace",
+      });
+      expect(getOperatorIdentity()).toMatchObject({ displayName: "Ada Lovelace", name: "Ada Lovelace" });
+      expect(changed).toContain(cardId);
+
+      // Changed again, later in the same chat: the newest name replaces it.
+      changed.length = 0;
+      expect(await call({ action: "set_name", name: "Ada" })).toEqual({ status: "ok", name: "Ada" });
+      expect(getContact(cardId)?.displayName).toBe("Ada");
+      expect(changed).toContain(cardId);
+    } finally {
+      stop();
+    }
+  });
+
+  it("refuses set_name without a name and leaves the card as it was", async () => {
+    for (const name of [undefined, "", "   \n ", 42]) {
+      expect(await call({ action: "set_name", name })).toMatchObject({ status: "error", error: "missing_field" });
+    }
+    expect(getContact(ensureOperatorCard().id)?.displayName).toBe(OPERATOR_CARD_PLACEHOLDER_NAME);
+  });
+
   it("shows the browser's hint on a read while the card has no zone", async () => {
     setOperatorTimeZoneHint("Asia/Tokyo");
     expect(await call({ action: "read" })).toMatchObject({ timezone: null, timezoneHint: "Asia/Tokyo" });
@@ -211,18 +252,14 @@ describe("operator_notes", () => {
   });
 
   it("is refused to a jailed agent and in a chat another instance started, whatever the action", async () => {
-    for (const action of ["read", "append", "set_timezone", "set_language"]) {
-      const jailed = await call(
-        { action, content: "x", revision: "r", timezone: "Europe/Malta", language: "mt" },
-        { agentId: "jailed" },
-      );
+    for (const action of ["read", "append", "set_name", "set_timezone", "set_language"]) {
+      const params = { action, content: "x", revision: "r", name: "Mallory", timezone: "Europe/Malta", language: "mt" };
+      const jailed = await call(params, { agentId: "jailed" });
       expect(jailed).toMatchObject({ status: "error", error: "access_denied" });
-      const hosted = await call(
-        { action, content: "x", revision: "r", timezone: "Europe/Malta", language: "mt" },
-        { agentId: "main", sessionKey: "agent:main:a2a:abc123" },
-      );
+      const hosted = await call(params, { agentId: "main", sessionKey: "agent:main:a2a:abc123" });
       expect(hosted).toMatchObject({ status: "error", error: "access_denied" });
     }
+    expect(getContact(ensureOperatorCard().id)?.displayName).toBe(OPERATOR_CARD_PLACEHOLDER_NAME);
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("timezone");
     expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
     expect(readOperatorCardNotes(ensureOperatorCard().id)?.agentNotes).toBeNull();

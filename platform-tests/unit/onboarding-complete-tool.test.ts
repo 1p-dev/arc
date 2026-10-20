@@ -49,6 +49,8 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
 }));
 
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
+import { createOperatorNotesTool } from "../../runtime/src/agents/tools/operator-notes.js";
+import { onContactsChanged } from "../../runtime/src/flowdown/runtime/contact-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getContact,
@@ -245,6 +247,45 @@ describe("onboarding_complete fills the operator's card", () => {
     expect(workspaceFiles().some((file) => /user\.md$/iu.test(file))).toBe(false);
   });
 
+  it("shows the operator's name the moment they give it, before onboarding finishes, and finishing keeps it", async () => {
+    // The bug: the name went on the card only with onboarding_complete, so
+    // the app showed Player One until the site opened. The UI reads the card
+    // again whenever `contacts.changed` names it.
+    firstRunWorkspace();
+    const notesTool = createOperatorNotesTool({ agentId: "main", sessionKey: "agent:main:aa:onboarding" });
+    const changed: string[] = [];
+    const stop = onContactsChanged(({ ids }) => changed.push(...ids));
+    try {
+      expect(await notesTool.execute("t", { action: "set_name", name: "Ada Lovelace" })).toEqual({
+        status: "ok",
+        name: "Ada Lovelace",
+      });
+      expect(card()!.displayName).toBe("Ada Lovelace");
+      expect(changed).toContain(card()!.id);
+      // Onboarding is still open: no marker, the playbook still there.
+      expect(fs.existsSync(stateFile())).toBe(false);
+      expect(fs.readFileSync(path.join(ws, "BOOTSTRAP.md"), "utf-8")).toBe(bootstrap);
+
+      // Changed later in the same chat: shown at once as well.
+      changed.length = 0;
+      expect(await notesTool.execute("t", { action: "set_name", name: "Ada" })).toEqual({ status: "ok", name: "Ada" });
+      expect(card()!.displayName).toBe("Ada");
+      expect(changed).toContain(card()!.id);
+    } finally {
+      stop();
+    }
+
+    // The finish fills everything else and keeps the name already there.
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    const out = payload(await t.execute("t", { name: "Maple", emoji: "🍁", operator: { ...facts, name: "Ada" } }));
+    expect(out).toMatchObject({
+      ok: true,
+      deleted: ["BOOTSTRAP.md"],
+      operatorCard: { set: ["language", "timezone", "notes"], kept: ["name"] },
+    });
+    expect(card()).toMatchObject({ displayName: "Ada", language: "it", timezone: "Europe/Rome" });
+  });
+
   it("refuses to finish the first-run chat without a language, and changes nothing", async () => {
     firstRunWorkspace();
     setOperatorLanguageHintForTests("it-IT");
@@ -382,5 +423,12 @@ describe("onboarding_complete fills the operator's card", () => {
     // The card is written by the finishing call, not by separate writes a model can skip.
     expect(bootstrap).not.toContain("contacts_manage");
     expect(bootstrap).not.toContain("set_timezone");
+    expect(bootstrap).not.toContain("set_language");
+    // Except the name, which goes on the card the moment they give it, so the
+    // app shows it during onboarding, and again whenever they change it; the
+    // finishing call still fills it if that write never happened.
+    const theirName = bootstrap.split("3. **Their name.**")[1]?.split("4. **Their time zone.**")[0] ?? "";
+    expect(theirName).toContain("`operator_notes` `set_name`");
+    expect(theirName).toContain("If they give their name later in this chat, or change it, set it again");
   });
 });

@@ -4,15 +4,22 @@
  * (operator ruling, 2026-09-23: "it's not per-agent anyway, it's
  * per-operator").
  *
- * READ, REPLACE A SECTION, APPEND, and the operator's time zone and language.
- * Every write is revision-checked (the revision a read returned, so two agents
- * cannot overwrite each other), size-capped (`OPERATOR_AGENT_NOTES_MAX_BYTES`),
+ * READ, REPLACE A SECTION, APPEND, and the operator's name, time zone and
+ * language. Every notes write is revision-checked (the revision a read
+ * returned, so two agents cannot overwrite each other), size-capped
+ * (`OPERATOR_AGENT_NOTES_MAX_BYTES`),
  * and checked by the store before anything is stored (`updateContact`): the
  * same refusals the operator's own page meets. The time zone takes only a
  * canonical IANA name (`infra/iana-time-zone.ts`) and the language only an
  * ISO 639-1 code the voice-note transcriber accepts
  * (`infra/speech-language.ts`); anything else is refused with the expected
  * form and the nearest valid values.
+ *
+ * THE NAME, THE MOMENT IT IS GIVEN. `set_name` puts it on the card at once
+ * (`setOperatorName`), and the app shows it as soon as the card changes, the
+ * first-run chat included: until it had this, the first-run chat could only
+ * hand the name to `onboarding_complete`, so the operator stayed Player One
+ * on screen until the site opened.
  *
  * NEVER A SANDBOXED AGENT'S, AND NEVER IN A CHAT ANOTHER INSTANCE STARTED. The
  * tool policy keeps it off every jailed agent (it is in `TOOLS_ANY_ACTIVE`,
@@ -28,7 +35,7 @@ import {
   readOperatorCardNotes,
   updateContact,
 } from "../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import { ensureOperatorCard, operatorNameFromText, setOperatorName } from "../../flowdown/runtime/operator-card.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
@@ -193,12 +200,15 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
     description:
-      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's time zone and language. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
     parameters: {
       type: "object",
       required: ["action"],
       properties: {
-        action: { type: "string", enum: ["read", "replace_section", "append", "set_timezone", "set_language"] },
+        action: {
+          type: "string",
+          enum: ["read", "replace_section", "append", "set_name", "set_timezone", "set_language"],
+        },
         section: {
           type: "string",
           description:
@@ -212,6 +222,10 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
         revision: {
           type: "string",
           description: "replace_section and append: the revision from your last read.",
+        },
+        name: {
+          type: "string",
+          description: "set_name: what the operator asked to be called, as their card should show it.",
         },
         timezone: {
           type: "string",
@@ -238,6 +252,13 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
       const action = params.action;
       if (action === "read") {
         return { status: "ok", ...readState().view };
+      }
+      if (action === "set_name") {
+        const name = typeof params.name === "string" ? operatorNameFromText(params.name) : undefined;
+        if (!name) {
+          return refuse("missing_field", "name is required: what the operator asked to be called.");
+        }
+        return { status: "ok", name: setOperatorName(name).displayName };
       }
       if (action === "set_timezone") {
         const hint = readOperatorTimeZoneHint();
@@ -281,7 +302,10 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
         return { status: "ok", language: languageCheck.language, name: speechLanguageName(languageCheck.language) };
       }
       if (action !== "replace_section" && action !== "append") {
-        return refuse("invalid_action", "action must be read, replace_section, append, set_timezone or set_language.");
+        return refuse(
+          "invalid_action",
+          "action must be read, replace_section, append, set_name, set_timezone or set_language.",
+        );
       }
       const revision = typeof params.revision === "string" ? params.revision : "";
       if (!revision) {

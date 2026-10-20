@@ -105,6 +105,16 @@ export function operatorCardName(card: Pick<Contact, "displayName">): string | u
 }
 
 /**
+ * A name the operator gave, as the card holds it: one line with runs of
+ * whitespace collapsed, since it is shown in chats and read out to
+ * connections. Undefined when nothing is left. Every writer of the operator's
+ * name takes it through this.
+ */
+export function operatorNameFromText(text: string): string | undefined {
+  return text.replace(/\s+/gu, " ").trim() || undefined;
+}
+
+/**
  * Who the operator is, for every runtime reader: the one accessor. The chat's
  * user row, the sidebar, the A2A wire's human author and the Admin > User link
  * all read the operator through this (or its RPC, `contacts.operator.get`),
@@ -148,6 +158,20 @@ export function getOperatorIdentity(): OperatorIdentity {
     ...(card.avatarRef ? { avatarRef: card.avatarRef } : {}),
     ...(card.timezone ? { timezone: card.timezone } : {}),
   };
+}
+
+/**
+ * Put the name the operator asked to be called on their card, the moment they
+ * give it, replacing whatever it held: the operator's own word is the newest
+ * fact. Written through `updateContact`, which emits `contacts.changed` for
+ * the card; the UI reads the card again on that event, so the chat's user row
+ * and the sidebar show the name at once, in the first-run chat as anywhere
+ * else. Takes a name already through `operatorNameFromText`. Answers who the
+ * operator now is.
+ */
+export function setOperatorName(name: string): OperatorIdentity {
+  updateContact(ensureOperatorCard().id, { displayName: name });
+  return getOperatorIdentity();
 }
 
 /**

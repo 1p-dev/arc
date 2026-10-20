@@ -26,6 +26,11 @@
  * already has is kept and reported, so an instance whose card is already
  * filled (restored, migrated or set by hand) keeps it.
  *
+ * THE NAME IS USUALLY THERE ALREADY. The first-run chat puts the operator's
+ * name on the card the moment they give it (`operator_notes` `set_name`), so
+ * the app shows it at once rather than when the site opens; here it is kept,
+ * and filled only when that write never happened.
+ *
  * THE LANGUAGE IS REQUIRED to finish the first-run chat (`BOOTSTRAP.md`): the
  * chat is held in some language, and a card without one leaves every short
  * voice note to the transcriber's guess. Refused as `language_required`
@@ -64,7 +69,7 @@ import {
   type UpdateContactInput,
   updateContact,
 } from "../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard, operatorCardName } from "../../flowdown/runtime/operator-card.js";
+import { ensureOperatorCard, operatorCardName, operatorNameFromText } from "../../flowdown/runtime/operator-card.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
@@ -177,9 +182,9 @@ export function checkOnboardingOperator(value: unknown): { ok: true; facts: Onbo
   if (!name.ok) {
     return name;
   }
-  if (name.text) {
-    // One line: the card's name is shown in chats and read out to connections.
-    facts.name = name.text.replace(/\s+/gu, " ").trim();
+  const operatorName = name.text ? operatorNameFromText(name.text) : undefined;
+  if (operatorName) {
+    facts.name = operatorName;
   }
 
   const language = optionalText(input.language, "language");

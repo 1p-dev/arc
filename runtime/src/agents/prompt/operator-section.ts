@@ -85,12 +85,13 @@ function operatorLanguageSentence(language: string | undefined): string {
 /**
  * Who the operator is, in the operator's own chats: their name, or Player One
  * while their card has none (operator ruling, 2026-10-16). Said as a default,
- * so an agent knows the name is still theirs to give.
+ * so an agent knows the name is still theirs to give, with the write that
+ * shows it everywhere the moment they give it.
  */
 function operatorNameSentence(name: string | undefined): string {
   return name
     ? `The operator is ${name}.`
-    : `The operator has not given their name yet, so they go by ${DEFAULT_OPERATOR_NAME} until they do.`;
+    : `The operator has not given their name yet, so they go by ${DEFAULT_OPERATOR_NAME} until they do; when they tell you it, put it on their card with \`operator_notes\` (\`set_name\`).`;
 }
 
 /** The heading the card's notes sit under in a non-sandboxed agent's prompt. */

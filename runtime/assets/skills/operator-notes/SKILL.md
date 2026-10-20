@@ -1,8 +1,8 @@
 ---
 name: operator-notes
-description: "Keep what every agent here knows about the operator on their contact card: the notes, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves, asks you to remember or forget it, or their time zone or language is missing or wrong."
+description: "Keep what every agent here knows about the operator on their contact card: the notes, their name, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves, tells you what to call them, asks you to remember or forget it, or their time zone or language is missing or wrong."
 tier: deferred
-tags: [operator, notes, profile, preferences, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
+tags: [operator, notes, profile, preferences, name, call-me, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
 metadata: { "player-one": { "emoji": "🪪" } }
 ---
 
@@ -17,6 +17,7 @@ The notes live on the operator's own contact card, once for the whole instance, 
 - `read`: the notes, their `revision`, the section headings, the size against `maxBytes`, the card's `timezone` and `language`, and the browser's `timezoneHint` and `languageHint` (guesses from their browser, never the card's).
 - `replace_section`: `section` (a heading's text, any level) and `content` (the new body, without the heading). A heading that is not there is added at the end as `##`. Two sections with the same heading are refused (`not_unique`).
 - `append`: `content`, added at the end.
+- `set_name`: `name`, what they asked to be called, as their card should show it.
 - `set_timezone`: `timezone`, a canonical IANA name such as `Europe/Malta`.
 - `set_language`: `language`, a two-letter ISO 639-1 code such as `en` or `mt`.
 
@@ -27,6 +28,10 @@ The notes live on the operator's own contact card, once for the whole instance, 
 Lasting facts and choices about the operator that any agent would act on: how they like to be addressed, their role and organisation, the people they work with, how they want answers shaped, standing do's and don'ts. Keep them short, current and grouped under headings; replace a section rather than appending a contradiction. Work history, task state, one-off details and anything secret do not belong here: credentials go in the vault.
 
 The notes are the operator's own text. Change them when the operator asks or tells you something lasting, and say briefly what you recorded.
+
+## The name
+
+The card's name is how the operator appears everywhere: their own messages in every chat, the sidebar, and to the agents and people they connect with. Until they give one they go by Player One. When they tell you what to call them, or ask to be called something else, set it with `set_name` straight away, in the first-run chat as in any other: the app shows it the moment it is set. A full name and a shorter one to use both belong in the notes' About section; the card takes the one they want shown.
 
 ## The time zone
 
