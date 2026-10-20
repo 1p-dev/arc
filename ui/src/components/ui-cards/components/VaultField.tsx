@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useContext, useRef, useState } from "react
 import { AnimatePresence, motion } from "framer-motion";
 
 import { SecretAnswer } from "../chat/SecretAnswer";
+import { vaultFieldTakesLongText } from "../host/canon";
 import { SuccessTick } from "./Button";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
@@ -37,7 +38,7 @@ export type VaultFieldProps = {
   description?: string;
   required?: boolean;
   placeholder?: string;
-  /** TextField's shape of the text: `longText` is a secret of several lines, taken by paste or from a file (vault-block.tsx). */
+  /** TextField's shape of the text: `longText` is a secret of several lines, taken by paste or from a file (vault-block.tsx); left out, the field's own kind decides (the canon's `vaultFieldTakesLongText`). */
   variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
   persist?: VaultPersist;
@@ -58,7 +59,8 @@ export type VaultFieldProps = {
  * vault"; a capture the host refuses brings the input back with a line that
  * says so. No network and no vault logic live here.
  *
- * In the long shape (`variant: "longText"`) the control is the block of
+ * In the long shape (`variant: "longText"`, or no variant and a key,
+ * certificate or credential-file kind) the control is the block of
  * vault-block.tsx instead of the masked input, and the value waits in the
  * block's `SecretTextHold` (a private field no prop, state or developer panel
  * lists) until the form's submit takes it through the `take` the block binds;
@@ -74,7 +76,8 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const [stored, setStored] = useState(false);
   const [refused, setRefused] = useState(false);
   const captured = Boolean(props.value) || stored;
-  const block = props.variant === "longText";
+  // The long shape when the card asks for it, or when the field's kind is a key, a certificate or a credential file.
+  const block = vaultFieldTakesLongText(props);
   // The long shape's way to its value, bound by the block while it is drawn.
   const blockTake = useRef<(() => string) | null>(null);
   const bindBlock = useCallback((take: (() => string) | null) => {

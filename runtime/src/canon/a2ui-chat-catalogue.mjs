@@ -270,6 +270,32 @@ const VAULT_ITEM_KINDS = Object.freeze([
 ]);
 
 /**
+ * The vault kinds whose secrets span lines: a PEM key, a certificate, a
+ * credential file. A VaultField of one of them takes the long shape unless the
+ * card asks for `variant: "shortText"` (coordinator ruling, 2026-10-20), so a
+ * key no longer loses its line breaks because the variant was left out.
+ */
+export const VAULT_LONG_TEXT_KINDS = Object.freeze(["private-key", "certificate", "credential-bundle"]);
+
+/**
+ * Does this VaultField take its secret in the long shape (paste or file, every
+ * line kept)? Its `variant` when it names one, else its own `kind`. The kind
+ * its `persist` block saves the capture as does not decide: the platform's own
+ * forms file a one-line OAuth client secret as a `credential-bundle` there.
+ * The renderer draws the field by this, so a card stored before the ruling
+ * takes it too.
+ */
+export function vaultFieldTakesLongText(field) {
+  if (!field || typeof field !== "object") {
+    return false;
+  }
+  if (field.variant === "longText" || field.variant === "shortText") {
+    return field.variant === "longText";
+  }
+  return VAULT_LONG_TEXT_KINDS.includes(field.kind);
+}
+
+/**
  * The protocols a Link may open, and the only ones a picture or a sound may
  * load from. `tel:` dials (DECISIONS 67, the places' Call): like `mailto:` it
  * hands an address to the reader's own app, and runs nothing in the page.
@@ -659,6 +685,8 @@ export const COMPONENTS = Object.freeze({
       // one-line password input drops a pasted value's line breaks, which runs
       // a PEM key's BEGIN and END lines into its body. The renderer takes it by
       // paste or from a chosen file, keeps it byte for byte and never draws it.
+      // Left out, a field of a VAULT_LONG_TEXT_KINDS kind is long
+      // (`vaultFieldTakesLongText`).
       variant: p("enum", { enum: ["shortText", "longText"] }),
       disablePasswordManager: p("boolean"),
       // The "Save permanently" offer: what the vault stores the capture under.

@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import FormFlow from "./FormFlow";
 import { SECRET_TEXT_MAX_BYTES, describeSecretText, secretTextSummary } from "./secret-text";
 import { host } from "./test-host-b";
-import VaultField from "./VaultField";
+import VaultField, { type VaultFieldProps } from "./VaultField";
 
 let pkcs8 = "";
 let pkcs1 = "";
@@ -264,6 +264,35 @@ describe("where the long vault field cannot reach the vault", () => {
     expect(answer).toHaveTextContent(/^secret$/);
     expect(answer.querySelector(".uc-secret svg.uc-secret-lock")).not.toBeNull();
     expect(document.querySelector("textarea, .uc-vault-held")).toBeNull();
+  });
+});
+
+// Coordinator ruling, 2026-10-20: the canon's vaultFieldTakesLongText draws a key, a certificate or a credential file
+// long unless the card asks for one line.
+describe("which vault fields are long", () => {
+  const field = (props: Partial<VaultFieldProps>) =>
+    render(
+      <FormFlow {...host("f")} action={{ event: { name: "connect" } }}>
+        <VaultField {...host("key", { captureSecret: vi.fn() })} vaultName="k" label="Secret" {...props} />
+      </FormFlow>,
+    );
+
+  it("draws a key, a certificate or a credential file long without being asked, and keeps one line when asked", async () => {
+    const long: Partial<VaultFieldProps>[] = [{ kind: "private-key" }, { kind: "certificate" }, { kind: "credential-bundle" }];
+    for (const props of long) {
+      const { unmount } = field(props);
+      expect(await screen.findByRole("button", { name: "Choose file" }), JSON.stringify(props)).toBeInTheDocument();
+      expect(document.querySelector("textarea")).not.toBeNull();
+      expect(document.querySelector('input[type="password"]')).toBeNull();
+      unmount();
+    }
+    const short: Partial<VaultFieldProps>[] = [{ kind: "private-key", variant: "shortText" }, { kind: "api-key" }, { persist: { name: "client", kind: "credential-bundle" } }, {}];
+    for (const props of short) {
+      const { unmount } = field(props);
+      expect(document.querySelector('input[type="password"]'), JSON.stringify(props)).not.toBeNull();
+      expect(document.querySelector("textarea, .uc-vault-block")).toBeNull();
+      unmount();
+    }
   });
 });
 

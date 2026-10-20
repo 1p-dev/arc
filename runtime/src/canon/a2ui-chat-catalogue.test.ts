@@ -27,10 +27,12 @@ import {
   RESERVED_ACTIONS,
   RESERVED_ICONS,
   TONES,
+  VAULT_LONG_TEXT_KINDS,
   VAULT_NAME_PATTERN,
   VAULT_PATH_PATTERN,
   validateCardStructure,
   validateDataModel,
+  vaultFieldTakesLongText,
 } from "./a2ui-chat-catalogue.mjs";
 
 /**
@@ -911,6 +913,28 @@ describe("rule: the vault field", () => {
     expect(
       refused(card(column("root", ["k"]), vault("k", { path: "/__vault/x" }, { variant: "longText" })))[0].message,
     ).toContain("inside a FormFlow");
+  });
+
+  // Coordinator ruling, 2026-10-20: a key, a certificate or a credential file is long unless the card asks for one
+  // line, so a key no longer loses its line breaks because the variant was left out.
+  it("takes a key, a certificate or a credential file in the long shape unless the card asks for shortText", () => {
+    expect([...VAULT_LONG_TEXT_KINDS]).toEqual(["private-key", "certificate", "credential-bundle"]);
+    for (const kind of VAULT_LONG_TEXT_KINDS) {
+      expect(VAULT_ITEM_KINDS, kind).toContain(kind);
+      expect(vaultFieldTakesLongText({ kind }), kind).toBe(true);
+      expect(vaultFieldTakesLongText({ kind, variant: "shortText" }), kind).toBe(false);
+      // What the persist block files the capture as does not decide: Microsoft 365's one-line client secret is a
+      // credential-bundle there.
+      expect(vaultFieldTakesLongText({ persist: { name: "k", kind } }), kind).toBe(false);
+    }
+    for (const kind of VAULT_ITEM_KINDS.filter((k) => !(VAULT_LONG_TEXT_KINDS as readonly string[]).includes(k))) {
+      expect(vaultFieldTakesLongText({ kind }), kind).toBe(false);
+      expect(vaultFieldTakesLongText({ kind, variant: "longText" }), kind).toBe(true);
+    }
+    expect(vaultFieldTakesLongText({})).toBe(false);
+    expect(vaultFieldTakesLongText(null)).toBe(false);
+    // A stored field keeps what the card wrote: the default is the reader's, so a card stored before it takes it too.
+    expect(stored(form(vault("k", { path: "/__vault/x" }, { kind: "private-key" })), "k").variant).toBeUndefined();
   });
 });
 

@@ -45,6 +45,10 @@ export const RESERVED_ACTIONS: readonly ["ui_response", "dismiss", "reopen", "__
 export const VAULT_PATH_PATTERN: RegExp;
 /** The `<name>` part of VAULT_PATH_PATTERN on its own, for `VaultField.persist.name`. */
 export const VAULT_NAME_PATTERN: RegExp;
+/** The vault kinds whose secrets span lines; a VaultField of one of them is long unless it asks for `shortText`. */
+export const VAULT_LONG_TEXT_KINDS: readonly ["private-key", "certificate", "credential-bundle"];
+/** Does this VaultField take its secret in the long shape: its `variant`, else its own `kind` (never its `persist` block's). */
+export function vaultFieldTakesLongText(field: { variant?: unknown; kind?: unknown; [prop: string]: unknown } | null | undefined): boolean;
 
 /** A ChoicePicker or Segmented option; `description` is ChoicePicker's only. */
 export interface ChoiceOption {
