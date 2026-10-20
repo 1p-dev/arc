@@ -4,6 +4,11 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, resolveStorePath } from "../../config/sessions.js";
 import { callGateway } from "../../gateway/call.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import {
+  PUBLIC_CHATS_PARAM,
+  PUBLIC_CHATS_PARAM_DESCRIPTION,
+  UNTRUSTED_CHAT_NOTICE,
+} from "../../sessions/public-chat.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringArrayParam } from "./common.js";
 import {
@@ -18,6 +23,7 @@ import {
   type SessionListRow,
   stripToolMessages,
 } from "./sessions-helpers.js";
+import { fencePublicChatListField, projectPublicChatMessage } from "./sessions-public-chat.js";
 
 /**
  * The most sessions one call returns to the model. A larger `limit` is
@@ -42,6 +48,7 @@ const SessionsListToolSchema = Type.Object({
   regex: Type.Optional(Type.Boolean()),
   includeDerivedTitles: Type.Optional(Type.Boolean()),
   messageLimit: Type.Optional(Type.Number({ minimum: 0 })),
+  [PUBLIC_CHATS_PARAM]: Type.Optional(Type.Boolean({ description: PUBLIC_CHATS_PARAM_DESCRIPTION })),
 });
 
 /** Coerce an epoch-ms number or an ISO date string to epoch ms; undefined if unusable. */
@@ -166,9 +173,13 @@ export function createSessionsListTool(opts?: {
         requesterSessionKey: effectiveRequesterKey,
         visibility,
         a2aPolicy,
+        publicChats: params[PUBLIC_CHATS_PARAM] === true,
       });
       const rows: SessionListRow[] = [];
-      const historyTargets: Array<{ row: SessionListRow; resolvedKey: string }> = [];
+      const historyTargets: Array<{ row: SessionListRow; resolvedKey: string; publicChat: boolean }> = [];
+      // Public sandboxed agents' chats left out because the reader did not opt
+      // in: counted, so an empty page does not read as "no such chats".
+      let publicChatsHidden = 0;
 
       for (const entry of sessions) {
         if (!entry || typeof entry !== "object") {
@@ -180,8 +191,15 @@ export function createSessionsListTool(opts?: {
         }
         const access = visibilityGuard.check(key);
         if (!access.allowed) {
+          if (access.reason === "public_chat") {
+            publicChatsHidden += 1;
+          }
           continue;
         }
+        const publicChat = access.publicChat === true;
+        // A public chat's title, label and sender name are a visitor's words.
+        const visitorText = (value: unknown, field: string): string | undefined =>
+          typeof value !== "string" ? undefined : publicChat ? fencePublicChatListField(value, field, key) : value;
 
         if (key === "unknown") {
           continue;
@@ -258,10 +276,11 @@ export function createSessionsListTool(opts?: {
           key: displayKey,
           kind,
           channel: derivedChannel,
-          label: typeof entry.label === "string" ? entry.label : undefined,
-          displayName: typeof entry.displayName === "string" ? entry.displayName : undefined,
-          title: includeDerivedTitles && typeof entry.title === "string" ? entry.title : undefined,
-          derivedTitle: includeDerivedTitles && typeof entry.derivedTitle === "string" ? entry.derivedTitle : undefined,
+          ...(publicChat ? { publicChat: { agentId: resolveAgentIdFromSessionKey(key) } } : {}),
+          label: visitorText(entry.label, "label"),
+          displayName: visitorText(entry.displayName, "display name"),
+          title: includeDerivedTitles ? visitorText(entry.title, "title") : undefined,
+          derivedTitle: includeDerivedTitles ? visitorText(entry.derivedTitle, "derived title") : undefined,
           deliveryContext:
             deliveryChannel || deliveryTo || deliveryAccountId
               ? {
@@ -308,7 +327,7 @@ export function createSessionsListTool(opts?: {
             alias,
             mainKey,
           });
-          historyTargets.push({ row, resolvedKey });
+          historyTargets.push({ row, resolvedKey, publicChat });
         }
         rows.push(row);
       }
@@ -330,7 +349,10 @@ export function createSessionsListTool(opts?: {
             });
             const rawMessages = Array.isArray(history?.messages) ? history.messages : [];
             const filtered = stripToolMessages(rawMessages);
-            target.row.messages = filtered.length > messageLimit ? filtered.slice(-messageLimit) : filtered;
+            const last = filtered.length > messageLimit ? filtered.slice(-messageLimit) : filtered;
+            target.row.messages = target.publicChat
+              ? last.map((message) => projectPublicChatMessage(message, target.resolvedKey))
+              : last;
           }
         };
         await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));
@@ -343,6 +365,10 @@ export function createSessionsListTool(opts?: {
         count: rows.length,
         sessions: rows,
         ...(nextCursor ? { nextCursor } : {}),
+        ...(publicChatsHidden > 0
+          ? { publicChatsHidden, publicChatsHint: `Pass ${PUBLIC_CHATS_PARAM}: true to list them, fenced.` }
+          : {}),
+        ...(rows.some((row) => row.publicChat) ? { publicChatNotice: UNTRUSTED_CHAT_NOTICE } : {}),
       });
     },
   };

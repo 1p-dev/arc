@@ -4,6 +4,7 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { capArrayByJsonBytes } from "../../gateway/session-utils.fs.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
+import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../sessions/public-chat.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, textResult } from "./common.js";
@@ -28,6 +29,13 @@ import {
   readHistoryMarker,
   sanitizeHistoryMessage,
 } from "./sessions-history-format.js";
+import {
+  fencePublicChatSummaryRow,
+  projectedSpeaker,
+  projectPublicChatMessage,
+  publicChatHeaderLine,
+  publicChatMarker,
+} from "./sessions-public-chat.js";
 
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String({
@@ -104,6 +112,7 @@ const SessionsHistoryToolSchema = Type.Object({
         "Include per-turn agent metadata on messages: model, provider, token usage, cost, stop reason, error (omitted by default).",
     }),
   ),
+  [PUBLIC_CHATS_PARAM]: Type.Optional(Type.Boolean({ description: PUBLIC_CHATS_PARAM_DESCRIPTION })),
 });
 
 const SESSIONS_HISTORY_MAX_BYTES = 80 * 1024;
@@ -174,6 +183,8 @@ type HistoryToolInvocation = {
 type HistorySummaryRow = {
   kind: "turn" | "system" | "tool";
   role: string;
+  /** A public chat's row: who said it, decided by the platform (`sessions-public-chat.ts`). */
+  speaker?: string;
   excerpt: string;
   excerptChars: number;
   originalChars: number | null;
@@ -359,8 +370,10 @@ function formatChatHistoryPayload(
     bytes: number;
   },
   includeTools: boolean,
+  /** A public chat: its opening line, and each message's speaker as projected. */
+  publicChat?: { header: string },
 ): string {
-  const lines = [`Session: ${payload.sessionKey}`];
+  const lines = [`Session: ${payload.sessionKey}`, ...(publicChat ? [publicChat.header] : [])];
   const page = payload.page;
   if (page) {
     const firstSeq = typeof page.firstSeq === "number" ? page.firstSeq : "?";
@@ -393,7 +406,7 @@ function formatChatHistoryPayload(
   }
   lines.push("");
   for (const message of payload.messages) {
-    lines.push(formatHistoryMessage(message, includeTools));
+    lines.push(formatHistoryMessage(message, includeTools, publicChat ? projectedSpeaker(message) : undefined));
     lines.push("");
   }
   return lines.join("\n").trimEnd();
@@ -447,6 +460,9 @@ function historySummaryActionText(action: HistoryToolInvocation): string {
 }
 
 function historySummaryRowLabel(row: HistorySummaryRow): string {
+  if (row.speaker) {
+    return row.speaker;
+  }
   if (row.kind === "system") {
     return row.eventType ? `System:${row.eventType}` : "System";
   }
@@ -467,6 +483,7 @@ function historySummaryRowLabel(row: HistorySummaryRow): string {
 
 function formatSummaryHistoryPayload(payload: {
   sessionKey: string;
+  publicChat?: { agentId: string; notice: string; header: string };
   rows: HistorySummaryRow[];
   page?: Record<string, unknown>;
   actions: Record<string, HistoryToolInvocation>;
@@ -479,6 +496,7 @@ function formatSummaryHistoryPayload(payload: {
 }): string {
   const lines = [
     `Session summary: ${payload.sessionKey}`,
+    ...(payload.publicChat ? [payload.publicChat.header] : []),
     `${payload.rows.length} rows · ${payload.bytes} bytes · excerpts up to ${SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS} characters`,
     `Expand any row with the exact ${SESSIONS_HISTORY_TOOL_NAME} invocation shown beneath it.`,
   ];
@@ -742,6 +760,7 @@ export function createSessionsHistoryTool(opts?: {
         requesterSessionKey: effectiveRequesterKey,
         visibility,
         a2aPolicy,
+        publicChats: params[PUBLIC_CHATS_PARAM] === true,
       });
       const access = visibilityGuard.check(resolvedKey);
       if (!access.allowed) {
@@ -750,6 +769,11 @@ export function createSessionsHistoryTool(opts?: {
           error: access.error,
         });
       }
+      // A public sandboxed agent's chat this reader may see: every message
+      // names its speaker and comes fenced (audit item A3).
+      const publicChat = access.publicChat
+        ? { ...publicChatMarker(resolvedKey), header: publicChatHeaderLine(resolvedKey) }
+        : undefined;
 
       const hasAroundEntryParam = params.aroundEntry !== undefined;
       const hasTurnRange = params.turnRange !== undefined;
@@ -904,8 +928,14 @@ export function createSessionsHistoryTool(opts?: {
       const sanitizedItems = sanitizedMessages.map((entry) => entry.message);
       const projectedItems =
         outputFormat === "summary"
-          ? sanitizedItems.map((message) => buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools }))
-          : sanitizedItems;
+          ? sanitizedItems.map((message) => {
+              const row = buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools });
+              // The excerpt is cut first and fenced after, so no cut drops the fence's end.
+              return publicChat ? fencePublicChatSummaryRow(row, message, resolvedKey) : row;
+            })
+          : publicChat
+            ? sanitizedItems.map((message) => projectPublicChatMessage(message, resolvedKey))
+            : sanitizedItems;
       const readOutputMarker = outputFormat === "summary" ? readHistorySummaryMarker : readHistoryMarker;
       const retainOldest = Boolean(aroundEntry || turnRange || range || cursor?.direction === "after");
       let cappedMessages = capHistoryItemsByDirection(projectedItems, maxBytes, retainOldest);
@@ -1005,6 +1035,7 @@ export function createSessionsHistoryTool(opts?: {
         });
         const payload = {
           sessionKey: displayKey,
+          ...(publicChat ? { publicChat } : {}),
           format: "summary" as const,
           excerptLimitChars: SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS,
           rows: hardened.items as HistorySummaryRow[],
@@ -1021,6 +1052,7 @@ export function createSessionsHistoryTool(opts?: {
       }
       const payload = {
         sessionKey: displayKey,
+        ...(publicChat ? { publicChat: { agentId: publicChat.agentId, notice: publicChat.notice } } : {}),
         messages: hardened.items,
         ...(page ? { page } : {}),
         truncated: droppedMessages || contentTruncated || hardened.hardCapped,
@@ -1030,7 +1062,7 @@ export function createSessionsHistoryTool(opts?: {
         bytes: hardened.bytes,
       };
       return outputFormat === "chat"
-        ? textResult(formatChatHistoryPayload(payload, includeTools), payload)
+        ? textResult(formatChatHistoryPayload(payload, includeTools, publicChat), payload)
         : jsonResult(payload);
     },
   };

@@ -320,7 +320,7 @@ export function readHistoryMarker(value: unknown): HistoryMarker | undefined {
  * The coordinates are the message's own `__playerOne` marker, so a reader can
  * page or expand from exactly this message.
  */
-export function formatHistoryMessageHeader(message: unknown): string {
+export function formatHistoryMessageHeader(message: unknown, speaker?: string): string {
   const marker = readHistoryMarker(message);
   const coordinates = marker
     ? [
@@ -330,10 +330,14 @@ export function formatHistoryMessageHeader(message: unknown): string {
         ...(marker.ts === undefined ? [] : [`ts=${marker.ts}`]),
       ].join(" ")
     : "unmarked";
-  return `[${historyMessageLabel(message)} | ${coordinates}]`;
+  return `[${speaker ?? historyMessageLabel(message)} | ${coordinates}]`;
 }
 
-/** One message as the compact chat shows it: its header line, then its text. */
-export function formatHistoryMessage(message: unknown, includeTools: boolean): string {
-  return `${formatHistoryMessageHeader(message)}\n${historyMessageText(message, includeTools)}`;
+/**
+ * One message as the compact chat shows it: its header line, then its text.
+ * `speaker` names who said it when the caller decided that itself, as a public
+ * chat's reader does (`sessions-public-chat.ts`).
+ */
+export function formatHistoryMessage(message: unknown, includeTools: boolean, speaker?: string): string {
+  return `${formatHistoryMessageHeader(message, speaker)}\n${historyMessageText(message, includeTools)}`;
 }

@@ -80,6 +80,8 @@ export type SessionListRow = {
   lastAccountId?: string;
   transcriptPath?: string;
   messages?: unknown[];
+  /** A public sandboxed agent's chat, listed on request with its words fenced. */
+  publicChat?: { agentId: string };
 };
 
 function normalizeKey(value?: string) {

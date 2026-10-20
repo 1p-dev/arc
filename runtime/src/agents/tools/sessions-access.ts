@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { createPublicChatAccess, publicChatRefusal } from "../../sessions/public-chat.js";
 import {
   listSpawnedSessionKeys,
   resolveInternalSessionKey,
@@ -18,7 +19,11 @@ export type AgentToAgentPolicy = {
 
 export type SessionAccessAction = "history" | "send" | "list" | "status";
 
-export type SessionAccessResult = { allowed: true } | { allowed: false; error: string; status: "forbidden" };
+/** `publicChat`: the target is a public sandboxed agent's chat this reader may
+ *  see, so what it reads of it goes to the agent fenced (`sessions-public-chat.ts`). */
+export type SessionAccessResult =
+  | { allowed: true; publicChat?: true }
+  | { allowed: false; error: string; status: "forbidden"; reason?: "public_chat" };
 
 export function resolveSessionToolsVisibility(cfg: PlayerOneConfig): SessionToolsVisibility {
   const raw = (cfg.tools as { sessions?: { visibility?: unknown } } | undefined)?.sessions?.visibility;
@@ -256,6 +261,8 @@ export async function createSessionVisibilityGuard(params: {
    * canonical-key query. Aliases widen only the lookup, never the requester
    * identity used for self comparison. */
   requesterKeyAliases?: readonly string[];
+  /** The reader's `publicChats: true`: read public sandboxed agents' chats, fenced. */
+  publicChats?: boolean;
 }): Promise<{
   check: (targetSessionKey: string) => SessionAccessResult;
 }> {
@@ -275,7 +282,13 @@ export async function createSessionVisibilityGuard(params: {
     }
   }
 
-  const check = (targetSessionKey: string): SessionAccessResult => {
+  // Reading a chat's words (history, its reports) or listing it (its title,
+  // its last messages) is where a public chat's strangers would reach this
+  // agent; sending to one or asking its status is not (audit item A3).
+  const readsChat = params.action === "history" || params.action === "list";
+  const publicChatAccess = createPublicChatAccess({ requesterAgentId, optIn: params.publicChats === true });
+
+  const checkVisibility = (targetSessionKey: string): SessionAccessResult => {
     const targetAgentId = resolveAgentIdFromSessionKey(targetSessionKey);
     const isCrossAgent = targetAgentId !== requesterAgentId;
     if (isCrossAgent) {
@@ -336,6 +349,23 @@ export async function createSessionVisibilityGuard(params: {
     }
 
     return { allowed: true };
+  };
+
+  const check = (targetSessionKey: string): SessionAccessResult => {
+    const verdict = checkVisibility(targetSessionKey);
+    if (!verdict.allowed || !readsChat) {
+      return verdict;
+    }
+    const access = publicChatAccess(targetSessionKey);
+    if (access === "hidden") {
+      return {
+        allowed: false,
+        status: "forbidden",
+        reason: "public_chat",
+        error: publicChatRefusal({ what: "This session", sessionKey: targetSessionKey }),
+      };
+    }
+    return access === "fenced" ? { allowed: true, publicChat: true } : verdict;
   };
 
   return { check };

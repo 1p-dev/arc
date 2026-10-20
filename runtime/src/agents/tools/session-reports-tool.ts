@@ -3,6 +3,7 @@ import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
 import { redactSensitiveText } from "../../logging/redact.js";
+import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../sessions/public-chat.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam } from "./common.js";
@@ -14,9 +15,11 @@ import {
   resolveSessionReference,
   resolveVisibleSessionReference,
 } from "./sessions-helpers.js";
+import { fencePublicChatReportText, publicChatMarker } from "./sessions-public-chat.js";
 
 const SessionReportsToolSchema = Type.Object({
   sessionKey: Type.String(),
+  [PUBLIC_CHATS_PARAM]: Type.Optional(Type.Boolean({ description: PUBLIC_CHATS_PARAM_DESCRIPTION })),
 });
 
 const SESSION_REPORTS_MAX_BYTES = 96 * 1024;
@@ -134,6 +137,7 @@ export function createSessionReportsTool(opts?: {
         requesterSessionKey: effectiveRequesterKey,
         visibility,
         a2aPolicy,
+        publicChats: params[PUBLIC_CHATS_PARAM] === true,
       });
       const access = visibilityGuard.check(visibleSession.key);
       if (!access.allowed) {
@@ -149,9 +153,18 @@ export function createSessionReportsTool(opts?: {
       });
       const rawReports = Array.isArray(result?.reports) ? result.reports : [];
       const sanitized = rawReports.map(sanitizeReport);
-      const capped = capReports(sanitized.map((item) => item.report));
+      // A public chat's report is an account of strangers' words: fenced after
+      // the cut, so the cap measures what is sent (audit item A3).
+      const publicChat = access.publicChat ? publicChatMarker(visibleSession.key) : undefined;
+      const reports = sanitized.map((item) =>
+        publicChat
+          ? { ...item.report, report: fencePublicChatReportText(item.report.report, visibleSession.key) }
+          : item.report,
+      );
+      const capped = capReports(reports);
       return jsonResult({
         sessionKey: visibleSession.displayKey,
+        ...(publicChat ? { publicChat } : {}),
         reports: capped.reports,
         eventuallyConsistent: result?.eventuallyConsistent !== false,
         truncated: capped.truncated || sanitized.some((item) => item.changed),
