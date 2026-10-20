@@ -4,7 +4,16 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "../sandbox/backend.js";
+import { inMemorySandboxBridge } from "../sandbox/in-memory-fs-bridge.test-helpers.js";
+import { SANDBOX_CONVERSION_SCRIPT, SANDBOXED_CONVERSION_REFUSED } from "./summarise-file-sandbox-conversion.js";
 import { __testing, createSummariseFileTool, SUMMARISE_FILE_CHUNK_BYTES } from "./summarise-file-tool.js";
+
+const principal = vi.hoisted(() => ({ jailed: new Set<string>() }));
+vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isAgentJailed: (agentId: string | null | undefined) => principal.jailed.has(agentId ?? ""),
+}));
 
 const temporaryDirectories: string[] = [];
 
@@ -15,6 +24,7 @@ async function workspace(): Promise<string> {
 }
 
 afterEach(async () => {
+  principal.jailed.clear();
   await Promise.all(
     temporaryDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })),
   );
@@ -245,5 +255,135 @@ describe("summarise_file", () => {
     await expect(tool.execute("preview", { path: "report.pdf" })).rejects.toThrow(
       "document_extraction_runtime_unavailable:markitdown,pdftotext",
     );
+  });
+});
+
+function sandboxAnswers(result: Partial<SandboxBackendCommandResult>) {
+  return vi.fn(
+    async (_command: SandboxBackendCommandParams): Promise<SandboxBackendCommandResult> => ({
+      code: 0,
+      stdout: Buffer.alloc(0),
+      stderr: Buffer.alloc(0),
+      ...result,
+    }),
+  );
+}
+
+// Public sandbox audit 2026-10-19, item A5: a sandboxed agent's documents are a
+// stranger's, and a converter run on them on the host runs as the gateway user.
+describe("summarise_file never converts a sandboxed agent's document on the host", () => {
+  it("converts it inside the agent's sandbox and keeps only the Markdown on the host", async () => {
+    principal.jailed.add("support");
+    const markdown = "# Brochure\n" + "Opening hours and prices.\n".repeat(2_000);
+    const runCommand = sandboxAnswers({ stdout: Buffer.from(markdown) });
+    const hostCommand = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      {
+        agentId: "support",
+        sessionKey: "agent:support:visitor",
+        sandbox: {
+          root: "/host/agents/support",
+          bridge: inMemorySandboxBridge({ "inbox/brochure.pdf": Buffer.from("%PDF-1.7 crafted") }),
+          runCommand,
+        },
+      },
+      { runDocumentCommand: hostCommand },
+    );
+
+    const result = await tool.execute("preview", { path: "inbox/brochure.pdf" });
+
+    expect(hostCommand).not.toHaveBeenCalled();
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    const command = runCommand.mock.calls[0][0];
+    expect(command.script).toBe(SANDBOX_CONVERSION_SCRIPT);
+    expect(command.args?.slice(0, 3)).toEqual(["/jail/workspace/inbox/brochure.pdf", "/jail/workspace", "pdf"]);
+    expect(result.details).toMatchObject({
+      status: "ready",
+      format: "document",
+      extractedFrom: "pdf",
+      extractedBytes: Buffer.byteLength(markdown),
+      totalChunks: 2,
+    });
+  });
+
+  it("does not fall back to the host when the sandbox cannot convert it", async () => {
+    principal.jailed.add("support");
+    const runCommand = sandboxAnswers({ code: 1, stderr: Buffer.from("converter crashed") });
+    const hostCommand = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      {
+        agentId: "support",
+        sessionKey: "agent:support:visitor",
+        sandbox: {
+          root: "/host/agents/support",
+          bridge: inMemorySandboxBridge({ "price-list.docx": Buffer.from("PK crafted") }),
+          runCommand,
+        },
+      },
+      { runDocumentCommand: hostCommand },
+    );
+
+    await expect(tool.execute("preview", { path: "price-list.docx" })).rejects.toThrow(
+      "document_extraction_failed:converter crashed",
+    );
+    expect(hostCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses it when the run has no sandbox to convert in", async () => {
+    principal.jailed.add("support");
+    const root = await workspace();
+    await fs.writeFile(path.join(root, "upload.docx"), Buffer.from("PK crafted"));
+    const hostCommand = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      { agentId: "support", sessionKey: "agent:support:visitor", workspaceDir: root },
+      { runDocumentCommand: hostCommand },
+    );
+
+    await expect(tool.execute("preview", { path: "upload.docx" })).rejects.toThrow(SANDBOXED_CONVERSION_REFUSED);
+    expect(hostCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses it when the sandbox offers no way to run a command in it", async () => {
+    principal.jailed.add("support");
+    const hostConvert = vi.fn(async () => {});
+    const tool = createSummariseFileTool(
+      {
+        agentId: "support",
+        sessionKey: "agent:support:visitor",
+        sandbox: {
+          root: "/host/agents/support",
+          bridge: inMemorySandboxBridge({ "slides.pptx": Buffer.from("PK crafted") }),
+        },
+      },
+      { convertDocument: hostConvert },
+    );
+
+    await expect(tool.execute("preview", { path: "slides.pptx" })).rejects.toThrow(SANDBOXED_CONVERSION_REFUSED);
+    expect(hostConvert).not.toHaveBeenCalled();
+  });
+
+  it("still converts on the host, as before, for an agent that is not sandboxed", async () => {
+    const runCommand = sandboxAnswers({ stdout: Buffer.from("unused") });
+    const hostConvert = vi.fn(async (_inputPath: string, outputPath: string) => {
+      await fs.writeFile(outputPath, "host text");
+    });
+    const tool = createSummariseFileTool(
+      {
+        agentId: "coder",
+        sessionKey: "agent:coder:main",
+        sandbox: {
+          root: "/host/agents/coder",
+          bridge: inMemorySandboxBridge({ "spec.pdf": Buffer.from("%PDF") }),
+          runCommand,
+        },
+      },
+      { convertDocument: hostConvert },
+    );
+
+    const result = await tool.execute("preview", { path: "spec.pdf" });
+
+    expect(hostConvert).toHaveBeenCalledTimes(1);
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(result.details).toMatchObject({ status: "ready", format: "document", extractedBytes: 9 });
   });
 });

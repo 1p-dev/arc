@@ -1,0 +1,214 @@
+/**
+ * summarise_file's document conversion for a sandboxed (jailed) agent: run
+ * inside the agent's own sandbox, never on the host.
+ *
+ * A public sandboxed agent's documents come from strangers, and MarkItDown and
+ * pdftotext parse them. Run on the host they run as the gateway user, so a
+ * converter bug reached through a crafted file is an escape out of the jail
+ * (public sandbox audit 2026-10-19, item A5). Here the converter runs over the
+ * sandbox's own command channel (the jail's loopback SSH), as the jail's Linux
+ * user, on the file where it already lies in the jail, under rlimits on CPU
+ * time, address space, output size and process count, a wall-clock timeout and
+ * a lowered priority. What comes back is the Markdown on stdout, at most
+ * `outputBytes` of it.
+ *
+ * The tools it needs are coreutils and util-linux (`timeout`, `nice`,
+ * `mktemp`, `prlimit`), which the tenant image and a bare-metal host both carry.
+ * When one is missing the script refuses rather than converting without limits.
+ *
+ * What it does not do: cut the network (the converter has the jail's network,
+ * no more) or bound the jail user's memory and CPU in total (those rlimits are
+ * per process; that needs a cgroup per jail).
+ */
+
+import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "../sandbox/backend.js";
+
+export type SandboxCommandRunner = (params: SandboxBackendCommandParams) => Promise<SandboxBackendCommandResult>;
+
+export type SandboxConversionLimits = {
+  /** CPU seconds before SIGXCPU; the hard limit, SIGKILL, is five seconds later. */
+  cpuSeconds: number;
+  /** Wall-clock seconds before the converter is stopped. */
+  wallSeconds: number;
+  /** Address space per process. MarkItDown needs about 400 MiB with one BLAS thread. */
+  addressSpaceBytes: number;
+  /** Largest file the converter may write, and so the most Markdown that comes back. */
+  outputBytes: number;
+  /**
+   * RLIMIT_NPROC, counted over every process and thread of the jail's user, so
+   * it is shared by that agent's concurrent conversions. MarkItDown's
+   * onnxruntime starts a thread per core. Lowered to the jail's own hard limit
+   * when that is smaller, since an unprivileged process cannot raise it.
+   */
+  processes: number;
+};
+
+export const SANDBOX_CONVERSION_LIMITS: SandboxConversionLimits = {
+  cpuSeconds: 120,
+  wallSeconds: 300,
+  addressSpaceBytes: 1024 * 1024 * 1024,
+  outputBytes: 8 * 1024 * 1024,
+  processes: 512,
+};
+
+/** How long the gateway waits beyond the sandbox's own wall clock before it gives up on the channel. */
+const CHANNEL_GRACE_MS = 30_000;
+const STDERR_TAIL_BYTES = 4_000;
+
+const EXIT = {
+  sourceRefused: 80,
+  confinementUnavailable: 81,
+  markitdownUnavailable: 82,
+  extractorsUnavailable: 83,
+  timedOut: 84,
+  cpuLimit: 85,
+  outputTooLarge: 86,
+  failed: 87,
+  temporaryDirectoryFailed: 88,
+  killed: 89,
+} as const;
+
+/**
+ * Runs as `/bin/sh -c` in the sandbox, as the jail's user. Positional
+ * arguments: source path, workspace root (both as the sandbox sees them), the
+ * extension without its dot, then the limits. Exit codes are `EXIT` above; on
+ * success stdout is the Markdown and nothing else.
+ *
+ * The source is canonicalised and must still be a regular, singly linked file
+ * under the canonical workspace root: the bridge checked it a moment ago, and
+ * this closes the gap between that check and the converter opening it.
+ * MarkItDown first, pdftotext for a PDF when MarkItDown is absent, as on the
+ * host. Python ignores SIGXFSZ and fails with EFBIG instead, so an output file
+ * that reached the size limit is read as "too large" whatever the exit status.
+ * `timeout` answers 124 when the clock ran out and otherwise dies of the
+ * converter's own signal: 152 is SIGXCPU (the CPU soft limit), 153 SIGXFSZ, 137
+ * SIGKILL (the CPU hard limit, or the kernel out of memory). No core files,
+ * for `timeout` itself either when it re-raises one of those.
+ */
+export const SANDBOX_CONVERSION_SCRIPT = [
+  "set -u",
+  "ulimit -c 0",
+  "src=$1; root=$2; kind=$3; cpu=$4; wall=$5; memory=$6; output=$7; processes=$8",
+  `source_path=$(readlink -f -- "$src") || exit ${EXIT.sourceRefused}`,
+  `root_path=$(readlink -f -- "$root") || exit ${EXIT.sourceRefused}`,
+  "case $source_path in",
+  '  "$root_path"/*) ;;',
+  `  *) exit ${EXIT.sourceRefused} ;;`,
+  "esac",
+  `[ -f "$source_path" ] || exit ${EXIT.sourceRefused}`,
+  `[ "$(stat -c %h -- "$source_path")" = 1 ] || exit ${EXIT.sourceRefused}`,
+  "for tool in prlimit timeout nice mktemp; do",
+  `  command -v "$tool" >/dev/null 2>&1 || exit ${EXIT.confinementUnavailable}`,
+  "done",
+  'processes_hard=$(prlimit --pid $$ --nproc --output HARD --noheadings 2>/dev/null | tr -d " ")',
+  "case $processes_hard in",
+  "  ''|unlimited) ;;",
+  '  *) if [ "$processes_hard" -lt "$processes" ]; then processes=$processes_hard; fi ;;',
+  "esac",
+  "if command -v markitdown >/dev/null 2>&1; then",
+  '  set -- markitdown "$source_path" -o',
+  'elif [ "$kind" = pdf ] && command -v pdftotext >/dev/null 2>&1; then',
+  '  set -- pdftotext -layout "$source_path"',
+  'elif [ "$kind" = pdf ]; then',
+  `  exit ${EXIT.extractorsUnavailable}`,
+  "else",
+  `  exit ${EXIT.markitdownUnavailable}`,
+  "fi",
+  `work=$(mktemp -d "\${TMPDIR:-/tmp}/player-one-convert.XXXXXXXX") || exit ${EXIT.temporaryDirectoryFailed}`,
+  "trap 'rm -rf -- \"$work\"' EXIT",
+  'OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 timeout -k 5 "$wall" nice -n 10 \\',
+  '  prlimit --cpu="$cpu:$((cpu + 5))" --as="$memory" --fsize="$output" --nproc="$processes" --core=0 -- \\',
+  '  "$@" "$work/out" </dev/null >/dev/null 2>"$work/err"',
+  "status=$?",
+  "size=0",
+  'if [ -f "$work/out" ]; then size=$(stat -c %s -- "$work/out"); fi',
+  `if [ "$size" -ge "$output" ] || [ "$status" -eq 153 ]; then exit ${EXIT.outputTooLarge}; fi`,
+  "case $status in",
+  "  0) ;;",
+  `  124) exit ${EXIT.timedOut} ;;`,
+  `  137) exit ${EXIT.killed} ;;`,
+  `  152) exit ${EXIT.cpuLimit} ;;`,
+  `  *) tail -c ${STDERR_TAIL_BYTES} "$work/err" >&2; exit ${EXIT.failed} ;;`,
+  "esac",
+  'cat -- "$work/out"',
+].join("\n");
+
+export const SANDBOXED_CONVERSION_REFUSED =
+  "document_extraction_refused: this agent is sandboxed, so its documents are converted only inside its sandbox, and this call has no sandbox to convert in";
+
+function stderrText(result: SandboxBackendCommandResult): string {
+  return result.stderr.subarray(-STDERR_TAIL_BYTES).toString("utf8").trim();
+}
+
+function conversionError(result: SandboxBackendCommandResult): Error {
+  switch (result.code) {
+    case EXIT.sourceRefused:
+      return new Error("document_extraction_source_refused");
+    case EXIT.confinementUnavailable:
+      return new Error(
+        "document_extraction_refused: the sandbox lacks prlimit, timeout, nice or mktemp, so the document cannot be converted under limits",
+      );
+    case EXIT.markitdownUnavailable:
+      return new Error("document_extraction_runtime_unavailable:markitdown");
+    case EXIT.extractorsUnavailable:
+      return new Error("document_extraction_runtime_unavailable:markitdown,pdftotext");
+    case EXIT.timedOut:
+      return new Error("document_extraction_timed_out");
+    case EXIT.cpuLimit:
+      return new Error("document_extraction_cpu_limit_exceeded");
+    case EXIT.killed:
+      return new Error("document_extraction_killed:cpu_or_memory_limit");
+    case EXIT.outputTooLarge:
+      return new Error("document_extraction_output_too_large");
+    case EXIT.temporaryDirectoryFailed:
+      return new Error("document_extraction_failed:sandbox_temporary_directory_unavailable");
+    default:
+      return new Error(`document_extraction_failed:${stderrText(result) || `exit_${result.code}`}`);
+  }
+}
+
+/** Converts the sandbox file at `sourcePath` to Markdown inside the sandbox and returns the Markdown. */
+export async function convertDocumentInSandbox(params: {
+  run: SandboxCommandRunner;
+  /** The file, as the sandbox sees it. */
+  sourcePath: string;
+  /** The workspace root, as the sandbox sees it: the file must lie under it. */
+  rootPath: string;
+  /** With or without its dot. */
+  extension: string;
+  limits?: SandboxConversionLimits;
+}): Promise<Buffer> {
+  const limits = params.limits ?? SANDBOX_CONVERSION_LIMITS;
+  let result: SandboxBackendCommandResult;
+  try {
+    result = await params.run({
+      script: SANDBOX_CONVERSION_SCRIPT,
+      args: [
+        params.sourcePath,
+        params.rootPath,
+        params.extension.replace(/^\./, "").toLowerCase(),
+        String(limits.cpuSeconds),
+        String(limits.wallSeconds),
+        String(limits.addressSpaceBytes),
+        String(limits.outputBytes),
+        String(limits.processes),
+      ],
+      allowFailure: true,
+      signal: AbortSignal.timeout(limits.wallSeconds * 1000 + CHANNEL_GRACE_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+      throw new Error("document_extraction_timed_out", { cause: error });
+    }
+    throw new Error(`document_extraction_failed:${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
+  }
+  if (result.code !== 0) {
+    throw conversionError(result);
+  }
+  if (result.stdout.length > limits.outputBytes) {
+    throw new Error("document_extraction_output_too_large");
+  }
+  return result.stdout;
+}

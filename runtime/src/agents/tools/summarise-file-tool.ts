@@ -10,11 +10,17 @@ import { hasErrnoCode } from "../../infra/errors.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { preparedAgentTaskSessionKey } from "../prepared-agent-task.js";
 import { SUMMARISE_FILE_ROUTING_SCOPE } from "../routing/needs.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
+import {
+  convertDocumentInSandbox,
+  SANDBOXED_CONVERSION_REFUSED,
+  type SandboxCommandRunner,
+} from "./summarise-file-sandbox-conversion.js";
 
 export const SUMMARISE_FILE_CHUNK_BYTES = 30_000;
 export const SUMMARISE_FILE_MAX_SUMMARIES = 5;
@@ -95,11 +101,17 @@ export type SummariseFileToolContext = {
   modelProvider?: string;
   modelId?: string;
   workspaceDir?: string;
-  sandbox?: { root: string; bridge: SandboxFsBridge };
+  sandbox?: {
+    root: string;
+    bridge: SandboxFsBridge;
+    /** Runs a shell script inside the sandbox, as its user: where a sandboxed agent's documents are converted. */
+    runCommand?: SandboxCommandRunner;
+  };
 };
 
 type SummariseFileToolDependencies = {
   runtime?: SummariseRuntime;
+  /** The host converter. Never used for a sandboxed agent. */
   convertDocument?: (inputPath: string, outputPath: string) => Promise<void>;
   runDocumentCommand?: DocumentCommandRunner;
   randomId?: () => string;
@@ -454,13 +466,44 @@ async function prepareRawSource(
   };
 }
 
+/**
+ * Where a document is converted. A sandboxed agent's documents are a
+ * stranger's, so they are converted inside its sandbox as its own user and
+ * never on the host as the gateway user; with no sandbox to convert in, the
+ * conversion is refused. Every other agent converts on the host, as before.
+ */
+type DocumentConversion =
+  | { where: "host"; convert: (inputPath: string, outputPath: string) => Promise<void> }
+  | { where: "sandbox"; run: SandboxCommandRunner; root: string; bridge: SandboxFsBridge };
+
+function documentConversionFor(
+  context: SummariseFileToolContext,
+  convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
+): DocumentConversion {
+  // Fail closed: an agent whose registration cannot be read counts as jailed.
+  if (!isAgentJailed(context.agentId)) {
+    return { where: "host", convert: convertOnHost };
+  }
+  if (!context.sandbox?.runCommand) {
+    throw new Error(SANDBOXED_CONVERSION_REFUSED);
+  }
+  return {
+    where: "sandbox",
+    run: context.sandbox.runCommand,
+    root: context.sandbox.root,
+    bridge: context.sandbox.bridge,
+  };
+}
+
 async function prepareSource(
   context: SummariseFileToolContext,
   filePath: string,
-  convertDocument: (inputPath: string, outputPath: string) => Promise<void>,
+  convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
 ): Promise<PreparedSource> {
-  const raw = await prepareRawSource(context, filePath);
   const extension = path.extname(filePath).toLowerCase();
+  // Decided before the file is opened, so a refusal touches nothing.
+  const conversion = DOCUMENT_EXTENSIONS.has(extension) ? documentConversionFor(context, convertOnHost) : undefined;
+  const raw = await prepareRawSource(context, filePath);
   let readerClosed = false;
   let authorityReleased = false;
   const closeRaw = async () => {
@@ -477,7 +520,7 @@ async function prepareSource(
     await raw.release();
   };
 
-  if (!DOCUMENT_EXTENSIONS.has(extension)) {
+  if (!conversion) {
     try {
       await assertReadableText(raw.reader, extension);
       return {
@@ -507,9 +550,22 @@ async function prepareSource(
   const extractedPath = path.join(temporaryDirectory, "extracted.md");
   let extracted: ByteReader | undefined;
   try {
-    await copyReaderToFile(raw.reader, materializedPath);
-    await closeRaw();
-    await convertDocument(materializedPath, extractedPath);
+    if (conversion.where === "sandbox") {
+      // The file is converted where it lies in the sandbox; only the Markdown,
+      // bounded by the sandbox's output limit, comes back to the host.
+      await closeRaw();
+      const markdown = await convertDocumentInSandbox({
+        run: conversion.run,
+        sourcePath: conversion.bridge.resolvePath({ filePath, cwd: conversion.root }).containerPath,
+        rootPath: conversion.bridge.resolvePath({ filePath: ".", cwd: conversion.root }).containerPath,
+        extension,
+      });
+      await fs.writeFile(extractedPath, markdown, { flag: "wx", mode: 0o600 });
+    } else {
+      await copyReaderToFile(raw.reader, materializedPath);
+      await closeRaw();
+      await conversion.convert(materializedPath, extractedPath);
+    }
     extracted = await openHostReader({
       root: temporaryDirectory,
       filePath: path.basename(extractedPath),

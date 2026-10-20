@@ -569,6 +569,7 @@ export function createPlayerOneCodingTools(options?: {
       agentDir: options?.agentDir,
       sandboxRoot,
       sandboxFsBridge,
+      sandboxBackend: sandbox?.backend,
       fsPolicy,
       workspaceDir: workspaceRoot,
       spawnWorkspaceDir: options?.spawnWorkspaceDir ? resolveWorkspaceRoot(options.spawnWorkspaceDir) : undefined,

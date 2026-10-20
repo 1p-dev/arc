@@ -9,6 +9,7 @@ import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { createWebPictures } from "../web-pictures/store.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
+import type { SandboxBackendHandle } from "./sandbox/backend.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { SpawnedToolContext } from "./spawned-context.js";
@@ -82,6 +83,8 @@ export function createPlayerOneTools(
     agentDir?: string;
     sandboxRoot?: string;
     sandboxFsBridge?: SandboxFsBridge;
+    /** The run's sandbox, for a tool that must run a command inside it rather than on the host. */
+    sandboxBackend?: Pick<SandboxBackendHandle, "runShellCommand">;
     fsPolicy?: ToolFsPolicy;
     sandboxed?: boolean;
     config?: PlayerOneConfig;
@@ -224,6 +227,7 @@ export function createPlayerOneTools(
     sessionKey: options?.agentSessionKey,
     config: options?.config,
   });
+  const sandboxBackend = options?.sandboxBackend;
   const summariseFileTool =
     requesterAgentId === FALLBACK_AGENT_ID
       ? null
@@ -233,7 +237,12 @@ export function createPlayerOneTools(
           ...(options?.modelProvider ? { modelProvider: options.modelProvider } : {}),
           ...(options?.modelId ? { modelId: options.modelId } : {}),
           workspaceDir,
-          sandbox,
+          // A sandboxed agent's documents are converted inside its sandbox,
+          // through the backend's own command channel (A5, 2026-10-19).
+          sandbox:
+            sandbox && sandboxBackend
+              ? { ...sandbox, runCommand: (command) => sandboxBackend.runShellCommand(command) }
+              : sandbox,
         });
   const timerTool =
     requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
