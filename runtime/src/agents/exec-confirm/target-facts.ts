@@ -67,21 +67,21 @@ function kindOf(stat: import("node:fs").Stats): TargetKind {
 }
 
 /**
- * What `rm` removes for `rawPath` (absolute, not normalised): the named entry
+ * What `rm` removes for `rawPath` (absolute, not normalized): the named entry
  * in its parent's real folder, or the tree a link leads to when the path ends
  * in `/`. Resolved through the filesystem, so a `link/..` climbs from where the
  * link leads, as the kernel would.
  */
-async function removedPath(rawPath: string, normalised: string): Promise<string> {
-  const trailingSlash = /\/\.?$/u.test(rawPath) && normalised !== "/";
+async function removedPath(rawPath: string, normalized: string): Promise<string> {
+  const trailingSlash = /\/\.?$/u.test(rawPath) && normalized !== "/";
   if (trailingSlash) {
-    return await fs.realpath(rawPath).catch(() => normalised);
+    return await fs.realpath(rawPath).catch(() => normalized);
   }
   const trimmed = rawPath.replace(/\/+$/u, "");
   const parent = trimmed.slice(0, trimmed.lastIndexOf("/")) || "/";
   const name = trimmed.slice(trimmed.lastIndexOf("/") + 1);
   const realParent = await fs.realpath(parent).catch(() => null);
-  return realParent === null ? normalised : path.join(realParent, name);
+  return realParent === null ? normalized : path.join(realParent, name);
 }
 
 export function isInsideAny(roots: readonly string[], candidate: string): boolean {
@@ -137,7 +137,7 @@ function gitRelative(tree: GitWorkTree, absolute: string): string {
   return path.relative(tree.root, absolute).split(path.sep).join("/");
 }
 
-/** Gather the facts for one target. `rawPath` is the absolute path before normalisation. */
+/** Gather the facts for one target. `rawPath` is the absolute path before normalization. */
 export async function gatherTargetFacts(params: {
   operand: string;
   rawPath: string;
@@ -145,18 +145,18 @@ export async function gatherTargetFacts(params: {
   budget: WalkBudget;
   pattern?: string;
 }): Promise<TargetFacts> {
-  const normalised = path.resolve(params.rawPath);
-  const removes = await removedPath(params.rawPath, normalised);
+  const normalized = path.resolve(params.rawPath);
+  const removes = await removedPath(params.rawPath, normalized);
   const facts: TargetFacts = {
     operand: params.operand,
-    path: normalised,
+    path: normalized,
     removes,
     exists: false,
-    inWorkspace: isInsideAny(params.workspaceRoots, normalised) && isInsideAny(params.workspaceRoots, removes),
+    inWorkspace: isInsideAny(params.workspaceRoots, normalized) && isInsideAny(params.workspaceRoots, removes),
     identity: "absent",
     ...(params.pattern ? { pattern: params.pattern } : {}),
   };
-  const stat = await fs.lstat(normalised).catch(() => null);
+  const stat = await fs.lstat(normalized).catch(() => null);
   if (!stat) {
     return facts;
   }
@@ -164,8 +164,8 @@ export async function gatherTargetFacts(params: {
   facts.kind = kindOf(stat);
   facts.identity = `${stat.dev}:${stat.ino}`;
   if (stat.isSymbolicLink()) {
-    const destination = await fs.readlink(normalised).catch(() => "");
-    const resolves = await fs.realpath(normalised).catch(() => undefined);
+    const destination = await fs.readlink(normalized).catch(() => "");
+    const resolves = await fs.realpath(normalized).catch(() => undefined);
     facts.symlink = { destination, ...(resolves ? { resolves } : {}) };
   }
   const removed = await fs.lstat(removes).catch(() => null);

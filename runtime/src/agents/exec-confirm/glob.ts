@@ -80,7 +80,7 @@ function patternSegments(pattern: string): string[] {
 }
 
 /**
- * Whether `candidate`, an absolute normalised path, is one the absolute
+ * Whether `candidate`, an absolute normalized path, is one the absolute
  * `pattern` matches, segment by segment, as bash would list it.
  */
 export function globMatchesPath(pattern: string, candidate: string): boolean {
