@@ -3,8 +3,9 @@
 #
 # MODEL (Phase 1: plain Unix)
 #   Each agent gets an unprivileged Linux user, SSH keypair, and a workspace
-#   under its home. SSH runs commands as the agent user under /bin/sh, which
-#   reads no rc file (see SANDBOX_LOGIN_SHELL).
+#   under a root-owned home. SSH runs commands as the agent user under /bin/sh,
+#   and nothing the user writes is read by a later session (see
+#   SANDBOX_LOGIN_SHELL).
 #   Isolation between agents in the same pod is by uid + mode-700 homes.
 #   Isolation between tenants is by pod boundary (K8s). No bwrap, no
 #   namespaces, no special capabilities -- works in default-capability
@@ -87,16 +88,28 @@ GATEWAY_USER_DEFAULT="${GATEWAY_USER:-${SUDO_USER:-${USER:-$(id -un)}}}"
 SSHD_DROPIN_DIR="/etc/ssh/sshd_config.d"
 AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
 
-# The jail user's login shell. sshd runs every command the runtime sends as
-# `<login shell> -c <command>`, and bash run that way by sshd sources ~/.bashrc
-# (Debian and Ubuntu build it with SSH_SOURCE_BASHRC). The home is the jail
-# user's own, so anything that ever ran as that user -- a converter subverted by
-# a crafted document, say -- could plant a ~/.bashrc that runs before every
-# later bridge read and conversion, for every chat. `sh -c` reads no rc file at
-# all (dash, and bash in POSIX mode, read $ENV only when interactive), and the
-# drop-in already refuses ~/.ssh/rc (PermitUserRC no). Root-owned dotfiles would
-# not hold: the user can rename them out of a home it owns.
+# Nothing the jail user writes may run on the gateway's later commands. Anything
+# that ever runs as that user -- a converter subverted by a crafted document,
+# say -- would otherwise plant a file in its home that a later SSH session reads
+# before the runtime's command: ~/.bashrc (bash run by sshd as `bash -c`
+# sources it), ~/.pam_environment (pam_env with user_readenv=1, Ubuntu's stock
+# sshd PAM stack, so LD_PRELOAD), ~/.config/systemd/user units (pam_systemd
+# starts the user manager), ~/.local Python user site-packages (the bridge's
+# python3 helper). Two settings close them:
+#
+# - the login shell is /bin/sh: `sh -c` reads no rc file (dash, and bash in
+#   POSIX mode, read $ENV only when interactive);
+# - the home is root's, mode 750 with the jail user's group, so the user can
+#   enter it but cannot create, rename or replace anything in it. Only
+#   workspace/ is the user's, and nothing reads configuration from there.
+#
+# sshd's StrictModes accepts a root-owned home, the authorized key lives in
+# /etc/ssh/authorized_keys, and the drop-in refuses ~/.ssh/rc. Host PAM
+# configuration is left alone. A jail made before this keeps whatever its user
+# put in the home until `agent create` moves it into $SANDBOX_HOME_QUARANTINE.
 SANDBOX_LOGIN_SHELL="/bin/sh"
+SANDBOX_HOME_MODE="750"
+SANDBOX_HOME_QUARANTINE=".pre-root-home"
 
 die()  { echo "error: $*" >&2; exit 1; }
 warn() { echo "warn: $*" >&2; }
@@ -353,10 +366,31 @@ _dir_is() {
 # be skipped over for ever.
 #
 # Any doubt answers 1 and the full idempotent path runs. `repair` reaches
-# `agent create` only for the five findings cmd_check raises -- drop-in,
-# authorized_keys, home and workspace missing, and a login shell other than
-# SANDBOX_LOGIN_SHELL -- and each of those is a "no" here, so repair fixes
-# exactly what check reports.
+# `agent create` only for the six findings cmd_check raises -- drop-in,
+# authorized_keys, home and workspace missing, a login shell other than
+# SANDBOX_LOGIN_SHELL and a home that is not root's -- and each of those is a
+# "no" here, so repair fixes exactly what check reports.
+# Moves everything in a jail home but its workspace into a root-only folder in
+# that home, where the jail user can no longer read, change or be served it: a
+# home the user owned until now may hold an rc file, a ~/.pam_environment, user
+# systemd units or a Python user site its user planted. A workspace that is not
+# a real directory (a planted link) goes too, so the chown that follows cannot
+# be pointed elsewhere. Kept rather than deleted, for whoever looks into it.
+quarantine_home_entries() {
+  local home_dir="$1" entry name stamp
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  for entry in "$home_dir"/* "$home_dir"/.[!.]* "$home_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
+    [ "$name" = "$SANDBOX_HOME_QUARANTINE" ] && continue
+    if [ "$name" = "workspace" ] && [ -d "$entry" ] && [ ! -L "$entry" ]; then
+      continue
+    fi
+    sudo install -d -m 700 -o root -g root "$home_dir/$SANDBOX_HOME_QUARANTINE"
+    sudo mv -- "$entry" "$home_dir/$SANDBOX_HOME_QUARANTINE/$name.$stamp"
+  done
+}
+
 sandbox_agent_provisioned() {
   local agent_id="$1" user="$2" home_dir="$3" workspace="$4" key_dir="$5" sshd_cfg="$6" \
     policy="$7" gw_user="$8"
@@ -367,7 +401,7 @@ sandbox_agent_provisioned() {
   uid=$(id -u "$user" 2>/dev/null) || return 1
   gid=$(id -g "$user" 2>/dev/null) || return 1
 
-  _dir_is '%u:%g:%a' "$home_dir" "$uid:$gid:700" || return 1
+  _dir_is '%u:%g:%a' "$home_dir" "0:$gid:$SANDBOX_HOME_MODE" || return 1
   _dir_is '%u:%g:%a' "$workspace" "$uid:$gid:700" || return 1
 
   _dir_is '%U:%G:%a' "$key_dir" "$gw_user:$gw_user:700" || return 1
@@ -476,8 +510,9 @@ cmd_agent_create() {
   local uid; uid=$(id -u "$user")
   local gid; gid=$(id -g "$user")
 
-  # 2. Home + workspace, mode 700
-  sudo install -d -m 700 -o "$user" -g "$user" "$home_dir"
+  # 2. Home, root's (see SANDBOX_HOME_MODE), and the user's own workspace in it.
+  sudo install -d -m "$SANDBOX_HOME_MODE" -o root -g "$user" "$home_dir"
+  quarantine_home_entries "$home_dir"
   sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
 
   # 3. SSH key on runtime side -- lives in the runtime user's home,
@@ -1160,6 +1195,10 @@ cmd_check() {
       [ -f "$sshd_cfg" ]            || issues+=("$(_issue error agent "$agent_id" "sshd drop-in missing"       true)")
       [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
       sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
+      local home_stat; home_stat=$(sudo stat -c '%U:%G:%a' -- "$home" 2>/dev/null || true)
+      if [ -n "$home_stat" ] && [ "$home_stat" != "root:$name:$SANDBOX_HOME_MODE" ]; then
+        issues+=("$(_issue error agent "$agent_id" "home is $home_stat; its user could plant files later sessions read (want root:$name:$SANDBOX_HOME_MODE)" true)")
+      fi
       local login_shell; login_shell=$(getent passwd "$name" | cut -d: -f7)
       [ "$login_shell" = "$SANDBOX_LOGIN_SHELL" ] \
         || issues+=("$(_issue error agent "$agent_id" "login shell '$login_shell' reads rc files (want $SANDBOX_LOGIN_SHELL)" true)")

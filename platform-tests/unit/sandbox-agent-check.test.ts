@@ -95,7 +95,7 @@ type RepairOutput = { skipped: Array<Record<string, unknown>>; skippedCount: num
 function runSandboxCli(
   action: "check" | "repair",
   configPath: string,
-  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string } = {},
+  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string; homeStat?: string } = {},
 ): unknown {
   const sshdDir = path.join(tempDir, "sshd");
   const authDir = path.join(tempDir, "authorized-keys");
@@ -127,7 +127,13 @@ function runSandboxCli(
     ].join("\n"),
     "sshd() { :; }",
     "setfacl() { :; }",
-    'stat() { if [ "$1" = "-c" ] && [ "$2" = "%a" ]; then printf "700\\n"; else command stat "$@"; fi; }',
+    [
+      "stat() {",
+      '  if [ "$1" = "-c" ] && [ "$2" = "%a" ]; then printf "700\\n"',
+      '  elif [ "$1" = "-c" ] && [ "$2" = "%U:%G:%a" ]; then printf "%s\\n" "${HOME_STAT:-root:oc-sandbox-test:750}"',
+      '  else command stat "$@"; fi',
+      "}",
+    ].join("\n"),
     [
       "getent() {",
       '  local database="$1" key=""',
@@ -155,6 +161,7 @@ function runSandboxCli(
     PLAYER_ONE_CONFIG_PATH: bashPath(configPath),
     SANDBOX_KEY_DIR: bashPath(keyDir),
     UNREADABLE_IDENTITY: opts.unreadableIdentity ? bashPath(opts.unreadableIdentity) : "",
+    HOME_STAT: opts.homeStat ?? "",
   };
   delete env.PLAYER_ONE_STATE_DIR;
   if (opts.stateDir) {
@@ -167,7 +174,7 @@ function runSandboxCli(
 
 function runCheck(
   configPath: string,
-  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string } = {},
+  opts: { stateDir?: string; unreadableIdentity?: string; agentShell?: string; homeStat?: string } = {},
 ): CheckOutput {
   return runSandboxCli("check", configPath, opts) as CheckOutput;
 }
@@ -553,6 +560,24 @@ describe("sandbox-agent check, the jail user's login shell", () => {
     );
     expect(runCheck(configPath).issues).not.toContainEqual(
       expect.objectContaining({ problem: expect.stringContaining("login shell") }),
+    );
+  });
+});
+
+describe("sandbox-agent check, the jail home's owner", () => {
+  it("flags a jail home its user owns, and passes a root-owned one", () => {
+    const configPath = writeConfig();
+    writeAgent(configPath, { id: "sandbox-test", sandbox: { backend: "ssh", ssh: { identityData: "inline" } } });
+
+    expect(runCheck(configPath, { homeStat: "oc-sandbox-test:oc-sandbox-test:700" }).issues).toContainEqual(
+      expect.objectContaining({
+        type: "agent",
+        resource: "sandbox-test",
+        problem: expect.stringContaining("home is oc-sandbox-test:oc-sandbox-test:700"),
+      }),
+    );
+    expect(runCheck(configPath).issues).not.toContainEqual(
+      expect.objectContaining({ problem: expect.stringContaining("home is") }),
     );
   });
 });

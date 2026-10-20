@@ -327,6 +327,16 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
     expect((await convert(target, "report.pdf")).toString("utf8")).toBe("1 1 2");
   });
 
+  it("gives the converter its working directory as HOME, since the jail's home is root's", async () => {
+    const target = await jail({ markitdown: 'printf "%s|%s" "$HOME" "$XDG_CACHE_HOME" > "$3"' });
+    await fs.writeFile(path.join(target.workspace, "report.pdf"), "%PDF");
+
+    const [home, cache] = (await convert(target, "report.pdf")).toString("utf8").split("|");
+
+    expect(home).toMatch(new RegExp(`^${target.tmp}/player-one-convert\\.`));
+    expect(cache).toBe(`${home}/.cache`);
+  });
+
   it("stops waiting when the calling run is aborted", async () => {
     const target = await jail({ markitdown: "exec sleep 30" });
     await fs.writeFile(path.join(target.workspace, "slow.pdf"), "%PDF");

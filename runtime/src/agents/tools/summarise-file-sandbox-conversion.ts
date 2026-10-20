@@ -130,8 +130,11 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   "trap 'rm -rf -- \"$work\"' EXIT",
   "started=$(date +%s)",
   // One BLAS thread and two malloc arenas: onnxruntime's thread per core
-  // otherwise grows the address space with the core count.
-  'OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MALLOC_ARENA_MAX=2 timeout -k 5 "$wall" nice -n 10 \\',
+  // otherwise grows the address space with the core count. The jail's home is
+  // root's, so the converter's caches (onnxruntime's telemetry id, say) go in
+  // its working directory and leave with it.
+  'HOME="$work" XDG_CACHE_HOME="$work/.cache" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MALLOC_ARENA_MAX=2 \\',
+  '  timeout -k 5 "$wall" nice -n 10 \\',
   '  prlimit --cpu="$cpu:$((cpu + 5))" --as="$memory" --fsize="$output" --nproc="$processes" --core=0 -- \\',
   '  "$@" "$work/out" </dev/null >/dev/null 2>"$work/err"',
   "status=$?",
