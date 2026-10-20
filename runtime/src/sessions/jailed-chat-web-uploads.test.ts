@@ -148,6 +148,15 @@ describe("a web upload in a chat with a jailed agent", () => {
       "a file that is not there",
       () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/c.pdf"), path: "attachments/2026/oct/20/gone.pdf" }),
     ],
+    [
+      "a file reached through a directory link out of attachments/",
+      () => {
+        const ref = uploaded(JAILED, "KNOWLEDGE/private/brochure.pdf");
+        fs.mkdirSync(path.join(workspaceOf(JAILED), "attachments"), { recursive: true });
+        fs.symlinkSync("../KNOWLEDGE/private", path.join(workspaceOf(JAILED), "attachments", "linked"));
+        return { ...ref, path: "attachments/linked/brochure.pdf" };
+      },
+    ],
   ])("leaves the message as it was for %s", async (_label, makeRef) => {
     const message = sent([makeRef()]);
 

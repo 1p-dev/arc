@@ -40,9 +40,11 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * never for a card press (A4 review, round 3): a channel's press reaches the
  * `agent` door with an operator client, and a press never carries an upload.
  * A manifest here is the browser's; a visitor's words never come through this,
- * so a manifest a visitor typed is never honoured. Only a regular file under `attachments/` of the
- * chat agent's own workspace is copied; anything else in a manifest is left as
- * it was. The operator's own files are not held to the visitors' upload quota.
+ * so a manifest a visitor typed is never honoured. Only a regular file under
+ * `attachments/` of the chat agent's own workspace is copied, and only while it
+ * is still under it with every link resolved; anything else in a manifest is
+ * left as it was. The operator's own files are not held to the visitors'
+ * upload quota.
  *
  * Every other agent's message is returned unchanged, as is a jailed chat's
  * when the instance cannot name the chat's folder (its files then stay hidden).
@@ -85,7 +87,7 @@ async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: st
   }
   const source = containedPath(workspaceDir, normalised);
   const stat = source ? await fs.lstat(source).catch(() => null) : null;
-  if (!source || !stat?.isFile()) {
+  if (!source || !stat?.isFile() || !(await isReallyUnder(path.join(workspaceDir, WEB_CHAT_UPLOADS_DIR), source))) {
     return null;
   }
   try {
@@ -97,4 +99,15 @@ async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: st
     logVerbose(`jailed chat web upload: could not place a file in the chat's folder (${code})`);
     return null;
   }
+}
+
+/**
+ * Is `file` inside `dir` once every link on the way is resolved? The copy
+ * refuses a link as the file itself, but a directory link under `attachments/`
+ * would otherwise carry a reference to a file somewhere else in the workspace
+ * (A4 review, round 3).
+ */
+async function isReallyUnder(dir: string, file: string): Promise<boolean> {
+  const [realDir, realFile] = await Promise.all([fs.realpath(dir), fs.realpath(file)]).catch(() => [null, null]);
+  return realDir !== null && realFile !== null && realFile.startsWith(`${realDir}${path.sep}`);
 }
