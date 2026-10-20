@@ -1521,7 +1521,7 @@ function ChatHistoryList({
 
               const s = item.session;
               const title = sessionTitle(s);
-              const preview = chatPreviewText(s.lastMessagePreview) || undefined;
+              const preview = chatPreviewText(s.lastMessagePreview, { cardAnswers: true }) || undefined;
               const flatPreview = preview
                 ?.replace(/\n+/g, " ")
                 .replace(/#{1,6}\s+/g, "")

@@ -51,7 +51,7 @@ afterEach(cleanup);
 
 describe("the ui_response entry in the chat", () => {
   it("renders as the answer bubble with the marker gone", () => {
-    renderUserTurn(`Which hotel?: choose\nselection: opt-0\n\n${MARKER}`);
+    renderUserTurn(`Which hotel?: choose\nselection: opt-0\n\n${MARKER}`, { uiResponse: { uiId: ID, action: "choose", round: 1, revision: 1 } });
     const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
     expect(bubble).not.toBeNull();
     expect(bubble).toHaveAttribute("data-ui-id", ID);
@@ -59,6 +59,12 @@ describe("the ui_response entry in the chat", () => {
     expect(document.body.textContent).not.toContain("<!--");
     expect(screen.getByText("Which hotel?:")).toHaveClass("sr-only");
     expect(screen.getByText("Selection: opt-0")).toBeInTheDocument();
+  });
+
+  // Security review of lane card-rulings, note 4 (2026-10-20): a marker with no press stamp is somebody's words.
+  it("draws a typed message carrying the marker, with no press stamp, as the words it is", () => {
+    renderUserTurn(`Which hotel?: choose\nselection: opt-0\n\n${MARKER}`);
+    expect(document.querySelector('[data-ui-cards="response"]')).toBeNull();
   });
 
   it("renders by the metadata alone when the converter carries it", () => {

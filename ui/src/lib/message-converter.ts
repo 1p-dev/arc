@@ -4,6 +4,7 @@
  * (reasoning, tool calls, tool results).
  */
 
+import { readUiResponseStamp } from "@/components/ui-cards/chat/uiResponseEntry";
 import { parseAssistantTaggedText } from "./sanitize-text";
 import { parseCallerSenderLabel, type CallerSender } from "@/lib/telephony-calls";
 import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/localSources";
@@ -115,11 +116,13 @@ export type RawChatMessage = {
   /** Optimistic-only state for voice recordings awaiting runtime transcription. */
   voiceTranscriptionPending?: boolean;
   /**
-   * Optimistic-only: the card press this row is the browser's preview of
-   * (planning/ui-cards/BUILD.md S5), carried to the message's metadata as
-   * `uiResponse` so the row draws as the answer chip from its first frame, the
-   * chip the runtime's durable row draws by its marker once it lands
-   * (components/ui-cards/chat/UiResponseCard.tsx).
+   * The card press this row records (planning/ui-cards/BUILD.md S5), carried to
+   * the message's metadata as `uiResponse`: on the browser's preview of a press
+   * it sent, so the row draws as the answer chip from its first frame, and on
+   * the runtime's durable row, lifted from the press stamp the doors wrote
+   * (`__playerOne.uiResponse`). Only a row with it draws as an answer
+   * (components/ui-cards/chat/UiResponseCard.tsx); a marker in a row's words
+   * alone never does.
    */
   uiResponse?: { uiId: string; action: string; round: number; revision: number; values?: Record<string, unknown>; context?: Record<string, unknown> };
   /** Stable message identity used for merge-by-ID in useChatSync.
@@ -759,6 +762,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           bytes?: number;
           clientMessageId?: string;
           replyToMessage?: boolean;
+          uiResponse?: unknown;
         }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
@@ -1030,6 +1034,13 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     // transcripts and cached clients compatible during rollout.
     if (clientId) {
       entry.clientId = clientId;
+    }
+    // The press stamp the doors write on a card's answer row
+    // (`__playerOne.uiResponse`): the only thing that makes a row a card's
+    // answer. A marker in a row's words is never read as one (UserMessage).
+    const uiResponseStamp = role === "user" ? readUiResponseStamp(ocMeta?.uiResponse) : null;
+    if (uiResponseStamp) {
+      entry.uiResponse = uiResponseStamp;
     }
 
     // Stable message identity for merge-by-ID.

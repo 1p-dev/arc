@@ -33,7 +33,13 @@
  *   - a card's answer (`title: action`, `key: value` lines and the
  *     `ui_response` marker, `runtime/src/ui-cards/compose.ts`), which reads
  *     as the chat's receipt does (`ui-cards/chat/answerSummary.ts`), never as
- *     its `answers/...` lines (operator ruling, 2026-10-20).
+ *     its `answers/...` lines (operator ruling, 2026-10-20). Only for a line
+ *     the caller says is the runtime's own preview of a transcript row
+ *     (`{ cardAnswers: true }`): the runtime's preview readers escape every
+ *     marker opening except on the row it stamped as a card's answer
+ *     (`previewTextWithoutForgedMarkers`), so the marker there is its word and
+ *     not a stranger's. Any other text, an agent's live reply included, keeps
+ *     a marker as the words it is.
  *
  * Pure and total: any string in, a preview out, never a throw. The runtime's
  * `sessions.preview` cuts each row at a character budget, so a payload often
@@ -330,11 +336,20 @@ function cleanProse(text: string): string {
     .trim();
 }
 
+export type ChatPreviewOptions = {
+  /**
+   * The line is the runtime's preview of a transcript row (`sessions.preview`, a session's `lastMessagePreview` or the
+   * catalogue's `lastText`), where a card's answer marker survives only on a row the runtime stamped: read one as the
+   * answer's receipt. Off by default, so text the runtime did not vouch for never draws as an answered card.
+   */
+  cardAnswers?: boolean;
+};
+
 /** Read one raw transcript line as a preview. */
-export function chatPreview(raw: string | null | undefined): ChatPreview {
+export function chatPreview(raw: string | null | undefined, options: ChatPreviewOptions = {}): ChatPreview {
   if (typeof raw !== "string" || !raw.trim()) return NOTHING;
   try {
-    return readPreview(raw);
+    return readPreview(raw, options.cardAnswers === true);
   } catch {
     // Every step above is total; this guard keeps a future one from blanking a page.
     return NOTHING;
@@ -342,11 +357,11 @@ export function chatPreview(raw: string | null | undefined): ChatPreview {
 }
 
 /** The words of {@link chatPreview} alone. */
-export function chatPreviewText(raw: string | null | undefined): string {
-  return chatPreview(raw).text;
+export function chatPreviewText(raw: string | null | undefined, options: ChatPreviewOptions = {}): string {
+  return chatPreview(raw, options).text;
 }
 
-function readPreview(raw: string): ChatPreview {
+function readPreview(raw: string, cardAnswers: boolean): ChatPreview {
   let text = raw.replace(/\r\n?/g, "\n");
   let source: ChatPreviewSource = "author";
 
@@ -387,7 +402,7 @@ function readPreview(raw: string): ChatPreview {
   if (text.startsWith(SUBAGENT_CONTEXT_MARKER)) return subagentKickoff(text);
 
   // A card's answer reads as its receipt, with no card at hand: labels from the keys, a secret as the vault's word.
-  const answer = readUiResponsePreview(text);
+  const answer = cardAnswers ? readUiResponsePreview(text) : null;
   if (answer) return preview(describeUiResponse(answer, null).text, source);
 
   return preview(cleanProse(text), source);

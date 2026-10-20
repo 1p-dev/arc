@@ -69,7 +69,8 @@ function speakerLabel(line: ActiveConversationLine, agentName: string): string {
  */
 function durableLine(conversation: ActiveAgentConversation): ActiveConversationLine | null {
   if (conversation.latestLine?.text.trim()) return conversation.latestLine;
-  const indexed = chatPreview(conversation.session?.lastText);
+  // The catalogue's `lastText`: the runtime's own preview of the last row.
+  const indexed = chatPreview(conversation.session?.lastText, { cardAnswers: true });
   return indexed.text ? { role: "other", text: indexed.text, source: indexed.source } : null;
 }
 

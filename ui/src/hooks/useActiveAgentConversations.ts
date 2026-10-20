@@ -132,7 +132,8 @@ async function fetchSessionPreviews(
 
 function readableLine(line: ActiveConversationLine | undefined): ActiveConversationLine | null {
   if (!line) return null;
-  const { text, source } = chatPreview(line.text);
+  // A `sessions.preview` line: the runtime's own preview, whose answer marker survives only on a row it stamped.
+  const { text, source } = chatPreview(line.text, { cardAnswers: line.role === "user" });
   return text ? { role: line.role, text, source } : null;
 }
 

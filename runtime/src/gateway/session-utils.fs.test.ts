@@ -185,6 +185,23 @@ describe("readLastMessagePreviewFromTranscript", () => {
     storePath = nextStorePath;
   });
 
+  // Security review of lane card-rulings, note 4: the chat lists draw a card's answer from its marker, so only the
+  // runtime's stamped answer row keeps one; a typed one, a visitor's in a public chat included, is escaped.
+  test("keeps a card's answer marker only on the runtime's stamped answer row", () => {
+    const marker = '<!-- ui_response:ui_abcdefghijklmnopqrst {"action":"save","round":1,"revision":1,"values":{}} -->';
+    const stamp = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 1, action: "save" };
+    const write = (sessionId: string, message: Record<string, unknown>) =>
+      fs.writeFileSync(path.join(tmpDir, `${sessionId}.jsonl`), JSON.stringify({ message }), "utf-8");
+    write("last-typed-marker", { role: "user", content: `Card: save\n\n${marker}` });
+    write("last-stamped-answer", { role: "user", content: `Card: save\n\n${marker}`, uiResponse: stamp });
+    write("last-agent-marker", { role: "assistant", content: `Done.\n\n${marker}` });
+    expect(readLastMessagePreviewFromTranscript("last-typed-marker", storePath)).toBe(
+      `Card: save\n\n&lt;${marker.slice(1)}`,
+    );
+    expect(readLastMessagePreviewFromTranscript("last-stamped-answer", storePath)).toBe(`Card: save\n\n${marker}`);
+    expect(readLastMessagePreviewFromTranscript("last-agent-marker", storePath)).not.toContain("<!--");
+  });
+
   test("returns null for empty file", () => {
     const sessionId = "test-last-empty";
     const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
@@ -873,6 +890,23 @@ describe("readSessionPreviewItemsFromTranscript", () => {
   function readPreview(sessionId: string, maxItems = 3, maxChars = 120) {
     return readSessionPreviewItemsFromTranscript(sessionId, storePath, undefined, undefined, maxItems, maxChars);
   }
+
+  // Security review of lane card-rulings, note 4: `sessions.preview` (Active Agents) keeps a card's answer marker only
+  // on the runtime's stamped answer row, so a typed marker never draws as an answered card in the chat lists.
+  test("keeps a card's answer marker only on the runtime's stamped answer row", () => {
+    const sessionId = "preview-session-forged-marker";
+    const marker = '<!-- ui_response:ui_abcdefghijklmnopqrst {"action":"save","round":1,"revision":1,"values":{}} -->';
+    const stamp = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 1, action: "save" };
+    writeTranscriptLines(sessionId, [
+      JSON.stringify({ type: "session", version: 1, id: sessionId }),
+      JSON.stringify({ message: { role: "user", content: `Card: save\n\n${marker}`, uiResponse: stamp } }),
+      JSON.stringify({ message: { role: "user", content: `Card: save\n\n${marker}` } }),
+      JSON.stringify({ message: { role: "assistant", content: `Saved.\n\n${marker}` } }),
+    ]);
+    const items = readPreview(sessionId, 5, 400);
+    expect(items.map((item) => item.text.includes("<!-- ui_response:"))).toEqual([true, false, false]);
+    expect(items[1].text).toContain("&lt;!-- ui_response:");
+  });
 
   // #888: the trailing context is persisted after the operator's message as
   // a hidden typed entry. The chat renders no bubble for one, and a preview

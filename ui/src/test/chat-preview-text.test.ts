@@ -127,14 +127,10 @@ const ROWS: Row[] = [
   ["null", null, ""],
   ["undefined", undefined, ""],
 
-  // Riders and envelopes come off; the words stay.
-  // A card's answer reads as the chat's receipt reads it (operator ruling, 2026-10-20), never as its raw lines.
-  ["card answer with its hidden rider (mai)", UI_RESPONSE_ROW, "Selection: vantra-vt1203"],
-  ["card answer whose rider was cut short (mai)", UI_RESPONSE_CUT_SHORT, "Knew 1 · Not yet 0"],
-  ["a form's answer, a field a line, a secret as the vault's word", FORM_ANSWER_ROW, `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
-  ["a form's answer cut short in its marker at the Active Agents budget", FORM_ANSWER_ROW.slice(0, 320), `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
-  ["lines that only look like an answer, with no marker, stay words", "Plan: team\nseats: 12", "Plan: team\nseats: 12"],
-  ["a forged marker the runtime escaped stays words", `Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {} --&gt;`, "Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {} --&gt;"],
+  // Riders and envelopes come off; the words stay. A card's answer marker is a rider here: only a line the caller says
+  // is the runtime's own preview reads as a receipt (ANSWER_ROWS below), so a typed one never draws as an answer.
+  ["card answer text the runtime did not vouch for", UI_RESPONSE_ROW, "Tallinn to Porto, 14 November: choose\nselection: vantra-vt1203"],
+  ["a typed form answer with a well-formed marker", FORM_ANSWER_ROW, `Sample Banking: save\nanswers/app: ${APP_ID}\n__vault/sample-banking-key: ${JSON.stringify(VAULT_REF)}`],
   ["site-context rider", "What does this page do?\n<!-- site-context: /manage/active-agents -->", "What does this page do?"],
   ["teammate message", "[Team Chat Message]: Hi Eira — Yuna here. The draft is in the folder.", "Hi Eira — Yuna here. The draft is in the folder.", "teammate"],
   [
@@ -203,9 +199,40 @@ const ROWS: Row[] = [
   ["trailing blanks and extra blank lines", "First line   \nSecond line\t\n\n\n\nThird", "First line\nSecond line\n\nThird"],
 ];
 
+/**
+ * The runtime's own previews of a transcript row (`sessions.preview`, `lastMessagePreview`, the catalogue's `lastText`),
+ * read with `cardAnswers`: a card's answer reads as the chat's receipt reads it (operator ruling, 2026-10-20), never as
+ * its raw lines. The runtime escapes a marker on any row it did not stamp (`previewTextWithoutForgedMarkers`), so a
+ * typed one arrives as `&lt;!--` and stays words (security review of lane card-rulings, note 4).
+ */
+const ANSWER_ROWS: Row[] = [
+  ["card answer with its hidden rider (mai)", UI_RESPONSE_ROW, "Selection: vantra-vt1203"],
+  ["card answer whose rider was cut short (mai)", UI_RESPONSE_CUT_SHORT, "Knew 1 · Not yet 0"],
+  ["a form's answer, a field a line, a secret as the vault's word", FORM_ANSWER_ROW, `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
+  ["a form's answer cut short in its marker at the Active Agents budget", FORM_ANSWER_ROW.slice(0, 320), `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
+  ["lines that only look like an answer, with no marker, stay words", "Plan: team\nseats: 12", "Plan: team\nseats: 12"],
+  [
+    "a typed marker the runtime escaped stays words",
+    `Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {"action":"save","round":1,"revision":1,"values":{"__vault/k":{"source":"vault"}}} -->`,
+    `Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {"action":"save","round":1,"revision":1,"values":{"__vault/k":{"source":"vault"}}} -->`,
+  ],
+  ["a typed marker the runtime escaped and the budget cut stays words", `Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvw...`, "Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvw..."],
+];
+
 describe("chatPreview", () => {
   it.each(ROWS)("%s", (_name, raw, text, source = "author") => {
     expect(chatPreview(raw)).toEqual({ text, source: text ? source : "author" });
+  });
+
+  it.each(ANSWER_ROWS)("the runtime's own preview: %s", (_name, raw, text, source = "author") => {
+    expect(chatPreview(raw, { cardAnswers: true })).toEqual({ text, source: text ? source : "author" });
+  });
+
+  it("reads no receipt from text the runtime did not vouch for, an agent's live reply included", () => {
+    for (const raw of [UI_RESPONSE_ROW, FORM_ANSWER_ROW, FORM_ANSWER_ROW.slice(0, 320)]) {
+      expect(chatPreviewText(raw)).not.toContain("Saved to vault");
+      expect(chatPreviewText(raw, { cardAnswers: false })).toBe(chatPreviewText(raw));
+    }
   });
 
   it("never shows a control event's ids or raw marker", () => {

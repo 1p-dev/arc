@@ -21,7 +21,6 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 import { CHAT_LOADED_AT, resetDrawnForTest } from "./arrival";
 import { readCardRecord, resetCardRecordsForTest } from "./cardRecords";
-import { UI_RESPONSE_MARKER } from "./transcript";
 import { UiCardEntry, readUiId } from "./UiCardEntry";
 // The card chunk the mount asks for with a dynamic import (chat/cardsChunk.ts), loaded with the file's other imports.
 // Its first load transforms and runs some 80 modules: under a second here, but 11 to 27 s on the battery runners, where
@@ -197,7 +196,10 @@ function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI
 const PREVIEW = "Delete the draft?: confirm\nname: Ada";
 
 const confirmButton = () => screen.findByRole("button", { name: "Confirm" });
-const answerRow = (uiId = UI_ID) => ({ role: "user", content: `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->` });
+/** The runtime's answer row as the converter hands it on: the composed text and the press stamp it lifts (`custom.uiResponse`). */
+const UI_RESPONSE_MARKER = "<!-- ui_response:";
+const stamped = (content: string, uiId: string, action: string) => ({ role: "user", content, metadata: { custom: { uiResponse: { uiId, action, round: 1, revision: 1 } } } });
+const answerRow = (uiId = UI_ID) => stamped(`Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->`, uiId, "confirm");
 
 const matchMedia = window.matchMedia;
 beforeEach(() => {
@@ -371,7 +373,7 @@ describe("the chat mount", () => {
     cleanup();
     resetCardRecordsForTest();
     resetDrawnForTest();
-    aui.set({ messages: [{ role: "user", content: `Four kettles: shortlist\nproduct: Smeg KLF03\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{},"context":{"product":"Smeg KLF03"}} -->` }] });
+    aui.set({ messages: [stamped(`Four kettles: shortlist\nproduct: Smeg KLF03\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{},"context":{"product":"Smeg KLF03"}} -->`, UI_ID, "shortlist")] });
     mount(gateway);
     await waitFor(() => expect(within(rowOf("Smeg KLF03")).getByRole("button", { name: "Done" })).toBeDisabled());
     expect(within(rowOf("Kestrel")).queryByRole("button")).toBeNull();
@@ -817,7 +819,7 @@ describe("the chat mount", () => {
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
     // The chat's own row names the answer, as it does after a reload.
-    aui.set({ messages: [{ role: "user", content: `Pick one: choose\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"choose","round":1,"revision":1,"values":{"selection":"opt-1"}} -->` }] });
+    aui.set({ messages: [stamped(`Pick one: choose\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"choose","round":1,"revision":1,"values":{"selection":"opt-1"}} -->`, UI_ID, "choose")] });
     mount(gateway);
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     const radios = screen.getAllByRole("radio");
@@ -842,7 +844,7 @@ describe("the chat mount", () => {
     gateway.card = record({ title: "Trip", spec, data: { trip: { city: "Lisbon", nights: "3" } }, finalActions: ["submit"], state: "answered", answeredEntryId: "entry-9" });
     // The runtime's row: the optional hotel login went to the vault (its reference, never a value), the door code did not.
     const values = { "trip/city": "Lisbon", "trip/nights": "3", "__vault/hotel": { source: "vault", id: "trip.hotel" } };
-    aui.set({ messages: [{ role: "user", content: `Trip: submit\n\n${UI_RESPONSE_MARKER}${UI_ID} ${JSON.stringify({ action: "submit", round: 1, revision: 1, values })} -->` }] });
+    aui.set({ messages: [stamped(`Trip: submit\n\n${UI_RESPONSE_MARKER}${UI_ID} ${JSON.stringify({ action: "submit", round: 1, revision: 1, values })} -->`, UI_ID, "submit")] });
     mount(gateway);
     expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument();
     const readBack = (question: string) => screen.getByText(question, { selector: ".uc-field-label" }).closest(".uc-field")?.querySelector(".uc-field-answer");

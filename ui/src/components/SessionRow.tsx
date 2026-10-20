@@ -25,7 +25,7 @@ export interface SessionRowProps {
 
 export function SessionRow({ session: s, onClick, compact }: SessionRowProps) {
   const title = sessionTitle(s);
-  const preview = chatPreviewText(s.lastMessagePreview) || undefined;
+  const preview = chatPreviewText(s.lastMessagePreview, { cardAnswers: true }) || undefined;
   const ageTs = s.lastTextAt ?? s.updatedAt;
   const age = ageTs ? formatAge(Date.now() - ageTs) : "\u2014";
 

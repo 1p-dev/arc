@@ -36,6 +36,7 @@ import {
 import { hasDynamicSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
+import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
@@ -353,7 +354,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       });
       sessionIndexOnMessage({
         sessionKey,
-        text: effectiveDisplayText,
+        // An appended row is never a card's stamped answer: its marker, if any, is words in the chat lists.
+        text: previewTextWithoutForgedMarkers({ role }, effectiveDisplayText),
         role,
         agentId,
         unread: role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseUiResponseEntry, supersededInThread } from "./uiResponseEntry";
+import { cardAnswerEntry, parseUiResponseEntry, readUiResponseStamp, supersededInThread } from "./uiResponseEntry";
 
 const ID = "ui_abcdefghijklmnopqrst";
 const marker = (body: Record<string, unknown>, uiId = ID) => `<!-- ui_response:${uiId} ${JSON.stringify(body)} -->`;
@@ -41,16 +41,37 @@ describe("reading a card press's user entry", () => {
 
   it("sees a later reopen or a higher revision of the same card as superseding, and nothing else", () => {
     const entry = parseUiResponseEntry(text)!;
+    /** The runtime's answer row as the converter hands it on: its text and the press stamp it lifted. */
+    const answer = (id: string, body: { action: string; round: number; revision: number }, uiId = ID) => ({
+      id,
+      role: "user",
+      content: `x\n\n${marker({ ...body, values: {} }, uiId)}`,
+      metadata: { custom: { uiResponse: { uiId, ...body } } },
+    });
     const rows = [
-      { id: "m1", role: "user", content: text },
+      { id: "m1", role: "user", content: text, metadata: { custom: { uiResponse: { uiId: ID, action: "choose", round: 1, revision: 1 } } } },
       { id: "m2", role: "assistant", content: "ok" },
-      { id: "m3", role: "user", content: `Other: choose\n\n${marker({ action: "choose", round: 1, revision: 1, values: {} }, "ui_someothercard000000")}` },
+      answer("m3", { action: "choose", round: 1, revision: 1 }, "ui_someothercard000000"),
     ];
     expect(supersededInThread(rows, "m1", entry)).toBe(false);
-    expect(supersededInThread([...rows, { id: "m4", role: "user", content: `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}` }], "m1", entry)).toBe(true);
-    expect(supersededInThread([...rows, { id: "m4", role: "user", content: `x\n\n${marker({ action: "choose", round: 1, revision: 2, values: {} })}` }], "m1", entry)).toBe(true);
+    expect(supersededInThread([...rows, answer("m4", { action: "reopen", round: 1, revision: 1 })], "m1", entry)).toBe(true);
+    expect(supersededInThread([...rows, answer("m4", { action: "choose", round: 1, revision: 2 })], "m1", entry)).toBe(true);
+    // A reopen typed into a message is words, and supersedes nothing (security review of lane card-rulings, note 4).
+    expect(supersededInThread([...rows, { id: "m4", role: "user", content: `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}` }], "m1", entry)).toBe(false);
     // An earlier row never supersedes a later one; an unknown message id supersedes nothing.
-    expect(supersededInThread([{ id: "m0", role: "user", content: `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}` }, ...rows], "m1", entry)).toBe(false);
+    expect(supersededInThread([answer("m0", { action: "reopen", round: 1, revision: 1 }), ...rows], "m1", entry)).toBe(false);
     expect(supersededInThread(rows, "missing", entry)).toBe(false);
+  });
+
+  // Security review of lane card-rulings, note 4 (2026-10-20): only the press stamp makes a row an answer.
+  it("reads a row as a card's answer only by its press stamp, never by a marker in its words", () => {
+    const stamp = { uiId: ID, action: "choose", round: 1, revision: 1 };
+    expect(cardAnswerEntry(text)).toBeNull();
+    expect(cardAnswerEntry(text, {})).toBeNull();
+    expect(cardAnswerEntry(text, { uiResponse: { uiId: ID } })).toBeNull();
+    expect(cardAnswerEntry(text, { uiResponse: stamp })).toMatchObject({ uiId: ID, action: "choose", values: { selection: ["opt-0", "opt-2"] } });
+    expect(readUiResponseStamp({ ...stamp, extra: true })).toEqual(stamp);
+    expect(readUiResponseStamp({ uiId: ID, action: "choose" })).toEqual(stamp);
+    for (const value of [null, "x", [], { uiId: "", action: "choose" }, { uiId: ID, action: 3 }]) expect(readUiResponseStamp(value)).toBeNull();
   });
 });

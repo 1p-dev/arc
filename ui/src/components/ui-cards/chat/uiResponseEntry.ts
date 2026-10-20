@@ -33,6 +33,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const integer = (value: unknown, fallback: number): number => (Number.isInteger(value) ? (value as number) : fallback);
 
+/** The press a row's metadata records: `{ uiId, action, round, revision }`, the runtime's stamp or the browser's own press. */
+export type UiResponseStamp = { uiId: string; action: string; round: number; revision: number };
+
+/**
+ * The press stamp, read and checked: the runtime writes it on the user row the doors composed from an accepted press
+ * (`runtime/src/ui-cards/stamp.ts`, on the wire as `__playerOne.uiResponse`), and the browser puts the same facts on
+ * the preview row of a press it sent. Null for anything else.
+ */
+export function readUiResponseStamp(value: unknown): UiResponseStamp | null {
+  if (!isRecord(value)) return null;
+  const { uiId, action, round, revision } = value;
+  if (typeof uiId !== "string" || !uiId.trim() || typeof action !== "string" || !action.trim()) return null;
+  return { uiId: uiId.trim(), action: action.trim(), round: integer(round, 1), revision: integer(revision, 1) };
+}
+
+/**
+ * A row that is a card's answer, read for the thread: only one whose metadata carries the press stamp, so the runtime
+ * (or this browser, for the press it just sent) vouches for it. A marker in a row's text alone is somebody's words:
+ * anyone can type one, a visitor in a public chat included, and it must not draw as an answered card's receipt.
+ */
+export function cardAnswerEntry(text: string, custom?: Record<string, unknown> | undefined): UiResponseEntry | null {
+  return readUiResponseStamp(custom?.uiResponse) ? parseUiResponseEntry(text, custom) : null;
+}
+
 export function parseUiResponseEntry(text: string, custom?: Record<string, unknown> | undefined): UiResponseEntry | null {
   const meta = isRecord(custom?.uiResponse) ? custom!.uiResponse : null;
   const match = UI_RESPONSE_MARKER_RE.exec(text);
@@ -89,6 +113,9 @@ function readableValue(text: string): unknown {
  * marker begun but cut short by the preview's character budget, from the readable lines the runtime writes above it
  * (runtime/src/ui-cards/compose.ts: `title: action`, then a `key: value` line per value), which name the same values
  * as text. Null for any other text, a row with no marker at all included.
+ *
+ * Only for a preview the runtime wrote: its preview readers (`previewTextWithoutForgedMarkers` in compose.ts) escape
+ * every marker opening except on the row it stamped as a card's answer, so a marker that reaches here is its word.
  */
 export function readUiResponsePreview(text: string): UiResponseEntry | null {
   const whole = parseUiResponseEntry(text);
@@ -121,7 +148,7 @@ export function supersededInThread(rows: readonly ThreadRow[] | undefined, messa
   if (at < 0) return false;
   for (const row of rows.slice(at + 1)) {
     if (row.role !== "user") continue;
-    const later = parseUiResponseEntry(textOf(row), row.metadata?.custom);
+    const later = cardAnswerEntry(textOf(row), row.metadata?.custom);
     if (!later || later.uiId !== entry.uiId) continue;
     if (later.action === REOPEN_ACTION || later.revision > entry.revision) return true;
   }

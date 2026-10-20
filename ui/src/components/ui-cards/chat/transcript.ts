@@ -1,15 +1,14 @@
 /**
  * Reading the chat's rows for a card. The durable answer row the runtime
  * writes carries the marker `<!-- ui_response:<uiId> {...} -->` in its text and
- * `__playerOne.uiResponse` in its metadata (BUILD.md S5). The thread's messages
- * keep the text; the marker is a protocol string, so a row that names the card
- * is found without reading anyone's words.
+ * `__playerOne.uiResponse` in its metadata (BUILD.md S5), which the converter
+ * lifts as `custom.uiResponse`. A row is an answer by that metadata alone: a
+ * marker in a row's text is somebody's words until the runtime stamps the row
+ * (`cardAnswerEntry`).
  */
 import { REOPEN_ACTION } from "./reservedActions";
-import { parseUiResponseEntry, type UiResponseEntry } from "./uiResponseEntry";
+import { cardAnswerEntry, type UiResponseEntry } from "./uiResponseEntry";
 import { VAULT_VALUE_PREFIX } from "./vaultCapture";
-
-export const UI_RESPONSE_MARKER = "<!-- ui_response:";
 
 type ThreadPart = { type?: string; text?: string };
 export type ThreadRow = {
@@ -29,11 +28,9 @@ function textOf(row: ThreadRow): string {
   return "";
 }
 
-/** Whether a user row is about this card: by its metadata when the converter carries it, else by the marker. */
+/** Whether a user row is about this card: by the press stamp in its metadata, never by a marker in its words. */
 export function rowMentionsCard(row: ThreadRow, uiId: string): boolean {
-  if (row.role !== "user") return false;
-  if (row.metadata?.custom?.uiResponse?.uiId === uiId) return true;
-  return textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId} `) || textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId}\n`);
+  return row.role === "user" && row.metadata?.custom?.uiResponse?.uiId === uiId;
 }
 
 /** The latest row that answered this card (a reopen is not an answer), or null when no row in the thread says. */
@@ -42,7 +39,7 @@ function lastCardAnswer(rows: readonly ThreadRow[] | undefined, uiId: string | n
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (!rowMentionsCard(row, uiId)) continue;
-    const entry = parseUiResponseEntry(textOf(row), row.metadata?.custom as Record<string, unknown> | undefined);
+    const entry = cardAnswerEntry(textOf(row), row.metadata?.custom as Record<string, unknown> | undefined);
     if (entry && entry.uiId === uiId && entry.action !== REOPEN_ACTION) return entry;
   }
   return null;

@@ -30,7 +30,7 @@ import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UiResponseCard } from "@/components/ui-cards/chat/UiResponseCard";
-import { parseUiResponseEntry } from "@/components/ui-cards/chat/uiResponseEntry";
+import { cardAnswerEntry } from "@/components/ui-cards/chat/uiResponseEntry";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -158,9 +158,10 @@ export const UserMessage = memo(function UserMessage() {
   const workerInit = parseWorkerTaskInitMarker(rawText);
   const workerNotice = parseWorkerRuntimeNotice(rawText);
   const userPromptResponse = parseUserPromptResponse(rawText);
-  // A card press's entry (planning/ui-cards/BUILD.md S5): by the metadata the
-  // doors wiring stamps when the converter carries it, else by the marker.
-  const uiResponse = parseUiResponseEntry(rawText, message.metadata?.custom as Record<string, unknown> | undefined);
+  // A card press's entry (planning/ui-cards/BUILD.md S5): only a row whose
+  // metadata carries the press stamp the doors write (or this browser's own
+  // press). A marker typed into a message, a visitor's included, stays words.
+  const uiResponse = cardAnswerEntry(rawText, message.metadata?.custom as Record<string, unknown> | undefined);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
 
   // A telephone caller's turn (lib/message-converter.ts lifts the runtime's

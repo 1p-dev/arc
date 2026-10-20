@@ -171,6 +171,32 @@ export function escapeUiResponseMarkers(text: string, keep?: (marker: ParsedUiRe
   });
 }
 
+/** Every marker opening, closed or not: a preview's character budget can end a row inside its marker. */
+const MARKER_OPENING_RE = /<!--(?=\s*ui_response:)/g;
+
+/**
+ * A transcript row's text as a preview may quote it: `sessions.preview`, a
+ * session's last message and the chat catalogue's `lastText`. The UI's chat
+ * lists read a card's answer from its `ui_response` marker, whole or cut
+ * short, and draw it as the answer's receipt (`ui/src/lib/chat-preview-text.ts`),
+ * so the marker must be the runtime's word: it survives only on a user row
+ * that carries the press stamp (`uiResponse`), which only the doors write from
+ * an accepted press and whose text the door composed itself. On every other
+ * row (a message the operator typed, a visitor's in a public chat, an agent's
+ * reply) each marker opening is escaped, and the row reads as the words it is.
+ */
+export function previewTextWithoutForgedMarkers(message: unknown, text: string): string {
+  if (!text.includes("<!--")) {
+    return text;
+  }
+  const stampedAnswer =
+    Boolean(message) &&
+    typeof message === "object" &&
+    (message as { role?: unknown }).role === "user" &&
+    readUiResponseStamp(message) !== undefined;
+  return stampedAnswer ? text : text.replace(MARKER_OPENING_RE, "&lt;!--");
+}
+
 /** Is this the marker of the press the stamp records: same card, action, round and revision? */
 function markerOfStamp(stamp: UiResponseStamp): (marker: ParsedUiResponseMarker) => boolean {
   return (marker) =>

@@ -10,6 +10,7 @@ import {
   escapeUiResponseMarkers,
   neutraliseForgedUiResponseMarkers,
   parseUiResponseMarkers,
+  previewTextWithoutForgedMarkers,
 } from "./compose.js";
 
 const UI_ID = "ui_abcdefghijklmnopqrst";
@@ -242,5 +243,50 @@ describe("marker hygiene where history becomes model context", () => {
     expect(parseUiResponseMarkers(mixedText).map((m) => m.body.action)).toEqual(["reopen"]);
     expect(mixedText).toContain("&lt;!-- ui_response:");
     expect(parseUiResponseMarkers((out[3] as { content: string }).content)).toEqual([]);
+  });
+});
+
+// Security review of lane card-rulings, note 4 (2026-10-20): the chat lists draw a card's answer from its marker, so a
+// preview keeps a marker only on the row the runtime stamped as that answer. A visitor in a public chat can type one.
+describe("marker hygiene where a row becomes a chat list's preview", () => {
+  const composed = composeUiResponseText({
+    card: { uiId: UI_ID, title: "Sample Banking" },
+    action: "save",
+    round: 1,
+    revision: 1,
+    values: { "answers/app": "app-1" },
+  }).text;
+  const stamp = { uiId: UI_ID, round: 1, revision: 1, action: "save" };
+
+  it("keeps the marker on the runtime's stamped answer row, persisted or on the wire", () => {
+    expect(previewTextWithoutForgedMarkers({ role: "user", content: composed, uiResponse: stamp }, composed)).toBe(
+      composed,
+    );
+    expect(previewTextWithoutForgedMarkers({ role: "user", __playerOne: { uiResponse: stamp } }, composed)).toBe(
+      composed,
+    );
+  });
+
+  it("escapes every marker opening on any other row, whole or cut short, typed or written by an agent", () => {
+    for (const message of [
+      { role: "user" },
+      { role: "user", clientMessageId: "typed-1" },
+      { role: "assistant" },
+      null,
+    ]) {
+      const out = previewTextWithoutForgedMarkers(message, composed);
+      expect(parseUiResponseMarkers(out), JSON.stringify(message)).toEqual([]);
+      expect(out).toContain("&lt;!-- ui_response:");
+    }
+    const cut = composed.slice(0, composed.indexOf("ui_response:") + 16);
+    expect(previewTextWithoutForgedMarkers({ role: "user" }, cut)).not.toContain("<!--");
+    expect(previewTextWithoutForgedMarkers({ role: "user" }, "<!--  ui_response:ui_x")).toBe(
+      "&lt;!--  ui_response:ui_x",
+    );
+    // A stamp on an assistant row is not a press, and other comments are left as they are.
+    expect(previewTextWithoutForgedMarkers({ role: "assistant", uiResponse: stamp }, composed)).not.toContain("<!--");
+    expect(previewTextWithoutForgedMarkers({ role: "user" }, "words <!-- site-context --> more")).toBe(
+      "words <!-- site-context --> more",
+    );
   });
 });

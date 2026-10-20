@@ -28,6 +28,7 @@ import {
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
+import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { readUiResponseStamp } from "../ui-cards/stamp.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
@@ -1105,7 +1106,8 @@ function readLastMessagePreviewFromOpenTranscript(params: { fd: number; size: nu
       }
       const text = extractTextFromContent(msg.content);
       if (text) {
-        return text;
+        // A card's answer marker survives only on the runtime's own stamped answer row (`compose.ts`).
+        return previewTextWithoutForgedMarkers(msg, text);
       }
     } catch {
       // skip malformed
@@ -1445,7 +1447,7 @@ function extractPreviewText(message: TranscriptPreviewMessage): string | null {
   // Drop inline reasoning (<think>...</think>, <thinking>, <final> tags) so the
   // model's private chain-of-thought never reaches a preview. A message that was
   // pure reasoning collapses to empty here and is then skipped by the caller.
-  const cleaned = stripReasoningTagsFromText(raw).trim();
+  const cleaned = previewTextWithoutForgedMarkers(message, stripReasoningTagsFromText(raw).trim());
   return cleaned ? cleaned : null;
 }
 

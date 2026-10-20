@@ -39,6 +39,11 @@ vi.mock("@assistant-ui/store", () => ({
 const ID = "ui_abcdefghijklmnopqrst";
 const marker = (body: Record<string, unknown>) => `<!-- ui_response:${ID} ${JSON.stringify(body)} -->`;
 
+/** A thread row as the converter hands on the runtime's answer row: its text and the press stamp lifted from it. */
+const stampedRow = (id: string, content: string) => {
+  const entry = parseUiResponseEntry(content)!;
+  return { id, role: "user", content, metadata: { custom: { uiResponse: { uiId: entry.uiId, action: entry.action, round: entry.round, revision: entry.revision } } } };
+};
 const record: CardRecord = {
   version: A2UI_VERSION,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
@@ -171,8 +176,8 @@ describe("the answer bubble", () => {
 
     act(() => {
       aui.set([
-        { id: "m1", role: "user", content: pickText },
-        { id: "m2", role: "user", content: `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}` },
+        stampedRow("m1", pickText),
+        stampedRow("m2", `x\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`),
       ]);
     });
     expect(bubble).toHaveAttribute("data-superseded", "true");
@@ -185,11 +190,7 @@ describe("the answer bubble", () => {
     const answer = `Which hotel?: choose\n\n${marker({ action: "choose", round: 1, revision: 1, values: { selection: "opt-0" } })}`;
     const reopen = `Which hotel?: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`;
     const again = `Which hotel?: choose\n\n${marker({ action: "choose", round: 2, revision: 2, values: { selection: "opt-1" } })}`;
-    aui.set([
-      { id: "m1", role: "user", content: answer },
-      { id: "m2", role: "user", content: reopen },
-      { id: "m3", role: "user", content: again },
-    ]);
+    aui.set([stampedRow("m1", answer), stampedRow("m2", reopen), stampedRow("m3", again)]);
     render(
       <>
         <UiResponseCard entry={parseUiResponseEntry(answer)!} messageId="m1" />

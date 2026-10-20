@@ -333,7 +333,7 @@ function sessionTitle(session: SessionSummary): string {
  */
 function sessionDescription(session: SessionSummary): string {
   if (!session.lastText?.trim()) return "No messages yet";
-  return chatPreviewText(session.lastText).replace(/\s+/g, " ");
+  return chatPreviewText(session.lastText, { cardAnswers: true }).replace(/\s+/g, " ");
 }
 
 function chatPath(sessionKey: string): string {

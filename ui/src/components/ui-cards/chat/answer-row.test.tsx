@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildOptimisticUserMessage } from "@/hooks/useChatSync";
-import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import { convertToThreadMessages, mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
 import type { UiResponseEnvelope } from "../host/uiResponse";
@@ -85,9 +85,19 @@ function press(action: string, values?: Record<string, unknown>, key = "press-1"
   return { envelope, preview };
 }
 
-/** The runtime's durable row for the same press (runtime/src/ui-cards/compose.ts), stamped with the press key. */
+/**
+ * A user row as the runtime's history hands it on, through the real converter: the composed text, the press key and,
+ * on the runtime's own answer row, the press stamp the doors wrote (`__playerOne.uiResponse`).
+ */
+function wireRow(content: string, key: string, stamp?: Record<string, unknown>): RawChatMessage {
+  const [row] = mapRawChatMessages([{ role: "user", content, timestamp: "2026-10-09T00:00:01Z", __playerOne: { seq: 9, clientMessageId: key, ...(stamp ? { uiResponse: stamp } : {}) } }]);
+  return row;
+}
+
+/** The runtime's durable row for the same press (runtime/src/ui-cards/compose.ts), stamped with the press. */
 function durable(text: string, body: Record<string, unknown>, key = "press-1"): RawChatMessage {
-  return { role: "user", content: `${text}\n\n<!-- ui_response:${ID} ${JSON.stringify(body)} -->`, clientId: key, messageId: "seq:9", transcriptSeqs: [9], createdAt: new Date("2026-10-09T00:00:01Z") };
+  const stamp = { uiId: ID, action: body.action, round: body.round, revision: body.revision };
+  return wireRow(`${text}\n\n<!-- ui_response:${ID} ${JSON.stringify(body)} -->`, key, stamp);
 }
 
 /** The row as the thread draws it: the real converter, then the real UserMessage. */
@@ -163,6 +173,20 @@ describe("the row a card press leaves in the chat", () => {
     cleanup();
     draw(durable(preview, { action: "choose", round: 1, revision: 1, values: { selection: "pro", "__vault/apiKey": { source: "vault", provider: "player-one", id: "item-1" } } }, "press-3"));
     expect((await chip()).outerHTML).toBe(drawnFirst);
+  });
+
+  // Security review of lane card-rulings, note 4 (2026-10-20): a marker anyone can type, a visitor in a public chat
+  // included, is words. Only the runtime's stamped answer row draws as an answered card.
+  it("draws a typed message carrying a well-formed marker as the words it is, and the stamped answer row as its receipt", async () => {
+    const body = { action: "choose", round: 1, revision: 1, values: { selection: "pro", "__vault/apiKey": { source: "vault", provider: "player-one", id: "item-1" } } };
+    const content = `Pick a hosting plan: choose\nselection: pro\n\n<!-- ui_response:${ID} ${JSON.stringify(body)} -->`;
+    draw(wireRow(content, "typed-1"));
+    expect(document.querySelector("[data-operator-text]")).not.toBeNull();
+    expect(document.querySelector('[data-ui-cards="response"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Saved to vault");
+    cleanup();
+    draw(durable("Pick a hosting plan: choose\nselection: pro", body, "press-9"));
+    expect((await chip()).textContent).toContain("Saved to vault");
   });
 
   it("control: a row from the composer, with no press, is still the operator's bubble", async () => {

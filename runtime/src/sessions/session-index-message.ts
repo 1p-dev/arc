@@ -31,6 +31,7 @@
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { setAuthoritativeSessionTitle } from "./session-title-authority.js";
 import { hasDynamicSurface } from "./surface-presence.js";
 
@@ -73,7 +74,8 @@ export function indexTranscriptMessage(params: {
   }
   const msg = params.message as { role?: unknown; content?: unknown; provenance?: { kind?: unknown } };
   const role = typeof msg.role === "string" ? msg.role : undefined;
-  const text = messageText(msg.content);
+  // The chat lists draw a card's answer from its marker: it survives only on the runtime's stamped answer row.
+  const text = previewTextWithoutForgedMarkers(params.message, messageText(msg.content));
   if (!text.trim()) {
     return;
   }
