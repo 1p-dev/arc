@@ -5,7 +5,7 @@ import { resolvePathFromInput } from "../../agents/path-policy.js";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
 import { assertMediaNotDataUrl, resolveSandboxedMediaSource } from "../../agents/sandbox-paths.js";
 import { ensureSandboxWorkspaceForSession } from "../../agents/sandbox.js";
-import { isAnotherChatsUpload } from "../../agents/sandbox/chat-uploads.js";
+import { chatUploadFolderName, isAnotherChatsUpload } from "../../agents/sandbox/chat-uploads.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { ReplyPayload } from "../types.js";
@@ -39,17 +39,19 @@ export function createReplyMediaPathNormalizer(params: {
   workspaceDir: string;
 }): (payload: ReplyPayload) => Promise<ReplyPayload> {
   let sandboxRootPromise: Promise<string | undefined> | undefined;
-  let jailedChatKey: string | null | undefined;
+  // Null for a chat that is not a jailed agent's; otherwise the chat's own
+  // folder, undefined when the instance cannot name one (then none is its own).
+  let jailedChat: { ownFolder: string | undefined } | null | undefined;
 
   const isOtherChatsUploadForThisChat = (resolved: string, sandboxRoot: string): boolean => {
-    jailedChatKey ??=
+    jailedChat ??=
       params.sessionKey && isAgentJailed(resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg }))
-        ? params.sessionKey
+        ? { ownFolder: chatUploadFolderName(params.sessionKey) }
         : null;
     return (
-      jailedChatKey !== null &&
+      jailedChat !== null &&
       isPathInside(sandboxRoot, resolved) &&
-      isAnotherChatsUpload(path.relative(sandboxRoot, resolved), jailedChatKey)
+      isAnotherChatsUpload(path.relative(sandboxRoot, resolved), jailedChat.ownFolder)
     );
   };
 

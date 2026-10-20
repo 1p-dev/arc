@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import {
   CHAT_UPLOAD_MAX_FILES,
@@ -112,6 +113,9 @@ beforeEach(() => {
   setChatCatalogDbPathForTests(path.join(root, "1p.db"));
   setOrchestrationDbPathForTests(path.join(root, "orchestration.db"));
   registerAgents(config());
+  // The instance identity a running gateway has from its first boot: the key
+  // chat folders are named under.
+  expect(loadA2aInstanceIdentity().ok).toBe(true);
   insertWorkspace(`ws-${JAILED}`, agentWorkspace(JAILED));
   insertWorkspace(`ws-${OPEN}`, agentWorkspace(OPEN));
   projectWorkspace = path.join(root, "workspaces", "project");
@@ -240,7 +244,7 @@ describe("a jailed agent's upload quota", () => {
     expect(second.refs).toEqual([]);
     // Not staged: the message keeps the media-store path, as a file too large to stage does.
     expect(second.stagedPath).toBe(secondPath);
-    expect(filesUnder(path.join(agentWorkspace(JAILED), "media", "inbound", chatUploadFolderName(chatB)))).toEqual([]);
+    expect(filesUnder(path.join(agentWorkspace(JAILED), "media", "inbound", chatUploadFolderName(chatB)!))).toEqual([]);
     expect(fs.existsSync(legacy)).toBe(true);
   });
 

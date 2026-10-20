@@ -1,10 +1,10 @@
 import path from "node:path";
+import { a2aInstanceHmac, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/instance-hmac.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-quota.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
-import { hashTextSha256 } from "./hash.js";
 import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
 
 /**
@@ -17,9 +17,18 @@ import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
  * visitor A's files with `read` and `sandbox_search`.
  *
  * THE LAYOUT. A chat's files go to `media/inbound/<folder>/`, where the folder
- * is a digest of the chat's session key: never the key itself, which can carry
- * a phone number, and stable for the chat's life, so a retried turn and a
- * later message find the same folder.
+ * is 32 hex characters of an HMAC of the chat's session key under a key only
+ * this instance holds (`a2aInstanceHmac`, derived from the instance identity):
+ * never the key itself, which can carry a phone number, and not a bare hash of
+ * it either, which a list of phone numbers would reverse. Stable for the
+ * chat's life, so a retried turn and a later message find the same folder; it
+ * changes only if the operator rotates the instance identity, after which each
+ * chat starts a new folder and the old ones stay on disk, hidden.
+ *
+ * NO KEY, NO FOLDER. An instance whose identity file is missing or damaged
+ * cannot name a folder. Its jailed chats then stage nothing (a received file
+ * keeps its media-store path, as one over the quota does) and every chat folder
+ * is hidden from every run: the failure closes.
  *
  * THE BOUNDARY. All of an agent's chats share one jail (`scope: "agent"`), so
  * every chat's folder is on the jail's disk; what keeps them apart is the fs
@@ -40,19 +49,27 @@ import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
 
 const INBOUND_SEGMENTS = INBOUND_MEDIA_RELATIVE_DIR.split("/");
 
-/** The name of one chat's own upload folder: 16 hex characters of the session key's digest. */
-export function chatUploadFolderName(sessionKey: string): string {
-  return hashTextSha256(sessionKey.trim().toLowerCase()).slice(0, 16);
+/**
+ * The name of one chat's own upload folder, or undefined when this instance
+ * has no identity to key it with. Reads the identity file: callers name a
+ * chat's folder once, never per path.
+ */
+export function chatUploadFolderName(sessionKey: string): string | undefined {
+  const digest = a2aInstanceHmac(SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE, sessionKey.trim().toLowerCase());
+  return digest ? Buffer.from(digest, "base64url").toString("hex").slice(0, 32) : undefined;
 }
 
 /** `media/inbound/<folder>`: the workspace-relative folder one jailed chat's uploads go to. */
-export function chatUploadRelativeDir(sessionKey: string): string {
-  return path.posix.join(INBOUND_MEDIA_RELATIVE_DIR, chatUploadFolderName(sessionKey));
+export function chatUploadRelativeDir(sessionKey: string): string | undefined {
+  const folder = chatUploadFolderName(sessionKey);
+  return folder ? path.posix.join(INBOUND_MEDIA_RELATIVE_DIR, folder) : undefined;
 }
 
 /**
- * Is this resolved path, seen from `sessionKey`'s chat, somebody else's upload:
- * anything under `media/inbound/` that is not under the chat's own folder?
+ * Is this resolved path, seen from the chat whose folder is `ownFolder`,
+ * somebody else's upload: anything under `media/inbound/` that is not under
+ * the chat's own folder? With no folder of its own, every upload is somebody
+ * else's.
  *
  * A segment rule, matched wherever `media/inbound` appears in the path, in any
  * letter case, for the reason the write-only rule is a basename rule: a jail can
@@ -60,7 +77,7 @@ export function chatUploadRelativeDir(sessionKey: string): string {
  * gets the second one wrong. `media/inbound` itself is not hidden: listing it
  * shows the chat its own folder and nothing else.
  */
-export function isAnotherChatsUpload(resolvedPath: string | null | undefined, sessionKey: string): boolean {
+export function isAnotherChatsUpload(resolvedPath: string | null | undefined, ownFolder: string | undefined): boolean {
   if (typeof resolvedPath !== "string") {
     return false;
   }
@@ -68,7 +85,7 @@ export function isAnotherChatsUpload(resolvedPath: string | null | undefined, se
     .replace(/\\/g, "/")
     .split("/")
     .filter((segment) => segment !== "" && segment !== ".");
-  const own = chatUploadFolderName(sessionKey);
+  const own = ownFolder?.toLowerCase();
   for (let start = 0; start + INBOUND_SEGMENTS.length < segments.length; start++) {
     const inInbound = INBOUND_SEGMENTS.every((segment, offset) => segments[start + offset]?.toLowerCase() === segment);
     if (inInbound && segments[start + INBOUND_SEGMENTS.length]?.toLowerCase() !== own) {
@@ -80,15 +97,19 @@ export function isAnotherChatsUpload(resolvedPath: string | null | undefined, se
 
 /** The fs bridge of a jailed run, on which only the run's own chat's uploads exist. */
 export function hideOtherChatsUploads(bridge: SandboxFsBridge, sessionKey: string): SandboxFsBridge {
+  const ownFolder = chatUploadFolderName(sessionKey);
   return hidePathsFromFsBridge(bridge, (resolved) =>
     [resolved.relativePath, resolved.containerPath, resolved.hostPath].some((candidate) =>
-      isAnotherChatsUpload(candidate, sessionKey),
+      isAnotherChatsUpload(candidate, ownFolder),
     ),
   );
 }
 
-/** Where a jailed chat's uploads go and what they are held to. */
-export type JailedChatUploads = { relativeDir: string; limits: ChatUploadLimits };
+/**
+ * Where a jailed chat's uploads go and what they are held to. `relativeDir` is
+ * null when the instance cannot name the chat's folder: its files stay out.
+ */
+export type JailedChatUploads = { relativeDir: string | null; limits: ChatUploadLimits };
 
 /**
  * The per-chat folder and the agent's quota when `agentId` is jailed, or null
@@ -105,7 +126,7 @@ export function resolveJailedChatUploads(params: {
     return null;
   }
   return {
-    relativeDir: chatUploadRelativeDir(params.sessionKey),
+    relativeDir: chatUploadRelativeDir(params.sessionKey) ?? null,
     limits: resolveChatUploadLimits(params.cfg, params.agentId),
   };
 }

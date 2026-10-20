@@ -1,12 +1,14 @@
 /**
  * A keyed digest only this instance can compute, for ids it keeps but must not read back.
  *
- * Two callers, one mechanism. A speaker's subject id (`subject-id.ts`): the
+ * Three callers, one mechanism. A speaker's subject id (`subject-id.ts`): the
  * other side keys our agents and our operator by it. A public-link visitor's
  * declared id (`open/visitor-declaration.ts`): this side keys a returning
- * visitor's contact by it. Both want the same three properties: stable, opaque,
- * and not guessable from a list of likely inputs, which a bare hash of a
- * guessable id would be.
+ * visitor's contact by it. A jailed chat's upload folder
+ * (`agents/sandbox/chat-uploads.ts`): named from a session key that can carry a
+ * phone number. All want the same three properties: stable, opaque, and not
+ * guessable from a list of likely inputs, which a bare hash of a guessable id
+ * would be.
  *
  * THE KEY IS DERIVED FROM THE INSTANCE'S IDENTITY KEY, not kept in a file of
  * its own. HKDF, with a salt per purpose, so no digest reveals anything about
@@ -36,8 +38,18 @@ import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "./identity.js";
  */
 export { A2A_OPEN_VISITOR_HMAC_PURPOSE, A2A_SUBJECT_HMAC_PURPOSE };
 
+/**
+ * The HKDF salt of a jailed chat's upload folder name. A stored format from the
+ * day it shipped: the folder names on disk are digests under it, so a new
+ * spelling would move every chat away from its files.
+ */
+export const SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE = "player-one.sandbox.chat-upload-folder";
+
 /** What a digest is for. Each purpose is its own HKDF salt, so its own key. */
-export type A2aInstanceHmacPurpose = typeof A2A_SUBJECT_HMAC_PURPOSE | typeof A2A_OPEN_VISITOR_HMAC_PURPOSE;
+export type A2aInstanceHmacPurpose =
+  | typeof A2A_SUBJECT_HMAC_PURPOSE
+  | typeof A2A_OPEN_VISITOR_HMAC_PURPOSE
+  | typeof SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE;
 
 const KEY_INFO = "v1";
 

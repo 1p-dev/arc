@@ -136,8 +136,9 @@ export async function stageSandboxMedia(params: {
  * workspace import uses, so the copy the import already made is found rather
  * than made twice and the agent's quota is charged once. Returns the
  * workspace-relative path, or null when the file stays out: over the quota
- * (logged by the placement) or failed (logged here). A file that stays out
- * keeps its media-store path in the message, as a file too large to stage does.
+ * (logged by the placement), failed (logged here) or with no folder to go to
+ * (the instance cannot name one). A file that stays out keeps its media-store
+ * path in the message, as a file too large to stage does.
  */
 async function stageIntoJailedChat(params: {
   source: string;
@@ -147,11 +148,17 @@ async function stageIntoJailedChat(params: {
   jailedChat: JailedChatUploads;
   agentId: string;
 }): Promise<string | null> {
+  const relativeDir = params.jailedChat.relativeDir;
+  if (!relativeDir) {
+    // No key to name the chat's folder (`chat-uploads.ts`): the file stays out.
+    logVerbose("Blocking inbound media staging: this instance cannot name the chat's upload folder");
+    return null;
+  }
   const place = async (localSource: string) =>
     await placeInboundFile({
       source: localSource,
       workspaceDir: params.workspaceDir,
-      relativeDir: params.jailedChat.relativeDir,
+      relativeDir,
       fileName: params.fileName,
       maxBytes: STAGED_MEDIA_MAX_BYTES,
       quota: { limits: params.jailedChat.limits, agentId: params.agentId },

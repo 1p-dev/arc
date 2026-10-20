@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadA2aInstanceIdentity, resolveA2aIdentityPath, rotateA2aInstanceIdentity } from "../../a2a/identity.js";
 import { stageSandboxMedia } from "../../auto-reply/reply/stage-sandbox-media.js";
 import type { MsgContext, TemplateContext } from "../../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -65,6 +67,9 @@ beforeEach(() => {
   // The registration the jail status is read from, as the runtime reads it.
   fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify(jailedConfig()));
   invalidateAgentLocalResourcePrincipalCache();
+  // The instance identity a running gateway has from its first boot: the key
+  // chat folders are named under.
+  expect(loadA2aInstanceIdentity().ok).toBe(true);
   restoreBackend = registerSandboxBackend(BACKEND, async (params) => ({
     id: BACKEND,
     runtimeId: "chat-uploads-runtime",
@@ -215,8 +220,8 @@ describe("a jailed agent's chat uploads", () => {
 });
 
 describe("isAnotherChatsUpload", () => {
-  const own = chatUploadFolderName(CHAT_A);
-  const other = chatUploadFolderName(CHAT_B);
+  const own = "0123456789abcdef0123456789abcdef";
+  const other = "fedcba9876543210fedcba9876543210";
 
   it.each([
     [`media/inbound/${other}/x.jpg`, true],
@@ -232,12 +237,39 @@ describe("isAnotherChatsUpload", () => {
     ["KNOWLEDGE/inbound/x.md", false],
     ["", false],
   ])("%s -> %s", (candidate, hidden) => {
-    expect(isAnotherChatsUpload(candidate, CHAT_A)).toBe(hidden);
+    expect(isAnotherChatsUpload(candidate, own)).toBe(hidden);
   });
 
-  it("names a chat's folder by a digest, never by the session key", () => {
-    expect(own).toMatch(/^[0-9a-f]{16}$/);
-    expect(own).not.toBe(other);
+  it("treats every upload as another chat's when the chat has no folder", () => {
+    expect(isAnotherChatsUpload(`media/inbound/${own}/x.jpg`, undefined)).toBe(true);
+    expect(isAnotherChatsUpload("KNOWLEDGE/x.md", undefined)).toBe(false);
+  });
+});
+
+describe("a chat's folder name", () => {
+  it("is a digest only this instance can compute: not a hash of the session key, and new under a new identity", () => {
+    const own = chatUploadFolderName(CHAT_A)!;
+
+    expect(own).toMatch(/^[0-9a-f]{32}$/);
     expect(chatUploadFolderName(` ${CHAT_A.toUpperCase()} `)).toBe(own);
+    expect(chatUploadFolderName(CHAT_B)).not.toBe(own);
+    // A list of phone numbers, hashed, would find a bare digest of the key.
+    const bare = createHash("sha256").update(CHAT_A.toLowerCase()).digest("hex");
+    expect(bare.startsWith(own.slice(0, 16))).toBe(false);
+    // The key is the instance's: another identity names the same chat differently.
+    rotateA2aInstanceIdentity();
+    expect(chatUploadFolderName(CHAT_A)).toMatch(/^[0-9a-f]{32}$/);
+    expect(chatUploadFolderName(CHAT_A)).not.toBe(own);
+  });
+
+  it("does not exist without an instance identity, and the chat's file then stays out of the jail", async () => {
+    fs.rmSync(resolveA2aIdentityPath());
+    const mediaPath = receivedFile("passport---0001.txt", SECRET);
+
+    expect(chatUploadFolderName(CHAT_A)).toBeUndefined();
+    const ctx = await visitorSends(CHAT_A, mediaPath);
+
+    expect(ctx.MediaPath).toBe(mediaPath);
+    expect(fs.existsSync(path.join(agentWorkspace, "media"))).toBe(false);
   });
 });

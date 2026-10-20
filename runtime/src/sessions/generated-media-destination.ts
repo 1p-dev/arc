@@ -95,18 +95,19 @@ export function resolveGeneratedMediaDestination(params: GeneratedMediaParams): 
  * which is what its jail mirrors, and carry the agent's upload quota
  * (`agents/sandbox/chat-uploads.ts`). Never a project's workspace, for any of
  * its media: that is the operator's, on the host and outside the jail. A
- * jailed chat with no session key has no folder of its own and gets `null`.
+ * jailed chat with no session key, or on an instance that cannot name its
+ * folder, has no folder of its own and gets `null`.
  */
 export function resolveInboundMediaDestination(params: GeneratedMediaParams): GeneratedMediaDestination | null {
   const agentId = sessionAgentId(params);
   if (!isAgentJailed(agentId)) {
     return resolveSessionMediaDestination(params, INBOUND_MEDIA_RELATIVE_DIR);
   }
-  const sessionKey = params.sessionKey?.trim();
-  if (!sessionKey) {
+  const relativeDir = params.sessionKey?.trim() ? chatUploadRelativeDir(params.sessionKey) : undefined;
+  if (!relativeDir) {
     return null;
   }
-  const destination = resolveSessionMediaDestination(params, chatUploadRelativeDir(sessionKey));
+  const destination = resolveSessionMediaDestination(params, relativeDir);
   return destination ? { ...destination, uploadLimits: resolveChatUploadLimits(params.config, agentId) } : null;
 }
 
