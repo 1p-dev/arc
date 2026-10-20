@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,7 +15,8 @@ import { registerSandboxBackend } from "./backend.js";
 import { chatUploadFolderName, isAnotherChatsUpload } from "./chat-uploads.js";
 import { resolveSandboxContext } from "./context.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
-import { createRemoteShellSandboxFsBridge, type RemoteShellSandboxHandle } from "./remote-fs-bridge.js";
+import { localShellJail } from "./local-shell-jail.test-helpers.js";
+import { createRemoteShellSandboxFsBridge } from "./remote-fs-bridge.js";
 
 /**
  * A jailed agent's chats each see only their own uploads (audit item A4).
@@ -114,30 +114,6 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** The jail's shell, run here: the remote bridge's scripts against the workspace itself. */
-function localShellJail(workspaceDir: string): RemoteShellSandboxHandle {
-  return {
-    remoteWorkspaceDir: workspaceDir,
-    remoteAgentWorkspaceDir: path.join(path.dirname(workspaceDir), "agent-copy"),
-    runRemoteShellScript: async ({ script, args, stdin, allowFailure }) => {
-      const run = spawnSync(
-        "/bin/sh",
-        ["-c", script, "player-one-sandbox-fs", ...(args ?? [])],
-        stdin === undefined ? {} : { input: stdin },
-      );
-      const result = {
-        stdout: run.stdout ?? Buffer.alloc(0),
-        stderr: run.stderr ?? Buffer.alloc(0),
-        code: run.status ?? 1,
-      };
-      if (result.code !== 0 && !allowFailure) {
-        throw new Error(`jail script failed (${result.code}): ${result.stderr.toString("utf8").trim()}`);
-      }
-      return result;
-    },
-  };
-}
-
 /** A file a channel saved into the media store, as Telegram's handler does. */
 function receivedFile(name: string, content: string): string {
   const file = path.join(stateDir, "media", "inbound", name);
@@ -232,7 +208,7 @@ describe("a jailed agent's chat uploads", () => {
       await visitorSends(CHAT_A, receivedFile("passport---0001.txt", SECRET));
 
       expect(await searchAs(CHAT_B, "passport")).toEqual([]);
-      expect(await searchAs(CHAT_B, folderA())).toEqual([]);
+      expect(await searchAs(CHAT_B, folderA()!)).toEqual([]);
     });
 
     it("listing `media/inbound` shows chat B its own folder and nothing else", async () => {
