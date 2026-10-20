@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ConfirmedRun } from "./gate.js";
+import { cleanConfirmReason } from "./reason.js";
 
 /**
  * Every confirmed command that runs leaves two marks (operator ruling
@@ -51,7 +52,7 @@ async function deliverEntry(entry: {
 
 /** Record a confirmed command just before it runs. Never throws: the record must not stop the run. */
 export async function recordConfirmedRun(run: ConfirmedRun, deps: RecordConfirmedRunDeps = {}): Promise<void> {
-  const reason = clip(maskSecretShapes(run.reason), 200);
+  const reason = clip(maskSecretShapes(cleanConfirmReason(run.reason) ?? ""), 200);
   const targets = clip(targetSummary(run), 200);
   log.info(`confirmed ${run.classLabel} ran: ${targets}; reason: ${reason}`, {
     evt: EXEC_CONFIRMED_RUN_EVENT,

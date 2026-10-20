@@ -97,6 +97,7 @@ import {
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
+import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
@@ -493,7 +494,7 @@ export function createExecTool(
       // The agent's own confirmation of a confirm-class command, which needs a
       // reason (exec-confirm/gate.ts). Checked here, before anything is spent.
       const confirmArg = params.confirm?.trim() || undefined;
-      const confirmReason = params.reason?.trim() || undefined;
+      const confirmReason = cleanConfirmReason(params.reason);
       if (confirmArg && !confirmReason) {
         throw new ToolInputError(
           "confirm needs a reason: say in a sentence why this command is needed, and run it again with the same confirm token.",

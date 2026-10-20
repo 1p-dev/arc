@@ -14,6 +14,11 @@ import type { ExecConfirmClassId } from "./types.js";
 export const EXEC_CONFIRM_TOKEN_TTL_MS = 2 * 60 * 1000;
 /** Bounds memory if something mints tokens in a loop; the oldest go first. */
 const MAX_LIVE_TOKENS = 512;
+/**
+ * One session's own bound, so a session minting tokens in a loop retires its
+ * own oldest rather than another session's (security review, 2026-10-20).
+ */
+export const MAX_LIVE_TOKENS_PER_SESSION = 16;
 const TOKEN_PREFIX = "confirm-";
 
 export type ConfirmBinding = {
@@ -48,12 +53,19 @@ function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function prune(now: number): void {
+function prune(now: number, sessionKey: string): void {
   const tokens = store();
+  const mine: string[] = [];
   for (const [token, stored] of tokens) {
     if (!(Number.isFinite(stored.expiresAtMs) && stored.expiresAtMs > now)) {
       tokens.delete(token);
+    } else if (stored.sessionKey === sessionKey) {
+      mine.push(token);
     }
+  }
+  // Insertion order is age order, so the first of this session's are its oldest.
+  for (const token of mine.slice(0, Math.max(0, mine.length - MAX_LIVE_TOKENS_PER_SESSION + 1))) {
+    tokens.delete(token);
   }
   // Insertion order is age order.
   while (tokens.size >= MAX_LIVE_TOKENS) {
@@ -66,7 +78,7 @@ function prune(now: number): void {
 }
 
 export function issueConfirmToken(binding: ConfirmBinding, now: number): { token: string; expiresAtMs: number } {
-  prune(now);
+  prune(now, binding.sessionKey);
   const minted = `${TOKEN_PREFIX}${randomBytes(12).toString("base64url")}`;
   const { command, ...rest } = binding;
   const expiresAtMs = now + EXEC_CONFIRM_TOKEN_TTL_MS;

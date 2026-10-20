@@ -13,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { analyzeCompleteShellCommand } from "../../infra/exec-approvals-allowlist.js";
 import { runExecConfirmGate, type ExecConfirmGateOutcome } from "./gate.js";
 import { resolveHardStopAnchors } from "./hard-stops.js";
-import { clearConfirmTokensForTest, EXEC_CONFIRM_TOKEN_TTL_MS } from "./tokens.js";
+import {
+  clearConfirmTokensForTest,
+  consumeConfirmToken,
+  EXEC_CONFIRM_TOKEN_TTL_MS,
+  issueConfirmToken,
+  MAX_LIVE_TOKENS_PER_SESSION,
+} from "./tokens.js";
 
 let root: string;
 let workspace: string;
@@ -178,6 +184,33 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     await fs.mkdir(path.join(workspace, "bundle"));
 
     expect(refusalOf(await gate("rm -rf bu*", { token }))).toContain("targets changed");
+  });
+
+  it("lets one session retire only its own oldest tokens, never another session's", () => {
+    const binding = (sessionKey: string) => ({
+      classId: "recursive-force-delete" as const,
+      command: "rm -rf build",
+      cwd: workspace,
+      sessionKey,
+      runId: "run-1",
+      fingerprint: "f",
+    });
+    const theirs = issueConfirmToken(binding("agent:other:main"), clock).token;
+    // More than the store's whole bound (512): before the per-session cap,
+    // this flood retired the other session's token first.
+    const mine = Array.from({ length: 600 }, () => issueConfirmToken(binding("agent:main:main"), clock).token);
+
+    expect(consumeConfirmToken(theirs, binding("agent:other:main"), clock)).toEqual({ ok: true });
+    expect(consumeConfirmToken(mine[0] ?? "", binding("agent:main:main"), clock)).toEqual({
+      ok: false,
+      refusal: "unknown-or-used",
+    });
+    expect(consumeConfirmToken(mine.at(-1) ?? "", binding("agent:main:main"), clock)).toEqual({ ok: true });
+    expect(
+      mine
+        .slice(-MAX_LIVE_TOKENS_PER_SESSION, -1)
+        .every((token) => consumeConfirmToken(token, binding("agent:main:main"), clock).ok),
+    ).toBe(true);
   });
 
   it("checks the targets again before a card's answer runs the command", async () => {

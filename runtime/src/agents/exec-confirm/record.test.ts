@@ -81,6 +81,24 @@ describe("the record of a confirmed command", () => {
     expect(String(delivered.entries[0]?.text)).toContain("Reason: clearing both outputs");
   });
 
+  // Security review, 2026-10-20: the reason is the agent's own text, so it
+  // reaches the log and the chat as one plain, capped line.
+  it("logs and shows the reason as one plain line, with no control characters, capped", async () => {
+    await recordConfirmedRun({
+      ...RUN,
+      reason: `first line\nsecond line\u001b[31m red\u202e reversed\r\n${"long ".repeat(200)}`,
+    });
+
+    const line = records.find((record) => record.includes(EXEC_CONFIRMED_RUN_EVENT)) ?? "";
+    expect(line).toContain("first line second line [31m red reversed");
+    // The record is JSON, so a raw control character would show escaped.
+    expect(line).not.toMatch(/\\n|\\r|\\u001b|\\u202e/u);
+    expect(["\u001b", "\u202e"].some((raw) => line.includes(raw))).toBe(false);
+    const reason = String((delivered.entries[0]?.data as { reason?: unknown } | undefined)?.reason);
+    expect(reason).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+    expect(reason.length).toBeLessThanOrEqual(200);
+  });
+
   it("still logs, and writes no entry, for a run with no chat", async () => {
     await recordConfirmedRun({ ...RUN, sessionKey: "" });
 
