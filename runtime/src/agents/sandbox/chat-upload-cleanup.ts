@@ -16,9 +16,10 @@ import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
  * workspace, named by the chat's digest (`chat-folder-name.ts`): its uploads
  * and transcripts under `media/inbound/<chat>/`, and the file sets paired
  * instances sent it under `inbox/<chat>/`. They go when the chat is deleted for
- * good (`deleteJailedChatUploads`, from `sessions.delete`). Moving a chat to
- * Trash deletes nothing: Trash can be undone, and the chat comes back with its
- * files.
+ * good (`deleteJailedChatUploads`, from `sessions.delete`), and when an upload
+ * needs the room and the chat is among the least recently active
+ * (`chat-upload-eviction.ts`). Moving a chat to Trash deletes nothing: Trash
+ * can be undone, and the chat comes back with its files.
  *
  * WHAT MAY GO, and nothing else:
  *  - only `media/inbound/<digest>/` and `inbox/<digest>/`, where the digest
@@ -38,16 +39,16 @@ import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
  * host racing itself, and even then the reach is a folder named by this
  * chat's digest.
  *
- * ONE AT A TIME. Placement and deletion of a workspace's chat folders run one
- * at a time (`withChatFoldersOf`), so a deletion never removes a folder a
- * placement is measuring or writing into.
+ * ONE AT A TIME. Placement, eviction and deletion of a workspace's chat
+ * folders run one at a time (`withChatFoldersOf`), so a deletion never removes
+ * a folder a placement is measuring or writing into.
  */
 
 const chatFolderQueue = new KeyedAsyncQueue();
 
 /**
- * Run `task` while nothing else places into or deletes this workspace's chat
- * folders. Not reentrant: a task must not ask again.
+ * Run `task` while nothing else places into, evicts from or deletes this
+ * workspace's chat folders. Not reentrant: a task must not ask again.
  */
 export async function withChatFoldersOf<T>(workspaceDir: string, task: () => Promise<T>): Promise<T> {
   return await chatFolderQueue.enqueue(path.resolve(workspaceDir), task);

@@ -45,8 +45,10 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * `attachments/` of the chat agent's own workspace is copied, and only while it
  * is still under it with every link resolved, and while neither `attachments/`
  * nor the chat's folder (or a folder on the way) is itself a link; anything
- * else in a manifest is left as it was. The operator's own files are not held to the visitors'
- * upload quota.
+ * else in a manifest is left as it was. The operator's own files are not held
+ * to the visitors' upload quota, but the copy goes with its chat's folder when
+ * that is evicted or the chat is deleted (`agents/sandbox/chat-upload-cleanup.ts`);
+ * the original under `attachments/` stays.
  *
  * Every other agent's message is returned unchanged, as is a jailed chat's
  * when the instance cannot name the chat's folder (its files then stay hidden).
