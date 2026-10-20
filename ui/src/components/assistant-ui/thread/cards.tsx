@@ -1597,6 +1597,22 @@ const SystemNoticeStrip = ({
   );
 };
 
+/** A command the agent confirmed itself ran (runtime exec-confirm/record.ts): what ran, and the agent's reason. */
+const ExecConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; text: string }) => {
+  const read = (key: string) => (typeof data?.[key] === "string" ? (data[key] as string) : "");
+  const command = read("command");
+  const reason = read("reason");
+  return (
+    <SystemNoticeStrip
+      severity="info"
+      title={read("classId") === "recursive-force-delete" ? "Confirmed delete" : "Confirmed command"}
+      text={command ? `Ran ${command}` : text}
+      detail={reason ? `Reason: ${reason}` : undefined}
+      role="status"
+    />
+  );
+};
+
 /** Conversation-mode transition shared by live voice and webchat Speak back.
  *  A telephone call's markers (a started entry naming a line, provider and
  *  direction; an ended entry paired to it by call id in the loaded transcript)
@@ -1953,6 +1969,9 @@ export function SystemNoticeCard(
   }
   if (system.type === "exec-approval") {
     return <ExecApprovalCard data={system.data} />;
+  }
+  if (system.type === "exec-confirmed") {
+    return <ExecConfirmedNotice data={system.data} text={text} />;
   }
   if (system.type === "vault-approval") {
     return <VaultApprovalNoticeCard system={system} />;

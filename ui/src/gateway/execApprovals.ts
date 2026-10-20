@@ -10,10 +10,10 @@ export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
  * Always means the program, with any arguments, for good, interpreters
  * included (planning/exec-approvals/agent-permission-modes.md, section 8). The
  * runtime is still the authority on whether it would keep the answer, and says
- * so per request in `alwaysAllowPersists`: a recursive forced delete is never
- * kept, because an Always there would switch the protection off for good
- * (section 4), and a command the host cannot keep an entry for is not either.
- * Under a policy with nothing durable to write (anything but `allowlist`)
+ * so per request in `alwaysAllowPersists`: a command the host cannot keep an
+ * entry for is not kept. A recursive forced delete offers Always like any other
+ * command (operator, 2026-10-20): the agent confirms it itself every time, and
+ * Always only spares the operator the card. Under a policy with nothing durable to write (anything but `allowlist`)
  * there is no Always to give. A request that does not say its policy (an older
  * runtime) is offered it, and the runtime treats it as Once if it cannot keep it.
  */
@@ -21,9 +21,7 @@ export function describeAlwaysAllow(request: {
   security?: string | null;
   resolvedPath?: string | null;
   alwaysAllowPersists?: boolean | null;
-  recursiveForceDelete?: boolean | null;
 }): { offered: boolean; program?: string } {
-  if (request.recursiveForceDelete === true) return { offered: false };
   if (request.alwaysAllowPersists === false) return { offered: false };
   const security = typeof request.security === "string" ? request.security.trim() : "";
   if (security && security !== "allowlist") return { offered: false };
@@ -88,7 +86,7 @@ export type ExecApprovalRequest = {
   alwaysAllowPersists?: boolean | null;
   /** Every program the command needs that is not allowed yet, as the gate listed them. */
   programs?: string[];
-  /** A recursive forced delete: the card offers Once and No only. */
+  /** A recursive forced delete the agent has confirmed: the card asks it as a delete. */
   recursiveForceDelete?: boolean;
   /** What that delete would remove, for the question "Can Nova delete build/?". */
   deleteTargets?: string[];

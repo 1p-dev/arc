@@ -10,8 +10,11 @@
  * Once runs it this time. Always lets the agent use that program, with any
  * arguments, for good, interpreters included. No means "not this time";
  * blocking a program for good is done on the Permissions tab, which the link
- * opens. A recursive forced delete (`rm -rf`) is asked about as a delete, with
- * Once and No only, because an Always there would switch the protection off.
+ * opens. A recursive forced delete (`rm -rf`) reaches a card only after the
+ * agent has confirmed it itself, and only where the mode asks the operator; it
+ * is asked about as a delete, with Once, Always and No like any other command
+ * (operator, 2026-10-20). Always spares the operator the card next time; the
+ * agent's own confirmation still comes every time.
  *
  * Quiet by design: no countdown, only a small grey "Expires soon" in the last
  * minute of the window, and once answered the card is one line. The bell takes
@@ -118,7 +121,6 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
     security: text(data, "security") ?? null,
     resolvedPath: text(data, "resolvedPath") ?? null,
     alwaysAllowPersists: bool(data, "alwaysAllowPersists") ?? null,
-    recursiveForceDelete,
   });
 
   const question = describeExecApprovalQuestion({ agentName, programs, recursiveForceDelete, deleteTargets });

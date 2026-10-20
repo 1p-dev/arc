@@ -65,8 +65,8 @@ function rmCard(extra: Record<string, unknown> = {}) {
     programs: ["rm"],
     recursiveForceDelete: true,
     deleteTargets: ["build/"],
-    alwaysAllowPersists: false,
-    permissionMode: "everything",
+    alwaysAllowPersists: true,
+    permissionMode: "most-things",
     expiresAtMs: Date.now() + WINDOW_MS,
     ...extra,
   });
@@ -109,19 +109,21 @@ describe("the approval card", () => {
     expect(screen.getByText("Can Nova use Python and rsync?")).toBeInTheDocument();
   });
 
-  it("asks about a recursive forced delete as a delete, with Once and No only", () => {
+  // Operator ruling 2026-10-20: the card a confirmed rm -rf raises (where the
+  // mode asks the operator) offers Always like any other command.
+  it("asks about a recursive forced delete as a delete, with Once, Always and No", () => {
     render(rmCard());
 
     expect(screen.getByText("Can Nova delete build/?")).toBeInTheDocument();
     expect(document.querySelector('[data-program-icon="Trash2"]')).not.toBeNull();
     expect(document.querySelector("[data-exec-approval-delete-warning]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Once" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Always" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
   });
 
-  it("offers no Always for a forced delete even when the runtime left the flag unset", () => {
-    render(rmCard({ alwaysAllowPersists: undefined }));
+  it("offers no Always for a forced delete the runtime says it would not keep", () => {
+    render(rmCard({ alwaysAllowPersists: false }));
 
     expect(screen.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
   });
