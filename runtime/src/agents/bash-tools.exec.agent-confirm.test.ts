@@ -17,7 +17,12 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  runtimeDirChanges,
+  snapshotRuntimeDir,
+  type RuntimeDirSnapshot,
+} from "../../test/helpers/runtime-dir-guard.js";
 import { clearConfigCache } from "../config/config.js";
 
 vi.mock("./tools/gateway.js", () => ({
@@ -134,6 +139,15 @@ async function exists(target: string): Promise<boolean> {
 
 describe.skipIf(process.platform !== "linux")("the agent confirms a recursive forced delete itself", () => {
   let previousHome: string | undefined;
+  let runtimeDir: RuntimeDirSnapshot;
+
+  beforeAll(async () => {
+    runtimeDir = await snapshotRuntimeDir();
+  });
+
+  afterAll(async () => {
+    expect(await runtimeDirChanges(runtimeDir)).toEqual([]);
+  });
 
   beforeEach(async () => {
     previousHome = process.env.HOME;

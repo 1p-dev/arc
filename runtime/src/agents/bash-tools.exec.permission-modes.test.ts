@@ -11,7 +11,12 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  runtimeDirChanges,
+  snapshotRuntimeDir,
+  type RuntimeDirSnapshot,
+} from "../../test/helpers/runtime-dir-guard.js";
 import { clearConfigCache } from "../config/config.js";
 
 vi.mock("./tools/gateway.js", () => ({
@@ -95,15 +100,18 @@ async function run(
     }
     return { ok: true };
   });
+  // The test's own temp home, never the package's folder: these commands run.
+  const home = process.env.HOME ?? "";
   const tool = createExecTool({
     ...(options.attended === false ? {} : { attended: true }),
     approvalRunningNoticeMs: 0,
     sessionKey: "agent:main:main",
+    cwd: home,
   });
   try {
     const result = await tool.execute("call-pm", {
       command,
-      workdir: process.cwd(),
+      workdir: home,
       ...(options.host ? { host: options.host } : {}),
     });
     const text = result.content.map((part) => (part as { text?: string }).text ?? "").join("\n");
@@ -127,6 +135,15 @@ async function run(
 
 describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   let previousHome: string | undefined;
+  let runtimeDir: RuntimeDirSnapshot;
+
+  beforeAll(async () => {
+    runtimeDir = await snapshotRuntimeDir();
+  });
+
+  afterAll(async () => {
+    expect(await runtimeDirChanges(runtimeDir)).toEqual([]);
+  });
 
   beforeEach(async () => {
     previousHome = process.env.HOME;
@@ -143,6 +160,18 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     vi.resetAllMocks();
     clearConfigCache();
     process.env.HOME = previousHome;
+  });
+
+  // Security review, 2026-10-20: these commands run, so they run in the test's
+  // own temp home, never in the package's folder (they used process.cwd()).
+  it("runs its commands in the test's own temp folder, never the package's", async () => {
+    await writeApprovals({ defaults: { mode: "everything" } });
+
+    const ran = await run("pwd");
+
+    expect(ran.status).toBe("completed");
+    const printed = ran.text.trim().split("\n")[0] ?? "";
+    expect(await fs.realpath(printed)).toBe(await fs.realpath(process.env.HOME ?? ""));
   });
 
   it("changes nothing before the migration has stamped a mode", async () => {
