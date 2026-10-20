@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SANDBOX_PINNED_MUTATION_SCRIPT } from "../../../src/agents/sandbox/fs-bridge-mutation-helper.js";
 import { createSandboxTestContext } from "../../../src/agents/sandbox/test-fixtures.js";
 import type { OpenShellSandboxBackend } from "./backend.js";
 import { createOpenShellRemoteFsBridge } from "./remote-fs-bridge.js";
@@ -113,19 +114,20 @@ async function emulateRemoteShell(params: {
       };
     }
 
-    if (params.script.includes('stat -c "%F|%s|%Y" -- "$1"')) {
+    // Seconds to the nanosecond (`%.9Y`), as the bridge asks since the A5 review's second round.
+    if (params.script.includes('stat -c "%F|%s|%.9Y" -- "$1"')) {
       const target = params.args[0] ?? "";
       const stats = await fs.lstat(target);
       return {
-        stdout: Buffer.from(
-          `${describeKind(stats)}|${String(stats.size)}|${String(Math.trunc(stats.mtimeMs / 1000))}\n`,
-        ),
+        stdout: Buffer.from(`${describeKind(stats)}|${String(stats.size)}|${(stats.mtimeMs / 1000).toFixed(9)}\n`),
         stderr: Buffer.alloc(0),
         code: 0,
       };
     }
 
-    if (params.script.includes("python3 /dev/fd/3 \"$@\" 3<<'PY'")) {
+    // The pinned mutation helper, launched exactly as the bridge launches it
+    // (`python3 -I`, isolated, since the A4 review's third round).
+    if (params.script === SANDBOX_PINNED_MUTATION_SCRIPT) {
       await applyMutation(params.args, params.stdin);
       return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: 0 };
     }
