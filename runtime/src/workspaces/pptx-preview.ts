@@ -39,6 +39,15 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_CONCURRENT = 2;
 /** How many deck identities the content-key memo remembers; past this the oldest go. */
 const IDENTITY_MEMO_MAX = 4096;
+/**
+ * How much older than the end of its copy a deck's ctime must be before its
+ * identity is remembered (git's "racy clean" rule). Linux before 6.13 stamps
+ * mtime and ctime from the coarse clock, one 1 to 10 ms tick, and HFS+ and FAT
+ * to 1 or 2 s, so a same-size rewrite in the tick of the fstat can keep the
+ * whole identity; a deck too fresh to trust is copied again next time, which
+ * costs one copy just after a write and nothing once it settles.
+ */
+const RACY_CLEAN_MARGIN_MS = 2_000;
 const COPY_CHUNK_BYTES = 1024 * 1024;
 /** The safe reader's answers for a link or the wrong kind of file, and for anything else it cannot read. */
 const UNSAFE = "pptx_preview_unsafe";
@@ -52,18 +61,24 @@ export interface PptxPreviewServiceOptions {
   maxSourceBytes?: number;
   timeoutMs?: number;
   maxConcurrent?: number;
+  /** The wall clock the racy-clean rule compares a deck's ctime with; tests move it on. */
+  now?: () => number;
   sofficePath?: string;
   runner?: PptxPreviewRunner;
 }
 
 /**
- * A deck's identity from the opened handle's own `fstat`: enough that the same
- * bytes never need hashing twice, and trustworthy because it comes from the
- * handle, not the path. `ctime` moves on any write and cannot be set back from
- * user space, so bytes that changed cannot keep an identity.
+ * A deck's identity from the opened handle's own `fstat`, with the extension it
+ * is converted under: enough that the same bytes never need hashing twice, and
+ * trustworthy because it comes from the handle, not the path. `ctime` moves on
+ * any write and cannot be set back from user space, so bytes that changed
+ * cannot keep an identity, provided the clock ticked between the write and the
+ * fstat (`RACY_CLEAN_MARGIN_MS` covers a coarse clock). The extension is in it
+ * because it picks LibreOffice's import filter: one inode linked as `x.ppt` and
+ * `x.pptx` is two conversions, as its content key says.
  */
-function fileIdentity(stats: OpenedEntry["stats"]): string {
-  return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
+function fileIdentity(stats: OpenedEntry["stats"], extension: string): string {
+  return `${extension}:${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
 }
 
 /** A deck in its workspace: the workspace's real root, and the deck's path inside it. */
@@ -165,6 +180,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+  const now = options.now ?? Date.now;
   const inFlight = new Map<string, Promise<void>>();
   // Each known deck identity to the content key of the PDF it converts to, so a
   // warm deck is answered without copying or hashing it again.
@@ -275,7 +291,13 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
         }
         throw error;
       }
-      rememberIdentity(identity, key);
+      // Remembered only when the deck is settled: unchanged by a fresh fstat of the
+      // handle now the copy is done, and its ctime older than the copy's end by the
+      // racy-clean margin, so a rewrite in the same clock tick cannot hide behind it.
+      const settled = await opened.handle.stat();
+      if (fileIdentity(settled, extension) === identity && now() - settled.ctimeMs >= RACY_CLEAN_MARGIN_MS) {
+        rememberIdentity(identity, key);
+      }
       const cachePath = cachePathForKey(key);
       if (!(await isCachedPdf(cachePath))) {
         await convertOnce(key, deck, workDir, cachePath);
@@ -296,7 +318,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
    * by identity so one deck's Range requests do not each copy it.
    */
   async function previewOpenedDeck(opened: OpenedEntry, extension: string): Promise<PptxPreview> {
-    const identity = fileIdentity(opened.stats);
+    const identity = fileIdentity(opened.stats, extension);
     const known = identityMemo.get(identity);
     if (known && (await isCachedPdf(cachePathForKey(known)))) {
       return { kind: "pdf", path: cachePathForKey(known), key: known };

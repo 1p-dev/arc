@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 
@@ -55,6 +55,12 @@ async function deckRoot(
   return { root, input, cacheRoot: join(base, "cache") };
 }
 
+/**
+ * A clock a minute ahead, so a deck written by the test a moment ago counts as
+ * settled under the racy-clean rule and its identity is remembered.
+ */
+const settledClock = () => Date.now() + 60_000;
+
 function producingRunner(): ReturnType<typeof vi.fn<PptxPreviewRunner>> {
   return vi.fn<PptxPreviewRunner>(async (_executable, args) => {
     const outDir = args[args.indexOf("--outdir") + 1];
@@ -89,7 +95,12 @@ describe("the PowerPoint preview does not copy a deck it has already converted",
   it("copies once for the first request and serves later requests for the same bytes from the cache", async () => {
     const { root, input, cacheRoot } = await deckRoot("deck bytes");
     const runner = producingRunner();
-    const service = createPptxPreviewService({ sofficePath: "/opt/lo/soffice", cacheRoot, runner });
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot,
+      runner,
+      now: settledClock,
+    });
 
     const first = await service.renderPdf({ root, path: input });
     expect(first.kind).toBe("pdf");
@@ -105,17 +116,41 @@ describe("the PowerPoint preview does not copy a deck it has already converted",
     expect(mkdtempCalls.count).toBe(1);
   });
 
-  it("copies again only when the deck's own bytes change", async () => {
-    const { root, input, cacheRoot } = await deckRoot("one");
+  it("copies again when the deck is rewritten in place with its size and modification time kept", async () => {
+    // What ctime protects: same length, mtime set back, so only ctime tells the bytes apart.
+    const { root, input, cacheRoot } = await deckRoot("version one");
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot,
+      runner: producingRunner(),
+      now: settledClock,
+    });
+    const first = await service.renderPdf({ root, path: input });
+    expect(mkdtempCalls.count).toBe(1);
+    const kept = await stat(input);
+    await writeFile(input, "version two");
+    await utimes(input, kept.atime, kept.mtime);
+    expect((await stat(input)).size).toBe(kept.size);
+    const second = await service.renderPdf({ root, path: input });
+    expect(mkdtempCalls.count).toBe(2);
+    expect(second.kind === "pdf" && first.kind === "pdf" && second.key !== first.key).toBe(true);
+  });
+});
+
+describe("the PowerPoint preview remembers a deck only once it has settled (racy clean)", () => {
+  it("copies a deck written a moment ago again on the next request, rather than trusting its identity", async () => {
+    // The real clock: the deck's ctime is within the margin of the copy's end, so the identity is not remembered
+    // and a same-size rewrite in the same coarse clock tick (Linux before 6.13) could not keep its old PDF.
+    const { root, input, cacheRoot } = await deckRoot("written just now");
     const service = createPptxPreviewService({
       sofficePath: "/opt/lo/soffice",
       cacheRoot,
       runner: producingRunner(),
     });
-    await service.renderPdf({ root, path: input });
-    expect(mkdtempCalls.count).toBe(1);
-    await writeFile(input, "two, which is longer");
-    await service.renderPdf({ root, path: input });
+    const first = await service.renderPdf({ root, path: input });
+    const second = await service.renderPdf({ root, path: input });
+    expect(second).toEqual(first);
+    // Two copies: the second request did not take the fresh identity on trust (it still found the cached PDF).
     expect(mkdtempCalls.count).toBe(2);
   });
 });
