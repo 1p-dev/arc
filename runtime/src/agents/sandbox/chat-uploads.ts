@@ -3,7 +3,7 @@ import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR, WEB_CHAT_UPLOADS_DIR } from "../../sessions/inbound-media-dir.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
-import { chatUploadFolderName } from "./chat-folder-name.js";
+import { CHAT_OPERATOR_COPIES_FOLDER, chatUploadFolderName } from "./chat-folder-name.js";
 import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-quota.js";
 
 export { chatUploadFolderName };
@@ -40,8 +40,9 @@ export { chatUploadFolderName };
  * type). Instead, when the server accepts a web chat message for a jailed
  * agent, it copies each file the manifest names into the chat's own folder and
  * rewrites the manifest (`sessions/jailed-chat-web-uploads.ts`), and a long
- * voice-note transcript is saved there too: the chat that sent them reads them,
- * no other chat sees them. This rule is anchored at the workspace root
+ * voice-note transcript is saved there too, both under the chat's `operator/`
+ * subfolder, which is never evicted nor counted toward the quota: the chat that
+ * sent them reads them, no other chat sees them. This rule is anchored at the workspace root
  * (`attachments/` is a common folder name), which needs the mounts' roots,
  * asked of the bridge itself.
  *
@@ -58,6 +59,16 @@ const INBOUND_SEGMENTS = INBOUND_MEDIA_RELATIVE_DIR.split("/");
 export function chatUploadRelativeDir(sessionKey: string): string | undefined {
   const folder = chatUploadFolderName(sessionKey);
   return folder ? path.posix.join(INBOUND_MEDIA_RELATIVE_DIR, folder) : undefined;
+}
+
+/**
+ * `media/inbound/<folder>/operator`: where the operator's own copies in one
+ * jailed chat go (`CHAT_OPERATOR_COPIES_FOLDER`), inside the chat's folder so
+ * its run reads them and no other chat sees them.
+ */
+export function chatOperatorCopiesRelativeDir(sessionKey: string): string | undefined {
+  const chatDir = chatUploadRelativeDir(sessionKey);
+  return chatDir ? path.posix.join(chatDir, CHAT_OPERATOR_COPIES_FOLDER) : undefined;
 }
 
 /**

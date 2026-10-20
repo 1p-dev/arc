@@ -74,6 +74,8 @@ describe("deleting a jailed agent's chat", () => {
     const other = chatUploadFolderName(OTHER_CHAT)!;
     onDisk(JAILED, `media/inbound/${own}/photo.jpg`);
     onDisk(JAILED, `media/inbound/${own}/transcripts/voice-note.md`);
+    // The operator's own copies in the chat go with it too: the chat is gone.
+    onDisk(JAILED, `media/inbound/${own}/operator/plan.pdf`);
     onDisk(JAILED, `inbox/${own}/1a2b3c4d/ledger.pdf`);
     onDisk(JAILED, `media/inbound/${other}/photo.jpg`);
     onDisk(JAILED, `inbox/${other}/5e6f7a8b/ledger.pdf`);
@@ -172,6 +174,32 @@ describe("deleting a jailed agent's chat", () => {
 
     expect(exists(JAILED, `media/inbound/${own}/photo.jpg`)).toBe(true);
     expect(exists(JAILED, `inbox/${own}/1a2b3c4d/ledger.pdf`)).toBe(true);
+  });
+
+  it("keeps the operator's copies on an eviction only while they are a real folder", async () => {
+    const own = chatUploadFolderName(CHAT)!;
+    const other = chatUploadFolderName(OTHER_CHAT)!;
+    onDisk(JAILED, `media/inbound/${own}/photo.jpg`);
+    onDisk(JAILED, `media/inbound/${own}/operator/plan.pdf`);
+    onDisk(JAILED, `media/inbound/${other}/photo.jpg`);
+    const outside = path.join(root, "gateway-home");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, "credentials.txt"), "the gateway user's file");
+    fs.symlinkSync(outside, path.join(workspaceOf(JAILED), "media", "inbound", other, "operator"));
+
+    expect(await removeChatFolder(workspaceOf(JAILED), own, { keepOperatorCopies: true })).toEqual({
+      ok: true,
+      removed: 1,
+    });
+    expect(await removeChatFolder(workspaceOf(JAILED), other, { keepOperatorCopies: true })).toEqual({
+      ok: true,
+      removed: 1,
+    });
+
+    expect(fs.readdirSync(path.join(workspaceOf(JAILED), "media", "inbound", own))).toEqual(["operator"]);
+    expect(exists(JAILED, `media/inbound/${own}/operator/plan.pdf`)).toBe(true);
+    expect(exists(JAILED, `media/inbound/${other}`)).toBe(false);
+    expect(fs.readFileSync(path.join(outside, "credentials.txt"), "utf8")).toBe("the gateway user's file");
   });
 
   it("removes nothing for a name that is not a chat folder's", async () => {

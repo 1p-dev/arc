@@ -407,9 +407,9 @@ describe("making room in a jailed agent's quota", () => {
 
   const inWorkspace = (relative: string) => fs.existsSync(path.join(agentWorkspace(JAILED), ...relative.split("/")));
 
-  /** A chat of the jailed agent in the chat index, last active at `updatedAt`. */
+  /** A chat of the jailed agent in the chat index (a visitor's by peer, or a whole key), last active at `updatedAt`. */
   function chatActiveAt(peer: string, updatedAt: string): string {
-    const sessionKey = chatOf(JAILED, peer);
+    const sessionKey = peer.startsWith("agent:") ? peer : chatOf(JAILED, peer);
     getChatCatalogDb()
       .prepare(
         `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
@@ -457,6 +457,61 @@ describe("making room in a jailed agent's quota", () => {
     const evicted = lines.filter((line) => line.includes("evt=chat-upload-evicted"));
     expect(evicted).toEqual([expect.stringContaining(`folder=${oldest}`), expect.stringContaining(`folder=${orphan}`)]);
     expect(lines.join("\n")).not.toContain("telegram:direct");
+  });
+
+  it("neither counts nor evicts the operator's own copies, so the operator's chat keeps its attachments", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    // The operator's web chat with the agent is the least recently active of all.
+    const operator = chatUploadFolderName(chatActiveAt(`agent:${JAILED}:main`, "2026-09-01T00:00:00.000Z"))!;
+    const older = chatUploadFolderName(chatActiveAt("502", "2026-10-01T00:00:00.000Z"))!;
+    const newer = chatUploadFolderName(chatActiveAt("503", "2026-10-19T00:00:00.000Z"))!;
+    onDisk(`media/inbound/${operator}/operator/price-list.pdf`, 1500 * KB, "2026-09-01T00:00:00.000Z");
+    onDisk(`media/inbound/${operator}/operator/transcripts/voice-note.txt`, 100 * KB, "2026-09-01T00:00:00.000Z");
+    onDisk(`media/inbound/${older}/a.bin`, 400 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`media/inbound/${newer}/b.bin`, 300 * KB, "2026-10-19T00:00:00.000Z");
+
+    // 700 KB of visitors' files, and 400 KB more fits: the operator's 1.6 MB is not theirs to count.
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "504"),
+      mediaPath: received("photo---0504.bin", 400 * KB),
+      cfg,
+    });
+
+    expect(refs).toHaveLength(1);
+    expect(inWorkspace(`media/inbound/${operator}/operator/price-list.pdf`)).toBe(true);
+    expect(inWorkspace(`media/inbound/${operator}/operator/transcripts/voice-note.txt`)).toBe(true);
+    expect(inWorkspace(`media/inbound/${older}/a.bin`)).toBe(true);
+    expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
+  });
+
+  it("keeps the operator's copies in a visitor's chat it evicts", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const oldest = chatUploadFolderName(chatActiveAt("511", "2026-10-01T00:00:00.000Z"))!;
+    const busy = chatUploadFolderName(chatActiveAt("512", "2026-10-10T00:00:00.000Z"))!;
+    const newest = chatUploadFolderName(chatActiveAt("513", "2026-10-19T00:00:00.000Z"))!;
+    onDisk(`media/inbound/${oldest}/visitor.bin`, 600 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`inbox/${oldest}/1a2b3c4d/set.bin`, 10 * KB, "2026-10-01T00:00:00.000Z");
+    // The operator answered in that visitor's chat with a file of their own.
+    onDisk(`media/inbound/${oldest}/operator/reply.pdf`, 100 * KB, "2026-10-01T00:00:00.000Z");
+    onDisk(`media/inbound/${busy}/b.bin`, 500 * KB, "2026-10-10T00:00:00.000Z");
+    onDisk(`media/inbound/${newest}/c.bin`, 500 * KB, "2026-10-19T00:00:00.000Z");
+
+    // 1.6 MB counted and 500 KB more is over: the oldest chat's 610 KB makes room.
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "514"),
+      mediaPath: received("photo---0514.bin", 500 * KB),
+      cfg,
+    });
+
+    expect(refs).toHaveLength(1);
+    expect(inWorkspace(`media/inbound/${oldest}/visitor.bin`)).toBe(false);
+    expect(inWorkspace(`inbox/${oldest}`)).toBe(false);
+    expect(inWorkspace(`media/inbound/${oldest}/operator/reply.pdf`)).toBe(true);
+    expect(inWorkspace(`media/inbound/${busy}/b.bin`)).toBe(true);
   });
 
   it("refuses at once, evicting nothing, when the uploading chat's own quarter is full", async () => {

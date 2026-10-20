@@ -31,9 +31,12 @@ import {
  * newest file. A chat in Trash is a chat: its folder may be evicted, and the
  * chat comes back without those files.
  *
- * WHAT GOES is a whole chat's folders, under both roots, removed as
+ * WHAT GOES is a chat's folders, under both roots, removed as
  * `chat-upload-cleanup.ts` removes a deleted chat's: never through a link,
- * never anything else. The chat's agent is told nothing; a later read finds the
+ * never anything else. The operator's own copies in the chat's `operator/`
+ * subfolder stay: they are not counted, so evicting them would free nothing
+ * the quota sees, and the operator's chat history names them. An operator's
+ * own web chat holds nothing else, so it is never evicted at all. The chat's agent is told nothing; a later read finds the
  * file gone. Each eviction is logged by the folder's digest, never the session
  * key (`evt=chat-upload-evicted`).
  *
@@ -88,7 +91,7 @@ export async function admitChatUpload(params: {
   const log = getTaggedLogger("sandbox-uploads");
   for (const folder of victims) {
     const usage = folders.get(folder);
-    const removal = await removeChatFolder(params.workspaceDir, folder);
+    const removal = await removeChatFolder(params.workspaceDir, folder, { keepOperatorCopies: true });
     if (!removal.ok) {
       log.warn(
         {

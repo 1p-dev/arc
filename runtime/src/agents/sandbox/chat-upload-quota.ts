@@ -4,7 +4,7 @@ import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { resolveAgentConfig } from "../agent-scope.js";
-import { isChatFolderName } from "./chat-folder-name.js";
+import { CHAT_OPERATOR_COPIES_FOLDER, isChatFolderName } from "./chat-folder-name.js";
 
 /**
  * How much a jailed agent's chats may leave in its workspace (audit item A4,
@@ -19,7 +19,10 @@ import { isChatFolderName } from "./chat-folder-name.js";
  *
  * WHAT COUNTS. The files in the chats' own folders: their uploads,
  * `media/inbound/<chat>/`, and the file sets paired instances sent them,
- * `inbox/<chat>/`. A set is counted but not refused here: the transfer has its
+ * `inbox/<chat>/`. Not the operator's own copies in a chat's `operator/`
+ * subfolder (`CHAT_OPERATOR_COPIES_FOLDER`): the operator is not a visitor,
+ * and those are never evicted, so counting them would only let them crowd the
+ * visitors out. A set is counted but not refused here: the transfer has its
  * own admission, and only a channel upload is placed through this quota. What
  * sits beside the chats' folders is legacy from before they were per chat (the
  * shared upload folder's flat files, the shared inbox's sets): nothing adds to
@@ -167,18 +170,22 @@ export async function measureChatFolders(workspaceDir: string): Promise<Map<stri
         continue;
       }
       const usage = folders.get(entry.name) ?? { bytes: 0, files: 0, newestMs: 0 };
-      await addDirectory(path.join(rootDir, entry.name), usage);
+      // The operator's own copies are not the chat's to count (see the header).
+      const skip = root === INBOUND_MEDIA_RELATIVE_DIR ? CHAT_OPERATOR_COPIES_FOLDER : undefined;
+      await addDirectory(path.join(rootDir, entry.name), usage, skip);
       folders.set(entry.name, usage);
     }
   }
   return folders;
 }
 
-async function addDirectory(dir: string, usage: ChatFolderUsage): Promise<void> {
+async function addDirectory(dir: string, usage: ChatFolderUsage, skipDirectory?: string): Promise<void> {
   for (const entry of await readDirOrEmpty(dir)) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      await addDirectory(abs, usage);
+      if (entry.name !== skipDirectory) {
+        await addDirectory(abs, usage);
+      }
     } else if (entry.isFile()) {
       const stat = await fs.lstat(abs).catch(() => null);
       if (stat?.isFile()) {

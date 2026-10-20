@@ -2,10 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
+import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { hasNoLinkOnTheWay } from "./chat-folder-links.js";
-import { chatUploadFolderNamer, isChatFolderName } from "./chat-folder-name.js";
+import { CHAT_OPERATOR_COPIES_FOLDER, chatUploadFolderNamer, isChatFolderName } from "./chat-folder-name.js";
 import { withChatFoldersOf } from "./chat-folder-queue.js";
 import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
 
@@ -18,7 +19,8 @@ import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
  * instances sent it under `inbox/<chat>/`. They go when the chat is deleted for
  * good (`deleteJailedChatUploads`, from `sessions.delete`), and when an upload
  * needs the room and the chat is among the least recently active
- * (`chat-upload-eviction.ts`). Moving a chat to Trash deletes nothing: Trash
+ * (`chat-upload-eviction.ts`), which keeps the operator's own copies in the
+ * chat's `operator/` subfolder: the operator's chat history names them. Moving a chat to Trash deletes nothing: Trash
  * can be undone, and the chat comes back with its files.
  *
  * WHAT MAY GO, and nothing else:
@@ -55,7 +57,19 @@ export type ChatFolderRemoval =
  * `removed` counts the roots that held the folder. Never throws. The caller
  * holds `withChatFoldersOf`.
  */
-export async function removeChatFolder(workspaceDir: string, chatFolder: string): Promise<ChatFolderRemoval> {
+export async function removeChatFolder(
+  workspaceDir: string,
+  chatFolder: string,
+  options: {
+    /**
+     * An eviction: the operator's own copies (`media/inbound/<chat>/operator/`,
+     * `CHAT_OPERATOR_COPIES_FOLDER`) stay, and everything else of the chat's
+     * goes. Only a real directory by that name is kept; a link by it goes as a
+     * link.
+     */
+    keepOperatorCopies?: boolean;
+  } = {},
+): Promise<ChatFolderRemoval> {
   if (!isChatFolderName(chatFolder)) {
     return { ok: false, reason: "not-a-chat-folder" };
   }
@@ -75,13 +89,31 @@ export async function removeChatFolder(workspaceDir: string, chatFolder: string)
       return { ok: false, reason: "linked", root };
     }
     try {
-      await fs.rm(target, { recursive: true, force: true });
+      if (options.keepOperatorCopies && root === INBOUND_MEDIA_RELATIVE_DIR) {
+        await removeAllButOperatorCopies(target);
+      } else {
+        await fs.rm(target, { recursive: true, force: true });
+      }
       removed += 1;
     } catch (error) {
       return { ok: false, reason: "failed", root, code: (error as NodeJS.ErrnoException).code ?? "error" };
     }
   }
   return { ok: true, removed };
+}
+
+/** Everything in a chat's upload folder but the operator's copies; the folder itself only when nothing is kept. */
+async function removeAllButOperatorCopies(chatDir: string): Promise<void> {
+  const kept = await fs.lstat(path.join(chatDir, CHAT_OPERATOR_COPIES_FOLDER)).catch(() => null);
+  if (!kept?.isDirectory()) {
+    await fs.rm(chatDir, { recursive: true, force: true });
+    return;
+  }
+  for (const name of await fs.readdir(chatDir)) {
+    if (name !== CHAT_OPERATOR_COPIES_FOLDER) {
+      await fs.rm(path.join(chatDir, name), { recursive: true, force: true });
+    }
+  }
 }
 
 /**

@@ -26,6 +26,20 @@ import { a2aInstanceHmacer, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/i
 const CHAT_FOLDER_NAME = /^[0-9a-f]{32}$/;
 
 /**
+ * The subfolder of a chat's upload folder that holds the operator's own
+ * copies: what the operator attached in the web chat
+ * (`sessions/jailed-chat-web-uploads.ts`) and the long transcripts of their
+ * voice notes (`media-understanding/workspace-attachment-preprocessor.ts`),
+ * `media/inbound/<chat>/operator/`. The operator's chat history names these
+ * files, so they are never evicted and never count toward the agent's quota
+ * (`chat-upload-quota.ts`, `chat-upload-eviction.ts`); they go only when the
+ * chat itself is deleted. Nothing a visitor sends can land here: a channel
+ * upload is placed by its own name directly in the chat's folder, and a
+ * name never holds a `/`.
+ */
+export const CHAT_OPERATOR_COPIES_FOLDER = "operator";
+
+/**
  * The name of one chat's own folder, or undefined when this instance has no
  * identity to key it with. Reads the identity file: callers name a chat's
  * folder once, never per path.

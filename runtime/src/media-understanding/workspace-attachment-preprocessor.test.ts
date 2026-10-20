@@ -276,7 +276,8 @@ describe("prepareWorkspaceAttachmentInput", () => {
       dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
     });
 
-    const relativePath = `media/inbound/${chatUploadFolderName(sessionKey)}/transcripts/audio-transcript-delivery-jailed-transcript.txt`;
+    // Under the chat's operator subfolder: never evicted, never counted (cleanup review).
+    const relativePath = `media/inbound/${chatUploadFolderName(sessionKey)}/operator/transcripts/audio-transcript-delivery-jailed-transcript.txt`;
     expect(result.systemEntry?.data).toMatchObject({ path: relativePath });
     expect(result.systemEntry?.text).toContain(`\`${relativePath}\``);
     expect((await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd()).toBe(
@@ -314,7 +315,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
     release();
     await held;
     expect((await preparing).systemEntry?.data).toMatchObject({ source: "audio-transcript" });
-    expect((await fs.readdir(path.join(folder, "transcripts"))).length).toBe(1);
+    expect((await fs.readdir(path.join(folder, "operator", "transcripts"))).length).toBe(1);
   });
 
   it("never writes a jailed agent's long transcript through a linked chat folder", async () => {

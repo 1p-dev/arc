@@ -23,7 +23,7 @@ import { placeJailedChatWebUploads } from "./jailed-chat-web-uploads.js";
  * The operator's web uploads in a chat with a jailed agent go to that chat's
  * own folder (A4 review, round 2): a jailed run sees nothing under
  * `attachments/`, where the browser puts them, so they are copied into
- * `media/inbound/<chat>/` when the message is accepted and the manifest names
+ * `media/inbound/<chat>/operator/` when the message is accepted and the manifest names
  * the copy. Real workspace rows and the real jail status, read off a
  * registration on disk.
  */
@@ -110,8 +110,11 @@ describe("a web upload in a chat with a jailed agent", () => {
 
     const own = chatUploadFolderName(OPERATOR_CHAT)!;
     expect(placed.text).toBe("Here is the plan");
-    expect(placed.attachments).toEqual([{ ...ref, path: `media/inbound/${own}/plan.pdf` }]);
-    expect(fs.readFileSync(path.join(workspaceOf(JAILED), "media", "inbound", own, "plan.pdf"), "utf8")).toBe(PLAN);
+    // Under the chat's operator subfolder: never evicted, never counted (cleanup review).
+    expect(placed.attachments).toEqual([{ ...ref, path: `media/inbound/${own}/operator/plan.pdf` }]);
+    expect(
+      fs.readFileSync(path.join(workspaceOf(JAILED), "media", "inbound", own, "operator", "plan.pdf"), "utf8"),
+    ).toBe(PLAN);
     // The browser's own copy stays, so a bubble drawn before the message came back still loads.
     expect(fs.existsSync(path.join(workspaceOf(JAILED), "attachments", "2026", "oct", "20", "plan.pdf"))).toBe(true);
     // Readable in this chat, hidden from every other.
@@ -148,7 +151,9 @@ describe("a web upload in a chat with a jailed agent", () => {
 
     expect(again).toBe(first);
     expect(
-      fs.readdirSync(path.join(workspaceOf(JAILED), "media", "inbound", chatUploadFolderName(OPERATOR_CHAT)!)),
+      fs.readdirSync(
+        path.join(workspaceOf(JAILED), "media", "inbound", chatUploadFolderName(OPERATOR_CHAT)!, "operator"),
+      ),
     ).toEqual(["plan.pdf"]);
   });
 

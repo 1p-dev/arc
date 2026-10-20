@@ -4,7 +4,7 @@ import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
-import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
+import { chatOperatorCopiesRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { placeInboundFile } from "../auto-reply/reply/inbound-media-placement.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
@@ -29,10 +29,10 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * attached. The browser cannot upload into the chat's own folder itself: only
  * the server can name it (`agents/sandbox/chat-folder-name.ts`). So when the
  * server accepts the message, each file the manifest names under `attachments/`
- * of the agent's own workspace is copied into the chat's folder,
- * `media/inbound/<chat>/`, and the manifest is rewritten to name the copy: the
- * agent reads it there, the web chat draws it from there, and no other chat
- * sees it. The original stays where the browser put it, so a bubble drawn
+ * of the agent's own workspace is copied into the chat's folder, under its
+ * operator subfolder, `media/inbound/<chat>/operator/`, and the manifest is
+ * rewritten to name the copy: the agent reads it there, the web chat draws it
+ * from there, and no other chat sees it. The original stays where the browser put it, so a bubble drawn
  * before the message came back still loads, and a retried send finds the same
  * copy (`placeInboundFile` reuses a file with the same content).
  *
@@ -45,10 +45,11 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * `attachments/` of the chat agent's own workspace is copied, and only while it
  * is still under it with every link resolved, and while neither `attachments/`
  * nor the chat's folder (or a folder on the way) is itself a link; anything
- * else in a manifest is left as it was. The operator's own files are not held
- * to the visitors' upload quota, but the copy goes with its chat's folder when
- * that is evicted or the chat is deleted (`agents/sandbox/chat-upload-cleanup.ts`);
- * the original under `attachments/` stays.
+ * else in a manifest is left as it was. The operator's own copies are not
+ * held to the visitors' upload quota, do not count toward it and are never
+ * evicted, so the chat's history never shows a broken attachment; they go
+ * only when the chat itself is deleted (`agents/sandbox/chat-upload-cleanup.ts`).
+ * The original under `attachments/` stays.
  *
  * Every other agent's message is returned unchanged, as is a jailed chat's
  * when the instance cannot name the chat's folder (its files then stay hidden).
@@ -67,7 +68,7 @@ export async function placeJailedChatWebUploads(params: {
     return params.message;
   }
   const extracted = extractAttachmentManifestFromText(params.message);
-  const chatDir = chatUploadRelativeDir(sessionKey);
+  const chatDir = chatOperatorCopiesRelativeDir(sessionKey);
   const workspaceId = getAgentWorkspaceIdSync(agentId);
   if (extracted.attachments.length === 0 || !chatDir || !workspaceId) {
     return params.message;

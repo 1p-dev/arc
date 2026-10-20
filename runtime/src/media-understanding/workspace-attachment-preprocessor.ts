@@ -7,7 +7,7 @@ import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import { hasNoLinkOnTheWay } from "../agents/sandbox/chat-folder-links.js";
 import { withChatFoldersOf } from "../agents/sandbox/chat-folder-queue.js";
-import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
+import { chatOperatorCopiesRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
@@ -578,16 +578,18 @@ async function persistLargeAudioTranscript(params: {
 
 /**
  * Where a long transcript is saved: `attachments/transcripts/` as before, but in
- * a jailed agent's chat its own folder (`media/inbound/<chat>/transcripts/`),
- * because a jailed run sees nothing under `attachments/` and every chat of the
- * agent shares its jail (A4 review, round 2). A jailed chat whose folder the
- * instance cannot name keeps the old place, which its run cannot read: that
- * fails closed rather than open.
+ * a jailed agent's chat its own folder, under the operator's copies
+ * (`media/inbound/<chat>/operator/transcripts/`), because a jailed run sees
+ * nothing under `attachments/` and every chat of the agent shares its jail (A4
+ * review, round 2), and because the operator's chat names it, so it is never
+ * evicted (`agents/sandbox/chat-folder-name.ts`). A jailed chat whose folder
+ * the instance cannot name keeps the old place, which its run cannot read:
+ * that fails closed rather than open.
  */
 type TranscriptDirectory = { directory: string; jailedChat: boolean };
 
 function transcriptDirectoryFor(agentId: string, sessionKey: string): TranscriptDirectory {
-  const chatDir = isAgentJailed(agentId) ? chatUploadRelativeDir(sessionKey) : undefined;
+  const chatDir = isAgentJailed(agentId) ? chatOperatorCopiesRelativeDir(sessionKey) : undefined;
   return chatDir
     ? { directory: `${chatDir}/transcripts`, jailedChat: true }
     : { directory: AUDIO_TRANSCRIPT_DIRECTORY, jailedChat: false };
