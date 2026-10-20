@@ -727,9 +727,11 @@ cmd_share_create() {
     sudo chmod 2770 "$share_dir"
   fi
 
-  sudo setfacl -R -m    "g:$ro_gid:rX" "$share_dir"
-  sudo setfacl -R -d -m "g:$ro_gid:rX" "$share_dir"
-  sudo setfacl -R -d -m "g:$rw_gid:rwX" "$share_dir"
+  # -P: a physical walk, which never follows a link a share member planted in
+  # the share to apply these ACLs outside it (A5 review, round 4, N2).
+  sudo setfacl -R -P -m    "g:$ro_gid:rX" "$share_dir"
+  sudo setfacl -R -P -d -m "g:$ro_gid:rX" "$share_dir"
+  sudo setfacl -R -P -d -m "g:$rw_gid:rwX" "$share_dir"
 
   _emit_share_info "$name"
 }
