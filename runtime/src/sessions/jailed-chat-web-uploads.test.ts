@@ -1,0 +1,164 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
+import { chatUploadFolderName, isAnotherChatsUpload } from "../agents/sandbox/chat-uploads.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
+import {
+  appendAttachmentManifestToText,
+  type ChatAttachmentManifestRef,
+  extractAttachmentManifestFromText,
+} from "./chat-attachment-manifest-codec.js";
+import { placeJailedChatWebUploads } from "./jailed-chat-web-uploads.js";
+
+/**
+ * The operator's web uploads in a chat with a jailed agent go to that chat's
+ * own folder (A4 review, round 2): a jailed run sees nothing under
+ * `attachments/`, where the browser puts them, so they are copied into
+ * `media/inbound/<chat>/` when the message is accepted and the manifest names
+ * the copy. Real workspace rows and the real jail status, read off a
+ * registration on disk.
+ */
+
+const JAILED = "visitors";
+const OPEN = "helper";
+const OPERATOR_CHAT = `agent:${JAILED}:main`;
+const VISITOR_CHAT = `agent:${JAILED}:telegram:direct:222`;
+const PLAN = "the operator's draft price list";
+
+let root: string;
+const workspaceOf = (agentId: string) => path.join(root, "workspaces", agentId);
+
+function config(): PlayerOneConfig {
+  return {
+    agents: {
+      list: [
+        { id: JAILED, workspace: workspaceOf(JAILED), sandbox: { mode: "all", scope: "agent", workspaceAccess: "rw" } },
+        { id: OPEN, workspace: workspaceOf(OPEN) },
+      ],
+    },
+  } as PlayerOneConfig;
+}
+
+function registerWorkspace(id: string, localPath: string, agentId: string | null): void {
+  fs.mkdirSync(localPath, { recursive: true });
+  getOrchestrationDb()
+    .prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, NULL, ?, 0, ?, ?)`,
+    )
+    .run(id, id, id, localPath, "2026-10-20T00:00:00.000Z", "2026-10-20T00:00:00.000Z");
+  if (agentId) {
+    getOrchestrationDb().prepare("UPDATE workspaces SET agentId = ?, kind = 'agent' WHERE id = ?").run(agentId, id);
+  }
+}
+
+/** A file the browser uploaded into a workspace, as the web chat does. */
+function uploaded(agentId: string, relative: string, content = PLAN): ChatAttachmentManifestRef {
+  const file = path.join(workspaceOf(agentId), ...relative.split("/"));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  return {
+    workspaceId: `ws-${agentId}`,
+    path: relative,
+    fileName: path.posix.basename(relative),
+    mimeType: "application/pdf",
+    size: Buffer.byteLength(content),
+  };
+}
+
+const sent = (refs: ChatAttachmentManifestRef[]) => appendAttachmentManifestToText("Here is the plan", refs);
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "jailed-web-uploads-")));
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", path.join(stateDir, "1p.json"));
+  fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify(config()));
+  invalidateAgentLocalResourcePrincipalCache();
+  expect(loadA2aInstanceIdentity().ok).toBe(true);
+  setOrchestrationDbPathForTests(path.join(root, "orchestration.db"));
+  registerWorkspace(`ws-${JAILED}`, workspaceOf(JAILED), JAILED);
+  registerWorkspace(`ws-${OPEN}`, workspaceOf(OPEN), OPEN);
+  registerWorkspace("ws-shared", path.join(root, "workspaces", "shared"), null);
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  vi.unstubAllEnvs();
+  invalidateAgentLocalResourcePrincipalCache();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("a web upload in a chat with a jailed agent", () => {
+  it("is copied into the chat's own folder, and the manifest names the copy", async () => {
+    const ref = uploaded(JAILED, "attachments/2026/oct/20/plan.pdf");
+
+    const placed = extractAttachmentManifestFromText(
+      await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message: sent([ref]) }),
+    );
+
+    const own = chatUploadFolderName(OPERATOR_CHAT)!;
+    expect(placed.text).toBe("Here is the plan");
+    expect(placed.attachments).toEqual([{ ...ref, path: `media/inbound/${own}/plan.pdf` }]);
+    expect(fs.readFileSync(path.join(workspaceOf(JAILED), "media", "inbound", own, "plan.pdf"), "utf8")).toBe(PLAN);
+    // The browser's own copy stays, so a bubble drawn before the message came back still loads.
+    expect(fs.existsSync(path.join(workspaceOf(JAILED), "attachments", "2026", "oct", "20", "plan.pdf"))).toBe(true);
+    // Readable in this chat, hidden from every other.
+    expect(isAnotherChatsUpload(placed.attachments[0].path, own)).toBe(false);
+    expect(isAnotherChatsUpload(placed.attachments[0].path, chatUploadFolderName(VISITOR_CHAT))).toBe(true);
+  });
+
+  it("is placed once, however often the send is retried", async () => {
+    const message = sent([uploaded(JAILED, "attachments/2026/oct/20/plan.pdf")]);
+
+    const first = await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message });
+    const again = await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message });
+
+    expect(again).toBe(first);
+    expect(
+      fs.readdirSync(path.join(workspaceOf(JAILED), "media", "inbound", chatUploadFolderName(OPERATOR_CHAT)!)),
+    ).toEqual(["plan.pdf"]);
+  });
+
+  it.each([
+    [
+      "a file in another workspace",
+      () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/a.pdf"), workspaceId: "ws-shared" }),
+    ],
+    ["a file outside attachments/", () => uploaded(JAILED, "KNOWLEDGE/brochure.pdf")],
+    [
+      "a traversal out of attachments/",
+      () => ({ ...uploaded(JAILED, "KNOWLEDGE/brochure.pdf"), path: "attachments/../KNOWLEDGE/brochure.pdf" }),
+    ],
+    [
+      "a path out of the workspace",
+      () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/b.pdf"), path: "attachments/../../outside.pdf" }),
+    ],
+    [
+      "a file that is not there",
+      () => ({ ...uploaded(JAILED, "attachments/2026/oct/20/c.pdf"), path: "attachments/2026/oct/20/gone.pdf" }),
+    ],
+  ])("leaves the message as it was for %s", async (_label, makeRef) => {
+    const message = sent([makeRef()]);
+
+    expect(await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message })).toBe(message);
+    expect(fs.existsSync(path.join(workspaceOf(JAILED), "media"))).toBe(false);
+  });
+
+  it("leaves an agent that is not jailed exactly as before", async () => {
+    const message = sent([uploaded(OPEN, "attachments/2026/oct/20/plan.pdf")]);
+
+    expect(await placeJailedChatWebUploads({ cfg: config(), sessionKey: `agent:${OPEN}:main`, message })).toBe(message);
+    expect(fs.existsSync(path.join(workspaceOf(OPEN), "media"))).toBe(false);
+  });
+});

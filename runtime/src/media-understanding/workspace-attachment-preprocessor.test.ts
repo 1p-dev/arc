@@ -9,6 +9,8 @@ vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) =
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
 }));
 
+import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { chatUploadFolderName } from "../agents/sandbox/chat-uploads.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 import {
@@ -254,6 +256,32 @@ describe("prepareWorkspaceAttachmentInput", () => {
     expect((await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd()).toBe(
       transcript,
     );
+  });
+
+  it("saves a jailed agent's long transcript in the chat's own folder, where its run can read it", async () => {
+    // Chat folders are named under the instance identity's key.
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(testRoot, "state"));
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
+    const sessionKey = "agent:jailbot:main";
+    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-jailed-transcript",
+      sessionKey,
+      message: "Summarise the main claims.",
+      attachments: [reference("interview.m4a", size, "audio/mp4")],
+      cfg: { agents: { list: [{ id: "jailbot", workspace: workspaceRoot }] } },
+      dependencies: dependencies({ transcribeAudio: async () => ({ text: transcript }) }),
+    });
+
+    const relativePath = `media/inbound/${chatUploadFolderName(sessionKey)}/transcripts/audio-transcript-delivery-jailed-transcript.txt`;
+    expect(result.systemEntry?.data).toMatchObject({ path: relativePath });
+    expect(result.systemEntry?.text).toContain(`\`${relativePath}\``);
+    expect((await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd()).toBe(
+      transcript,
+    );
+    await expect(fs.stat(path.join(workspaceRoot, "attachments"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("keeps large audio transcripts on the ordinary prompt path when the turn includes an image", async () => {

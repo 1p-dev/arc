@@ -57,6 +57,7 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
+import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
@@ -1631,6 +1632,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       typeof routingVoiceMode === "boolean" ||
       routingAccount !== undefined;
 
+    if (resolvedSessionKey) {
+      // A jailed agent's chat: the operator's web uploads move into the chat's
+      // own folder, where its run can read them.
+      message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
+    }
     dispatchAgentRunFromGateway({
       ingressOpts: {
         message,

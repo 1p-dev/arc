@@ -1,0 +1,98 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { resolveSessionAgentId } from "../agents/agent-scope.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
+import { placeInboundFile } from "../auto-reply/reply/inbound-media-placement.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { logVerbose } from "../globals.js";
+import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
+import { containedPath } from "./chat-attachment-files.js";
+import {
+  appendAttachmentManifestToText,
+  type ChatAttachmentManifestRef,
+  extractAttachmentManifestFromText,
+} from "./chat-attachment-manifest-codec.js";
+import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
+
+/**
+ * A file the operator attaches in the web chat with a JAILED agent goes to that
+ * chat's own folder (A4 review, round 2).
+ *
+ * The browser uploads a chat attachment to the agent's workspace under
+ * `attachments/<year>/<month>/<day>/` before the message is sent, and names it
+ * in the message's `<chat-attachments>` manifest. A jailed agent's run never
+ * sees `attachments/` (every chat of the agent shares one jail, and that folder
+ * holds every web chat's files), so the agent could not open what the operator
+ * attached. The browser cannot upload into the chat's own folder itself: only
+ * the server can name it (`agents/sandbox/chat-folder-name.ts`). So when the
+ * server accepts the message, each file the manifest names under `attachments/`
+ * of the agent's own workspace is copied into the chat's folder,
+ * `media/inbound/<chat>/`, and the manifest is rewritten to name the copy: the
+ * agent reads it there, the web chat draws it from there, and no other chat
+ * sees it. The original stays where the browser put it, so a bubble drawn
+ * before the message came back still loads, and a retried send finds the same
+ * copy (`placeInboundFile` reuses a file with the same content).
+ *
+ * WHO MAY ASK. Only the operator's own entry points call this
+ * (`chat.appendMessage`, `agent`, `chat.send`): a manifest there is the
+ * browser's. A visitor's words never come through them, so a manifest a visitor
+ * typed is never honoured here. Only a regular file under `attachments/` of the
+ * chat agent's own workspace is copied; anything else in a manifest is left as
+ * it was. The operator's own files are not held to the visitors' upload quota.
+ *
+ * Every other agent's message is returned unchanged, as is a jailed chat's
+ * when the instance cannot name the chat's folder (its files then stay hidden).
+ */
+export async function placeJailedChatWebUploads(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  message: string;
+}): Promise<string> {
+  const sessionKey = params.sessionKey.trim();
+  if (!sessionKey || !params.message.includes("<chat-attachments>")) {
+    return params.message;
+  }
+  const agentId = resolveSessionAgentId({ sessionKey, config: params.cfg });
+  if (!isAgentJailed(agentId)) {
+    return params.message;
+  }
+  const extracted = extractAttachmentManifestFromText(params.message);
+  const chatDir = chatUploadRelativeDir(sessionKey);
+  const workspaceId = getAgentWorkspaceIdSync(agentId);
+  if (extracted.attachments.length === 0 || !chatDir || !workspaceId) {
+    return params.message;
+  }
+  const workspaceDir = resolveAgentWorkspaceDirSync(agentId, { config: params.cfg });
+  let changed = false;
+  const refs: ChatAttachmentManifestRef[] = [];
+  for (const ref of extracted.attachments) {
+    const placed = ref.workspaceId === workspaceId ? await placeWebUpload(workspaceDir, chatDir, ref.path) : null;
+    changed ||= placed !== null && placed !== ref.path;
+    refs.push(placed ? { ...ref, path: placed } : ref);
+  }
+  return changed ? appendAttachmentManifestToText(extracted.text, refs) : params.message;
+}
+
+/** The copy's workspace-relative path, or null when the reference is not a web upload this may move. */
+async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: string): Promise<string | null> {
+  const normalised = path.posix.normalize(refPath.replace(/\\/g, "/"));
+  if (!normalised.startsWith(`${WEB_CHAT_UPLOADS_DIR}/`)) {
+    return null;
+  }
+  const source = containedPath(workspaceDir, normalised);
+  const stat = source ? await fs.lstat(source).catch(() => null) : null;
+  if (!source || !stat?.isFile()) {
+    return null;
+  }
+  try {
+    const placed = await placeInboundFile({ source, workspaceDir, relativeDir: chatDir, maxBytes: stat.size });
+    return placed.ok ? placed.relativePath : null;
+  } catch (error) {
+    // The path names the operator's file, so only the failure's code is logged.
+    const code = (error as NodeJS.ErrnoException | undefined)?.code ?? (error instanceof Error ? error.name : "error");
+    logVerbose(`jailed chat web upload: could not place a file in the chat's folder (${code})`);
+    return null;
+  }
+}

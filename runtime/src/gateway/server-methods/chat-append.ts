@@ -33,6 +33,7 @@ import {
   requireChatAttachmentRefsAccess,
   transcribeAudioAttachmentRefs,
 } from "../../sessions/chat-attachment-manifest.js";
+import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { hasDynamicSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
@@ -123,8 +124,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       extraSystemPrompt?: unknown;
     };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
-    const message = typeof p.message === "string" ? p.message : "";
-    const displayText =
+    let message = typeof p.message === "string" ? p.message : "";
+    let displayText =
       typeof p.displayText === "string" && p.displayText.trim().length > 0 ? p.displayText.trim() : message;
     const role = p.role === "assistant" ? "assistant" : p.role === undefined || p.role === "user" ? "user" : null;
     const idempotencyKey =
@@ -180,6 +181,15 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     }
 
     try {
+      if (role === "user") {
+        // A jailed agent's chat: the operator's web uploads move into the
+        // chat's own folder, where its run can read them.
+        const placed = await placeJailedChatWebUploads({ cfg: loadConfig(), sessionKey, message });
+        if (placed !== message) {
+          displayText = displayText === message ? placed : displayText;
+          message = placed;
+        }
+      }
       const extractedUserMessage = role === "user" ? extractAttachmentManifestFromText(message) : undefined;
       const inlineUserText = role === "user" ? extractInlineUserTextForLimit(message) : undefined;
       const inlineUserTurnRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;

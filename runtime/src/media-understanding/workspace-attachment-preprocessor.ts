@@ -3,7 +3,9 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
+import { chatUploadRelativeDir } from "../agents/sandbox/chat-uploads.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
@@ -528,10 +530,12 @@ function safeTranscriptDeliveryId(deliveryId: string): string {
 
 async function persistLargeAudioTranscript(params: {
   workspaceRoot: string;
+  /** Workspace-relative folder the transcript goes to (`transcriptDirectoryFor`). */
+  directory: string;
   deliveryId: string;
   transcript: string;
 }): Promise<{ relativePath: string; bytes: number }> {
-  const relativePath = `${AUDIO_TRANSCRIPT_DIRECTORY}/audio-transcript-${safeTranscriptDeliveryId(params.deliveryId)}.txt`;
+  const relativePath = `${params.directory}/audio-transcript-${safeTranscriptDeliveryId(params.deliveryId)}.txt`;
   const filePath = path.join(params.workspaceRoot, ...relativePath.split("/"));
   try {
     await writeTextAtomic(filePath, params.transcript, {
@@ -550,6 +554,19 @@ async function persistLargeAudioTranscript(params: {
     relativePath,
     bytes: Buffer.byteLength(params.transcript, "utf8"),
   };
+}
+
+/**
+ * Where a long transcript is saved: `attachments/transcripts/` as before, but in
+ * a jailed agent's chat its own folder (`media/inbound/<chat>/transcripts/`),
+ * because a jailed run sees nothing under `attachments/` and every chat of the
+ * agent shares its jail (A4 review, round 2). A jailed chat whose folder the
+ * instance cannot name keeps the old place, which its run cannot read: that
+ * fails closed rather than open.
+ */
+function transcriptDirectoryFor(agentId: string, sessionKey: string): string {
+  const chatDir = isAgentJailed(agentId) ? chatUploadRelativeDir(sessionKey) : undefined;
+  return chatDir ? `${chatDir}/transcripts` : AUDIO_TRANSCRIPT_DIRECTORY;
 }
 
 function buildLargeTranscriptReferenceMessage(params: {
@@ -703,6 +720,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
     if (transcriptText && Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES) {
       const persisted = await persistLargeAudioTranscript({
         workspaceRoot: runWorkspace.workspaceDir,
+        directory: transcriptDirectoryFor(runWorkspace.agentId, params.sessionKey),
         deliveryId: params.deliveryId,
         transcript: transcriptText,
       });

@@ -50,6 +50,7 @@ import {
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
@@ -1497,7 +1498,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, systemReceiptResult.error));
       return;
     }
-    const inboundMessage = sanitizedMessageResult.message;
+    // A jailed agent's chat: the operator's web uploads move into the chat's
+    // own folder, where its run can read them.
+    const inboundMessage = await placeJailedChatWebUploads({
+      cfg: loadConfig(),
+      sessionKey: rawSessionKey,
+      message: sanitizedMessageResult.message,
+    });
     const chatUiClient = isChatUiClient(client?.connect?.client);
     // What the CALLER declared, kept apart from the default below. chat.send
     // tags every turn `external_user` unless the ACP bridge says otherwise, so

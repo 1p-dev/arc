@@ -31,20 +31,19 @@ export { chatUploadFolderName };
  * they stay on disk, untouched, and the owner still sees them, but no chat's
  * agent can list or read them.
  *
- * THE OPERATOR'S WEB UPLOADS ARE NO VISITOR'S. A file attached in the web chat
- * lands under `attachments/` of the agent's workspace (the browser picks
- * `attachments/<year>/<month>/<day>/`), and for a jailed agent that is the
- * tree its jail mirrors. Only the operator writes there, so the whole of it is
- * hidden from every jailed run, with no exception for "files this chat's
- * manifest names": a manifest is text in the transcript, which a channel
- * visitor can type, and honouring it would mean re-reading the transcript on
- * every run. The cost: in the operator's own web chat with a public agent, a
- * document they attach cannot be opened by the agent's file tools (pictures
- * and voice notes still reach it, read on the host before the run). Placing a
- * web upload in the chat's own folder instead would need the browser to upload
- * into a folder only the server can name, a change to the upload protocol.
- * This rule is anchored at the workspace root (`attachments/` is a common
- * folder name), which needs the mounts' roots, asked of the bridge itself.
+ * THE OPERATOR'S WEB UPLOADS. A file attached in the web chat lands under
+ * `attachments/` of the agent's workspace (the browser picks
+ * `attachments/<year>/<month>/<day>/`), and for a jailed agent that is the tree
+ * its jail mirrors, holding every web chat's files. So `attachments/` is
+ * hidden whole from every jailed run, with no exception for "files this
+ * chat's manifest names" (a manifest is transcript text a channel visitor can
+ * type). Instead, when the server accepts a web chat message for a jailed
+ * agent, it copies each file the manifest names into the chat's own folder and
+ * rewrites the manifest (`sessions/jailed-chat-web-uploads.ts`), and a long
+ * voice-note transcript is saved there too: the chat that sent them reads them,
+ * no other chat sees them. This rule is anchored at the workspace root
+ * (`attachments/` is a common folder name), which needs the mounts' roots,
+ * asked of the bridge itself.
  *
  * WHAT THIS DOES NOT COVER, stated rather than implied. The jail is one Unix
  * user per agent, so code that escaped the tools into a shell as that user
