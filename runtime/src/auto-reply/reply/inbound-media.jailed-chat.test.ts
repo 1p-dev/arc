@@ -32,7 +32,13 @@ import { stageSandboxMedia } from "./stage-sandbox-media.js";
 
 // How eviction reads the chat index: counted, and stamped with how much other
 // work had run by then, so a case can say whether and how it was read.
-const indexReads = vi.hoisted(() => ({ list: 0, pages: [] as number[], turns: 0 }));
+const indexReads = vi.hoisted(() => ({
+  list: 0,
+  pages: [] as number[],
+  turns: 0,
+  /** What happens in the chat index while a page is read: a message arriving, say. */
+  onPage: undefined as ((page: number) => void) | undefined,
+}));
 vi.mock("../../chat-catalog/session-index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../chat-catalog/session-index.js")>();
   return {
@@ -43,7 +49,9 @@ vi.mock("../../chat-catalog/session-index.js", async (importOriginal) => {
     },
     sessionIndexActivityPage: (...args: Parameters<typeof actual.sessionIndexActivityPage>) => {
       indexReads.pages.push(indexReads.turns);
-      return actual.sessionIndexActivityPage(...args);
+      const page = actual.sessionIndexActivityPage(...args);
+      indexReads.onPage?.(indexReads.pages.length);
+      return page;
     },
   };
 });
@@ -413,6 +421,7 @@ describe("making room in a jailed agent's quota", () => {
     indexReads.list = 0;
     indexReads.pages = [];
     indexReads.turns = 0;
+    indexReads.onPage = undefined;
   });
 
   afterEach(() => {
@@ -579,6 +588,49 @@ describe("making room in a jailed agent's quota", () => {
     expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
     // No eviction could go through the link, so the chat index was never read.
     expect(indexReads).toMatchObject({ list: 0, pages: [] });
+  });
+
+  it("skips a chat that became active while the index was read, and refuses rather than evict it", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const quiet = chatActiveAt("451", "2026-09-01T00:00:00.000Z");
+    const folder = chatUploadFolderName(quiet)!;
+    onDisk(`media/inbound/${folder}/a.bin`, 1900 * KB, "2026-09-01T00:00:00.000Z");
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    db.exec("BEGIN");
+    for (let index = 0; index < 1200; index++) {
+      const at = new Date(Date.UTC(2026, 9, 2, 0, 0, index)).toISOString();
+      insert.run(chatOf(JAILED, `busy-${index}`), `sid-busy-${index}`, JAILED, DEFAULT_PROJECT_ID, at, at);
+    }
+    db.exec("COMMIT");
+    // The quiet chat's visitor writes again while the first page is read: its
+    // row moves above the scan's cursor, so the scan never sees it.
+    indexReads.onPage = (page) => {
+      if (page === 1) {
+        db.prepare("UPDATE session_index SET updatedAt = ? WHERE sessionKey = ?").run(new Date().toISOString(), quiet);
+      }
+    };
+
+    // One placement, the one whose scan the message arrived during. (A later
+    // placement's scan sees the chat's new activity, and with no floor on
+    // eviction it is still the least recently active of the agent's chats.)
+    const imported = await importInboundMedia({
+      ctx: { Body: "", MediaPath: received("photo---0452.bin", 300 * KB), MediaType: "image/jpeg" },
+      cfg,
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "452"),
+      workspaceDir: agentWorkspace(JAILED),
+    });
+
+    expect(inWorkspace(`media/inbound/${folder}/a.bin`)).toBe(true);
+    expect(imported.files).toEqual([]);
+    expect(lines.filter((line) => line.includes("evt=chat-upload-eviction-skipped"))).toEqual([
+      expect.stringContaining(`folder=${folder}`),
+    ]);
   });
 
   it("reads the chat index a page at a time, letting other work run between pages", async () => {

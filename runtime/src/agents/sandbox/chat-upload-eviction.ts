@@ -1,9 +1,13 @@
-import { sessionIndexActivityPage, type SessionIndexActivityRow } from "../../chat-catalog/session-index.js";
+import {
+  sessionIndexActiveSince,
+  sessionIndexActivityPage,
+  type SessionIndexActivityRow,
+} from "../../chat-catalog/session-index.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { hasNoLinkOnTheWay } from "./chat-folder-links.js";
 import { chatUploadFolderNamer } from "./chat-folder-name.js";
-import { removeChatFolder } from "./chat-upload-cleanup.js";
+import { newestChatFileMs, removeChatFolder } from "./chat-upload-cleanup.js";
 import {
   CHAT_FOLDER_ROOTS,
   chatUploadMeasureOf,
@@ -57,6 +61,9 @@ const SESSION_PAGE = 500;
 /** 100,000 chats, newest first. A folder no row among them names counts by its newest file alone. */
 const MAX_SESSION_PAGES = 200;
 
+/** More chats than this moved during one scan is no answer (`readFoldersActiveSince`). */
+const ACTIVE_SINCE_LIMIT = 1000;
+
 /** Let other work run between two pages of the chat index (`readChatActivity`). */
 const nextTurn = async () => await new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -89,18 +96,34 @@ export async function admitChatUpload(params: {
   if (!(await canEvictionMakeRoom(folders, candidates, params))) {
     return refusal;
   }
+  const scanStartedAt = Date.now();
   const activity = await readChatActivity(params.agentId, new Set(candidates));
   if (!activity) {
     return refusal;
   }
   const lastActive = (folder: string) => Math.max(activity.get(folder) ?? 0, folders.get(folder)?.newestMs ?? 0);
   const order = candidates.toSorted((a, b) => lastActive(a) - lastActive(b) || a.localeCompare(b));
-  const victims = chooseEvictions(folders, params, order);
-  if (victims.length === 0) {
+  // A chat that took a message while the index was read a page at a time
+  // moved above the scan's cursor and was never seen, so it was aged by its
+  // files alone (cleanup review round 2, note 1). Whatever was active since the
+  // scan began is skipped now, and the next oldest takes its place.
+  const activeSince = readFoldersActiveSince(params.agentId, scanStartedAt);
+  if (!activeSince) {
     return refusal;
   }
   const log = getTaggedLogger("sandbox-uploads");
-  for (const folder of victims) {
+  const measure = chatUploadMeasureOf(folders, params.chatFolder);
+  for (const folder of order) {
+    if (!decideChatUpload(measure, params.incomingBytes, params.limits)) {
+      break;
+    }
+    if (activeSince.has(folder) || (await newestChatFileMs(params.workspaceDir, folder)) >= scanStartedAt) {
+      log.info(
+        { evt: "chat-upload-eviction-skipped", agent: params.agentId, folder, reason: "active" },
+        "a jailed agent's chat became active while eviction chose; it keeps its files",
+      );
+      continue;
+    }
     const usage = folders.get(folder);
     const removal = await removeChatFolder(params.workspaceDir, folder, { keepOperatorCopies: true });
     if (!removal.ok) {
@@ -129,6 +152,8 @@ export async function admitChatUpload(params: {
       },
       "a jailed agent's least recently active chat lost its files to make room for a new upload",
     );
+    measure.agent.bytes -= usage?.bytes ?? 0;
+    measure.agent.files -= usage?.files ?? 0;
   }
   return decideChatUpload(
     await measureChatUploads(params.workspaceDir, params.chatFolder),
@@ -170,6 +195,28 @@ function chooseEvictions(
     }
   }
   return [];
+}
+
+/**
+ * The folders of the agent's chats whose index row moved at or after `sinceMs`; null
+ * when that cannot be told (the index unreadable, or more rows than a scan's
+ * few seconds could move, which is no answer either).
+ */
+function readFoldersActiveSince(agentId: string, sinceMs: number): Set<string> | null {
+  const name = chatUploadFolderNamer();
+  if (!name) {
+    return null;
+  }
+  try {
+    const rows = sessionIndexActiveSince({
+      agentId,
+      since: new Date(sinceMs).toISOString(),
+      limit: ACTIVE_SINCE_LIMIT,
+    });
+    return rows.length < ACTIVE_SINCE_LIMIT ? new Set(rows.map((row) => name(row.sessionKey))) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

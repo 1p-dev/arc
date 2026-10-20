@@ -1739,6 +1739,30 @@ export function sessionIndexActivityPage(params: {
   }));
 }
 
+/**
+ * An agent's chats whose `updatedAt` is `since` (ISO) or later, newest first, at
+ * most `limit`: the ones that moved while a caller paged through the rest
+ * (`agents/sandbox/chat-upload-eviction.ts`). Trash and deleted rows included.
+ */
+export function sessionIndexActiveSince(params: {
+  agentId: string;
+  since: string;
+  limit: number;
+}): SessionIndexActivityRow[] {
+  const limit = Math.min(Math.max(1, Math.floor(params.limit)), 5000);
+  const rows = getDb()
+    .prepare(
+      `SELECT sessionKey, updatedAt FROM session_index
+        WHERE agentId = ? AND updatedAt >= ?
+        ORDER BY updatedAt DESC, sessionKey DESC LIMIT ?`,
+    )
+    .all(...sqlParams(params.agentId, params.since, limit)) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    sessionKey: textFromUnknown(row.sessionKey ?? ""),
+    updatedAt: textFromUnknown(row.updatedAt ?? ""),
+  }));
+}
+
 /** Get a single session by key. */
 export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   const db = getDb();

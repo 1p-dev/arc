@@ -226,7 +226,7 @@ function isLiveAgain(ask: (() => boolean) | undefined): boolean {
  * When the newest file in a chat's folders, under both roots, was last
  * written, in ms; 0 for none. Walked without following a link.
  */
-async function newestChatFileMs(workspaceDir: string, chatFolder: string): Promise<number> {
+export async function newestChatFileMs(workspaceDir: string, chatFolder: string): Promise<number> {
   let newest = 0;
   const walk = async (dir: string): Promise<void> => {
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
