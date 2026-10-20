@@ -1,9 +1,13 @@
 import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SANDBOX_DEFAULT_MAX_STDOUT_BYTES, SANDBOX_OUTPUT_LIMIT_CODE } from "./bounded-output.js";
 import {
   buildExecRemoteCommand,
   createSshSandboxSessionFromSettings,
   disposeSshSandboxSession,
+  runSshSandboxCommand,
   type SshSandboxSession,
 } from "./ssh.js";
 
@@ -90,5 +94,74 @@ describe("sandbox ssh helpers", () => {
     expect(command).toContain(`'env'`);
     expect(command).toContain(`'TOKEN=abc 123'`);
     expect(command).toContain(`'cd '"'"'/sandbox/project'"'"' && pwd && printenv TOKEN'`);
+  });
+});
+
+/**
+ * A session whose `ssh` is a local script standing in for whatever the far
+ * side does: the jail's user can write to the session's output directly, so
+ * the runner must not trust it to stop.
+ */
+async function sessionAnswering(body: string): Promise<SshSandboxSession> {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ssh-output-cap-"));
+  const command = path.join(directory, "ssh");
+  await fs.writeFile(command, `#!/bin/sh\n${body}\n`);
+  await fs.chmod(command, 0o755);
+  const session = { command, configPath: path.join(directory, "config"), host: "player-one-sandbox" };
+  sessions.push(session);
+  return session;
+}
+
+/** How a call ended, small enough to print when the test fails. */
+async function outcome(run: Promise<{ code: number; stdout: Buffer; stderr: Buffer }>) {
+  return await run.then(
+    (result) => ({ code: result.code, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length }),
+    (error: { code?: unknown; stream?: unknown }) => ({ rejected: error.code, stream: error.stream }),
+  );
+}
+
+describe.skipIf(process.platform === "win32")("what the gateway holds from a sandbox command", () => {
+  it.each([
+    { stream: "stdout", body: "exec head -c 4194304 /dev/zero" },
+    { stream: "stderr", body: "exec head -c 4194304 /dev/zero >&2" },
+  ])("kills a command whose $stream passes its cap, and rejects", async ({ stream, body }) => {
+    const session = await sessionAnswering(body);
+
+    const ended = await outcome(
+      runSshSandboxCommand({
+        session,
+        remoteCommand: "true",
+        allowFailure: true,
+        maxStdoutBytes: 1024 * 1024,
+        maxStderrBytes: 1024 * 1024,
+      }),
+    );
+
+    expect(ended).toEqual({ rejected: SANDBOX_OUTPUT_LIMIT_CODE, stream });
+  });
+
+  it("caps a command that names no cap of its own", async () => {
+    const session = await sessionAnswering(`exec head -c ${SANDBOX_DEFAULT_MAX_STDOUT_BYTES + 1} /dev/zero`);
+
+    expect(await outcome(runSshSandboxCommand({ session, remoteCommand: "true" }))).toEqual({
+      rejected: SANDBOX_OUTPUT_LIMIT_CODE,
+      stream: "stdout",
+    });
+  });
+
+  it("returns output within the cap as before", async () => {
+    const session = await sessionAnswering("printf 'hello'");
+
+    const result = await runSshSandboxCommand({ session, remoteCommand: "true", maxStdoutBytes: 5 });
+
+    expect(result).toMatchObject({ code: 0, stdout: Buffer.from("hello") });
+  });
+
+  it("does not read a client killed by a signal as success", async () => {
+    const session = await sessionAnswering("printf 'partial'; kill -9 $$");
+
+    const result = await runSshSandboxCommand({ session, remoteCommand: "true", allowFailure: true });
+
+    expect(result.code).toBe(137);
   });
 });

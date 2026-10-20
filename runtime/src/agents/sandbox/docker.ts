@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../../plugin-sdk/windows-spawn.js";
+import { BoundedOutput } from "./bounded-output.js";
 import { sanitizeEnvVars } from "./sanitize-env-vars.js";
 import type { EnvSanitizationOptions } from "./sanitize-env-vars.js";
 
@@ -8,6 +9,10 @@ type ExecDockerRawOptions = {
   allowFailure?: boolean;
   input?: Buffer | string;
   signal?: AbortSignal;
+  /** Past this much stdout the command is killed and the call rejects; unbounded when unset. */
+  maxStdoutBytes?: number;
+  /** Past this much stderr the command is killed and the call rejects; unbounded when unset. */
+  maxStderrBytes?: number;
 };
 
 export type ExecDockerRawResult = {
@@ -69,8 +74,9 @@ export function execDockerRaw(args: string[], opts?: ExecDockerRawOptions): Prom
       shell: spawnInvocation.shell,
       windowsHide: spawnInvocation.windowsHide,
     });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
+    const stdoutOutput = new BoundedOutput("stdout", opts?.maxStdoutBytes ?? Number.POSITIVE_INFINITY);
+    const stderrOutput = new BoundedOutput("stderr", opts?.maxStderrBytes ?? Number.POSITIVE_INFINITY);
+    let overflowed = false;
     let aborted = false;
 
     const signal = opts?.signal;
@@ -89,12 +95,18 @@ export function execDockerRaw(args: string[], opts?: ExecDockerRawOptions): Prom
       }
     }
 
-    child.stdout?.on("data", (chunk) => {
-      stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    child.stderr?.on("data", (chunk) => {
-      stderrChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
+    const collect = (output: BoundedOutput) => (chunk: Buffer | string) => {
+      if (overflowed || output.push(chunk)) {
+        return;
+      }
+      overflowed = true;
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      reject(output.limitError());
+    };
+    child.stdout?.on("data", collect(stdoutOutput));
+    child.stderr?.on("data", collect(stderrOutput));
 
     child.on("error", (error) => {
       if (signal) {
@@ -117,8 +129,11 @@ export function execDockerRaw(args: string[], opts?: ExecDockerRawOptions): Prom
       if (signal) {
         signal.removeEventListener("abort", handleAbort);
       }
-      const stdout = Buffer.concat(stdoutChunks);
-      const stderr = Buffer.concat(stderrChunks);
+      if (overflowed) {
+        return;
+      }
+      const stdout = stdoutOutput.buffer();
+      const stderr = stderrOutput.buffer();
       if (aborted || signal?.aborted) {
         reject(createAbortError());
         return;

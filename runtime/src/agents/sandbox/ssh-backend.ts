@@ -250,7 +250,9 @@ class SshSandboxBackendImpl {
             markerPath,
           ]),
           allowFailure: true,
-        });
+          // A sha256 in hex; the jail's user can write the marker.
+          maxStdoutBytes: 4096,
+        }).catch(() => ({ stdout: Buffer.alloc(0) }));
         if (marker.stdout.toString("utf8").trim() === signature) {
           return;
         }
@@ -318,6 +320,8 @@ class SshSandboxBackendImpl {
         stdin: params.stdin,
         allowFailure: params.allowFailure,
         signal: params.signal,
+        maxStdoutBytes: params.maxStdoutBytes,
+        maxStderrBytes: params.maxStderrBytes,
       });
     } finally {
       await disposeSshSandboxSession(session);

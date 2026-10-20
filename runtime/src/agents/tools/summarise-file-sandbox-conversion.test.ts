@@ -9,7 +9,12 @@ import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  BoundedOutput,
+  SANDBOX_DEFAULT_MAX_STDERR_BYTES,
+  SANDBOX_DEFAULT_MAX_STDOUT_BYTES,
+} from "../sandbox/bounded-output.js";
 import {
   convertDocumentInSandbox,
   SANDBOX_CONVERSION_LIMITS,
@@ -24,6 +29,7 @@ const SYSTEM_TOOLS = [
   "rm",
   "tail",
   "tr",
+  "ln",
   "cat",
   "head",
   "sleep",
@@ -60,7 +66,13 @@ type Jail = {
  * to the system tools the script names plus the given converter stubs. Every
  * stub records its arguments in `calls` before it does anything else.
  */
-async function jail(stubs: Record<string, string>, options: { without?: string[] } = {}): Promise<Jail> {
+async function jail(
+  stubs: Record<string, string>,
+  options: {
+    without?: string[];
+    /** Shell run ahead of the script, as a planted rc file would be. */ preamble?: string;
+  } = {},
+): Promise<Jail> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sandbox-conversion-"));
   directories.push(root);
   const workspace = path.join(root, "workspace");
@@ -77,21 +89,39 @@ async function jail(stubs: Record<string, string>, options: { without?: string[]
     await fs.writeFile(stub, `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`);
     await fs.chmod(stub, 0o755);
   }
-  const run: SandboxCommandRunner = ({ script, args = [], signal }) =>
+  // Caps what it holds as the SSH runner does, so a flood fails the test rather than the machine.
+  const run: SandboxCommandRunner = ({ script, args = [], signal, maxStdoutBytes, maxStderrBytes }) =>
     new Promise((resolve, reject) => {
-      const child = spawn("/bin/sh", ["-c", script, "player-one-sandbox-fs", ...args], {
+      // Its own process group, so a flood is stopped with everything that writes it.
+      const command = options.preamble
+        ? [`${options.preamble}\nexec /bin/sh -c "$0" player-one-sandbox-fs "$@"`, script, ...args]
+        : [script, "player-one-sandbox-fs", ...args];
+      const child = spawn("/bin/sh", ["-c", ...command], {
         env: { PATH: bin, TMPDIR: tmp },
         stdio: ["ignore", "pipe", "pipe"],
         signal,
+        detached: true,
       });
-      const stdout: Buffer[] = [];
-      const stderr: Buffer[] = [];
-      child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
-      child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+      const stdout = new BoundedOutput("stdout", maxStdoutBytes ?? SANDBOX_DEFAULT_MAX_STDOUT_BYTES);
+      const stderr = new BoundedOutput("stderr", maxStderrBytes ?? SANDBOX_DEFAULT_MAX_STDERR_BYTES);
+      let overflowed = false;
+      const collect = (output: BoundedOutput) => (chunk: Buffer) => {
+        if (!overflowed && !output.push(chunk)) {
+          overflowed = true;
+          process.kill(-child.pid!, "SIGKILL");
+          child.stdout.destroy();
+          child.stderr.destroy();
+          reject(output.limitError());
+        }
+      };
+      child.stdout.on("data", collect(stdout));
+      child.stderr.on("data", collect(stderr));
       child.on("error", reject);
-      child.on("close", (code) =>
-        resolve({ code: code ?? 1, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr) }),
-      );
+      child.on("close", (code) => {
+        if (!overflowed) {
+          resolve({ code: code ?? 1, stdout: stdout.buffer(), stderr: stderr.buffer() });
+        }
+      });
     });
   return { root, workspace, tmp, calls, run };
 }
@@ -277,6 +307,23 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
     expect(await fs.readdir(target.tmp)).toEqual([]);
   });
 
+  it("refuses an output file the converter replaced with a link", async () => {
+    const target = await jail({ markitdown: 'ln -sf /dev/zero "$3"; exit 0' });
+    await fs.writeFile(path.join(target.workspace, "report.pdf"), "%PDF");
+
+    await expect(convert(target, "report.pdf")).rejects.toThrow("document_extraction_failed:output_not_a_regular_file");
+  });
+
+  it("stops at the output limit when something else in the jail floods the channel", async () => {
+    // What a planted ~/.bashrc or a child left behind by an earlier payload can do to any command.
+    const target = await jail({ markitdown: 'cat "$1" > "$3"' }, { preamble: "cat /dev/zero &" });
+    await fs.writeFile(path.join(target.workspace, "report.pdf"), "%PDF");
+
+    await expect(convert(target, "report.pdf", { ...LIMITS, outputBytes: 4096 })).rejects.toThrow(
+      "document_extraction_output_too_large",
+    );
+  });
+
   it("reports the converter's own error", async () => {
     const target = await jail({ markitdown: 'echo "bad xref table" >&2; exit 3' });
     await fs.writeFile(path.join(target.workspace, "broken.pdf"), "%PDF");
@@ -286,7 +333,26 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
 });
 
 describe("the gateway's side of a sandbox conversion", () => {
-  it("refuses more Markdown than the output limit, whatever the sandbox sends", async () => {
+  it("asks the channel to stop one byte past the output limit", async () => {
+    const run = vi.fn<SandboxCommandRunner>(async () => ({
+      code: 0,
+      stdout: Buffer.from("# ok"),
+      stderr: Buffer.alloc(0),
+    }));
+
+    await convertDocumentInSandbox({
+      run,
+      sourcePath: "/jail/a.pdf",
+      rootPath: "/jail",
+      extension: ".pdf",
+      limits: LIMITS,
+    });
+
+    expect(run.mock.calls[0][0].maxStdoutBytes).toBe(LIMITS.outputBytes + 1);
+    expect(run.mock.calls[0][0].maxStderrBytes).toBeGreaterThan(0);
+  });
+
+  it("refuses a reply longer than the output limit even when the channel let it through", async () => {
     const run: SandboxCommandRunner = async () => ({
       code: 0,
       stdout: Buffer.alloc(LIMITS.outputBytes + 1),

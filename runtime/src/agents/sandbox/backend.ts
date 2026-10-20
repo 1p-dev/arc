@@ -18,6 +18,14 @@ export type SandboxBackendCommandParams = {
   stdin?: Buffer | string;
   allowFailure?: boolean;
   signal?: AbortSignal;
+  /**
+   * The most stdout the gateway holds; past it the command is killed and the
+   * call rejects (`./bounded-output.ts`). The SSH backend defaults to
+   * `SANDBOX_DEFAULT_MAX_STDOUT_BYTES`.
+   */
+  maxStdoutBytes?: number;
+  /** As `maxStdoutBytes`, for stderr. */
+  maxStderrBytes?: number;
 };
 
 export type SandboxBackendCommandResult = {

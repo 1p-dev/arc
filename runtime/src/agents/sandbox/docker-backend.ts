@@ -78,6 +78,8 @@ export function runDockerSandboxShellCommand(
     input: params.stdin,
     allowFailure: params.allowFailure,
     signal: params.signal,
+    maxStdoutBytes: params.maxStdoutBytes,
+    maxStderrBytes: params.maxStderrBytes,
   });
 }
 

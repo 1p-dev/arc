@@ -9,8 +9,11 @@
  * sandbox's own command channel (the jail's loopback SSH), as the jail's Linux
  * user, on the file where it already lies in the jail, under rlimits on CPU
  * time, address space, output size and process count, a wall-clock timeout and
- * a lowered priority. What comes back is the Markdown on stdout, at most
- * `outputBytes` of it.
+ * a lowered priority. What comes back is the Markdown on stdout. The script
+ * prints at most `outputBytes` of it, but a converter that has been subverted
+ * runs as the same user and can write to the session's stdout itself, so the
+ * cap that holds is the gateway's: the channel is killed once its stdout
+ * passes `outputBytes` (`maxStdoutBytes`, `agents/sandbox/bounded-output.ts`).
  *
  * The tools it needs are coreutils and util-linux (`timeout`, `nice`,
  * `mktemp`, `prlimit`), which the tenant image and a bare-metal host both carry.
@@ -22,6 +25,7 @@
  */
 
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "../sandbox/backend.js";
+import { isSandboxOutputLimitError } from "../sandbox/bounded-output.js";
 
 export type SandboxCommandRunner = (params: SandboxBackendCommandParams) => Promise<SandboxBackendCommandResult>;
 
@@ -54,6 +58,8 @@ export const SANDBOX_CONVERSION_LIMITS: SandboxConversionLimits = {
 /** How long the gateway waits beyond the sandbox's own wall clock before it gives up on the channel. */
 const CHANNEL_GRACE_MS = 30_000;
 const STDERR_TAIL_BYTES = 4_000;
+/** The script's own stderr is a tail of at most `STDERR_TAIL_BYTES`; anything past this is not the script's. */
+const MAX_CHANNEL_STDERR_BYTES = 64 * 1024;
 
 const EXIT = {
   sourceRefused: 80,
@@ -66,6 +72,7 @@ const EXIT = {
   failed: 87,
   temporaryDirectoryFailed: 88,
   killed: 89,
+  outputNotRegular: 90,
 } as const;
 
 /**
@@ -124,6 +131,8 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   '  prlimit --cpu="$cpu:$((cpu + 5))" --as="$memory" --fsize="$output" --nproc="$processes" --core=0 -- \\',
   '  "$@" "$work/out" </dev/null >/dev/null 2>"$work/err"',
   "status=$?",
+  // The converter may have replaced its output with a link, to /dev/zero say.
+  `if [ -h "$work/out" ]; then exit ${EXIT.outputNotRegular}; fi`,
   "size=0",
   'if [ -f "$work/out" ]; then size=$(stat -c %s -- "$work/out"); fi',
   `if [ "$size" -ge "$output" ] || [ "$status" -eq 153 ]; then exit ${EXIT.outputTooLarge}; fi`,
@@ -134,7 +143,8 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   `  152) exit ${EXIT.cpuLimit} ;;`,
   `  *) tail -c ${STDERR_TAIL_BYTES} "$work/err" >&2; exit ${EXIT.failed} ;;`,
   "esac",
-  'cat -- "$work/out"',
+  `[ -f "$work/out" ] || exit ${EXIT.outputNotRegular}`,
+  'head -c "$output" -- "$work/out"',
 ].join("\n");
 
 export const SANDBOXED_CONVERSION_REFUSED =
@@ -162,6 +172,8 @@ function conversionError(result: SandboxBackendCommandResult): Error {
       return new Error("document_extraction_cpu_limit_exceeded");
     case EXIT.killed:
       return new Error("document_extraction_killed:cpu_or_memory_limit");
+    case EXIT.outputNotRegular:
+      return new Error("document_extraction_failed:output_not_a_regular_file");
     case EXIT.outputTooLarge:
       return new Error("document_extraction_output_too_large");
     case EXIT.temporaryDirectoryFailed:
@@ -199,8 +211,19 @@ export async function convertDocumentInSandbox(params: {
       ],
       allowFailure: true,
       signal: AbortSignal.timeout(limits.wallSeconds * 1000 + CHANNEL_GRACE_MS),
+      // One byte past the limit is enough to know the reply is too long.
+      maxStdoutBytes: limits.outputBytes + 1,
+      maxStderrBytes: MAX_CHANNEL_STDERR_BYTES,
     });
   } catch (error) {
+    if (isSandboxOutputLimitError(error)) {
+      throw new Error(
+        error.stream === "stdout"
+          ? "document_extraction_output_too_large"
+          : "document_extraction_failed:stderr_too_large",
+        { cause: error },
+      );
+    }
     if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
       throw new Error("document_extraction_timed_out", { cause: error });
     }

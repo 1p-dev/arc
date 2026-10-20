@@ -123,6 +123,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       script: 'set -eu\ndd if="$1" bs=1 skip="$2" count="$3" status=none',
       args: [canonical, String(params.offset), String(params.length)],
       signal: params.signal,
+      maxStdoutBytes: params.length,
     });
     return result.stdout;
   }
@@ -577,6 +578,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     stdin?: Buffer | string;
     signal?: AbortSignal;
     allowFailure?: boolean;
+    maxStdoutBytes?: number;
   }) {
     return await this.runtime.runRemoteShellScript({
       script: params.script,
@@ -584,6 +586,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       stdin: params.stdin,
       signal: params.signal,
       allowFailure: params.allowFailure,
+      ...(params.maxStdoutBytes !== undefined ? { maxStdoutBytes: params.maxStdoutBytes } : {}),
     });
   }
 }

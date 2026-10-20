@@ -6,6 +6,7 @@ import { parseSshTarget } from "../../infra/ssh-tunnel.js";
 import { resolvePreferredPlayerOneTmpDir } from "../../infra/tmp-player-one-dir.js";
 import { resolveUserPath } from "../../utils.js";
 import type { SandboxBackendCommandResult } from "./backend.js";
+import { BoundedOutput, SANDBOX_DEFAULT_MAX_STDERR_BYTES, SANDBOX_DEFAULT_MAX_STDOUT_BYTES } from "./bounded-output.js";
 
 export type SshSandboxSettings = {
   command: string;
@@ -33,6 +34,10 @@ export type RunSshSandboxCommandParams = {
   allowFailure?: boolean;
   signal?: AbortSignal;
   tty?: boolean;
+  /** Past this much stdout the command is killed and the call rejects. */
+  maxStdoutBytes?: number;
+  /** Past this much stderr the command is killed and the call rejects. */
+  maxStderrBytes?: number;
 };
 
 function normalizeInlineSshMaterial(contents: string, filename: string): string {
@@ -197,16 +202,34 @@ export async function runSshSandboxCommand(params: RunSshSandboxCommandParams): 
       env: process.env,
       signal: params.signal,
     });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
+    // Whatever runs as the sandbox's user can write to this session's output,
+    // so what the gateway holds is capped and the command killed past the cap.
+    const stdoutOutput = new BoundedOutput("stdout", params.maxStdoutBytes ?? SANDBOX_DEFAULT_MAX_STDOUT_BYTES);
+    const stderrOutput = new BoundedOutput("stderr", params.maxStderrBytes ?? SANDBOX_DEFAULT_MAX_STDERR_BYTES);
+    let overflowed = false;
+    const collect = (output: BoundedOutput) => (chunk: Buffer) => {
+      if (overflowed || output.push(chunk)) {
+        return;
+      }
+      // Reject now: anything else still holding the pipes must not keep the call open.
+      overflowed = true;
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(output.limitError());
+    };
 
-    child.stdout.on("data", (chunk) => stdoutChunks.push(Buffer.from(chunk)));
-    child.stderr.on("data", (chunk) => stderrChunks.push(Buffer.from(chunk)));
+    child.stdout.on("data", collect(stdoutOutput));
+    child.stderr.on("data", collect(stderrOutput));
     child.on("error", reject);
-    child.on("close", (code) => {
-      const stdout = Buffer.concat(stdoutChunks);
-      const stderr = Buffer.concat(stderrChunks);
-      const exitCode = code ?? 0;
+    child.on("close", (code, signal) => {
+      if (overflowed) {
+        return;
+      }
+      const stdout = stdoutOutput.buffer();
+      const stderr = stderrOutput.buffer();
+      // A client killed by a signal did not succeed, and its output may be cut short.
+      const exitCode = code ?? 128 + (signal ? (os.constants.signals[signal] ?? 0) : 0);
       if (exitCode !== 0 && !params.allowFailure) {
         reject(
           Object.assign(new Error(buildSshFailureMessage(stderr.toString("utf8"), exitCode)), {
@@ -249,6 +272,9 @@ export function buildUploadTarArgs(localDir: string, excludeNames: readonly stri
   return ["-C", localDir, ...excludeNames.map(caseInsensitiveTarExclude), "-cf", "-", "."];
 }
 
+/** How much of the jail's own output an upload keeps, for its error message. */
+const UPLOAD_OUTPUT_KEPT_BYTES = 64 * 1024;
+
 export async function uploadDirectoryToSshTarget(params: {
   session: SshSandboxSession;
   localDir: string;
@@ -279,16 +305,18 @@ export async function uploadDirectoryToSshTarget(params: {
       signal: params.signal,
     });
     const tarStderr: Buffer[] = [];
-    const sshStdout: Buffer[] = [];
-    const sshStderr: Buffer[] = [];
+    const sshStdout = new BoundedOutput("stdout", UPLOAD_OUTPUT_KEPT_BYTES);
+    const sshStderr = new BoundedOutput("stderr", UPLOAD_OUTPUT_KEPT_BYTES);
     let tarClosed = false;
     let sshClosed = false;
     let tarCode = 0;
     let sshCode = 0;
 
     tar.stderr.on("data", (chunk) => tarStderr.push(Buffer.from(chunk)));
-    ssh.stdout.on("data", (chunk) => sshStdout.push(Buffer.from(chunk)));
-    ssh.stderr.on("data", (chunk) => sshStderr.push(Buffer.from(chunk)));
+    // The jail's side of an upload has nothing to say but an error: keep a
+    // bounded head of each stream and drop the rest, whatever it prints.
+    ssh.stdout.on("data", (chunk: Buffer) => void sshStdout.push(chunk));
+    ssh.stderr.on("data", (chunk: Buffer) => void sshStderr.push(chunk));
 
     const fail = (error: unknown) => {
       tar.kill("SIGKILL");
@@ -320,7 +348,7 @@ export async function uploadDirectoryToSshTarget(params: {
         return;
       }
       if (sshCode !== 0) {
-        reject(new Error(Buffer.concat(sshStderr).toString("utf8").trim() || `ssh exited with code ${sshCode}`));
+        reject(new Error(sshStderr.buffer().toString("utf8").trim() || `ssh exited with code ${sshCode}`));
         return;
       }
       resolve();
