@@ -387,6 +387,29 @@ RUN for command_name in \
     && test -x /usr/local/bin/runtime-principal \
     && /usr/sbin/sshd -t
 
+# Fail the image build if a jail session cannot run what the runtime sends it.
+# Checked as a jail sees it: as a uid that owns none of these files, with
+# sshd's compiled-in default PATH, which is all a jail session gets because
+# this sshd runs without PAM (50-sandbox.conf above) and the jail's /bin/sh
+# login shell reads no profile. summarise_file converts a jailed agent's
+# documents inside its jail with MarkItDown, or pdftotext for a PDF, under
+# prlimit, timeout and nice (runtime/src/agents/tools/summarise-file-sandbox-conversion.ts);
+# the fs bridge reads and writes through `python3 -I` helpers
+# (fs-bridge-pinned-read.ts, fs-bridge-mutation-helper.ts) and unpacks the
+# workspace upload with tar. Each refuses at run time when its command is
+# missing, so without this check a broken image shows only as a visitor's
+# failed file. `markitdown --help` runs the wrapper and imports the venv, which
+# proves both readable by a uid that does not own them.
+# platform-tests/unit/jail-session-commands-image.test.ts pins this list to those scripts.
+RUN setpriv --reuid=65534 --regid=65534 --clear-groups \
+      env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/games HOME=/nonexistent \
+      /bin/sh -c 'for jail_command in prlimit timeout nice mktemp markitdown pdftotext python3 tar; do \
+          jail_path=$(command -v "$jail_command") && [ -x "$jail_path" ] \
+            || { echo "a jail session cannot run $jail_command" >&2; exit 1; }; \
+        done \
+        && python3 -I -c "" \
+        && markitdown --help >/dev/null'
+
 # (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23,
 # and the directory it installed for is gone entirely -- nothing is built here.)
 
