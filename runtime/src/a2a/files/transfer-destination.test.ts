@@ -32,6 +32,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { chatUploadFolderName } from "../../agents/sandbox/chat-uploads.js";
 import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { workspaceHandlers } from "../../gateway/server-methods/workspace.js";
 import { createProvisionedProject } from "../../projects/setup.js";
@@ -39,6 +40,7 @@ import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../../w
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aImportedChat, ensureA2aLocalChat } from "../conversation/local-chat.js";
+import { loadA2aInstanceIdentity } from "../identity.js";
 import {
   A2A_TRANSFER_INBOX_FOLDER,
   a2aTransferSetTag,
@@ -82,6 +84,8 @@ const ask = (destination: A2aTransferDestination, context: WorkspaceCallerContex
 describe("where a received set lands", () => {
   beforeAll(async () => {
     env = createA2aTestEnvironment("a2a-transfer-destination-");
+    // The identity a gateway makes at first boot: it keys a jailed chat's folder name.
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
     env.writeAgentsConfig([
       { id: DEFAULT_AGENT, default: true },
       { id: HOST_AGENT },
@@ -202,6 +206,29 @@ describe("where a received set lands", () => {
       await expect(
         ask(defaultAgents, { agentId: HOST_AGENT, sessionKey: destination.sessionKey }, "use"),
       ).rejects.toThrow(/^workspace_owned_by_another_agent:/);
+    });
+
+    // A JAILED AGENT'S CHATS SHARE ONE JAIL: a set kept in the shared inbox
+    // was readable from every other chat the agent has (A4 review).
+    it("keeps a jailed agent's set in its own chat's folder, apart from the agent's other chats", async () => {
+      const first = resolved(await chatOf(JAILED_AGENT));
+      const second = resolved(await chatOf(JAILED_AGENT));
+      const folderOf = (destination: A2aTransferDestination) => chatUploadFolderName(destination.sessionKey);
+
+      expect(folderOf(first)).toMatch(/^[0-9a-f]{32}$/);
+      expect(first.folder).toBe(`${A2A_TRANSFER_INBOX_FOLDER}/${folderOf(first)}/${a2aTransferSetTag(SET_ID)}`);
+      expect(second.folder).toBe(`${A2A_TRANSFER_INBOX_FOLDER}/${folderOf(second)}/${a2aTransferSetTag(SET_ID)}`);
+      expect(second.folder).not.toBe(first.folder);
+    });
+
+    it("lands a jailed agent's set in its own workspace even when the chat is filed in a project", async () => {
+      const { project } = await createProvisionedProject({ name: "Destination project for a jailed chat" });
+      const destination = resolved(await chatOf(JAILED_AGENT, project.id));
+      expect(destination).toMatchObject({
+        rule: "chat_agent",
+        workspaceId: workspaceOf.get(JAILED_AGENT)?.id,
+        actorAgentId: JAILED_AGENT,
+      });
     });
 
     // THE ACCESS LAYER'S HALF OF "a jailed agent can open its own inbox". What

@@ -40,6 +40,16 @@
  * same relative paths never meet, so publishing never has to judge an
  * overwrite, and no peer-chosen string is needed to say where a set landed.
  *
+ * A JAILED AGENT'S CHAT KEEPS ITS SETS TO ITSELF (A4 review, 2026-10-20). All
+ * of a jailed agent's chats share one jail, so a set in `inbox/<set>/` was
+ * readable from every other chat the agent has, one paired peer's files in
+ * another's. Its sets land in `inbox/<chat>/<set>/`, `<chat>` being the chat's
+ * own folder name (`agents/sandbox/chat-uploads.ts`), and the jail's bridge
+ * hides every other chat's (`chat-uploads-bridge.ts`). Never the project rule:
+ * a project's workspace is outside the jail, so the chat's agent could not open
+ * the folder it is told about, which is the lie this rule exists to prevent. An
+ * instance that cannot name the chat's folder has no destination for it.
+ *
  * REUSE. `resolveSessionProjectWorkspace`, `resolveAgentIdFromSessionKey`,
  * `agentHasLocalResourcePrincipal`, `getAgentWorkspaceIdSync`,
  * `resolveDefaultAgentId`. New mechanism count: zero.
@@ -47,14 +57,15 @@
 
 import { createHash } from "node:crypto";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { agentHasLocalResourcePrincipal, isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { chatUploadFolderName } from "../../agents/sandbox/chat-uploads.js";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { getAgentWorkspaceIdSync } from "../../workspaces/manager.js";
+import { A2A_TRANSFER_INBOX_FOLDER } from "./transfer-inbox-folder.js";
 
-/** The one folder received sets live under, in whichever workspace the rule picks. */
-export const A2A_TRANSFER_INBOX_FOLDER = "inbox";
+export { A2A_TRANSFER_INBOX_FOLDER };
 
 /** Which arm of the rule answered. For a log line and a test, never for a peer. */
 export type A2aTransferDestinationRule = "project" | "chat_agent" | "default_agent";
@@ -80,9 +91,15 @@ export function a2aTransferSetTag(setId: string): string {
   return createHash("sha256").update(setId).digest("hex").slice(0, 8);
 }
 
-/** The workspace-relative folder one set lands in. The rule picks the workspace; this never varies with it. */
-export function a2aTransferInboxFolder(setId: string): string {
-  return `${A2A_TRANSFER_INBOX_FOLDER}/${a2aTransferSetTag(setId)}`;
+/**
+ * The workspace-relative folder one set lands in. The rule picks the
+ * workspace; this never varies with it, except that a jailed agent's chat
+ * keeps its sets in its own folder under the inbox (`chatFolder`).
+ */
+export function a2aTransferInboxFolder(setId: string, chatFolder?: string): string {
+  return chatFolder
+    ? `${A2A_TRANSFER_INBOX_FOLDER}/${chatFolder}/${a2aTransferSetTag(setId)}`
+    : `${A2A_TRANSFER_INBOX_FOLDER}/${a2aTransferSetTag(setId)}`;
 }
 
 /**
@@ -101,15 +118,20 @@ export function resolveA2aTransferDestination(params: {
   if (!sessionKey) {
     return null;
   }
-  const folder = a2aTransferInboxFolder(params.setId);
+  const chatAgentId = resolveAgentIdFromSessionKey(sessionKey);
+  const jailed = isAgentJailed(chatAgentId);
+  const chatFolder = jailed ? chatUploadFolderName(sessionKey) : undefined;
+  if (jailed && !chatFolder) {
+    return null;
+  }
+  const folder = a2aTransferInboxFolder(params.setId, chatFolder);
   const defaultAgentId = resolveDefaultAgentId(params.config ?? loadConfig());
 
-  const project = resolveSessionProjectWorkspace(sessionKey);
+  const project = jailed ? null : resolveSessionProjectWorkspace(sessionKey);
   if (project) {
     return { rule: "project", workspaceId: project.workspaceId, actorAgentId: defaultAgentId, sessionKey, folder };
   }
 
-  const chatAgentId = resolveAgentIdFromSessionKey(sessionKey);
   const local = agentHasLocalResourcePrincipal(chatAgentId);
   const actorAgentId = local ? chatAgentId : defaultAgentId;
   const workspaceId = getAgentWorkspaceIdSync(actorAgentId);

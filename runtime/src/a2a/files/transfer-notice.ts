@@ -683,17 +683,28 @@ export function createA2aTransferNoticeQueue(
     log.warn(`evt=a2a_transfer_set_wake_failed set=${notice.set} state=${notice.state}`);
   }
 
-  /** The workspace a receiver's folder is in, or undefined. A link is a convenience: it never costs the entry. */
-  function inboxWorkspace(sessionKey: string, setId: string, notice: A2aTransferSetNotice): string | undefined {
+  /**
+   * Where a receiver's set is: its workspace, and its folder when the rule
+   * puts it somewhere other than the set's default (a jailed agent's chat keeps
+   * its sets in its own folder). Either may be undefined. A link is a
+   * convenience: it never costs the entry.
+   */
+  function inboxPlace(
+    sessionKey: string,
+    setId: string,
+    notice: A2aTransferSetNotice,
+  ): { workspaceId?: string; folder?: string } {
     if (notice.side !== "receiver") {
-      return undefined;
+      return {};
     }
     try {
-      return deps.workspaceOf
-        ? deps.workspaceOf(sessionKey, setId)
-        : resolveA2aTransferDestination({ sessionKey, setId })?.workspaceId;
+      if (deps.workspaceOf) {
+        return { workspaceId: deps.workspaceOf(sessionKey, setId) };
+      }
+      const destination = resolveA2aTransferDestination({ sessionKey, setId });
+      return { workspaceId: destination?.workspaceId, folder: destination?.folder };
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -704,14 +715,17 @@ export function createA2aTransferNoticeQueue(
       return false;
     }
     // The sentence is built from the notice WITHOUT the workspace: what the
-    // model reads is a count, a size and a folder, as before.
-    const text = a2aTransferSetSentence(notice);
+    // model reads is a count, a size and a folder, as before. The folder is the
+    // one the set is really in.
+    const place = inboxPlace(context.localSessionKey, setId, notice);
+    const told = notice.folder && place.folder ? { ...notice, folder: place.folder } : notice;
+    const text = a2aTransferSetSentence(told);
     const written = appendSystemEntry({
       sessionKey: context.localSessionKey,
       type: "a2a-transfer",
       text,
       severity: notice.state === "failed" ? "warn" : "info",
-      data: { a2aTransfer: withA2aTransferWorkspace(notice, inboxWorkspace(context.localSessionKey, setId, notice)) },
+      data: { a2aTransfer: withA2aTransferWorkspace(told, place.workspaceId) },
       idempotencyKey: `a2a-transfer:${setId}:${notice.state}`,
     });
     if (!written.ok) {

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder.js";
 import { a2aInstanceHmac, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/instance-hmac.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
@@ -112,18 +113,28 @@ export function isAnotherChatsUpload(resolvedPath: string | null | undefined, ow
 const OPERATOR_UPLOADS_ROOT = "attachments";
 
 /**
- * Is this workspace-relative path in an area a jailed chat never reads: the
- * operator's web uploads? The folder itself is not hidden, only what is in it.
+ * Is this workspace-relative path in an area the chat whose folder is
+ * `ownFolder` never reads: the operator's web uploads, or another chat's
+ * received file sets under `inbox/` (the sets that landed there before they
+ * were kept per chat included)? The folders themselves are not hidden, only
+ * what is in them.
  */
-export function isOutsideJailedChatAreas(workspaceRelative: string | null): boolean {
+export function isOutsideJailedChatAreas(workspaceRelative: string | null, ownFolder: string | undefined): boolean {
   if (workspaceRelative === null) {
     return false;
   }
   const segments = workspaceRelative
     .replace(/\\/g, "/")
     .split("/")
-    .filter((segment) => segment !== "" && segment !== ".");
-  return segments.length > 1 && segments[0]?.toLowerCase() === OPERATOR_UPLOADS_ROOT;
+    .filter((segment) => segment !== "" && segment !== ".")
+    .map((segment) => segment.toLowerCase());
+  if (segments.length < 2) {
+    return false;
+  }
+  if (segments[0] === OPERATOR_UPLOADS_ROOT) {
+    return true;
+  }
+  return segments[0] === A2A_TRANSFER_INBOX_FOLDER && segments[1] !== ownFolder?.toLowerCase();
 }
 
 /**

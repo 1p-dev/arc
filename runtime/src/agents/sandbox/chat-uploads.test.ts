@@ -289,6 +289,35 @@ describe("the operator's web uploads in a jailed agent's workspace", () => {
   });
 });
 
+describe("file sets a paired instance sent a jailed agent", () => {
+  const LEDGER = "the other customer's ledger";
+
+  function landed(relative: string, content: string): void {
+    const file = path.join(agentWorkspace, ...relative.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+
+  it("are readable in their own chat and in no other, the sets from before included", async () => {
+    const setInA = `inbox/${chatUploadFolderName(CHAT_A)}/1a2b3c4d/ledger.txt`;
+    const setInB = `inbox/${chatUploadFolderName(CHAT_B)}/5e6f7a8b/notes.txt`;
+    landed(setInA, LEDGER);
+    landed(setInB, "chat B's own notes");
+    landed("inbox/9c0d1e2f/old-ledger.txt", LEDGER);
+
+    expect(await readAs(CHAT_A, setInA)).toContain(LEDGER);
+    expect(await readAs(CHAT_B, setInB)).toContain("chat B's own notes");
+    for (const spelling of [setInA, `./${setInA}`, "inbox/9c0d1e2f/old-ledger.txt"]) {
+      expect(await readAs(CHAT_B, spelling)).toMatch(/THREW: Sandbox FS error \(ENOENT\)/);
+    }
+    expect(await searchAs(CHAT_B, "ledger")).toEqual([]);
+    const { bridge } = await toolsOf(CHAT_B);
+    expect(await bridge.listFiles!({ dir: "inbox", cwd: agentWorkspace, maxFiles: 100 })).toEqual([
+      `${chatUploadFolderName(CHAT_B)}/5e6f7a8b/notes.txt`,
+    ]);
+  });
+});
+
 describe("a symlink in a jailed agent's workspace", () => {
   /**
    * Links planted where a converter running as the jail's user could plant

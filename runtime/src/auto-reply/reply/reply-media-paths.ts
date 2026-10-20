@@ -56,7 +56,10 @@ export function createReplyMediaPathNormalizer(params: {
       return false;
     }
     const workspaceRelative = path.relative(sandboxRoot, resolved);
-    return isAnotherChatsUpload(workspaceRelative, jailedChat.ownFolder) || isOutsideJailedChatAreas(workspaceRelative);
+    return (
+      isAnotherChatsUpload(workspaceRelative, jailedChat.ownFolder) ||
+      isOutsideJailedChatAreas(workspaceRelative, jailedChat.ownFolder)
+    );
   };
 
   const resolveSandboxRoot = async (): Promise<string | undefined> => {

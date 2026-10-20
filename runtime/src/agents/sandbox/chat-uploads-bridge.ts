@@ -21,7 +21,7 @@ export function hideOtherChatsUploads(
     (resolved) =>
       [resolved.relativePath, resolved.containerPath, resolved.hostPath].some((candidate) =>
         isAnotherChatsUpload(candidate, ownFolder),
-      ) || isOutsideJailedChatAreas(workspaceRelative(resolved, containerRoots)),
+      ) || isOutsideJailedChatAreas(workspaceRelative(resolved, containerRoots), ownFolder),
   );
 }
 
