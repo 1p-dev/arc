@@ -2,17 +2,24 @@
  * PowerPoint preview for the Workspace file route: a .pptx/.ppt as a PDF,
  * converted by headless LibreOffice and cached under the managed temp root.
  *
- * The deck is copied out of its workspace through the safe reader (opened
- * through the descriptor walk, no link anywhere on the way, under a byte cap)
- * into a private work directory, hashed as it is copied, and LibreOffice
- * converts that copy, run as "Download as PDF" runs it
- * (`pdf-export/office-pdf.ts`). The cache is keyed by the hash of the bytes
+ * The deck is opened through the safe reader (the descriptor walk, no link
+ * anywhere on the way) and identified by its opened handle's own `fstat`. A
+ * deck whose bytes were converted before, still cached, is answered from that
+ * identity with no copy, so the Range requests a PDF viewer fires for one deck
+ * cost one conversion, not one copy each. A deck not seen before is copied out
+ * of the handle into a private work directory, hashed as it is copied, and
+ * LibreOffice converts that copy, run as "Download as PDF" runs it
+ * (`pdf-export/office-pdf.ts`); the cache is keyed by the hash of the bytes
  * read, so a cached PDF is always the conversion of bytes read inside the
- * workspace. Before 2026-10-20 the route checked the path, LibreOffice opened
- * it by name a moment later, and the result was cached under the path, size
- * and modification time: a link swapped in meanwhile was followed, and other
- * bytes with the same three were answered with the first bytes' PDF
- * (adversarial review of Download as PDF).
+ * workspace. Conversions are capped as "Download as PDF" caps them, and the
+ * slot is taken before the copy, so the copies on disk are bounded too.
+ *
+ * Before 2026-10-20 the route checked the path, LibreOffice opened it by name a
+ * moment later, and the result was cached under the path, size and
+ * modification time: a link swapped in meanwhile was followed, and other bytes
+ * with the same three were answered with the first bytes' PDF (adversarial
+ * review of Download as PDF). The copy on every request, the Range floods and
+ * the missing cap it left were closed by the review's follow-up (S1).
  */
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
@@ -27,6 +34,10 @@ import { officeSourceName, runOfficeConversion, type OfficeRunner } from "./pdf-
 const DEFAULT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_SOURCE_BYTES = 512 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** Conversions running at once, as "Download as PDF" caps them (`workspace-pdf-route.ts`). */
+const DEFAULT_MAX_CONCURRENT = 2;
+/** How many deck identities the content-key memo remembers; past this the oldest go. */
+const IDENTITY_MEMO_MAX = 4096;
 const COPY_CHUNK_BYTES = 1024 * 1024;
 /** The safe reader's answers for a link or the wrong kind of file, and for anything else it cannot read. */
 const UNSAFE = "pptx_preview_unsafe";
@@ -39,8 +50,19 @@ export interface PptxPreviewServiceOptions {
   cacheMaxAgeMs?: number;
   maxSourceBytes?: number;
   timeoutMs?: number;
+  maxConcurrent?: number;
   sofficePath?: string;
   runner?: PptxPreviewRunner;
+}
+
+/**
+ * A deck's identity from the opened handle's own `fstat`: enough that the same
+ * bytes never need hashing twice, and trustworthy because it comes from the
+ * handle, not the path. `ctime` moves on any write and cannot be set back from
+ * user space, so bytes that changed cannot keep an identity.
+ */
+function fileIdentity(stats: OpenedEntry["stats"]): string {
+  return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
 }
 
 /** A deck in its workspace: the workspace's real root, and the deck's path inside it. */
@@ -107,28 +129,8 @@ async function copyHashed(
   }
 }
 
-/** The deck copied to `destination` with its key, or why it was not copied. */
-async function copyDeck(
-  source: PptxPreviewSource,
-  destination: string,
-  maxBytes: number,
-): Promise<{ kind: "copied"; key: string } | PptxPreviewRefusal> {
-  const extension = extname(source.path).toLowerCase();
-  try {
-    const key = await withSafeExistingFileAsync(source.root, source.path, UNSAFE, UNREADABLE, (opened) =>
-      copyHashed(opened, destination, extension, maxBytes),
-    );
-    return key === null ? { kind: "refused", reason: "missing" } : { kind: "copied", key };
-  } catch (error) {
-    if (error instanceof SourceTooLarge) {
-      return { kind: "refused", reason: "too_large" };
-    }
-    if ((error as Error | undefined)?.message === UNSAFE) {
-      return { kind: "refused", reason: "unsafe" };
-    }
-    throw error;
-  }
-}
+/** Thrown when more conversions are already running than the cap allows; the route answers 503. */
+class PreviewBusy extends Error {}
 
 /** A cached PDF is a regular file of its own, never a link. */
 async function isCachedPdf(filePath: string): Promise<boolean> {
@@ -145,8 +147,30 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
   const inFlight = new Map<string, Promise<void>>();
+  // Each known deck identity to the content key of the PDF it converts to, so a
+  // warm deck is answered without copying or hashing it again.
+  const identityMemo = new Map<string, string>();
+  // Requests for one identity whose copy and conversion are under way, so the
+  // several Range requests a PDF viewer fires for one deck share one copy.
+  const identityInFlight = new Map<string, Promise<PptxPreview>>();
+  let running = 0;
   let lastCleanupAt = 0;
+
+  function rememberIdentity(identity: string, key: string): void {
+    identityMemo.delete(identity);
+    identityMemo.set(identity, key);
+    while (identityMemo.size > IDENTITY_MEMO_MAX) {
+      const oldest = identityMemo.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      identityMemo.delete(oldest);
+    }
+  }
+
+  const cachePathForKey = (key: string): string => join(cacheRoot, `${key}.pdf`);
 
   async function cleanupStaleCache(now: number): Promise<void> {
     if (now - lastCleanupAt < Math.min(cacheMaxAgeMs, 60 * 60 * 1000)) {
@@ -206,6 +230,68 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
     return pending;
   }
 
+  /**
+   * A deck not in the memo, or whose cached PDF has gone: copy it out of the
+   * handle and convert the copy. A conversion slot is taken before the copy, so
+   * the cap bounds the copies on disk as well as the LibreOffice runs, and the
+   * copy and conversion are shared with any concurrent request for the same
+   * identity (`identityInFlight`). The extension picks LibreOffice's filter.
+   */
+  async function convertFromHandle(opened: OpenedEntry, identity: string, extension: string): Promise<PptxPreview> {
+    if (running >= maxConcurrent) {
+      throw new PreviewBusy("Too many PowerPoint previews are converting at once");
+    }
+    running += 1;
+    const workDir = await mkdtemp(join(cacheRoot, ".work-"));
+    try {
+      const deck = join(workDir, officeSourceName(extension));
+      let key: string;
+      try {
+        key = await copyHashed(opened, deck, extension, maxSourceBytes);
+      } catch (error) {
+        if (error instanceof SourceTooLarge) {
+          return { kind: "refused", reason: "too_large" };
+        }
+        throw error;
+      }
+      rememberIdentity(identity, key);
+      const cachePath = cachePathForKey(key);
+      if (!(await isCachedPdf(cachePath))) {
+        await convertOnce(key, deck, workDir, cachePath);
+      }
+      return { kind: "pdf", path: cachePath, key };
+    } finally {
+      running -= 1;
+      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * The preview for the deck already opened through the safe reader. A warm
+   * identity whose PDF is still cached is answered with one `fstat` and one
+   * `lstat`, no copy; everything else goes to `convertFromHandle`, deduplicated
+   * by identity so one deck's Range requests do not each copy it.
+   */
+  async function previewOpenedDeck(opened: OpenedEntry, extension: string): Promise<PptxPreview> {
+    const identity = fileIdentity(opened.stats);
+    const known = identityMemo.get(identity);
+    if (known && (await isCachedPdf(cachePathForKey(known)))) {
+      return { kind: "pdf", path: cachePathForKey(known), key: known };
+    }
+    if (opened.stats.size > maxSourceBytes) {
+      return { kind: "refused", reason: "too_large" };
+    }
+    const current = identityInFlight.get(identity);
+    if (current) {
+      return current;
+    }
+    const pending = convertFromHandle(opened, identity, extension).finally(() => {
+      identityInFlight.delete(identity);
+    });
+    identityInFlight.set(identity, pending);
+    return pending;
+  }
+
   return {
     async renderPdf(source: PptxPreviewSource): Promise<PptxPreview> {
       if (!isPowerPointPath(source.path)) {
@@ -215,21 +301,17 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
       await chmod(cacheRoot, 0o700);
       void cleanupStaleCache(Date.now());
 
-      // Each request copies into its own work directory; a conversion it joins runs in the first one's.
-      const workDir = await mkdtemp(join(cacheRoot, ".work-"));
+      const extension = extname(source.path).toLowerCase();
       try {
-        const deck = join(workDir, officeSourceName(extname(source.path).toLowerCase()));
-        const copied = await copyDeck(source, deck, maxSourceBytes);
-        if (copied.kind === "refused") {
-          return copied;
+        const preview = await withSafeExistingFileAsync(source.root, source.path, UNSAFE, UNREADABLE, (opened) =>
+          previewOpenedDeck(opened, extension),
+        );
+        return preview ?? { kind: "refused", reason: "missing" };
+      } catch (error) {
+        if ((error as Error | undefined)?.message === UNSAFE) {
+          return { kind: "refused", reason: "unsafe" };
         }
-        const cachePath = join(cacheRoot, `${copied.key}.pdf`);
-        if (!(await isCachedPdf(cachePath))) {
-          await convertOnce(copied.key, deck, workDir, cachePath);
-        }
-        return { kind: "pdf", path: cachePath, key: copied.key };
-      } finally {
-        await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
       }
     },
   };

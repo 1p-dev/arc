@@ -1,0 +1,175 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, extname, join } from "node:path";
+
+// Counts the work directories the service makes: one is made only when a deck
+// is copied for conversion, so the count is how many times a request fell
+// through the cache to a copy. The real mkdtemp still runs.
+const mkdtempCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    default: actual,
+    mkdtemp: ((...args: Parameters<typeof actual.mkdtemp>) => {
+      if (typeof args[0] === "string" && basename(args[0] as string).startsWith(".work-")) {
+        mkdtempCalls.count += 1;
+      }
+      return (actual.mkdtemp as (...a: unknown[]) => unknown)(...args);
+    }) as typeof actual.mkdtemp,
+  };
+});
+
+import type { PptxPreviewRunner } from "../../runtime/src/workspaces/pptx-preview.js";
+
+const { createPptxPreviewService } = await import("../../runtime/src/workspaces/pptx-preview.js");
+
+const tempRoots: string[] = [];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  mkdtempCalls.count = 0;
+  await Promise.all(tempRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function deckRoot(
+  content = "editable deck",
+): Promise<{ root: string; input: string; cacheRoot: string }> {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "pptx-cache-test-")));
+  tempRoots.push(base);
+  const root = join(base, "workspace");
+  await mkdir(root);
+  const input = join(root, "deck.pptx");
+  await writeFile(input, content);
+  return { root, input, cacheRoot: join(base, "cache") };
+}
+
+function producingRunner(): ReturnType<typeof vi.fn<PptxPreviewRunner>> {
+  return vi.fn<PptxPreviewRunner>(async (_executable, args) => {
+    const outDir = args[args.indexOf("--outdir") + 1];
+    const source = args[args.length - 1];
+    await mkdir(outDir, { recursive: true });
+    await writeFile(join(outDir, `${basename(source, extname(source))}.pdf`), "%PDF-1.7 preview");
+  });
+}
+
+/** A runner that reports when it has started and waits to be released, so a conversion can be held open. */
+function gatedRunner(): {
+  runner: ReturnType<typeof vi.fn<PptxPreviewRunner>>;
+  started: Promise<void>;
+  release: () => void;
+} {
+  let signalStarted = () => {};
+  const started = new Promise<void>((resolve) => (signalStarted = resolve));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const runner = vi.fn<PptxPreviewRunner>(async (_executable, args) => {
+    const outDir = args[args.indexOf("--outdir") + 1];
+    const source = args[args.length - 1];
+    await mkdir(outDir, { recursive: true });
+    await writeFile(join(outDir, `${basename(source, extname(source))}.pdf`), "%PDF-1.7 preview");
+    signalStarted();
+    await gate;
+  });
+  return { runner, started, release };
+}
+
+describe("the PowerPoint preview does not copy a deck it has already converted", () => {
+  it("copies once for the first request and serves later requests for the same bytes from the cache", async () => {
+    const { root, input, cacheRoot } = await deckRoot("deck bytes");
+    const runner = producingRunner();
+    const service = createPptxPreviewService({ sofficePath: "/opt/lo/soffice", cacheRoot, runner });
+
+    const first = await service.renderPdf({ root, path: input });
+    expect(first.kind).toBe("pdf");
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(mkdtempCalls.count).toBe(1);
+
+    // Four more requests, as a PDF viewer's Range requests and a revalidation would be.
+    for (let i = 0; i < 4; i += 1) {
+      expect(await service.renderPdf({ root, path: input })).toEqual(first);
+    }
+    expect(runner).toHaveBeenCalledTimes(1);
+    // No further work directory: the deck was never copied again.
+    expect(mkdtempCalls.count).toBe(1);
+  });
+
+  it("copies again only when the deck's own bytes change", async () => {
+    const { root, input, cacheRoot } = await deckRoot("one");
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot,
+      runner: producingRunner(),
+    });
+    await service.renderPdf({ root, path: input });
+    expect(mkdtempCalls.count).toBe(1);
+    await writeFile(input, "two, which is longer");
+    await service.renderPdf({ root, path: input });
+    expect(mkdtempCalls.count).toBe(2);
+  });
+});
+
+describe("the PowerPoint preview caps concurrent conversions", () => {
+  it("refuses a second distinct conversion while one is running, so a rewrite flood cannot start many at once", async () => {
+    const a = await deckRoot("deck A bytes");
+    const b = await deckRoot("deck B bytes");
+    const { runner, started, release } = gatedRunner();
+    // One service, one cap of one, two workspaces.
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot: a.cacheRoot,
+      maxConcurrent: 1,
+      runner,
+    });
+
+    const first = service.renderPdf({ root: a.root, path: a.input });
+    await started; // the slot is taken and A is mid-conversion
+
+    await expect(service.renderPdf({ root: b.root, path: b.input })).rejects.toThrow(
+      /converting at once/,
+    );
+
+    release();
+    expect((await first).kind).toBe("pdf");
+    // With the slot free again, B converts.
+    expect((await service.renderPdf({ root: b.root, path: b.input })).kind).toBe("pdf");
+  });
+
+  it("shares one copy and conversion across concurrent requests for the same deck", async () => {
+    const { root, input, cacheRoot } = await deckRoot("one deck, many readers");
+    const { runner, started, release } = gatedRunner();
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot,
+      maxConcurrent: 1,
+      runner,
+    });
+
+    const requests = [0, 1, 2, 3, 4].map(() => service.renderPdf({ root, path: input }));
+    await started;
+    release();
+    const results = await Promise.all(requests);
+
+    expect(new Set(results.map((r) => (r.kind === "pdf" ? r.key : r.kind))).size).toBe(1);
+    expect(runner).toHaveBeenCalledTimes(1);
+    // One work directory for the five concurrent requests: the copy was shared.
+    expect(mkdtempCalls.count).toBe(1);
+  });
+});
+
+// A control so the mkdtemp counter is trustworthy: a cold deck does make a work directory.
+describe("the work-directory counter", () => {
+  it("counts a cold conversion", async () => {
+    const { root, input, cacheRoot } = await deckRoot("cold");
+    await createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot,
+      runner: producingRunner(),
+    }).renderPdf({
+      root,
+      path: input,
+    });
+    expect(mkdtempCalls.count).toBe(1);
+  });
+});
