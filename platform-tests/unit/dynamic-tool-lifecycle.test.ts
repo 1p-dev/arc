@@ -113,6 +113,16 @@ afterEach(() => {
 });
 
 describe("tool_create", () => {
+  it("refuses a built-in tool's name under the jail's prefix, and writes nothing", async () => {
+    // The owner's admin tools and the floor's own search carry `sandbox_`; a
+    // custom tool under one of those names is refused (review, 2026-10-20).
+    for (const name of ["sandbox_agent_edit", "sandbox_workspace_list", "sandbox_search"]) {
+      const result = parse(await create({ definition: body({ name }) }));
+      expect(result, name).toMatchObject({ error: "name_reserved" });
+      expect(await readDefinition(name), name).toBeNull();
+    }
+  });
+
   it("writes a pending definition and reports the secrets that are not registered", async () => {
     const result = parse(await create({ definition: body() }));
     expect(result.ok).toBe(true);

@@ -446,7 +446,7 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createSandboxWorkspaceUnshareTool(ctx.agentId));
-  api.registerTool((_ctx: any) => createSandboxWorkspaceListTool());
+  api.registerTool((ctx) => createSandboxWorkspaceListTool(ctx.agentId ?? ""));
 
   // --- Sandbox KB proxy (jailed agents; host-side Fold search + granted-file reads) ---
   // Gated by the SANDBOX_BUILTINS floor; every check keys on the caller's agent id.

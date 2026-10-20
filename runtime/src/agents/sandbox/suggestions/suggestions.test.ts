@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb } from "../../../player-one-db/database.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../../test-helpers/state-dir-env.js";
 import { createSuggestionRecordTool } from "../../tools/suggestion-record.js";
-import { isWithinJailFloor } from "../jail-floor.js";
+import { isWithinJailCeiling } from "../jail-floor.js";
 import { createAgentSuggestionsTool } from "../tools/agent-suggestions.js";
 import {
   forgetSandboxSuggestions,
@@ -182,7 +182,7 @@ describe("agent_suggestions, the owner's view", () => {
 
   it("is owner-only, and outside the jail's ceiling", () => {
     expect(createAgentSuggestionsTool("main").ownerOnly).toBe(true);
-    expect(isWithinJailFloor("agent_suggestions")).toBe(false);
+    expect(isWithinJailCeiling(AGENT, "agent_suggestions")).toBe(false);
   });
 });
 

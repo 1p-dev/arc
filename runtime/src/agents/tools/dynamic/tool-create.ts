@@ -15,6 +15,7 @@ import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import type { PlayerOneConfig } from "../../../config/types.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { RESERVED_SANDBOX_TOOL_NAMES } from "../../sandbox/jail-floor.js";
 import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
 import { aliasTargetRejectionReason } from "./alias-targets.js";
 import { executeDynamicTool, previewResolvedRequest } from "./executor.js";
@@ -180,6 +181,13 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         verification: { status: "pending" },
       };
 
+      // A built-in's name under the jail's prefix (the owner's
+      // `sandbox_agent_edit`, the floor's `sandbox_search`) is never a custom
+      // tool's: the jail's ceiling would not grant it anyway, and a second
+      // definition under it would only confuse which one a call reaches.
+      if (RESERVED_SANDBOX_TOOL_NAMES.has(def.name)) {
+        return err("name_reserved", `'${def.name}' is a built-in tool's name; create the tool under another name`);
+      }
       const badPrefix = sandboxPrefixCheck(def);
       if (badPrefix) {
         return badPrefix;
@@ -745,6 +753,10 @@ export function createToolSandboxMigrateTool(callerAgentId: string, api: ApiHand
       const skipped: Array<{ name: string; reason: string }> = [];
       for (const d of targeted) {
         const newName = `sandbox_${d.name}`;
+        if (RESERVED_SANDBOX_TOOL_NAMES.has(newName)) {
+          skipped.push({ name: d.name, reason: `${newName} is a built-in tool's name` });
+          continue;
+        }
         if (await readDefinition(newName)) {
           skipped.push({ name: d.name, reason: `${newName} already exists (name reserved)` });
           continue;

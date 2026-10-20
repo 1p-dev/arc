@@ -1,6 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentConfig } from "../agent-scope.js";
-import { isWithinJailFloor } from "./jail-floor.js";
+import { isWithinJailCeiling } from "./jail-floor.js";
 import { isToolAllowed } from "./tool-policy.js";
 
 /**
@@ -41,10 +41,11 @@ export function isToolReachableBySandboxAgent(
   const deny = [...(Array.isArray(sandboxDeny) ? sandboxDeny : []), ...(Array.isArray(mainDeny) ? mainDeny : [])];
 
   // Ceiling first: the persisted allowlist can narrow the jail floor, never
-  // widen past it. Provisioning regenerates that allowlist from the floor, so
+  // widen past it, and a `sandbox_` name is inside it only when the dynamic
+  // catalogue grants this agent a tool of that name. Provisioning regenerates that allowlist from the floor, so
   // the two normally agree -- but a hand-edited config, or a future writer
   // nobody has thought of, would otherwise be honoured as written.
-  if (!isWithinJailFloor(toolName)) {
+  if (!isWithinJailCeiling(agentId ?? "", toolName)) {
     return false;
   }
 

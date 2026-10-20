@@ -13,7 +13,7 @@ vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
 }));
 
 import { createPlayerOneTools } from "./player-one-tools.js";
-import { JAIL_FLOOR, isWithinJailFloor } from "./sandbox/jail-floor.js";
+import { JAIL_FLOOR, isWithinJailCeiling } from "./sandbox/jail-floor.js";
 import { SANDBOX_BUILTINS } from "./tools/policy/agent-groups-access.js";
 
 afterEach(() => {
@@ -46,7 +46,7 @@ describe("remote_send on the sandbox allowlist", () => {
   it("is on the authoritative floor and its invoke-gate mirror", () => {
     expect(SANDBOX_BUILTINS).toContain("remote_send");
     expect(JAIL_FLOOR.has("remote_send")).toBe(true);
-    expect(isWithinJailFloor("remote_send")).toBe(true);
+    expect(isWithinJailCeiling("jailbot", "remote_send")).toBe(true);
   });
 
   it("does not carry teammate in with it", () => {

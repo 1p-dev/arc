@@ -46,8 +46,10 @@ import { sandboxSearchAllowsRegex } from "./pi-tools.search-regex-gate.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
+import { isAgentJailed } from "./policy/local-resource-principal.js";
 import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
 import type { SandboxContext } from "./sandbox.js";
+import { jailCeiling } from "./sandbox/jail-floor.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import { createToolFsPolicy, resolveToolFsConfig } from "./tool-fs-policy.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "./tool-policy-pipeline.js";
@@ -638,10 +640,19 @@ export function createPlayerOneCodingTools(options?: {
     // and "registered, comes back in an owner session".
     ownerOnlyToolsDropped: !senderIsOwner,
   });
+  // THE JAIL CEILING, at construction (review of 2026-10-20; audit item 10).
+  // The pipeline above intersects the agent's own lists with the jail's, and
+  // both are written by something other than the floor's generator: a stale
+  // or hand-edited config would be built as written. A jailed agent's run
+  // keeps only names inside the ceiling the invoke gate and the turn decider
+  // apply, so the three agree. Keyed on the registration, as the decider is,
+  // so a run that arrived without its sandbox context is cut all the same.
+  const withinJail = isAgentJailed(agentId) ? jailCeiling(agentId ?? "") : null;
+  const ceilingFiltered = withinJail ? subagentFiltered.filter((tool) => withinJail(tool.name)) : subagentFiltered;
   // Always normalize tool JSON Schemas before handing them to pi-agent/pi-ai.
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.
   // Provider-specific cleaning: Gemini needs constraint keywords stripped, but Anthropic expects them.
-  const normalized = subagentFiltered.map((tool) =>
+  const normalized = ceilingFiltered.map((tool) =>
     inheritPluginToolMeta(
       tool,
       normalizeToolParameters(tool, {

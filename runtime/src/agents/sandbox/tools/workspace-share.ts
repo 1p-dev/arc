@@ -17,6 +17,7 @@ import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
 import { deleteShare, getShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { askForAccess } from "../../tools/permission-request-tool.js";
 import type { OperatorDeviceTurn } from "../../tools/policy/operator-devices.js";
 import { assertOwnerOrThrow } from "../ownership.js";
@@ -227,12 +228,12 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
 
 // ── sandbox_workspace_list (read-only convenience) ──────────────────
 
-export function createSandboxWorkspaceListTool() {
+export function createSandboxWorkspaceListTool(callerAgentId: string) {
   return {
     name: "sandbox_workspace_list",
     label: "List workspaces shared with a sandboxed agent",
     description:
-      "Return the named workspaces currently granted to a sandboxed agent, with whether each workspace's directory actually exists on disk (a grant over a missing directory serves nothing).",
+      "Return the named workspaces currently granted to a sandboxed agent, with whether each workspace's directory actually exists on disk (a grant over a missing directory serves nothing). Owner-only.",
     parameters: {
       type: "object",
       required: ["agentId"],
@@ -244,6 +245,18 @@ export function createSandboxWorkspaceListTool() {
       const { agentId } = params as { agentId: string };
       if (!agentId) {
         return err("missing_params", "agentId required");
+      }
+      // The same gate as its siblings: what a jailed agent can read is its
+      // owner's business, and a jailed caller asking about any agent, itself
+      // included, is refused before the owner question is even asked (review,
+      // 2026-10-20). Before this the tool answered anybody about anybody.
+      if (isAgentJailed(callerAgentId)) {
+        return err("not_owner", "a sandboxed agent cannot list workspace shares");
+      }
+      try {
+        assertOwnerOrThrow(callerAgentId, agentId);
+      } catch (e) {
+        return err("not_owner", e instanceof Error ? e.message : String(e));
       }
       const rows = listSharesForAgent(agentId);
       const shares: Array<Record<string, unknown>> = [];

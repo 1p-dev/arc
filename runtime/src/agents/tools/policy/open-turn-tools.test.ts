@@ -6,7 +6,8 @@
  * a paid turn, pushes to the operator, writes anything or speaks on a phone.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { setCatalogue } from "../dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "./agent-groups-access.js";
 import {
   CONNECTION_CHAT_ONLY_TOOLS,
@@ -22,6 +23,14 @@ import {
 
 /** A jailed agent with the whole floor, one tool of its owner's, and one alias. */
 const FLOOR_AND_DYNAMICS = [...SANDBOX_BUILTINS, "sandbox_order_status"];
+
+// The owner's tool is inside the jail's ceiling because the catalogue grants it.
+beforeAll(() => {
+  setCatalogue([{ name: "sandbox_order_status", availableToAgents: ["shopbot"] }] as never);
+});
+afterAll(() => {
+  setCatalogue([]);
+});
 
 const turn = (over: Partial<ToolVisibilityTurnInputs>): ToolVisibilityTurnInputs => ({
   agentId: "shopbot",

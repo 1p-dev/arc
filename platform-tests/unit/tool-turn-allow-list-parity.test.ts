@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Chunk 07 stage one, step 2: the runtime decider reproduces the plugin's
@@ -49,7 +49,8 @@ import {
   INERT_RUN_TOOL_PLAN,
   isRunToolPlanActive,
 } from "../../runtime/src/agents/pi-embedded-runner/run-tool-plan.js";
-import { isWithinJailFloor } from "../../runtime/src/agents/sandbox/jail-floor.js";
+import { isWithinJailCeiling } from "../../runtime/src/agents/sandbox/jail-floor.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { listGroups, resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
@@ -126,7 +127,7 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
           // longer offered on a turn whose dispatch would refuse it, and a
           // jailed turn left with nothing gets a name no tool has rather than
           // the empty list that means "no filter".
-          const clamped = resolved.filter((name) => isWithinJailFloor(name));
+          const clamped = resolved.filter((name) => isWithinJailCeiling(group.id, name));
           const expected = !isSandbox
             ? resolved
             : clamped.length > 0
@@ -165,6 +166,15 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
     expect(decided).toEqual(expected);
     expect(decided).toEqual([...base, ...[...extras].sort()]);
   });
+});
+
+// `sandbox_probe` stands for an owner-authored tool granted to the jailed
+// agent: inside its ceiling only because the dynamic catalogue says so.
+beforeAll(() => {
+  setCatalogue([{ name: "sandbox_probe", availableToAgents: ["jailed"] }] as never);
+});
+afterAll(() => {
+  setCatalogue([]);
 });
 
 describe("the jail-floor branch the decider absorbed from the hook", () => {
@@ -214,6 +224,13 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
       sandboxFloor: { persistedAllow: ["read", "exec", "web_fetch"], deny: [] },
     });
     expect(resolveTurnAllowList(stale)).toEqual(["read", "sandbox_probe"]);
+    // The owner's built-in sandbox_ tools carry the dynamic prefix and are
+    // still outside: the catalogue grants them to nobody.
+    const owners = jailInputs({
+      effective: { forceLoaded: ["read", "sandbox_agent_edit", "sandbox_probe"], hinted: [] },
+      sandboxFloor: { persistedAllow: ["read", "sandbox_workspace_list", "sandbox_workspace_share"], deny: [] },
+    });
+    expect(resolveTurnAllowList(owners)).toEqual(["read", "sandbox_probe"]);
     // Nothing within the ceiling at all. An EMPTY allow list is "no filter" at
     // the attempt site, which for a jailed agent is every tool it was built with.
     const nothing = jailInputs({

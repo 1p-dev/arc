@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS } from "player-one/plugin-sdk/tool-policy";
-import { JAIL_FLOOR, isWithinJailFloor } from "../../runtime/src/agents/sandbox/jail-floor.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import { JAIL_FLOOR, isWithinJailCeiling, RESERVED_SANDBOX_TOOL_NAMES } from "../../runtime/src/agents/sandbox/jail-floor.js";
 import { isToolReachableBySandboxAgent } from "../../runtime/src/agents/sandbox/reachability.js";
 
 /**
@@ -66,7 +67,7 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     } as never;
     for (const tool of ["contacts_manage", "contact_lists_manage"]) {
       expect(SANDBOX_BUILTINS as readonly string[]).not.toContain(tool);
-      expect(isWithinJailFloor(tool)).toBe(false);
+      expect(isWithinJailCeiling("jailed", tool)).toBe(false);
       expect(isToolReachableBySandboxAgent(asksForContacts, "jailed", tool)).toBe(false);
     }
   });
@@ -88,7 +89,7 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
       },
     } as never;
     expect(SANDBOX_BUILTINS as readonly string[]).not.toContain("a2a_connections");
-    expect(isWithinJailFloor("a2a_connections")).toBe(false);
+    expect(isWithinJailCeiling("jailed", "a2a_connections")).toBe(false);
     expect(isToolReachableBySandboxAgent(asksForConnections, "jailed", "a2a_connections")).toBe(false);
   });
 
@@ -99,10 +100,43 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     expect(isToolReachableBySandboxAgent(ordinary, "worker", "exec")).toBe(true);
   });
 
-  it("admits operator-authored sandbox_ tools, which is how custom tools reach the jail", () => {
-    // The authoring path already forces the prefix (`sandbox_prefix_required`),
-    // so honouring it here widens nothing that was not declared.
-    expect(isWithinJailFloor("sandbox_check_order")).toBe(true);
-    expect(isWithinJailFloor("check_order")).toBe(false);
+  it("admits an operator-authored sandbox_ tool the catalogue grants this agent, and nothing else by its prefix", () => {
+    // The prefix alone used to be the ceiling for dynamic tools, which put the
+    // owner's built-in `sandbox_agent_edit` and `sandbox_workspace_*` inside
+    // every jail (review of 2026-10-20, should-fix 1). The catalogue decides.
+    setCatalogue([
+      { name: "sandbox_check_order", availableToAgents: ["jailed"] },
+      { name: "sandbox_other_agents_tool", availableToAgents: ["someone_else"] },
+      // A hand-placed definition under a built-in's name grants nothing.
+      { name: "sandbox_agent_edit", availableToAgents: ["jailed"] },
+    ] as never);
+    try {
+      expect(isWithinJailCeiling("jailed", "sandbox_check_order")).toBe(true);
+      expect(isWithinJailCeiling("jailed", "sandbox_other_agents_tool")).toBe(false);
+      expect(isWithinJailCeiling("jailed", "check_order")).toBe(false);
+      for (const owner of ["sandbox_agent_edit", "sandbox_workspace_share", "sandbox_workspace_unshare", "sandbox_workspace_list"]) {
+        expect(RESERVED_SANDBOX_TOOL_NAMES.has(owner), owner).toBe(true);
+        expect(isWithinJailCeiling("jailed", owner), owner).toBe(false);
+      }
+      // The floor's own sandbox_ tools stay in, as floor names.
+      expect(isWithinJailCeiling("jailed", "sandbox_search")).toBe(true);
+      // And the invoke gate agrees, whatever a hand-edited config allows.
+      const handEdited = {
+        agents: {
+          list: [
+            {
+              id: "jailed",
+              workspace: "/tmp/jailed",
+              sandbox: { mode: "all" },
+              tools: { sandbox: { tools: { allow: ["read", "sandbox_check_order", "sandbox_workspace_list"] } } },
+            },
+          ],
+        },
+      } as never;
+      expect(isToolReachableBySandboxAgent(handEdited, "jailed", "sandbox_check_order")).toBe(true);
+      expect(isToolReachableBySandboxAgent(handEdited, "jailed", "sandbox_workspace_list")).toBe(false);
+    } finally {
+      setCatalogue([]);
+    }
   });
 });

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { createPlayerOneTools } from "./player-one-tools.js";
-import { JAIL_FLOOR, isWithinJailFloor } from "./sandbox/jail-floor.js";
+import { JAIL_FLOOR, isWithinJailCeiling } from "./sandbox/jail-floor.js";
 import { SANDBOX_BUILTINS } from "./tools/policy/agent-groups-access.js";
 
 describe("call_say registration", () => {
@@ -53,7 +53,7 @@ describe("call_say on the sandbox allowlist", () => {
   it("is on the authoritative floor and its invoke-gate mirror", () => {
     expect(SANDBOX_BUILTINS).toContain("call_say");
     expect(JAIL_FLOOR.has("call_say")).toBe(true);
-    expect(isWithinJailFloor("call_say")).toBe(true);
+    expect(isWithinJailCeiling("jailbot", "call_say")).toBe(true);
   });
 
   it("does not carry phone_line in with it", () => {
@@ -61,6 +61,6 @@ describe("call_say on the sandbox allowlist", () => {
     // line, preparing an outbound call, or naming a control action are the
     // owner's, and a jailed agent reaches none of them.
     expect(SANDBOX_BUILTINS).not.toContain("phone_line");
-    expect(isWithinJailFloor("phone_line")).toBe(false);
+    expect(isWithinJailCeiling("jailbot", "phone_line")).toBe(false);
   });
 });

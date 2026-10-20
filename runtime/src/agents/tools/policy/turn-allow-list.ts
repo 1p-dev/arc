@@ -23,7 +23,7 @@
  */
 
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN, type RunToolPlan } from "../../pi-embedded-runner/run-tool-plan.js";
-import { isWithinJailFloor } from "../../sandbox/jail-floor.js";
+import { jailCeiling } from "../../sandbox/jail-floor.js";
 import { resolveToolVisibilityFromInputs, type AgentToolPolicy } from "./visibility.js";
 
 /**
@@ -203,10 +203,10 @@ function decideTurn(
   // edited by hand, a stale list from before a ruling took a name off the
   // floor), and the jailed kernel above unions the persisted list back on, so
   // without this a name the floor no longer holds rode every jailed turn until
-  // the boot sweep rewrote the config. `isWithinJailFloor` is the invoke
-  // gate's own ceiling, so what a turn is offered and what dispatch accepts
-  // are one answer.
-  const floorKernel = inputs.isSandbox ? clampToJailCeiling(jailedOrRoleKernel) : jailedOrRoleKernel;
+  // the boot sweep rewrote the config. `jailCeiling` is the invoke gate's own
+  // ceiling, so what a turn is offered and what dispatch accepts are one
+  // answer.
+  const floorKernel = inputs.isSandbox ? clampToJailCeiling(jailedOrRoleKernel, inputs.agentId) : jailedOrRoleKernel;
   const kernel = inputs.openTurn
     ? resolveOpenTurnAllowList(inputs.openTurn, sandboxFloor ? floorKernel : null)
     : floorKernel;
@@ -341,8 +341,9 @@ function resolveOpenTurnAllowList(
 }
 
 /** A jailed kernel cut to the jail's ceiling, in its own order; never empty (see the constant). */
-function clampToJailCeiling(kernel: readonly string[]): string[] {
-  const clamped = kernel.filter((name) => isWithinJailFloor(name));
+function clampToJailCeiling(kernel: readonly string[], agentId: string): string[] {
+  const within = jailCeiling(agentId);
+  const clamped = kernel.filter((name) => within(name));
   return clamped.length > 0 ? clamped : [...JAILED_TURN_NOTHING_ALLOWED];
 }
 

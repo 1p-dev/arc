@@ -1,3 +1,6 @@
+import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
+import { TOOLS_SANDBOX_ADMIN } from "../tools/policy/agent-tool-groups.js";
+
 /**
  * The jail floor, as the invoke gate needs to see it.
  *
@@ -33,13 +36,43 @@ export const JAIL_FLOOR: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a name is inside the jail's ceiling at all, before any per-agent
- * allow/deny is consulted. Operator-authored custom tools are covered by the
- * `sandbox_` prefix, which the authoring path already enforces
- * (`sandbox_prefix_required` in agents/tools/dynamic/tool-create.ts) -- that prefix
- * IS the boundary for dynamic tools, so honouring it here does not widen
- * anything the author had not already been forced to declare.
+ * The prefix an owner-authored custom tool for a jailed agent must carry
+ * (`sandbox_prefix_required` in agents/tools/dynamic/tool-create.ts).
  */
-export function isWithinJailFloor(toolName: string): boolean {
-  return JAIL_FLOOR.has(toolName) || toolName.startsWith("sandbox_");
+export const JAIL_DYNAMIC_TOOL_PREFIX = "sandbox_";
+
+/** The group a jailed agent is pinned to, whose dynamic tools it also sees. */
+const JAIL_TOOL_GROUP = "support";
+
+/**
+ * Built-in tools that carry the dynamic prefix: the floor's own `sandbox_`
+ * tools and the owner's sandbox admin tools (`sandbox_agent_edit`,
+ * `sandbox_workspace_*`). The prefix alone used to be the ceiling for dynamic
+ * tools, which put these owner tools inside every jail; a name here is never a
+ * jailed agent's dynamic tool, and `tool_create` refuses to author one.
+ */
+export const RESERVED_SANDBOX_TOOL_NAMES: ReadonlySet<string> = new Set(
+  [...JAIL_FLOOR, ...TOOLS_SANDBOX_ADMIN].filter((name) => name.startsWith(JAIL_DYNAMIC_TOOL_PREFIX)),
+);
+
+/**
+ * The ceiling for one jailed agent: the floor, plus the owner-authored dynamic
+ * tools the catalogue grants that agent (by id or through the jail's group),
+ * prefixed and not a built-in's name. Asked of the catalogue rather than of
+ * the prefix, so a built-in that happens to carry `sandbox_` is outside it.
+ * Built once per call and returned as a predicate, for a caller that tests a
+ * whole kernel.
+ */
+export function jailCeiling(agentId: string): (toolName: string) => boolean {
+  const dynamics = new Set(
+    listToolsForAgent(agentId, JAIL_TOOL_GROUP).filter(
+      (name) => name.startsWith(JAIL_DYNAMIC_TOOL_PREFIX) && !RESERVED_SANDBOX_TOOL_NAMES.has(name),
+    ),
+  );
+  return (toolName) => JAIL_FLOOR.has(toolName) || dynamics.has(toolName);
+}
+
+/** Whether one name is inside one jailed agent's ceiling, before its own allow/deny is consulted. */
+export function isWithinJailCeiling(agentId: string, toolName: string): boolean {
+  return jailCeiling(agentId)(toolName);
 }
