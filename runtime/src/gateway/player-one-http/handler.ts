@@ -34,10 +34,9 @@ import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
-import { isNotModified } from "../control-ui-static.js";
 import { ADMIN_SCOPE, operatorScopesSatisfy, READ_SCOPE, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
-import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "./byte-range.js";
 import { buildContentDisposition } from "./content-disposition.js";
+import { answerFromOpenFile, openInsideRoot, openPrivateFile, type OpenFile } from "./open-file-response.js";
 import { createWorkspacePdfRoute, defaultWorkspacePdfDeps, WORKSPACE_PDF_PATH } from "./workspace-pdf-route.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getStateDir = (): string => resolvePlayerOneStateDir();
@@ -918,30 +917,39 @@ async function realFileWithin(
     : { ok: false, status: 403 };
 }
 
+/** The refusal for a file the safe reader would not open: a link or the wrong kind on the way, or nothing there. */
+function refuseUnopened(res: ServerResponse, reason: "missing" | "unsafe"): void {
+  const unsafe = reason === "unsafe";
+  res.writeHead(unsafe ? 403 : 404, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+  res.end(unsafe ? "Forbidden" : "File not found");
+}
+
 /**
- * The PowerPoint preview of a checked deck: the cached PDF, its size, and an
- * ETag naming the bytes it was converted from; null once a refusal has been
+ * The PowerPoint preview of a checked deck: the cached PDF, open, and an ETag
+ * naming the bytes it was converted from; null once a refusal has been
  * answered. The service reads the deck afresh through the safe reader, so a
- * link swapped in since the check is refused rather than followed.
+ * link swapped in since the check is refused rather than followed. The PDF
+ * keeps the deck's modification time as its own.
  */
 async function powerPointPreview(
   res: ServerResponse,
   realRoot: string,
   realDeck: string,
-): Promise<{ path: string; size: number; etag: string } | null> {
+  deckModified: Date,
+): Promise<{ file: OpenFile; etag: string } | null> {
   try {
     const preview = await renderPowerPointPreviewPdf({ root: realRoot, path: realDeck });
-    if (preview.kind === "pdf") {
-      return { path: preview.path, size: (await stat(preview.path)).size, etag: `"pdf-${preview.key.slice(0, 32)}"` };
+    const handle = preview.kind === "pdf" ? await openPrivateFile(preview.path) : null;
+    if (preview.kind === "pdf" && handle) {
+      const file = { handle, size: (await handle.stat()).size, mtime: deckModified };
+      return { file, etag: `"pdf-${preview.key.slice(0, 32)}"` };
     }
-    if (preview.reason !== "too_large") {
-      const unsafe = preview.reason === "unsafe";
-      res.writeHead(unsafe ? 403 : 404, { ...CORS_HEADERS, "Content-Type": "text/plain" });
-      res.end(unsafe ? "Forbidden" : "File not found");
+    if (preview.kind === "refused" && preview.reason !== "too_large") {
+      refuseUnopened(res, preview.reason);
       return null;
     }
   } catch {
-    // LibreOffice missing, failing or slow: answered as a deck over the size cap is, below.
+    // LibreOffice missing, failing or slow, or the cached PDF gone: answered as a deck over the size cap is, below.
   }
   res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "text/plain", "Cache-Control": "no-store" });
   res.end("PowerPoint preview is temporarily unavailable");
@@ -1004,7 +1012,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     res.end(contained.status === 403 ? "Forbidden" : "File not found");
     return;
   }
-  // Read through the real path from here on, so the file served is the one just checked.
+  // The checked real path. The file is opened from it once, through the safe reader, below.
   const realAbs = contained.path;
 
   let fileStat: Awaited<ReturnType<typeof stat>>;
@@ -1022,25 +1030,29 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 
   const wantsPowerPointPreview = url.searchParams.get("preview") === "pdf";
-  let responsePath = realAbs;
-  let mime = workspaceFileMime(abs);
-  let fileSize = fileStat.size;
-  let etag = buildWorkspaceFileEtag(fileSize, fileStat.mtimeMs);
+  if (wantsPowerPointPreview && !isPowerPointPath(abs)) {
+    res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end("PDF preview is only available for PowerPoint files");
+    return;
+  }
+  // The answer is served from a file opened once, never from a path opened again after the check
+  // (`open-file-response.ts`): the preview's cached PDF, or the checked file through the safe reader.
+  let body: { file: OpenFile; etag: string };
   if (wantsPowerPointPreview) {
-    if (!isPowerPointPath(abs)) {
-      res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
-      res.end("PDF preview is only available for PowerPoint files");
-      return;
-    }
-    const preview = await powerPointPreview(res, contained.root, realAbs);
+    const preview = await powerPointPreview(res, contained.root, realAbs, fileStat.mtime);
     if (!preview) {
       return;
     }
-    ({ path: responsePath, size: fileSize, etag } = preview);
-    mime = "application/pdf";
+    body = preview;
+  } else {
+    const opened = await openInsideRoot(contained.root, realAbs);
+    if (typeof opened === "string") {
+      refuseUnopened(res, opened);
+      return;
+    }
+    body = { file: opened, etag: buildWorkspaceFileEtag(opened.size, opened.mtime.getTime()) };
   }
-  const lastModified = fileStat.mtime.toUTCString();
-  const rangeHeader = req.headers?.["range"] as string | undefined;
+  const mime = wantsPowerPointPreview ? "application/pdf" : workspaceFileMime(abs);
   const forceDownload = url.searchParams.get("download") === "1";
   const requestedFileName = url.searchParams.get("filename");
   let downloadName = (requestedFileName && basename(requestedFileName)) || basename(abs);
@@ -1048,53 +1060,20 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     // The inline body is the converted PDF, not the deck itself.
     downloadName = `${downloadName.replace(/\.[^.]+$/, "")}.pdf`;
   }
-  const commonHeaders = {
+  const headers = {
     ...CORS_HEADERS,
     ...inboundSvgHeaders(mime, relativeWithin(workspaceBase, abs), WORKSPACE_INBOUND_MEDIA_DIR),
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": WORKSPACE_FILE_CACHE_CONTROL,
-    ETag: etag,
-    "Last-Modified": lastModified,
+    ETag: body.etag,
+    "Last-Modified": body.file.mtime.toUTCString(),
     Vary: "Authorization",
     // Browser-native saves (PDF-viewer download, right-click save-as) use this
     // name; without it they fall back to the URL's last segment, "workspace-file".
     "Content-Disposition": buildContentDisposition(downloadName, forceDownload ? "attachment" : "inline"),
   };
-
-  // If-None-Match decides when it is sent: a deck rewritten with its modification time kept has a new ETag but
-  // not a newer date, and answering its If-Modified-Since kept the browser on the old bytes' preview.
-  if (!rangeHeader && isNotModified(req, { etag, mtimeMs: fileStat.mtimeMs })) {
-    res.writeHead(304, commonHeaders);
-    res.end();
-    return;
-  }
-
-  if (rangeHeader) {
-    // Through the shared parser (`./byte-range.ts`), which is where this route's
-    // own two defects were fixed: a suffix range served the head of the file at
-    // the right length, and a bare `bytes=-` served the whole of it.
-    const requested = resolveByteRange(rangeHeader, fileSize);
-    if (requested.kind !== "range") {
-      res.writeHead(416, { ...CORS_HEADERS, "Content-Range": unsatisfiedContentRange(fileSize) });
-      res.end();
-      return;
-    }
-    const { start, end } = requested;
-    const chunkSize = end - start + 1;
-    res.writeHead(206, {
-      ...commonHeaders,
-      "Content-Length": chunkSize,
-      "Content-Range": satisfiedContentRange(start, end, fileSize),
-    });
-    createReadStream(responsePath, { start, end }).pipe(res);
-  } else {
-    res.writeHead(200, {
-      ...commonHeaders,
-      "Content-Length": fileSize,
-    });
-    createReadStream(responsePath).pipe(res);
-  }
+  await answerFromOpenFile(req, res, body.file, { etag: body.etag, headers, baseHeaders: CORS_HEADERS });
 }
 
 /**

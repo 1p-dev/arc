@@ -18,9 +18,10 @@
  * still follows a directory on the way that was swapped for a link after the
  * check: a review probe exchanging system/ with a link to an outside directory
  * in a loop read the outside settings.json in 1,538 of 16,267 reads. So the
- * read is kept only when the checked path, walked again once the read is
- * done, still names the object that was read (same device and inode);
- * otherwise it is read again, and after `CHECKED_READ_ATTEMPTS` the file is
+ * read is kept only when the checked path, walked again after the open (once
+ * the file is open for the asynchronous reads, once the read is done for the
+ * synchronous ones), still names the object opened (same device and inode);
+ * otherwise it is opened again, and after `CHECKED_READ_ATTEMPTS` the file is
  * unreadable, as one that keeps changing. That narrows the leak without
  * closing it, since the recheck resolves the path again too: the same probe
  * still read the outside file in 335 of 19,364 reads. Only the descriptor walk
@@ -172,24 +173,50 @@ function readCheckedFileSync(
   }
 }
 
-async function consumeAndClose<T>(opened: OpenedEntry, consume: (opened: OpenedEntry) => Promise<T>): Promise<T> {
-  try {
-    return await consume(opened);
-  } finally {
-    // Closing a handle the consumer already closed is a no-op.
+/**
+ * The regular file at `candidatePath` inside `boundaryRoot`, opened the way the
+ * reads here open it, or null when there is none; the caller closes it. For any
+ * agent-writable tree, not only a Space: the workspace-file route serves a file
+ * from this handle, and the PowerPoint preview copies a deck from it. Without
+ * the descriptor walk the open is kept only when the checked path, walked again
+ * once the file is open, still names the object opened (the file comment says
+ * why), and it is tried up to `CHECKED_READ_ATTEMPTS` times.
+ */
+export async function openSafeExistingFileAsync(
+  boundaryRoot: string,
+  candidatePath: string,
+  unsafeCode: string,
+  unreadableCode: string,
+): Promise<OpenedEntry | null> {
+  if (descriptorWalkAvailable()) {
+    return openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+    if (!opened) {
+      return null;
+    }
+    let stillNamed: boolean;
+    try {
+      stillNamed = await stillNamesAsync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode);
+    } catch (error) {
+      await opened.handle.close();
+      throw error;
+    }
+    if (stillNamed) {
+      return opened;
+    }
     await opened.handle.close();
+    if (attempt === CHECKED_READ_ATTEMPTS) {
+      throw changedWhileRead(unreadableCode);
+    }
   }
 }
 
 /**
- * Hands the regular file at `candidatePath` inside `boundaryRoot`, opened the
- * way the reads here open it, to `consume`, and answers what it returned, or
- * null when there is no file there; the file is closed afterwards. For any
- * agent-writable tree, not only a Space: the PowerPoint preview copies a deck
- * out of its workspace this way. Without the descriptor walk the answer is
- * kept only when the checked path still names what was consumed (the file
- * comment says why), so `consume` can run up to `CHECKED_READ_ATTEMPTS` times
- * and must start afresh each time.
+ * Hands the file `openSafeExistingFileAsync` opens to `consume`, and answers
+ * what it returned, or null when there is no file there; the file is closed
+ * afterwards.
  */
 export async function withSafeExistingFileAsync<T>(
   boundaryRoot: string,
@@ -198,22 +225,15 @@ export async function withSafeExistingFileAsync<T>(
   unreadableCode: string,
   consume: (opened: OpenedEntry) => Promise<T>,
 ): Promise<T | null> {
-  if (descriptorWalkAvailable()) {
-    const opened = await openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
-    return opened ? consumeAndClose(opened, consume) : null;
+  const opened = await openSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+  if (!opened) {
+    return null;
   }
-  for (let attempt = 1; ; attempt += 1) {
-    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
-    if (!opened) {
-      return null;
-    }
-    const result = await consumeAndClose(opened, consume);
-    if (await stillNamesAsync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode)) {
-      return result;
-    }
-    if (attempt === CHECKED_READ_ATTEMPTS) {
-      throw changedWhileRead(unreadableCode);
-    }
+  try {
+    return await consume(opened);
+  } finally {
+    // Closing a handle the consumer already closed is a no-op.
+    await opened.handle.close();
   }
 }
 
