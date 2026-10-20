@@ -359,6 +359,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "primary_workspace_unresolved",
   "project_skill_required",
   "project_skill_scope_required",
+  // A search query past its tool's length cap: `sandbox_search` (256
+  // characters) and the Fold sources search (200). The message names the cap.
+  "query_too_long",
   "root_missing",
   "sandbox_forbidden",
   "search_unavailable",
