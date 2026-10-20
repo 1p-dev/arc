@@ -83,10 +83,20 @@ function instanceKey(purpose: A2aInstanceHmacPurpose): Buffer | null {
  * degrade, never its failure.
  */
 export function a2aInstanceHmac(purpose: A2aInstanceHmacPurpose, input: string): string | undefined {
+  return a2aInstanceHmacer(purpose)?.(input);
+}
+
+/**
+ * `a2aInstanceHmac` for many inputs: the identity file is read once, here,
+ * rather than once per digest. Undefined when there is no usable identity.
+ * For a caller that names every chat an agent has (`chat-upload-eviction.ts`).
+ */
+export function a2aInstanceHmacer(purpose: A2aInstanceHmacPurpose): ((input: string) => string) | undefined {
+  let key: Buffer | null;
   try {
-    const key = instanceKey(purpose);
-    return key ? createHmac("sha256", key).update(input).digest("base64url") : undefined;
+    key = instanceKey(purpose);
   } catch {
     return undefined;
   }
+  return key ? (input) => createHmac("sha256", key).update(input).digest("base64url") : undefined;
 }

@@ -162,6 +162,16 @@ vi.mock("../acp/control-plane/manager.js", () => ({
   }),
 }));
 
+// What a deleted chat's own folders are and how they go is
+// `agents/sandbox/chat-upload-cleanup.test.ts`; here, only when it is asked.
+const chatUploadCleanupMocks = vi.hoisted(() => ({
+  deleteJailedChatUploads: vi.fn(async (_params: { agentId: string; sessionKeys: readonly string[] }) => {}),
+}));
+vi.mock("../agents/sandbox/chat-upload-cleanup.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/sandbox/chat-upload-cleanup.js")>();
+  return { ...actual, deleteJailedChatUploads: chatUploadCleanupMocks.deleteJailedChatUploads };
+});
+
 vi.mock("../browser/session-tab-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../browser/session-tab-registry.js")>();
   return {
@@ -280,6 +290,7 @@ describe("gateway server sessions", () => {
     acpManagerMocks.closeSession.mockClear();
     browserSessionTabMocks.closeTrackedBrowserTabsForSessions.mockClear();
     browserSessionTabMocks.closeTrackedBrowserTabsForSessions.mockResolvedValue(0);
+    chatUploadCleanupMocks.deleteJailedChatUploads.mockClear();
   });
 
   test("sessions.create stores dashboard session model and parent linkage, and creates a transcript", async () => {
@@ -2042,6 +2053,10 @@ describe("gateway server sessions", () => {
       >;
       expect(store[sessionKey]).toBeUndefined();
       expect(store[parentKey]?.childSessionKeys).toEqual([]);
+      // Deleted for good: the chat's own upload folders are asked to go too.
+      expect(chatUploadCleanupMocks.deleteJailedChatUploads).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: "main", sessionKeys: expect.arrayContaining([sessionKey]) }),
+      );
 
       const retried = await rpcReq<{
         ok: true;
@@ -2196,6 +2211,8 @@ describe("gateway server sessions", () => {
         code: "ENOENT",
       });
       await expect(fs.stat(newTranscript)).resolves.toBeDefined();
+      // The chat lives on in its newer generation, and keeps its files.
+      expect(chatUploadCleanupMocks.deleteJailedChatUploads).not.toHaveBeenCalled();
     } finally {
       ws.close();
       deleteTrashItems("chat", [sessionKey]);

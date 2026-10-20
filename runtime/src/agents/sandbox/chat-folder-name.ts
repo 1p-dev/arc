@@ -1,4 +1,4 @@
-import { a2aInstanceHmac, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/instance-hmac.js";
+import { a2aInstanceHmacer, SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE } from "../../a2a/instance-hmac.js";
 
 /**
  * The name of a jailed chat's own folder: where its uploads go
@@ -31,8 +31,18 @@ const CHAT_FOLDER_NAME = /^[0-9a-f]{32}$/;
  * folder once, never per path.
  */
 export function chatUploadFolderName(sessionKey: string): string | undefined {
-  const digest = a2aInstanceHmac(SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE, sessionKey.trim().toLowerCase());
-  return digest ? Buffer.from(digest, "base64url").toString("hex").slice(0, 32) : undefined;
+  return chatUploadFolderNamer()?.(sessionKey);
+}
+
+/**
+ * `chatUploadFolderName` for many chats: the identity file is read once, when
+ * this is called. Undefined when this instance has no identity to key with.
+ */
+export function chatUploadFolderNamer(): ((sessionKey: string) => string) | undefined {
+  const hmac = a2aInstanceHmacer(SANDBOX_CHAT_UPLOAD_HMAC_PURPOSE);
+  return hmac
+    ? (sessionKey) => Buffer.from(hmac(sessionKey.trim().toLowerCase()), "base64url").toString("hex").slice(0, 32)
+    : undefined;
 }
 
 /**

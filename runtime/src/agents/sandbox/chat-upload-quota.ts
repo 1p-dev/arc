@@ -38,7 +38,9 @@ import { isChatFolderName } from "./chat-folder-name.js";
  * knowledge out of its search. 500 keeps well clear of that cap.
  *
  * NOTHING IS EVER DELETED HERE. A full agent refuses new files until the owner
- * clears some out; which files may go, and when, is the owner's call.
+ * clears some out. A deleted chat's folders go with it
+ * (`chat-upload-cleanup.ts`); nothing beside the chats' folders is ever
+ * deleted.
  */
 
 /** The default ceiling for one jailed agent's chat uploads, in MB. `sandbox.uploadQuotaMb` overrides it. */
@@ -52,8 +54,12 @@ export const CHAT_UPLOAD_CHAT_SHARE = 1 / 4;
 
 const MB = 1024 * 1024;
 
-/** Where a chat's own folders sit, one per root. */
-const CHAT_FOLDER_ROOTS = [INBOUND_MEDIA_RELATIVE_DIR, A2A_TRANSFER_INBOX_FOLDER];
+/**
+ * Where a chat's own folders sit, one per root: its uploads and transcripts
+ * under `media/inbound/<chat>/`, the sets paired instances sent it under
+ * `inbox/<chat>/`.
+ */
+export const CHAT_FOLDER_ROOTS: readonly string[] = [INBOUND_MEDIA_RELATIVE_DIR, A2A_TRANSFER_INBOX_FOLDER];
 
 export type ChatUploadUsage = { bytes: number; files: number };
 

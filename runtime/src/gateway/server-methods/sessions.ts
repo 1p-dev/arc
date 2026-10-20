@@ -9,6 +9,7 @@ import {
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
+import { deleteJailedChatUploads } from "../../agents/sandbox/chat-upload-cleanup.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
@@ -2991,6 +2992,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+    }
+
+    if ((purgeTranscript && !preserveCurrentGeneration) || (deleted && !purgeTranscript)) {
+      // A jailed agent's chat takes its own folders with it: its uploads, their
+      // transcripts and the sets paired instances sent it
+      // (`agents/sandbox/chat-upload-cleanup.ts`). A move to Trash never comes
+      // here, and a Trash generation purged while the chat lives on keeps them.
+      // Best effort, and never in the way of the delete.
+      await deleteJailedChatUploads({
+        cfg,
+        agentId: target.agentId,
+        sessionKeys: [key, target.canonicalKey ?? "", canonicalKey ?? "", legacyKey ?? ""],
+      });
     }
 
     respond(

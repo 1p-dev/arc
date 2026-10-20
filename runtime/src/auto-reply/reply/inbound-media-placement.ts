@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasNoLinkOnTheWay } from "../../agents/sandbox/chat-folder-links.js";
+import { withChatFoldersOf } from "../../agents/sandbox/chat-upload-cleanup.js";
 import {
   decideChatUpload,
   measureChatUploads,
@@ -11,7 +12,6 @@ import {
 } from "../../agents/sandbox/chat-upload-quota.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
-import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 
 /**
  * Put one received file into a folder of a workspace, and say where it went.
@@ -30,9 +30,10 @@ import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
  * QUOTA. With `limits` (a jailed agent's chat, `chat-upload-quota.ts`), a new
  * copy is admitted only when the chat's own folders and the agent's chat
  * folders together both still have room for it.
- * The measure, the decision and the copy run one at a time per workspace, so
- * two uploads arriving together cannot both take the last of the room. A
- * refusal is a value, never a throw, and is logged once here.
+ * The measure, the decision and the copy run one at a time per workspace, and
+ * never beside a deleted chat's folders going (`withChatFoldersOf`), so two
+ * uploads arriving together cannot both take the last of the room. A refusal
+ * is a value, never a throw, and is logged once here.
  */
 export type PlaceInboundFileParams = {
   source: string;
@@ -58,13 +59,11 @@ export type PlaceInboundFileResult = { ok: true; relativePath: string } | { ok: 
 /** How many `<name>-<n>` alternatives to try before giving a file up. */
 const MAX_NAME_ATTEMPTS = 50;
 
-const quotaQueue = new KeyedAsyncQueue();
-
 export async function placeInboundFile(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
   if (!params.quota) {
     return await placeUnderFreeName(params);
   }
-  return await quotaQueue.enqueue(path.resolve(params.workspaceDir), async () => await placeUnderFreeName(params));
+  return await withChatFoldersOf(params.workspaceDir, async () => await placeUnderFreeName(params));
 }
 
 async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
