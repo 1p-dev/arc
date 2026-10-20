@@ -204,6 +204,56 @@ describe("foldAttach", () => {
   });
 });
 
+describe("foldAttach on a jailed agent's own workspace", () => {
+  /**
+   * A jailed agent's chats each read only their own files (A4 review, note 4):
+   * an index of its workspace root would hand every chat's files to whoever
+   * searches it. Jail status is the real one, read off a registration on disk.
+   */
+  async function registerAgents(agents: Array<Record<string, unknown>>): Promise<void> {
+    fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify({ agents: { list: agents } }));
+    const { invalidateAgentLocalResourcePrincipalCache } =
+      await import("../../runtime/src/agents/policy/local-resource-principal.js");
+    invalidateAgentLocalResourcePrincipalCache();
+  }
+
+  async function ownedBy(workspaceId: string, agentId: string): Promise<void> {
+    const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+    getDb().prepare("UPDATE workspaces SET agentId = ? WHERE id = ?").run(...sqlParams(agentId, workspaceId));
+  }
+
+  it("leaves its chats' uploads, received sets and the operator's web uploads out of a root attachment", async () => {
+    const { JAILED_WORKSPACE_ROOT_EXCLUDES } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await registerAgents([{ id: "visitors", sandbox: { mode: "all" } }, { id: "helper" }]);
+    await seedWorkspace("jailed-root", null);
+    await ownedBy("jailed-root", "visitors");
+    foldMock.createProject.mockResolvedValue(project("jailed-root"));
+
+    await foldAttach({ workspaceId: "jailed-root", exclude: ["*.log"] });
+
+    const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
+    expect(JAILED_WORKSPACE_ROOT_EXCLUDES).toEqual(["media/inbound/**", "inbox/**", "attachments/**"]);
+    for (const pattern of [...JAILED_WORKSPACE_ROOT_EXCLUDES, "*.log", `${LEGACY_CAPTURES_DIRNAME}/**`]) {
+      expect(sent.exclude).toContain(pattern);
+    }
+  });
+
+  it("leaves an agent that is not jailed indexing those folders, as before", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await registerAgents([{ id: "visitors", sandbox: { mode: "all" } }, { id: "helper" }]);
+    await seedWorkspace("open-root", null);
+    await ownedBy("open-root", "helper");
+    foldMock.createProject.mockResolvedValue(project("open-root"));
+
+    await foldAttach({ workspaceId: "open-root" });
+
+    const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
+    expect(sent.exclude).not.toContain("media/inbound/**");
+    expect(sent.exclude).not.toContain("attachments/**");
+  });
+});
+
 describe("runFoldCaptureExcludeSweep", () => {
   it("changes the exclude list of every workspace-root attachment, once", async () => {
     const { FOLD_WORKSPACE_ROOT_EXCLUDES, runFoldCaptureExcludeSweep } =

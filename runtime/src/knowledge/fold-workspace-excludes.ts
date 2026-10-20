@@ -46,16 +46,44 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
+import { INBOUND_MEDIA_RELATIVE_DIR, WEB_CHAT_UPLOADS_DIR } from "../sessions/inbound-media-dir.js";
 import { getFoldClient, isFoldConfigured } from "./fold-client.js";
 
 /** Default excludes for an attachment rooted at a workspace ROOT. */
 export const FOLD_WORKSPACE_ROOT_EXCLUDES: readonly string[] = ["captures/**", ".prompt-capture.json"];
 
-/** The caller's excludes plus the defaults, each pattern once, order kept. */
-export function mergeWorkspaceRootExcludes(existing?: readonly string[] | null): string[] {
+/**
+ * What a ROOT attachment of a JAILED agent's own workspace also leaves out:
+ * the folders its chats' files sit in (A4 review, note 4). Each chat sees only
+ * its own through the jail's bridge (`agents/sandbox/chat-uploads.ts`); an index
+ * of the workspace would hand every chat's files to whoever searches it, the
+ * operator's agents included, past that rule. Visitors' uploads, the file sets
+ * paired instances sent, and the operator's web uploads, which no visitor's
+ * chat may read. An agent's workspace attaches at `fold/` by default, which
+ * indexes none of these; this is for a root attachment the operator chose.
+ * The names are imported from leaves, so this module stays one.
+ */
+export const JAILED_WORKSPACE_ROOT_EXCLUDES: readonly string[] = [
+  `${INBOUND_MEDIA_RELATIVE_DIR}/**`,
+  `${A2A_TRANSFER_INBOX_FOLDER}/**`,
+  `${WEB_CHAT_UPLOADS_DIR}/**`,
+];
+
+/**
+ * The caller's excludes plus the defaults, each pattern once, order kept; for
+ * a jailed agent's own workspace, its chats' folders as well.
+ */
+export function mergeWorkspaceRootExcludes(
+  existing?: readonly string[] | null,
+  options: { jailedAgentWorkspace?: boolean } = {},
+): string[] {
   const merged = [...(existing ?? [])];
-  for (const pattern of FOLD_WORKSPACE_ROOT_EXCLUDES) {
+  const defaults = options.jailedAgentWorkspace
+    ? [...FOLD_WORKSPACE_ROOT_EXCLUDES, ...JAILED_WORKSPACE_ROOT_EXCLUDES]
+    : FOLD_WORKSPACE_ROOT_EXCLUDES;
+  for (const pattern of defaults) {
     if (!merged.includes(pattern)) {
       merged.push(pattern);
     }

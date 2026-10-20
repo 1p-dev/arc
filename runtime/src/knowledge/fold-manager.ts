@@ -7,6 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "path";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { isSamePath, isWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import {
@@ -182,7 +183,13 @@ export async function foldAttach(params: {
         // is told not to (#730): 150-200 KB of system prompt and tool schemas
         // per session, byte-cut and summarised through the gateway. A `fold/`
         // attachment needs nothing here -- captures are written at the root.
-        exclude: subdir ? params.exclude : mergeWorkspaceRootExcludes(params.exclude),
+        // A jailed agent's own workspace also keeps its chats' folders out:
+        // each chat may read only its own (`fold-workspace-excludes.ts`).
+        exclude: subdir
+          ? params.exclude
+          : mergeWorkspaceRootExcludes(params.exclude, {
+              jailedAgentWorkspace: typeof row.agentId === "string" && row.agentId !== "" && isAgentJailed(row.agentId),
+            }),
       });
       break;
     } catch (err) {

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { A2A_TRANSFER_INBOX_FOLDER } from "../../a2a/files/transfer-inbox-folder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
+import { INBOUND_MEDIA_RELATIVE_DIR, WEB_CHAT_UPLOADS_DIR } from "../../sessions/inbound-media-dir.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { chatUploadFolderName } from "./chat-folder-name.js";
 import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-quota.js";
@@ -91,9 +91,6 @@ export function isAnotherChatsUpload(resolvedPath: string | null | undefined, ow
   return false;
 }
 
-/** The operator's web-chat uploads (`attachments/`), hidden whole from a jailed run. */
-const OPERATOR_UPLOADS_ROOT = "attachments";
-
 /**
  * Is this workspace-relative path in an area the chat whose folder is
  * `ownFolder` never reads: the operator's web uploads, or another chat's
@@ -113,7 +110,7 @@ export function isOutsideJailedChatAreas(workspaceRelative: string | null, ownFo
   if (segments.length < 2) {
     return false;
   }
-  if (segments[0] === OPERATOR_UPLOADS_ROOT) {
+  if (segments[0] === WEB_CHAT_UPLOADS_DIR) {
     return true;
   }
   return segments[0] === A2A_TRANSFER_INBOX_FOLDER && segments[1] !== ownFolder?.toLowerCase();
