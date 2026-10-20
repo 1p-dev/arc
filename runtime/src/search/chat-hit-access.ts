@@ -99,8 +99,12 @@ function speakerWire(speaker: ChatRowSpeaker): ChatHitSpeakerWire {
 
 /**
  * The operator's view: every hit kept, each chat hit naming its speaker and
- * whether its chat is public. Nothing is fenced here; the page renders text as
- * text (audit item C17).
+ * whether its chat is public. Nothing is fenced here. The Search page draws the
+ * speaker and the public mark as text, but it still renders the hits' title
+ * and body highlights, which the indexer builds from stranger text without
+ * escaping, as HTML (`dangerouslySetInnerHTML` in `ui/src/pages/Search.tsx`).
+ * That is audit item C17, open and parked by the operator with list C
+ * (TODO.md); this function does not address it.
  */
 export function describeChatHits<T extends Record<string, unknown>>(
   hits: readonly T[],
