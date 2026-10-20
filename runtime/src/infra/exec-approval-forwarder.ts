@@ -16,6 +16,7 @@ import { isExecApprovalInChat } from "./exec-approval-chat.js";
 import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
 import {
   describeExecApprovalReplyCommand,
+  describeExecApprovalRequestAlways,
   describeExecApprovalRequestQuestion,
   EXEC_APPROVAL_ANSWER_LABELS,
   execApprovalAllowedDecisions,
@@ -145,10 +146,8 @@ function formatApprovalCommand(command: string): { inline: boolean; text: string
  * left out where it would not be kept.
  */
 function buildRequestMessage(cfg: PlayerOneConfig, request: ExecApprovalRequest) {
-  const question = describeExecApprovalRequestQuestion(
-    request.request,
-    resolveExecApprovalAgentName(cfg, request.request.agentId),
-  );
+  const agentName = resolveExecApprovalAgentName(cfg, request.request.agentId);
+  const question = describeExecApprovalRequestQuestion(request.request, agentName);
   const lines: string[] = [`🔒 ${question}`];
   const command = formatApprovalCommand(resolveExecApprovalCommandDisplay(request.request).commandText);
   if (command.inline) {
@@ -164,7 +163,13 @@ function buildRequestMessage(cfg: PlayerOneConfig, request: ExecApprovalRequest)
   if (Array.isArray(request.request.envKeys) && request.request.envKeys.length > 0) {
     lines.push(`Env overrides: ${request.request.envKeys.join(", ")}`);
   }
-  lines.push(`Reply ${describeExecApprovalReplyCommand(request.id, execApprovalAllowedDecisions(request.request))}.`);
+  const allowed = execApprovalAllowedDecisions(request.request);
+  lines.push(`Reply ${describeExecApprovalReplyCommand(request.id, allowed)}.`);
+  // What `always` keeps on a delete, said where the answer is typed.
+  const alwaysNote = describeExecApprovalRequestAlways(request.request, agentName).note;
+  if (alwaysNote && allowed.includes("allow-always")) {
+    lines.push(alwaysNote);
+  }
   return lines.join("\n");
 }
 

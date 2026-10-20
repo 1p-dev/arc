@@ -360,6 +360,9 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
     const payload = onToolResult.mock.calls[0]?.[0] as { text: string; channelData: Record<string, unknown> };
     expect(payload.text).toContain("Can Nova delete build/?");
     expect(payload.text).toContain("Or reply /approve 12345678 once, always or no.");
+    expect(payload.text).toContain(
+      "Always lets Nova run rm in any form from now on without asking you. A recursive forced delete still needs Nova's own confirmation, and the protected places can never be deleted.",
+    );
     expect(payload.channelData.execApproval).toMatchObject({
       allowedDecisions: ["allow-once", "allow-always", "deny"],
     });

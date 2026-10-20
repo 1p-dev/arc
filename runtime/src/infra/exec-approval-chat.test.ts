@@ -119,12 +119,18 @@ describe("the question in the operator's own chat", () => {
     expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual(["Once", "No"]);
   });
 
-  it("offers Always on a confirmed recursive forced delete like any other command", async () => {
+  it("offers Always on a confirmed recursive forced delete, saying what it keeps", async () => {
     const host = makeHost();
-    presentExecApprovalInChat(request({ recursiveForceDelete: true, command: "rm -rf build" }));
+    presentExecApprovalInChat(request({ recursiveForceDelete: true, programs: ["rm"], command: "rm -rf build" }));
     await flush();
     const sent = firstSend(host);
-    expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual(["Once", "Always", "No"]);
+    expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual([
+      "Once",
+      "Always allow rm",
+      "No",
+    ]);
+    expect(sent.text).toContain("Always lets main run rm in any form from now on without asking you.");
+    expect(sent.text).toContain("still needs main's own confirmation");
   });
 
   it("never gives buttons to a sender who is not the operator", () => {

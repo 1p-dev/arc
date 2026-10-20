@@ -94,7 +94,7 @@ describe("TelegramExecApprovalHandler", () => {
    */
   // Operator ruling 2026-10-20: a card for an rm -rf the agent has confirmed
   // offers Always like any other command.
-  it("asks a recursive forced delete as a delete, with Once, Always and No", async () => {
+  it("asks a recursive forced delete as a delete, with an Always that says what it keeps", async () => {
     const cfg = {
       agents: { list: [{ id: "main", identity: { name: "Nova" } }] },
       channels: {
@@ -124,7 +124,20 @@ describe("TelegramExecApprovalHandler", () => {
     const [, text, options] = sendMessage.mock.calls[0] ?? [];
     expect(text).toContain("Can Nova delete build/?");
     expect(text).toContain("Or reply /approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 once, always or no.");
-    expect(JSON.stringify(options)).toContain("/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-always");
+    expect(text).toContain(
+      "Always lets Nova run rm in any form from now on without asking you. A recursive forced delete still needs Nova's own confirmation, and the protected places can never be deleted.",
+    );
+    expect(options).toEqual(
+      expect.objectContaining({
+        buttons: [
+          [
+            { text: "Once", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-once" },
+            { text: "Always allow rm", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 allow-always" },
+            { text: "No", callback_data: "/approve 9f1c7d5d-b1fb-46ef-ac45-662723b65bb7 deny" },
+          ],
+        ],
+      }),
+    );
   });
 
   it("falls back to approver DMs when channel routing is unavailable", async () => {

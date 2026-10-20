@@ -51,6 +51,27 @@ export function programLabels(programs: readonly string[]): string[] {
   return labels;
 }
 
+export type ExecApprovalAlwaysChoice = { label: string; title: string; note?: string };
+
+/**
+ * How the Always answer is worded: a copy of `describeAlwaysChoice` in
+ * runtime/src/infra/exec-approval-reply.ts, pinned by the same parity test, so
+ * the card, the notifications panel, the chat buttons, Telegram and `/approve`
+ * all say the same. On a delete, Always keeps the program for good: rm in any
+ * form runs without asking from then on, while a recursive forced delete still
+ * needs the agent's own confirmation and the hard stops still apply.
+ */
+export function describeAlwaysChoice(facts: ExecApprovalQuestionFacts): ExecApprovalAlwaysChoice {
+  const who = facts.agentName?.trim() || "this agent";
+  const labels = joinInWords(programLabels(facts.programs ?? [])) || "this program";
+  const title = `Let ${who} use ${labels} from now on, with any arguments`;
+  if (facts.recursiveForceDelete !== true) return { label: "Always", title };
+  const note =
+    `Always lets ${who} run ${labels} in any form from now on without asking you. ` +
+    `A recursive forced delete still needs ${who}'s own confirmation, and the protected places can never be deleted.`;
+  return { label: `Always allow ${labels}`, title: note, note };
+}
+
 export function describeExecApprovalQuestion(facts: ExecApprovalQuestionFacts): string {
   const who = facts.agentName?.trim() || "this agent";
   if (facts.recursiveForceDelete === true) {

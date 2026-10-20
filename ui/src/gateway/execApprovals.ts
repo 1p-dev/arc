@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { joinInWords, programLabels } from "@/lib/execApprovalQuestion";
 import type { GatewayClient } from "./client";
 import { useGateway } from "./hooks";
 
@@ -30,26 +29,6 @@ export function describeAlwaysAllow(request: {
   const resolved = typeof request.resolvedPath === "string" ? request.resolvedPath.trim() : "";
   const program = resolved ? resolved.split(/[\\/]/).filter(Boolean).pop() : undefined;
   return { offered: true, ...(program ? { program } : {}) };
-}
-
-/**
- * How the Always choice is worded. On a card for a recursive forced delete the
- * question is about the delete ("Can Nova delete build/?"), but Always saves
- * the program, `rm`, for good, and the agent still confirms each delete itself
- * (coordinator, 2026-10-20). So that button says what it saves, "Always allow
- * rm", with the note beside it; every other card keeps the plain "Always".
- */
-export function describeAlwaysChoice(request: {
-  recursiveForceDelete?: boolean | null;
-  programs: readonly string[];
-  agentName?: string | null;
-}): { label: string; title: string; note?: string } {
-  const who = request.agentName?.trim() || "this agent";
-  const labels = joinInWords(programLabels(request.programs)) || "this program";
-  const title = `Let ${who} use ${labels} from now on, with any arguments`;
-  if (request.recursiveForceDelete !== true) return { label: "Always", title };
-  const note = `${who.charAt(0).toUpperCase()}${who.slice(1)} still confirms each delete itself.`;
-  return { label: `Always allow ${labels}`, title: `${title}. ${note}`, note };
 }
 
 /**

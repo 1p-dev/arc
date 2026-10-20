@@ -353,6 +353,7 @@ describe("exec approval forwarder", () => {
       request: {
         ...baseRequest.request,
         command: "rm -rf build/",
+        programs: ["rm"],
         recursiveForceDelete: true,
         deleteTargets: ["build/"],
         alwaysAllowPersists: true,
@@ -363,6 +364,9 @@ describe("exec approval forwarder", () => {
     const text = getFirstDeliveryText(deliver);
     expect(text).toContain("🔒 Can Nova delete build/?");
     expect(text).toContain("Reply /approve req-1 once, always or no.");
+    expect(text).toContain(
+      "Always lets Nova run rm in any form from now on without asking you. A recursive forced delete still needs Nova's own confirmation, and the protected places can never be deleted.",
+    );
   });
 
   it("says which answer was given, in the card's words", async () => {

@@ -56,6 +56,9 @@ function pythonCard(extra: Record<string, unknown> = {}) {
   });
 }
 
+const ALWAYS_RM_NOTE =
+  "Always lets Nova run rm in any form from now on without asking you. A recursive forced delete still needs Nova's own confirmation, and the protected places can never be deleted.";
+
 function rmCard(extra: Record<string, unknown> = {}) {
   return card({
     event: "requested",
@@ -111,8 +114,9 @@ describe("the approval card", () => {
 
   // Operator ruling 2026-10-20: the card a confirmed rm -rf raises (where the
   // mode asks the operator) offers Always like any other command. The
-  // coordinator's decision of the same day: that Always saves rm, not this
-  // delete, so the button says so and the agent's confirmation is named.
+  // coordinator's decision and the security review of the same day: that
+  // Always saves rm in any form, not this delete, so the button says so and the
+  // note says the agent still confirms and the hard stops still apply.
   it("asks about a recursive forced delete as a delete, and words Always as what it saves", () => {
     render(rmCard());
 
@@ -121,8 +125,8 @@ describe("the approval card", () => {
     expect(document.querySelector("[data-exec-approval-delete-warning]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Once" })).toBeInTheDocument();
     const always = screen.getByRole("button", { name: "Always allow rm" });
-    expect(always).toHaveAttribute("title", expect.stringContaining("Nova still confirms each delete itself."));
-    expect(screen.getByText("Nova still confirms each delete itself.")).toBeInTheDocument();
+    expect(always).toHaveAttribute("title", ALWAYS_RM_NOTE);
+    expect(screen.getByText(ALWAYS_RM_NOTE)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
   });
 

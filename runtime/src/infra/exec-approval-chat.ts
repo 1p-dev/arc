@@ -46,10 +46,11 @@ import {
 } from "./exec-approval-command-display.js";
 import {
   buildFence,
+  describeExecApprovalRequestAlways,
   describeExecApprovalRequestQuestion,
-  EXEC_APPROVAL_ANSWER_LABELS,
   EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE,
   execApprovalAllowedDecisions,
+  execApprovalAnswerLabels,
   resolveExecApprovalAgentName,
   type ExecApprovalReplyDecision,
 } from "./exec-approval-reply.js";
@@ -141,14 +142,17 @@ export function execApprovalChatButtonsApply(params: {
  * without the command's `[#hash]` reference (the buttons carry the id).
  */
 export function describeExecApprovalForChat(cfg: PlayerOneConfig, request: ExecApprovalRequest): string {
-  const question = describeExecApprovalRequestQuestion(
-    request.request,
-    resolveExecApprovalAgentName(cfg, request.request.agentId),
-  );
+  const agentName = resolveExecApprovalAgentName(cfg, request.request.agentId);
+  const question = describeExecApprovalRequestQuestion(request.request, agentName);
   const command = withoutExecApprovalCommandReference(resolveExecApprovalCommandDisplay(request.request).commandText);
   const lines = [`🔒 ${question}`, buildFence(command)];
   if (request.request.nodeId) {
     lines.push(`💻 ${request.request.nodeId}`);
+  }
+  // What an Always on a delete keeps, beside the button that offers it.
+  const alwaysNote = describeExecApprovalRequestAlways(request.request, agentName).note;
+  if (alwaysNote && execApprovalAllowedDecisions(request.request).includes("allow-always")) {
+    lines.push(alwaysNote);
   }
   return lines.join("\n\n");
 }
@@ -160,7 +164,7 @@ export function execApprovalChatButtons(request: ExecApprovalRequest): Interacti
       {
         type: "buttons",
         buttons: execApprovalAllowedDecisions(request.request).map((decision) => ({
-          label: EXEC_APPROVAL_ANSWER_LABELS[decision],
+          label: execApprovalAnswerLabels(request.request)[decision],
           value: execApprovalChoiceValue(request.id, decision),
           style: decision === "deny" ? ("danger" as const) : ("primary" as const),
         })),

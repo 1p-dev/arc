@@ -10,8 +10,10 @@ import { createChannelDirectoryAdapter } from "player-one/plugin-sdk/directory-r
 import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
+  describeExecApprovalRequestAlways,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
+  execApprovalAnswerLabels,
   resolveExecApprovalAgentName,
 } from "player-one/plugin-sdk/infra-runtime";
 import { resolveOutboundSendDep, type OutboundSendDeps } from "player-one/plugin-sdk/outbound-runtime";
@@ -388,6 +390,7 @@ export const telegramPlugin = createChatChannelPlugin({
       },
       buildPendingPayload: ({ cfg, request, nowMs }) => {
         const allowedDecisions = execApprovalAllowedDecisions(request.request);
+        const agentName = resolveExecApprovalAgentName(cfg, request.request.agentId);
         const payload = buildExecApprovalPendingReplyPayload({
           approvalId: request.id,
           approvalSlug: request.id.slice(0, 8),
@@ -398,13 +401,15 @@ export const telegramPlugin = createChatChannelPlugin({
           nodeId: request.request.nodeId ?? undefined,
           expiresAtMs: request.expiresAtMs,
           nowMs,
-          question: describeExecApprovalRequestQuestion(
-            request.request,
-            resolveExecApprovalAgentName(cfg, request.request.agentId),
-          ),
+          question: describeExecApprovalRequestQuestion(request.request, agentName),
           allowedDecisions,
+          alwaysNote: describeExecApprovalRequestAlways(request.request, agentName).note,
         });
-        const buttons = buildTelegramExecApprovalButtons(request.id, allowedDecisions);
+        const buttons = buildTelegramExecApprovalButtons(
+          request.id,
+          allowedDecisions,
+          execApprovalAnswerLabels(request.request),
+        );
         if (!buttons) {
           return payload;
         }

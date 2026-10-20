@@ -43,14 +43,18 @@ import {
   APPROVAL_EXPIRES_SOON_MS,
   approvalProgramsOf,
   describeAlwaysAllow,
-  describeAlwaysChoice,
   expiredApprovalMessage,
   readStringList,
   resolveExecApproval,
   type ExecApprovalDecision,
 } from "@/gateway/execApprovals";
 import { useGateway } from "@/gateway/hooks";
-import { describeExecApprovalQuestion, programLabels, joinInWords } from "@/lib/execApprovalQuestion";
+import {
+  describeAlwaysChoice,
+  describeExecApprovalQuestion,
+  programLabels,
+  joinInWords,
+} from "@/lib/execApprovalQuestion";
 import { isPermissionMode, permissionTabPath, type PermissionModeChoice } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";

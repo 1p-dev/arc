@@ -5,8 +5,10 @@ import type { EventFrame } from "player-one/plugin-sdk/gateway-runtime";
 import { resolveExecApprovalCommandDisplay } from "player-one/plugin-sdk/infra-runtime";
 import {
   buildExecApprovalPendingReplyPayload,
+  describeExecApprovalRequestAlways,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
+  execApprovalAnswerLabels,
   resolveExecApprovalAgentName,
   type ExecApprovalPendingReplyParams,
 } from "player-one/plugin-sdk/infra-runtime";
@@ -274,6 +276,7 @@ export class TelegramExecApprovalHandler {
     }
 
     const allowedDecisions = execApprovalAllowedDecisions(request.request);
+    const agentName = resolveExecApprovalAgentName(this.opts.cfg, request.request.agentId);
     const payloadParams: ExecApprovalPendingReplyParams = {
       approvalId: request.id,
       approvalSlug: request.id.slice(0, 8),
@@ -284,14 +287,16 @@ export class TelegramExecApprovalHandler {
       nodeId: request.request.nodeId ?? undefined,
       expiresAtMs: request.expiresAtMs,
       nowMs: this.nowMs(),
-      question: describeExecApprovalRequestQuestion(
-        request.request,
-        resolveExecApprovalAgentName(this.opts.cfg, request.request.agentId),
-      ),
+      question: describeExecApprovalRequestQuestion(request.request, agentName),
       allowedDecisions,
+      alwaysNote: describeExecApprovalRequestAlways(request.request, agentName).note,
     };
     const payload = buildExecApprovalPendingReplyPayload(payloadParams);
-    const buttons = buildTelegramExecApprovalButtons(request.id, allowedDecisions);
+    const buttons = buildTelegramExecApprovalButtons(
+      request.id,
+      allowedDecisions,
+      execApprovalAnswerLabels(request.request),
+    );
     const sentMessages: PendingMessage[] = [];
 
     for (const target of resolvedTargets) {

@@ -46,7 +46,6 @@ import { useGateway } from "@/gateway/hooks";
 import {
   approvalProgramsOf,
   describeAlwaysAllow,
-  describeAlwaysChoice,
   expiredApprovalMessage,
   useExecApprovals,
   type ExecApprovalRequest,
@@ -58,7 +57,7 @@ import {
   setSiteMode,
   type ExecApprovalsSnapshot,
 } from "@/gateway/execPermissions";
-import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
+import { describeAlwaysChoice, describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import {
   PERMISSION_MODES,
   PERMISSION_MODE_DESCRIPTIONS,

@@ -31,6 +31,8 @@ export type ExecApprovalPendingReplyParams = {
   question?: string;
   /** The answers this card offers; Once, Always and No unless Always cannot be kept. */
   allowedDecisions?: readonly ExecApprovalReplyDecision[];
+  /** What an Always on a delete keeps (`describeAlwaysChoice`), said under the answers when Always is one. */
+  alwaysNote?: string;
 };
 
 // -- The question -------------------------------------------------------------
@@ -192,6 +194,63 @@ export const EXEC_APPROVAL_ANSWER_LABELS: Readonly<Record<ExecApprovalReplyDecis
   deny: "No",
 };
 
+// -- The Always answer -----------------------------------------------------------
+
+export type ExecApprovalAlwaysChoice = {
+  /** The button: "Always", or on a delete what it saves, "Always allow rm". */
+  label: string;
+  /** The longer words a button's tooltip carries. */
+  title: string;
+  /** On a delete, what Always keeps, said beside the answers on every surface. */
+  note?: string;
+};
+
+/**
+ * How the Always answer is worded, the one owner for every surface: the web
+ * card and the notifications panel (the UI copy in
+ * ui/src/lib/execApprovalQuestion.ts, pinned by
+ * exec-approval-question.ui-parity.test.ts), the chat buttons, Telegram's
+ * buttons and `/approve`.
+ *
+ * On a card for a recursive forced delete the question names the delete, but
+ * Always keeps the program for good: from then on the agent runs `rm` in any
+ * form without asking the operator, while a recursive forced delete still
+ * needs the agent's own confirmation and the hard stops still apply
+ * (operator and security review, 2026-10-20). So that Always says what it
+ * saves, and the note says the rest.
+ */
+export function describeAlwaysChoice(facts: ExecApprovalQuestionFacts): ExecApprovalAlwaysChoice {
+  const who = facts.agentName?.trim() || "this agent";
+  const labels = joinInWords(programLabels(facts.programs ?? [])) || "this program";
+  const title = `Let ${who} use ${labels} from now on, with any arguments`;
+  if (facts.recursiveForceDelete !== true) {
+    return { label: "Always", title };
+  }
+  const note =
+    `Always lets ${who} run ${labels} in any form from now on without asking you. ` +
+    `A recursive forced delete still needs ${who}'s own confirmation, and the protected places can never be deleted.`;
+  return { label: `Always allow ${labels}`, title: note, note };
+}
+
+/** The Always wording for a request, as the gate described it. */
+export function describeExecApprovalRequestAlways(
+  request: ExecApprovalQuestionRequest,
+  agentName?: string,
+): ExecApprovalAlwaysChoice {
+  return describeAlwaysChoice({
+    agentName,
+    programs: execApprovalProgramsOf(request),
+    recursiveForceDelete: request.recursiveForceDelete,
+  });
+}
+
+/** Each answer's label for one request: "Once", the request's Always, "No". */
+export function execApprovalAnswerLabels(
+  request: ExecApprovalQuestionRequest,
+): Readonly<Record<ExecApprovalReplyDecision, string>> {
+  return { ...EXEC_APPROVAL_ANSWER_LABELS, "allow-always": describeExecApprovalRequestAlways(request).label };
+}
+
 /** "/approve <id> once, always or no", for a surface without buttons. */
 export function describeExecApprovalReplyCommand(
   approvalCommandId: string,
@@ -273,6 +332,10 @@ export function buildExecApprovalPendingReplyPayload(params: ExecApprovalPending
   lines.push(params.question?.trim() || "Can this agent run this command?");
   lines.push(buildFence(params.command, "sh"));
   lines.push(`Or reply ${describeExecApprovalReplyCommand(approvalCommandId, allowedDecisions)}.`);
+  const alwaysNote = params.alwaysNote?.trim();
+  if (alwaysNote && allowedDecisions.includes("allow-always")) {
+    lines.push(alwaysNote);
+  }
 
   return {
     text: lines.join("\n\n"),

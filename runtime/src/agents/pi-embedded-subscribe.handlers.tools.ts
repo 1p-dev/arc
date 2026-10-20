@@ -5,6 +5,7 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
+  describeExecApprovalRequestAlways,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
   resolveExecApprovalAgentName,
@@ -301,6 +302,10 @@ async function emitToolResultOutput(params: {
             resolveExecApprovalAgentName(ctx.params.config, approvalPending.facts.agentId),
           ),
           allowedDecisions: execApprovalAllowedDecisions(approvalPending.facts),
+          alwaysNote: describeExecApprovalRequestAlways(
+            approvalPending.facts,
+            resolveExecApprovalAgentName(ctx.params.config, approvalPending.facts.agentId),
+          ).note,
         }),
       );
       ctx.state.deterministicApprovalPromptSent = true;
