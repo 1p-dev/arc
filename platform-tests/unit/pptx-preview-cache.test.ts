@@ -5,8 +5,9 @@ import { basename, extname, join } from "node:path";
 
 // Counts the work directories the service makes: one is made only when a deck
 // is copied for conversion, so the count is how many times a request fell
-// through the cache to a copy. The real mkdtemp still runs.
-const mkdtempCalls = vi.hoisted(() => ({ count: 0 }));
+// through the cache to a copy. The real mkdtemp still runs, unless `failNext`
+// asks for that many work-directory creations to fail as a full volume would.
+const mkdtempCalls = vi.hoisted(() => ({ count: 0, failNext: 0 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -15,6 +16,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     mkdtemp: ((...args: Parameters<typeof actual.mkdtemp>) => {
       if (typeof args[0] === "string" && basename(args[0] as string).startsWith(".work-")) {
         mkdtempCalls.count += 1;
+        if (mkdtempCalls.failNext > 0) {
+          mkdtempCalls.failNext -= 1;
+          return Promise.reject(
+            Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }),
+          );
+        }
       }
       return (actual.mkdtemp as (...a: unknown[]) => unknown)(...args);
     }) as typeof actual.mkdtemp,
@@ -32,6 +39,7 @@ const tempRoots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   mkdtempCalls.count = 0;
+  mkdtempCalls.failNext = 0;
   await Promise.all(tempRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -157,6 +165,30 @@ describe("the PowerPoint preview caps concurrent conversions", () => {
     expect(runner).toHaveBeenCalledTimes(1);
     // One work directory for the five concurrent requests: the copy was shared.
     expect(mkdtempCalls.count).toBe(1);
+  });
+});
+
+describe("a conversion slot is given back when the work directory cannot be made", () => {
+  it("still converts a cold deck after mkdtemp has failed as many times as there are slots", async () => {
+    const decks = await Promise.all(
+      ["deck one", "deck two", "deck three"].map((content) => deckRoot(content)),
+    );
+    const service = createPptxPreviewService({
+      sofficePath: "/opt/lo/soffice",
+      cacheRoot: decks[0]!.cacheRoot,
+      maxConcurrent: 2,
+      runner: producingRunner(),
+    });
+    // The volume is full for the first two copies (ENOSPC), as an agent filling the state volume would make it.
+    mkdtempCalls.failNext = 2;
+    for (const deck of decks.slice(0, 2)) {
+      await expect(service.renderPdf({ root: deck.root, path: deck.input })).rejects.toThrow(
+        /ENOSPC/,
+      );
+    }
+    // Space is back: a third, cold deck converts rather than finding both slots still taken.
+    const third = decks[2]!;
+    expect((await service.renderPdf({ root: third.root, path: third.input })).kind).toBe("pdf");
   });
 });
 

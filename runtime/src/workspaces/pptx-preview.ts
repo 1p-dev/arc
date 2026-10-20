@@ -259,8 +259,12 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
       throw new PreviewBusy("Too many PowerPoint previews are converting at once");
     }
     running += 1;
-    const workDir = await mkdtemp(join(cacheRoot, ".work-"));
+    // The slot goes back in the `finally` whatever fails, mkdtemp included: a
+    // full or over-quota volume (ENOSPC, EDQUOT) or a full descriptor table
+    // must not leave it taken, or every cold preview answers 503 until restart.
+    let workDir: string | undefined;
     try {
+      workDir = await mkdtemp(join(cacheRoot, ".work-"));
       const deck = join(workDir, officeSourceName(extension));
       let key: string;
       try {
@@ -279,7 +283,9 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
       return { kind: "pdf", path: cachePath, key };
     } finally {
       running -= 1;
-      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+      if (workDir) {
+        await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+      }
     }
   }
 
