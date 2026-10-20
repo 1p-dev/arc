@@ -156,6 +156,8 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   'head -c "$output" -- "$work/out"',
 ].join("\n");
 
+export const SANDBOX_CONVERSION_ABORTED = "document_extraction_aborted";
+
 export const SANDBOXED_CONVERSION_REFUSED =
   "document_extraction_refused: this agent is sandboxed, so its documents are converted only inside its sandbox, and this call has no sandbox to convert in";
 
@@ -240,7 +242,7 @@ export async function convertDocumentInSandbox(params: {
       );
     }
     if (params.signal?.aborted) {
-      throw new Error("document_extraction_aborted", { cause: error });
+      throw new Error(SANDBOX_CONVERSION_ABORTED, { cause: error });
     }
     if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
       throw new Error("document_extraction_timed_out", { cause: error });

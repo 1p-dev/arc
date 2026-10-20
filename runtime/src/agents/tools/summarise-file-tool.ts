@@ -595,6 +595,7 @@ async function prepareSource(
         agentKey: conversion.agentKey,
         cacheKey: [conversion.agentKey, sourcePath, raw.reader.size, raw.reader.mtimeMs ?? ""].join("\0"),
         convert: () => convertDocumentInSandbox({ run: conversion.run, sourcePath, rootPath, extension, signal }),
+        signal,
       });
       await fs.writeFile(extractedPath, markdown, { flag: "wx", mode: 0o600 });
     } else {
