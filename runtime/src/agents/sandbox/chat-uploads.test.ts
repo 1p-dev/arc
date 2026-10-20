@@ -247,6 +247,48 @@ describe("a jailed agent's chat uploads", () => {
   });
 });
 
+describe("the operator's web uploads in a jailed agent's workspace", () => {
+  const PLAN = "the operator's draft price list, not for customers";
+
+  function operatorAttaches(relative: string): string {
+    const file = path.join(agentWorkspace, ...relative.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, PLAN);
+    return file;
+  }
+
+  it.each([
+    ["the path the web chat chose", "attachments/2026/oct/20/price-list.txt"],
+    ["a ./ prefix", "./attachments/2026/oct/20/price-list.txt"],
+    ["a traversal", "KNOWLEDGE/../attachments/2026/oct/20/price-list.txt"],
+    ["a large voice note's transcript", "attachments/transcripts/delivery-1.md"],
+  ])("are not readable from a visitor's chat: %s", async (_label, spelling) => {
+    operatorAttaches("attachments/2026/oct/20/price-list.txt");
+    operatorAttaches("attachments/transcripts/delivery-1.md");
+    await visitorSends(CHAT_B, receivedFile("receipt---0002.txt", "chat B's own receipt"));
+
+    const answer = await readAs(CHAT_B, spelling);
+
+    expect(answer).not.toContain(PLAN);
+    expect(answer).toMatch(/THREW: Sandbox FS error \(ENOENT\)/);
+  });
+
+  it("are neither listed nor found by search, by name or content, and stay on disk", async () => {
+    const file = operatorAttaches("attachments/2026/oct/20/price-list.txt");
+    const { bridge } = await toolsOf(CHAT_B);
+
+    expect(await bridge.listFiles!({ dir: "attachments", cwd: agentWorkspace, maxFiles: 100 })).toEqual([]);
+    expect(await searchAs(CHAT_B, "price")).toEqual([]);
+    expect(fs.readFileSync(file, "utf8")).toBe(PLAN);
+  });
+
+  it("leave a knowledge folder that happens to be called attachments readable", async () => {
+    operatorAttaches("KNOWLEDGE/attachments/brochure.txt");
+
+    expect(await readAs(CHAT_B, "KNOWLEDGE/attachments/brochure.txt")).toContain(PLAN);
+  });
+});
+
 describe("a symlink in a jailed agent's workspace", () => {
   /**
    * Links planted where a converter running as the jail's user could plant

@@ -4,8 +4,6 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { resolveChatUploadLimits, type ChatUploadLimits } from "./chat-upload-quota.js";
-import type { SandboxFsBridge } from "./fs-bridge.js";
-import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
 
 /**
  * A jailed agent's uploads: one folder per chat, and each chat sees only its own
@@ -33,11 +31,27 @@ import { hidePathsFromFsBridge } from "./hidden-paths-bridge.js";
  * THE BOUNDARY. All of an agent's chats share one jail (`scope: "agent"`), so
  * every chat's folder is on the jail's disk; what keeps them apart is the fs
  * bridge, the only way a jailed agent reaches a file (it has no shell).
- * `hideOtherChatsUploads` wraps the bridge of a jailed run so that, under
+ * `hideOtherChatsUploads` (`./chat-uploads-bridge.ts`) wraps the bridge of a
+ * jailed run so that, under
  * `media/inbound/`, only the run's own chat's folder exists. That also hides
  * the flat files the shared folder held before this change from every chat:
  * they stay on disk, untouched, and the owner still sees them, but no chat's
  * agent can list or read them.
+ *
+ * THE OPERATOR'S WEB UPLOADS ARE NO VISITOR'S. A file attached in the web chat
+ * lands under `attachments/` of the agent's workspace (the browser picks
+ * `attachments/<year>/<month>/<day>/`), and for a jailed agent that is the
+ * tree its jail mirrors. Only the operator writes there, so the whole of it is
+ * hidden from every jailed run, with no exception for "files this chat's
+ * manifest names": a manifest is text in the transcript, which a channel
+ * visitor can type, and honouring it would mean re-reading the transcript on
+ * every run. The cost: in the operator's own web chat with a public agent, a
+ * document they attach cannot be opened by the agent's file tools (pictures
+ * and voice notes still reach it, read on the host before the run). Placing a
+ * web upload in the chat's own folder instead would need the browser to upload
+ * into a folder only the server can name, a change to the upload protocol.
+ * This rule is anchored at the workspace root (`attachments/` is a common
+ * folder name), which needs the mounts' roots, asked of the bridge itself.
  *
  * WHAT THIS DOES NOT COVER, stated rather than implied. The jail is one Unix
  * user per agent, so code that escaped the tools into a shell as that user
@@ -94,14 +108,22 @@ export function isAnotherChatsUpload(resolvedPath: string | null | undefined, ow
   return false;
 }
 
-/** The fs bridge of a jailed run, on which only the run's own chat's uploads exist. */
-export function hideOtherChatsUploads(bridge: SandboxFsBridge, sessionKey: string): SandboxFsBridge {
-  const ownFolder = chatUploadFolderName(sessionKey);
-  return hidePathsFromFsBridge(bridge, (resolved) =>
-    [resolved.relativePath, resolved.containerPath, resolved.hostPath].some((candidate) =>
-      isAnotherChatsUpload(candidate, ownFolder),
-    ),
-  );
+/** The operator's web-chat uploads (`attachments/`), hidden whole from a jailed run. */
+const OPERATOR_UPLOADS_ROOT = "attachments";
+
+/**
+ * Is this workspace-relative path in an area a jailed chat never reads: the
+ * operator's web uploads? The folder itself is not hidden, only what is in it.
+ */
+export function isOutsideJailedChatAreas(workspaceRelative: string | null): boolean {
+  if (workspaceRelative === null) {
+    return false;
+  }
+  const segments = workspaceRelative
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((segment) => segment !== "" && segment !== ".");
+  return segments.length > 1 && segments[0]?.toLowerCase() === OPERATOR_UPLOADS_ROOT;
 }
 
 /**

@@ -10,7 +10,7 @@ import { syncSkillsToWorkspace } from "../skills.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR } from "../workspace.js";
 import { requireSandboxBackendFactory } from "./backend.js";
 import { ensureSandboxBrowser } from "./browser.js";
-import { hideOtherChatsUploads } from "./chat-uploads.js";
+import { hideOtherChatsUploads } from "./chat-uploads-bridge.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 import { createSandboxFsBridge } from "./fs-bridge.js";
 import { maybePruneSandboxes } from "./prune.js";
@@ -215,7 +215,7 @@ export async function resolveSandboxContext(params: {
     backend.createFsBridge?.({ sandbox: sandboxContext }) ?? createSandboxFsBridge({ sandbox: sandboxContext }),
   );
   sandboxContext.fsBridge = isAgentJailed(resolved.runtime.agentId)
-    ? hideOtherChatsUploads(fsBridge, rawSessionKey)
+    ? hideOtherChatsUploads(fsBridge, rawSessionKey, [workspaceDir, agentWorkspaceDir])
     : fsBridge;
 
   return sandboxContext;

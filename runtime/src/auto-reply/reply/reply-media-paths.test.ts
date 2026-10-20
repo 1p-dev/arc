@@ -90,6 +90,7 @@ describe("createReplyMediaPathNormalizer", () => {
       "media/inbound/old-upload---0003.pdf",
       `media/inbound/${chatUploadFolderName(chatB)}/receipt---0002.pdf`,
       "KNOWLEDGE/brochure.pdf",
+      "attachments/2026/oct/20/operator-plan.pdf",
     ];
 
     const normalizeFor = async (sessionKey: string) => {
@@ -98,7 +99,7 @@ describe("createReplyMediaPathNormalizer", () => {
       return (await normalize({ mediaUrls: media() })).mediaUrls;
     };
 
-    it("sends only its own chat's uploads, dropping another chat's and the old shared folder's", async () => {
+    it("sends only its own chat's uploads, dropping another chat's, the old shared folder's and the operator's", async () => {
       jailedAgents.add("visitors");
 
       expect(await normalizeFor(chatB)).toEqual([
@@ -108,7 +109,7 @@ describe("createReplyMediaPathNormalizer", () => {
     });
 
     it("leaves an agent that is not jailed sending every file it names, as before", async () => {
-      expect(await normalizeFor(chatB)).toHaveLength(4);
+      expect(await normalizeFor(chatB)).toHaveLength(5);
     });
   });
 });

@@ -5,7 +5,11 @@ import { resolvePathFromInput } from "../../agents/path-policy.js";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
 import { assertMediaNotDataUrl, resolveSandboxedMediaSource } from "../../agents/sandbox-paths.js";
 import { ensureSandboxWorkspaceForSession } from "../../agents/sandbox.js";
-import { chatUploadFolderName, isAnotherChatsUpload } from "../../agents/sandbox/chat-uploads.js";
+import {
+  chatUploadFolderName,
+  isAnotherChatsUpload,
+  isOutsideJailedChatAreas,
+} from "../../agents/sandbox/chat-uploads.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { ReplyPayload } from "../types.js";
@@ -48,11 +52,11 @@ export function createReplyMediaPathNormalizer(params: {
       params.sessionKey && isAgentJailed(resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg }))
         ? { ownFolder: chatUploadFolderName(params.sessionKey) }
         : null;
-    return (
-      jailedChat !== null &&
-      isPathInside(sandboxRoot, resolved) &&
-      isAnotherChatsUpload(path.relative(sandboxRoot, resolved), jailedChat.ownFolder)
-    );
+    if (jailedChat === null || !isPathInside(sandboxRoot, resolved)) {
+      return false;
+    }
+    const workspaceRelative = path.relative(sandboxRoot, resolved);
+    return isAnotherChatsUpload(workspaceRelative, jailedChat.ownFolder) || isOutsideJailedChatAreas(workspaceRelative);
   };
 
   const resolveSandboxRoot = async (): Promise<string | undefined> => {
@@ -81,10 +85,11 @@ export function createReplyMediaPathNormalizer(params: {
         media,
         sandboxRoot,
       });
-      // A jailed agent sends only its own chat's uploads: the host reads this
-      // path, past the jail's fs bridge, so the bridge's per-chat rule is
-      // applied here too (`agents/sandbox/chat-uploads.ts`). Dropped, as a
-      // source that does not resolve is.
+      // A jailed agent sends only its own chat's uploads, never the
+      // operator's web uploads: the host reads this path, past the jail's fs
+      // bridge, so the bridge's rules are applied here too
+      // (`agents/sandbox/chat-uploads.ts`). Dropped, as a source that does
+      // not resolve is.
       return isOtherChatsUploadForThisChat(resolved, sandboxRoot) ? "" : resolved;
     }
     if (!isLikelyLocalMediaSource(media)) {
