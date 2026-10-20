@@ -421,7 +421,10 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
  * quoted `echo` asks once more than it needs to, which is the side to err on
  * for this one command. A line continuation (`rm -r \` and `-f dir` on the
  * next line) is joined first, and a redirection between the flags
- * (`rm 2>/dev/null -rf dir`) is stepped over.
+ * (`rm 2>/dev/null -rf dir`) is stepped over. Only `rm`'s own words count: the
+ * flags are read up to the end of its command (`;`, `&`, `|`, a bracket or a
+ * new line), so `rm a.txt; ls -rf` or `rm -r x; rm -f y` is no forced delete
+ * (until 2026-10-20 every later flag on the line counted).
  *
  * The quote and escape characters are removed before tokenising, not split on,
  * so a name split by them (`r""m`, `'r'm`, `\rm`, `"rm"`) is still read as `rm`.
@@ -439,9 +442,15 @@ function stripParameterDefaults(text: string): string {
 }
 
 export function mentionsRecursiveForceDelete(command: string): boolean {
-  const pieces = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, ""))
-    .split(/[\s;&|()]+/u)
-    .filter(Boolean);
+  // `&` and `|` end a command unless they belong to a redirection (`2>&1`, `&>`, `>|`).
+  const commands = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "")).split(
+    /(?<![<>])[&|](?!>)|[;()\n]/u,
+  );
+  return commands.some((text) => commandMentionsRecursiveForceDelete(text.split(/\s+/u).filter(Boolean)));
+}
+
+/** One command's words: an `rm` among them whose own following words make it recursive and forced. */
+function commandMentionsRecursiveForceDelete(pieces: readonly string[]): boolean {
   for (const [index, token] of pieces.entries()) {
     if (programNameOf(token) !== "rm") {
       continue;
@@ -478,56 +487,11 @@ export function mentionsRecursiveForceDelete(command: string): boolean {
 }
 
 /**
- * A weaker recursive-delete signal for a command whose exact shape the parser
- * refused (a subshell, `$'...'`, a trailing `&`), or whose program word is
- * dynamic, or whose here-document feeds a shell: the only remaining reading is
- * the text, and Everything's one gate is this scan. It fires when a recursive
- * forced `rm` could be there: the flags anywhere on the line make one (both a
- * recursive and a force flag, as `isRecursiveForceDelete` judges), together
- * with an `rm` token or an expansion or brace that could spell one; or a literal
- * `rm` beside an expansion or brace that could supply the flags.
- *
- * The hint may hide in an assignment value (`f=-rf`), a parameter default
- * (`${c:-rm}`, reduced to its word) or a here-string (`<<< 'rm:-rf'`), so quote
- * and escape characters are removed (so `r""m`, `\rm` read as `rm`), the
- * expansion punctuation that glues tokens becomes spaces, and the value
- * separators `=` and `:` are split on. `$c` becomes the token `c`, so it never
- * reads as `rm` itself; `hasExpansion` is read from the raw line. A lone
- * recursive flag (`-r`, `--reload`) is not a forced delete, so `time "$PY" -r`
- * and a `--recursive`-prefixed option that is not `--recursive` do not fire.
- * Kept narrow: a plain `(cd x && rm file.txt)` has no forcing flag and no
- * expansion, so it does not fire.
- */
-export function looksLikeRecursiveDelete(command: string): boolean {
-  const cleaned = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"\\]/gu, "")).replace(
-    /[$`{}]/gu,
-    " ",
-  );
-  // Split on whitespace and shell operators only, not on `=` or `:`: those
-  // separate an assignment's name from its value, but they also sit inside URLs
-  // and paths (`?q=-rf`, `a:b`), which must not read as flags. An assignment's
-  // value is expanded separately, so `f=-rf` still exposes `-rf`.
-  const pieces = cleaned.split(/[\s;&|()<>,]+/u).flatMap((token) => {
-    const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=(.*)$/su.exec(token);
-    return assignment ? [token, ...assignment[1].split(/\s+/u).filter(Boolean)] : [token];
-  });
-  const hasRm = pieces.some((token) => programNameOf(token) === "rm");
-  const hasExpansion = /[$`{]/u.test(command);
-  // A glob in a flag can expand to a forcing flag (`-[r]f` -> `-rf`), so glob
-  // metacharacters are dropped from flag tokens before they are judged.
-  const flags = pieces
-    .filter((token) => token.startsWith("-") && token !== "-")
-    .map((flag) => flag.replace(/[[\]*?]/gu, ""));
-  const recursiveForce = isRecursiveForceDelete(["rm", ...flags]);
-  return (recursiveForce && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
-}
-
-/**
  * A program word whose value the parse cannot pin, so what runs is decided when
  * the line runs: it came from an expansion (`$c`, `${c}`, a backquote) or a
  * brace list (`{rm,-rf,zz}`). The recursive-delete gate treats such a word as
- * a dynamic program, wherever it sits, and then reads the whole line for a
- * recursive hint (`looksLikeRecursiveDelete`).
+ * a dynamic program, wherever it sits, and then reads each simple command whose
+ * program is or could be `rm` (agents/exec-confirm/loose-delete-scan.ts).
  */
 export function isDynamicProgramWord(word: string): boolean {
   return /[$`]/u.test(word) || /\{[^}]*(?:,|\.\.)[^}]*\}/u.test(word);
@@ -688,17 +652,17 @@ function isLookupInvocation(name: string, next: string): boolean {
 }
 
 /**
- * The program word an effective argv runs, past the launcher wrappers above and
- * their options; undefined if it names none (a bare assignment, or a lookup like
- * `command -v X`).
+ * Where the program word an effective argv runs sits, past the launcher wrappers
+ * above and their options; -1 if it names none (a bare assignment, or a lookup
+ * like `command -v X`).
  */
-function effectiveProgramWord(argv: readonly string[]): string | undefined {
+export function effectiveProgramIndex(argv: readonly string[]): number {
   let i = 0;
   while (i < argv.length) {
     const raw = argv[i] ?? "";
     const name = programNameOf(raw);
     if (isLookupInvocation(name, argv[i + 1] ?? "")) {
-      return undefined;
+      return -1;
     }
     const wrapper = LAUNCHER_WRAPPERS[name];
     if (wrapper) {
@@ -728,9 +692,15 @@ function effectiveProgramWord(argv: readonly string[]): string | undefined {
       i += 1;
       continue;
     }
-    return raw;
+    return i;
   }
-  return undefined;
+  return -1;
+}
+
+/** The program word an effective argv runs; undefined when it names none. */
+function effectiveProgramWord(argv: readonly string[]): string | undefined {
+  const index = effectiveProgramIndex(argv);
+  return index < 0 ? undefined : argv[index];
 }
 
 /**

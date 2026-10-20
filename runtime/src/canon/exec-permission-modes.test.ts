@@ -23,7 +23,6 @@ import {
   isRecursiveForceDelete,
   LAUNCHER_WRAPPERS,
   launcherOptionWords,
-  looksLikeRecursiveDelete,
   mentionsRecursiveForceDelete,
   permissionFileNamedBy,
   recursiveForceDeleteTargets,
@@ -268,25 +267,10 @@ describe("the one thing Everything asks about (section 4)", () => {
   });
 });
 
+// The loose scan for lines the parse cannot judge moved to the confirm class on
+// 2026-10-20 (agents/exec-confirm/loose-delete-scan.ts), with its cases, in
+// agents/exec-confirm/recursive-force-delete.test.ts.
 describe("the recursive forced delete under Everything (second review)", () => {
-  it.each([
-    "rm -rf zz &",
-    "(rm -rf zz)",
-    "{rm,cp} -rf zz",
-    "rm --rec --forc zz",
-    "$'\\x72m' -rf zz",
-    "rm -rf $(echo zz) &",
-  ])("looksLikeRecursiveDelete flags %j when the parse is refused", (command) => {
-    expect(looksLikeRecursiveDelete(command)).toBe(true);
-  });
-
-  it.each(["(cd x && rm file.txt)", "(echo hi)", "cat file.txt &", "(ls -la)", "rm file.txt &"])(
-    "looksLikeRecursiveDelete does not flag %j",
-    (command) => {
-      expect(looksLikeRecursiveDelete(command)).toBe(false);
-    },
-  );
-
   it("segmentMayRecursivelyForceDelete catches rm with a dynamic arg and a dynamic program with a recursive flag", () => {
     // A dynamic argument to rm could be `-rf`.
     expect(segmentMayRecursivelyForceDelete(["rm", "$f", "zz"], { argDynamic: true })).toBe(true);
@@ -299,35 +283,6 @@ describe("the recursive forced delete under Everything (second review)", () => {
 });
 
 describe("a dynamic program word and a hidden recursive hint under Everything (follow-up)", () => {
-  // The flag or the program name hides in an assignment value or a parameter
-  // default, and the program word is dynamic, so the parsed argv carries no
-  // literal recursive flag. The loose scan must still see the hint.
-  it.each([
-    "c=rm; f=-rf; $c $f zz",
-    "c=rm; f=-r; $c ${f}f zz",
-    "cmd=rm; args=-rf; $cmd $args zz",
-    "P=rm; F=-rf; $P $F zz",
-    "c=rm; f=--recursive; g=--force; $c $f $g zz",
-    "c=rm; f=--rec; g=--forc; $c $f $g zz",
-    "c=rm; $c file.txt",
-    "${c:-rm} ${f:--rf} zz",
-    "read c f <<< 'rm -rf'; $c $f zz",
-  ])("looksLikeRecursiveDelete flags %j", (command) => {
-    expect(looksLikeRecursiveDelete(command)).toBe(true);
-  });
-
-  // A dynamic program word with no recursive hint of any kind must not flag,
-  // or a plain Everything command would ask.
-  it.each([
-    "cmd=ls; $cmd -la",
-    "p=python3; $p a.py",
-    "$EDITOR notes.txt",
-    "c=cat; f=notes.txt; $c $f",
-    "${prog:-ls} -la",
-  ])("looksLikeRecursiveDelete does not flag %j", (command) => {
-    expect(looksLikeRecursiveDelete(command)).toBe(false);
-  });
-
   it("isDynamicProgramWord recognises an expansion or a brace list, not a literal", () => {
     for (const dynamic of ["$c", "${c}", "`echo rm`", "pa$u", "{rm,-rf,zz}", "{a..c}"]) {
       expect(isDynamicProgramWord(dynamic)).toBe(true);
@@ -352,41 +307,6 @@ describe("a dynamic program word and a hidden recursive hint under Everything (f
 });
 
 describe("the independent review's round-4 findings", () => {
-  // D1: quote and escape characters are removed, not turned into spaces, so a
-  // split rm still reads as rm; only `$`, `{`, `}` and the backquote become
-  // spaces.
-  it.each(['c=r""m; f=-rf; $c $f zz', "c=\\rm; f=-rf; $c $f zz", "c='r'm; f=-rf; $c $f zz"])(
-    "looksLikeRecursiveDelete still reads a quote- or escape-split rm in %j",
-    (command) => {
-      expect(looksLikeRecursiveDelete(command)).toBe(true);
-    },
-  );
-
-  // D3: a lone recursive flag is not a forced delete, and a default word or a
-  // URL query must not read as a flag, so these common lines do not fire.
-  it.each([
-    'time "$PY" bench.py',
-    '"$PY" x.py --resume',
-    'nice -n 10 "$PY" x.py --reload',
-    "$node -r ./reg.js app.js",
-    'curl -s "$URL?q=-rf" -o out.html',
-    'docker run --rm -v "$PWD":/app img',
-    "git log --format=%rf -n 3",
-    "grep -rf patterns.txt .",
-    "${X:-production} deploy",
-    'command -v "$x"',
-  ])("looksLikeRecursiveDelete does not flag %j", (command) => {
-    expect(looksLikeRecursiveDelete(command)).toBe(false);
-  });
-
-  // A3 / bracket glob: a `[...]` in a flag can expand to `-rf`.
-  it.each(["rm -[r]f zz", "rm -r[f] zz", "c=rm; $c -[r]f zz"])(
-    "looksLikeRecursiveDelete flags a bracket-glob forcing flag in %j",
-    (command) => {
-      expect(looksLikeRecursiveDelete(command)).toBe(true);
-    },
-  );
-
   it("segmentHasDynamicProgramWord skips valued launcher options and lookups", () => {
     // A valued option's value is not the program (`sudo -u root $c`).
     expect(segmentHasDynamicProgramWord(["sudo", "-u", "root", "$c", "-rf"])).toBe(true);
@@ -486,6 +406,9 @@ describe("mentionsRecursiveForceDelete", () => {
     "rm build -rf",
     "rm build -f -r",
     "rm --rec --forc build",
+    // A redirection's `&` is no end of the command.
+    "rm -r 2>&1 -f build",
+    "rm -r &>/dev/null -f build",
   ])("finds it in %j", (command) => {
     expect(mentionsRecursiveForceDelete(command)).toBe(true);
   });
@@ -497,6 +420,18 @@ describe("mentionsRecursiveForceDelete", () => {
       expect(mentionsRecursiveForceDelete(command)).toBe(false);
     },
   );
+
+  // mai, 2026-10-20: only rm's own words are its flags. Until then every flag
+  // after an rm on the line counted, another program's included.
+  it.each([
+    "rm a.txt; ls -rf",
+    "rm -r x; rm -f y",
+    "rm notes.txt && curl -fsS https://x | jq -r .a",
+    "rm -r old & grep -f pats .",
+    "(rm notes.txt) || cp -rf a b",
+  ])("does not read another command's flags as rm's in %j", (command) => {
+    expect(mentionsRecursiveForceDelete(command)).toBe(false);
+  });
 });
 
 describe("recursiveForceDeleteTargets", () => {

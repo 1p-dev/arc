@@ -886,6 +886,30 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // mai, 2026-10-20: a read-only `curl -fsS ... | jq -r ...` loop was answered
+  // with confirm-required, because the loose scan pooled other programs' -f
+  // and -r into an rm. These run, with no confirmation, under Everything; the
+  // subshell and `&` lines make the parse give up, so the loose scan reads them.
+  it("runs read-only lines with -r and -f on other programs without asking for a confirmation", async () => {
+    await writeApprovals({ defaults: { mode: "everything" } });
+    const home = process.env.HOME ?? "";
+    await fs.writeFile(path.join(home, "pats"), "needle\n");
+    await fs.writeFile(path.join(home, "hay.txt"), "a needle here\n");
+    await fs.mkdir(path.join(home, "src"));
+    for (const command of [
+      "grep -rf pats .",
+      "ls -rf",
+      "cp -rf src dest",
+      'for r in repo-a repo-b; do git -C "$r" branch -r 2>/dev/null; git -C "$r" fetch -f 2>/dev/null; done; true',
+      "q=needle; (printf '%s\\n' \"$q\" | grep -rf pats -) ; ls -rf",
+      "q=x; (grep -rf pats . | sort -r) & wait",
+    ]) {
+      const ran = await run(command);
+      expect(ran.status, `${command}: ${ran.refusal ?? ""}`).toBe("completed");
+      expect(ran.requests, command).toHaveLength(0);
+    }
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 

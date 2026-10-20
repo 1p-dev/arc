@@ -1,7 +1,6 @@
 import {
   isDynamicProgramWord,
   isRecursiveForceDelete,
-  looksLikeRecursiveDelete,
   mentionsRecursiveForceDelete,
   programNameOf,
   runsCode,
@@ -9,6 +8,7 @@ import {
   segmentMayRecursivelyForceDelete,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
+import { looselyDeletesRecursively } from "./loose-delete-scan.js";
 import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
 
 /**
@@ -17,7 +17,8 @@ import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
  * permission modes have used since 2026-09-24 (section 4 of the plan): the
  * text scan, every parsed segment's argv, and, when the parse was refused, a
  * program came from an expansion or a here-document feeds a shell, a looser
- * scan that fires on a recursive hint.
+ * scan of each simple command whose program is or could be `rm`
+ * (`loose-delete-scan.ts`).
  */
 
 function argvOf(segment: ExecCommandSegment): readonly string[] {
@@ -48,7 +49,7 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   const heredocToRunner = segments.some(
     (segment) => segment.heredoc === true && runsCode(programNameOf(argvOf(segment)[0] ?? "")),
   );
-  return (line.segments === null || programDynamic || heredocToRunner) && looksLikeRecursiveDelete(line.command);
+  return (line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(line.command);
 }
 
 /** A word with its quotes and escapes taken out, for judging flags and program names. */
