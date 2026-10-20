@@ -143,10 +143,10 @@ describe("isAgentJailed", () => {
     expect(listSandboxedAgents()).toEqual([]);
   });
 
-  it("fails closed when the config file cannot be parsed", () => {
+  it("answers jailed when the config file cannot be parsed, so a jail check fails closed", () => {
     fs.writeFileSync(configPath, "{not json\n");
 
-    expect(isAgentJailed("jailed")).toBe(false);
+    expect(isAgentJailed("jailed")).toBe(true);
   });
 
   it("skips list entries whose id is not a string", () => {
