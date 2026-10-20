@@ -72,7 +72,7 @@ const CASES: Array<{
     expected: [],
   },
   {
-    name: "sandboxed agent uses the jail floor instead",
+    name: "a sandboxed run gets no floor (no operator_notify: operator ruling, 2026-10-20)",
     agentId: "scout",
     sandboxed: true,
     policy: null,
@@ -101,5 +101,22 @@ describe("the required runtime tool floor, as a literal table", () => {
     ]);
     expect(requiredRuntimeToolNames(undefined, "scout", true)).toEqual([]);
     expect(requiredRuntimeToolNames(undefined, undefined, false)).toEqual([]);
+  });
+
+  it("gives an agent jailed in its config no floor, even on a run that arrived without sandbox context", () => {
+    // The run's sandbox flag is the run's; the jail is the agent's. A jailed
+    // agent's run without sandbox context used to get the ordinary floor, and
+    // with it operator_notify protected from every policy filter.
+    const jailed = {
+      agents: { list: [{ id: "shopbot", sandbox: { mode: "all" } }] },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+    expect(requiredRuntimeToolNames(jailed, "shopbot", false)).toEqual([]);
+    // THE CONTROL: the same agent out of the jail keeps the ordinary floor.
+    const released = {
+      agents: { list: [{ id: "shopbot", sandbox: { mode: "off" } }] },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+    expect(requiredRuntimeToolNames(released, "shopbot", false)).toEqual(["tools_load", "operator_notify", "teammate"]);
   });
 });

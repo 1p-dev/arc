@@ -15,6 +15,8 @@
  */
 
 import { notifyOperator, type Urgency } from "../../../channels/operator/registry.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { PlatformRefusalError } from "../tool-refusal.js";
 
 const OperatorNotifyInput = {
   type: "object",
@@ -40,6 +42,15 @@ export function createOperatorNotifyTool(agentId?: string, sessionKey?: string) 
       "Send a one-way notification to the operator across every configured channel (Telegram, Slack, in-app, etc.). Does NOT wait for a reply. Use operator_ask when a reply is needed and your tool policy includes it.",
     parameters: OperatorNotifyInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      // A sandboxed agent does not have this tool (operator ruling,
+      // 2026-10-20): its turns are a public visitor's, and a push to the
+      // operator is not theirs to word. The floor, the ceiling and every turn's
+      // allow list leave it out; this is the refusal for a path that did not.
+      if (isAgentJailed(agentId)) {
+        throw new PlatformRefusalError(
+          "operator_notify is not available to a sandboxed agent. Record what the owner should know with suggestion_record.",
+        );
+      }
       const input = params as { message: string; urgency?: Urgency };
 
       // One-way: no reply mark, closed at once, the row kept for audit.

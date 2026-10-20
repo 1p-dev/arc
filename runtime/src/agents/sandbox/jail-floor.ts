@@ -23,7 +23,6 @@ export const JAIL_FLOOR: ReadonlySet<string> = new Set([
   "todo",
   "oc_context_usage",
   "ui_show",
-  "operator_notify",
   "onboarding_complete",
   "suggestion_record",
   "sandbox_search",

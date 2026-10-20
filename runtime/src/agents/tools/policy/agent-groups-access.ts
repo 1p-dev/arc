@@ -157,12 +157,14 @@ export const MAIN_EXTRA_TOOLS = [
 /**
  * WHERE operator_notify COMES FROM, because grepping this file misleads.
  *
- * It is listed below for coordinator, support and sandbox, and it is NOT in
+ * It is listed below for coordinator and support, and it is NOT in
  * MAIN_EXTRA_TOOLS or WORKER_TOOLS. That absence is not a policy decision about
  * those roles: every ordinary agent keeps operator_notify through the visibility
- * floor in plugin/src/tools-visibility.ts (requiresOperatorNotifyTool), which no
+ * floor in tools/policy/visibility.ts (requiresOperatorNotifyTool), which no
  * allowlist can remove. Reading only these lists tells you the opposite of what
- * an agent actually gets (#339).
+ * an agent actually gets (#339). A SANDBOXED agent is the exception both ways:
+ * it is not on the jail floor and the visibility floor skips it (operator
+ * ruling, 2026-10-20), so a jailed agent has no route to the operator's push.
  */
 export const COORDINATOR_TOOLS = [
   ...TOOLS_ANY_ACTIVE,
@@ -308,7 +310,6 @@ export const SANDBOX_BUILTINS = [
   // external user. Withheld from public links (OPEN_TURN_WITHHELD_TOOLS).
   "ui_show",
   // Control plane, no filesystem argument.
-  "operator_notify",
   "onboarding_complete",
   // One-way append to the caller's own workspace SUGGESTIONS.md. The jail's
   // record of what it met: the owner reads it, the agent cannot read it back,
@@ -378,6 +379,12 @@ export const SANDBOX_BUILTINS = [
  * - `oc_resource_status`, `process`, `skills_load` -- the instance-level exec
  *   recovery surface. A jailed agent must not inspect host resources, control
  *   host processes, or load the global skill catalogue.
+ * - `operator_notify` -- operator ruling, 2026-10-20. Every call is a push to
+ *   the operator's phone and chats written by a turn a public visitor drives,
+ *   so a stranger could word it, repeat it and dress it as the agent's own
+ *   escalation. What a jailed agent meets reaches the owner through
+ *   `suggestion_record`, which the owner reads as a visitor's words, on their
+ *   own time.
  *
  * DO NOT rename these built-ins to `sandbox_*`. `read` (and only `read`, here)
  * is a core tool, which is what makes `stripPluginOnlyAllowlist`

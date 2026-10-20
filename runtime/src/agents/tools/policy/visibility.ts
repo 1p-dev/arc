@@ -56,9 +56,11 @@ export function requiresToolLoader(
  * exclusive `allow` must therefore not remove it, the same way it cannot
  * remove tools_load.
  *
- * The condition IS requiresToolLoader's: ordinary agent, not sandboxed (those
- * carry it on the jail floor instead), not engram or passthrough, and no
- * `deny: ["*"]`, which still yields a toolless agent. Expressed by delegation
+ * The condition IS requiresToolLoader's: ordinary agent, not sandboxed, not
+ * engram or passthrough, and no `deny: ["*"]`, which still yields a toolless
+ * agent. A sandboxed agent does not have it at all, here or on the jail floor
+ * (operator ruling, 2026-10-20): its turns are a public visitor's, and the
+ * owner hears from it through `suggestion_record`. Expressed by delegation
  * rather than repetition so the two cannot drift apart; if they ever need to
  * differ, this is the seam to split.
  *

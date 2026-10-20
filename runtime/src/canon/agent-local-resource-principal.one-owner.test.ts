@@ -121,6 +121,10 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
     "the sandbox CEILING is read off the entry it holds; the principal question it also asks is answered through the resolver, above",
   ],
   [
+    "agents/required-runtime-tools.ts",
+    "the required-tools floor reads the jail off the entry in the run's own config, beside the run's sandbox flag, so a jailed agent's run without sandbox context is not handed the ordinary agent's protected names; it hands nothing over",
+  ],
+  [
     "agents/session-agent-authority.ts",
     "dispatch, not a resource: it means `a2a` specifically, and a future kind with no local principal must not silently become an import to it",
   ],
@@ -192,6 +196,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/flowdown/flowdown-lint.ts",
   "agents/tools/onboarding-complete.ts",
   "agents/tools/operator-notes.ts",
+  "agents/tools/operator/notify.ts",
   "agents/tools/policy/allowlist.ts",
   "agents/tools/policy/operator-devices.ts",
   "context-connections/default-service.ts",

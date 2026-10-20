@@ -6,7 +6,8 @@
  * notify one-way, drop a one-click nudge in the bell, and configure where the
  * operator is reachable. None had a test. Their NAMES, descriptions and
  * parameter schemas are contract -- `agent-tool-groups.ts`, the toolset
- * definitions, the jail floor and the required-runtime floor all name them, and
+ * definitions and the required-runtime floor name them (the jail floor names none
+ * since the operator ruled operator_notify off it, 2026-10-20), and
  * the description is what the model reads to choose between ask and notify.
  *
  * The registry and its SQLite are real, so the tools are pinned against what

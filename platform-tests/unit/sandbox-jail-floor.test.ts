@@ -30,7 +30,8 @@ describe("the sandbox jail floor", () => {
       "call_say",
       "onboarding_complete",
       "oc_context_usage",
-      "operator_notify",
+      // `operator_notify` left 2026-10-20 (operator ruling): a push to the
+      // operator worded by a turn a public visitor drives.
       "read",
       // Added 2026-09-23: the send to the other side of a chat another Player One
       // instance opened. Jail-safe because it names nothing: the route is the

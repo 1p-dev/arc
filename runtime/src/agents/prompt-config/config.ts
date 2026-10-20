@@ -25,6 +25,7 @@ import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
+import { isWithinJailFloor } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
 
@@ -776,8 +777,13 @@ export function getEffectiveToolsConfig(
     // (isToolReachableBySandboxAgent), and only `sandbox_`-prefixed dynamics
     // targeted at THIS agent (or its `support` group) are added.
     const dynamics = listToolsForAgent(agentId, "support").filter((n) => n.startsWith("sandbox_"));
+    // Cut to the jail's ceiling: a stored prompt-config can name anything,
+    // including a tool the operator has since ruled off the floor (2026-10-20),
+    // and this list is what the jailed turn advertises.
     return {
-      forceLoaded: [...new Set([...base, ...universallyRequired, ...dynamics])],
+      forceLoaded: [...new Set([...base, ...universallyRequired, ...dynamics])].filter((name) =>
+        isWithinJailFloor(name),
+      ),
       hinted: [],
     };
   }

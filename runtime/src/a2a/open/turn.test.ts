@@ -158,11 +158,11 @@ describe("through the real tools phase to the turn's own list", () => {
     };
   }
 
-  it("withholds the seven from a visitor's turn and from no other turn of the same agent", async () => {
+  it("withholds the withheld tools from a visitor's turn and from no other turn of the same agent", async () => {
     const ordinary = await toolsFor(`agent:${harness.agentId}:main`);
     // THE CONTROL: the jail floor is really there to be withheld.
     expect(ordinary.inputs?.openTurn).toBeUndefined();
-    expect(ordinary.allow).toEqual(expect.arrayContaining(["timer", "operator_notify", "suggestion_record"]));
+    expect(ordinary.allow).toEqual(expect.arrayContaining(["timer", "ui_show", "suggestion_record"]));
 
     const visitor = await toolsFor(await hostedChat(link.grantId));
     expect(visitor.inputs?.openTurn).toEqual({ restoreWithheldTools: false });
@@ -176,7 +176,7 @@ describe("through the real tools phase to the turn's own list", () => {
     // `ctx` is read inside the phase's `try`, so a missing one is a failure of
     // the phase and not of this test's setup. The phase used to answer `{}` to
     // any failure, which at the attempt site means NO FILTER: the whole jail
-    // floor, timer and operator_notify included, for a stranger's turn.
+    // floor, timer and ui_show included, for a stranger's turn.
     const failing = async (sessionKey: string) =>
       (await buildToolsPhaseResult({
         agentId: harness.agentId,

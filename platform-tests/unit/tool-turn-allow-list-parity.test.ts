@@ -44,10 +44,12 @@ import {
   resolveTurnToolPlan,
   type ToolVisibilityTurnInputs,
 } from "player-one/plugin-sdk/tool-policy";
+import { JAILED_TURN_NOTHING_ALLOWED } from "../../runtime/src/agents/tools/policy/turn-allow-list.js";
 import {
   INERT_RUN_TOOL_PLAN,
   isRunToolPlanActive,
 } from "../../runtime/src/agents/pi-embedded-runner/run-tool-plan.js";
+import { isWithinJailFloor } from "../../runtime/src/agents/sandbox/jail-floor.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { listGroups, resolveTools, type ToolGroup } from "player-one/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
@@ -112,12 +114,24 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
           speakBackEnabled = speakBack;
           const sessionKey = `agent:${group.id}:parity:${isSandbox}:${speakBack}`;
           const config = getDefaultConfig(roleFor(group.id, isSandbox));
-          const expected = resolveToolVisibility(
+          const resolved = resolveToolVisibility(
             config,
             group.id,
             sessionKey,
             isSandbox,
           ).forceLoaded.map((tool) => tool.name);
+          // The one difference from the hook's resolver, and a deliberate one
+          // (2026-10-20): a jailed turn is cut to the jail's ceiling, so a
+          // name the floor does not hold -- the speak-back tool here -- is no
+          // longer offered on a turn whose dispatch would refuse it, and a
+          // jailed turn left with nothing gets a name no tool has rather than
+          // the empty list that means "no filter".
+          const clamped = resolved.filter((name) => isWithinJailFloor(name));
+          const expected = !isSandbox
+            ? resolved
+            : clamped.length > 0
+              ? clamped
+              : [...JAILED_TURN_NOTHING_ALLOWED];
           const decided = resolveTurnAllowList(
             gatherToolVisibilityTurnInputs(config, group.id, sessionKey, isSandbox),
           );
@@ -190,6 +204,24 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
         }),
       ),
     ).toEqual(["read"]);
+  });
+
+  it("cuts the kernel to the jail's ceiling, and an emptied kernel is a name no tool has, never an empty list", () => {
+    // A stale persisted list and a stale prompt config both naming a tool the
+    // floor does not hold: the union above would put it back on the turn.
+    const stale = jailInputs({
+      effective: { forceLoaded: ["read", "exec", "sandbox_probe"], hinted: [] },
+      sandboxFloor: { persistedAllow: ["read", "exec", "web_fetch"], deny: [] },
+    });
+    expect(resolveTurnAllowList(stale)).toEqual(["read", "sandbox_probe"]);
+    // Nothing within the ceiling at all. An EMPTY allow list is "no filter" at
+    // the attempt site, which for a jailed agent is every tool it was built with.
+    const nothing = jailInputs({
+      effective: { forceLoaded: ["exec"], hinted: [] },
+      sandboxFloor: { persistedAllow: ["exec", "web_fetch"], deny: [] },
+    });
+    expect(resolveTurnAllowList(nothing)).toEqual([...JAILED_TURN_NOTHING_ALLOWED]);
+    expect(resolveTurnAllowList(nothing)).not.toEqual([]);
   });
 
   it("falls back to the plain resolver names when no floor was gathered", () => {

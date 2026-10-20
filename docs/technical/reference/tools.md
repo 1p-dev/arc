@@ -149,7 +149,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `operator_ask` | Ask the human operator a question and wait briefly for a reply. | deferred | `coordinator-control`, `operator` | coordinator, main | - |
 | `operator_channel_config` | Configure how the operator wants to be reached. | deferred | - | main | - |
 | `operator_notes` | Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's time zone and language. | deferred | - | coordinator, main, worker | - |
-| `operator_notify` | Send a one-way notification to the operator across every configured channel (Telegram, Slack, in-app, etc.). | deferred | `coordinator-control`, `operator` | coordinator, sandbox, support | floor |
+| `operator_notify` | Send a one-way notification to the operator across every configured channel (Telegram, Slack, in-app, etc.). | deferred | `coordinator-control`, `operator` | coordinator, support | - |
 | `operator_open_chat` | Drop a one-click notification in the operator's in-app bell that opens a fresh chat (with a chosen agent, default main) and starts a given prompt. | deferred | `coordinator-control`, `operator` | coordinator, main | - |
 | `panel_command` | Dispatch a command to the operator's right panel UI. Use this to guide the operator's attention - for example, after editing a Flowdown flow file you can focus on the specific step you changed so they can see it immediately, or while the... | deferred | - | coordinator, main, worker | - |
 | `permission_request` | Ask the operator for more access for yourself or another agent (a permission mode, tools, or a sandboxed agent's workspaces or admin rights); they answer on a card | core | - | coordinator, main, worker | - |
@@ -336,7 +336,7 @@ The rest of an agent's allowed surface is deferred: it is found with `tools_sear
 | `main` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 | `passthrough` | none |
 | `support` | `skills_load`, `tools_load`, `save_memory`, `todo`, `read`, `timer`, `ui_show` |
-| `support`, sandboxed | `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `ui_show`, `operator_notify`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
+| `support`, sandboxed | `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `ui_show`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
 | `worker` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer`, `ui_show`, `ui_update` |
 
 ## Core sections

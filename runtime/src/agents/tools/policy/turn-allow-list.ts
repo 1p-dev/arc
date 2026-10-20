@@ -23,6 +23,7 @@
  */
 
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN, type RunToolPlan } from "../../pi-embedded-runner/run-tool-plan.js";
+import { isWithinJailFloor } from "../../sandbox/jail-floor.js";
 import { resolveToolVisibilityFromInputs, type AgentToolPolicy } from "./visibility.js";
 
 /**
@@ -93,17 +94,17 @@ export const OPEN_TURN_TOOLS: readonly string[] = [
 /**
  * On the floor and WITHHELD from a public link, each for its own reason
  * (`planning/a2a-agent-sharing/docs/open-publications.md`): `timer` schedules
- * paid turns no limit can see, `operator_notify` is a stranger's push to the
- * operator, `ui_show` has no renderer on the other end, `suggestion_record`
- * is the write half of a read-back through the owner, `call_say` speaks on the
- * owner's phone line, and the other two are out because they are not in. One
- * per-publication switch restores all seven together.
+ * paid turns no limit can see, `ui_show` has no renderer on the other end,
+ * `suggestion_record` is the write half of a read-back through the owner,
+ * `call_say` speaks on the owner's phone line, and the other two are out
+ * because they are not in. One per-publication switch restores all six
+ * together. (`operator_notify` was the seventh until the operator ruled it off
+ * the jail altogether, 2026-10-20.)
  */
 export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
   "timer",
   "todo",
   "ui_show",
-  "operator_notify",
   "onboarding_complete",
   "suggestion_record",
   "call_say",
@@ -137,6 +138,14 @@ export const OPERATOR_ONLY_FLOOR_TOOLS: readonly string[] = ["team_chat_display"
  * unjailed agent has. A list naming nothing real filters every tool out.
  */
 export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = ["@open:agent_not_sandboxed"];
+
+/**
+ * The allow list of a jailed turn the ceiling left with nothing: one name that
+ * is no tool's, for the same reason as the constant above. An empty list at
+ * the attempt site is "no filter", which for a jailed agent would be every
+ * tool its construction built.
+ */
+export const JAILED_TURN_NOTHING_ALLOWED: readonly string[] = ["@jail:nothing_within_the_floor"];
 
 /**
  * What the turn's MODEL contributes to the decision, which the gather cannot:
@@ -192,9 +201,19 @@ function decideTurn(
   });
   const forceLoadedNames = visibility.forceLoaded.map((tool) => tool.name);
   const sandboxFloor = inputs.isSandbox ? inputs.sandboxFloor : undefined;
-  const floorKernel = sandboxFloor
+  const jailedOrRoleKernel = sandboxFloor
     ? resolveJailedTurnAllowList(sandboxFloor, forceLoadedNames, inputs.connectionChat === true)
     : forceLoadedNames;
+  // THE CEILING, on every jailed turn, with or without a readable persisted
+  // floor. The persisted list, the global default and the prompt config are
+  // all writable by something other than the floor's generator (a config
+  // edited by hand, a stale list from before a ruling took a name off the
+  // floor), and the jailed kernel above unions the persisted list back on, so
+  // without this a name the floor no longer holds rode every jailed turn until
+  // the boot sweep rewrote the config. `isWithinJailFloor` is the invoke
+  // gate's own ceiling, so what a turn is offered and what dispatch accepts
+  // are one answer.
+  const floorKernel = inputs.isSandbox ? clampToJailCeiling(jailedOrRoleKernel) : jailedOrRoleKernel;
   const kernel = inputs.openTurn
     ? resolveOpenTurnAllowList(inputs.openTurn, sandboxFloor ? floorKernel : null)
     : floorKernel;
@@ -204,12 +223,13 @@ function decideTurn(
   // names reach the provider (full schemas in the kernel, or declared stubs
   // revealed by a `tool_reference`); it does not decide what may be called.
   // A jailed agent is the exception the design already names: its floor IS its
-  // surface, so the clamp above is final and nothing is unioned back on.
-  // An open turn is the same exception whether or not its agent is still
-  // jailed: what it may dispatch is its clamped kernel and nothing a session
-  // has loaded.
+  // surface, so the clamp above is final and nothing is unioned back on, with
+  // or without a readable persisted floor (a session's stale loads are not the
+  // jail's to widen). An open turn is the same exception whether or not its
+  // agent is still jailed: what it may dispatch is its clamped kernel and
+  // nothing a session has loaded.
   const dispatchable =
-    sandboxFloor || inputs.openTurn
+    inputs.isSandbox || inputs.openTurn
       ? kernel
       : Array.from(new Set([...kernel, ...visibility.sessionLoaded.map((tool) => tool.name)]));
   // An open turn declares no universe either, jailed or not: a declared tool
@@ -325,6 +345,12 @@ function resolveOpenTurnAllowList(
   // A jail whose own list leaves an open turn nothing must not become "no
   // filter" either: the same empty-list trap, from the other side.
   return kernel.length > 0 ? kernel : [...OPEN_TURN_NOT_SANDBOXED_ALLOW];
+}
+
+/** A jailed kernel cut to the jail's ceiling, in its own order; never empty (see the constant). */
+function clampToJailCeiling(kernel: readonly string[]): string[] {
+  const clamped = kernel.filter((name) => isWithinJailFloor(name));
+  return clamped.length > 0 ? clamped : [...JAILED_TURN_NOTHING_ALLOWED];
 }
 
 function resolveJailedTurnAllowList(

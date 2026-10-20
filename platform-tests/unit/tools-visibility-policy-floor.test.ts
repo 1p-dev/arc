@@ -112,7 +112,8 @@ describe("ordinary runtime-tool visibility floor", () => {
 
   it("does not give operator_notify to a deny-all or sandboxed agent", () => {
     // The carve-outs the runtime states: deny "*" still yields a toolless
-    // agent, and a sandboxed agent carries the tool on its jail floor instead.
+    // agent, and a sandboxed agent does not have the tool at all (operator
+    // ruling, 2026-10-20).
     expect(requiresOperatorNotifyTool("relay", false, { profile: "minimal", deny: ["*"] })).toBe(
       false,
     );

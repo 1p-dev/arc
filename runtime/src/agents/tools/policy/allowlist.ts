@@ -90,8 +90,8 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
 
   // operator_notify: the one-way route to the operator that an exclusive
   // public/support allowlist must not be able to remove (#339). Sandboxed
-  // agents carry it on the jail floor, which is why the sandbox check above
-  // returns before this.
+  // agents do not have it at all (operator ruling, 2026-10-20), which is why
+  // the sandbox check above returns before this.
   const required = new Set([TOOLS_LOAD_NAME, OPERATOR_NOTIFY_TOOL_NAME]);
   // `tools.allow` is an exclusive public/support policy. It always needs the
   // loader so its explicit surface remains reachable, but team chat stays out

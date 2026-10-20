@@ -139,11 +139,13 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
     // list the fail-closed invoke gate (isToolReachableBySandboxAgent) reads,
     // so a jailed agent cannot reach serve_file even though non-sandboxed
     // support agents keep it via `allow` above. serve_file is also named in the
-    // sandbox deny for explicit intent + defense-in-depth.
+    // sandbox deny for explicit intent + defense-in-depth, and so are the
+    // support tools the operator ruled off the jail on 2026-10-20 (the list
+    // after `skills_load`; the reasons are beside SANDBOX_BUILTINS).
     sandbox: {
       tools: {
         allow: [...SANDBOX_BUILTINS],
-        deny: ["save_memory", "serve_file", "oc_resource_status", "process", "skills_load"],
+        deny: ["save_memory", "serve_file", "oc_resource_status", "process", "skills_load", "operator_notify"],
       },
     },
     notes:

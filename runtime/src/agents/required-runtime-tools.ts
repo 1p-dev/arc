@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../config/types.js";
 import { resolveAgentConfig } from "./agent-scope.js";
+import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
 import {
   requiresOperatorNotifyTool,
   requiresTeammateTool,
@@ -34,27 +35,33 @@ export function requiredRuntimeToolNames(
   sandboxed: boolean,
 ): string[] {
   const id = agentId ?? "";
-  const policy: AgentToolPolicy | null =
-    (cfg && id ? (resolveAgentConfig(cfg, id)?.tools as AgentToolPolicy | undefined) : undefined) ?? null;
+  const entry = cfg && id ? resolveAgentConfig(cfg, id) : undefined;
+  const policy: AgentToolPolicy | null = (entry?.tools as AgentToolPolicy | undefined) ?? null;
+  // The run's sandbox context OR the agent's own registration. A jailed agent
+  // whose run arrived without sandbox context is still a jailed agent, and the
+  // floor below must not hand it the ordinary agent's protected names: that
+  // gap is exactly where operator_notify reached a jailed run (ruling,
+  // 2026-10-20).
+  const jailed = sandboxed || isActiveSandboxMode(entry?.sandbox);
   const required: string[] = [];
   // tools_load only exposes tools already permitted by the agent policy. It is
   // the progressive-disclosure entry point, so ordinary agents must retain it
   // even when a hand-written policy omits it. Sandboxed and system-only agents
   // intentionally keep their dedicated, fixed tool surfaces.
-  if (requiresToolLoader(id, sandboxed, policy)) {
+  if (requiresToolLoader(id, jailed, policy)) {
     required.push(TOOLS_LOAD_NAME);
   }
   // operator_notify is the guaranteed verification route to the operator: a
   // one-way alert with no external reach. An exclusive `allow` must NOT remove
   // it — an agent restricted to a public/support surface is exactly the agent
-  // that needs an auditable path to the operator (#339). Sandboxed agents
-  // carry it via the jail floor instead.
-  if (requiresOperatorNotifyTool(id, sandboxed, policy)) {
+  // that needs an auditable path to the operator (#339). Sandboxed agents do
+  // not have it (operator ruling, 2026-10-20).
+  if (requiresOperatorNotifyTool(id, jailed, policy)) {
     required.push(OPERATOR_NOTIFY_TOOL_NAME);
   }
   // A top-level `allow` is an exclusive public/support policy. Do not widen it
   // into internal team chat unless the operator explicitly included teammate.
-  if (requiresTeammateTool(id, sandboxed, policy)) {
+  if (requiresTeammateTool(id, jailed, policy)) {
     required.push(TEAMMATE_TOOL_NAME);
   }
   return required;
