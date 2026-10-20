@@ -14,6 +14,7 @@ import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
 import { migration as uiCardsRecipeShapes } from "./2026-10-10-ui-cards-recipe-shapes.js";
 import { migration as uiRecipes } from "./2026-10-14-ui-recipes.js";
 import { migration as agentConfigHomePaths } from "./2026-10-15-agent-config-home-paths.js";
+import { migration as catalogueLastTextMarkers } from "./2026-10-20-catalogue-last-text-markers.js";
 import { migration as sandboxSuggestionsFromFiles } from "./2026-10-20-sandbox-suggestions-from-files.js";
 import { migration as sandboxSuggestions } from "./2026-10-20-sandbox-suggestions.js";
 import type { PlayerOneMigration } from "./types.js";
@@ -47,4 +48,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   agentConfigHomePaths,
   sandboxSuggestions,
   sandboxSuggestionsFromFiles,
+  catalogueLastTextMarkers,
 ];
