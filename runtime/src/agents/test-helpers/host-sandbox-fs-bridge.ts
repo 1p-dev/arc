@@ -1,7 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveSandboxPath } from "../sandbox-paths.js";
-import type { SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "../sandbox/fs-bridge.js";
+import {
+  SandboxPathEscapeError,
+  type SandboxFsBridge,
+  type SandboxFsStat,
+  type SandboxResolvedPath,
+} from "../sandbox/fs-bridge.js";
 import { resolveSandboxHostPathViaExistingAncestor } from "../sandbox/host-paths.js";
 import { listRegularFilesUnderHostPath } from "../sandbox/list-workspace-files.js";
 
@@ -112,7 +117,7 @@ export function createHostSandboxFsBridge(rootDir: string): SandboxFsBridge {
       const realRoot = resolveSandboxHostPathViaExistingAncestor(root);
       const relative = path.relative(realRoot, canonical);
       if (relative.startsWith("..") || path.isAbsolute(relative)) {
-        throw new Error(`Sandbox path escapes allowed mounts; cannot resolve: ${filePath}`);
+        throw new SandboxPathEscapeError(`Sandbox path escapes allowed mounts; cannot resolve: ${filePath}`);
       }
       return relative ? path.posix.join("/workspace", relative.split(path.sep).join("/")) : "/workspace";
     },

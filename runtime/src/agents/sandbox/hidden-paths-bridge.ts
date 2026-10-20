@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { SandboxFsBridge, SandboxResolvedPath } from "./fs-bridge.js";
+import { SandboxPathEscapeError, type SandboxFsBridge, type SandboxResolvedPath } from "./fs-bridge.js";
 
 /**
  * A sandbox fs bridge on which the paths `isHidden` names do not exist.
@@ -33,27 +33,39 @@ import type { SandboxFsBridge, SandboxResolvedPath } from "./fs-bridge.js";
  * that file is. A backend without the op keeps the lexical rule alone. What
  * remains is a race: a link swapped between this check and the bridge's own
  * read, which needs code running in the jail at that moment.
+ *
+ * NO ANSWER IS A NO (A4 review, round 2). When the backend cannot say where a
+ * path leads (a remote command that failed or timed out, a directory it may
+ * not search), the path is treated as hidden for that operation, and a
+ * listing whose directory cannot be resolved lists nothing: the lexical check
+ * alone would let the bridge follow a link the second check never saw. The one
+ * exception is the bridge's own `SandboxPathEscapeError`, which the operation
+ * itself repeats in its own words.
  */
 export function hidePathsFromFsBridge(
   bridge: SandboxFsBridge,
   isHidden: (resolved: SandboxResolvedPath) => boolean,
 ): SandboxFsBridge {
-  /** Where `params` leads once links are followed, when that differs from where it says. */
+  /**
+   * Where `params` leads once links are followed: `"same"` when that is where
+   * it says (or the backend cannot follow links for us), the resolved path when
+   * it differs, `"escape"` for the bridge's own refusal, `"unknown"` when the
+   * backend could not answer.
+   */
   const canonicalOf = async (
     params: { filePath: string; cwd?: string; signal?: AbortSignal },
     lexical: SandboxResolvedPath,
-  ): Promise<SandboxResolvedPath | undefined> => {
+  ): Promise<SandboxResolvedPath | "same" | "escape" | "unknown"> => {
     if (!bridge.canonicalPath) {
-      return undefined;
+      return "same";
     }
     let containerPath: string;
     try {
       containerPath = await bridge.canonicalPath(params);
-    } catch {
-      // Escaping the mounts is the bridge's refusal, made by the operation itself.
-      return undefined;
+    } catch (error) {
+      return isEscapeRefusal(error) ? "escape" : "unknown";
     }
-    return containerPath === lexical.containerPath ? undefined : { relativePath: containerPath, containerPath };
+    return containerPath === lexical.containerPath ? "same" : { relativePath: containerPath, containerPath };
   };
 
   const hidden = async (params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<boolean> => {
@@ -67,7 +79,10 @@ export function hidePathsFromFsBridge(
       return true;
     }
     const canonical = await canonicalOf(params, resolved);
-    return canonical !== undefined && isHidden(canonical);
+    if (canonical === "unknown") {
+      return true;
+    }
+    return typeof canonical === "object" && isHidden(canonical);
   };
 
   const wrapped: SandboxFsBridge = {
@@ -134,8 +149,14 @@ export function hidePathsFromFsBridge(
       const dir = { filePath: params.dir ?? ".", cwd: params.cwd, signal: params.signal };
       const base = listedDirectory(bridge, dir);
       const canonicalBase = await canonicalOf(dir, base);
+      if (canonicalBase === "unknown" || canonicalBase === "escape") {
+        // The walk ran somewhere this guard cannot place: list nothing.
+        return [];
+      }
       return files.filter(
-        (rel) => !isHidden(joinResolved(base, rel)) && !(canonicalBase && isHidden(joinResolved(canonicalBase, rel))),
+        (rel) =>
+          !isHidden(joinResolved(base, rel)) &&
+          !(typeof canonicalBase === "object" && isHidden(joinResolved(canonicalBase, rel))),
       );
     };
   }
@@ -163,6 +184,14 @@ function joinResolved(base: SandboxResolvedPath, rel: string): SandboxResolvedPa
     containerPath: path.posix.join(base.containerPath, rel),
     ...(base.hostPath ? { hostPath: path.join(base.hostPath, rel) } : {}),
   };
+}
+
+/** The bridge's own "this path leaves the mounts", which the operation repeats. */
+function isEscapeRefusal(error: unknown): boolean {
+  return (
+    error instanceof SandboxPathEscapeError ||
+    (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "sandbox_path_escape")
+  );
 }
 
 function notPresent(filePath: string, syscall: string): NodeJS.ErrnoException {

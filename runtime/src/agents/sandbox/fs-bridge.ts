@@ -29,6 +29,20 @@ export type SandboxResolvedPath = {
   containerPath: string;
 };
 
+/**
+ * A bridge's refusal of a path that leads out of the sandbox's mounts. Typed,
+ * so a guard can tell "this path escapes, and the operation will say so" from
+ * "the bridge could not answer" (`hidden-paths-bridge.ts` fails closed on the
+ * second). The message keeps the words every caller already matches.
+ */
+export class SandboxPathEscapeError extends Error {
+  readonly code = "sandbox_path_escape";
+  constructor(message: string) {
+    super(message);
+    this.name = "SandboxPathEscapeError";
+  }
+}
+
 export type SandboxFsStat = {
   type: "file" | "directory" | "other";
   size: number;
@@ -76,7 +90,8 @@ export type SandboxFsBridge = {
   /**
    * The container path `filePath` really names: every symlink on the way
    * resolved, a missing tail kept as named. Throws when the target escapes the
-   * sandbox's mounts, as the operations themselves do.
+   * sandbox's mounts, as the operations themselves do, with a
+   * `SandboxPathEscapeError`; any other throw means it could not answer.
    * OPTIONAL: a guard that hides paths (`hidden-paths-bridge.ts`) judges this
    * spelling too when the backend offers it, so a symlink cannot lead past it.
    */
@@ -288,7 +303,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
         return rel ? path.posix.join(mount.containerRoot, rel.split(path.sep).join("/")) : mount.containerRoot;
       }
     }
-    throw new Error(`Sandbox path escapes allowed mounts; cannot resolve: ${target.containerPath}`);
+    throw new SandboxPathEscapeError(`Sandbox path escapes allowed mounts; cannot resolve: ${target.containerPath}`);
   }
 
   async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
