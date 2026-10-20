@@ -30,6 +30,7 @@ const SYSTEM_TOOLS = [
   "tail",
   "tr",
   "ln",
+  "touch",
   "cat",
   "head",
   "sleep",
@@ -97,6 +98,7 @@ async function jail(
         ? [`${options.preamble}\nexec /bin/sh -c "$0" player-one-sandbox-fs "$@"`, script, ...args]
         : [script, "player-one-sandbox-fs", ...args];
       const child = spawn("/bin/sh", ["-c", ...command], {
+        cwd: root,
         env: { PATH: bin, TMPDIR: tmp },
         stdio: ["ignore", "pipe", "pipe"],
         signal,
@@ -305,6 +307,35 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
       "document_extraction_output_too_large",
     );
     expect(await fs.readdir(target.tmp)).toEqual([]);
+  });
+
+  it("reads an output file at the size limit as too large when the converter ignores SIGXFSZ, as Python does", async () => {
+    const target = await jail({ markitdown: "trap '' XFSZ; exec head -c 100000 /dev/zero > \"$3\"" });
+    await fs.writeFile(path.join(target.workspace, "bomb.docx"), "PK");
+
+    await expect(convert(target, "bomb.docx", { ...LIMITS, outputBytes: 4096 })).rejects.toThrow(
+      "document_extraction_output_too_large",
+    );
+  });
+
+  // Every name reaches the converter as one literal argument: none is read as an option, a glob or shell.
+  it.each([
+    "-o.pdf",
+    "--help.pdf",
+    "two words.pdf",
+    "*.pdf",
+    "[ab].pdf",
+    "line\nbreak.pdf",
+    "it's $(touch PWNED) `id`.pdf",
+  ])("converts %j by its literal name", async (name) => {
+    const target = await jail({ markitdown: 'cat -- "$1" > "$3"' });
+    await fs.writeFile(path.join(target.workspace, name), `contents of ${name}`);
+    await fs.writeFile(path.join(target.workspace, "decoy.pdf"), "the wrong file");
+
+    expect((await convert(target, name)).toString("utf8")).toBe(`contents of ${name}`);
+    // Run from the jail's root, where a command substitution would have left its file.
+    expect(await fs.readdir(target.root)).not.toContain("PWNED");
+    expect(await fs.readdir(target.workspace)).not.toContain("PWNED");
   });
 
   it("refuses an output file the converter replaced with a link", async () => {
