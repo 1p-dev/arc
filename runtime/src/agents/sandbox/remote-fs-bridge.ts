@@ -283,7 +283,9 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       signal: params.signal,
     });
     const result = await this.runRemoteScript({
-      script: 'set -eu\nstat -c "%F|%s|%Y" -- "$1"',
+      // Nanoseconds, so a same-size rewrite within one second still reads as a change
+      // (summarise_file keys its converted Markdown on size and mtime).
+      script: 'set -eu\nstat -c "%F|%s|%.9Y" -- "$1"',
       args: [canonical],
       signal: params.signal,
     });

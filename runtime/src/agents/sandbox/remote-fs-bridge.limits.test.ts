@@ -3,7 +3,11 @@
  * (`./bounded-output.ts`): what a legitimate read past a cap answers, and what
  * each read asks the channel for.
  */
-import { describe, expect, it, vi } from "vitest";
+import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSandboxedReadTool } from "../pi-tools.read.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "./backend.js";
 import { BoundedOutput, SANDBOX_DEFAULT_MAX_STDOUT_BYTES } from "./bounded-output.js";
@@ -83,5 +87,51 @@ describe("a range read", () => {
 
     const read = runRemoteShellScript.mock.calls.find(([params]) => params.script.includes("dd if="));
     expect(read?.[0].maxStdoutBytes).toBe(cap);
+  });
+});
+
+const directories: string[] = [];
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
+});
+
+/** A bridge whose jail is this machine's /bin/sh over a temporary workspace. */
+async function localJailBridge() {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "remote-bridge-stat-"));
+  directories.push(workspace);
+  const runRemoteShellScript: Run = ({ script, args = [] }) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("/bin/sh", ["-c", script, "player-one-sandbox-fs", ...args], { stdio: "pipe" });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code: code ?? 1, stdout: Buffer.concat(out), stderr: Buffer.concat(err) }));
+      child.stdin.end();
+    });
+  const bridge = createRemoteShellSandboxFsBridge({
+    sandbox: createSandboxTestContext({
+      overrides: { workspaceDir: workspace, agentWorkspaceDir: workspace, workspaceAccess: "rw" },
+    }),
+    runtime: { remoteWorkspaceDir: workspace, remoteAgentWorkspaceDir: workspace, runRemoteShellScript },
+  });
+  return { bridge, workspace };
+}
+
+describe.skipIf(process.platform !== "linux")("a remote stat", () => {
+  it("tells apart two writes of the same size within one second", async () => {
+    const { bridge, workspace } = await localJailBridge();
+    const file = path.join(workspace, "upload.pdf");
+    await fs.writeFile(file, "first");
+    await fs.utimes(file, 1_000_000_000.1, 1_000_000_000.1);
+    const before = await bridge.stat({ filePath: "upload.pdf", cwd: workspace });
+    await fs.writeFile(file, "again");
+    await fs.utimes(file, 1_000_000_000.6, 1_000_000_000.6);
+    const after = await bridge.stat({ filePath: "upload.pdf", cwd: workspace });
+
+    expect(before?.size).toBe(after?.size);
+    expect(after?.mtimeMs).not.toBe(before?.mtimeMs);
+    expect(Math.round(after?.mtimeMs ?? 0)).toBe(1_000_000_000_600);
   });
 });
