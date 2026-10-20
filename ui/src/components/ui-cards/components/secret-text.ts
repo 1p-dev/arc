@@ -17,13 +17,15 @@ export type SecretTextRead = { ok: true; text: string } | { ok: false; reason: S
 /** C0 controls other than tab, line feed and carriage return, and DEL: what no key, certificate or JSON file holds. */
 // eslint-disable-next-line no-control-regex -- the control characters are what this refuses
 const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+/** A surrogate with no partner: no text holds one, and UTF-8 cannot carry it, so the capture would turn it into U+FFFD. */
+const LONE_SURROGATE_RE = /\p{Cs}/u;
 
 /** Is this text one the field may hold, exactly as it is? Nothing is trimmed or rewritten: what passes is what goes. */
 export function checkSecretText(text: string): SecretTextRead {
   if (text.trim() === "") return { ok: false, reason: "empty" };
   // UTF-8 takes at least one byte per UTF-16 unit, so a text longer than the cap is over it without encoding it.
   if (text.length > SECRET_TEXT_MAX_BYTES || new TextEncoder().encode(text).length > SECRET_TEXT_MAX_BYTES) return { ok: false, reason: "too_large" };
-  if (CONTROL_RE.test(text)) return { ok: false, reason: "not_text" };
+  if (CONTROL_RE.test(text) || LONE_SURROGATE_RE.test(text)) return { ok: false, reason: "not_text" };
   return { ok: true, text };
 }
 
@@ -46,7 +48,12 @@ export function readSecretFile(file: Blob): Promise<SecretTextRead> {
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result;
-      resolve(result === null || typeof result === "string" ? { ok: false, reason: "unreadable" } : decodeSecretBytes(new Uint8Array(result)));
+      if (result === null || typeof result === "string") return resolve({ ok: false, reason: "unreadable" });
+      const bytes = new Uint8Array(result);
+      const read = decodeSecretBytes(bytes);
+      // The decoded text is a copy: the file's bytes are zeroed rather than left in the heap until it is collected.
+      bytes.fill(0);
+      resolve(read);
     };
     reader.onerror = () => resolve({ ok: false, reason: "unreadable" });
     reader.readAsArrayBuffer(file);

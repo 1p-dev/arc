@@ -8,7 +8,9 @@
  * The paste target is a real textarea, so the keyboard's paste, the context menu's Paste and a phone's long-press
  * Paste all reach it, but it never holds a character: a paste or a drop is read from the event and cancelled, typing is
  * cancelled before it lands (and says that typing is off here), and the element's value is held empty by React. No
- * attribute, no state and no text node carries the secret, before or after a render.
+ * attribute, no state and no text node carries the secret, before or after a render. A pasted secret is still on the
+ * clipboard, which a page cannot clear, so the field says so; a chosen file is the exact copy, and the field says that
+ * too, since a clipboard may rewrite line endings.
  *
  * VaultField loads this module on its own, the first time it draws a field in the long shape, so the cards chunk does
  * not carry it for every card (its 75 KB gate, host/gates/measure-chunk.mjs).
@@ -55,6 +57,8 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
   const [summary, setSummary] = useState<SecretTextSummary | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [typed, setTyped] = useState(false);
+  // Taken from the clipboard's text, which still holds it: the field says so, since it cannot clear the clipboard.
+  const [onClipboard, setOnClipboard] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -93,7 +97,7 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
     if (next === "target") target.current?.focus();
   }, [summary]);
 
-  const accept = (read: SecretTextRead, seq: number) => {
+  const accept = (read: SecretTextRead, seq: number, clipboard = false) => {
     if (!live.current || seq !== reads.current) return;
     if (read.ok === false) {
       setRefusal(secretTextRefusalMessage(read.reason));
@@ -106,6 +110,7 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
     setSummary(secretTextSummary(read.text));
     setRefusal(null);
     setTyped(false);
+    setOnClipboard(clipboard);
     onHeld(true);
   };
 
@@ -115,11 +120,11 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
     void readSecretFile(file).then((read) => accept(read, seq));
   };
 
-  const takeTransfer = (transfer: DataTransfer | null) => {
+  const takeTransfer = (transfer: DataTransfer | null, clipboard: boolean) => {
     if (!transfer || disabled) return;
     const file = transfer.files?.[0];
     if (file) takeFile(file);
-    else accept(checkSecretText(transfer.getData("text/plain")), ++reads.current);
+    else accept(checkSecretText(transfer.getData("text/plain")), ++reads.current, clipboard);
   };
 
   const clear = () => {
@@ -140,7 +145,7 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
       }}
       onDrop={(event: DragEvent) => {
         event.preventDefault();
-        takeTransfer(event.dataTransfer);
+        takeTransfer(event.dataTransfer, false);
       }}
     >
       {summary ? (
@@ -154,7 +159,13 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
             <span>Clear</span>
           </button>
         </div>
-      ) : (
+      ) : null}
+      {summary && onClipboard ? (
+        <div className="uc-vault-pick">
+          <span>Your clipboard still holds it: copy something else over it once it is saved.</span>
+        </div>
+      ) : null}
+      {summary ? null : (
         <>
           <textarea
             ref={target}
@@ -166,7 +177,7 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
             onChange={() => setTyped(true)}
             onPaste={(event: ClipboardEvent<HTMLTextAreaElement>) => {
               event.preventDefault();
-              takeTransfer(event.clipboardData);
+              takeTransfer(event.clipboardData, true);
             }}
             placeholder={placeholder ?? "Paste it here, or choose its file"}
             disabled={disabled}
@@ -199,7 +210,7 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
               <ChromeIcon name="file-text" size="sm" />
               <span>Choose file</span>
             </button>
-            {disabled ? null : <span>{typed ? "Typing is off here: paste it or choose its file." : "Or drop the file here."}</span>}
+            {disabled ? null : <span>{typed ? "Typing is off here: paste it or choose its file." : "Choose the file for an exact copy, or drop it here."}</span>}
           </div>
         </>
       )}

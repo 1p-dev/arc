@@ -224,6 +224,42 @@ describe("the long vault field takes a chosen file", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
+  // Security review of lane card-secret-block, notes 2 and 4 (2026-10-20).
+  it("refuses a text with a lone surrogate, which UTF-8 would turn into U+FFFD on its way to the vault", async () => {
+    await show(<Form capture={vi.fn()} />);
+    paste(target(), `${pkcs8.slice(0, 40)}\uD800${pkcs8.slice(40)}`);
+    expect(screen.getByRole("alert")).toHaveTextContent("That is not text");
+    expect(summaryText()).toBeUndefined();
+  });
+
+  it("zeroes a chosen file's bytes once they are decoded", async () => {
+    // The reader the field uses, kept so its result can be looked at after the field is done with it.
+    const readers: FileReader[] = [];
+    const original = FileReader.prototype.readAsArrayBuffer;
+    const spy = vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (this: FileReader, blob: Blob) {
+      readers.push(this);
+      original.call(this, blob);
+    });
+    await show(<Form capture={vi.fn()} />);
+    choose(new File([pkcs8], "deploy.pem"));
+    await waitFor(() => expect(summaryText()).toBe(summaryOf(pkcs8, "PRIVATE KEY")));
+    spy.mockRestore();
+    const bytes = new Uint8Array(readers[0].result as ArrayBuffer);
+    expect(bytes.length).toBe(pkcs8.length);
+    expect(bytes.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("says a pasted secret is still on the clipboard, and says nothing of the kind for a chosen file", async () => {
+    await show(<Form capture={vi.fn()} />);
+    paste(target(), pkcs8);
+    expect(screen.getByText(/clipboard still holds it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByText(/clipboard still holds it/)).toBeNull();
+    choose(new File([pkcs8], "deploy.pem"));
+    await waitFor(() => expect(summaryText()).toBe(summaryOf(pkcs8, "PRIVATE KEY")));
+    expect(screen.queryByText(/clipboard still holds it/)).toBeNull();
+  });
+
   it("refuses a pasted text over the cap, and an empty file", async () => {
     await show(<Form capture={vi.fn()} />);
     paste(target(), "A".repeat(SECRET_TEXT_MAX_BYTES + 1));

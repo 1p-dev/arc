@@ -1546,7 +1546,8 @@
   font-size: 12.5px;
   color: var(--uc-muted-fg);
 }
-/* A row of small muted facts: a choice's meta line, the vault's head line and the long vault field's Choose file line */
+/* A row of small muted facts: a choice's meta line, the vault's head line and the long vault field's Choose file and
+   clipboard lines */
 .ui-card .uc-choice-meta,
 .ui-card .uc-vault-head,
 .ui-card .uc-vault-pick {
