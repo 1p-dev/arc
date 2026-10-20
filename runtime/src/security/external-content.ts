@@ -174,23 +174,43 @@ function foldMarkerChar(char: string): string {
   return char;
 }
 
-const MARKER_IGNORABLE_CHAR_RE = /\u200B|\u200C|\u200D|\u2060|\uFEFF|\u00AD/g;
+/** Invisible format characters that can split marker tokens without changing how a model reads the boundary text. */
+const MARKER_IGNORABLE_CHARS: ReadonlySet<string> = new Set([
+  "\u200B",
+  "\u200C",
+  "\u200D",
+  "\u2060",
+  "\uFEFF",
+  "\u00AD",
+]);
 
-function foldMarkerText(input: string): string {
-  return (
-    input
-      // Strip invisible format characters that can split marker tokens without changing
-      // how downstream models interpret the apparent boundary text.
-      .replace(MARKER_IGNORABLE_CHAR_RE, "")
-      .replace(
-        /[\uFF21-\uFF3A\uFF41-\uFF5A\uFF1C\uFF1E\u2329\u232A\u3008\u3009\u2039\u203A\u27E8\u27E9\uFE64\uFE65\u00AB\u00BB\u300A\u300B\u27EA\u27EB\u27EC\u27ED\u27EE\u27EF\u276C\u276D\u276E\u276F\u02C2\u02C3]/g,
-        (char) => foldMarkerChar(char),
-      )
-  );
+/**
+ * The text the marker patterns are matched against: invisible characters
+ * dropped, fullwidth letters and look-alike angle brackets folded to ASCII.
+ * `origins[i]` is the index in the input of folded character `i`, and
+ * `origins[folded.length]` is the input's length, so a match on the folded
+ * text maps back to the exact span of the input it came from. Matching the
+ * folded text and cutting the input at the folded offsets, as this did until
+ * 2026-10-20, put every replacement after a dropped character at the wrong
+ * place and could leave fragments of a copied marker behind.
+ */
+function foldMarkerText(input: string): { folded: string; origins: number[] } {
+  let folded = "";
+  const origins: number[] = [];
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index];
+    if (MARKER_IGNORABLE_CHARS.has(char)) {
+      continue;
+    }
+    folded += foldMarkerChar(char);
+    origins.push(index);
+  }
+  origins.push(input.length);
+  return { folded, origins };
 }
 
 function replaceMarkers(content: string): string {
-  const folded = foldMarkerText(content);
+  const { folded, origins } = foldMarkerText(content);
   // Intentionally catch whitespace-delimited spoof variants (space, tab, newline) in addition
   // to the legacy underscore form because LLMs may still parse them as trusted boundary markers.
   if (!/external[\s_]+untrusted[\s_]+content/i.test(folded)) {
@@ -213,9 +233,11 @@ function replaceMarkers(content: string): string {
     pattern.regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.regex.exec(folded)) !== null) {
+      // Back to the input: from the first matched character to just past the
+      // last, which takes in any invisible characters inside the match.
       replacements.push({
-        start: match.index,
-        end: match.index + match[0].length,
+        start: origins[match.index],
+        end: origins[match.index + match[0].length - 1] + 1,
         value: pattern.value,
       });
     }
