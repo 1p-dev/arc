@@ -39,7 +39,9 @@ import { SandboxPathEscapeError, type SandboxFsBridge, type SandboxResolvedPath 
  * ranged read, stat or listing is handed the resolved path that was judged,
  * with `noFollow`: the bridge reads exactly that path and refuses a link
  * anywhere on it. A path an outer guard already resolved arrives with
- * `noFollow` set and is judged and passed on as given, never resolved again.
+ * `noFollow` set and is judged and passed on as given, never resolved again;
+ * on a backend that cannot read without following, a `noFollow` from a caller
+ * buys nothing and the path is judged in full.
  * Writes keep the check-then-use order (a jailed agent has no write tool), and
  * so do backends that cannot read without following (the local Docker bridge,
  * whose open pins the mount but follows a link inside it, and OpenShell, which
@@ -99,8 +101,10 @@ export function hidePathsFromFsBridge(
     if (isHidden(resolved)) {
       return { hidden: true };
     }
-    if (params.noFollow) {
-      // Resolved by an outer guard already: judged as given, read as given.
+    if (params.noFollow && bridge.readsWithoutFollowing) {
+      // Resolved by an outer guard already, and this backend reads it without
+      // following links: judged as given, read as given. Anywhere else the
+      // flag would only skip the second check, so it is judged again.
       return { hidden: false };
     }
     const canonical = await canonicalOf(params, resolved);
@@ -188,7 +192,7 @@ export function hidePathsFromFsBridge(
     wrapped.listFiles = async (params) => {
       const dir = { filePath: params.dir ?? ".", cwd: params.cwd, signal: params.signal };
       const base = listedDirectory(bridge, dir);
-      if (params.noFollow) {
+      if (params.noFollow && bridge.readsWithoutFollowing) {
         // Resolved by an outer guard already: listed as given, judged as named.
         const files = await bridge.listFiles!(params);
         return files.filter((rel) => !isHidden(joinResolved(base, rel)));

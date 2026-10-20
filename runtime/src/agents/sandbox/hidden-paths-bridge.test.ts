@@ -67,4 +67,23 @@ describe("a path the backend cannot place", () => {
       Buffer.from("open nine to five\n"),
     );
   });
+
+  it("is judged in full when a caller says noFollow to a backend that follows links anyway", async () => {
+    fs.writeFileSync(path.join(root, "secret.txt"), "another chat's file");
+    fs.symlinkSync("secret.txt", path.join(root, "KNOWLEDGE", "notes.md"));
+    fs.symlinkSync(root, path.join(root, "KNOWLEDGE", "up"));
+    // Hidden where it really is, so only the link-resolved spelling names it.
+    const guarded = hidePathsFromFsBridge(
+      createHostSandboxFsBridge(root),
+      (resolved) => resolved.containerPath === "/workspace/secret.txt",
+    );
+
+    await expect(guarded.readFile({ filePath: "KNOWLEDGE/notes.md", cwd: root, noFollow: true })).rejects.toMatchObject(
+      { code: "ENOENT" },
+    );
+    await expect(guarded.stat({ filePath: "KNOWLEDGE/notes.md", cwd: root, noFollow: true })).resolves.toBeNull();
+    expect(await guarded.listFiles!({ dir: "KNOWLEDGE/up", cwd: root, maxFiles: 10, noFollow: true })).not.toContain(
+      "secret.txt",
+    );
+  });
 });
