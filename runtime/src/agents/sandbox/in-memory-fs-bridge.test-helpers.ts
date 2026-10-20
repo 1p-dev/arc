@@ -10,22 +10,26 @@ export function inMemorySandboxBridge(
   files: Record<string, Buffer>,
   containerRoot = "/jail/workspace",
 ): SandboxFsBridge {
-  const relative = (filePath: string) => (filePath === "." ? "" : filePath.replace(/^\.\//, ""));
+  // Paths are workspace-relative, or absolute under the host root the caller passes as `cwd`.
+  const relative = (filePath: string, cwd?: string) => {
+    const inRoot = cwd && filePath.startsWith(`${cwd}/`) ? filePath.slice(cwd.length + 1) : filePath;
+    return inRoot === "." ? "" : inRoot.replace(/^\.\//, "");
+  };
   const readOnly = async (): Promise<never> => {
     throw new Error("in-memory sandbox bridge is read-only");
   };
   return {
-    resolvePath: ({ filePath }) => ({
-      relativePath: relative(filePath),
-      containerPath: path.posix.join(containerRoot, relative(filePath)),
+    resolvePath: ({ filePath, cwd }) => ({
+      relativePath: relative(filePath, cwd),
+      containerPath: path.posix.join(containerRoot, relative(filePath, cwd)),
     }),
-    stat: async ({ filePath }) => {
-      const bytes = files[relative(filePath)];
+    stat: async ({ filePath, cwd }) => {
+      const bytes = files[relative(filePath, cwd)];
       return bytes ? { type: "file", size: bytes.length, mtimeMs: 0 } : null;
     },
-    readFile: async ({ filePath }) => files[relative(filePath)] ?? Buffer.alloc(0),
-    readFileRange: async ({ filePath, offset, length }) =>
-      (files[relative(filePath)] ?? Buffer.alloc(0)).subarray(offset, offset + length),
+    readFile: async ({ filePath, cwd }) => files[relative(filePath, cwd)] ?? Buffer.alloc(0),
+    readFileRange: async ({ filePath, cwd, offset, length }) =>
+      (files[relative(filePath, cwd)] ?? Buffer.alloc(0)).subarray(offset, offset + length),
     writeFile: readOnly,
     mkdirp: readOnly,
     remove: readOnly,

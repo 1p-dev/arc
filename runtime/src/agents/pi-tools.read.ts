@@ -759,6 +759,8 @@ async function assertSandboxBridgePathAllowed(
   await params.protectedPathPolicy.assertPath({ path: resolved.hostPath, operation });
 }
 
+const IMAGE_SNIFF_BYTES = 64 * 1024;
+
 function createSandboxReadOperations(params: ResolvedSandboxToolParams) {
   return {
     readFile: async (absolutePath: string) => {
@@ -774,7 +776,15 @@ function createSandboxReadOperations(params: ResolvedSandboxToolParams) {
     },
     detectImageMimeType: async (absolutePath: string) => {
       await assertSandboxBridgePathAllowed(params, absolutePath, "read");
-      const buffer = await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
+      // The head is enough to sniff, and a file too large to read whole fails at the read with its own reason.
+      const buffer = params.bridge.readFileRange
+        ? await params.bridge.readFileRange({
+            filePath: absolutePath,
+            cwd: params.root,
+            offset: 0,
+            length: IMAGE_SNIFF_BYTES,
+          })
+        : await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
       const mime = await detectMime({ buffer, filePath: absolutePath });
       return mime && mime.startsWith("image/") ? mime : undefined;
     },

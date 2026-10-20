@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "./backend.js";
+import { isSandboxOutputLimitError, SANDBOX_DEFAULT_MAX_STDOUT_BYTES } from "./bounded-output.js";
 import { SANDBOX_PINNED_MUTATION_SCRIPT } from "./fs-bridge-mutation-helper.js";
 import { SANDBOX_PINNED_READ_SCRIPT } from "./fs-bridge-pinned-read.js";
 import {
@@ -62,26 +63,34 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     signal?: AbortSignal;
   }): Promise<Buffer> {
     const target = this.resolveTarget(params);
-    if (params.noFollow) {
-      const pinned = this.pinnedTarget(target.containerPath);
-      return (await this.runPinnedRead(["read", pinned.root, pinned.rel], params.signal)).stdout;
+    try {
+      if (params.noFollow) {
+        const pinned = this.pinnedTarget(target.containerPath);
+        return (await this.runPinnedRead(["read", pinned.root, pinned.rel], params.signal)).stdout;
+      }
+      const canonical = await this.resolveCanonicalPath({
+        containerPath: target.containerPath,
+        action: "read files",
+        signal: params.signal,
+      });
+      await this.assertNoHardlinkedFile({
+        containerPath: canonical,
+        action: "read files",
+        signal: params.signal,
+      });
+      const result = await this.runRemoteScript({
+        script: 'set -eu\ncat -- "$1"',
+        args: [canonical],
+        signal: params.signal,
+      });
+      return result.stdout;
+    } catch (error) {
+      // The channel's cap, met by a legitimate large file: say what to do instead.
+      if (isSandboxOutputLimitError(error) && error.stream === "stdout") {
+        throw new Error(fileTooLargeToReadWhole(params.filePath), { cause: error });
+      }
+      throw error;
     }
-    const canonical = await this.resolveCanonicalPath({
-      containerPath: target.containerPath,
-      action: "read files",
-      signal: params.signal,
-    });
-    await this.assertNoHardlinkedFile({
-      containerPath: canonical,
-      action: "read files",
-      signal: params.signal,
-    });
-    const result = await this.runRemoteScript({
-      script: 'set -eu\ncat -- "$1"',
-      args: [canonical],
-      signal: params.signal,
-    });
-    return result.stdout;
   }
 
   async readFileRange(params: {
@@ -589,6 +598,12 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       ...(params.maxStdoutBytes !== undefined ? { maxStdoutBytes: params.maxStdoutBytes } : {}),
     });
   }
+}
+
+/** What a whole-file read past the channel's cap answers; the sandboxed `read` always reads whole files. */
+export function fileTooLargeToReadWhole(filePath: string): string {
+  const mebibytes = SANDBOX_DEFAULT_MAX_STDOUT_BYTES / (1024 * 1024);
+  return `file_too_large_to_read_whole: ${filePath} is larger than ${mebibytes} MiB, more than one read in the sandbox returns; use summarise_file, which reads a large file in bounded chunks`;
 }
 
 function normalizeContainerPath(value: string): string {
