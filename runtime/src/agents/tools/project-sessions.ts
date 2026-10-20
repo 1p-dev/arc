@@ -1,6 +1,21 @@
 import { sessionIndexGet, sessionIndexTeamKeys } from "../../chat-catalog/session-index.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
+import { chatRowSpeaker } from "../../sessions/chat-row-speaker.js";
+import { chatFenceSender, fenceChatText, isPublicChat } from "../../sessions/public-chat.js";
 import { changeSessionProjects } from "../../sessions/session-project-change.js";
+
+/**
+ * A chat's title as this tool shows it: the model writes it from the chat's
+ * first message, so a public sandboxed agent's or a stranger's chat has it
+ * fenced as untrusted (review of audit item A3, note N2).
+ */
+function shownTitle(sessionKey: string, title: string | null): string | null {
+  if (!title) {
+    return title;
+  }
+  const speaker = chatRowSpeaker({ sessionKey, docType: "session", publicChat: isPublicChat(sessionKey) });
+  return speaker.untrusted ? fenceChatText(title, chatFenceSender(speaker)) : title;
+}
 
 function sessionKeys(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -74,7 +89,7 @@ export function createProjectSessionsTool() {
           const previousProjectId = getSessionProjectId(sessionKey);
           return {
             sessionKey,
-            title: row!.title,
+            title: shownTitle(sessionKey, row!.title),
             previousProjectId,
             previousProjectName: getProject(previousProjectId)?.name ?? null,
           };
@@ -107,7 +122,7 @@ export function createProjectSessionsTool() {
             const previousProjectId = getSessionProjectId(sessionKey);
             return {
               sessionKey,
-              title: sessionIndexGet(sessionKey)?.title ?? null,
+              title: shownTitle(sessionKey, sessionIndexGet(sessionKey)?.title ?? null),
               previousProjectId,
               previousProjectName: getProject(previousProjectId)?.name ?? null,
               withTeam: true,

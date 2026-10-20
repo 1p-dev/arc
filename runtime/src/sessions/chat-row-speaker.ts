@@ -94,6 +94,19 @@ export type ChatOrigin =
 
 const PEER_MARKERS = new Set(["direct", "dm", "group", "channel"]);
 
+/**
+ * The channel and the sender id are read off the key and shown OUTSIDE the
+ * fence, in a row's label, so they keep only what an id is made of (review of
+ * A3, note N4): a handle a sender chooses, such as an iMessage address, can
+ * otherwise carry brackets, quotes or words shaped like a label.
+ */
+const IDENTITY_UNSAFE = /[^\w@.+-]/g;
+const CHANNEL_UNSAFE = /[^a-z0-9_-]/g;
+
+function keyToken(value: string, unsafe: RegExp, max: number): string {
+  return value.trim().toLowerCase().replace(unsafe, "").slice(0, max);
+}
+
 /** Segments of the key after `agent:<id>:`, with their case kept for ids. */
 function keyRest(sessionKey: string): string[] {
   const parts = sessionKey.trim().split(":");
@@ -120,8 +133,9 @@ export function chatOrigin(sessionKey: string): ChatOrigin {
     // `<channel>[:<account>]:<direct|group|channel>:<peer>[:thread:<id>]`: the
     // peer is the segment after its marker.
     const marker = rest.findIndex((part, index) => index > 0 && PEER_MARKERS.has(part.toLowerCase()));
-    const identity = marker > 0 ? (rest[marker + 1]?.trim() ?? "") : "";
-    return { kind: "external", channel: head, ...(identity ? { identity } : {}) };
+    const identity = marker > 0 ? keyToken(rest[marker + 1] ?? "", IDENTITY_UNSAFE, 64) : "";
+    const channel = keyToken(head, CHANNEL_UNSAFE, 32);
+    return { kind: "external", ...(channel ? { channel } : {}), ...(identity ? { identity } : {}) };
   }
   return { kind: "operator_surface" };
 }
