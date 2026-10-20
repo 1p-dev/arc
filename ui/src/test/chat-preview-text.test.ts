@@ -20,6 +20,10 @@ const UI_RESPONSE_ROW =
 const UI_RESPONSE_CUT_SHORT =
   'Honeybee colony flashcards: done\nmarks: {"size":"knew"}\n\n<!-- ui_response:ui_kyewnnteqijzhszvhnkp {"action":"done","round":1,"revision":1,"values":{"marks":{"size"...';
 
+const APP_ID = "4f1c2b9e-0d3a-4e57-9a61-2b7c8d9e0f1a";
+const VAULT_REF = { source: "vault", provider: "player-one", id: "0b6f7c1e-2d3a-4b5c-8d9e-0f1a2b3c4d5e" };
+const FORM_ANSWER_ROW = `Sample Banking: save\nanswers/app: ${APP_ID}\n__vault/sample-banking-key: ${JSON.stringify(VAULT_REF)}\n\n<!-- ui_response:ui_keg46qi36op7lvvwball ${JSON.stringify({ action: "save", round: 1, revision: 1, values: { "answers/app": APP_ID, "__vault/sample-banking-key": VAULT_REF } })} -->`;
+
 const SUBAGENT_KICKOFF_ROW =
   '[Subagent Context] You are running as a subagent (depth 1/3). Results auto-announce to your requester; do not busy-poll for status.\n\n[Subagent Task]: Coordinate job "Write Three Haikus".\nJob ID: c27e6b3c-3400-45f1-a182-2112e83d38e5\nRun ID: a7d8f5d7-05bf-4996-b8f4-a185a81134cf\nStrategy: captain\nInstruction: Write thr...';
 
@@ -124,8 +128,13 @@ const ROWS: Row[] = [
   ["undefined", undefined, ""],
 
   // Riders and envelopes come off; the words stay.
-  ["card answer with its hidden rider (mai)", UI_RESPONSE_ROW, "Tallinn to Porto, 14 November: choose\nselection: vantra-vt1203"],
-  ["card answer whose rider was cut short (mai)", UI_RESPONSE_CUT_SHORT, 'Honeybee colony flashcards: done\nmarks: {"size":"knew"}'],
+  // A card's answer reads as the chat's receipt reads it (operator ruling, 2026-10-20), never as its raw lines.
+  ["card answer with its hidden rider (mai)", UI_RESPONSE_ROW, "Selection: vantra-vt1203"],
+  ["card answer whose rider was cut short (mai)", UI_RESPONSE_CUT_SHORT, "Knew 1 · Not yet 0"],
+  ["a form's answer, a field a line, a secret as the vault's word", FORM_ANSWER_ROW, `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
+  ["a form's answer cut short in its marker at the Active Agents budget", FORM_ANSWER_ROW.slice(0, 320), `Sample Banking\nApp: ${APP_ID}\nSample banking key: Saved to vault`],
+  ["lines that only look like an answer, with no marker, stay words", "Plan: team\nseats: 12", "Plan: team\nseats: 12"],
+  ["a forged marker the runtime escaped stays words", `Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {} --&gt;`, "Sample Banking: save\nanswers/app: x\n\n&lt;!-- ui_response:ui_keg46qi36op7lvvwball {} --&gt;"],
   ["site-context rider", "What does this page do?\n<!-- site-context: /manage/active-agents -->", "What does this page do?"],
   ["teammate message", "[Team Chat Message]: Hi Eira — Yuna here. The draft is in the folder.", "Hi Eira — Yuna here. The draft is in the folder.", "teammate"],
   [

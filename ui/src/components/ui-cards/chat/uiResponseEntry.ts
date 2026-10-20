@@ -66,6 +66,46 @@ export function parseUiResponseEntry(text: string, custom?: Record<string, unkno
   };
 }
 
+/** A marker's opening with its card's id begun: a preview's character budget can end a row anywhere after it. */
+const UI_RESPONSE_MARKER_START_RE = /<!--\s*ui_response:ui_[a-z2-7]/;
+/** The first readable line, `title: action`; an action name is a lowercase letter, then letters, digits, `_` or `-`. */
+const READABLE_HEAD_RE = /^(.*): ([a-z][a-z0-9_-]*)$/;
+
+/** A readable line's value: the runtime writes an object (a vault reference, a deck's marks) as its JSON. */
+function readableValue(text: string): unknown {
+  if (text.startsWith("{")) {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      // Words that open with a brace, or JSON cut short: the words.
+    }
+  }
+  return text;
+}
+
+/**
+ * A press's entry read from its row's text alone, for a preview that quotes the row out of the thread (Active Agents,
+ * Search, chat lists: lib/chat-preview-text.ts). With its marker whole, as `parseUiResponseEntry` reads it. With the
+ * marker begun but cut short by the preview's character budget, from the readable lines the runtime writes above it
+ * (runtime/src/ui-cards/compose.ts: `title: action`, then a `key: value` line per value), which name the same values
+ * as text. Null for any other text, a row with no marker at all included.
+ */
+export function readUiResponsePreview(text: string): UiResponseEntry | null {
+  const whole = parseUiResponseEntry(text);
+  if (whole) return whole;
+  const start = text.search(UI_RESPONSE_MARKER_START_RE);
+  if (start === -1) return null;
+  const [head = "", ...lines] = text.slice(0, start).trim().split("\n");
+  const named = READABLE_HEAD_RE.exec(head);
+  if (!named) return null;
+  const values: Record<string, unknown> = {};
+  for (const line of lines) {
+    const colon = line.indexOf(": ");
+    if (colon > 0) values[line.slice(0, colon)] = readableValue(line.slice(colon + 2));
+  }
+  return { uiId: text.slice(start).match(/ui_[a-z2-7]{20}/)?.[0] ?? "", action: named[2], round: 1, revision: 1, values, title: named[1] };
+}
+
 type ThreadRow = { id?: string; role?: string; content?: string | readonly { type?: string; text?: string }[]; metadata?: { custom?: Record<string, unknown> } };
 
 function textOf(row: ThreadRow): string {

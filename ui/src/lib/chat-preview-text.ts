@@ -29,7 +29,11 @@
  *     block a person's row once carried, cron and reminder prompts, sentry polls
  *     and acknowledgements;
  *   - HTML-comment riders (`<!-- ui_response:... -->`, `<!-- site-context -->`,
- *     `<!-- clientId -->`), reasoning tags, NO_REPLY and artifact blocks.
+ *     `<!-- clientId -->`), reasoning tags, NO_REPLY and artifact blocks;
+ *   - a card's answer (`title: action`, `key: value` lines and the
+ *     `ui_response` marker, `runtime/src/ui-cards/compose.ts`), which reads
+ *     as the chat's receipt does (`ui-cards/chat/answerSummary.ts`), never as
+ *     its `answers/...` lines (operator ruling, 2026-10-20).
  *
  * Pure and total: any string in, a preview out, never a throw. The runtime's
  * `sessions.preview` cuts each row at a character budget, so a payload often
@@ -40,6 +44,8 @@ import {
   parseSubagentContext,
   SUBAGENT_CONTEXT_MARKER,
 } from "@/components/assistant-ui/thread/parsing";
+import { describeUiResponse } from "@/components/ui-cards/chat/answerSummary";
+import { readUiResponsePreview } from "@/components/ui-cards/chat/uiResponseEntry";
 import { internalContextMarkerIndex } from "@/lib/internal-context-marker";
 import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
 
@@ -379,6 +385,10 @@ function readPreview(raw: string): ChatPreview {
   if (internal !== -1 && !text.slice(0, internal).trim()) return internalCompletion(text);
   if (text.startsWith(INTERNAL_EVENT_MARKER)) return internalCompletion(text);
   if (text.startsWith(SUBAGENT_CONTEXT_MARKER)) return subagentKickoff(text);
+
+  // A card's answer reads as its receipt, with no card at hand: labels from the keys, a secret as the vault's word.
+  const answer = readUiResponsePreview(text);
+  if (answer) return preview(describeUiResponse(answer, null).text, source);
 
   return preview(cleanProse(text), source);
 }
