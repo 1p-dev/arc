@@ -31,6 +31,9 @@
  * popovers keep their phone widths. The phone's lane also holds the open
  * chat's controls (B48); where the corner would reach them, it keeps only the
  * bell and the chevron (usePhoneLaneCornerLean).
+ *
+ * Provider status leads the row and the menu whatever the stored order
+ * (B74): both go through orderCornerWidgets, and the rest keep their order.
  */
 import { Check, ChevronDown } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
@@ -47,7 +50,13 @@ import { useUsageData } from "@/gateway/jobsApi";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSystemResources } from "@/monitors/hooks";
-import { SHOWS_WHILE_ACTIVE_HINT, isCornerWidgetDormant, type CornerWidget, type CornerWidgetContext } from "./corner-items";
+import {
+  SHOWS_WHILE_ACTIVE_HINT,
+  isCornerWidgetDormant,
+  orderCornerWidgets,
+  type CornerWidget,
+  type CornerWidgetContext,
+} from "./corner-items";
 import { usePhoneLaneCornerLean } from "./phone-lane";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
@@ -115,11 +124,14 @@ export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
     scheduledTasks,
   };
 
-  // The chosen widgets in their stored order, each kind in its own container.
-  // A "whenActive" widget with nothing to say is left out until it has (B43).
-  const chosen = items
-    .map((key) => widgets.find((widget) => widget.key === key))
-    .filter((widget): widget is CornerWidget => widget !== undefined && !isCornerWidgetDormant(widget, ctx));
+  // The chosen widgets, provider status first and the rest in their stored
+  // order (B74), each kind in its own container. A "whenActive" widget with
+  // nothing to say is left out until it has (B43).
+  const chosen = orderCornerWidgets(
+    items
+      .map((key) => widgets.find((widget) => widget.key === key))
+      .filter((widget): widget is CornerWidget => widget !== undefined && !isCornerWidgetDormant(widget, ctx)),
+  );
   const readouts = showReadouts ? chosen.filter((widget) => widget.kind === "readout") : [];
   // On a phone the pill is left out; a readout with a round form shows that
   // instead, ahead of the icon widgets as the pill is on the desktop.
@@ -220,7 +232,7 @@ export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
                 Reset
               </DropdownMenuItem>
             </div>
-            {widgets.map((widget) => {
+            {orderCornerWidgets(widgets).map((widget) => {
               const Icon = widget.icon;
               // A "whenActive" widget at rest says so in place of its preview
               // (B43), ticked or not, so a corner without it explains itself.

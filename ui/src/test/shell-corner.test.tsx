@@ -89,6 +89,7 @@ import {
   isCornerWidgetDormant,
   isCornerWidgetKey,
   listCornerWidgets,
+  orderCornerWidgets,
   registerCornerWidget,
   subscribeCornerWidgets,
   type CornerWidget,
@@ -103,9 +104,18 @@ import {
   useShellCorner,
 } from "@/components/shell/useShellCorner";
 
-/** The built-ins in the mock's order, which is the menu's; the bell is not one (B35). */
+/** The built-ins in the mock's order; the bell is not one (B35). */
 const ALL = ["running", "tokens", "providers", "resources", "jobs", "scheduled", "notes"];
+/** The menu's order: provider status first, the rest in the mock's order (B74). */
+const MENU = ["providers", "running", "tokens", "resources", "jobs", "scheduled", "notes"];
 const DEFAULTS = ["running", "providers", "resources", "jobs"];
+
+function permutations<T>(items: readonly T[]): T[][] {
+  if (items.length <= 1) return [items.slice()];
+  return items.flatMap((item, index) =>
+    permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]),
+  );
+}
 
 /** An agent's readout and icon widgets, the shape a later registration takes. */
 const weather: CornerWidget = {
@@ -320,6 +330,20 @@ describe("the registry", () => {
 
   it("gives provider status, resources and jobs a round form for the phone, and no other built-in (A6, B68)", () => {
     expect(CORNER_WIDGETS.filter((widget) => widget.renderRound).map((widget) => widget.key)).toEqual(["providers", "resources", "jobs"]);
+  });
+
+  it("orders provider status first whatever order the widgets come in, the rest where they were (B74)", () => {
+    const pool = ["providers", "running", "resources", "jobs", "notes"].map((key) => findCornerWidget(key)!);
+    for (const arrival of [...permutations(pool), [...pool, weather], [weather, radio, ...pool.slice().reverse()]]) {
+      const keys = arrival.map((widget) => widget.key);
+      const ordered = orderCornerWidgets(arrival).map((widget) => widget.key);
+      expect(ordered, keys.join(",")).toEqual(["providers", ...keys.filter((key) => key !== "providers")]);
+    }
+    // Without provider status the order is left exactly as it came.
+    const rest = [weather, findCornerWidget("jobs")!, findCornerWidget("running")!];
+    expect(orderCornerWidgets(rest)).toEqual(rest);
+    // The registry itself keeps the mock's order; the rule is for display.
+    expect(listCornerWidgets().map((widget) => widget.key)).toEqual(ALL);
   });
 
   it("registerCornerWidget adds an agent's widget after the built-ins and tells subscribers", () => {
@@ -588,17 +612,19 @@ describe("ShellCorner", () => {
     expect(CORNER_PILL_CLASS).not.toContain("border-border");
     expect(CORNER_PILL_CLASS).not.toMatch(/#[0-9a-f]{3}/i);
 
-    // The readouts, in the stored order, each inside the pill: the running
-    // segment, the two status controls in their readout variant, then jobs
-    // (running agents and jobs are active here: 4 running, 3 jobs).
+    // The readouts, each inside the pill: provider status first (B74), then
+    // the rest in the stored order, the running segment, resources in its
+    // readout variant, then jobs (running agents and jobs are active here:
+    // 4 running, 3 jobs).
     const segments = within(pill()!).getAllByRole("button");
-    expect(segments.map((segment) => segment.textContent)).toEqual(["4 running", "providers", "resources", "3 active jobs"]);
+    expect(segments.map((segment) => segment.textContent)).toEqual(["providers", "4 running", "resources", "3 active jobs"]);
     // Normal tracking, as the mock's buttons have it.
+    const running = segments[1];
     for (const cls of ["gap-[7px]", "pl-[var(--seg-pl,11px)]", "pr-[var(--seg-pr,11px)]", "text-xs", "font-medium", "tabular-nums", "tracking-normal", "hover:bg-accent", "h-full"]) {
-      expect(segments[0].className, cls).toContain(cls);
+      expect(running.className, cls).toContain(cls);
     }
-    expect(segments[0].className).toBe(CORNER_SEGMENT_CLASS);
-    const dot = segments[0].querySelector("span[aria-hidden]");
+    expect(running.className).toBe(CORNER_SEGMENT_CLASS);
+    const dot = running.querySelector("span[aria-hidden]");
     expect(dot?.className).toContain("h-[7px]");
     expect(dot?.className).toContain("w-[7px]");
     expect(dot?.className).toContain("bg-success");
@@ -775,7 +801,8 @@ describe("ShellCorner", () => {
     expect(resourcesRow.textContent).toContain("725 MB");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-    // Something starts: both come back, in the stored order.
+    // Something starts: both come back, in the stored order behind provider
+    // status (B74).
     stubs.resources.data = {
       available: true,
       agentsRunning: 2,
@@ -789,7 +816,7 @@ describe("ShellCorner", () => {
         </div>
       </Wrapper>,
     );
-    await waitFor(() => expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent)).toEqual(["2 running", "providers", "resources", "1 active job"]));
+    await waitFor(() => expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent)).toEqual(["providers", "2 running", "resources", "1 active job"]));
   });
 
   it("hangs the chevron's menu with the corner's nub, its corners round (B45)", async () => {
@@ -886,6 +913,37 @@ describe("ShellCorner", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.spin-glow-ring::before \{ animation: none; \}/);
   });
 
+  it("leads the pill with provider status whatever order the layout was stored in, the rest in their stored order (B74)", async () => {
+    registerForTest(weather);
+    const text: Record<string, string> = {
+      running: "4 running",
+      providers: "providers",
+      resources: "resources",
+      jobs: "3 active jobs",
+      weather: "21°",
+    };
+    const stored = [
+      ["jobs", "resources", "running", "providers"],
+      ["resources", "providers", "jobs", "running"],
+      ["weather", "jobs", "providers"],
+      ["providers", "weather", "running"],
+    ];
+    for (const items of stored) {
+      const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items } });
+      renderCorner(gateway);
+      await settle(gateway);
+      const expected = ["providers", ...items.filter((key) => key !== "providers")].map((key) => text[key]);
+      await waitFor(() =>
+        expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent), items.join(",")).toEqual(expected),
+      );
+      // A display rule: the stored layout keeps the order it was written in.
+      expect(gateway.request.mock.calls.filter(([method]) => method === "ui.prefs.set")).toHaveLength(0);
+      expect(mirror()).toEqual({ items });
+      cleanup();
+      localStorage.clear();
+    }
+  });
+
   describe("the route rule (B33)", () => {
     it("names the new-chat page and chat sessions, and nothing else", () => {
       for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def"]) expect(isFullCornerRoute(path), path).toBe(true);
@@ -971,6 +1029,18 @@ describe("ShellCorner", () => {
       // The stored layout is untouched: a display rule only.
       expect(gateway.request.mock.calls.filter(([method]) => method === "ui.prefs.set")).toHaveLength(0);
       expect(mirror()).toEqual({ items: ALL });
+    });
+
+    it("leads the round forms with provider status whatever order the layout was stored in (B74)", async () => {
+      stubs.isMobile = true;
+      const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: ["jobs", "resources", "notes", "providers"] } });
+      renderCorner(gateway, { path: "/chat/session-1" });
+      await settle(gateway);
+      await waitFor(() => expect(screen.getByTestId("item-providers")).toBeTruthy());
+      // Provider status first; jobs and resources keep their stored order,
+      // ahead of the icon widgets; then the bell and the chevron.
+      expect(cornerRow()).toEqual(["item-providers", "round-jobs", "item-resources", "item-notes", "item-bell", "chevron"]);
+      expect(mirror()).toEqual({ items: ["jobs", "resources", "notes", "providers"] });
     });
 
     it("gives the 24px chevron a finger's reach that stops short of the bell's", async () => {
@@ -1146,11 +1216,12 @@ describe("ShellCorner", () => {
 
     const items = within(menu).getAllByRole("menuitemcheckbox");
     expect(items).toHaveLength(ALL.length);
-    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual(ALL);
+    // Provider status first, the rest in the mock's order (B74).
+    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual(MENU);
     expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
-      "true", "false", "false", "false", "false", "false", "false",
+      "false", "true", "false", "false", "false", "false", "false",
     ]);
-    for (const [index, label] of ["Running agents", "Token usage", "Provider status", "Resources", "Jobs", "Scheduled", "Notes"].entries()) {
+    for (const [index, label] of ["Provider status", "Running agents", "Token usage", "Resources", "Jobs", "Scheduled", "Notes"].entries()) {
       expect(items[index].textContent).toContain(label);
     }
     // The bell is not a choice (B35).
@@ -1174,8 +1245,8 @@ describe("ShellCorner", () => {
       expect(icon).not.toBeNull();
       expect(icon!.getAttribute("class")).toContain("text-muted-foreground");
     }
-    expect(items[0].dataset.state).toBe("checked");
-    expect(items[1].dataset.state).toBe("unchecked");
+    expect(items[0].dataset.state).toBe("unchecked");
+    expect(items[1].dataset.state).toBe("checked");
 
     // Notes wears the mock's i-note, the sticky note with its folded corner.
     expect(items[6].querySelector(":scope > svg")!.getAttribute("class")).toContain("lucide-sticky-note");
@@ -1185,15 +1256,16 @@ describe("ShellCorner", () => {
     // open, so its row previews it although the widget is off, as the mock's
     // does ("1.2M tok").
     const previewOf = (item: HTMLElement) => item.querySelector(".text-\\[11px\\]")?.textContent ?? null;
-    expect(previewOf(items[0])).toBe("4 running");
+    expect(previewOf(items[0])).toBeNull();
+    expect(previewOf(items[1])).toBe("4 running");
     expect(stubs.usageCalls[stubs.usageCalls.length - 1]?.enabled).toBe(true);
-    await waitFor(() => expect(previewOf(within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox")[1])).toBe("1.2M tok"));
+    await waitFor(() => expect(previewOf(within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox")[2])).toBe("1.2M tok"));
     expect(screen.queryByText("tok")).toBeNull();
     expect(previewOf(items[3])).toBe("725 MB");
     expect(previewOf(items[4])).toBe("3 active");
     expect(previewOf(items[5])).toBe("2 scheduled");
-    expect(previewOf(items[0])).not.toBeNull();
-    expect(items[0].querySelector(".text-\\[11px\\]")?.className).toContain("text-muted-foreground");
+    expect(previewOf(items[1])).not.toBeNull();
+    expect(items[1].querySelector(".text-\\[11px\\]")?.className).toContain("text-muted-foreground");
   });
 
   it("ticking a widget in the menu writes the preference and shows the widget without closing the menu", async () => {
@@ -1203,15 +1275,16 @@ describe("ShellCorner", () => {
     await waitFor(() => expect(screen.queryByTestId("item-providers")).toBeNull());
 
     const menu = openMenu();
-    fireEvent.click(within(menu).getAllByRole("menuitemcheckbox")[1]);
+    fireEvent.click(within(menu).getAllByRole("menuitemcheckbox")[2]);
     await waitFor(() => expect(gateway.lastWrite()?.prefs).toEqual({
       [SHELL_CORNER_PREFS_KEY]: { items: ["running", "tokens"] },
     }));
     expect(gateway.lastWrite()?.sourceId).toEqual(expect.any(String));
     expect(screen.getByRole("menu")).toBeTruthy();
     const items = within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox");
-    expect(items[1].getAttribute("aria-checked")).toBe("true");
-    expect(items[1].textContent).toContain("1.2M tok");
+    expect(items[2].dataset.shellCornerMenuItem).toBe("tokens");
+    expect(items[2].getAttribute("aria-checked")).toBe("true");
+    expect(items[2].textContent).toContain("1.2M tok");
     expect(screen.getByText("tok")).toBeTruthy();
 
     fireEvent.click(items[6]);
@@ -1254,7 +1327,7 @@ describe("ShellCorner", () => {
 
     const menu = openMenu();
     const items = within(menu).getAllByRole("menuitemcheckbox");
-    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual([...ALL, "weather", "radio"]);
+    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual([...MENU, "weather", "radio"]);
     expect(items[7].getAttribute("aria-checked")).toBe("true");
     expect(items[7].textContent).toContain("Weather");
     expect(items[7].textContent).toContain("21° clear");
@@ -1275,7 +1348,7 @@ describe("ShellCorner", () => {
     act(() => { registerForTest(radio); });
     const menu = openMenu();
     const items = within(menu).getAllByRole("menuitemcheckbox");
-    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual([...ALL, "radio"]);
+    expect(items.map((item) => item.dataset.shellCornerMenuItem)).toEqual([...MENU, "radio"]);
     expect(items[7].getAttribute("aria-checked")).toBe("false");
     fireEvent.click(items[7]);
     await waitFor(() => expect(screen.getByTestId("item-radio")).toBeTruthy());

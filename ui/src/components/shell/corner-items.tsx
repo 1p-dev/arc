@@ -40,10 +40,18 @@
  * running count (B68: the briefcase in a circle with the spinning count as
  * its badge, shown only while jobs run, as the segment is). The other
  * readouts stay on the desktop.
+ *
+ * Provider status always comes first (B74): in the corner's row, the pill on
+ * a desktop and the round forms on a phone, and in the chevron menu, whatever
+ * order the layout was stored in. orderCornerWidgets applies the shared rule
+ * (lib/providers-first); every other widget keeps its stored or registry
+ * order. Like B33 and B43 it is a display rule: the stored layout keeps the
+ * order it was written in.
  */
 import type { ReactNode } from "react";
 import { Activity, Briefcase, Clock, Coins, Cpu, Plug, StickyNote, type LucideIcon } from "lucide-react";
 import { NotesButton } from "@/components/notes/NotesButton";
+import { providersFirst } from "@/lib/providers-first";
 import { SystemResourcesChip, segmentBytes } from "@/components/system-resources/SystemResourcesChip";
 import { ProviderStatusIndicator } from "./provider-status/ProviderStatusIndicator";
 import { formatTokenCount } from "./provider-status/header-chips";
@@ -90,7 +98,10 @@ export interface CornerWidget {
   origin: CornerWidgetOrigin;
 }
 
-/** The built-ins, in the mock's order (the menu lists them so). */
+/** The provider status widget's key: the corner's one provider item, which goes first (B74). */
+export const PROVIDER_STATUS_WIDGET_KEY = "providers";
+
+/** The built-ins, in the mock's order; the menu lists them so, provider status first (B74). */
 export const CORNER_WIDGETS: readonly CornerWidget[] = [
   {
     key: "running",
@@ -113,7 +124,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     preview: ({ tokensToday }) => (tokensToday === null ? null : `${formatTokenCount(tokensToday)} tok`),
   },
   {
-    key: "providers",
+    key: PROVIDER_STATUS_WIDGET_KEY,
     label: "Provider status",
     kind: "readout",
     icon: Plug,
@@ -186,6 +197,14 @@ export function isCornerWidgetDormant(widget: CornerWidget, ctx: CornerWidgetCon
     // An agent's widget that throws reads as idle rather than taking the corner down.
     return true;
   }
+}
+
+/**
+ * The order the corner shows widgets in, its row and its menu alike: provider
+ * status first, every other widget where it was (B74).
+ */
+export function orderCornerWidgets(widgets: readonly CornerWidget[]): CornerWidget[] {
+  return providersFirst(widgets, (widget) => widget.key === PROVIDER_STATUS_WIDGET_KEY);
 }
 
 // The live registry: the built-ins plus whatever has been registered since.
