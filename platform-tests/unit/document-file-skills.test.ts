@@ -52,8 +52,9 @@ describe("PDF and presentation skill graph", () => {
     const dockerfile = readFileSync(join(root, "Dockerfile"), "utf8");
     expect(dockerfile).toContain("AS document-runtime");
     expect(dockerfile).toContain(
-      "libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick",
+      "libreoffice-impress libreoffice-draw libreoffice-writer libreoffice-calc",
     );
+    expect(dockerfile).toContain("pandoc weasyprint imagemagick");
     expect(dockerfile).toContain("poppler-utils qpdf ocrmypdf tesseract-ocr");
     expect(dockerfile).toContain("COPY services/player-one-docs /opt/player-one-docs");
     expect(dockerfile).toContain("node /opt/player-one-docs/test/smoke.mjs");
