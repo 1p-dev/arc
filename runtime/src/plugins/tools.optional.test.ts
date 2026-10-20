@@ -240,4 +240,24 @@ describe("resolvePluginTools optional tools", () => {
     expect(hookExecute).not.toHaveBeenCalled();
     expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
   });
+
+  it("refuses a tool named like an allow-list sentinel, which must name no tool", () => {
+    const registry = setRegistry([
+      {
+        pluginId: "multi",
+        optional: false,
+        source: "/tmp/multi.js",
+        factory: () => [
+          makeTool("@jail:nothing_within_the_floor"),
+          makeTool("@open:agent_not_sandboxed"),
+          makeTool("other_tool"),
+        ],
+      },
+    ]);
+    const tools = resolvePluginTools({ context: createContext() as never });
+    expect(tools.map((tool) => tool.name)).toEqual(["other_tool"]);
+    expect(registry.diagnostics.map((d) => d.message)).toContain(
+      "plugin tool name is reserved (multi): @jail:nothing_within_the_floor",
+    );
+  });
 });

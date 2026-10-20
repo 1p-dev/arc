@@ -24,6 +24,7 @@
 
 import { createRunToolPlan, INERT_RUN_TOOL_PLAN, type RunToolPlan } from "../../pi-embedded-runner/run-tool-plan.js";
 import { jailCeiling } from "../../sandbox/jail-floor.js";
+import { TOOL_NAME_SENTINEL_PREFIX } from "./tool-name-sentinels.js";
 import { resolveToolVisibilityFromInputs, type AgentToolPolicy } from "./visibility.js";
 
 /**
@@ -130,7 +131,9 @@ export const OPERATOR_ONLY_FLOOR_TOOLS: readonly string[] = ["team_chat_display"
  * decider", so answering `[]` here would hand a stranger's turn every tool an
  * unjailed agent has. A list naming nothing real filters every tool out.
  */
-export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = ["@open:agent_not_sandboxed"];
+export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = [
+  `${TOOL_NAME_SENTINEL_PREFIX}open:agent_not_sandboxed`,
+];
 
 /**
  * The allow list of a jailed turn the ceiling left with nothing: one name that
@@ -138,7 +141,9 @@ export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = ["@open:agent_no
  * the attempt site is "no filter", which for a jailed agent would be every
  * tool its construction built.
  */
-export const JAILED_TURN_NOTHING_ALLOWED: readonly string[] = ["@jail:nothing_within_the_floor"];
+export const JAILED_TURN_NOTHING_ALLOWED: readonly string[] = [
+  `${TOOL_NAME_SENTINEL_PREFIX}jail:nothing_within_the_floor`,
+];
 
 /**
  * The allow list of a turn whose agent's jail status cannot be read (the
@@ -146,7 +151,7 @@ export const JAILED_TURN_NOTHING_ALLOWED: readonly string[] = ["@jail:nothing_wi
  * `unknown`): one name that is no tool's, so the turn is built with nothing
  * rather than with whatever an unjailed agent would have.
  */
-export const JAIL_STATUS_UNREADABLE_ALLOW: readonly string[] = ["@jail:status_unreadable"];
+export const JAIL_STATUS_UNREADABLE_ALLOW: readonly string[] = [`${TOOL_NAME_SENTINEL_PREFIX}jail:status_unreadable`];
 
 /**
  * What the turn's MODEL contributes to the decision, which the gather cannot:

@@ -1,5 +1,6 @@
 import { normalizeToolName } from "../agents/tool-policy.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
+import { isReservedToolName } from "../agents/tools/policy/tool-name-sentinels.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
 import { coreToolFactories } from "./core-registrations.js";
@@ -146,6 +147,14 @@ export function resolvePluginTools(params: {
             message,
           });
         }
+        continue;
+      }
+      // A sentinel's name is no tool's: an allow list made of sentinels must
+      // filter every tool out (agents/tools/policy/tool-name-sentinels.ts).
+      if (isReservedToolName(tool.name)) {
+        const message = `plugin tool name is reserved (${entry.pluginId}): ${tool.name}`;
+        log.error(message);
+        registry.diagnostics.push({ level: "error", pluginId: entry.pluginId, source: entry.source, message });
         continue;
       }
       nameSet.add(tool.name);
