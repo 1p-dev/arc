@@ -30,6 +30,24 @@ import type { MsgContext, TemplateContext } from "../templating.js";
 import { importInboundMedia } from "./inbound-media-attachments.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
 
+// How eviction reads the chat index: counted, and stamped with how much other
+// work had run by then, so a case can say whether and how it was read.
+const indexReads = vi.hoisted(() => ({ list: 0, pages: [] as number[], turns: 0 }));
+vi.mock("../../chat-catalog/session-index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../chat-catalog/session-index.js")>();
+  return {
+    ...actual,
+    sessionIndexList: (...args: Parameters<typeof actual.sessionIndexList>) => {
+      indexReads.list += 1;
+      return actual.sessionIndexList(...args);
+    },
+    sessionIndexActivityPage: (...args: Parameters<typeof actual.sessionIndexActivityPage>) => {
+      indexReads.pages.push(indexReads.turns);
+      return actual.sessionIndexActivityPage(...args);
+    },
+  };
+});
+
 /**
  * A jailed agent's chat: never the project workspace, and never past the
  * agent's upload quota (audit item A4).
@@ -392,6 +410,9 @@ describe("making room in a jailed agent's quota", () => {
     lines = [];
     const record = (line: string) => void lines.push(line);
     setGlobalPluginLogger({ info: record, warn: record, error: record });
+    indexReads.list = 0;
+    indexReads.pages = [];
+    indexReads.turns = 0;
   });
 
   afterEach(() => {
@@ -534,7 +555,7 @@ describe("making room in a jailed agent's quota", () => {
     expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
   });
 
-  it("refuses, deleting nothing, when the chats that would make room lie behind a link", async () => {
+  it("refuses, deleting nothing and reading no chat index, when the chats that would make room lie behind a link", async () => {
     const cfg = config(2);
     registerAgents(cfg);
     const oldest = chatUploadFolderName(chatActiveAt("422", "2026-10-01T00:00:00.000Z"))!;
@@ -556,6 +577,51 @@ describe("making room in a jailed agent's quota", () => {
     expect(refs).toEqual([]);
     expect(fs.existsSync(path.join(outside, oldest, "1a2b3c4d", "big.bin"))).toBe(true);
     expect(lines.filter((line) => line.includes("evt=chat-upload-evicted"))).toEqual([]);
+    // No eviction could go through the link, so the chat index was never read.
+    expect(indexReads).toMatchObject({ list: 0, pages: [] });
+  });
+
+  it("reads the chat index a page at a time, letting other work run between pages", async () => {
+    const cfg = config(2);
+    registerAgents(cfg);
+    const oldest = chatUploadFolderName(chatActiveAt("441", "2026-09-01T00:00:00.000Z"))!;
+    onDisk(`media/inbound/${oldest}/a.bin`, 1900 * KB, "2026-09-01T00:00:00.000Z");
+    // 1,200 chats more recently active than it, with nothing of theirs on disk.
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, projectId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    db.exec("BEGIN");
+    for (let index = 0; index < 1200; index++) {
+      const at = new Date(Date.UTC(2026, 9, 2, 0, 0, index)).toISOString();
+      insert.run(chatOf(JAILED, `busy-${index}`), `sid-busy-${index}`, JAILED, DEFAULT_PROJECT_ID, at, at);
+    }
+    db.exec("COMMIT");
+    let running = true;
+    const turn = () => {
+      indexReads.turns += 1;
+      if (running) {
+        setImmediate(turn);
+      }
+    };
+    setImmediate(turn);
+
+    const { refs } = await deliver({
+      agentId: JAILED,
+      sessionKey: chatOf(JAILED, "442"),
+      mediaPath: received("photo---0442.bin", 300 * KB),
+      cfg,
+    });
+    running = false;
+
+    expect(refs).toHaveLength(1);
+    expect(inWorkspace(`media/inbound/${oldest}`)).toBe(false);
+    // The oldest chat is on the third page; other work ran before each page after the first.
+    expect(indexReads.pages).toHaveLength(3);
+    expect(indexReads.pages[1]).toBeGreaterThan(indexReads.pages[0]);
+    expect(indexReads.pages[2]).toBeGreaterThan(indexReads.pages[1]);
+    expect(indexReads.list).toBe(0);
   });
 
   it("refuses, deleting nothing, when the agent's jail status cannot be read", async () => {

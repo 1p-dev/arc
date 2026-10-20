@@ -1,9 +1,11 @@
-import { sessionIndexList } from "../../chat-catalog/session-index.js";
+import { sessionIndexActivityPage, type SessionIndexActivityRow } from "../../chat-catalog/session-index.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { readAgentJailStatus } from "../policy/local-resource-principal.js";
+import { hasNoLinkOnTheWay } from "./chat-folder-links.js";
 import { chatUploadFolderNamer } from "./chat-folder-name.js";
 import { removeChatFolder } from "./chat-upload-cleanup.js";
 import {
+  CHAT_FOLDER_ROOTS,
   chatUploadMeasureOf,
   decideChatUpload,
   measureChatFolders,
@@ -55,6 +57,9 @@ const SESSION_PAGE = 500;
 /** 100,000 chats, newest first. A folder no row among them names counts by its newest file alone. */
 const MAX_SESSION_PAGES = 200;
 
+/** Let other work run between two pages of the chat index (`readChatActivity`). */
+const nextTurn = async () => await new Promise<void>((resolve) => setImmediate(resolve));
+
 /**
  * The refusal for one more file of `incomingBytes` in `chatFolder`'s chat, or
  * null once it fits, after evicting what it takes. See the header.
@@ -78,7 +83,13 @@ export async function admitChatUpload(params: {
   const candidates = [...folders.keys()].filter(
     (folder) => folder !== params.chatFolder && (folders.get(folder)?.files ?? 0) > 0,
   );
-  const activity = readChatActivity(params.agentId, new Set(candidates));
+  // Could evicting every candidate make room at all? Asked before the chat
+  // index is read (cleanup review, note 5). With a chat held to its quarter
+  // it can, unless a root is a link, which no removal goes through.
+  if (!(await canEvictionMakeRoom(folders, candidates, params))) {
+    return refusal;
+  }
+  const activity = await readChatActivity(params.agentId, new Set(candidates));
   if (!activity) {
     return refusal;
   }
@@ -126,6 +137,23 @@ export async function admitChatUpload(params: {
   );
 }
 
+/** Would the file fit with every candidate gone, and can any of them go (no root is a link)? */
+async function canEvictionMakeRoom(
+  folders: ReadonlyMap<string, ChatFolderUsage>,
+  candidates: readonly string[],
+  params: { workspaceDir: string; chatFolder: string; incomingBytes: number; limits: ChatUploadLimits },
+): Promise<boolean> {
+  if (candidates.length === 0 || chooseEvictions(folders, params, candidates).length === 0) {
+    return false;
+  }
+  for (const root of CHAT_FOLDER_ROOTS) {
+    if (!(await hasNoLinkOnTheWay(params.workspaceDir, root))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** The fewest of `order`, from its start, whose going lets the file in; none when even all of them would not. */
 function chooseEvictions(
   folders: ReadonlyMap<string, ChatFolderUsage>,
@@ -147,25 +175,25 @@ function chooseEvictions(
 /**
  * When each of `folders`' chats was last active by the chat index, in ms since
  * the epoch, for those a row names; null when the index cannot be read. Newest
- * rows first, so the first row naming a folder is its chat's latest.
+ * rows first, so the first row naming a folder is its chat's latest. A page at
+ * a time, keyset-paged, with other work let run between pages: an agent with
+ * many chats never holds the event loop for all of them (cleanup review, note
+ * 5). It stops once every folder is named.
  */
-function readChatActivity(agentId: string, folders: ReadonlySet<string>): Map<string, number> | null {
+async function readChatActivity(agentId: string, folders: ReadonlySet<string>): Promise<Map<string, number> | null> {
   const name = chatUploadFolderNamer();
   if (!name) {
     return null;
   }
   const activity = new Map<string, number>();
   try {
+    let before: SessionIndexActivityRow | undefined;
     for (let page = 0; page < MAX_SESSION_PAGES && activity.size < folders.size; page++) {
-      const rows = sessionIndexList({
-        agentId,
-        includeDeleted: true,
-        micro: true,
-        orderBy: "updatedAt",
-        order: "desc",
-        limit: SESSION_PAGE,
-        offset: page * SESSION_PAGE,
-      });
+      if (page > 0) {
+        await nextTurn();
+      }
+      const rows = sessionIndexActivityPage({ agentId, limit: SESSION_PAGE, ...(before ? { before } : {}) });
+      before = rows.at(-1);
       for (const row of rows) {
         const folder = name(row.sessionKey);
         if (folders.has(folder) && !activity.has(folder)) {

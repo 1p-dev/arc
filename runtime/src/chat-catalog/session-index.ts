@@ -1697,6 +1697,48 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   return rows.map(rowToSessionIndex);
 }
 
+/** One chat of an agent by when it was last active. */
+export type SessionIndexActivityRow = { sessionKey: string; updatedAt: string };
+
+/**
+ * One page of an agent's chats by last activity, newest first: the key and
+ * `updatedAt` only, Trash and deleted rows included. Keyset-paged from
+ * `before` (the last row of the previous page), so each page is one walk of
+ * `idx_session_index_agent_updated_recency` however deep it is, where an
+ * OFFSET would re-read every row before it. For a caller that must look
+ * through every chat an agent has without holding the event loop for all of
+ * them at once (`agents/sandbox/chat-upload-eviction.ts`).
+ */
+export function sessionIndexActivityPage(params: {
+  agentId: string;
+  before?: SessionIndexActivityRow;
+  limit: number;
+}): SessionIndexActivityRow[] {
+  const limit = Math.min(Math.max(1, Math.floor(params.limit)), 1000);
+  const db = getDb();
+  const rows = (
+    params.before
+      ? db
+          .prepare(
+            `SELECT sessionKey, updatedAt FROM session_index
+              WHERE agentId = ? AND (updatedAt, sessionKey) < (?, ?)
+              ORDER BY updatedAt DESC, sessionKey DESC LIMIT ?`,
+          )
+          .all(...sqlParams(params.agentId, params.before.updatedAt, params.before.sessionKey, limit))
+      : db
+          .prepare(
+            `SELECT sessionKey, updatedAt FROM session_index
+              WHERE agentId = ?
+              ORDER BY updatedAt DESC, sessionKey DESC LIMIT ?`,
+          )
+          .all(...sqlParams(params.agentId, limit))
+  ) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    sessionKey: textFromUnknown(row.sessionKey ?? ""),
+    updatedAt: textFromUnknown(row.updatedAt ?? ""),
+  }));
+}
+
 /** Get a single session by key. */
 export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   const db = getDb();
