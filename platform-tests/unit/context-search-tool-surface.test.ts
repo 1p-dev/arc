@@ -56,7 +56,9 @@ describe("the context_search tool surface", () => {
     // "(raw only; ranked ignores it)" itself rather than `raw` listing them.
     // 3484 from the rename to Player One: the `sources` example names
     // `fold:player-one`, two bytes shorter than the old repository slug.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3484);
+    // 3653 from 2026-10-20 (audit item A3, operator approved): `publicChats`,
+    // the opt-in that brings public sandboxed agents' chats back, fenced.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3653);
   });
 
   it("pins the parameter names and their order", () => {
@@ -76,6 +78,9 @@ describe("the context_search tool surface", () => {
       "sources",
       "providers",
       "raw",
+      // 2026-10-20 (audit item A3): the opt-in for public sandboxed agents'
+      // chats, beside `raw`, the other switch on what comes back.
+      "publicChats",
       "limit",
       "timeout",
       "types",
@@ -117,6 +122,7 @@ describe("the context_search tool surface", () => {
       sources: 104,
       providers: 90,
       raw: 127,
+      publicChats: 119,
       limit: 103,
       timeout: 62,
       types: 154,
