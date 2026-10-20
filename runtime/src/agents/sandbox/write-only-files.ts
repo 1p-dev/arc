@@ -24,11 +24,12 @@ import type { SandboxFsBridge } from "./fs-bridge.js";
  * null stat into `ENOENT`, so the tool's answer is the one it gives for a name
  * that was never written.
  *
- * WRITES THROUGH THE BRIDGE ARE REFUSED TOO. `suggestion_record` appends
- * host-side with `fs.appendFile` and never touches a bridge, so nothing
- * legitimate writes this way; leaving the write path open would let an agent
- * that reached a write tool blank its own notebook, which is the same defect
- * wearing the other coat.
+ * WRITES THROUGH THE BRIDGE ARE REFUSED TOO. Nothing legitimate writes this
+ * way: `suggestion_record` stores rows in `1p.db` since 2026-10-20 and never
+ * touched a bridge before that. Leaving the write path open would let an agent
+ * that reached a write tool plant a file of its own words under the name its
+ * owner's older build reads, which is the same defect wearing the other coat.
+ * The guard stays for as long as a left-over copy can be in a workspace.
  *
  * WHAT THIS DOES NOT COVER, stated rather than implied. A symlink inside the
  * workspace pointing at the notebook under another name would be followed: both

@@ -1,6 +1,7 @@
 /**
  * Plugin-migration chunk 22 series 3: the surface of the 18 tools before they
- * move, and `operator_notes` and `team_chat_display` since they shipped. A
+ * move, and `operator_notes`, `team_chat_display` and `agent_suggestions`
+ * since they shipped. A
  * tool's name, label, parameter
  * schema and description are its whole contract with the model -- the
  * description is prompt-visible byte for byte -- so each is pinned here
@@ -29,6 +30,7 @@ import { createProjectSkillsAdminTool } from "../../runtime/src/agents/tools/pro
 import { createProjectSkillsTool } from "../../runtime/src/agents/tools/project-skills.js";
 import { createSubagentRunsTool } from "../../runtime/src/agents/tools/subagent-runs.js";
 import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
+import { createAgentSuggestionsTool } from "../../runtime/src/agents/sandbox/tools/agent-suggestions.js";
 import { createTeamChatDisplayTool } from "../../runtime/src/agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../runtime/src/agents/tools/todo.js";
 
@@ -52,7 +54,8 @@ const FACTORIES: Record<string, () => any> = {
   project_skills_admin: () => createProjectSkillsAdminTool(KEY),
   project_skills: () => createProjectSkillsTool(KEY),
   subagent_runs: () => createSubagentRunsTool(),
-  suggestion_record: () => createSuggestionRecordTool("main", "/tmp/ws", {} as any),
+  suggestion_record: () => createSuggestionRecordTool("main", KEY),
+  agent_suggestions: () => createAgentSuggestionsTool("main"),
   team_chat_display: () => createTeamChatDisplayTool(),
   todo: () => createTodoTool({ sessionKey: KEY, agentId: "main" }),
 };
@@ -82,6 +85,7 @@ describe("the pinned tools' surface", () => {
 
   it("the tool-name set is exactly the pinned set", () => {
     expect(tools.map(({ t }) => t.name).toSorted()).toEqual([
+      "agent_suggestions",
       "chat_info",
       "env_info",
       "forge_pack_open",

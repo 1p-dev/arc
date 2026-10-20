@@ -1226,14 +1226,11 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * - Base: "minimal" -- no Player One built-in base; the force-loaded block
  *   is the entire system prompt (plus bootstrap files).
  * - Bootstrap: AGENTS.md + ROLE.md enabled. SENTRY / SOUL / IDENTITY /
- *   TOOLS / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
- *   list (it's agent-write-only; loading it back would let prompt-
- *   injection persist). Keeping it out of the PROMPT was never the whole
- *   guarantee and until 2026-09-20 it was the only half that existed:
- *   `read` and `sandbox_search` would still hand the file over by name.
- *   The floor now enforces it -- canon/agent-write-only-workspace-files.ts
- *   owns the name, agents/sandbox/write-only-files.ts hides it on the
- *   bridge -- so this line and that one say the same thing.
+ *   TOOLS / MEMORY all off. A left-over SUGGESTIONS.md (suggestions are
+ *   rows since 2026-10-20) is *not* in the allow-list: loading it back
+ *   would let prompt-injection persist. The floor enforces it too --
+ *   canon/agent-write-only-workspace-files.ts owns the name,
+ *   agents/sandbox/write-only-files.ts hides it on the bridge.
  * - Plugin: no job context; `skillPreload: true` so the tiered hook
  *   renders the force-loaded block; no update notices.
  * - Skills: force-loaded = ["sandbox-agent-core", "sandbox-remember"];

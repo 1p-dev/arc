@@ -502,6 +502,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's 1p.db connection; operator- and agent-paced, not a hot loop.",
   },
+  "agents/sandbox/suggestions/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "what sandboxed agents record for their owner (sandbox_suggestions): the tool's capped insert and the owner's status marks go through the slot, one statement each; the table's CREATE IF NOT EXISTS once per connection, the deleted agent's DELETE and the migration's imported rows are synchronous. Visitor-paced, at most ten rows a chat and two hundred unreviewed an agent.",
+  },
   "ui-cards/recipes/saved.ts": {
     store: "1p.db",
     route: "sync",

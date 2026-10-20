@@ -2,9 +2,13 @@
  * Which workspace files a JAILED agent writes and can never read back.
  *
  * One name today, `SUGGESTIONS.md`: the append-only notebook `suggestion_record`
- * keeps for the owner. The point of it is that the agent's own words do not come
- * back to it, so a payload a customer talked it into writing cannot steer a
- * later turn, or a later customer's conversation.
+ * kept for the owner until suggestions became rows in `1p.db` (operator ruling,
+ * 2026-10-20; `agents/sandbox/suggestions/store.ts`). Nothing writes it now; a
+ * copy left in a workspace was imported once and stays hidden from the jail,
+ * out of its upload and out of its content signature until it is gone. The
+ * point was always that the agent's own words do not come back to it, so a
+ * payload a customer talked it into writing cannot steer a later turn, or a
+ * later customer's conversation.
  *
  * THE PROMPT ALREADY KNEW THIS AND THE TOOLS DID NOT. `defaultSandboxConfig()`
  * leaves the file out of the bootstrap allow-list on exactly this reasoning, and
@@ -36,7 +40,7 @@
  * that gets the second one wrong. Nothing else in a workspace is called this.
  */
 
-/** The jailed agent's append-only notebook, written only by `suggestion_record`. */
+/** The jailed agent's old notebook, which `suggestion_record` no longer writes. */
 export const AGENT_SUGGESTIONS_FILE = "SUGGESTIONS.md";
 
 /** Every workspace file a jailed agent may write and must not read back. */

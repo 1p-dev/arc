@@ -1,4 +1,15 @@
 {
+  "agent_suggestions": [
+    "Sandboxed agent suggestions",
+    "a8f64a7f292659a5",
+    [
+      "action",
+      "agentId",
+      "ids",
+      "limit",
+      "status"
+    ]
+  ],
   "chat_info": [
     "Current chat info",
     "bc8e43aa79232a31",
@@ -138,7 +149,7 @@
   ],
   "suggestion_record": [
     "Record a suggestion for review",
-    "0fd303cf46daf095",
+    "ad66fc5603aae09c",
     [
       "kind",
       "observation",

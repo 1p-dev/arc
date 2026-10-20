@@ -43,8 +43,5 @@ out of scope rather than reporting the agent as blocked.
 
 Scale to the agent: a support bot with three `sandbox_` tools, memory and a Telegram binding gets checks 1, 2, 4, 5 and 6 plus a real customer-channel round-trip. Never use `teammate` for that round-trip. An internal writer on role defaults may only need the teammate round-trip (plus the recall check if you gave it memory). **Do not hand over the chat link until the checks you picked are green.** If one fails, fix it (or say plainly what's broken and what you're doing about it); never hand the operator an agent you haven't seen work. For a sandboxed agent whose failure is behavioural -- wrong persona, over-refusing, ignoring in-scope asks -- load `agent-tune-sandboxed` and run its loop with the operator instead of re-forging: ROLE.md is live-editable and the prompt rebuilds every turn.
 
-Everything post-creation goes through the owner (you, as main) -- the
-sandboxed agent cannot self-modify. Route to `agent-sandboxed` skill
-for the maintenance loop (KNOWLEDGE/ updates, tool retirement,
-SUGGESTIONS.md review, workspace sharing changes).
+Everything post-creation goes through the owner (you, as main) -- the sandboxed agent cannot self-modify. Route to `agent-sandboxed` skill for the maintenance loop (KNOWLEDGE/ updates, tool retirement, suggestion review with `agent_suggestions`, workspace sharing changes).
 

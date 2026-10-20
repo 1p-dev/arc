@@ -38,7 +38,10 @@ const runtimeSrc = path.resolve(here, "..");
  */
 const CONSUMERS = [
   "agents/sandbox/write-only-files.ts",
-  "agents/tools/suggestion-record.ts",
+  // The jail upload and its content signature leave the files out.
+  "agents/sandbox/ssh-backend.ts",
+  // The one-time import of a left-over notebook into rows (2026-10-20).
+  "agents/sandbox/suggestions/legacy-file.ts",
   "workspaces/tools/shared.ts",
   "knowledge/sandbox-memory-search.ts",
 ] as const;

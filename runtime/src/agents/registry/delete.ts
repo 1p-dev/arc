@@ -69,6 +69,10 @@ export async function forgetDeletedAgentRows(
   db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
   db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
   deleteLinksForEntity("agent", agentId);
+  // What it recorded for its owner (1p.db), so an agent re-created under the
+  // same id does not show its owner a predecessor's visitors.
+  const { forgetSandboxSuggestions } = await import("../sandbox/suggestions/store.js");
+  forgetSandboxSuggestions(agentId);
   const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
   return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
 }

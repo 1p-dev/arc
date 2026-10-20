@@ -27,9 +27,7 @@ Two skills own the parts this one deliberately doesn't:
   external API -- each has a child skill), the shared shape, the
   checklists, `tool_test` dry-run vs live. Don't restate it; run it for
   each tool.
-- **`agent-sandboxed`** -- the whole agent lifecycle: create, KNOWLEDGE,
-  workspace sharing, channels, SUGGESTIONS triage. That's the context
-  this loop sits inside.
+- **`agent-sandboxed`** -- the whole agent lifecycle: create, KNOWLEDGE, workspace sharing, channels, suggestion triage. That's the context this loop sits inside.
 
 # The loop
 

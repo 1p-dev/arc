@@ -89,6 +89,7 @@ export type ExternalContentSource =
   | "channel_metadata"
   | "web_search"
   | "web_fetch"
+  | "public_visitor"
   | "unknown";
 
 // Hook-origin async runs need immutable ingress provenance because routed
@@ -103,6 +104,7 @@ const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
   channel_metadata: "Channel metadata",
   web_search: "Web Search",
   web_fetch: "Web Fetch",
+  public_visitor: "A public visitor, as a sandboxed agent recorded it",
   unknown: "External",
 };
 

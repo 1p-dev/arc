@@ -2,6 +2,7 @@ import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js"
 import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
 import { createSandboxAgentEditTool } from "../../agents/sandbox/tools/agent-edit.js";
+import { createAgentSuggestionsTool } from "../../agents/sandbox/tools/agent-suggestions.js";
 import {
   createSandboxWorkspaceListTool,
   createSandboxWorkspaceShareTool,
@@ -452,8 +453,10 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createSandboxMemorySearchTool(ctx.agentId));
   api.registerTool((ctx: any) => createSandboxSearchGetFileTool(ctx.agentId));
 
-  // --- Sandbox agent notebook (sandboxed agents only; writes to their own SUGGESTIONS.md) ---
-  api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId, ctx.workspaceDir, ctx.config));
+  // --- Sandbox agent notebook (one row per note, keyed to the run's own agent and chat) ---
+  api.registerTool((ctx) => createSuggestionRecordTool(ctx.agentId ?? "", ctx.sessionKey));
+  // --- What sandboxed agents recorded, for their owner (owner-only; fenced as visitors' words) ---
+  api.registerTool((ctx) => createAgentSuggestionsTool(ctx.agentId ?? ""));
 
   // --- Sandbox agent editor (owner-only wrapper over group / skills / prompt / knowledge / shares) ---
   api.registerTool((ctx: any) =>

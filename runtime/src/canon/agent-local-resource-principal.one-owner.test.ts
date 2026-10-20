@@ -186,6 +186,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/registry/agent-workspace.ts",
   "agents/registry/provision-tool-policy.ts",
   "agents/sandbox/jailed-timers.ts",
+  "agents/sandbox/suggestions/legacy-file.ts",
   "agents/sandbox/sandboxed-agents.ts",
   "agents/sandbox/tools/agent-edit.ts",
   "agents/skills/agent-skill-role.ts",

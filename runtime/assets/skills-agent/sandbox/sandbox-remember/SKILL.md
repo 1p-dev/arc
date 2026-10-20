@@ -29,7 +29,9 @@ Use three fields:
 
 - `topic` -- a short slug (`customer_patterns`, `missing_tool`, `knowledge_gap`, `tool_error`, `knowledge_correction`).
 - `kind` -- one of `observation`, `request`, `question`.
-- `observation` -- one to three specific, actionable sentences. Generalise; do not transcribe.
+- `observation` -- one to three specific, actionable sentences, at most 2,000 characters. Generalise; do not transcribe.
+
+One conversation can leave at most ten notes, so make each one a distinct lesson.
 
 Example:
 

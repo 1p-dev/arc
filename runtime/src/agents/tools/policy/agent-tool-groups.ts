@@ -570,6 +570,8 @@ export const TOOLS_SANDBOX_ADMIN = [
   "sandbox_workspace_unshare",
   "sandbox_workspace_list",
   "sandbox_agent_edit",
+  // What a sandboxed agent recorded for its owner, fenced as visitors' words.
+  "agent_suggestions",
 ];
 
 /** Dynamic tool authoring -- main builds custom tools on the fly. */

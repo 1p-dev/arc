@@ -530,7 +530,8 @@ function jailOwnerMaintainedNames(): JailOwnerMaintained {
  * What a JAILED agent may not change in a workspace, whatever the verb: the
  * files and trees that shape its prompt and its skills, which its owner
  * maintains (with `sandbox_agent_edit`), and the canon's agent-write-only
- * files, which only `suggestion_record` writes.
+ * files, the notebook `suggestion_record` wrote before suggestions became rows
+ * (2026-10-20), protected for as long as a copy is left in a workspace.
  *
  * Decided on the workspace-root-relative name the operation touches. The gate
  * this replaces read the caller's string with one `./` stripped, so
@@ -558,7 +559,7 @@ function jailOwnerMaintainedRefusal(
   if (isAgentWriteOnlyWorkspaceFile(workspaceRelative)) {
     return {
       code: "protected_path",
-      message: `"${workspaceRelative}" is the notebook suggestion_record keeps for your owner and cannot be ${VERB_WORDING[verb]} here. Add to it with suggestion_record.`,
+      message: `"${workspaceRelative}" belongs to your owner and cannot be ${VERB_WORDING[verb]} here. Leave your owner a note with suggestion_record.`,
     };
   }
   const { files, trees } = jailOwnerMaintainedNames();

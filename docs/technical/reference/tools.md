@@ -31,6 +31,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `agent_delete` | Safely remove an agent from the platform (the ONLY sanctioned delete path, never edit 1p.json by hand). | deferred | `agent-admin` | main | - |
 | `agent_forge` | Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). | deferred | `agent-admin` | main | - |
 | `agent_profile_update` | Update an agent's capability profile, the routing card that context_search's agents provider and the coordinator read. | deferred | `agent-admin` | main | - |
+| `agent_suggestions` | Read and mark what one of your sandboxed agents recorded with suggestion_record. | deferred | - | main | - |
 | `apply_patch` | Patch files (OpenAI) | core | - | coordinator, main, worker | - |
 | `audio_say` | Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. | deferred | `audio` | main, worker | - |
 | `avatar_browse` | Browse the spare avatar pool by gender / category / free-text to pick an avatar for a new or synthesised agent. | deferred | - | coordinator, main, worker | - |
@@ -193,7 +194,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `skills_load` | Load one or more skills by exact name. | deferred | - | coordinator, main, support, worker | - |
 | `skills_refresh` | Rebuild the skills search index after installing, removing, or updating skills. | deferred | - | coordinator, main, worker | - |
 | `skills_search` | Search for a skill that matches your current task. | deferred | - | coordinator, main, worker | - |
-| `suggestion_record` | Append a timestamped note to your SUGGESTIONS.md. | deferred | - | sandbox, support | floor |
+| `suggestion_record` | Leave a note for your owner to review. | deferred | - | sandbox, support | floor |
 | `summarise_file` | Inspect and summarise large readable text, source, Word, Excel, PowerPoint, PDF, EPUB or MSG files from their original path. | core | - | coordinator, main, sandbox, support, worker | floor |
 | `task_add` | Add a task to a job run. | deferred | `coordinator-control`, `job-manage` | coordinator, worker | - |
 | `task_approve_plan` | Approve a submitted plan so the agent can claim and execute the task. | deferred | `job-manage` | coordinator | - |

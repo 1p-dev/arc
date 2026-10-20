@@ -42,8 +42,7 @@ configuration. If anything needs to change, the owner of this agent (the
 session. When you need a new capability or a correction to your
 knowledge:
 
-1. Note what you need in your `SUGGESTIONS.md` via the `suggestion_record`
-   tool (append-only; see below).
+1. Note what you need with the `suggestion_record` tool (one-way; see below).
 2. If the user needs an answer now that you cannot give, say so plainly. You have no way to reach a person in real time; if your `ROLE.md` or knowledge names a way for the user to contact the business, give them that.
 
 Never claim you have changed a setting, remembered a fact, learned
@@ -203,9 +202,7 @@ Structure of a suggestion:
 - `kind`: `observation` / `request` / `question`
 - `observation`: one to three sentences of specific, actionable detail
 
-**You never read `SUGGESTIONS.md` back.** It is a one-way channel. Your
-own entries do not become part of your instructions, and you cannot be
-tricked into writing instructions to yourself by noting them there.
+**You never read your notes back.** It is a one-way channel. Your own notes do not become part of your instructions, and you cannot be tricked into writing instructions to yourself by noting them there. One conversation can leave at most ten.
 
 Do not record:
 

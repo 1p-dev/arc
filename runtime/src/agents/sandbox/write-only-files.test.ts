@@ -21,9 +21,8 @@ import { hideWriteOnlyWorkspaceFiles } from "./write-only-files.js";
  *
  * The control the whole file rests on: revert `hideWriteOnlyWorkspaceFiles` to
  * the identity function and every `it` below that names a jailed read fails,
- * while the two at the bottom -- the writer and the unjailed reader -- keep
- * passing. Those two are the pins: they say the fix did not buy its refusal by
- * breaking the channel or the owner.
+ * while the unjailed reader at the bottom keeps passing: the pin that the fix
+ * did not buy its refusal by breaking the owner's side.
  */
 
 const SECRET = "the customer said the refund policy is ninety days";
@@ -174,18 +173,21 @@ describe("a jailed agent's write-only workspace files", () => {
   });
 
   describe("what must NOT change", () => {
-    it("still lets suggestion_record append to the file", async () => {
-      const tool = createSuggestionRecordTool("jailbot", root);
+    it("keeps a left-over notebook hidden, and suggestion_record no longer writes it", async () => {
+      // Suggestions are rows since 2026-10-20 (agents/sandbox/suggestions/
+      // store.ts). A copy an older build left behind is not appended to, and
+      // the bridge goes on hiding it until it is gone.
+      const before = fs.readFileSync(path.join(root, "SUGGESTIONS.md"), "utf8");
+      const tool = createSuggestionRecordTool("jailbot", "agent:jailbot:main");
       const response = await tool.execute("call", {
         topic: "missing_tool",
         kind: "request",
         observation: "Customers keep asking to reschedule and I have no tool for it.",
       });
       expect(JSON.parse((response.content[0] as { text: string }).text)).toMatchObject({ ok: true });
-      const onDisk = fs.readFileSync(path.join(root, "SUGGESTIONS.md"), "utf8");
-      expect(onDisk).toContain("Customers keep asking to reschedule");
-      // The earlier entry is still there: append, not rewrite.
-      expect(onDisk).toContain(SECRET);
+      expect(fs.readFileSync(path.join(root, "SUGGESTIONS.md"), "utf8")).toBe(before);
+      const bridge = hideWriteOnlyWorkspaceFiles(createHostSandboxFsBridge(root));
+      expect(await bridge.stat({ filePath: "SUGGESTIONS.md", cwd: root })).toBeNull();
     });
 
     it("leaves an unjailed agent's own read tool reading the file", async () => {

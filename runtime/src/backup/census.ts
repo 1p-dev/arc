@@ -607,6 +607,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "The card recipes agents saved for their projects (ui-cards DECISIONS 100); each row goes with its project.",
   ),
+  table(
+    "1p.db",
+    "sandbox_suggestions",
+    { owner: "instance" },
+    "What sandboxed agents recorded for their owner to review: public visitors' words, untrusted, keyed by agent.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

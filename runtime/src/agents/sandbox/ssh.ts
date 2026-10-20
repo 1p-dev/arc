@@ -228,11 +228,34 @@ export async function runSshSandboxCommand(params: RunSshSandboxCommandParams): 
   });
 }
 
+/**
+ * A tar `--exclude` pattern matching `name` in any letter case, as one path
+ * component at any depth: GNU tar matches exclusion patterns against each
+ * member's name components, unanchored, with shell wildcards. Every letter
+ * becomes a two-letter class and every other character is escaped, so no part
+ * of a name can widen the pattern beyond it.
+ */
+export function caseInsensitiveTarExclude(name: string): string {
+  const pattern = Array.from(name, (char) => {
+    const lower = char.toLowerCase();
+    const upper = char.toUpperCase();
+    return lower !== upper ? `[${lower}${upper}]` : `\\${char}`;
+  }).join("");
+  return `--exclude=${pattern}`;
+}
+
+/** The local `tar` argv that streams `localDir` up, leaving out the named files. */
+export function buildUploadTarArgs(localDir: string, excludeNames: readonly string[] = []): string[] {
+  return ["-C", localDir, ...excludeNames.map(caseInsensitiveTarExclude), "-cf", "-", "."];
+}
+
 export async function uploadDirectoryToSshTarget(params: {
   session: SshSandboxSession;
   localDir: string;
   remoteDir: string;
   signal?: AbortSignal;
+  /** File names never sent into the jail, matched in any case at any depth. */
+  excludeNames?: readonly string[];
 }): Promise<void> {
   const remoteCommand = buildRemoteCommand([
     "/bin/sh",
@@ -246,7 +269,7 @@ export async function uploadDirectoryToSshTarget(params: {
     remoteCommand,
   });
   await new Promise<void>((resolve, reject) => {
-    const tar = spawn("tar", ["-C", params.localDir, "-cf", "-", "."], {
+    const tar = spawn("tar", buildUploadTarArgs(params.localDir, params.excludeNames), {
       stdio: ["ignore", "pipe", "pipe"],
       signal: params.signal,
     });

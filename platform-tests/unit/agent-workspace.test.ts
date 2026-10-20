@@ -10,7 +10,6 @@ import {
   resolveDefaultAgentId,
   resolveDefaultAgentWorkspaceDirSync,
 } from "../../runtime/src/agents/registry/agent-workspace.js";
-import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
 
 let stateDir: string;
 let configPath: string;
@@ -140,21 +139,6 @@ describe("agent workspace resolution", () => {
     );
     await expect(resolveAgentWorkspaceDir("unregistered")).resolves.toBe(
       path.join(stateDir, "workspace-unregistered"),
-    );
-  });
-
-  it("writes sandbox suggestions to the runtime-resolved workspace", async () => {
-    const runtimeWorkspace = path.join(stateDir, "custom", "jailbot");
-    const tool = createSuggestionRecordTool("jailbot", runtimeWorkspace);
-
-    await tool.execute("call-1", {
-      topic: "workspace_path",
-      kind: "observation",
-      observation: "The custom workspace remains authoritative for this note.",
-    });
-
-    expect(fs.readFileSync(path.join(runtimeWorkspace, "SUGGESTIONS.md"), "utf-8")).toContain(
-      "The custom workspace remains authoritative for this note.",
     );
   });
 });

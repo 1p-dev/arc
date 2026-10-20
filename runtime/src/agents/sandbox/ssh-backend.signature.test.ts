@@ -50,6 +50,19 @@ describe("computeLocalContentSignature", () => {
     expect(after).toBe(before);
   });
 
+  it("leaves the agent-write-only files out, in any letter case and at any depth", async () => {
+    // They are not uploaded into the jail either (ssh.upload-exclude.test.ts),
+    // so a change to one is not a change to anything the jail holds: an old
+    // build's append used to re-upload the whole jail every time.
+    const before = await computeLocalContentSignature([{ label: "workspace", localDir: ws }]);
+    writeFileSync(path.join(ws, "SUGGESTIONS.md"), "## a visitor's words");
+    writeFileSync(path.join(ws, "KNOWLEDGE", "suggestions.MD"), "## more of them");
+    const after = await computeLocalContentSignature([{ label: "workspace", localDir: ws }]);
+    expect(after).toBe(before);
+    rmSync(path.join(ws, "SUGGESTIONS.md"));
+    rmSync(path.join(ws, "KNOWLEDGE", "suggestions.MD"));
+  });
+
   it("ignores symlinks and tolerates a missing dir", async () => {
     const before = await computeLocalContentSignature([{ label: "workspace", localDir: ws }]);
     symlinkSync(path.join(ws, "ROLE.md"), path.join(ws, "link.md"));

@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import {
+  AGENT_WRITE_ONLY_WORKSPACE_FILES,
+  isAgentWriteOnlyWorkspaceFile,
+} from "../../canon/agent-write-only-workspace-files.js";
 import type {
   CreateSandboxBackendParams,
   SandboxBackendCommandParams,
@@ -288,10 +292,13 @@ class SshSandboxBackendImpl {
         remoteDir,
       ]),
     });
+    // The agent-write-only files never travel into the jail: the jail has no
+    // business with them, and an append used to re-upload the whole jail.
     await uploadDirectoryToSshTarget({
       session,
       localDir,
       remoteDir,
+      excludeNames: AGENT_WRITE_ONLY_WORKSPACE_FILES,
     });
   }
 
@@ -330,7 +337,8 @@ const CONTENT_SIGNATURE_FILE = ".player-one-content-signature";
  * file contents are read, so it stays fast on every session start. Symlinks
  * are skipped (the uploader does not follow them); a missing local dir simply
  * contributes nothing. mtime churn can only cause an extra re-sync, never a
- * stale jail.
+ * stale jail. The agent-write-only files are left out, as the upload leaves
+ * them out: a change to one is not a change to anything the jail holds.
  */
 export async function computeLocalContentSignature(dirs: Array<{ label: string; localDir: string }>): Promise<string> {
   const entries: string[] = [];
@@ -349,6 +357,9 @@ export async function computeLocalContentSignature(dirs: Array<{ label: string; 
       if (entry.isDirectory()) {
         await walk(root, abs, label);
       } else if (entry.isFile()) {
+        if (isAgentWriteOnlyWorkspaceFile(entry.name)) {
+          continue;
+        }
         try {
           const st = await stat(abs);
           const rel = path.relative(root, abs).split(path.sep).join("/");
