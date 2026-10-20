@@ -124,7 +124,7 @@ describe("FilePreviewPane", () => {
     expect(mocks.signedUrl).toHaveBeenCalledTimes(2);
   });
 
-  it("offers Download on the pill, and it fetches the original file", async () => {
+  it("offers Download on the pill, and it fetches the original file through a link signed for the deck", async () => {
     await renderDeck();
     const clicked: string[] = [];
     const click = vi
@@ -133,13 +133,19 @@ describe("FilePreviewPane", () => {
         clicked.push(this.href);
       });
 
-    screen.getByRole("button", { name: "Download deck.pptx" }).click();
+    await act(async () => {
+      screen.getByRole("button", { name: "Download deck.pptx" }).click();
+    });
 
     expect(clicked).toHaveLength(1);
     const url = new URL(clicked[0]);
     expect(url.searchParams.get("download")).toBe("1");
     expect(url.searchParams.get("filename")).toBe("deck.pptx");
     expect(url.searchParams.has("preview")).toBe(false);
+    // The preview's signature covers `preview`, so the deck's link is signed afresh without it.
+    const resigned = mocks.signedUrl.mock.calls.at(-1)?.[0] ?? "";
+    expect(new URL(resigned).searchParams.has("preview")).toBe(false);
+    expect(clicked[0]).toBe(new URL(`${resigned}&expires=1&sig=test`).href);
     click.mockRestore();
   });
 });

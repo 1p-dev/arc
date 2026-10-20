@@ -529,6 +529,42 @@ describe("an Office file", () => {
     expect(fs.readdirSync(workRoot)).toEqual([]);
   });
 
+  it("does not follow a link swapped in for the deck after the route located it", async () => {
+    // The gap the PowerPoint preview had (adversarial review, 2026-10-20): the path is checked, then read a moment
+    // later. Here the read goes through the safe reader, so the swapped-in link is refused, never converted.
+    const deck = write(workspaceDir, "swapped/board.pptx", "the deck the route located");
+    const outsideDeck = write(outsideDir, "swapped-outside.pptx", "outside-deck-text");
+    const soffice = fakeOffice(
+      ["impress"],
+      [
+        "#!/bin/sh",
+        'outdir=""; previous=""',
+        'for argument in "$@"; do',
+        '  if [ "$previous" = "--outdir" ]; then outdir="$argument"; fi',
+        '  previous="$argument"; source="$argument"',
+        "done",
+        '{ printf \'%%PDF-1.7 from\\n\'; cat "$source"; } > "$outdir/document.pdf"',
+        "",
+      ].join("\n"),
+    );
+    let swapped = false;
+    // The converters are looked up after the file is located and before it is read: the gap, as a hook.
+    const { handler } = routeWith({
+      sofficePath: () => {
+        if (!swapped) {
+          swapped = true;
+          fs.rmSync(deck);
+          fs.symlinkSync(outsideDeck, deck);
+        }
+        return soffice;
+      },
+    });
+    const answer = await call({ handler, method: "POST", body: { workspaceId: "ws-1", path: "swapped/board.pptx" } });
+    expect(swapped).toBe(true);
+    expect(answer.body.toString("latin1")).not.toContain("outside-deck-text");
+    expect(answer.status).toBe(404);
+  });
+
   it("says which LibreOffice application is missing, on a host without it", async () => {
     write(workspaceDir, "report.docx", "a document");
     const soffice = fakeOffice(["impress", "draw"]);

@@ -1,19 +1,19 @@
 /**
  * An Office or OpenDocument file to PDF with headless LibreOffice, for a
- * workspace file's "Download as PDF", PowerPoint included. A deck does not go
- * through the preview's cached conversion (`../pptx-preview.ts`): that opens
- * the workspace file by its path a second after the path was checked, when an
- * agent may have swapped it for a link, and caches what it read under the
- * path (adversarial review, 2026-10-20).
+ * workspace file's "Download as PDF" and for the PowerPoint preview
+ * (`../pptx-preview.ts`).
  *
- * The converter never touches the workspace: the caller hands over the bytes
- * it read through the safe reader, and they are written into the run's own
- * work directory with a fixed name. That keeps LibreOffice's lock and backup
- * files out of the workspace (and out of the watcher's reloads), and a link
- * swapped in after the check has nothing left to point at.
+ * The converter never touches the workspace: each caller copies the file
+ * through the safe reader into the run's own work directory under a fixed
+ * name, and LibreOffice opens that copy. That keeps LibreOffice's lock and
+ * backup files out of the workspace (and out of the watcher's reloads), and a
+ * link swapped in after the check has nothing left to point at. Before
+ * 2026-10-20 the preview handed LibreOffice the workspace path a moment after
+ * checking it, and a link swapped in meanwhile was followed (adversarial
+ * review of Download as PDF).
  */
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { open, readFile, writeFile, mkdir } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { OfficeModule } from "../../infra/system-soffice.js";
 import { runSoffice, seedSofficeProfile, sofficePdfArgs } from "./soffice-run.js";
@@ -54,22 +54,60 @@ export type OfficePdfInput = {
   runner?: OfficeRunner;
 };
 
-/** The PDF's bytes. Throws when LibreOffice fails, times out or writes no PDF. */
-export async function convertOfficeToPdf(input: OfficePdfInput): Promise<Buffer> {
-  const sourcePath = join(input.workDir, `document${input.extension}`);
+/** The name a source takes in its work directory: LibreOffice names the PDF after it. */
+export function officeSourceName(extension: string): string {
+  return `document${extension}`;
+}
+
+/** Whether the file starts as a PDF does; false when it is missing. */
+async function startsAsPdf(filePath: string): Promise<boolean> {
+  const handle = await open(filePath, "r").catch(() => null);
+  if (!handle) {
+    return false;
+  }
+  try {
+    const head = Buffer.alloc(5);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return bytesRead === head.length && head.toString("latin1") === "%PDF-";
+  } finally {
+    await handle.close();
+  }
+}
+
+export type OfficeRunInput = {
+  /** The source, already in `workDir` (`officeSourceName`). */
+  sourcePath: string;
+  workDir: string;
+  sofficePath: string;
+  timeoutMs: number;
+  runner?: OfficeRunner;
+};
+
+/**
+ * Converts a source already copied into the work directory, with a seeded
+ * throwaway profile there, and answers the PDF's path inside it. Throws when
+ * LibreOffice fails, times out or writes no PDF.
+ */
+export async function runOfficeConversion(input: OfficeRunInput): Promise<string> {
   const outDir = join(input.workDir, "out");
   const profileDir = join(input.workDir, "lo-profile");
-  await writeFile(sourcePath, input.source, { mode: 0o600 });
   await mkdir(outDir, { mode: 0o700 });
   await seedSofficeProfile(profileDir);
   await (input.runner ?? runSoffice)(
     input.sofficePath,
-    sofficePdfArgs(pathToFileURL(profileDir).href, outDir, sourcePath),
+    sofficePdfArgs(pathToFileURL(profileDir).href, outDir, input.sourcePath),
     { timeoutMs: input.timeoutMs, cwd: input.workDir },
   );
-  const pdf = await readFile(join(outDir, "document.pdf")).catch(() => null);
-  if (!pdf || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") {
+  const pdfPath = join(outDir, `${basename(input.sourcePath, extname(input.sourcePath))}.pdf`);
+  if (!(await startsAsPdf(pdfPath))) {
     throw new Error("LibreOffice did not produce a PDF");
   }
-  return pdf;
+  return pdfPath;
+}
+
+/** The PDF's bytes. Throws when LibreOffice fails, times out or writes no PDF. */
+export async function convertOfficeToPdf(input: OfficePdfInput): Promise<Buffer> {
+  const sourcePath = join(input.workDir, officeSourceName(input.extension));
+  await writeFile(sourcePath, input.source, { mode: 0o600 });
+  return readFile(await runOfficeConversion({ ...input, sourcePath }));
 }

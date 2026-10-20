@@ -24,6 +24,7 @@ import {
   clearDeviceIdentity,
   type DeviceIdentity,
 } from "./device-identity";
+import { signedFileLinkMessage } from "@/lib/signed-file-link";
 
 // ---------------------------------------------------------------------------
 // Pending request tracker
@@ -169,7 +170,10 @@ export class GatewayClient {
    * The signature stays stable within a multi-day window so the browser can
    * cache media safely while shared caches remain disabled server-side.
    *
-   * sig = HMAC-SHA256(deviceToken, "<expires>:<workspaceId>:<path>"); the URL
+   * sig = HMAC-SHA256(deviceToken, "<expires>:<workspaceId>:<path>"), with the
+   * URL's `preview` ahead of it when it has one (`signedFileLinkMessage`): a
+   * link signed with `preview=pdf` serves the PowerPoint preview and only that,
+   * so a caller that wants the deck itself signs a URL without it. The URL
    * carries deviceId so the runtime can look up this device's token to verify.
    */
   async signedUrl(directUrl: string): Promise<string> {
@@ -182,11 +186,12 @@ export class GatewayClient {
     const u = new URL(directUrl);
     const workspaceId = u.searchParams.get("workspaceId") ?? "";
     const filePath = u.searchParams.get("path") ?? "";
+    const preview = u.searchParams.get("preview");
     const now = Math.floor(Date.now() / 1000);
     const windowStart =
       Math.floor(now / SIGNED_URL_WINDOW_SECONDS) * SIGNED_URL_WINDOW_SECONDS;
     const expires = windowStart + SIGNED_URL_WINDOW_SECONDS * 2;
-    const message = `${expires}:${workspaceId}:${filePath}`;
+    const message = signedFileLinkMessage({ expires, workspaceId, path: filePath, preview });
 
     const keyMaterial = await crypto.subtle.importKey(
       "raw",

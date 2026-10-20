@@ -500,12 +500,15 @@ export default function FilePreviewPane({
     if (useDirectStream && signedUrl) {
       const u = new URL(signedUrl);
       // A PowerPoint preview URL serves a converted PDF. Downloads must keep
-      // returning the original editable deck.
+      // returning the original editable deck, and the preview's signature
+      // covers `preview`, so the deck's URL is signed afresh without it.
+      const signedForPreview = u.searchParams.has("preview");
       u.searchParams.delete("preview");
       u.searchParams.set("download", "1");
       u.searchParams.set("filename", fileName);
+      const href = signedForPreview ? await gateway.signedUrl(u.toString()) : u.toString();
       const link = document.createElement("a");
-      link.href = u.toString();
+      link.href = href;
       link.download = fileName;
       document.body.appendChild(link);
       link.click();
@@ -530,7 +533,7 @@ export default function FilePreviewPane({
     } finally {
       setDownloading(false);
     }
-  }, [api, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
+  }, [api, gateway, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
 
   const handleRename = useCallback(async () => {
     const next = window.prompt("Rename file", fileName)?.trim();

@@ -1,31 +1,38 @@
 /**
- * PowerPoint preview for the Workspace file route: converts a .pptx/.ppt to a
- * PDF with headless LibreOffice, fingerprinted by source path, size and mtime
- * into a private cache under the managed temp root. Moved verbatim from the
- * plugin by plugin-migration chunk 23; the HTTP handler reaches it through the
- * `player-one-workspaces` seam until it moves too. LibreOffice is found at a
- * fixed path, never on `PATH` (`infra/system-soffice.ts`), and runs with the
- * seeded profile, bare environment and process-group deadline of
- * `pdf-export/soffice-run.ts`, the same run as "Download as PDF".
+ * PowerPoint preview for the Workspace file route: a .pptx/.ppt as a PDF,
+ * converted by headless LibreOffice and cached under the managed temp root.
+ *
+ * The deck is copied out of its workspace through the safe reader (opened
+ * through the descriptor walk, no link anywhere on the way, under a byte cap)
+ * into a private work directory, hashed as it is copied, and LibreOffice
+ * converts that copy, run as "Download as PDF" runs it
+ * (`pdf-export/office-pdf.ts`). The cache is keyed by the hash of the bytes
+ * read, so a cached PDF is always the conversion of bytes read inside the
+ * workspace. Before 2026-10-20 the route checked the path, LibreOffice opened
+ * it by name a moment later, and the result was cached under the path, size
+ * and modification time: a link swapped in meanwhile was followed, and other
+ * bytes with the same three were answered with the first bytes' PDF
+ * (adversarial review of Download as PDF).
  */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { resolveSystemSoffice } from "../infra/system-soffice.js";
+import type { OpenedEntry } from "../knowledge/memory-space-open-step.js";
+import { withSafeExistingFileAsync } from "../knowledge/memory-space-safe-read.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { runSoffice, seedSofficeProfile, sofficePdfArgs } from "./pdf-export/soffice-run.js";
+import { officeSourceName, runOfficeConversion, type OfficeRunner } from "./pdf-export/office-pdf.js";
 
 const DEFAULT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_SOURCE_BYTES = 512 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
+const COPY_CHUNK_BYTES = 1024 * 1024;
+/** The safe reader's answers for a link or the wrong kind of file, and for anything else it cannot read. */
+const UNSAFE = "pptx_preview_unsafe";
+const UNREADABLE = "pptx_preview_unreadable";
 
-export type PptxPreviewRunner = (
-  executable: string,
-  args: string[],
-  options: { timeoutMs: number; cwd: string },
-) => Promise<void>;
+export type PptxPreviewRunner = OfficeRunner;
 
 export interface PptxPreviewServiceOptions {
   cacheRoot?: string;
@@ -36,8 +43,21 @@ export interface PptxPreviewServiceOptions {
   runner?: PptxPreviewRunner;
 }
 
+/** A deck in its workspace: the workspace's real root, and the deck's path inside it. */
+export type PptxPreviewSource = { root: string; path: string };
+
+export type PptxPreviewRefusal = { kind: "refused"; reason: "missing" | "unsafe" | "too_large" };
+
+/**
+ * The cached PDF and the key it is cached under (the hash of the deck's bytes),
+ * or why there is none: no file there, a link or something other than a file
+ * on the way, or a deck over the byte cap.
+ */
+export type PptxPreview = { kind: "pdf"; path: string; key: string } | PptxPreviewRefusal;
+
 export interface PptxPreviewService {
-  renderPdf(inputPath: string): Promise<string>;
+  /** Throws when LibreOffice is missing, fails, times out or writes no PDF. */
+  renderPdf(source: PptxPreviewSource): Promise<PptxPreview>;
 }
 
 export function isPowerPointPath(filePath: string): boolean {
@@ -45,20 +65,76 @@ export function isPowerPointPath(filePath: string): boolean {
   return extension === ".pptx" || extension === ".ppt";
 }
 
-function sourceCacheKey(inputPath: string, size: number, modifiedMs: number): string {
-  return createHash("sha256")
-    .update(resolve(inputPath))
-    .update("\0")
-    .update(String(size))
-    .update("\0")
-    .update(String(Math.trunc(modifiedMs)))
-    .digest("hex");
+class SourceTooLarge extends Error {}
+
+/**
+ * Copies the opened deck to `destination`, created afresh and owner-only, and
+ * answers the SHA-256 of what it copied. The extension leads the hash: it
+ * picks LibreOffice's import filter, so it is part of what is converted.
+ */
+async function copyHashed(
+  opened: OpenedEntry,
+  destination: string,
+  extension: string,
+  maxBytes: number,
+): Promise<string> {
+  if (opened.stats.size > maxBytes) {
+    throw new SourceTooLarge();
+  }
+  const hash = createHash("sha256").update(extension).update("\0");
+  const out = await open(destination, "w", 0o600);
+  try {
+    const buffer = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await opened.handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) {
+        return hash.digest("hex");
+      }
+      total += bytesRead;
+      if (total > maxBytes) {
+        // It grew after it was opened.
+        throw new SourceTooLarge();
+      }
+      const chunk = buffer.subarray(0, bytesRead);
+      hash.update(chunk);
+      for (let written = 0; written < chunk.length; ) {
+        written += (await out.write(chunk, written, chunk.length - written)).bytesWritten;
+      }
+    }
+  } finally {
+    await out.close();
+  }
 }
 
-async function existingNonEmptyFile(filePath: string): Promise<boolean> {
+/** The deck copied to `destination` with its key, or why it was not copied. */
+async function copyDeck(
+  source: PptxPreviewSource,
+  destination: string,
+  maxBytes: number,
+): Promise<{ kind: "copied"; key: string } | PptxPreviewRefusal> {
+  const extension = extname(source.path).toLowerCase();
   try {
-    const fileStat = await stat(filePath);
-    return fileStat.isFile() && fileStat.size > 0;
+    const key = await withSafeExistingFileAsync(source.root, source.path, UNSAFE, UNREADABLE, (opened) =>
+      copyHashed(opened, destination, extension, maxBytes),
+    );
+    return key === null ? { kind: "refused", reason: "missing" } : { kind: "copied", key };
+  } catch (error) {
+    if (error instanceof SourceTooLarge) {
+      return { kind: "refused", reason: "too_large" };
+    }
+    if ((error as Error | undefined)?.message === UNSAFE) {
+      return { kind: "refused", reason: "unsafe" };
+    }
+    throw error;
+  }
+}
+
+/** A cached PDF is a regular file of its own, never a link. */
+async function isCachedPdf(filePath: string): Promise<boolean> {
+  try {
+    const entry = await lstat(filePath);
+    return entry.isFile() && entry.size > 0;
   } catch {
     return false;
   }
@@ -69,8 +145,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const runner = options.runner ?? runSoffice;
-  const inFlight = new Map<string, Promise<string>>();
+  const inFlight = new Map<string, Promise<void>>();
   let lastCleanupAt = 0;
 
   async function cleanupStaleCache(now: number): Promise<void> {
@@ -90,7 +165,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
         .map(async (entry) => {
           const filePath = join(cacheRoot, entry);
           try {
-            const fileStat = await stat(filePath);
+            const fileStat = await lstat(filePath);
             if (now - fileStat.mtimeMs > cacheMaxAgeMs) {
               await rm(filePath, { force: true });
             }
@@ -101,68 +176,61 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
     );
   }
 
-  async function convert(inputPath: string, cachePath: string): Promise<string> {
+  async function convert(deck: string, workDir: string, cachePath: string): Promise<void> {
     // Resolved per conversion, so LibreOffice installed after boot is found without a restart.
     const sofficePath = options.sofficePath?.trim() || resolveSystemSoffice();
     if (!sofficePath) {
       throw new Error("LibreOffice is not installed on this host");
     }
-    const workDir = await mkdtemp(join(cacheRoot, ".work-"));
-    try {
-      const profileDir = join(workDir, "lo-profile");
-      await mkdir(profileDir, { recursive: true });
-      await seedSofficeProfile(profileDir);
-      await runner(sofficePath, sofficePdfArgs(pathToFileURL(profileDir).href, workDir, inputPath), {
-        timeoutMs,
-        cwd: workDir,
-      });
+    const pdf = await runOfficeConversion({
+      sourcePath: deck,
+      workDir,
+      sofficePath,
+      timeoutMs,
+      runner: options.runner,
+    });
+    await chmod(pdf, 0o600);
+    await rename(pdf, cachePath);
+  }
 
-      const expectedPdf = join(workDir, `${basename(inputPath, extname(inputPath))}.pdf`);
-      if (!(await existingNonEmptyFile(expectedPdf))) {
-        throw new Error("LibreOffice did not produce a PDF preview");
-      }
-      await rename(expectedPdf, cachePath);
-      await chmod(cachePath, 0o600);
-      return cachePath;
-    } finally {
-      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+  /** One conversion per key at a time: a second request for the same bytes waits for the first. */
+  function convertOnce(key: string, deck: string, workDir: string, cachePath: string): Promise<void> {
+    const current = inFlight.get(key);
+    if (current) {
+      return current;
     }
+    const pending = convert(deck, workDir, cachePath).finally(() => {
+      inFlight.delete(key);
+    });
+    inFlight.set(key, pending);
+    return pending;
   }
 
   return {
-    async renderPdf(inputPath: string): Promise<string> {
-      if (!isPowerPointPath(inputPath)) {
+    async renderPdf(source: PptxPreviewSource): Promise<PptxPreview> {
+      if (!isPowerPointPath(source.path)) {
         throw new Error("PowerPoint preview only accepts .pptx or .ppt files");
       }
-
-      const sourceStat = await stat(inputPath);
-      if (!sourceStat.isFile()) {
-        throw new Error("PowerPoint preview source is not a file");
-      }
-      if (sourceStat.size > maxSourceBytes) {
-        throw new Error(`PowerPoint preview source exceeds ${maxSourceBytes} bytes`);
-      }
-
       await mkdir(cacheRoot, { recursive: true, mode: 0o700 });
       await chmod(cacheRoot, 0o700);
       void cleanupStaleCache(Date.now());
 
-      const key = sourceCacheKey(inputPath, sourceStat.size, sourceStat.mtimeMs);
-      const cachePath = join(cacheRoot, `${key}.pdf`);
-      if (await existingNonEmptyFile(cachePath)) {
-        return cachePath;
+      // Each request copies into its own work directory; a conversion it joins runs in the first one's.
+      const workDir = await mkdtemp(join(cacheRoot, ".work-"));
+      try {
+        const deck = join(workDir, officeSourceName(extname(source.path).toLowerCase()));
+        const copied = await copyDeck(source, deck, maxSourceBytes);
+        if (copied.kind === "refused") {
+          return copied;
+        }
+        const cachePath = join(cacheRoot, `${copied.key}.pdf`);
+        if (!(await isCachedPdf(cachePath))) {
+          await convertOnce(copied.key, deck, workDir, cachePath);
+        }
+        return { kind: "pdf", path: cachePath, key: copied.key };
+      } finally {
+        await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
       }
-
-      const current = inFlight.get(key);
-      if (current) {
-        return current;
-      }
-
-      const pending = convert(resolve(inputPath), cachePath).finally(() => {
-        inFlight.delete(key);
-      });
-      inFlight.set(key, pending);
-      return pending;
     },
   };
 }
@@ -183,6 +251,6 @@ const defaultPptxPreviewService = resolveGlobalSingleton<PptxPreviewService>(DEF
   createPptxPreviewService(),
 );
 
-export function renderPowerPointPreviewPdf(inputPath: string): Promise<string> {
-  return defaultPptxPreviewService.renderPdf(inputPath);
+export function renderPowerPointPreviewPdf(source: PptxPreviewSource): Promise<PptxPreview> {
+  return defaultPptxPreviewService.renderPdf(source);
 }

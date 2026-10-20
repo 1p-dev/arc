@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +26,8 @@ import { renderPowerPointPreviewPdf } from "./pptx-preview.js";
  * counter's path written into it: a converter runs with a bare environment
  * (`pdf-export/soffice-run.ts`), no gateway variables and PATH /usr/bin:/bin,
  * so neither `env node` nor a variable of the test's would reach it. The
- * default service writes into the real managed temp root; the fingerprinted
- * PDF it produces is removed at the end.
+ * default service writes into the real managed temp root; the PDF it
+ * produces is removed at the end.
  */
 
 const fixture = vi.hoisted(() => {
@@ -80,7 +80,7 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
     // The pptx pair left the player-one-workspaces seam with chunk 23's http move;
     // the proof compiles the module by path in the loader's jiti -- the same
     // second evaluation any transitive plugin-graph import gets.
-    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"))) as PptxModule;
+    pluginGraph = await jiti.import<PptxModule>(join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"));
   });
 
   afterAll(() => {
@@ -98,23 +98,28 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
   });
 
   it("runs one conversion for a deck requested from both graphs at once, and serves the cached PDF to either", async () => {
-    const deckDir = mkdtempSync(join(tmpdir(), "pptx-two-graph-deck-"));
+    const deckDir = realpathSync(mkdtempSync(join(tmpdir(), "pptx-two-graph-deck-")));
     const deck = join(deckDir, "board-pack.pptx");
-    writeFileSync(deck, "two graphs, one deck");
+    // The cache is keyed by the deck's bytes, so they are this run's own: a PDF a crashed run left behind is no hit.
+    writeFileSync(deck, `two graphs, one deck, ${fixture.root}`);
     chmodSync(deck, 0o600);
+    const source = { root: deckDir, path: deck };
     try {
       const [fromGateway, fromPlugin] = await Promise.all([
-        renderPowerPointPreviewPdf(deck),
-        pluginGraph.renderPowerPointPreviewPdf(deck),
+        renderPowerPointPreviewPdf(source),
+        pluginGraph.renderPowerPointPreviewPdf(source),
       ]);
-      produced.push(fromGateway, fromPlugin);
-      expect(fromPlugin).toBe(fromGateway);
-      expect(readFileSync(fromGateway, "utf8")).toBe("%PDF-1.7 two-graph preview");
+      if (fromGateway.kind !== "pdf" || fromPlugin.kind !== "pdf") {
+        throw new Error("expected both graphs to answer the PDF");
+      }
+      produced.push(fromGateway.path, fromPlugin.path);
+      expect(fromPlugin).toEqual(fromGateway);
+      expect(readFileSync(fromGateway.path, "utf8")).toBe("%PDF-1.7 two-graph preview");
       // One converter run for the two requests: the in-flight map is shared.
       expect(readFileSync(fixture.counter, "utf8").trim().split("\n")).toHaveLength(1);
 
       // A later request from the other graph is a cache hit, not a second run.
-      expect(await pluginGraph.renderPowerPointPreviewPdf(deck)).toBe(fromGateway);
+      expect(await pluginGraph.renderPowerPointPreviewPdf(source)).toEqual(fromGateway);
       expect(readFileSync(fixture.counter, "utf8").trim().split("\n")).toHaveLength(1);
     } finally {
       rmSync(deckDir, { recursive: true, force: true });

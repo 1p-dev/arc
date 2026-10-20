@@ -150,29 +150,6 @@ function stillNamesSync(
   }
 }
 
-/** The fallback read: kept only when the checked path still names what was read (the file comment says why). */
-async function readCheckedFileAsync(
-  boundaryRoot: string,
-  candidatePath: string,
-  unsafeCode: string,
-  unreadableCode: string,
-  maxBytes: number,
-): Promise<Buffer | null> {
-  for (let attempt = 1; ; attempt += 1) {
-    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
-    if (!opened) {
-      return null;
-    }
-    const bytes = await readOpenedAsync(opened, unreadableCode, maxBytes);
-    if (await stillNamesAsync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode)) {
-      return bytes;
-    }
-    if (attempt === CHECKED_READ_ATTEMPTS) {
-      throw changedWhileRead(unreadableCode);
-    }
-  }
-}
-
 function readCheckedFileSync(
   boundaryRoot: string,
   candidatePath: string,
@@ -195,10 +172,55 @@ function readCheckedFileSync(
   }
 }
 
+async function consumeAndClose<T>(opened: OpenedEntry, consume: (opened: OpenedEntry) => Promise<T>): Promise<T> {
+  try {
+    return await consume(opened);
+  } finally {
+    // Closing a handle the consumer already closed is a no-op.
+    await opened.handle.close();
+  }
+}
+
+/**
+ * Hands the regular file at `candidatePath` inside `boundaryRoot`, opened the
+ * way the reads here open it, to `consume`, and answers what it returned, or
+ * null when there is no file there; the file is closed afterwards. For any
+ * agent-writable tree, not only a Space: the PowerPoint preview copies a deck
+ * out of its workspace this way. Without the descriptor walk the answer is
+ * kept only when the checked path still names what was consumed (the file
+ * comment says why), so `consume` can run up to `CHECKED_READ_ATTEMPTS` times
+ * and must start afresh each time.
+ */
+export async function withSafeExistingFileAsync<T>(
+  boundaryRoot: string,
+  candidatePath: string,
+  unsafeCode: string,
+  unreadableCode: string,
+  consume: (opened: OpenedEntry) => Promise<T>,
+): Promise<T | null> {
+  if (descriptorWalkAvailable()) {
+    const opened = await openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+    return opened ? consumeAndClose(opened, consume) : null;
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+    if (!opened) {
+      return null;
+    }
+    const result = await consumeAndClose(opened, consume);
+    if (await stillNamesAsync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode)) {
+      return result;
+    }
+    if (attempt === CHECKED_READ_ATTEMPTS) {
+      throw changedWhileRead(unreadableCode);
+    }
+  }
+}
+
 /**
  * The bytes of the regular file at `candidatePath` inside `boundaryRoot`, or
- * null when there is none. For any agent-writable tree, not only a Space: a
- * workspace file the gateway renders for "Download as PDF" is read this way.
+ * null when there is none. A workspace file the gateway renders for "Download
+ * as PDF" is read this way.
  */
 export async function readSafeExistingFileBytesAsync(
   boundaryRoot: string,
@@ -207,11 +229,9 @@ export async function readSafeExistingFileBytesAsync(
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
 ): Promise<Buffer | null> {
-  if (!descriptorWalkAvailable()) {
-    return readCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
-  }
-  const opened = await openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
-  return opened ? readOpenedAsync(opened, unreadableCode, maxBytes) : null;
+  return withSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, (opened) =>
+    readOpenedAsync(opened, unreadableCode, maxBytes),
+  );
 }
 
 /** The text of the regular file at `candidatePath` inside `boundaryRoot`, or null when there is none. */

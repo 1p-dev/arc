@@ -32,6 +32,7 @@
 import { createHmac } from "node:crypto";
 import { COMPONENTS, type ComponentSpec, LIMITS } from "../canon/a2ui-chat-catalogue.mjs";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
+import { signedFileLinkMessage } from "../workspaces/signed-file-link.js";
 import type { CardRecord, CardSpec, LocatedError } from "./types.js";
 
 export type MediaKind = "image" | "audio";
@@ -349,8 +350,9 @@ function httpsOrigin(raw: string | null): string | null {
 
 /**
  * The query the workspace route accepts for one file: the reader's device
- * signs `<expires>:<workspaceId>:<path>` with its operator token, as the
- * browser does, so revoking the device ends the URL.
+ * signs `<expires>:<workspaceId>:<path>` (`signedFileLinkMessage`, no preview
+ * grant) with its operator token, as the browser does, so revoking the device
+ * ends the URL.
  */
 export function signWorkspaceFileQuery(params: {
   workspaceId: string;
@@ -361,7 +363,7 @@ export function signWorkspaceFileQuery(params: {
   const windowStart = Math.floor(params.nowSeconds / SIGNED_URL_WINDOW_SECONDS) * SIGNED_URL_WINDOW_SECONDS;
   const expires = windowStart + SIGNED_URL_WINDOW_SECONDS * 2;
   const sig = createHmac("sha256", params.signer.token)
-    .update(`${expires}:${params.workspaceId}:${params.path}`)
+    .update(signedFileLinkMessage({ expires, workspaceId: params.workspaceId, path: params.path }))
     .digest("hex");
   return new URLSearchParams({
     workspaceId: params.workspaceId,

@@ -33,6 +33,8 @@ import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../work
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
+import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
+import { isNotModified } from "../control-ui-static.js";
 import { ADMIN_SCOPE, operatorScopesSatisfy, READ_SCOPE, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
 import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "./byte-range.js";
 import { buildContentDisposition } from "./content-disposition.js";
@@ -313,11 +315,14 @@ export function authorizesOperatorWrite(req: HeaderCarrier): boolean {
  *   1. Authorization: Bearer <token>: the shared runtime token, or any
  *      non-revoked paired device's operator token (browsers hold only theirs).
  *   2. ?expires=<unix>&sig=<hmac> where
- *      hmac = HMAC-SHA256(rawToken, "<expires>:<workspaceId>:<path>")
+ *      hmac = HMAC-SHA256(rawToken, signedFileLinkMessage(...)), which is
+ *      "<expires>:<workspaceId>:<path>" with the link's `preview` ahead of it
+ *      when it has one (`workspaces/signed-file-link.ts`): the PowerPoint
+ *      preview is served only to a link minted for it.
  *      The URL remains stable within a multi-day bucket. Mutable workspace
  *      responses require ETag revalidation before browser reuse.
  *
- * Legacy `?token=` URLs are still accepted during rollout.
+ * Legacy `?token=` URLs are still accepted during rollout, never for a preview.
  */
 function checkFileReadAuth(req: HeaderCarrier, url: URL): boolean {
   const secret = getGatewayToken();
@@ -337,6 +342,7 @@ function checkFileReadAuth(req: HeaderCarrier, url: URL): boolean {
   }
 
   // 2. Stable HMAC query params
+  const preview = url.searchParams.get("preview");
   const sig = url.searchParams.get("sig");
   const expiresRaw = url.searchParams.get("expires");
   if (sig && expiresRaw) {
@@ -348,7 +354,7 @@ function checkFileReadAuth(req: HeaderCarrier, url: URL): boolean {
       const notExpired = expires >= now;
       const futureBounded = expires <= now + SIGNED_URL_MAX_FUTURE_SECONDS;
       if (notExpired && futureBounded) {
-        const message = `${expires}:${workspaceId}:${filePath}`;
+        const message = signedFileLinkMessage({ expires, workspaceId, path: filePath, preview });
         // Per-device signature: the browser signs with its device token and
         // includes deviceId so we can resolve the matching key (the shared
         // master token is no longer in the browser).
@@ -365,9 +371,9 @@ function checkFileReadAuth(req: HeaderCarrier, url: URL): boolean {
     }
   }
 
-  // 3. Legacy HMAC query-param token
+  // 3. Legacy HMAC query-param token, which signs no preview grant.
   const token = url.searchParams.get("token");
-  if (!token) {
+  if (!token || preview !== null) {
     return false;
   }
 
@@ -899,7 +905,7 @@ async function ensureWorkspaceUploadTarget(
 async function realFileWithin(
   root: string,
   abs: string,
-): Promise<{ ok: true; path: string } | { ok: false; status: 403 | 404 }> {
+): Promise<{ ok: true; root: string; path: string } | { ok: false; status: 403 | 404 }> {
   let realRoot: string;
   let realTarget: string;
   try {
@@ -908,8 +914,38 @@ async function realFileWithin(
     return { ok: false, status: 404 };
   }
   return realTarget !== realRoot && isWithin(realRoot, realTarget)
-    ? { ok: true, path: realTarget }
+    ? { ok: true, root: realRoot, path: realTarget }
     : { ok: false, status: 403 };
+}
+
+/**
+ * The PowerPoint preview of a checked deck: the cached PDF, its size, and an
+ * ETag naming the bytes it was converted from; null once a refusal has been
+ * answered. The service reads the deck afresh through the safe reader, so a
+ * link swapped in since the check is refused rather than followed.
+ */
+async function powerPointPreview(
+  res: ServerResponse,
+  realRoot: string,
+  realDeck: string,
+): Promise<{ path: string; size: number; etag: string } | null> {
+  try {
+    const preview = await renderPowerPointPreviewPdf({ root: realRoot, path: realDeck });
+    if (preview.kind === "pdf") {
+      return { path: preview.path, size: (await stat(preview.path)).size, etag: `"pdf-${preview.key.slice(0, 32)}"` };
+    }
+    if (preview.reason !== "too_large") {
+      const unsafe = preview.reason === "unsafe";
+      res.writeHead(unsafe ? 403 : 404, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+      res.end(unsafe ? "Forbidden" : "File not found");
+      return null;
+    }
+  } catch {
+    // LibreOffice missing, failing or slow: answered as a deck over the size cap is, below.
+  }
+  res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "text/plain", "Cache-Control": "no-store" });
+  res.end("PowerPoint preview is temporarily unavailable");
+  return null;
 }
 
 async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> {
@@ -989,28 +1025,20 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   let responsePath = realAbs;
   let mime = workspaceFileMime(abs);
   let fileSize = fileStat.size;
+  let etag = buildWorkspaceFileEtag(fileSize, fileStat.mtimeMs);
   if (wantsPowerPointPreview) {
     if (!isPowerPointPath(abs)) {
       res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
       res.end("PDF preview is only available for PowerPoint files");
       return;
     }
-    try {
-      responsePath = await renderPowerPointPreviewPdf(realAbs);
-      const previewStat = await stat(responsePath);
-      mime = "application/pdf";
-      fileSize = previewStat.size;
-    } catch {
-      res.writeHead(503, {
-        ...CORS_HEADERS,
-        "Content-Type": "text/plain",
-        "Cache-Control": "no-store",
-      });
-      res.end("PowerPoint preview is temporarily unavailable");
+    const preview = await powerPointPreview(res, contained.root, realAbs);
+    if (!preview) {
       return;
     }
+    ({ path: responsePath, size: fileSize, etag } = preview);
+    mime = "application/pdf";
   }
-  const etag = buildWorkspaceFileEtag(fileSize, fileStat.mtimeMs);
   const lastModified = fileStat.mtime.toUTCString();
   const rangeHeader = req.headers?.["range"] as string | undefined;
   const forceDownload = url.searchParams.get("download") === "1";
@@ -1034,23 +1062,12 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     "Content-Disposition": buildContentDisposition(downloadName, forceDownload ? "attachment" : "inline"),
   };
 
-  if (!rangeHeader) {
-    const ifNoneMatch = req.headers?.["if-none-match"] as string | undefined;
-    if (ifNoneMatch && timingSafeCompare(ifNoneMatch.trim(), etag)) {
-      res.writeHead(304, commonHeaders);
-      res.end();
-      return;
-    }
-
-    const ifModifiedSince = req.headers?.["if-modified-since"] as string | undefined;
-    if (ifModifiedSince) {
-      const since = new Date(ifModifiedSince);
-      if (!Number.isNaN(since.getTime()) && fileStat.mtimeMs <= since.getTime()) {
-        res.writeHead(304, commonHeaders);
-        res.end();
-        return;
-      }
-    }
+  // If-None-Match decides when it is sent: a deck rewritten with its modification time kept has a new ETag but
+  // not a newer date, and answering its If-Modified-Since kept the browser on the old bytes' preview.
+  if (!rangeHeader && isNotModified(req, { etag, mtimeMs: fileStat.mtimeMs })) {
+    res.writeHead(304, commonHeaders);
+    res.end();
+    return;
   }
 
   if (rangeHeader) {
