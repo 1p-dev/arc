@@ -244,6 +244,7 @@ If you cannot proceed, choose the most specific path:
   nobody is looking; the log is how the coordinator learns to surface
   it to the operator. Then wait for the decision. Do not `task_fail`,
   retry, rephrase the command or work around the approval.
+- **exec answers `confirm-required`** (a recursive forced delete). Nobody else is asked: read the targets it lists, and if they are what the task means to delete, run the same command again with its `confirm` token and a one-line `reason`. If a target is not what the task means, or cannot be resolved, change the command instead of confirming it.
 - **You are mid-task and the context is filling up.** Finish the
   current write, summarise what you did, `task_complete` with what
   you have plus a note about what remains. The coordinator decides
