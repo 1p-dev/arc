@@ -12,7 +12,9 @@
  *   multi-choice -> ChoicePicker   value bound to /answers/<id> (string[]), variant multipleSelection
  *   confirm      -> ConfirmField   value bound to /answers/<id> (boolean, null until pressed)
  *   secret       -> VaultField     value bound to /__vault/<id>; `persist` carries the whole
- *                                  "Save permanently" offer, its checkbox label and default included
+ *                                  "Save permanently" offer, its checkbox label and default included;
+ *                                  `variant: "longText"` takes a secret of several lines (a key, a
+ *                                  certificate, a credential file) by paste or from a chosen file
  *   key-value    -> KeyValueField  value bound to /answers/<id> (object)
  *
  * The FormFlow carries the `submit` action (a skip raises it too, with
@@ -45,6 +47,8 @@ export type FormCardField = {
   keys?: string[];
   allowCustomKeys?: boolean;
   placeholder?: string;
+  /** A secret's shape: `longText` for one of several lines, taken by paste or from a file (the canon's VaultField.variant). */
+  variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
   persist?: {
     name: string;
@@ -156,6 +160,7 @@ function fieldComponent(index: number, field: FormCardField): FormCard["componen
       };
     case "secret": {
       put(props, "placeholder", field.placeholder);
+      put(props, "variant", field.variant);
       props.disablePasswordManager = field.disablePasswordManager !== false;
       if (field.persist) {
         // What the vault stores the capture under, the checkbox's label and whether it starts ticked; the

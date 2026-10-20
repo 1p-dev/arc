@@ -32,6 +32,8 @@ export type ConnectionFormField = {
   keys?: string[];
   allowCustomKeys?: boolean;
   placeholder?: string;
+  /** A secret's shape: `longText` for one of several lines (a key, a certificate, a downloaded credential file), taken by paste or from a chosen file. */
+  variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
   persist?: {
     name: string;

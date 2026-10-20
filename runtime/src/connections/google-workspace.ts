@@ -146,8 +146,10 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: "credentialRef",
               label: "Google Web OAuth client JSON",
               description:
-                "Paste the complete downloaded Web OAuth client JSON. It goes directly to this tenant's encrypted Vault and is not shown to the agent.",
+                "Choose the downloaded Web OAuth client JSON file, or paste all of it. It goes directly to this tenant's encrypted Vault and is not shown to the agent.",
               required: true,
+              // The downloaded file: the long vault field takes it with Choose file, exactly as it is.
+              variant: "longText",
               disablePasswordManager: true,
               persist: {
                 name: "google-workspace-client",

@@ -16,6 +16,7 @@ import {
   LIMITS,
   validateCardStructure,
   validateDataModel,
+  vaultFieldTakesLongText,
 } from "../canon/a2ui-chat-catalogue.mjs";
 import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
@@ -71,6 +72,30 @@ describe("connection setup forms as cards", () => {
       expect(Object.keys(card.data.answers)).not.toContain("__vault");
     },
   );
+
+  // A downloaded credential file goes in the long vault field, which takes it by Choose file or paste with every line
+  // kept; a one-line secret stays in the masked input (operator, 2026-10-20).
+  it("asks for Google's downloaded OAuth client JSON in the long vault field, and keeps one-line secrets one line", () => {
+    const vaultFields = (manifest: ConnectionManifest) =>
+      manifest.setup.steps.flatMap((step) =>
+        formCard(step.form).components.filter((component) => component.component === "VaultField"),
+      );
+    const [google] = vaultFields(GOOGLE_WORKSPACE_CONNECTION_MANIFEST);
+    expect(google).toMatchObject({ variant: "longText", value: { path: "/__vault/credentialRef" } });
+    expect(vaultFieldTakesLongText(google)).toBe(true);
+    for (const field of vaultFields(MICROSOFT_365_CONNECTION_MANIFEST)) {
+      expect(field.variant).toBeUndefined();
+      expect(vaultFieldTakesLongText(field)).toBe(false);
+    }
+    // The form card writes the variant only when the field names one.
+    const asked = formCard({
+      title: "Key",
+      fields: [{ type: "secret", id: "key", label: "Key", variant: "longText" }],
+    });
+    const plain = formCard({ title: "Key", fields: [{ type: "secret", id: "key", label: "Key" }] });
+    expect(asked.components.find((component) => component.component === "VaultField")?.variant).toBe("longText");
+    expect(plain.components.find((component) => component.component === "VaultField")).not.toHaveProperty("variant");
+  });
 
   it("is handed out by the catalogue beside each step, so the agent never rebuilds a form", async () => {
     const tool = createConnectionsTool(
