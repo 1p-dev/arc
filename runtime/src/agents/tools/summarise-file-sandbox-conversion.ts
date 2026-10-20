@@ -92,8 +92,9 @@ const EXIT = {
  * that reached the size limit is read as "too large" whatever the exit status.
  * `timeout` answers 124 when the clock ran out and otherwise dies of the
  * converter's own signal: 152 is SIGXCPU (the CPU soft limit), 153 SIGXFSZ, 137
- * SIGKILL (the CPU hard limit, or the kernel out of memory). No core files,
- * for `timeout` itself either when it re-raises one of those.
+ * SIGKILL (the CPU hard limit, the kernel out of memory, or `-k` after a
+ * converter ignored SIGTERM, which the elapsed time tells apart). No core
+ * files, for `timeout` itself either when it re-raises one of those.
  */
 export const SANDBOX_CONVERSION_SCRIPT = [
   "set -u",
@@ -127,10 +128,15 @@ export const SANDBOX_CONVERSION_SCRIPT = [
   "fi",
   `work=$(mktemp -d "\${TMPDIR:-/tmp}/player-one-convert.XXXXXXXX") || exit ${EXIT.temporaryDirectoryFailed}`,
   "trap 'rm -rf -- \"$work\"' EXIT",
-  'OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 timeout -k 5 "$wall" nice -n 10 \\',
+  "started=$(date +%s)",
+  // One BLAS thread and two malloc arenas: onnxruntime's thread per core
+  // otherwise grows the address space with the core count.
+  'OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MALLOC_ARENA_MAX=2 timeout -k 5 "$wall" nice -n 10 \\',
   '  prlimit --cpu="$cpu:$((cpu + 5))" --as="$memory" --fsize="$output" --nproc="$processes" --core=0 -- \\',
   '  "$@" "$work/out" </dev/null >/dev/null 2>"$work/err"',
   "status=$?",
+  // SIGKILL after the clock ran out (a converter that ignored SIGTERM) is still the clock.
+  `if [ "$status" -eq 137 ] && [ $(($(date +%s) - started)) -ge "$wall" ]; then exit ${EXIT.timedOut}; fi`,
   // The converter may have replaced its output with a link, to /dev/zero say.
   `if [ -h "$work/out" ]; then exit ${EXIT.outputNotRegular}; fi`,
   "size=0",
@@ -196,8 +202,11 @@ export async function convertDocumentInSandbox(params: {
   /** With or without its dot. */
   extension: string;
   limits?: SandboxConversionLimits;
+  /** The calling run's: an aborted run stops waiting for its conversion. */
+  signal?: AbortSignal;
 }): Promise<Buffer> {
   const limits = params.limits ?? SANDBOX_CONVERSION_LIMITS;
+  const deadline = AbortSignal.timeout(limits.wallSeconds * 1000 + CHANNEL_GRACE_MS);
   let result: SandboxBackendCommandResult;
   try {
     result = await params.run({
@@ -213,7 +222,7 @@ export async function convertDocumentInSandbox(params: {
         String(limits.processes),
       ],
       allowFailure: true,
-      signal: AbortSignal.timeout(limits.wallSeconds * 1000 + CHANNEL_GRACE_MS),
+      signal: params.signal ? AbortSignal.any([params.signal, deadline]) : deadline,
       // One byte past the limit is enough to know the reply is too long.
       maxStdoutBytes: limits.outputBytes + 1,
       maxStderrBytes: MAX_CHANNEL_STDERR_BYTES,
@@ -226,6 +235,9 @@ export async function convertDocumentInSandbox(params: {
           : "document_extraction_failed:stderr_too_large",
         { cause: error },
       );
+    }
+    if (params.signal?.aborted) {
+      throw new Error("document_extraction_aborted", { cause: error });
     }
     if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
       throw new Error("document_extraction_timed_out", { cause: error });

@@ -526,6 +526,7 @@ async function prepareSource(
   filePath: string,
   convertOnHost: (inputPath: string, outputPath: string) => Promise<void>,
   gate: SandboxConversionGate,
+  signal?: AbortSignal,
 ): Promise<PreparedSource> {
   const extension = path.extname(filePath).toLowerCase();
   // Decided before the file is opened, so a refusal touches nothing.
@@ -593,7 +594,7 @@ async function prepareSource(
       const markdown = await conversion.gate.convert({
         agentKey: conversion.agentKey,
         cacheKey: [conversion.agentKey, sourcePath, raw.reader.size, raw.reader.mtimeMs ?? ""].join("\0"),
-        convert: () => convertDocumentInSandbox({ run: conversion.run, sourcePath, rootPath, extension }),
+        convert: () => convertDocumentInSandbox({ run: conversion.run, sourcePath, rootPath, extension, signal }),
       });
       await fs.writeFile(extractedPath, markdown, { flag: "wx", mode: 0o600 });
     } else {
@@ -790,7 +791,7 @@ export function createSummariseFileTool(
     description:
       "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Pass the original file path directly. Supported documents are copied in bounded blocks, converted to a temporary on-disk Markdown file, and read in bounded chunks, so their raw and converted contents stay out of this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage. The accepted result includes live hidden session keys for optional progress inspection. If the runtime restarts before every requested result arrives, resume by calling summarise_file again and start the summary again from scratch.",
     parameters: SummariseFileSchema,
-    async execute(_id: string, rawParams: unknown) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
       const params = rawParams as Record<string, unknown>;
       const filePath = requiredPath(params);
       const limit = optionalInteger(params, "limit", 1, SUMMARISE_FILE_MAX_SUMMARIES);
@@ -801,7 +802,7 @@ export function createSummariseFileTool(
       if (!context.sessionKey?.trim()) {
         throw new Error("summarise_file_requires_session");
       }
-      const source = await prepareSource(context, filePath, convertDocument, conversionGate);
+      const source = await prepareSource(context, filePath, convertDocument, conversionGate, signal);
       const chunks = totalChunks(source.size);
       if (limit === undefined) {
         await source.cleanup();

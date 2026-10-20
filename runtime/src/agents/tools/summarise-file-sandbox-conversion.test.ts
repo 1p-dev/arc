@@ -31,6 +31,7 @@ const SYSTEM_TOOLS = [
   "tr",
   "ln",
   "touch",
+  "date",
   "cat",
   "head",
   "sleep",
@@ -49,8 +50,23 @@ function currentProcessLimit(): string {
 const LIMITS: SandboxConversionLimits = { ...SANDBOX_CONVERSION_LIMITS, processes: Number.MAX_SAFE_INTEGER };
 
 const directories: string[] = [];
+/** Session ids of the stand-in jails started, each its own session (`detached`). */
+const sessions = new Set<number>();
+
+/** Stops everything a stand-in jail started: `timeout` moves its child into a group of its own, not out of the session. */
+function stopSession(sid: number): void {
+  try {
+    execFileSync("pkill", ["-KILL", "-s", String(sid)], { stdio: "ignore" });
+  } catch {
+    // Nothing left in it.
+  }
+}
 
 afterEach(async () => {
+  for (const sid of sessions) {
+    stopSession(sid);
+  }
+  sessions.clear();
   await Promise.all(directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
 });
 
@@ -93,7 +109,7 @@ async function jail(
   // Caps what it holds as the SSH runner does, so a flood fails the test rather than the machine.
   const run: SandboxCommandRunner = ({ script, args = [], signal, maxStdoutBytes, maxStderrBytes }) =>
     new Promise((resolve, reject) => {
-      // Its own process group, so a flood is stopped with everything that writes it.
+      // Its own session, so a flood or an abort stops everything it started.
       const command = options.preamble
         ? [`${options.preamble}\nexec /bin/sh -c "$0" player-one-sandbox-fs "$@"`, script, ...args]
         : [script, "player-one-sandbox-fs", ...args];
@@ -110,7 +126,7 @@ async function jail(
       const collect = (output: BoundedOutput) => (chunk: Buffer) => {
         if (!overflowed && !output.push(chunk)) {
           overflowed = true;
-          process.kill(-child.pid!, "SIGKILL");
+          stopSession(child.pid!);
           child.stdout.destroy();
           child.stderr.destroy();
           reject(output.limitError());
@@ -118,6 +134,9 @@ async function jail(
       };
       child.stdout.on("data", collect(stdout));
       child.stderr.on("data", collect(stderr));
+      sessions.add(child.pid!);
+      // An aborted call leaves nothing of the stand-in jail running behind it.
+      signal?.addEventListener("abort", () => stopSession(child.pid!));
       child.on("error", reject);
       child.on("close", (code) => {
         if (!overflowed) {
@@ -288,6 +307,42 @@ describe.skipIf(process.platform !== "linux")("converting a document inside the 
       "document_extraction_timed_out",
     );
     expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("reports a converter killed after ignoring the clock's SIGTERM as timed out", async () => {
+    const target = await jail({ markitdown: "trap '' TERM; exec sleep 30" });
+    await fs.writeFile(path.join(target.workspace, "stubborn.docx"), "PK");
+
+    await expect(convert(target, "stubborn.docx", { ...LIMITS, wallSeconds: 1 })).rejects.toThrow(
+      "document_extraction_timed_out",
+    );
+  }, 20_000);
+
+  it("runs the converter with one BLAS thread and two malloc arenas", async () => {
+    const target = await jail({
+      markitdown: 'printf "%s %s %s" "$OPENBLAS_NUM_THREADS" "$OMP_NUM_THREADS" "$MALLOC_ARENA_MAX" > "$3"',
+    });
+    await fs.writeFile(path.join(target.workspace, "report.pdf"), "%PDF");
+
+    expect((await convert(target, "report.pdf")).toString("utf8")).toBe("1 1 2");
+  });
+
+  it("stops waiting when the calling run is aborted", async () => {
+    const target = await jail({ markitdown: "exec sleep 30" });
+    await fs.writeFile(path.join(target.workspace, "slow.pdf"), "%PDF");
+    const run = new AbortController();
+    setTimeout(() => run.abort(), 200);
+
+    await expect(
+      convertDocumentInSandbox({
+        run: target.run,
+        sourcePath: path.join(target.workspace, "slow.pdf"),
+        rootPath: target.workspace,
+        extension: ".pdf",
+        limits: LIMITS,
+        signal: run.signal,
+      }),
+    ).rejects.toThrow("document_extraction_aborted");
   });
 
   it("stops a converter at the CPU limit", async () => {
