@@ -31,6 +31,7 @@ On a channel such as Telegram the runtime projects a card as a message with nati
 
 Use a deck (`CardStack`) for picture-led things browsed one at a time, where the picture is the content and the facts its caption: photos, artwork, profiles, cards. Never use it for things to compare, since it hides the others; otherwise a list is the default.
 A sentence about an item goes in `description`; a badge is two or three words; a category is one.
+An input's `label` names the field in a few words ("Application ID", "Private key"); how to fill it in goes in its `description` ("Paste the whole .pem file, including the BEGIN and END lines"). The label is what the answer's receipt shows.
 A ChoiceCards with `columns: 1` draws its options as rows.
 
 ## Building from components
