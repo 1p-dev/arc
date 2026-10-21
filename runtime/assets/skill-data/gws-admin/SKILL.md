@@ -1,6 +1,6 @@
 ---
 name: gws-admin
-version: 1.2.0
+version: 1.3.0
 description: "Google Workspace Admin SDK: Manage users, groups, and devices."
 metadata:
   player-one:
@@ -18,7 +18,7 @@ tier: deferred
 
 > **Optional on Player One.** These commands work only on a connection that has the optional Workspace admin service, and only when the connected Google account has a Workspace admin role. Most connections do not have it. If the use check refuses a `gws admin` command, do not retry: ask the operator whether they want Workspace admin added, explain that it lets Player One change users, groups and devices for the whole organisation, and follow the `google-workspace` router's steps for adding it. Changes that cannot be undone, such as deleting a user, removing a member or resetting a password, need the operator's explicit confirmation for that exact change.
 
-> **Spell the service `admin-reports:directory_v1`.** The installed `gws` (0.22) has no `admin` service and answers `gws admin ...` with "Unknown service 'admin'"; it reaches the Directory API only through the Reports alias with a version override (googleworkspace/cli#473). Write every command below as `gws admin-reports:directory_v1 <resource> <method> [flags]`, for example `gws admin-reports:directory_v1 groups list --params '{"customer":"my_customer"}'`. `gws schema` cannot describe these methods; use `--help` on the resource and method instead.
+> **Spell the service `admin-reports:directory_v1`.** The installed `gws` (0.22) has no `admin` service and answers `gws admin ...` with "Unknown service 'admin'"; it reaches the Directory API only through the Reports alias with a version override (googleworkspace/cli#473). Write every command below as `gws admin-reports:directory_v1 <resource> <method> [flags]`, for example `gws admin-reports:directory_v1 groups list --params '{"customer":"my_customer"}'`. `gws schema` cannot describe these methods; use `--help` on the resource and method instead. Audit logs and usage reports are `gws admin-reports <resource> <method>` (see `gws-admin-reports`), and data transfers are `gws admin-reports:datatransfer_v1 <resource> <method>`; both come with Workspace admin. Admin APIs the connection cannot reach are at the end of this skill.
 
 ```bash
 gws admin <resource> <method> [flags]
@@ -187,3 +187,13 @@ gws schema admin.<resource>.<method>
 
 Use `gws schema` output to build your `--params` and `--json` flags.
 
+## Admin APIs the connection cannot reach: a separate sign-in
+
+The installed `gws` (0.22) has no service for Groups Settings (who can join, post to and view a group), Licensing, Cloud Identity, Alert Center or Vault, so the Google Workspace connection cannot reach them in any spelling. Tell the operator first; they can always make the change in the Google Admin console. If they want Player One to make it, and only with their agreement, use a separate sign-in on the gateway host, the way it was first done on Player One on 2026-10-21:
+
+1. **Reuse one that exists.** Look for a helper under `~/.config/gws-admin/` on the gateway host (for example `gadmin.py METHOD URL [JSON_BODY]`, which prints the HTTP status, then the body). If it is there and holds the scopes needed, use it and skip to step 5.
+2. **Google Cloud, in the organisation's own project** (never a project that belongs to someone else): enable the API needed (for example the Groups Settings API), then under Google Auth Platform create an OAuth client of type **Desktop app**, audience Internal. The operator downloads its JSON and uploads it to this chat; copy it to `~/.config/gws-admin/client_secret.json` with mode 600 and move the upload to the trash.
+3. **Admin console, Security, API controls, Manage third-party app access:** add the client as **Trusted**. Without it the sign-in fails with `Error 400: access_not_configured`, even for an Internal app, because these are admin scopes.
+4. **The helper and the sign-in.** Write the helper in `~/.config/gws-admin/` (directory mode 700). It signs in with PKCE and a loopback redirect `http://localhost:8765/`, asks only for the scopes the task needs (for Groups settings, `https://www.googleapis.com/auth/apps.groups.settings`), keeps only the refresh token in `token.json` with mode 600, and exchanges it for a fresh access token on each call. Run its login on the gateway host; it waits on `127.0.0.1:8765`. If the operator's browser is on another computer, they first run `ssh -N -L 8765:127.0.0.1:8765 <user>@<gateway host>` there, then open the printed link signed in as the admin account.
+5. **Calls.** Groups Settings is `GET` or `PATCH https://www.googleapis.com/groups/v1/groups/<group email>?alt=json`. Change only the fields the operator asked for, then read the group back to confirm. Never print the client secret, the refresh token or an access token.
+6. **Say what you left behind.** This sign-in lives outside Vault and is not a Player One connection. Tell the operator where it is and how to revoke it: delete `~/.config/gws-admin/token.json`, or remove the app's access in the Google account's security settings. Use the connection for everything it can reach; the separate sign-in is only for these missing APIs.

@@ -28,6 +28,8 @@ const MUST_ADMIT: Record<GoogleWorkspaceApiCapability, string[]> = {
     "/admin/directory/v1/customer/my_customer/orgunits",
     "/admin/directory/v1/customers/my_customer/chrome/printers",
   ],
+  "admin-reports": ["/admin/reports/v1/activity/users/all/applications/login"],
+  "admin-datatransfer": ["/admin/datatransfer/v1/transfers"],
   calendar: ["/calendar/v3/calendars/primary/events"],
   docs: ["/v1/documents/1a2b3c"],
   drive: [
@@ -45,7 +47,6 @@ const MUST_ADMIT: Record<GoogleWorkspaceApiCapability, string[]> = {
   sheets: ["/v4/spreadsheets/1a2b3c/values/A1"],
   slides: ["/v1/presentations/1a2b3c"],
   tasks: ["/tasks/v1/lists/@default/tasks"],
-  groupssettings: ["/groups/v1/groups/team%40example.com"],
 };
 
 /** Paths a capability must never reach, even though they look adjacent. */
@@ -53,14 +54,14 @@ const MUST_DENY: Partial<Record<GoogleWorkspaceApiCapability, string[]>> = {
   drive: ["/oauth2/v4/token", "/drive/v2/files", "/upload/drive/v2/files", "/driveactivity/v2/activity:query"],
   gmail: ["/gmail/v2/users/me/messages", "/upload/gmail/v2/users/me/messages", "/oauth2/v4/token"],
   calendar: ["/calendar/v2/calendars"],
-  // Reports and Data Transfer share the host and the /admin/ root but are other APIs.
+  // The Admin SDK APIs share the host and the /admin/ root; each admits only its own.
   admin: [
     "/admin/reports/v1/activity/users/all/applications/login",
     "/admin/datatransfer/v1/transfers",
     "/admin/directory/v2/users",
   ],
-  // Groups settings shares www.googleapis.com with Drive and Calendar.
-  groupssettings: ["/drive/v3/files", "/calendar/v3/calendars", "/groups/v2/groups/g"],
+  "admin-reports": ["/admin/directory/v1/users", "/admin/datatransfer/v1/transfers", "/admin/reports/v2/x"],
+  "admin-datatransfer": ["/admin/directory/v1/users", "/admin/reports/v1/activity/users/all/applications/login"],
 };
 
 describe("google workspace api targets", () => {

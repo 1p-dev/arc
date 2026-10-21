@@ -163,30 +163,43 @@ describe("Google Workspace skill contract", () => {
     expect(agenda).toContain("must not select or reuse that state itself");
   });
 
-  it("presents Workspace admin as optional and for admin accounts only", async () => {
-    const [router, admin, groupsSettings] = await Promise.all([
-      readFile(path.join(repoRoot, "runtime", "assets", "skills", "google-workspace", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-admin", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-groupssettings", "SKILL.md"), "utf8"),
+  it("presents Workspace admin as optional, and the APIs gws cannot reach as a separate sign-in", async () => {
+    const read = (...parts: string[]) =>
+      readFile(path.join(repoRoot, "runtime", "assets", ...parts, "SKILL.md"), "utf8");
+    const [router, admin, reports, groupsSettings, ...unreachable] = await Promise.all([
+      read("skills", "google-workspace"),
+      read("skill-data", "gws-admin"),
+      read("skill-data", "gws-admin-reports"),
+      read("skill-data", "gws-groupssettings"),
+      read("skill-data", "gws-cloudidentity"),
+      read("skill-data", "gws-licensing"),
+      read("skill-data", "gws-alertcenter"),
+      read("skill-data", "gws-vault"),
     ]);
 
     expect(router).toContain("**Workspace admin (optional, admin accounts only)**");
     expect(router).toContain("Never suggest it unless the user explicitly asks");
     expect(router).toContain("only when the connected account has a Google Workspace admin role");
     expect(router).toContain("apiid=admin.googleapis.com");
-    expect(router).toContain("apiid=groupssettings.googleapis.com");
     expect(router).toContain("consent expansion cannot fix that");
-    for (const skill of [admin, groupsSettings]) {
-      expect(skill).toContain("**Optional on Player One.**");
-      expect(skill).toContain("do not retry");
-    }
-    // gws 0.22 has no `admin` or `groupssettings` service (seen live on mai, 2026-10-21).
+    expect(admin).toContain("**Optional on Player One.**");
+    expect(reports).toContain("**Optional on Player One.**");
+    // gws 0.22 has no `admin` service (seen live on mai, 2026-10-21).
     expect(router).toContain("gws admin-reports:directory_v1 users list");
     expect(router).not.toContain("`gws admin users list");
     expect(admin).toContain("gws admin-reports:directory_v1 <resource> <method>");
-    expect(groupsSettings).toContain("**Not reachable through `gws` yet.**");
-    for (const skill of [router, groupsSettings]) {
-      expect(skill.toLowerCase()).toContain("never work around it with a separate oauth login");
+    expect(reports).toContain("gws admin-reports:datatransfer_v1 transfers list");
+    // The APIs gws cannot reach: the connection does not claim them, and the
+    // separate sign-in is documented once, in gws-admin, with the operator's agreement.
+    expect(router).not.toContain("groupssettings.googleapis.com");
+    expect(admin).toContain("## Admin APIs the connection cannot reach: a separate sign-in");
+    expect(admin).toContain("only with their agreement");
+    expect(admin).toContain("**Trusted**");
+    expect(admin).toContain("access_not_configured");
+    expect(admin).toContain("lives outside Vault");
+    for (const skill of [groupsSettings, ...unreachable]) {
+      expect(skill).toContain("**Not reachable through the Player One connection.**");
+      expect(skill).toContain("Admin APIs the connection cannot reach");
     }
   });
 });

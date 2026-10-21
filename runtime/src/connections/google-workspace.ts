@@ -6,11 +6,11 @@ import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
+  ADMIN_EXTRAS,
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SERVICES,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
-  GROUPS_SETTINGS,
   GoogleOAuthRedirectUriError,
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
@@ -184,13 +184,12 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
       description: "Create and change Gmail filters and the vacation reply. Opt-in, and needs Gmail read/write.",
       access: [GMAIL_SETTINGS.access],
     },
-    {
-      id: GROUPS_SETTINGS.capability,
-      label: GROUPS_SETTINGS.label,
-      description:
-        "Read and change who can join, post to and view a Google Group. Comes with Workspace admin read/write.",
+    ...Object.entries(ADMIN_EXTRAS).map(([id, extra]) => ({
+      id,
+      label: extra.label,
+      description: `Use ${extra.label} through the Admin SDK. Comes with Workspace admin.`,
       access: ["readonly", "readwrite"],
-    },
+    })),
   ],
   defaults: { access: "readwrite", maxConcurrentRequests: 1 },
 };
@@ -275,9 +274,9 @@ function missingGrantRefusal(selection: {
       `${GMAIL_SETTINGS.label} is not turned on for this Google Workspace connection, so Google refuses creating or changing filters and the vacation reply. Do not retry this command. Ask the operator whether to turn on the Gmail settings option, and say that filters can archive, delete or relabel incoming mail. If they agree, call connections with action "start", this same connectionRef and options {"services":["${GMAIL_SETTINGS.service}"],"access":"${GMAIL_SETTINGS.access}","${GMAIL_SETTINGS.option}":true}, then give them the Google authorisation link. Google keeps the access the connection already has.`,
     );
   }
-  if (selection.capability === GROUPS_SETTINGS.capability) {
+  if (Object.hasOwn(ADMIN_EXTRAS, selection.capability)) {
     return new PlatformRefusalError(
-      `${GROUPS_SETTINGS.label} was not granted to this Google Workspace connection. It comes only with Workspace admin read/write access. Do not retry this command. Ask the operator whether to add Workspace admin read/write, and say that it lets Player One manage users, groups and devices for the whole organisation and only works when the connected account is a Workspace admin. If they agree, call connections with action "start", this same connectionRef and options {"services":["${GROUPS_SETTINGS.service}"],"access":"${GROUPS_SETTINGS.access}"}, then give them the Google authorisation link. Google keeps the access the connection already has.`,
+      `${selection.label} ${selection.access === "readonly" ? "read-only" : "read/write"} access was not granted to this Google Workspace connection. It comes with Workspace admin, and a connection that added Workspace admin before it existed has to approve it once. Do not retry this command. Ask the operator whether to approve it, then call connections with action "start", this same connectionRef and options {"services":["admin"]} with "access" set to the access the connection already has, and give them the Google authorisation link. Google keeps the access the connection already has.`,
     );
   }
   return new PlatformRefusalError(

@@ -1,6 +1,6 @@
 ---
 name: gws-alertcenter
-version: 1.0.0
+version: 1.1.0
 description: "Google Workspace Alert Center: Manage Workspace security alerts."
 metadata:
   player-one:
@@ -15,6 +15,8 @@ tier: deferred
 # alertcenter (v1beta1)
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
+
+> **Not reachable through the Player One connection.** The installed `gws` (0.22) has no `alertcenter` service, so these commands fail with "Unknown service". Tell the operator; the Google Admin console can make the change. If they want Player One to make it, follow "Admin APIs the connection cannot reach" at the end of `gws-admin`, with their agreement.
 
 ```bash
 gws alertcenter <resource> <method> [flags]

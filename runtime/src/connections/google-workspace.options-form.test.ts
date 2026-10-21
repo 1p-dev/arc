@@ -56,7 +56,9 @@ describe("Google Workspace options form", () => {
   });
 
   it("lists Gmail settings as a read/write capability of the connection", () => {
-    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.at(-2)).toMatchObject({
+    expect(
+      GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.find((entry) => entry.id === "gmail-settings"),
+    ).toMatchObject({
       id: "gmail-settings",
       label: GMAIL_SETTINGS.label,
       access: ["readwrite"],

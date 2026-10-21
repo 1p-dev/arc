@@ -58,9 +58,9 @@ export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorksp
 
 /**
  * The gws service spellings that carry a version override, and the capability
- * each one reaches. gws 0.22 has no `admin` service: it reaches the Directory
- * API only through the Reports alias with a version override, as
- * `gws admin-reports:directory_v1 ...` or
+ * each one reaches. gws 0.22 has no `admin` service: it reaches the Admin SDK
+ * APIs other than Reports only through the Reports alias with a version
+ * override, as `gws admin-reports:directory_v1 ...` or
  * `gws admin-reports --api-version directory_v1 ...` (googleworkspace/cli#473).
  * Any other override is refused, so a version flag cannot point a granted
  * service at a different API.
@@ -68,6 +68,15 @@ export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorksp
 const VERSIONED_GWS_SERVICES: Readonly<Record<string, GoogleWorkspaceCapability>> = {
   "admin-reports:directory_v1": "admin",
   "reports:directory_v1": "admin",
+  "admin-reports:datatransfer_v1": "admin-datatransfer",
+  "reports:datatransfer_v1": "admin-datatransfer",
+  "admin-reports:reports_v1": "admin-reports",
+  "reports:reports_v1": "admin-reports",
+};
+
+/** gws's other name for a service, with no version override. */
+const GWS_SERVICE_ALIASES: Readonly<Record<string, GoogleWorkspaceCapability>> = {
+  reports: "admin-reports",
 };
 
 const API_VERSION_FLAG = "--api-version";
@@ -103,6 +112,9 @@ function resolveGwsService(
     return Object.hasOwn(VERSIONED_GWS_SERVICES, `${name}:${version}`) && capability
       ? { capability, commandArgs }
       : undefined;
+  }
+  if (Object.hasOwn(GWS_SERVICE_ALIASES, name)) {
+    return { capability: GWS_SERVICE_ALIASES[name], commandArgs };
   }
   return Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, name)
     ? { capability: name as GoogleWorkspaceCapability, commandArgs }

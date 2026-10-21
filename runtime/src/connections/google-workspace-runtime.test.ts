@@ -85,7 +85,7 @@ describe("Google Workspace exec runtime", () => {
     });
   });
 
-  it("classes Workspace admin and Groups settings commands by their own capability", () => {
+  it("classes Workspace admin commands by their own capability", () => {
     for (const [command, expected] of [
       [`gws admin users list --params '{"customer":"my_customer"}'`, { capability: "admin", access: "readonly" }],
       [`gws admin groups get --params '{"groupKey":"team@example.com"}'`, { capability: "admin", access: "readonly" }],
@@ -102,21 +102,32 @@ describe("Google Workspace exec runtime", () => {
         `gws admin users makeAdmin --params '{"userKey":"u"}' --json '{}'`,
         { capability: "admin", access: "readwrite" },
       ],
+    ] as const) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toEqual(expected);
+    }
+    // Reports and Data Transfer are their own capabilities, in the spellings gws 0.22 accepts.
+    for (const [command, expected] of [
       [
-        `gws groupssettings groups get --params '{"groupUniqueId":"g"}'`,
-        { capability: "groupssettings", access: "readonly" },
+        `gws admin-reports activities list --params '{"userKey":"all"}'`,
+        { capability: "admin-reports", access: "readonly" },
       ],
+      [`gws reports activities list`, { capability: "admin-reports", access: "readonly" }],
+      [`gws admin-reports:reports_v1 userUsageReport get`, { capability: "admin-reports", access: "readonly" }],
+      [`gws admin-reports activities watch --json '{}'`, { capability: "admin-reports", access: "readwrite" }],
+      [`gws admin-reports:datatransfer_v1 transfers list`, { capability: "admin-datatransfer", access: "readonly" }],
       [
-        `gws groupssettings groups patch --params '{"groupUniqueId":"g"}' --json '{}'`,
-        { capability: "groupssettings", access: "readwrite" },
+        `gws admin-reports --api-version datatransfer_v1 transfers insert --json '{}'`,
+        { capability: "admin-datatransfer", access: "readwrite" },
       ],
     ] as const) {
       expect(parseGoogleWorkspaceApiCommand(command), command).toEqual(expected);
     }
-    // Reports and Data Transfer are separate Admin SDK APIs this connection does not cover.
-    expect(parseGoogleWorkspaceApiCommand("gws admin-reports activities list")).toBeUndefined();
-    expect(parseGoogleWorkspaceApiCommand("gws admin-reports:reports_v1 activities list")).toBeUndefined();
     expect(parseGoogleWorkspaceApiCommand("gws datatransfer transfers list")).toBeUndefined();
+    expect(parseGoogleWorkspaceApiCommand("gws admin-reports:alertcenter_v1beta1 alerts list")).toBeUndefined();
+    // Groups settings is not part of the connection: gws 0.22 cannot call its API.
+    expect(
+      parseGoogleWorkspaceApiCommand(`gws groupssettings groups get --params '{"groupUniqueId":"g"}'`),
+    ).toBeUndefined();
   });
 
   it("reaches Workspace admin through the spellings gws 0.22 accepts, and no other override", () => {

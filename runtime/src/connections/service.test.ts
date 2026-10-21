@@ -362,33 +362,52 @@ describe("generic connection service", () => {
       expect(requestUse).not.toHaveBeenCalled();
     });
 
-    it("refuses Groups settings without admin read/write, naming the remedy", async () => {
-      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readonly"), "groupssettings", "readonly");
+    it("offers no Groups settings capability, even on a grant that holds its scope", async () => {
+      const groupsSettingsScope = "https://www.googleapis.com/auth/apps.groups.settings";
+      const { prepare, requestUse } = prepareGoogleUse(
+        [...adminScopes("readwrite"), groupsSettingsScope],
+        "groupssettings",
+        "readwrite",
+      );
 
-      const refusal = await prepare().then(
+      await expect(prepare()).rejects.toThrow(/capability must use/u);
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("binds Reports and Data Transfer each to its own path on the admin host", async () => {
+      for (const [capability, prefix] of [
+        ["admin-reports", "/admin/reports/v1/"],
+        ["admin-datatransfer", "/admin/datatransfer/v1/"],
+      ] as const) {
+        const { prepare, requestUse } = prepareGoogleUse(adminScopes("readwrite"), capability, "readonly");
+
+        await expect(prepare()).resolves.toMatchObject({ bindingId: "binding-settings" });
+        expect(requestUse).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            policy: expect.objectContaining({ host: "admin.googleapis.com", pathPrefixes: [prefix] }),
+          }),
+        );
+      }
+    });
+
+    it("asks a connection approved before Reports existed to approve it once, keeping its Directory access", async () => {
+      const directoryOnly = adminScopes("readwrite").filter(
+        (scope) => !scope.includes("admin.reports.") && !scope.includes("admin.datatransfer"),
+      );
+      const reports = prepareGoogleUse(directoryOnly, "admin-reports", "readonly");
+      const refusal = await reports.prepare().then(
         () => undefined,
         (error: unknown) => error,
       );
 
       expect(isThrownPlatformRefusal(refusal)).toBe(true);
-      const message = (refusal as Error).message;
-      expect(message).toContain("Google Groups settings was not granted");
-      expect(message).toContain("Do not retry this command");
-      expect(message).toContain('{"services":["admin"],"access":"readwrite"}');
-      expect(message).toContain("Workspace admin");
-      expect(requestUse).not.toHaveBeenCalled();
-    });
-
-    it("binds Groups settings to its own path on the shared googleapis host", async () => {
-      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readwrite"), "groupssettings", "readwrite");
-
-      await expect(prepare()).resolves.toMatchObject({ bindingId: "binding-settings" });
-      expect(requestUse).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          policy: expect.objectContaining({ host: "www.googleapis.com", pathPrefixes: ["/groups/v1/groups/"] }),
-        }),
-      );
+      expect((refusal as Error).message).toContain("It comes with Workspace admin");
+      expect((refusal as Error).message).toContain('{"services":["admin"]}');
+      expect(reports.requestUse).not.toHaveBeenCalled();
+      await expect(prepareGoogleUse(directoryOnly, "admin", "readwrite").prepare()).resolves.toMatchObject({
+        bindingId: "binding-settings",
+      });
     });
 
     it("never lets an admin grant reach another service's API", async () => {

@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import {
   GMAIL_SETTINGS,
-  GROUPS_SETTINGS,
   GoogleOAuthRedirectUriError,
   describeGoogleWorkspaceGrant,
   getGoogleWorkspaceConnectionRequirements,
   googleWorkspaceIntentOptions,
   googleWorkspaceScopes,
   grantedGoogleWorkspaceAccess,
+  isGoogleWorkspaceCapability,
   normalizeGoogleWorkspaceOptions,
   parseGoogleOAuthWebClient,
   parseGoogleWorkspaceIntentOptions,
@@ -155,17 +155,20 @@ describe("Google Workspace granted capabilities", () => {
       { capability: "slides", access: "none" },
       { capability: "tasks", access: "none" },
       { capability: "gmail-settings", access: "none" },
-      { capability: "groupssettings", access: "none" },
+      { capability: "admin-reports", access: "none" },
+      { capability: "admin-datatransfer", access: "none" },
     ]);
   });
 });
 
 describe("Workspace admin (operator ruling, 2026-10-21)", () => {
   const DIRECTORY = "https://www.googleapis.com/auth/admin.directory";
+  // gws 0.22 cannot call the Groups Settings API, so the connection never asks for it.
+  const GROUPS_SETTINGS_SCOPE = "https://www.googleapis.com/auth/apps.groups.settings";
   const requirements = (access: "readonly" | "readwrite") =>
     getGoogleWorkspaceConnectionRequirements({ services: ["admin"], access }, { callbackUrl: CALLBACK_URL });
 
-  it("requests the whole Directory API read/write, with Groups settings beside it", () => {
+  it("requests the whole Directory API read/write, and not Groups settings", () => {
     const { scopes, apis } = requirements("readwrite");
     for (const scope of [
       `${DIRECTORY}.user`,
@@ -180,22 +183,25 @@ describe("Workspace admin (operator ruling, 2026-10-21)", () => {
       `${DIRECTORY}.rolemanagement`,
       `${DIRECTORY}.userschema`,
       "https://www.googleapis.com/auth/admin.chrome.printers",
-      GROUPS_SETTINGS.scope,
+      "https://www.googleapis.com/auth/admin.reports.audit.readonly",
+      "https://www.googleapis.com/auth/admin.reports.usage.readonly",
+      "https://www.googleapis.com/auth/admin.datatransfer",
     ]) {
       expect(scopes, scope).toContain(scope);
     }
-    expect(scopes.some((scope) => scope.endsWith(".readonly"))).toBe(false);
-    expect(apis).toEqual(["Admin SDK API", "Groups Settings API"]);
+    // Reports has only read-only scopes; everything else is the read/write scope.
+    expect(scopes.filter((scope) => scope.endsWith(".readonly") && !scope.includes("admin.reports."))).toEqual([]);
+    expect(scopes).not.toContain(GROUPS_SETTINGS_SCOPE);
+    expect(apis).toEqual(["Admin SDK API"]);
   });
 
-  it("requests only read-only scopes for a read-only connection, so no Groups settings", () => {
+  it("requests only read-only scopes for a read-only connection", () => {
     const { scopes, apis } = requirements("readonly");
     const adminScopes = scopes.filter((scope) => scope.includes("/auth/admin."));
     expect(adminScopes.length).toBeGreaterThan(0);
     expect(adminScopes.every((scope) => scope.endsWith(".readonly"))).toBe(true);
-    // Neither has a read-only twin: user.security and Groups settings can change things.
+    // user.security has no read-only twin, so read-only leaves it out.
     expect(scopes).not.toContain(`${DIRECTORY}.user.security`);
-    expect(scopes).not.toContain(GROUPS_SETTINGS.scope);
     expect(apis).toEqual(["Admin SDK API"]);
   });
 
@@ -208,7 +214,6 @@ describe("Workspace admin (operator ruling, 2026-10-21)", () => {
       }),
     );
     expect(scopes.some((scope) => scope.includes("/auth/admin."))).toBe(false);
-    expect(scopes).not.toContain(GROUPS_SETTINGS.scope);
   });
 
   it("accepts every service at once and nothing beyond the catalogue", () => {
@@ -220,7 +225,7 @@ describe("Workspace admin (operator ruling, 2026-10-21)", () => {
     expect(() => normalizeGoogleWorkspaceOptions({ services: ["groupssettings"] })).toThrow("services must use");
   });
 
-  it("grants admin only with every scope of its level, and Groups settings only with its own scope", () => {
+  it("grants admin only with every scope of its level", () => {
     const readwrite = requirements("readwrite").scopes;
     const readonly = requirements("readonly").scopes;
     expect(grantedGoogleWorkspaceAccess(readwrite, "admin")).toBe("readwrite");
@@ -233,12 +238,45 @@ describe("Workspace admin (operator ruling, 2026-10-21)", () => {
       ),
     ).toBe("none");
     expect(grantedGoogleWorkspaceAccess([`${DIRECTORY}.group`], "admin")).toBe("none");
-    expect(grantedGoogleWorkspaceAccess(readwrite, "groupssettings")).toBe("readwrite");
-    expect(grantedGoogleWorkspaceAccess(readonly, "groupssettings")).toBe("none");
-    expect(grantedGoogleWorkspaceAccess([GROUPS_SETTINGS.scope], "admin")).toBe("none");
-    // Like Gmail settings, the derived capability needs its parent at read/write too.
-    expect(grantedGoogleWorkspaceAccess([GROUPS_SETTINGS.scope], "groupssettings")).toBe("none");
-    expect(grantedGoogleWorkspaceAccess([...readonly, GROUPS_SETTINGS.scope], "groupssettings")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([GROUPS_SETTINGS_SCOPE], "admin")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess(readwrite, "admin-reports")).toBe("readwrite");
+    expect(grantedGoogleWorkspaceAccess(readwrite, "admin-datatransfer")).toBe("readwrite");
+    expect(grantedGoogleWorkspaceAccess(readonly, "admin-reports")).toBe("readonly");
+    expect(grantedGoogleWorkspaceAccess(readonly, "admin-datatransfer")).toBe("readonly");
+    expect(isGoogleWorkspaceCapability("groupssettings")).toBe(false);
+  });
+});
+
+describe("Workspace admin extras: Reports and Data Transfer", () => {
+  const ADMIN = "https://www.googleapis.com/auth/admin";
+  // The Directory scopes a read/write admin connection held before the extras existed.
+  const directoryOnly = googleWorkspaceScopes(
+    normalizeGoogleWorkspaceOptions({ services: ["admin"], access: "readwrite" }),
+  ).filter((scope) => !scope.includes("admin.reports.") && !scope.includes("admin.datatransfer"));
+
+  it("keeps Directory access for a connection approved before the extras, and reports the extras as missing", () => {
+    expect(grantedGoogleWorkspaceAccess(directoryOnly, "admin")).toBe("readwrite");
+    expect(grantedGoogleWorkspaceAccess(directoryOnly, "admin-reports")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess(directoryOnly, "admin-datatransfer")).toBe("none");
+  });
+
+  it("never gives an extra more access than the Directory grant", () => {
+    const reports = [`${ADMIN}.reports.audit.readonly`, `${ADMIN}.reports.usage.readonly`];
+    expect(grantedGoogleWorkspaceAccess(reports, "admin-reports")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([`${ADMIN}.datatransfer`], "admin-datatransfer")).toBe("none");
+    const readonlyDirectory = googleWorkspaceScopes(
+      normalizeGoogleWorkspaceOptions({ services: ["admin"], access: "readonly" }),
+    );
+    expect(grantedGoogleWorkspaceAccess([...readonlyDirectory, `${ADMIN}.datatransfer`], "admin-datatransfer")).toBe(
+      "readonly",
+    );
+  });
+
+  it("is never requested without Workspace admin", () => {
+    const scopes = googleWorkspaceScopes(normalizeGoogleWorkspaceOptions({ services: ["drive"], access: "readwrite" }));
+    expect(scopes.some((scope) => scope.startsWith(`${ADMIN}.`))).toBe(false);
+    expect(normalizeGoogleWorkspaceOptions({ services: ["admin"] }).services).toEqual(["admin"]);
+    expect(() => normalizeGoogleWorkspaceOptions({ services: ["admin-reports"] })).toThrow("services must use");
   });
 });
 

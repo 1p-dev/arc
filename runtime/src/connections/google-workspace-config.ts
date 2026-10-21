@@ -15,15 +15,17 @@ const IDENTITY_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.profile",
 ] as const;
 
-const DIRECTORY = "https://www.googleapis.com/auth/admin.directory";
+const ADMIN = "https://www.googleapis.com/auth/admin";
+const DIRECTORY = `${ADMIN}.directory`;
 
 /**
  * Each service's scopes for each access level. A connection has an access
  * level only when it holds every scope listed for it. Workspace admin is the
  * whole Admin SDK Directory API (operator ruling, 2026-10-21): users, groups
- * and members, org units, devices, domains, roles, schemas and resources. It
- * is optional like every service, and Google answers it only for an account
- * with a Workspace admin role. `user.security` (app passwords, tokens, backup
+ * and members, org units, devices, domains, roles, schemas and resources,
+ * with Reports and Data Transfer beside it as `ADMIN_EXTRAS`. It is optional
+ * like every service, and Google answers it only for an account with a
+ * Workspace admin role. `user.security` (app passwords, tokens, backup
  * codes, sign-out) and the Chrome printers scope have no read-only twin that
  * covers the same calls, so read-only leaves those calls out.
  */
@@ -95,6 +97,32 @@ const SERVICE_CATALOGUE = {
   },
 } as const satisfies Record<string, { api: string; readonly: readonly string[]; readwrite: readonly string[] }>;
 
+/**
+ * The other Admin SDK APIs the installed gws reaches, requested with Workspace
+ * admin (operator ruling, 2026-10-21). Each is its own capability, so a
+ * connection that took Workspace admin before they existed keeps its Directory
+ * access and gains them by consent expansion. A capability's access is never
+ * more than the connection's Directory access. Reports has only read-only
+ * scopes; Data Transfer moves a user's Drive and Calendar data to another user.
+ */
+export const ADMIN_EXTRAS = {
+  "admin-reports": {
+    label: "Workspace admin reports: audit logs and usage",
+    readonly: [`${ADMIN}.reports.audit.readonly`, `${ADMIN}.reports.usage.readonly`],
+    readwrite: [`${ADMIN}.reports.audit.readonly`, `${ADMIN}.reports.usage.readonly`],
+  },
+  "admin-datatransfer": {
+    label: "Workspace admin data transfers",
+    readonly: [`${ADMIN}.datatransfer.readonly`],
+    readwrite: [`${ADMIN}.datatransfer`],
+  },
+} as const satisfies Record<string, { label: string; readonly: readonly string[]; readwrite: readonly string[] }>;
+
+export type GoogleWorkspaceAdminExtra = keyof typeof ADMIN_EXTRAS;
+
+/** The Workspace admin service the extras come with. */
+const ADMIN_SERVICE = "admin";
+
 /** Every service a connection can select, in a stable order. */
 export const GOOGLE_WORKSPACE_SERVICES = Object.keys(SERVICE_CATALOGUE).toSorted() as GoogleWorkspaceService[];
 
@@ -118,20 +146,6 @@ export const GMAIL_SETTINGS = {
   scope: "https://www.googleapis.com/auth/gmail.settings.basic",
 } as const;
 
-/**
- * Google Groups settings (who can join, post and view a group) is its own
- * API with one scope and no read-only variant, so it comes with Workspace
- * admin read/write and is never granted to a read-only connection.
- */
-export const GROUPS_SETTINGS = {
-  capability: "groupssettings",
-  service: "admin",
-  access: "readwrite",
-  label: "Google Groups settings",
-  api: "Groups Settings API",
-  scope: "https://www.googleapis.com/auth/apps.groups.settings",
-} as const;
-
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {
@@ -140,11 +154,11 @@ export type GoogleWorkspaceOptions = {
   gmailSettings: boolean;
 };
 
-/** What a connection can be used for: each service, plus Gmail settings and Groups settings. */
+/** What a connection can be used for: each service, the opt-in Gmail settings and the Workspace admin extras. */
 export type GoogleWorkspaceCapability =
   | GoogleWorkspaceService
   | typeof GMAIL_SETTINGS.capability
-  | typeof GROUPS_SETTINGS.capability;
+  | GoogleWorkspaceAdminExtra;
 export type GoogleWorkspaceGrantedAccess = GoogleWorkspaceAccess | "none";
 
 export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
@@ -158,12 +172,11 @@ export function isGoogleWorkspaceService(value: string): value is GoogleWorkspac
 }
 
 export function isGoogleWorkspaceCapability(value: string): value is GoogleWorkspaceCapability {
-  return value === GMAIL_SETTINGS.capability || value === GROUPS_SETTINGS.capability || isGoogleWorkspaceService(value);
+  return value === GMAIL_SETTINGS.capability || Object.hasOwn(ADMIN_EXTRAS, value) || isGoogleWorkspaceService(value);
 }
 
-/** Groups settings is requested exactly when Workspace admin is selected with read/write access. */
-function wantsGroupsSettings(options: Pick<GoogleWorkspaceOptions, "services" | "access">): boolean {
-  return options.services.includes(GROUPS_SETTINGS.service) && options.access === GROUPS_SETTINGS.access;
+function holdsEvery(scopes: readonly string[], required: readonly string[]): boolean {
+  return required.every((scope) => scopes.includes(scope));
 }
 
 /**
@@ -181,18 +194,17 @@ export function grantedGoogleWorkspaceAccess(
       ? GMAIL_SETTINGS.access
       : "none";
   }
-  if (capability === GROUPS_SETTINGS.capability) {
-    return grantedGoogleWorkspaceAccess(scopes, GROUPS_SETTINGS.service) === GROUPS_SETTINGS.access &&
-      scopes.includes(GROUPS_SETTINGS.scope)
-      ? GROUPS_SETTINGS.access
+  const levels = isGoogleWorkspaceService(capability) ? SERVICE_CATALOGUE[capability] : ADMIN_EXTRAS[capability];
+  const own = holdsEvery(scopes, levels.readwrite)
+    ? "readwrite"
+    : holdsEvery(scopes, levels.readonly)
+      ? "readonly"
       : "none";
+  if (isGoogleWorkspaceService(capability)) {
+    return own;
   }
-  const service = SERVICE_CATALOGUE[capability];
-  const holds = (required: readonly string[]) => required.every((scope) => scopes.includes(scope));
-  if (holds(service.readwrite)) {
-    return "readwrite";
-  }
-  return holds(service.readonly) ? "readonly" : "none";
+  const directory = grantedGoogleWorkspaceAccess(scopes, ADMIN_SERVICE);
+  return directory === "none" || own === "none" ? "none" : directory === "readonly" ? "readonly" : own;
 }
 
 /** Every capability in a stable order, with the access the granted scopes cover. */
@@ -202,7 +214,7 @@ export function describeGoogleWorkspaceGrant(
   const capabilities: GoogleWorkspaceCapability[] = [
     ...GOOGLE_WORKSPACE_SERVICES,
     GMAIL_SETTINGS.capability,
-    GROUPS_SETTINGS.capability,
+    ...(Object.keys(ADMIN_EXTRAS) as GoogleWorkspaceAdminExtra[]),
   ];
   return capabilities.map((capability) => ({
     capability,
@@ -331,8 +343,10 @@ export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[]
   return uniqueStrings([
     ...IDENTITY_SCOPES,
     ...options.services.flatMap((service) => SERVICE_CATALOGUE[service][options.access]),
+    ...(options.services.includes(ADMIN_SERVICE)
+      ? Object.values(ADMIN_EXTRAS).flatMap((extra) => extra[options.access])
+      : []),
     ...(options.gmailSettings ? [GMAIL_SETTINGS.scope] : []),
-    ...(wantsGroupsSettings(options) ? [GROUPS_SETTINGS.scope] : []),
   ]).toSorted((left, right) => {
     if (left === "openid") {
       return -1;
@@ -367,10 +381,7 @@ export function getGoogleWorkspaceConnectionRequirements(
   return {
     ...options,
     callbackUrl,
-    apis: [
-      ...options.services.map((service) => SERVICE_CATALOGUE[service].api),
-      ...(wantsGroupsSettings(options) ? [GROUPS_SETTINGS.api] : []),
-    ].toSorted(),
+    apis: options.services.map((service) => SERVICE_CATALOGUE[service].api).toSorted(),
     scopes: googleWorkspaceScopes(options),
   };
 }
