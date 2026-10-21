@@ -85,6 +85,39 @@ describe("Google Workspace exec runtime", () => {
     });
   });
 
+  it("classes Workspace admin and Groups settings commands by their own capability", () => {
+    for (const [command, expected] of [
+      [`gws admin users list --params '{"customer":"my_customer"}'`, { capability: "admin", access: "readonly" }],
+      [`gws admin groups get --params '{"groupKey":"team@example.com"}'`, { capability: "admin", access: "readonly" }],
+      [
+        `gws admin members hasMember --params '{"groupKey":"g","memberKey":"m"}'`,
+        { capability: "admin", access: "readonly" },
+      ],
+      [
+        `gws admin members insert --params '{"groupKey":"g"}' --json '{}'`,
+        { capability: "admin", access: "readwrite" },
+      ],
+      [`gws admin users delete --params '{"userKey":"u"}'`, { capability: "admin", access: "readwrite" }],
+      [
+        `gws admin users makeAdmin --params '{"userKey":"u"}' --json '{}'`,
+        { capability: "admin", access: "readwrite" },
+      ],
+      [
+        `gws groupssettings groups get --params '{"groupUniqueId":"g"}'`,
+        { capability: "groupssettings", access: "readonly" },
+      ],
+      [
+        `gws groupssettings groups patch --params '{"groupUniqueId":"g"}' --json '{}'`,
+        { capability: "groupssettings", access: "readwrite" },
+      ],
+    ] as const) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toEqual(expected);
+    }
+    // Reports and Data Transfer are separate Admin SDK APIs this connection does not cover.
+    expect(parseGoogleWorkspaceApiCommand("gws admin-reports activities list")).toBeUndefined();
+    expect(parseGoogleWorkspaceApiCommand("gws datatransfer transfers list")).toBeUndefined();
+  });
+
   it("derives stable opaque per-connection state inside the isolated home", () => {
     const first = resolveGoogleWorkspaceConfigDir({
       homeDir: "/home/ocr-secure",

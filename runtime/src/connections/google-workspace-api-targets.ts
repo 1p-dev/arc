@@ -6,6 +6,14 @@
  * binary transfer through the connection.
  */
 export const GOOGLE_WORKSPACE_API_TARGETS = {
+  // The Admin SDK Directory API. Its discovery root is admin.googleapis.com
+  // with every path under /admin/directory/v1/; Reports and Data Transfer sit
+  // beside it under /admin/ and are not part of this capability.
+  admin: {
+    label: "Workspace admin (optional, admin accounts only)",
+    host: "admin.googleapis.com",
+    pathPrefixes: ["/admin/directory/v1/"],
+  },
   calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefixes: ["/calendar/v3/"] },
   docs: { label: "Google Docs", host: "docs.googleapis.com", pathPrefixes: ["/v1/"] },
   drive: {
@@ -23,6 +31,13 @@ export const GOOGLE_WORKSPACE_API_TARGETS = {
   sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefixes: ["/v4/"] },
   slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefixes: ["/v1/"] },
   tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefixes: ["/tasks/v1/"] },
+  // Groups settings, which comes with Workspace admin read/write: its own
+  // API, on the shared googleapis host under /groups/v1/groups/.
+  groupssettings: {
+    label: "Google Groups settings",
+    host: "www.googleapis.com",
+    pathPrefixes: ["/groups/v1/groups/"],
+  },
 } as const;
 
 export type GoogleWorkspaceApiCapability = keyof typeof GOOGLE_WORKSPACE_API_TARGETS;

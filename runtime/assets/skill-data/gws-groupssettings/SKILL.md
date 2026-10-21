@@ -1,6 +1,6 @@
 ---
 name: gws-groupssettings
-version: 1.0.0
+version: 1.1.0
 description: "Manage Google Groups settings."
 metadata:
   player-one:
@@ -15,6 +15,8 @@ tier: deferred
 # groupssettings (v1)
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
+
+> **Optional on Player One.** Groups settings comes only with the optional Workspace admin service at read/write access, and Google answers it only for an account with a Workspace admin role. If the use check refuses a `gws groupssettings` command, do not retry: ask the operator whether they want Workspace admin read/write added and follow the `google-workspace` router's steps for adding it.
 
 ```bash
 gws groupssettings <resource> <method> [flags]

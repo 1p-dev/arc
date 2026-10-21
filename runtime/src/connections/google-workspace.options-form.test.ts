@@ -33,8 +33,9 @@ describe("Google Workspace options form", () => {
       denyLabel: "Leave off",
     });
     expect(GMAIL_SETTINGS.description).toContain("Filters can archive, delete or relabel incoming mail.");
-    // The service list itself is unchanged: Gmail settings is not an eighth service.
+    // Gmail settings is not a service; Workspace admin is, and is optional like the rest.
     expect(fields.find((field) => field.id === "services")?.options?.map((option) => option.value)).toEqual([
+      "admin",
       "calendar",
       "docs",
       "drive",
@@ -45,8 +46,17 @@ describe("Google Workspace options form", () => {
     ]);
   });
 
+  it("labels Workspace admin as optional and for admin accounts only, and never preselects a service", () => {
+    const services = optionsForm().fields.find((field) => field.id === "services");
+    expect(services?.options?.find((option) => option.value === "admin")?.label).toBe(
+      "Workspace admin (optional, admin accounts only)",
+    );
+    expect(services?.max).toBe(8);
+    expect(services && "default" in services ? services.default : undefined).toBeUndefined();
+  });
+
   it("lists Gmail settings as a read/write capability of the connection", () => {
-    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.at(-1)).toMatchObject({
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.at(-2)).toMatchObject({
       id: "gmail-settings",
       label: GMAIL_SETTINGS.label,
       access: ["readwrite"],

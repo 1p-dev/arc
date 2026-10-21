@@ -15,43 +15,88 @@ const IDENTITY_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.profile",
 ] as const;
 
+const DIRECTORY = "https://www.googleapis.com/auth/admin.directory";
+
+/**
+ * Each service's scopes for each access level. A connection has an access
+ * level only when it holds every scope listed for it. Workspace admin is the
+ * whole Admin SDK Directory API (operator ruling, 2026-10-21): users, groups
+ * and members, org units, devices, domains, roles, schemas and resources. It
+ * is optional like every service, and Google answers it only for an account
+ * with a Workspace admin role. `user.security` (app passwords, tokens, backup
+ * codes, sign-out) and the Chrome printers scope have no read-only twin that
+ * covers the same calls, so read-only leaves those calls out.
+ */
 const SERVICE_CATALOGUE = {
+  admin: {
+    api: "Admin SDK API",
+    readonly: [
+      "https://www.googleapis.com/auth/admin.chrome.printers.readonly",
+      `${DIRECTORY}.customer.readonly`,
+      `${DIRECTORY}.device.chromeos.readonly`,
+      `${DIRECTORY}.device.mobile.readonly`,
+      `${DIRECTORY}.domain.readonly`,
+      `${DIRECTORY}.group.readonly`,
+      `${DIRECTORY}.orgunit.readonly`,
+      `${DIRECTORY}.resource.calendar.readonly`,
+      `${DIRECTORY}.rolemanagement.readonly`,
+      `${DIRECTORY}.user.readonly`,
+      `${DIRECTORY}.userschema.readonly`,
+    ],
+    readwrite: [
+      "https://www.googleapis.com/auth/admin.chrome.printers",
+      `${DIRECTORY}.customer`,
+      `${DIRECTORY}.device.chromeos`,
+      `${DIRECTORY}.device.mobile`,
+      `${DIRECTORY}.domain`,
+      `${DIRECTORY}.group`,
+      `${DIRECTORY}.orgunit`,
+      `${DIRECTORY}.resource.calendar`,
+      `${DIRECTORY}.rolemanagement`,
+      `${DIRECTORY}.user`,
+      `${DIRECTORY}.user.security`,
+      `${DIRECTORY}.userschema`,
+    ],
+  },
   calendar: {
     api: "Google Calendar API",
-    readonly: "https://www.googleapis.com/auth/calendar.readonly",
-    readwrite: "https://www.googleapis.com/auth/calendar",
+    readonly: ["https://www.googleapis.com/auth/calendar.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/calendar"],
   },
   docs: {
     api: "Google Docs API",
-    readonly: "https://www.googleapis.com/auth/documents.readonly",
-    readwrite: "https://www.googleapis.com/auth/documents",
+    readonly: ["https://www.googleapis.com/auth/documents.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/documents"],
   },
   drive: {
     api: "Google Drive API",
-    readonly: "https://www.googleapis.com/auth/drive.readonly",
-    readwrite: "https://www.googleapis.com/auth/drive",
+    readonly: ["https://www.googleapis.com/auth/drive.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/drive"],
   },
   gmail: {
     api: "Gmail API",
-    readonly: "https://www.googleapis.com/auth/gmail.readonly",
-    readwrite: "https://www.googleapis.com/auth/gmail.modify",
+    readonly: ["https://www.googleapis.com/auth/gmail.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/gmail.modify"],
   },
   sheets: {
     api: "Google Sheets API",
-    readonly: "https://www.googleapis.com/auth/spreadsheets.readonly",
-    readwrite: "https://www.googleapis.com/auth/spreadsheets",
+    readonly: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/spreadsheets"],
   },
   slides: {
     api: "Google Slides API",
-    readonly: "https://www.googleapis.com/auth/presentations.readonly",
-    readwrite: "https://www.googleapis.com/auth/presentations",
+    readonly: ["https://www.googleapis.com/auth/presentations.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/presentations"],
   },
   tasks: {
     api: "Google Tasks API",
-    readonly: "https://www.googleapis.com/auth/tasks.readonly",
-    readwrite: "https://www.googleapis.com/auth/tasks",
+    readonly: ["https://www.googleapis.com/auth/tasks.readonly"],
+    readwrite: ["https://www.googleapis.com/auth/tasks"],
   },
-} as const;
+} as const satisfies Record<string, { api: string; readonly: readonly string[]; readwrite: readonly string[] }>;
+
+/** Every service a connection can select, in a stable order. */
+export const GOOGLE_WORKSPACE_SERVICES = Object.keys(SERVICE_CATALOGUE).toSorted() as GoogleWorkspaceService[];
 
 /**
  * The opt-in Gmail settings option (operator ruling, 2026-10-01). Gmail's
@@ -73,6 +118,20 @@ export const GMAIL_SETTINGS = {
   scope: "https://www.googleapis.com/auth/gmail.settings.basic",
 } as const;
 
+/**
+ * Google Groups settings (who can join, post and view a group) is its own
+ * API with one scope and no read-only variant, so it comes with Workspace
+ * admin read/write and is never granted to a read-only connection.
+ */
+export const GROUPS_SETTINGS = {
+  capability: "groupssettings",
+  service: "admin",
+  access: "readwrite",
+  label: "Google Groups settings",
+  api: "Groups Settings API",
+  scope: "https://www.googleapis.com/auth/apps.groups.settings",
+} as const;
+
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {
@@ -81,8 +140,11 @@ export type GoogleWorkspaceOptions = {
   gmailSettings: boolean;
 };
 
-/** What a connection can be used for: each service, plus the opt-in Gmail settings. */
-export type GoogleWorkspaceCapability = GoogleWorkspaceService | typeof GMAIL_SETTINGS.capability;
+/** What a connection can be used for: each service, plus Gmail settings and Groups settings. */
+export type GoogleWorkspaceCapability =
+  | GoogleWorkspaceService
+  | typeof GMAIL_SETTINGS.capability
+  | typeof GROUPS_SETTINGS.capability;
 export type GoogleWorkspaceGrantedAccess = GoogleWorkspaceAccess | "none";
 
 export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
@@ -91,8 +153,17 @@ export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
   scopes: string[];
 };
 
+export function isGoogleWorkspaceService(value: string): value is GoogleWorkspaceService {
+  return Object.hasOwn(SERVICE_CATALOGUE, value);
+}
+
 export function isGoogleWorkspaceCapability(value: string): value is GoogleWorkspaceCapability {
-  return value === GMAIL_SETTINGS.capability || Object.hasOwn(SERVICE_CATALOGUE, value);
+  return value === GMAIL_SETTINGS.capability || value === GROUPS_SETTINGS.capability || isGoogleWorkspaceService(value);
+}
+
+/** Groups settings is requested exactly when Workspace admin is selected with read/write access. */
+function wantsGroupsSettings(options: Pick<GoogleWorkspaceOptions, "services" | "access">): boolean {
+  return options.services.includes(GROUPS_SETTINGS.service) && options.access === GROUPS_SETTINGS.access;
 }
 
 /**
@@ -110,11 +181,18 @@ export function grantedGoogleWorkspaceAccess(
       ? GMAIL_SETTINGS.access
       : "none";
   }
+  if (capability === GROUPS_SETTINGS.capability) {
+    return grantedGoogleWorkspaceAccess(scopes, GROUPS_SETTINGS.service) === GROUPS_SETTINGS.access &&
+      scopes.includes(GROUPS_SETTINGS.scope)
+      ? GROUPS_SETTINGS.access
+      : "none";
+  }
   const service = SERVICE_CATALOGUE[capability];
-  if (scopes.includes(service.readwrite)) {
+  const holds = (required: readonly string[]) => required.every((scope) => scopes.includes(scope));
+  if (holds(service.readwrite)) {
     return "readwrite";
   }
-  return scopes.includes(service.readonly) ? "readonly" : "none";
+  return holds(service.readonly) ? "readonly" : "none";
 }
 
 /** Every capability in a stable order, with the access the granted scopes cover. */
@@ -122,8 +200,9 @@ export function describeGoogleWorkspaceGrant(
   scopes: readonly string[],
 ): Array<{ capability: GoogleWorkspaceCapability; access: GoogleWorkspaceGrantedAccess }> {
   const capabilities: GoogleWorkspaceCapability[] = [
-    ...(Object.keys(SERVICE_CATALOGUE) as GoogleWorkspaceService[]).toSorted(),
+    ...GOOGLE_WORKSPACE_SERVICES,
     GMAIL_SETTINGS.capability,
+    GROUPS_SETTINGS.capability,
   ];
   return capabilities.map((capability) => ({
     capability,
@@ -203,12 +282,16 @@ export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = proce
 
 export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>): GoogleWorkspaceOptions {
   const rawServices = input.services;
-  if (!Array.isArray(rawServices) || rawServices.length === 0 || rawServices.length > 7) {
-    throw new Error("select between one and seven supported Google Workspace services");
+  if (
+    !Array.isArray(rawServices) ||
+    rawServices.length === 0 ||
+    rawServices.length > GOOGLE_WORKSPACE_SERVICES.length
+  ) {
+    throw new Error(`select between one and ${GOOGLE_WORKSPACE_SERVICES.length} supported Google Workspace services`);
   }
   const services = rawServices.map((entry) => (typeof entry === "string" ? entry.trim().toLowerCase() : ""));
-  if (services.some((service) => !Object.hasOwn(SERVICE_CATALOGUE, service))) {
-    throw new Error(`services must use: ${Object.keys(SERVICE_CATALOGUE).toSorted().join(", ")}`);
+  if (services.some((service) => !isGoogleWorkspaceService(service))) {
+    throw new Error(`services must use: ${GOOGLE_WORKSPACE_SERVICES.join(", ")}`);
   }
   const access = input.access === undefined ? "readwrite" : input.access;
   if (access !== "readonly" && access !== "readwrite") {
@@ -247,8 +330,9 @@ export function googleWorkspaceIntentOptions(options: GoogleWorkspaceOptions): R
 export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[] {
   return uniqueStrings([
     ...IDENTITY_SCOPES,
-    ...options.services.map((service) => SERVICE_CATALOGUE[service][options.access]),
+    ...options.services.flatMap((service) => SERVICE_CATALOGUE[service][options.access]),
     ...(options.gmailSettings ? [GMAIL_SETTINGS.scope] : []),
+    ...(wantsGroupsSettings(options) ? [GROUPS_SETTINGS.scope] : []),
   ]).toSorted((left, right) => {
     if (left === "openid") {
       return -1;
@@ -283,7 +367,10 @@ export function getGoogleWorkspaceConnectionRequirements(
   return {
     ...options,
     callbackUrl,
-    apis: options.services.map((service) => SERVICE_CATALOGUE[service].api).toSorted(),
+    apis: [
+      ...options.services.map((service) => SERVICE_CATALOGUE[service].api),
+      ...(wantsGroupsSettings(options) ? [GROUPS_SETTINGS.api] : []),
+    ].toSorted(),
     scopes: googleWorkspaceScopes(options),
   };
 }

@@ -162,4 +162,23 @@ describe("Google Workspace skill contract", () => {
     expect(agenda).toContain("platform-managed state for the selected connection");
     expect(agenda).toContain("must not select or reuse that state itself");
   });
+
+  it("presents Workspace admin as optional and for admin accounts only", async () => {
+    const [router, admin, groupsSettings] = await Promise.all([
+      readFile(path.join(repoRoot, "runtime", "assets", "skills", "google-workspace", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-admin", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-groupssettings", "SKILL.md"), "utf8"),
+    ]);
+
+    expect(router).toContain("**Workspace admin (optional, admin accounts only)**");
+    expect(router).toContain("Never suggest it unless the user explicitly asks");
+    expect(router).toContain("only when the connected account has a Google Workspace admin role");
+    expect(router).toContain("apiid=admin.googleapis.com");
+    expect(router).toContain("apiid=groupssettings.googleapis.com");
+    expect(router).toContain("consent expansion cannot fix that");
+    for (const skill of [admin, groupsSettings]) {
+      expect(skill).toContain("**Optional on Player One.**");
+      expect(skill).toContain("do not retry");
+    }
+  });
 });

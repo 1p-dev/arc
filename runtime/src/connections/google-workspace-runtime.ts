@@ -31,6 +31,8 @@ const READ_ONLY_METHODS = new Set([
   "export",
   "get",
   "getiampolicy",
+  // Directory's members.hasMember, a GET the read-only group scope covers.
+  "hasmember",
   "list",
   "query",
   "search",

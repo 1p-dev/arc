@@ -1,6 +1,6 @@
 ---
 name: gws-admin
-version: 1.0.0
+version: 1.1.0
 description: "Google Workspace Admin SDK: Manage users, groups, and devices."
 metadata:
   player-one:
@@ -15,6 +15,8 @@ tier: deferred
 # admin (directory_v1)
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
+
+> **Optional on Player One.** These commands work only on a connection that has the optional Workspace admin service, and only when the connected Google account has a Workspace admin role. Most connections do not have it. If the use check refuses a `gws admin` command, do not retry: ask the operator whether they want Workspace admin added, explain that it lets Player One change users, groups and devices for the whole organisation, and follow the `google-workspace` router's steps for adding it. Changes that cannot be undone, such as deleting a user, removing a member or resetting a password, need the operator's explicit confirmation for that exact change.
 
 ```bash
 gws admin <resource> <method> [flags]

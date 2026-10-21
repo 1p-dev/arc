@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import { VaultAccessDeniedError } from "../vault/service.js";
+import { googleWorkspaceScopes, normalizeGoogleWorkspaceOptions } from "./google-workspace-config.js";
 import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { createConnectionService } from "./service.js";
 
@@ -245,47 +246,50 @@ describe("generic connection service", () => {
     expect(requestUse).not.toHaveBeenCalled();
   });
 
+  /** A Google Workspace use request against a stored grant holding exactly `scopes`. */
+  function prepareGoogleUse(scopes: string[], capability: string, access: "readonly" | "readwrite") {
+    const requestUse = vi.fn(async () => ({
+      status: "already-granted" as const,
+      binding: { id: "binding-settings" },
+    }));
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {
+        checkItemAccess: vi.fn(async () => ({ allowed: true, item: connectedGoogleItem() })),
+        resolveForIntegration: vi.fn(async () =>
+          serializeGoogleWorkspaceOAuthBundle({
+            clientId: "client-id",
+            clientSecret: "client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-token", // secret-scan-ok: fixture
+            scopes,
+          }),
+        ),
+        requestUse,
+      } as any,
+    });
+    const prepare = () =>
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "player-one",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability,
+        access,
+        transport: "proxy",
+        caller: { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-1" },
+      });
+    return { prepare, requestUse };
+  }
+
   describe("Gmail settings", () => {
     const GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify";
     const GMAIL_SETTINGS_BASIC = "https://www.googleapis.com/auth/gmail.settings.basic";
 
-    function serviceWithScopes(scopes: string[]) {
-      const requestUse = vi.fn(async () => ({
-        status: "already-granted" as const,
-        binding: { id: "binding-settings" },
-      }));
-      const service = createConnectionService({
-        callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
-        deliver: vi.fn(),
-        store: {} as any,
-        service: {
-          checkItemAccess: vi.fn(async () => ({ allowed: true, item: connectedGoogleItem() })),
-          resolveForIntegration: vi.fn(async () =>
-            serializeGoogleWorkspaceOAuthBundle({
-              clientId: "client-id",
-              clientSecret: "client-secret", // secret-scan-ok: fixture
-              refreshToken: "refresh-token", // secret-scan-ok: fixture
-              scopes,
-            }),
-          ),
-          requestUse,
-        } as any,
-      });
-      const prepare = () =>
-        service.runtime.prepareUse({
-          connectionRef: {
-            source: "connection",
-            provider: "player-one",
-            adapter: "google-workspace",
-            id: "google-account-1",
-          },
-          capability: "gmail-settings",
-          access: "readwrite",
-          transport: "proxy",
-          caller: { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-1" },
-        });
-      return { prepare, requestUse };
-    }
+    const serviceWithScopes = (scopes: string[]) => prepareGoogleUse(scopes, "gmail-settings", "readwrite");
 
     it("refuses a filter change on Gmail read/write alone with the remedy, not Google's 403", async () => {
       const { prepare, requestUse } = serviceWithScopes([GMAIL_MODIFY]);
@@ -331,6 +335,66 @@ describe("generic connection service", () => {
       ]);
 
       await expect(prepare()).rejects.toThrow("is not turned on for this Google Workspace connection");
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Workspace admin", () => {
+    const adminScopes = (access: "readonly" | "readwrite") =>
+      googleWorkspaceScopes(normalizeGoogleWorkspaceOptions({ services: ["admin"], access }));
+
+    it("binds only the Directory API path on the admin host", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readwrite"), "admin", "readwrite");
+
+      await expect(prepare()).resolves.toMatchObject({ bindingId: "binding-settings" });
+      expect(requestUse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          policy: expect.objectContaining({ host: "admin.googleapis.com", pathPrefixes: ["/admin/directory/v1/"] }),
+        }),
+      );
+    });
+
+    it("refuses an admin write on a read-only admin grant", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readonly"), "admin", "readwrite");
+
+      await expect(prepare()).rejects.toThrow(/read\/write access was not granted/u);
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("refuses Groups settings without admin read/write, naming the remedy", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readonly"), "groupssettings", "readonly");
+
+      const refusal = await prepare().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      expect(isThrownPlatformRefusal(refusal)).toBe(true);
+      const message = (refusal as Error).message;
+      expect(message).toContain("Google Groups settings was not granted");
+      expect(message).toContain("Do not retry this command");
+      expect(message).toContain('{"services":["admin"],"access":"readwrite"}');
+      expect(message).toContain("Workspace admin");
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("binds Groups settings to its own path on the shared googleapis host", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readwrite"), "groupssettings", "readwrite");
+
+      await expect(prepare()).resolves.toMatchObject({ bindingId: "binding-settings" });
+      expect(requestUse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          policy: expect.objectContaining({ host: "www.googleapis.com", pathPrefixes: ["/groups/v1/groups/"] }),
+        }),
+      );
+    });
+
+    it("never lets an admin grant reach another service's API", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(adminScopes("readwrite"), "drive", "readonly");
+
+      await expect(prepare()).rejects.toThrow(/Google Drive read-only access was not granted/u);
       expect(requestUse).not.toHaveBeenCalled();
     });
   });

@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
 import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
@@ -37,7 +38,6 @@ function withSetupCards<T>(adapters: T): T {
 }
 
 const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
-const GOOGLE_WORKSPACE_SERVICES = ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"] as const;
 
 const VaultRefSchema = Type.Object(
   {
@@ -89,9 +89,10 @@ const ConnectionsInput = Type.Object(
     services: Type.Optional(
       Type.Array(stringEnum(GOOGLE_WORKSPACE_SERVICES), {
         minItems: 1,
-        maxItems: 7,
+        maxItems: GOOGLE_WORKSPACE_SERVICES.length,
         uniqueItems: true,
-        description: "Google Workspace services needed by this connection.",
+        description:
+          "Google Workspace services needed by this connection. admin (the Admin SDK Directory: users, groups, devices, org units) is optional: include it only when the operator explicitly asks for Workspace administration, and say it works only when the connected account is a Workspace admin. admin with readwrite also grants Google Groups settings.",
       }),
     ),
     access: Type.Optional(

@@ -8,7 +8,9 @@ import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } f
 import {
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
+  GOOGLE_WORKSPACE_SERVICES,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
+  GROUPS_SETTINGS,
   GoogleOAuthRedirectUriError,
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
@@ -100,10 +102,10 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
                 "Select only the services this Player One instance needs. You can expand the connection later.",
               required: true,
               min: 1,
-              max: 7,
-              options: Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([value, target]) => ({
+              max: GOOGLE_WORKSPACE_SERVICES.length,
+              options: GOOGLE_WORKSPACE_SERVICES.map((value) => ({
                 value,
-                label: target.label,
+                label: GOOGLE_WORKSPACE_API_TARGETS[value].label,
               })),
             },
             {
@@ -170,10 +172,10 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
     ],
   },
   capabilities: [
-    ...Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([id, target]) => ({
+    ...GOOGLE_WORKSPACE_SERVICES.map((id) => ({
       id,
-      label: target.label,
-      description: `Use ${target.label} through its Google API.`,
+      label: GOOGLE_WORKSPACE_API_TARGETS[id].label,
+      description: `Use ${GOOGLE_WORKSPACE_API_TARGETS[id].label} through its Google API.`,
       access: ["readonly", "readwrite"],
     })),
     {
@@ -181,6 +183,13 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
       label: GMAIL_SETTINGS.label,
       description: "Create and change Gmail filters and the vacation reply. Opt-in, and needs Gmail read/write.",
       access: [GMAIL_SETTINGS.access],
+    },
+    {
+      id: GROUPS_SETTINGS.capability,
+      label: GROUPS_SETTINGS.label,
+      description:
+        "Read and change who can join, post to and view a Google Group. Comes with Workspace admin read/write.",
+      access: ["readonly", "readwrite"],
     },
   ],
   defaults: { access: "readwrite", maxConcurrentRequests: 1 },
@@ -264,6 +273,11 @@ function missingGrantRefusal(selection: {
   if (selection.capability === GMAIL_SETTINGS.capability) {
     return new PlatformRefusalError(
       `${GMAIL_SETTINGS.label} is not turned on for this Google Workspace connection, so Google refuses creating or changing filters and the vacation reply. Do not retry this command. Ask the operator whether to turn on the Gmail settings option, and say that filters can archive, delete or relabel incoming mail. If they agree, call connections with action "start", this same connectionRef and options {"services":["${GMAIL_SETTINGS.service}"],"access":"${GMAIL_SETTINGS.access}","${GMAIL_SETTINGS.option}":true}, then give them the Google authorisation link. Google keeps the access the connection already has.`,
+    );
+  }
+  if (selection.capability === GROUPS_SETTINGS.capability) {
+    return new PlatformRefusalError(
+      `${GROUPS_SETTINGS.label} was not granted to this Google Workspace connection. It comes only with Workspace admin read/write access. Do not retry this command. Ask the operator whether to add Workspace admin read/write, and say that it lets Player One manage users, groups and devices for the whole organisation and only works when the connected account is a Workspace admin. If they agree, call connections with action "start", this same connectionRef and options {"services":["${GROUPS_SETTINGS.service}"],"access":"${GROUPS_SETTINGS.access}"}, then give them the Google authorisation link. Google keeps the access the connection already has.`,
     );
   }
   return new PlatformRefusalError(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import {
   GMAIL_SETTINGS,
+  GROUPS_SETTINGS,
   GoogleOAuthRedirectUriError,
   describeGoogleWorkspaceGrant,
   getGoogleWorkspaceConnectionRequirements,
@@ -145,6 +146,7 @@ describe("Google Workspace granted capabilities", () => {
         GMAIL_MODIFY,
       ]),
     ).toEqual([
+      { capability: "admin", access: "none" },
       { capability: "calendar", access: "readwrite" },
       { capability: "docs", access: "none" },
       { capability: "drive", access: "readonly" },
@@ -153,7 +155,90 @@ describe("Google Workspace granted capabilities", () => {
       { capability: "slides", access: "none" },
       { capability: "tasks", access: "none" },
       { capability: "gmail-settings", access: "none" },
+      { capability: "groupssettings", access: "none" },
     ]);
+  });
+});
+
+describe("Workspace admin (operator ruling, 2026-10-21)", () => {
+  const DIRECTORY = "https://www.googleapis.com/auth/admin.directory";
+  const requirements = (access: "readonly" | "readwrite") =>
+    getGoogleWorkspaceConnectionRequirements({ services: ["admin"], access }, { callbackUrl: CALLBACK_URL });
+
+  it("requests the whole Directory API read/write, with Groups settings beside it", () => {
+    const { scopes, apis } = requirements("readwrite");
+    for (const scope of [
+      `${DIRECTORY}.user`,
+      `${DIRECTORY}.user.security`,
+      `${DIRECTORY}.group`,
+      `${DIRECTORY}.orgunit`,
+      `${DIRECTORY}.device.chromeos`,
+      `${DIRECTORY}.device.mobile`,
+      `${DIRECTORY}.domain`,
+      `${DIRECTORY}.customer`,
+      `${DIRECTORY}.resource.calendar`,
+      `${DIRECTORY}.rolemanagement`,
+      `${DIRECTORY}.userschema`,
+      "https://www.googleapis.com/auth/admin.chrome.printers",
+      GROUPS_SETTINGS.scope,
+    ]) {
+      expect(scopes, scope).toContain(scope);
+    }
+    expect(scopes.some((scope) => scope.endsWith(".readonly"))).toBe(false);
+    expect(apis).toEqual(["Admin SDK API", "Groups Settings API"]);
+  });
+
+  it("requests only read-only scopes for a read-only connection, so no Groups settings", () => {
+    const { scopes, apis } = requirements("readonly");
+    const adminScopes = scopes.filter((scope) => scope.includes("/auth/admin."));
+    expect(adminScopes.length).toBeGreaterThan(0);
+    expect(adminScopes.every((scope) => scope.endsWith(".readonly"))).toBe(true);
+    // Neither has a read-only twin: user.security and Groups settings can change things.
+    expect(scopes).not.toContain(`${DIRECTORY}.user.security`);
+    expect(scopes).not.toContain(GROUPS_SETTINGS.scope);
+    expect(apis).toEqual(["Admin SDK API"]);
+  });
+
+  it("is never requested unless admin is selected", () => {
+    const scopes = googleWorkspaceScopes(
+      normalizeGoogleWorkspaceOptions({
+        services: ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"],
+        access: "readwrite",
+        gmailSettings: true,
+      }),
+    );
+    expect(scopes.some((scope) => scope.includes("/auth/admin."))).toBe(false);
+    expect(scopes).not.toContain(GROUPS_SETTINGS.scope);
+  });
+
+  it("accepts every service at once and nothing beyond the catalogue", () => {
+    const all = ["admin", "calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"];
+    expect(normalizeGoogleWorkspaceOptions({ services: all }).services).toEqual(all);
+    expect(() => normalizeGoogleWorkspaceOptions({ services: [...all, "groupssettings"] })).toThrow(
+      "select between one and 8",
+    );
+    expect(() => normalizeGoogleWorkspaceOptions({ services: ["groupssettings"] })).toThrow("services must use");
+  });
+
+  it("grants admin only with every scope of its level, and Groups settings only with its own scope", () => {
+    const readwrite = requirements("readwrite").scopes;
+    const readonly = requirements("readonly").scopes;
+    expect(grantedGoogleWorkspaceAccess(readwrite, "admin")).toBe("readwrite");
+    expect(grantedGoogleWorkspaceAccess(readonly, "admin")).toBe("readonly");
+    // A grant missing one scope (unticked on Google's consent screen) is not the access level.
+    expect(
+      grantedGoogleWorkspaceAccess(
+        readwrite.filter((scope) => scope !== `${DIRECTORY}.group`),
+        "admin",
+      ),
+    ).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([`${DIRECTORY}.group`], "admin")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess(readwrite, "groupssettings")).toBe("readwrite");
+    expect(grantedGoogleWorkspaceAccess(readonly, "groupssettings")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([GROUPS_SETTINGS.scope], "admin")).toBe("none");
+    // Like Gmail settings, the derived capability needs its parent at read/write too.
+    expect(grantedGoogleWorkspaceAccess([GROUPS_SETTINGS.scope], "groupssettings")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([...readonly, GROUPS_SETTINGS.scope], "groupssettings")).toBe("none");
   });
 });
 
