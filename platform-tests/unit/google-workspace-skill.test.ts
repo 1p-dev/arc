@@ -180,5 +180,13 @@ describe("Google Workspace skill contract", () => {
       expect(skill).toContain("**Optional on Player One.**");
       expect(skill).toContain("do not retry");
     }
+    // gws 0.22 has no `admin` or `groupssettings` service (seen live on mai, 2026-10-21).
+    expect(router).toContain("gws admin-reports:directory_v1 users list");
+    expect(router).not.toContain("`gws admin users list");
+    expect(admin).toContain("gws admin-reports:directory_v1 <resource> <method>");
+    expect(groupsSettings).toContain("**Not reachable through `gws` yet.**");
+    for (const skill of [router, groupsSettings]) {
+      expect(skill.toLowerCase()).toContain("never work around it with a separate oauth login");
+    }
   });
 });

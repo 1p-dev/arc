@@ -115,7 +115,53 @@ describe("Google Workspace exec runtime", () => {
     }
     // Reports and Data Transfer are separate Admin SDK APIs this connection does not cover.
     expect(parseGoogleWorkspaceApiCommand("gws admin-reports activities list")).toBeUndefined();
+    expect(parseGoogleWorkspaceApiCommand("gws admin-reports:reports_v1 activities list")).toBeUndefined();
     expect(parseGoogleWorkspaceApiCommand("gws datatransfer transfers list")).toBeUndefined();
+  });
+
+  it("reaches Workspace admin through the spellings gws 0.22 accepts, and no other override", () => {
+    // gws 0.22 has no `admin` service; the Directory API is the Reports alias
+    // with a version override (googleworkspace/cli#473). Seen live on mai,
+    // 2026-10-21: `gws admin groups list` failed with "Unknown service 'admin'".
+    for (const [command, expected] of [
+      [
+        `gws admin-reports:directory_v1 groups list --params '{"customer":"my_customer"}'`,
+        { capability: "admin", access: "readonly" },
+      ],
+      [
+        `gws admin-reports --api-version directory_v1 groups list --params '{"customer":"my_customer"}'`,
+        { capability: "admin", access: "readonly" },
+      ],
+      [
+        `gws admin-reports groups list --api-version directory_v1 --params '{"customer":"my_customer"}'`,
+        { capability: "admin", access: "readonly" },
+      ],
+      [
+        `gws reports:directory_v1 members insert --params '{"groupKey":"g"}' --json '{}'`,
+        { capability: "admin", access: "readwrite" },
+      ],
+      [`gws admin-reports:directory_v1 groups patch --json '{}'`, { capability: "admin", access: "readwrite" }],
+    ] as const) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toEqual(expected);
+    }
+    for (const command of [
+      // An override on any other service would point its grant at another API.
+      "gws drive:v2 files list",
+      "gws drive --api-version v2 files list",
+      "gws gmail:directory_v1 users list",
+      "gws admin-reports:Directory_V1 groups list",
+      // Ambiguous or malformed overrides are refused rather than guessed at.
+      "gws admin-reports:directory_v1 --api-version directory_v1 groups list",
+      "gws admin-reports --api-version directory_v1 --api-version reports_v1 groups list",
+      "gws admin-reports --api-version=directory_v1 groups list",
+      "gws admin-reports groups list --api-version",
+      "gws admin-reports: groups list",
+      "gws admin-reports:directory_v1:extra groups list",
+      "gws constructor:directory_v1 groups list",
+      "gws admin-reports:constructor groups list",
+    ]) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toBeUndefined();
+    }
   });
 
   it("derives stable opaque per-connection state inside the isolated home", () => {

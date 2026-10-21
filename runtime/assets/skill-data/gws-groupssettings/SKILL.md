@@ -1,6 +1,6 @@
 ---
 name: gws-groupssettings
-version: 1.1.0
+version: 1.2.0
 description: "Manage Google Groups settings."
 metadata:
   player-one:
@@ -17,6 +17,8 @@ tier: deferred
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
 
 > **Optional on Player One.** Groups settings comes only with the optional Workspace admin service at read/write access, and Google answers it only for an account with a Workspace admin role. If the use check refuses a `gws groupssettings` command, do not retry: ask the operator whether they want Workspace admin read/write added and follow the `google-workspace` router's steps for adding it.
+
+> **Not reachable through `gws` yet.** The installed `gws` (0.22) has no `groupssettings` service in any spelling, so these commands fail with "Unknown service" even on a connection that holds the scope. Tell the operator that Groups settings cannot be changed through Player One yet and that the Google Admin console can change them. Never work around it with a separate OAuth login, a hand-written token script or a credential outside Vault.
 
 ```bash
 gws groupssettings <resource> <method> [flags]

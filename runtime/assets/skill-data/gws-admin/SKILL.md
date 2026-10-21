@@ -1,6 +1,6 @@
 ---
 name: gws-admin
-version: 1.1.0
+version: 1.2.0
 description: "Google Workspace Admin SDK: Manage users, groups, and devices."
 metadata:
   player-one:
@@ -8,7 +8,7 @@ metadata:
     category: "productivity"
     requires:
       bins: ["gws"]
-    cliHelp: "gws admin --help"
+    cliHelp: "gws admin-reports:directory_v1 --help"
 tier: deferred
 ---
 
@@ -17,6 +17,8 @@ tier: deferred
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
 
 > **Optional on Player One.** These commands work only on a connection that has the optional Workspace admin service, and only when the connected Google account has a Workspace admin role. Most connections do not have it. If the use check refuses a `gws admin` command, do not retry: ask the operator whether they want Workspace admin added, explain that it lets Player One change users, groups and devices for the whole organisation, and follow the `google-workspace` router's steps for adding it. Changes that cannot be undone, such as deleting a user, removing a member or resetting a password, need the operator's explicit confirmation for that exact change.
+
+> **Spell the service `admin-reports:directory_v1`.** The installed `gws` (0.22) has no `admin` service and answers `gws admin ...` with "Unknown service 'admin'"; it reaches the Directory API only through the Reports alias with a version override (googleworkspace/cli#473). Write every command below as `gws admin-reports:directory_v1 <resource> <method> [flags]`, for example `gws admin-reports:directory_v1 groups list --params '{"customer":"my_customer"}'`. `gws schema` cannot describe these methods; use `--help` on the resource and method instead.
 
 ```bash
 gws admin <resource> <method> [flags]

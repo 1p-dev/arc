@@ -56,6 +56,59 @@ export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorksp
   return { target, resolveRefs: match[2] === "--resolve-refs" };
 }
 
+/**
+ * The gws service spellings that carry a version override, and the capability
+ * each one reaches. gws 0.22 has no `admin` service: it reaches the Directory
+ * API only through the Reports alias with a version override, as
+ * `gws admin-reports:directory_v1 ...` or
+ * `gws admin-reports --api-version directory_v1 ...` (googleworkspace/cli#473).
+ * Any other override is refused, so a version flag cannot point a granted
+ * service at a different API.
+ */
+const VERSIONED_GWS_SERVICES: Readonly<Record<string, GoogleWorkspaceCapability>> = {
+  "admin-reports:directory_v1": "admin",
+  "reports:directory_v1": "admin",
+};
+
+const API_VERSION_FLAG = "--api-version";
+
+/**
+ * The capability a gws command's service names, with the version override
+ * taken out of its arguments. gws reads the override from `service:version` or
+ * from `--api-version <version>` anywhere in the command; a command with both,
+ * with the flag twice or in its `=` form, is refused rather than guessed at.
+ */
+function resolveGwsService(
+  args: readonly string[],
+): { capability: GoogleWorkspaceCapability; commandArgs: string[] } | undefined {
+  const [serviceArg, ...rest] = args;
+  // gws matches the version exactly; the name is lowercased like every other service here.
+  const [rawName, inlineVersion, ...extra] = (serviceArg ?? "").trim().split(":");
+  const name = rawName?.toLowerCase();
+  if (!name || extra.length > 0 || inlineVersion === "") {
+    return undefined;
+  }
+  if (rest.some((value) => value.startsWith(`${API_VERSION_FLAG}=`))) {
+    return undefined;
+  }
+  const flagAt = rest.flatMap((value, index) => (value === API_VERSION_FLAG ? [index] : []));
+  if (flagAt.length > 1 || (flagAt.length === 1 && (inlineVersion !== undefined || flagAt[0] + 1 >= rest.length))) {
+    return undefined;
+  }
+  const version = flagAt.length === 1 ? rest[flagAt[0] + 1] : inlineVersion;
+  const commandArgs =
+    flagAt.length === 1 ? rest.filter((_, index) => index !== flagAt[0] && index !== flagAt[0] + 1) : rest;
+  if (version !== undefined) {
+    const capability = VERSIONED_GWS_SERVICES[`${name}:${version}`];
+    return Object.hasOwn(VERSIONED_GWS_SERVICES, `${name}:${version}`) && capability
+      ? { capability, commandArgs }
+      : undefined;
+  }
+  return Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, name)
+    ? { capability: name as GoogleWorkspaceCapability, commandArgs }
+    : undefined;
+}
+
 /** Resolve a direct GWS API command to the connection capability Player One owns. */
 export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspaceApiCommand | undefined {
   const analysis = analyzeShellCommand({ command, platform: "linux" });
@@ -68,12 +121,11 @@ export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspace
   if (!segment || segment.nested || segment.fileRedirects || path.posix.basename(segment.argv[0] ?? "") !== "gws") {
     return undefined;
   }
-  const capability = segment.argv[1]?.trim().toLowerCase();
-  if (!capability || !Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, capability)) {
+  const service = resolveGwsService(segment.argv.slice(1));
+  if (!service) {
     return undefined;
   }
-
-  const commandArgs = segment.argv.slice(2);
+  const { capability, commandArgs } = service;
   const firstFlag = commandArgs.findIndex((value) => value.startsWith("-"));
   const positional = firstFlag === -1 ? commandArgs : commandArgs.slice(0, firstFlag);
   if (positional.length === 0) {
@@ -101,7 +153,7 @@ export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspace
   ) {
     return { capability: GMAIL_SETTINGS.capability, access };
   }
-  return { capability: capability as GoogleWorkspaceCapability, access };
+  return { capability, access };
 }
 
 export function isGoogleWorkspaceConnection(context: GoogleWorkspaceConnectionContext): boolean {
