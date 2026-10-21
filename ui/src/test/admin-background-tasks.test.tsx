@@ -390,7 +390,7 @@ describe("where the page lives", () => {
     const installation = ADMIN_NAV.find((node) => node.key === "admin-instance")?.children ?? [];
     const routes = installation.map((child) => child.to);
     expect(routes.indexOf("/admin/background-tasks")).toBe(routes.indexOf("/admin/gateway") + 1);
-    expect(installation.find((child) => child.to === "/admin/background-tasks")?.label).toBe("Background Tasks");
+    expect(installation.find((child) => child.to === "/admin/background-tasks")?.label).toBe("Tasks");
     expect(readFileSync("src/App.tsx", "utf8")).toContain(
       '<Route path="/admin/background-tasks" element={<AdminBackgroundTasks />} />',
     );
