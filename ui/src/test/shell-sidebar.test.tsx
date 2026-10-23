@@ -655,13 +655,22 @@ describe("the project row", () => {
     fireEvent.click(dashboard);
     expect(state()).toContain("/dashboard|");
 
+    // On the desktop column the picker opens in place, between the row and
+    // New chat, as the agent list opens under its switcher.
     fireEvent.click(trigger);
     const option = await screen.findByRole("option", { name: "All projects" });
-    const content = option.closest("[data-header-popover]")!;
-    expect(content).toHaveAttribute("data-shell-corner", "");
-    expect(content.className).toContain("rounded-[14px]");
-    expect(content.className).toContain("shadow-floating");
-    expect(content.querySelector("[data-popup-arrow]")).toBeNull();
+    const panel = option.closest("[data-testid='project-picker-inline']")!;
+    expect(panel).not.toBeNull();
+    expect(option.closest("[data-header-popover]")).toBeNull();
+    // It fills the column: New chat and the chat list step aside, hidden but
+    // still mounted (B29), and come back when it closes.
+    const below = document.querySelector("[data-sidebar-below-project]")!;
+    expect(panel.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(below).toHaveClass("hidden");
+    expect(below).toContainElement(screen.getByRole("link", { name: /^New chat/, hidden: true }));
+    fireEvent.click(trigger);
+    expect(below).toHaveClass("contents");
+    expect(below).not.toHaveClass("hidden");
   });
 
   it("reads red under All projects, with no line", () => {

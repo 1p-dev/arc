@@ -1,11 +1,10 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Globe2,
   Pencil,
   Pin,
   Plus,
-  Settings,
   X,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -57,7 +56,17 @@ const PICKER_ROW =
 /** The filter menu's hairline (the mock's --hair), inset 12px from the panel's edges. */
 const PICKER_HAIRLINE = "mx-1.5 my-1 h-px bg-input";
 const FOOTER_ROW =
-  "flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2.5 rounded-[9px] px-2 text-sm tracking-normal hover:bg-accent md:min-h-8";
+  "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[9px] text-left text-sm tracking-normal md:min-h-8";
+/**
+ * The row in the desktop column, on the nav rows' grid (NavMenu's
+ * COLUMN_ROW inside the nav's 8px gutter): the 26px avatar is centred on
+ * their 16px icons (17px in, so 4px of padding here), the name starts where
+ * their labels start (43px in) and the chevron ends where theirs end. It
+ * stands 1px above the row under it, as the nav rows stand apart.
+ */
+const COLUMN_SHELL = "mb-px gap-[5px] rounded-[9px] py-[7px] pl-1 pr-[9px]";
+/** The drawer keeps the mock's `.proj`: 9px gaps, 7px by 8px padding, 10px corners. */
+const DRAWER_SHELL = "mb-1.5 gap-[9px] rounded-[10px] px-2 py-[7px]";
 
 /**
  * The sidebar's project row (planning/ui-shell ruling 12, the mock's `.proj`),
@@ -72,10 +81,20 @@ const FOOTER_ROW =
  * its content, so a non-modal picker there could not be scrolled by finger at
  * all. There the picker is modal: it takes its own lock, which sits on top of
  * the sheet's and lets its list scroll, and it traps focus and closes on an
- * outside press as the sheet's other menus do. The desktop column has no
- * dialog around it, so the picker stays non-modal there.
+ * outside press as the sheet's other menus do.
+ *
+ * In the desktop column the picker is no popover: it opens in place under the
+ * row and fills the column down to the person's card, as the agent switcher's
+ * list takes the chat list's place, with the chevron turning up while it is
+ * open. `onInlineOpenChange` tells the sidebar, which hides what sits below
+ * meanwhile. It closes on a second press of the row, on Escape, on a choice
+ * and on any route change.
  */
-export function ProjectSelector() {
+export function ProjectSelector({
+  onInlineOpenChange,
+}: {
+  onInlineOpenChange?: (open: boolean) => void;
+} = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const inDrawer = useIsMobile();
@@ -103,8 +122,11 @@ export function ProjectSelector() {
   const [pendingPinIds, setPendingPinIds] = useState<Set<string>>(() => new Set());
   const recentProjectUsage = useRecentProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const commandRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const inline = !inDrawer;
 
   const filteredProjects = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -142,8 +164,33 @@ export function ProjectSelector() {
     sentinelRef,
     listRef,
     loadMore,
-    open && contentReady && canLoadMore,
+    open && (inline || contentReady) && canLoadMore,
   );
+
+  // The inline picker takes the keyboard when it opens, as the popover's
+  // autofocus did: the search field when there is one, otherwise the list's
+  // root, so the arrow keys move through the rows.
+  useEffect(() => {
+    if (!open || !inline) return;
+    (searchInputRef.current ?? commandRef.current)?.focus();
+  }, [open, inline]);
+
+  const inlineOpen = inline && open;
+  useEffect(() => {
+    onInlineOpenChange?.(inlineOpen);
+  }, [inlineOpen, onInlineOpenChange]);
+  useEffect(() => () => onInlineOpenChange?.(false), [onInlineOpenChange]);
+
+  // Going anywhere closes the inline picker, as a nav press closes the agent
+  // switcher's list.
+  useEffect(() => {
+    if (!inline) return;
+    setOpen(false);
+    setQuery("");
+    setVisibleCount(PROJECT_PAGE_SIZE);
+    setHighlightedProjectId("");
+    setListScrolled(false);
+  }, [inline, location.pathname]);
 
   if (
     !enabled ||
@@ -194,16 +241,21 @@ export function ProjectSelector() {
   const projectPicker = (
     <>
       <Command
+        ref={commandRef}
         shouldFilter={false}
         value={highlightedProjectId || NO_PROJECT_HIGHLIGHT}
         onValueChange={setHighlightedProjectId}
-        className="h-auto min-h-0 flex-1 rounded-none"
+        className={cn(
+          "h-auto min-h-0 flex-1 rounded-none",
+          inline && "bg-sidebar text-sidebar-foreground outline-none",
+        )}
       >
         {showSearch ? (
           <div
             data-testid="project-search-header"
             className={cn(
-              "relative z-10 w-full bg-popover transition-shadow duration-200",
+              "relative z-10 w-full transition-shadow duration-200",
+              inline ? "bg-sidebar" : "bg-popover",
               listScrolled &&
                 "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
             )}
@@ -245,7 +297,12 @@ export function ProjectSelector() {
           <CommandList
             ref={listRef}
             className={cn(
-              "scrollbar-none min-w-0 w-full max-h-[calc(90dvh-5.5rem)] overflow-y-auto p-1.5 [&_[cmdk-list-sizer]]:w-full",
+              "scrollbar-none min-w-0 w-full overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
+              // Inline, the rows sit on the column's own grid and the list
+              // takes all the height the column gives it.
+              inline
+                ? "max-h-none [&_[cmdk-item][data-selected=true]]:bg-sidebar-accent [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground"
+                : "max-h-[calc(90dvh-5.5rem)] p-1.5",
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -272,7 +329,7 @@ export function ProjectSelector() {
                   navigate(PROJECT_DASHBOARD_ROUTE);
                 }
               }}
-              className={cn(PICKER_ROW, "px-2")}
+              className={cn(PICKER_ROW, inline ? "px-[9px]" : "px-2")}
             >
               <Globe2
                 className="h-4 w-4 shrink-0 text-destructive"
@@ -321,16 +378,29 @@ export function ProjectSelector() {
                         }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
-                      className={cn(PICKER_ROW, "group pl-2 pr-0")}
+                      className={cn(PICKER_ROW, "group pr-0", inline ? "pl-[9px]" : "pl-2")}
                     >
                       <ProjectAvatar project={project} size="sm" />
-                      <span className="min-w-0 flex-1 truncate">
+                      {/* On desktop the name runs to the row's inset and the
+                          controls float over its end, so they take room only
+                          while the row is hovered or focused; the name then
+                          stops short of them. A phone keeps them in the flow,
+                          always shown. */}
+                      <span
+                        data-project-row-name
+                        className={cn(
+                          "min-w-0 flex-1 truncate md:pr-[9px]",
+                          canPinProjects
+                            ? "md:group-hover:pr-16 md:group-focus-within:pr-16"
+                            : "md:group-hover:pr-8 md:group-focus-within:pr-8",
+                        )}
+                      >
                         {project.name}
                       </span>
                       <div
                         data-project-row-controls
                         className={cn(
-                          "flex shrink-0 items-center",
+                          "flex shrink-0 items-center md:absolute md:inset-y-0 md:right-0",
                           "opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100",
                         )}
                       >
@@ -393,133 +463,170 @@ export function ProjectSelector() {
         </div>
       </Command>
 
-      {/* The footer under the filter menu's hairline: two plain rows side by
-          side at the rows' own size. */}
+      {/* The footer under the filter menu's hairline: one plain row at the
+          rows' own size, its icon on their inset. Managing the current
+          project is the nav's Manage > Project and the rows' pencils. */}
       <div
-        className="shrink-0 px-1.5 pb-1.5"
+        className={cn("shrink-0", !inline && "px-1.5 pb-1.5")}
         onMouseEnter={() => setHighlightedProjectId("")}
       >
         <div className={cn(PICKER_HAIRLINE, "mt-0")} aria-hidden="true" />
-        <div className="grid grid-cols-2 gap-1">
         <button
           type="button"
-          className={FOOTER_ROW}
-          onClick={() => {
-            close();
-            navigate(PROJECT_ROUTE);
-          }}
-        >
-          <Settings className="h-4 w-4 text-muted-foreground" />
-          Manage Project
-        </button>
-        <button
-          type="button"
-          className={FOOTER_ROW}
+          className={cn(
+            FOOTER_ROW,
+            inline ? "px-[9px] hover:bg-sidebar-accent" : "px-2 hover:bg-accent",
+          )}
           onClick={() => {
             close();
             setCreateOpen(true);
           }}
         >
           <Plus className="h-4 w-4 text-muted-foreground" />
-          Create Project
+          New project
         </button>
-        </div>
       </div>
     </>
   );
 
-  // The sidebar's row: the mock's .proj, 26px round avatar,
-  // 9px gaps, 7px by 8px padding, 10px corners, the hover tone. The avatar is
-  // the Dashboard button, the name and its line are the picker's trigger, and
-  // the popover anchors to the whole row so it opens below it.
-  const panelTrigger = (
-    <PopoverAnchor asChild>
-      <div
-        data-testid="project-selector-shell"
-        data-project-selector-variant="panel"
-        className="mx-2 mb-1.5 mt-0.5 flex min-w-0 items-center gap-[9px] rounded-[10px] px-2 py-[7px] transition-colors hover:bg-sidebar-accent"
+  // The sidebar's row: a 26px round avatar and the hover tone, in the
+  // column's 8px gutter. The avatar is the Dashboard button, the name and its
+  // line are the picker's trigger. In the drawer the popover anchors to the
+  // whole row so it opens below it.
+  const dashboardButton = (
+    <button
+      type="button"
+      data-testid="project-dashboard-button"
+      data-sidebar-touch-target
+      className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      title="Dashboard"
+      aria-label={`Open ${triggerName} dashboard`}
+      onClick={() => {
+        close();
+        navigate(PROJECT_DASHBOARD_ROUTE);
+      }}
+    >
+      <span
+        aria-hidden="true"
+        data-project-panel-avatar
+        className={cn(
+          "flex h-[26px] w-[26px] shrink-0 items-center justify-center overflow-hidden rounded-full [corner-shape:round]",
+          headerAvatarUsesIconBox &&
+            (allProjects
+              ? ALL_PROJECTS_HEADER_CLASS
+              : PROJECT_HEADER_DARK_CLASS),
+        )}
       >
-        <button
-          type="button"
-          data-testid="project-dashboard-button"
-          data-sidebar-touch-target
-          className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title="Dashboard"
-          aria-label={`Open ${triggerName} dashboard`}
-          onClick={() => {
-            close();
-            navigate(PROJECT_DASHBOARD_ROUTE);
-          }}
-        >
-          <span
-            aria-hidden="true"
-            data-project-panel-avatar
-            className={cn(
-              "flex h-[26px] w-[26px] shrink-0 items-center justify-center overflow-hidden rounded-full [corner-shape:round]",
-              headerAvatarUsesIconBox &&
-                (allProjects
-                  ? ALL_PROJECTS_HEADER_CLASS
-                  : PROJECT_HEADER_DARK_CLASS),
-            )}
-          >
-            {allProjects ? (
-              <Globe2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ProjectAvatar
-                project={selectedProject!}
-                size="panel"
-                tone="inherit"
-              />
-            )}
-          </span>
-        </button>
-        <span data-testid="project-selector-anchor" className="flex min-w-0 flex-1">
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              data-testid="project-selector-trigger"
-              data-sidebar-touch-target
-              className="group flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[8px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={triggerName.length > 40 ? triggerName : undefined}
-              aria-label={
-                allProjects
-                  ? "Choose project. Current scope: All projects"
-                  : `Choose project. Current project: ${triggerName}`
-              }
-              aria-expanded={open}
-            >
-              <span className="min-w-0 flex-1 leading-[1.2]">
-                <span
-                  className={cn(
-                    "block truncate text-sm font-medium",
-                    allProjects ? "text-destructive" : "text-sidebar-foreground",
-                  )}
-                >
-                  {triggerName}
-                </span>
-                {panelSubLine ? (
-                  <span className="block truncate text-[11px] font-normal text-muted-foreground">
-                    {panelSubLine}
-                  </span>
-                ) : null}
-              </span>
-              <ChevronDown
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </button>
-          </PopoverTrigger>
-        </span>
-      </div>
-    </PopoverAnchor>
+        {allProjects ? (
+          <Globe2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        ) : (
+          <ProjectAvatar
+            project={selectedProject!}
+            size="panel"
+            tone="inherit"
+          />
+        )}
+      </span>
+    </button>
   );
+
+  const triggerButton = (
+    <button
+      ref={triggerRef}
+      type="button"
+      data-testid="project-selector-trigger"
+      data-sidebar-touch-target
+      className="group flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[8px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      title={triggerName.length > 40 ? triggerName : undefined}
+      aria-label={
+        allProjects
+          ? "Choose project. Current scope: All projects"
+          : `Choose project. Current project: ${triggerName}`
+      }
+      aria-expanded={open}
+      aria-controls={inline && open ? "project-picker-inline" : undefined}
+      // The drawer's PopoverTrigger owns the press there.
+      onClick={inline ? () => (open ? close() : setOpen(true)) : undefined}
+    >
+      <span className="min-w-0 flex-1 leading-[1.2]">
+        <span
+          className={cn(
+            "block truncate text-sm font-medium",
+            allProjects ? "text-destructive" : "text-sidebar-foreground",
+          )}
+        >
+          {triggerName}
+        </span>
+        {panelSubLine ? (
+          <span className="block truncate text-[11px] font-normal text-muted-foreground">
+            {panelSubLine}
+          </span>
+        ) : null}
+      </span>
+      <ChevronDown
+        className={cn(
+          "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150",
+          open && "rotate-180",
+        )}
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+    </button>
+  );
+
+  const row = (
+    <div
+      data-testid="project-selector-shell"
+      data-project-selector-variant="panel"
+      className={cn(
+        "mx-2 mt-0.5 flex min-w-0 items-center transition-colors hover:bg-sidebar-accent",
+        inline ? COLUMN_SHELL : DRAWER_SHELL,
+        inline && open && "bg-sidebar-accent",
+      )}
+    >
+      {dashboardButton}
+      <span data-testid="project-selector-anchor" className="flex min-w-0 flex-1">
+        {inline ? triggerButton : <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>}
+      </span>
+    </div>
+  );
+
+  const createDialog = (
+    <CreateProjectDialog
+      open={createOpen}
+      onOpenChange={setCreateOpen}
+    />
+  );
+
+  if (inline) {
+    return (
+      <>
+        {row}
+        {open ? (
+          <div
+            id="project-picker-inline"
+            data-testid="project-picker-inline"
+            className="mx-2 mb-1.5 flex min-h-0 flex-1 flex-col"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              close();
+              triggerRef.current?.focus();
+            }}
+          >
+            {projectPicker}
+          </div>
+        ) : null}
+        {createDialog}
+      </>
+    );
+  }
 
   return (
     <>
       <Popover
         open={open}
-        modal={inDrawer}
+        modal
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (!nextOpen) {
@@ -531,7 +638,7 @@ export function ProjectSelector() {
           }
         }}
       >
-        {panelTrigger}
+        <PopoverAnchor asChild>{row}</PopoverAnchor>
         <PopoverContent
           side="bottom"
           align="start"
@@ -548,10 +655,7 @@ export function ProjectSelector() {
           {projectPicker}
         </PopoverContent>
       </Popover>
-      <CreateProjectDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-      />
+      {createDialog}
     </>
   );
 }

@@ -96,6 +96,8 @@ export default function Sidebar({
   const trashCount = useChatTrashCount();
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [emptyingTrash, setEmptyingTrash] = useState(false);
+  // The desktop column's project picker, open in place, fills the column.
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
@@ -568,16 +570,22 @@ export default function Sidebar({
       {/* The project row (ruling 12, B1 as overturned): the avatar opens the
           Dashboard and the name opens the same picker the bar had, in both
           presentations. */}
-      <ProjectSelector />
-      {/* New chat pins above the scroller; the rest of the nav rides inside
-          SidebarRecentChats' scroller as topContent, so exactly one copy of
-          each exists. The drawer has no New chat row (the bottom bar has it). */}
-      {showPinnedNewChat ? newChatRow : null}
+      <ProjectSelector onInlineOpenChange={setProjectPickerOpen} />
+      {/* While the desktop column's project picker is open it fills the
+          column, so New chat and the scroller step aside: hidden, not
+          unmounted, so the chat list keeps its place (B29). `contents`
+          leaves them the column's own children the rest of the time. */}
+      <div data-sidebar-below-project className={projectPickerOpen ? "hidden" : "contents"}>
+        {/* New chat pins above the scroller; the rest of the nav rides inside
+            SidebarRecentChats' scroller as topContent, so exactly one copy of
+            each exists. The drawer has no New chat row (the bottom bar has it). */}
+        {showPinnedNewChat ? newChatRow : null}
 
-      {/* Recent chats -- fills the remaining space. Mounted once, in every
-          state (B29): hiding, peeking and pinning never remount it, so the
-          list never refetches and never jerks. */}
-      <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} />
+        {/* Recent chats -- fills the remaining space. Mounted once, in every
+            state (B29): hiding, peeking and pinning never remount it, so the
+            list never refetches and never jerks. */}
+        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} />
+      </div>
 
       {/* The person's card and Trash (rulings 12 and 13): `mt-auto` pins the
           row to the bottom of the column when the chat list above is short. */}

@@ -129,11 +129,8 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByTestId("project-selector-trigger"));
     const createButton = await screen.findByRole("button", {
-      name: "Create Project",
+      name: "New project",
     });
-    expect(
-      screen.getByRole("button", { name: "Manage Project" }),
-    ).toBeInTheDocument();
     fireEvent.click(createButton);
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -196,7 +193,7 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create Project" }),
+      await screen.findByRole("button", { name: "New project" }),
     );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Launch" },
@@ -223,7 +220,7 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create Project" }),
+      await screen.findByRole("button", { name: "New project" }),
     );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Launch" },
@@ -248,7 +245,7 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create Project" }),
+      await screen.findByRole("button", { name: "New project" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -288,7 +285,7 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create Project" }),
+      await screen.findByRole("button", { name: "New project" }),
     );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: " current project " },

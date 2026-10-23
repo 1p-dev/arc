@@ -561,6 +561,14 @@ describe("ProjectDashboard", () => {
     expect(screen.queryByText("Manage Project")).not.toBeInTheDocument();
   });
 
+  it("offers New project on the Overview, beside the project, and opens the create dialog", () => {
+    renderDashboard("/project");
+
+    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    expect(screen.getByRole("dialog", { name: "Create Project" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
   it("keeps the Default Project name immutable while allowing description editing", () => {
     renderDashboard("/project", defaultProject);
 

@@ -21,6 +21,7 @@ import {
   Loader2,
   MessageSquare,
   Pencil,
+  Plus,
   Search,
   Sparkles,
   Workflow,
@@ -30,6 +31,7 @@ import { toast } from "sonner";
 
 import PageShell from "@/components/PageShell";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1072,6 +1074,7 @@ function ProjectHeaderEditor({
 }) {
   const [editingName, setEditingName] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState(project.name);
   const [descriptionDraft, setDescriptionDraft] = useState(
     project.description ?? "",
@@ -1197,7 +1200,10 @@ function ProjectHeaderEditor({
   );
 
   return (
-    <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4">
+    // A third column on desktop holds the page's control, New project, where
+    // PageHeader's actions sit on every other page; on a phone it takes a row
+    // of its own under the description.
+    <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 md:grid-cols-[auto_minmax(0,1fr)_auto]">
       <div className="row-span-2">
         <ProjectAvatarPicker
           project={project}
@@ -1375,6 +1381,19 @@ function ProjectHeaderEditor({
           </div>
         )}
       </div>
+
+      <div className="col-start-2 mt-3 flex items-center md:col-start-3 md:row-span-2 md:row-start-1 md:mt-1.5">
+        <Button
+          type="button"
+          size="sm"
+          className="h-8 gap-1.5 px-3 text-xs"
+          onClick={() => setCreateOpen(true)}
+        >
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+          New project
+        </Button>
+      </div>
+      <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </header>
   );
 }
