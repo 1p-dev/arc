@@ -11,7 +11,6 @@ import { SiteAssistSidebarFloat } from "@/site-assist/SiteAssistSidebarFloat";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
-import { PlatformUpgradeBanner } from "./platform/PlatformUpgradeBanner";
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
 import { SafeModeBanner } from "./system-resources/SafeModeBanner";
@@ -550,7 +549,6 @@ function AppShellLayout() {
         >
           <PluginBanner />
           <PressureBanner />
-          <PlatformUpgradeBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
               around the Outlet so navigation updates immediately while the
               shell and the sidebar stay mounted and the content area clears. */}
