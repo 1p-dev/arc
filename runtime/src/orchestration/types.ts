@@ -68,30 +68,18 @@ export function isFormProvider(value: unknown): value is FormProvider {
 
 export type StorageProvider = OAuthProvider | FormProvider;
 
-export type OAuthSessionStatus = "pending" | "complete" | "failed";
-
-export type OAuthSession = {
-  id: string;
-  provider: OAuthProvider;
-  jobId?: string;
-  returnUrl: string;
-  status: OAuthSessionStatus;
-  remoteName?: string;
-  error?: string;
-  createdAt: string;
-  completedAt?: string;
-};
-
 export type WorkspaceRemote = {
   id: string;
   jobId?: string;
   remoteName: string;
   provider: StorageProvider;
   label?: string;
-  /** Opaque Vault item ID for a Google Workspace-backed Drive remote. */
+  /** Opaque Vault item ID of the connected account behind a cloud drive remote. */
   connectionRefId?: string;
   /** Project whose Vault grant is rechecked whenever this remote is used. */
   connectionProjectId?: string;
+  /** Non-secret rclone backend options (a OneDrive drive ID, a Dropbox team namespace), allow-listed per provider. */
+  connectionOptions?: Record<string, string>;
   createdAt: string;
 };
 

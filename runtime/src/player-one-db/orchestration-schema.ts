@@ -165,6 +165,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       label       TEXT,
       connectionRefId TEXT,
       connectionProjectId TEXT,
+      connectionOptions TEXT,
       createdAt   TEXT NOT NULL
     );
 
@@ -1084,6 +1085,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "workspace_remotes", "label", "TEXT");
   migrateAddColumn(db, "workspace_remotes", "connectionRefId", "TEXT");
   migrateAddColumn(db, "workspace_remotes", "connectionProjectId", "TEXT");
+  migrateAddColumn(db, "workspace_remotes", "connectionOptions", "TEXT");
   migrateAddColumn(db, "sync_operations", "bytesTransferred", "INTEGER");
   migrateAddColumn(db, "sync_operations", "rcloneJobId", "INTEGER");
   migrateAddColumn(db, "workspaces", "slug", "TEXT NOT NULL DEFAULT ''");

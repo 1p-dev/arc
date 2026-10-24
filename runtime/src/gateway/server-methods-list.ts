@@ -51,8 +51,6 @@ const BASE_METHODS = [
   "workspace.mount.preflight",
   "workspace.mount.remove",
   "workspace.mount.resync",
-  "workspace.oauth.start",
-  "workspace.oauth.status",
   "workspace.pin",
   "workspace.providers.list",
   "workspace.rclone.status",

@@ -342,7 +342,6 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     "tools": [
       "workspace_cloud_status",
       "workspace_cloud_connect",
-      "workspace_cloud_connect_status",
       "workspace_cloud_browse",
       "workspace_cloud_mkdir",
       "workspace_cloud_attach",

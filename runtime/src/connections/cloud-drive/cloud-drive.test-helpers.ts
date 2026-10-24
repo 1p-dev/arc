@@ -130,6 +130,14 @@ export function memoryVault(initial: Array<{ item: any; material: Buffer }>) {
   };
 }
 
+export function urlOf(input: RequestInfo | URL): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
+export function bodyText(init?: RequestInit): string {
+  return typeof init?.body === "string" ? init.body : "";
+}
+
 export function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }

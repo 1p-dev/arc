@@ -3,20 +3,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveConnectionRemoteFs } from "../../runtime/src/workspaces/cloud-drive-bridge.js";
+import { buildCloudDriveSetupSessionKey } from "../../runtime/src/workspaces/cloud-drive-setup.js";
 import {
-  buildGoogleDriveSetupSessionKey,
-  buildRcloneGoogleDriveConnection,
-  configureGoogleWorkspaceDriveRuntime,
-  redactGoogleWorkspaceDriveSecrets,
-  resetGoogleWorkspaceDriveRuntimeForTests,
-  resolveGoogleWorkspaceDriveFs,
-} from "../../runtime/src/workspaces/google-workspace-drive.js";
+  configureWorkspaceConnectionRuntime,
+  resetWorkspaceConnectionRuntimeForTests,
+} from "../../runtime/src/workspaces/connection-runtime-store.js";
+import { buildRcloneGoogleDriveConnection } from "../../runtime/src/workspaces/google-workspace-drive.js";
+import { redactRcloneSecrets } from "../../runtime/src/workspaces/rclone-redaction.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../runtime/src/workspaces/manager.js";
 import {
   buildRcloneTransferRequest,
   resetWorkspaceRemoteSizeCacheForTests,
-  workspaceGoogleDriveRemoteConnect,
+  workspaceConnectionRemoteConnect,
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
   workspaceRemoteSize,
@@ -26,18 +26,23 @@ import {
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
 
+/** A runtime double with only the Drive credentials path, which is all a Google Drive remote reads. */
+function configureDriveRuntime(runtime: { googleWorkspaceDriveCredentials: unknown }): void {
+  configureWorkspaceConnectionRuntime(runtime as never);
+}
+
 describe("Google Workspace Drive rclone bridge", () => {
   let root: string;
 
   beforeEach(async () => {
-    resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceConnectionRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
     root = await mkdtemp(path.join(tmpdir(), "player-one-google-drive-bridge-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
   });
 
   afterEach(async () => {
-    resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceConnectionRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
     closeDb();
     setDbPathForTests(null);
@@ -46,9 +51,9 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("uses one stable opaque setup chat per project", () => {
-    const first = buildGoogleDriveSetupSessionKey("project-a");
-    expect(first).toBe(buildGoogleDriveSetupSessionKey("project-a"));
-    expect(first).not.toBe(buildGoogleDriveSetupSessionKey("project-b"));
+    const first = buildCloudDriveSetupSessionKey("gdrive", "project-a");
+    expect(first).toBe(buildCloudDriveSetupSessionKey("gdrive", "project-a"));
+    expect(first).not.toBe(buildCloudDriveSetupSessionKey("gdrive", "project-b"));
     expect(first).toMatch(/^agent:main:aa:[a-f0-9-]{36}$/u);
     expect(first).not.toContain("project-a");
   });
@@ -100,7 +105,7 @@ describe("Google Workspace Drive rclone bridge", () => {
       ],
     });
 
-    const safeError = redactGoogleWorkspaceDriveSecrets(
+    const safeError = redactRcloneSecrets(
       `Failed to create file system for ${connection}Folder A`,
       [],
     );
@@ -130,11 +135,11 @@ describe("Google Workspace Drive rclone bridge", () => {
       accessToken: "access-token", // secret-scan-ok: fixture
       accessTokenExpiresAt: Date.now() + 3_600_000,
     }));
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: credentials, // secret-scan-ok -- mock function binding
     });
 
-    const resolved = await resolveGoogleWorkspaceDriveFs(
+    const resolved = await resolveConnectionRemoteFs(
       {
         id: "remote-1",
         remoteName: "gdrive-global-logical",
@@ -149,7 +154,7 @@ describe("Google Workspace Drive rclone bridge", () => {
     expect(credentials).toHaveBeenCalledWith({
       connectionId: "vault-item-1",
       caller: {
-        sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+        sessionKey: buildCloudDriveSetupSessionKey("gdrive", "project-a"),
         agentId: "main",
         projectId: "project-a",
       },
@@ -161,7 +166,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("measures a Vault-backed folder with a memory-only rclone command", async () => {
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: DRIVE_USER_EMAIL,
@@ -172,7 +177,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     });
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -216,10 +222,10 @@ describe("Google Workspace Drive rclone bridge", () => {
     const hookOnlyCredentials = vi.fn().mockRejectedValue( // secret-scan-ok -- mock function
       new Error("Plugin runtime connections are only available while the gateway is running."),
     );
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: gatewayCredentials, // secret-scan-ok -- mock function binding
     });
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: hookOnlyCredentials, // secret-scan-ok -- mock function binding
     });
     const remote = {
@@ -231,10 +237,10 @@ describe("Google Workspace Drive rclone bridge", () => {
       createdAt: "2026-07-20T00:00:00.000Z",
     };
 
-    await expect(resolveGoogleWorkspaceDriveFs(remote, "Folder A")).resolves.toMatchObject({
+    await expect(resolveConnectionRemoteFs(remote, "Folder A")).resolves.toMatchObject({
       memoryOnlyConfig: true,
     });
-    await expect(resolveGoogleWorkspaceDriveFs(remote, "Folder B")).resolves.toMatchObject({
+    await expect(resolveConnectionRemoteFs(remote, "Folder B")).resolves.toMatchObject({
       memoryOnlyConfig: true,
     });
 
@@ -252,7 +258,7 @@ describe("Google Workspace Drive rclone bridge", () => {
       accessToken: "access-token", // secret-scan-ok: fixture
       accessTokenExpiresAt: Date.now() + 3_600_000,
     }));
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: gatewayCredentials, // secret-scan-ok -- mock function binding
     });
     let unavailableCalls = 0;
@@ -263,12 +269,12 @@ describe("Google Workspace Drive rclone bridge", () => {
           "Plugin runtime connections are only available while the gateway is running.",
         );
       });
-      configureGoogleWorkspaceDriveRuntime({
+      configureDriveRuntime({
         googleWorkspaceDriveCredentials: unavailable, // secret-scan-ok -- mock function binding
       });
     }
 
-    await expect(resolveGoogleWorkspaceDriveFs({
+    await expect(resolveConnectionRemoteFs({
       id: "remote-1",
       remoteName: "gdrive-global-logical",
       provider: "gdrive",
@@ -286,14 +292,14 @@ describe("Google Workspace Drive rclone bridge", () => {
     const rejectedCredentials = vi.fn().mockRejectedValue( // secret-scan-ok -- mock function
       new Error("Vault access denied."),
     );
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: fallbackCredentials, // secret-scan-ok -- mock function binding
     });
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: rejectedCredentials, // secret-scan-ok -- mock function binding
     });
 
-    await expect(resolveGoogleWorkspaceDriveFs({
+    await expect(resolveConnectionRemoteFs({
       id: "remote-1",
       remoteName: "gdrive-global-logical",
       provider: "gdrive",
@@ -313,14 +319,14 @@ describe("Google Workspace Drive rclone bridge", () => {
     const secondUnavailable = vi.fn().mockRejectedValue(
       new Error("Plugin runtime connections are only available while the gateway is running."),
     );
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: firstUnavailable, // secret-scan-ok -- mock function binding
     });
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: secondUnavailable, // secret-scan-ok -- mock function binding
     });
 
-    await expect(resolveGoogleWorkspaceDriveFs({
+    await expect(resolveConnectionRemoteFs({
       id: "remote-1",
       remoteName: "gdrive-global-logical",
       provider: "gdrive",
@@ -334,7 +340,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("uses configless child commands for Vault-backed folder browsing and creation", async () => {
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: DRIVE_USER_EMAIL,
@@ -345,7 +351,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     });
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -395,7 +402,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("does not pace a recovery sync from an evicted job's artificial completion time", async () => {
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: DRIVE_USER_EMAIL,
@@ -406,7 +413,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     });
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -460,7 +468,7 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("pauses scheduled sync after six failures but keeps manual retry available", async () => {
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: DRIVE_USER_EMAIL,
@@ -471,7 +479,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     });
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -550,7 +559,7 @@ describe("Google Workspace Drive rclone bridge", () => {
     // a perfectly healthy mount (#417). Both spellings must stay transparent:
     // status "unknown" on rows the fix writes, and the legacy "failed" +
     // rclone_job_evicted_before_completion on rows that predate it.
-    configureGoogleWorkspaceDriveRuntime({
+    configureDriveRuntime({
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: DRIVE_USER_EMAIL,
@@ -561,7 +570,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         accessTokenExpiresAt: Date.now() + 3_600_000,
       }),
     });
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -669,12 +679,14 @@ describe("Google Workspace Drive rclone bridge", () => {
   });
 
   it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {
-    const first = workspaceGoogleDriveRemoteConnect({
+    const first = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
     });
-    const second = workspaceGoogleDriveRemoteConnect({
+    const second = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
@@ -695,13 +707,15 @@ describe("Google Workspace Drive rclone bridge", () => {
 
   it("keeps logical remotes scoped to the project authorised by Vault", async () => {
     const credentials = vi.fn();
-    configureGoogleWorkspaceDriveRuntime({ googleWorkspaceDriveCredentials: credentials });
-    const projectARemote = workspaceGoogleDriveRemoteConnect({
+    configureDriveRuntime({ googleWorkspaceDriveCredentials: credentials });
+    const projectARemote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
     });
-    const projectBRemote = workspaceGoogleDriveRemoteConnect({
+    const projectBRemote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-b",
       accountEmail: DRIVE_USER_EMAIL,

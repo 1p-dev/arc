@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -7,8 +7,6 @@ import { getJob } from "../jobs/store/jobs.js";
 import { OAUTH_PROVIDERS } from "../orchestration/types.js";
 import type {
   OAuthProvider,
-  OAuthSession,
-  OAuthSessionStatus,
   StorageProvider,
   SyncDirection,
   SyncOperation,
@@ -24,7 +22,8 @@ import {
   localBisyncWorkdir,
   type BisyncWorkdir,
 } from "./bisync-listing-adoption.js";
-import { redactGoogleWorkspaceDriveSecrets, resolveGoogleWorkspaceDriveFs } from "./google-workspace-drive.js";
+import { releaseOperationLeases, resolveConnectionRemoteFs, type ResolvedRemoteFs } from "./cloud-drive-bridge.js";
+import { CLOUD_DRIVE_PROVIDERS, normalizeRemoteOptions } from "./cloud-drive-providers.js";
 import { bisyncSessionName, MOUNT_LISTING_WALK, WALK_FALLBACK_NOTE } from "./mounts.js";
 import {
   assessRcloneHeadroom,
@@ -46,10 +45,9 @@ import {
   hardenRcloneConfigMode,
   prepareRcloneChildState,
   prepareRcloneNamedConfig,
-  readRcloneConfigSection,
   removeRcloneConfigSection,
-  upsertRcloneConfigSection,
 } from "./rclone-config.js";
+import { redactRcloneSecrets } from "./rclone-redaction.js";
 import {
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
@@ -57,14 +55,6 @@ import {
   recordSyncBaseline,
 } from "./sync-baselines.js";
 import { enqueueSync } from "./sync-queue.js";
-
-type OAuthTokenResponse = {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-  token_type?: string;
-  scope?: string;
-};
 
 type RcloneJobStatus = {
   finished?: boolean;
@@ -85,287 +75,8 @@ type Logger = {
   error?: (message: string) => void;
 };
 
-type ProviderDescriptor = {
-  displayName: string;
-  /** Env var prefix: `${envPrefix}_CLIENT_ID` / `${envPrefix}_CLIENT_SECRET`. */
-  envPrefix: string;
-  authUrl: string;
-  tokenUrl: string;
-  remoteType: string;
-  authParams: (clientId: string, relayCallbackUrl: string, state: string) => URLSearchParams;
-  tokenParams: (input: {
-    code: string;
-    clientId: string;
-    clientSecret: string;
-    redirectUri: string;
-  }) => URLSearchParams;
-  /**
-   * Extra rclone remote parameters resolved at connect time, after the token
-   * exchange (e.g. OneDrive must resolve drive_id/drive_type via Graph before
-   * the remote is usable).
-   */
-  remoteParams?: (input: { accessToken: string }) => Promise<Record<string, unknown>>;
-};
-
-function standardTokenParams({
-  code,
-  clientId,
-  clientSecret,
-  redirectUri,
-}: {
-  code: string;
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}): URLSearchParams {
-  const params = new URLSearchParams();
-  params.set("code", code);
-  params.set("client_id", clientId);
-  params.set("client_secret", clientSecret);
-  params.set("redirect_uri", redirectUri);
-  params.set("grant_type", "authorization_code");
-  return params;
-}
-
-// Scopes rclone's onedrive backend expects; Sites.Read.All keeps SharePoint
-// document libraries reachable once site selection lands in the picker.
-const ONEDRIVE_SCOPE = "Files.ReadWrite.All offline_access Sites.Read.All User.Read";
-
-async function resolveOneDriveRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
-  const response = await fetch("https://graph.microsoft.com/v1.0/me/drive", {
-    headers: { authorization: `Bearer ${input.accessToken}` },
-  });
-  const body = (await response.json().catch(() => ({}))) as { id?: unknown; driveType?: unknown };
-  if (!response.ok || typeof body.id !== "string" || body.id.length === 0) {
-    throw new Error("onedrive_drive_resolution_failed");
-  }
-  const driveType = typeof body.driveType === "string" && body.driveType.length > 0 ? body.driveType : "personal";
-  return { drive_id: body.id, drive_type: driveType };
-}
-
-// Dropbox hands a Business team member two namespaces: their own member folder
-// (home) and the team space (root) that actually holds the team folders. The
-// API defaults every path to the member namespace, so an account whose content
-// lives in team folders reads as an empty Dropbox until the remote is pinned to
-// the team root (#296).
-const DROPBOX_ACCOUNT_URL = "https://api.dropboxapi.com/2/users/get_current_account";
-
-/**
- * The Dropbox app permission the namespace lookup needs. Without it
- * `users/get_current_account` is refused, we never learn the team root, and
- * the member namespace is all anyone can browse -- the whole of #296.
- */
-export const DROPBOX_NAMESPACE_SCOPE = "account_info.read";
-
-/**
- * Which required scopes a Dropbox grant is missing.
- *
- * Dropbox returns the granted scopes on the token response, so at connect time
- * we already hold the answer to "can this connection ever see team folders".
- * An absent or empty `scope` means Dropbox told us nothing -- older grants and
- * unscoped apps -- and silence is not evidence of a gap, so it reports none.
- */
-export function dropboxMissingScopes(granted: string | undefined): string[] {
-  if (typeof granted !== "string" || granted.trim().length === 0) {
-    return [];
-  }
-  const held = new Set(granted.split(/\s+/u).filter(Boolean));
-  return held.has(DROPBOX_NAMESPACE_SCOPE) ? [] : [DROPBOX_NAMESPACE_SCOPE];
-}
-
-/**
- * The rclone parameters a Dropbox account needs, from its `root_info`.
- *
- * Dropbox's own test for "this member is on a team space" is that the root and
- * home namespaces differ, so that is the only case that pins a namespace; a
- * personal account gets nothing and keeps rclone's default behaviour.
- */
-export function dropboxTeamNamespaceParams(rootInfo: unknown): Record<string, unknown> {
-  if (!rootInfo || typeof rootInfo !== "object") {
-    return {};
-  }
-  const { root_namespace_id: root, home_namespace_id: home } = rootInfo as {
-    root_namespace_id?: unknown;
-    home_namespace_id?: unknown;
-  };
-  if (typeof root !== "string" || root.length === 0) {
-    return {};
-  }
-  if (typeof home !== "string" || home.length === 0) {
-    return {};
-  }
-  if (root === home) {
-    return {};
-  }
-  return { root_namespace: root };
-}
-
-/**
- * Why a Dropbox remote is or is not browsing its team space.
- *
- * The first version of this returned a boolean, and that is most of why #296
- * was reported three times: "not a team account", "Dropbox refused us the
- * permission" and "the token is dead" all collapsed into `false`, and the
- * caller turned `false` into "no sub-folders here". Each state now arrives
- * with the provider's own words attached.
- */
-export type DropboxNamespaceOutcome =
-  | { status: "not_dropbox" }
-  | { status: "remote_unavailable" }
-  | { status: "already_pinned"; namespace: string }
-  | { status: "personal_account" }
-  | { status: "pinned"; namespace: string }
-  | { status: "missing_scope"; scope: string; detail: string }
-  | { status: "lookup_failed"; detail: string };
-
-type DropboxNamespaceLookup =
-  | { ok: true; params: Record<string, unknown> }
-  | { ok: false; missingScope: boolean; detail: string };
-
-/** `users/get_current_account`, with the refusal kept rather than flattened. */
-async function lookupDropboxNamespace(accessToken: string): Promise<DropboxNamespaceLookup> {
-  try {
-    const response = await fetch(DROPBOX_ACCOUNT_URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${accessToken}` },
-    });
-    const body = (await response.json().catch(() => ({}))) as {
-      root_info?: unknown;
-      error_summary?: unknown;
-    };
-    if (!response.ok) {
-      const detail =
-        typeof body.error_summary === "string" && body.error_summary.length > 0
-          ? body.error_summary
-          : `http_${response.status}`;
-      // Dropbox names the scope it wanted, so the operator never has to guess
-      // which of the app's permissions is the missing one.
-      return { ok: false, missingScope: detail.includes(DROPBOX_NAMESPACE_SCOPE), detail };
-    }
-    return { ok: true, params: dropboxTeamNamespaceParams(body.root_info) };
-  } catch (error) {
-    return { ok: false, missingScope: false, detail: String(error) };
-  }
-}
-
-/**
- * Unlike OneDrive's resolver this never throws. A Dropbox remote is perfectly
- * usable without a namespace, so failing the whole OAuth callback for every
- * Dropbox user would trade a Business bug for a total outage. A refusal here
- * (`missing_scope/account_info.read` means the Dropbox app lacks that
- * permission) is logged so the next report of an empty team root arrives with
- * the reason attached, and the browse path repeats the lookup and reports it
- * where the customer can actually see it.
- */
-async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
-  const lookup = await lookupDropboxNamespace(input.accessToken);
-  if (lookup.ok) {
-    return lookup.params;
-  }
-  console.warn(
-    `[workspace-sync] dropbox team namespace unresolved, falling back to the member namespace: ${lookup.detail}`,
-  );
-  return {};
-}
-
-export const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
-  gdrive: {
-    displayName: "Google Drive",
-    envPrefix: "GDRIVE",
-    authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-    tokenUrl: "https://oauth2.googleapis.com/token",
-    remoteType: "drive",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("scope", "https://www.googleapis.com/auth/drive");
-      params.set("access_type", "offline");
-      params.set("prompt", "consent");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: async () => ({ scope: "drive" }),
-  },
-  dropbox: {
-    displayName: "Dropbox",
-    envPrefix: "DROPBOX",
-    authUrl: "https://www.dropbox.com/oauth2/authorize",
-    tokenUrl: "https://api.dropboxapi.com/oauth2/token",
-    remoteType: "dropbox",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("token_access_type", "offline");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: resolveDropboxRemoteParams,
-  },
-  onedrive: {
-    displayName: "OneDrive",
-    envPrefix: "ONEDRIVE",
-    authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    remoteType: "onedrive",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("response_mode", "query");
-      params.set("scope", ONEDRIVE_SCOPE);
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: resolveOneDriveRemoteParams,
-  },
-  box: {
-    displayName: "Box",
-    envPrefix: "BOX",
-    authUrl: "https://account.box.com/api/oauth2/authorize",
-    tokenUrl: "https://api.box.com/oauth2/token",
-    remoteType: "box",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-  },
-};
-
 function toIsoNow(): string {
   return new Date().toISOString();
-}
-
-function encodeBase64Url(value: string): string {
-  return Buffer.from(value, "utf-8").toString("base64url");
-}
-
-function decodeBase64Url(value: string): string {
-  return Buffer.from(value, "base64url").toString("utf-8");
-}
-
-function parseJson<T>(value: string): T {
-  return JSON.parse(value) as T;
-}
-
-function requiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) {
-    throw new Error(`missing_env:${name}`);
-  }
-  return value;
 }
 
 function optionalEnv(name: string): string | undefined {
@@ -390,66 +101,6 @@ function resolveRcloneRcUrl(): string {
   return parsed.toString().replace(/\/$/, "");
 }
 
-function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret: string } {
-  const { envPrefix } = PROVIDERS[provider];
-  return {
-    clientId: requiredEnv(`${envPrefix}_CLIENT_ID`),
-    clientSecret: requiredEnv(`${envPrefix}_CLIENT_SECRET`),
-  };
-}
-
-function resolveGatewayBaseUrl(): string {
-  const publicBase = optionalEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL");
-  const listenBase = optionalEnv("PLAYER_ONE_GATEWAY_LISTEN_URL");
-  const base = publicBase ?? listenBase;
-  if (!base) {
-    throw new Error("missing_env:PLAYER_ONE_GATEWAY_LISTEN_URL");
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(base);
-  } catch {
-    throw new Error(publicBase ? "invalid_gateway_public_url" : "invalid_gateway_url");
-  }
-  if (parsed.protocol !== "https:") {
-    throw new Error(publicBase ? "invalid_gateway_public_url" : "invalid_gateway_url");
-  }
-  parsed.pathname = parsed.pathname.replace(/\/$/, "");
-  parsed.search = "";
-  parsed.hash = "";
-  return parsed.toString().replace(/\/$/, "");
-}
-
-function relayCallbackUrl(): string {
-  const url = requiredEnv("RELAY_CALLBACK_URL");
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:") {
-    throw new Error("invalid_relay_callback_url");
-  }
-  return parsed.toString();
-}
-
-function callbackReturnUrl(): string {
-  return `${resolveGatewayBaseUrl()}/oauth/callback`;
-}
-
-function hmacHex(secret: string, message: string): string {
-  return createHmac("sha256", secret).update(message).digest("hex");
-}
-
-function buildRelayState(params: { returnUrl: string; payload: string; sig: string }): string {
-  return encodeBase64Url(JSON.stringify(params));
-}
-
-function parseRelayPayloadState(state: string): string {
-  const decoded = parseJson<Record<string, unknown>>(decodeBase64Url(state));
-  const payload = decoded.payload;
-  if (typeof payload !== "string" || payload.length === 0) {
-    throw new Error("invalid_state_payload");
-  }
-  return payload;
-}
-
 export function makeRemoteName(provider: string, jobId?: string): string {
   const base = jobId ? `${provider}-job-${jobId}` : `${provider}-global`;
   const normalized = base
@@ -470,7 +121,7 @@ function normalizeRemotePath(subPath?: string): string {
 
 /** Container folder for whole-drive job syncs: "<label or provider name>". */
 function remoteContainerFolder(remote: WorkspaceRemote): string {
-  const providerName = PROVIDERS[remote.provider as OAuthProvider]?.displayName;
+  const providerName = CLOUD_DRIVE_PROVIDERS[remote.provider as OAuthProvider]?.label;
   const base = (remote.label || providerName || remote.provider).trim() || "Cloud Drive";
   return base.replace(/[\\/]+/g, "-");
 }
@@ -490,20 +141,6 @@ function resolveLocalWorkspacePath(
   return relative ? path.join(base, relative) : base;
 }
 
-function rowToOAuthSession(row: Record<string, unknown>): OAuthSession {
-  return {
-    id: row.id as string,
-    provider: row.provider as OAuthProvider,
-    jobId: (row.jobId as string) || undefined,
-    returnUrl: row.returnUrl as string,
-    status: row.status as OAuthSessionStatus,
-    remoteName: (row.remoteName as string) || undefined,
-    error: (row.error as string) || undefined,
-    createdAt: row.createdAt as string,
-    completedAt: (row.completedAt as string) || undefined,
-  };
-}
-
 function rowToWorkspaceRemote(row: Record<string, unknown>): WorkspaceRemote {
   return {
     id: row.id as string,
@@ -513,8 +150,30 @@ function rowToWorkspaceRemote(row: Record<string, unknown>): WorkspaceRemote {
     label: (row.label as string) || undefined,
     connectionRefId: (row.connectionRefId as string) || undefined,
     connectionProjectId: (row.connectionProjectId as string) || undefined,
+    ...connectionOptionsFromRow(row),
     createdAt: row.createdAt as string,
   };
+}
+
+/**
+ * Stored options are validated strictly where they are used
+ * (`normalizeRemoteOptions`). An unreadable column must not read as "no
+ * options": a SharePoint library's row would then sync the account's own
+ * OneDrive. It becomes a key no provider allows, so every use refuses it.
+ */
+function connectionOptionsFromRow(row: Record<string, unknown>): { connectionOptions?: Record<string, string> } {
+  if (typeof row.connectionOptions !== "string" || !row.connectionOptions) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(row.connectionOptions) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { connectionOptions: parsed as Record<string, string> };
+    }
+  } catch {
+    // Falls through to the refusal below.
+  }
+  return { connectionOptions: { unreadable: "true" } };
 }
 
 function rowToSyncOperation(row: Record<string, unknown>): SyncOperation {
@@ -569,7 +228,7 @@ export async function rcloneRc<T>(
       typeof body === "object" && body && "error" in body
         ? textFromUnknown((body as { error?: unknown }).error ?? "rclone_request_failed")
         : `rclone_http_${response.status}`;
-    throw new Error(redactGoogleWorkspaceDriveSecrets(message, options.redactions ?? []));
+    throw new Error(redactRcloneSecrets(message, options.redactions ?? []));
   }
 
   return (body ?? {}) as T;
@@ -588,7 +247,11 @@ function encodeRcloneCommandOptions(options: Record<string, RcloneCommandOption>
   });
 }
 
-function rcloneMemoryOnlyArgs(arg: string[], options: Record<string, RcloneCommandOption> = {}): string[] {
+function rcloneMemoryOnlyArgs(
+  arg: string[],
+  options: Record<string, RcloneCommandOption> = {},
+  keepLowLevelRetries = false,
+): string[] {
   return [
     ...encodeRcloneCommandOptions({
       ...options,
@@ -599,7 +262,10 @@ function rcloneMemoryOnlyArgs(arg: string[], options: Record<string, RcloneComma
       // rclone still attempts its normal save after a refresh. With no config
       // path that save cannot succeed, so avoid retry delays; the refreshed
       // token remains usable in the child process for the rest of the command.
-      "low-level-retries": "0",
+      // A brokered remote (Dropbox, OneDrive, Box) keeps rclone's own retries:
+      // its refresh is the gateway's, and its providers throttle with 429s
+      // that rclone's pacer retries only while low-level retries remain.
+      ...(keepLowLevelRetries ? {} : { "low-level-retries": "0" }),
     }),
     ...arg,
   ];
@@ -610,6 +276,7 @@ async function rcloneMemoryOnlyCommand(input: {
   arg: string[];
   opt?: Record<string, RcloneCommandOption>;
   redactions?: readonly string[];
+  keepLowLevelRetries?: boolean;
 }): Promise<string> {
   if ((await resolveRcloneRunnerMode()) === "child") {
     // The same argv the daemon would have run, in a process of our own. These
@@ -619,15 +286,13 @@ async function rcloneMemoryOnlyCommand(input: {
     const plan = resolveRcloneMemoryPlan();
     const outcome = await runRcloneChild({
       operationId: `cmd:${randomUUID()}`,
-      args: [input.command, ...rcloneMemoryOnlyArgs(input.arg, input.opt ?? {})],
+      args: [input.command, ...rcloneMemoryOnlyArgs(input.arg, input.opt ?? {}, input.keepLowLevelRetries)],
       ceilingBytes: plan.ceilingBytes,
       goMemLimitBytes: plan.goMemLimitBytes,
       sampleIntervalMs: rcloneSampleIntervalMs(),
     });
     if (!outcome.ok) {
-      throw new Error(
-        redactGoogleWorkspaceDriveSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []),
-      );
+      throw new Error(redactRcloneSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []));
     }
     return outcome.stdout;
   }
@@ -635,14 +300,12 @@ async function rcloneMemoryOnlyCommand(input: {
     "core/command",
     {
       command: input.command,
-      arg: rcloneMemoryOnlyArgs(input.arg, input.opt),
+      arg: rcloneMemoryOnlyArgs(input.arg, input.opt, input.keepLowLevelRetries),
     },
     { redactions: input.redactions },
   );
   if (result.error) {
-    throw new Error(
-      redactGoogleWorkspaceDriveSecrets(result.result?.trim() || "rclone_command_failed", input.redactions ?? []),
-    );
+    throw new Error(redactRcloneSecrets(result.result?.trim() || "rclone_command_failed", input.redactions ?? []));
   }
   return result.result ?? "";
 }
@@ -686,112 +349,9 @@ async function rcloneNamedRemoteCommand(input: {
   });
   await hardenRcloneConfigMode(configPath);
   if (!outcome.ok) {
-    throw new Error(
-      redactGoogleWorkspaceDriveSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []),
-    );
+    throw new Error(redactRcloneSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []));
   }
   return outcome.stdout;
-}
-
-async function exchangeProviderToken(params: {
-  provider: OAuthProvider;
-  code: string;
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}): Promise<OAuthTokenResponse> {
-  const provider = PROVIDERS[params.provider];
-  const form = provider.tokenParams({
-    code: params.code,
-    clientId: params.clientId,
-    clientSecret: params.clientSecret,
-    redirectUri: params.redirectUri,
-  });
-
-  const response = await fetch(provider.tokenUrl, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-
-  const body = (await response.json()) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new Error(
-      textFromUnknown(body.error_description ?? body.error ?? `token_exchange_failed_${response.status}`),
-    );
-  }
-
-  const accessToken = body.access_token;
-  if (typeof accessToken !== "string" || accessToken.length === 0) {
-    throw new Error("token_exchange_missing_access_token");
-  }
-
-  return {
-    access_token: accessToken,
-    refresh_token: typeof body.refresh_token === "string" ? body.refresh_token : undefined,
-    expires_in: typeof body.expires_in === "number" ? body.expires_in : undefined,
-    token_type: typeof body.token_type === "string" ? body.token_type : undefined,
-    scope: typeof body.scope === "string" ? body.scope : undefined,
-  };
-}
-
-function buildRcloneToken(token: OAuthTokenResponse): string {
-  const expiry =
-    typeof token.expires_in === "number" && token.expires_in > 0
-      ? new Date(Date.now() + token.expires_in * 1000).toISOString()
-      : undefined;
-
-  return JSON.stringify({
-    access_token: token.access_token,
-    refresh_token: token.refresh_token,
-    token_type: token.token_type ?? "Bearer",
-    expiry,
-  });
-}
-
-async function createRcloneRemote(params: {
-  remoteName: string;
-  provider: OAuthProvider;
-  tokenJson: string;
-  clientId: string;
-  clientSecret: string;
-  extraParams?: Record<string, unknown>;
-}): Promise<void> {
-  const provider = PROVIDERS[params.provider];
-  const parameters: Record<string, unknown> = {
-    client_id: params.clientId,
-    client_secret: params.clientSecret,
-    token: params.tokenJson,
-    ...params.extraParams,
-  };
-
-  if ((await resolveRcloneRunnerMode()) === "child") {
-    // The same section `config/create` would have produced, written into the
-    // gateway's own config file. `config_is_local` is deliberately absent: it
-    // is an instruction to the rc endpoint's interactive config machinery (do
-    // not bind a local auth webserver), not a backend option, and it has no
-    // meaning in a file.
-    const paths = resolveRcloneChildPaths();
-    ensureRcloneChildDirs(paths);
-    const configPath = await prepareRcloneNamedConfig({ paths });
-    await upsertRcloneConfigSection({
-      configPath,
-      name: params.remoteName,
-      type: provider.remoteType,
-      parameters,
-    });
-    return;
-  }
-
-  await rcloneRc("config/create", {
-    name: params.remoteName,
-    type: provider.remoteType,
-    parameters: {
-      // Force non-interactive backend config path (no local auth webserver bind).
-      config_is_local: false,
-      ...parameters,
-    },
-  });
 }
 
 function isRcloneMissingRemoteError(error: unknown): boolean {
@@ -875,46 +435,21 @@ function rcloneCoreCommandFailure(output: unknown): string | undefined {
   if (result.error !== true) {
     return undefined;
   }
-  return truncateForModel(redactGoogleWorkspaceDriveSecrets(result.result?.trim() || "sync_failed", []), 600, {
+  return truncateForModel(redactRcloneSecrets(result.result?.trim() || "sync_failed", []), 600, {
     what: "sync error",
   });
 }
 
-function htmlResponse(title: string, body: string): string {
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${title}</title>
-    <style>
-      body { font-family: ui-sans-serif, system-ui, sans-serif; background: #fafafa; color: #111; margin: 0; }
-      main { max-width: 560px; margin: 64px auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
-      h1 { margin: 0 0 8px; font-size: 20px; }
-      p { margin: 0; color: #4b5563; line-height: 1.5; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>${title}</h1>
-      <p>${body}</p>
-    </main>
-  </body>
-</html>`;
-}
-
 /**
- * A refusal from a cloud provider's own API (Microsoft Graph, a token
- * endpoint), carrying the provider's reason so the person sees why.
+ * A refusal from Microsoft Graph (the SharePoint site list and attach),
+ * carrying Microsoft's reason so the person sees why.
  */
 export class CloudProviderRequestError extends Error {
-  readonly kind: "graph" | "token_refresh";
   readonly status: number;
   readonly reason: string | undefined;
-  constructor(kind: "graph" | "token_refresh", status: number, reason: string | undefined) {
-    super(reason?.trim() || `${kind === "graph" ? "graph_request_failed" : "token_refresh_failed"}_${status}`);
+  constructor(status: number, reason: string | undefined) {
+    super(reason?.trim() || `graph_request_failed_${status}`);
     this.name = "CloudProviderRequestError";
-    this.kind = kind;
     this.status = status;
     this.reason = reason?.trim() || undefined;
   }
@@ -922,21 +457,15 @@ export class CloudProviderRequestError extends Error {
 
 /** The sync module's error codes as the sentences a person reads (the Cloud folders toasts). */
 const SYNC_ERROR_SENTENCES: Record<string, string> = {
-  invalid_gateway_public_url: "PLAYER_ONE_GATEWAY_PUBLIC_URL must be a valid https URL.",
-  invalid_relay_callback_url: "RELAY_CALLBACK_URL must be a valid https URL.",
   invalid_rclone_rc_url: "RCLONE_RC_URL must be a valid http(s) URL.",
   local_workspace_required: "A local workspace is required for cloud sync.",
-  invalid_state_payload: "OAuth callback state was invalid.",
   unsupported_provider: "That cloud provider is not supported.",
   connection_id_required: "Choose a connection first.",
   project_id_required: "Choose a project first.",
   job_not_found: "That job no longer exists.",
   remote_not_found: "That cloud account is no longer connected. Connect it again from Cloud folders.",
   remote_job_mismatch: "That cloud account belongs to another job.",
-  remote_token_unavailable: "The cloud account's sign-in is missing or unreadable. Connect the account again.",
-  token_exchange_missing_access_token: "The provider did not return a sign-in. Try connecting again.",
-  onedrive_drive_resolution_failed:
-    "Microsoft did not return a OneDrive for this account. Check that the account has OneDrive (its licence includes it, and it has been opened once), then connect again.",
+  remote_options_invalid: "That cloud account's stored settings are invalid. Connect it again from Cloud folders.",
   sharepoint_drive_resolution_failed: "That SharePoint site has no document library this account can open.",
 };
 
@@ -946,74 +475,9 @@ export function parseSyncError(error: unknown): string {
   }
   if (error instanceof CloudProviderRequestError) {
     const reason = error.reason?.replace(/[.\s]+$/, "");
-    const why = reason ? `: ${reason}.` : ".";
-    return error.kind === "graph"
-      ? `Microsoft refused the request (HTTP ${error.status})${why}`
-      : `The account's sign-in could not be renewed (HTTP ${error.status})${why} Connect the account again.`;
+    return `Microsoft refused the request (HTTP ${error.status})${reason ? `: ${reason}.` : "."}`;
   }
-  const sentence = SYNC_ERROR_SENTENCES[error.message];
-  if (sentence) {
-    return sentence;
-  }
-  if (error.message.startsWith("missing_env:")) {
-    return `Missing environment variable: ${error.message.split(":")[1] ?? "unknown"}`;
-  }
-  if (error.message === "invalid_gateway_url") {
-    return "PLAYER_ONE_GATEWAY_LISTEN_URL must be a valid https URL.";
-  }
-  return error.message;
-}
-
-export async function workspaceOAuthStart(params: {
-  provider: OAuthProvider;
-  jobId?: string;
-}): Promise<{ authUrl: string; stateToken: string }> {
-  if (!(params.provider in PROVIDERS)) {
-    throw new Error("unsupported_provider");
-  }
-
-  const relaySecret = requiredEnv("RELAY_SECRET");
-  const relayUrl = relayCallbackUrl();
-  const returnUrl = callbackReturnUrl();
-  const { clientId } = providerEnv(params.provider);
-
-  const sessionId = randomUUID();
-  const payload = sessionId;
-  const sig = hmacHex(relaySecret, payload);
-  const state = buildRelayState({ returnUrl, payload, sig });
-
-  const provider = PROVIDERS[params.provider];
-  const authParams = provider.authParams(clientId, relayUrl, state);
-  const authUrl = `${provider.authUrl}?${authParams.toString()}`;
-
-  const now = toIsoNow();
-  const db = getDb();
-  db.prepare(
-    `INSERT INTO oauth_sessions (id, provider, jobId, returnUrl, status, createdAt)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(sessionId, params.provider, params.jobId ?? null, returnUrl, "pending", now);
-
-  return { authUrl, stateToken: sessionId };
-}
-
-export async function workspaceOAuthStatus(params: { stateToken: string }): Promise<{
-  status: OAuthSessionStatus | "not_found";
-  remoteName?: string;
-  error?: string;
-}> {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(params.stateToken) as
-    | Record<string, unknown>
-    | undefined;
-  if (!row) {
-    return { status: "not_found" };
-  }
-  const session = rowToOAuthSession(row);
-  return {
-    status: session.status,
-    remoteName: session.remoteName,
-    error: session.error,
-  };
+  return SYNC_ERROR_SENTENCES[error.message] ?? error.message;
 }
 
 export async function workspaceRemotesList(params: { jobId?: string; projectId?: string }): Promise<WorkspaceRemote[]> {
@@ -1031,10 +495,20 @@ export async function workspaceRemotesList(params: { jobId?: string; projectId?:
     .filter((remote) => !remote.connectionRefId || Boolean(projectId && remote.connectionProjectId === projectId));
 }
 
-export function workspaceGoogleDriveRemoteConnect(params: {
+/**
+ * The logical remote for a connected cloud drive in one project: the Vault
+ * item, the project whose grant is rechecked on every use, and the drive's
+ * non-secret backend options. One row per (drive, account, project, options),
+ * so connecting again returns the same remote; a SharePoint document library
+ * is the same OneDrive account with a different drive ID.
+ */
+export function workspaceConnectionRemoteConnect(params: {
+  provider: OAuthProvider;
   connectionId: string;
   projectId: string;
   accountEmail?: string;
+  options?: Record<string, string>;
+  label?: string;
 }): WorkspaceRemote {
   const connectionId = params.connectionId.trim();
   const projectId = params.projectId.trim();
@@ -1044,35 +518,39 @@ export function workspaceGoogleDriveRemoteConnect(params: {
   if (!projectId) {
     throw new Error("project_id_required");
   }
+  const options = normalizeRemoteOptions(params.provider, params.options);
+  const storedOptions = Object.keys(options).length > 0 ? JSON.stringify(options) : null;
   const db = getDb();
   const existing = db
     .prepare(
       `SELECT * FROM workspace_remotes
-       WHERE provider = 'gdrive' AND connectionRefId = ? AND connectionProjectId = ?
+       WHERE provider = ? AND connectionRefId = ? AND connectionProjectId = ? AND COALESCE(connectionOptions, '') = ?
        ORDER BY createdAt ASC LIMIT 1`,
     )
-    .get(connectionId, projectId) as Record<string, unknown> | undefined;
+    .get(params.provider, connectionId, projectId, storedOptions ?? "") as Record<string, unknown> | undefined;
   if (existing) {
     return rowToWorkspaceRemote(existing);
   }
 
   const id = randomUUID();
-  const remoteName = makeRemoteName("gdrive");
+  const remoteName = makeRemoteName(params.provider);
   const createdAt = toIsoNow();
   const accountEmail = params.accountEmail?.trim();
-  const label = accountEmail ? `Google Drive (${accountEmail})` : "Google Drive";
+  const displayName = CLOUD_DRIVE_PROVIDERS[params.provider].label;
+  const label = params.label?.trim() || (accountEmail ? `${displayName} (${accountEmail})` : displayName);
   db.prepare(
     `INSERT INTO workspace_remotes
-      (id, jobId, remoteName, provider, label, connectionRefId, connectionProjectId, createdAt)
-     VALUES (?, NULL, ?, 'gdrive', ?, ?, ?, ?)`,
-  ).run(id, remoteName, label, connectionId, projectId, createdAt);
+      (id, jobId, remoteName, provider, label, connectionRefId, connectionProjectId, connectionOptions, createdAt)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, remoteName, params.provider, label, connectionId, projectId, storedOptions, createdAt);
   return {
     id,
     remoteName,
-    provider: "gdrive",
+    provider: params.provider,
     label,
     connectionRefId: connectionId,
     connectionProjectId: projectId,
+    ...(storedOptions ? { connectionOptions: options } : {}),
     createdAt,
   };
 }
@@ -1116,27 +594,23 @@ export async function workspaceRemotesDisconnect(params: {
   };
 }
 
+/**
+ * The OAuth drives Workspaces offers. Every one is available: Google Drive
+ * rides the Google Workspace connection and the others the user's own app, so
+ * nothing about the server decides whether a tile works.
+ */
 export async function workspaceProvidersList(): Promise<
   Array<{ provider: OAuthProvider; displayName: string; configured: boolean; kind: "oauth" }>
 > {
-  return OAUTH_PROVIDERS.map((provider) => {
-    const { envPrefix, displayName } = PROVIDERS[provider];
-    return {
-      provider,
-      displayName,
-      configured: Boolean(optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`)),
-      kind: "oauth" as const,
-    };
-  });
+  return OAUTH_PROVIDERS.map((provider) => ({
+    provider,
+    displayName: CLOUD_DRIVE_PROVIDERS[provider].label,
+    configured: true,
+    kind: "oauth" as const,
+  }));
 }
 
-// ---------------------------------------------------------------------------
-// SharePoint (rides the OneDrive provider: same app, same token, different drive)
-// ---------------------------------------------------------------------------
-
-export type SharePointSite = { id: string; name: string; webUrl: string };
-
-function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
+export function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as
     | Record<string, unknown>
@@ -1163,209 +637,6 @@ export function workspaceRemoteGetForProject(remoteId: string, projectId?: strin
   const remote = getRemoteOrThrow(remoteId);
   requireWorkspaceRemoteProjectAccess(remote, projectId);
   return remote;
-}
-
-/** The rclone config section for a remote: its token and its backend options. */
-async function rcloneRemoteConfig(remoteName: string): Promise<Record<string, unknown> | undefined> {
-  if ((await resolveRcloneRunnerMode()) === "child") {
-    // `config/dump` returns every remote; this reads the one section. The
-    // caller's contract is unchanged -- undefined for a remote that is not
-    // there, the section's keys otherwise.
-    const paths = resolveRcloneChildPaths();
-    const configPath = await prepareRcloneNamedConfig({ paths });
-    return await readRcloneConfigSection(configPath, remoteName);
-  }
-  const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
-  return dump?.[remoteName];
-}
-
-/** Token JSON as stored on the rclone remote (access + refresh + expiry). */
-async function rcloneRemoteTokenJson(remoteName: string): Promise<string> {
-  const conf = await rcloneRemoteConfig(remoteName);
-  const token = conf && typeof conf.token === "string" ? conf.token : undefined;
-  if (!token) {
-    throw new Error("remote_token_unavailable");
-  }
-  return token;
-}
-
-/**
- * Write a renewed token back to the remote, so the next direct call and the
- * next transfer start from it instead of renewing again, and a refresh token
- * the provider rotated is not lost with the old one.
- */
-async function saveRcloneRemoteToken(remoteName: string, tokenJson: string): Promise<void> {
-  if ((await resolveRcloneRunnerMode()) === "child") {
-    const paths = resolveRcloneChildPaths();
-    const configPath = await prepareRcloneNamedConfig({ paths });
-    const section = await readRcloneConfigSection(configPath, remoteName);
-    if (!section) {
-      return;
-    }
-    const { type, ...parameters } = section;
-    await upsertRcloneConfigSection({
-      configPath,
-      name: remoteName,
-      type,
-      parameters: { ...parameters, token: tokenJson },
-    });
-    return;
-  }
-  await rcloneRc("config/update", { name: remoteName, parameters: { token: tokenJson } });
-}
-
-/**
- * A usable access token for direct API calls, and the token as it now stands.
- * rclone refreshes tokens for its own transfers but the stored access token
- * may be stale by the time we need it here, so refresh ourselves when it is
- * expired or nearly so, and save what the provider returned on the remote.
- */
-async function freshAccessToken(
-  provider: OAuthProvider,
-  remoteName: string,
-  storedTokenJson?: string,
-): Promise<{ accessToken: string; tokenJson: string }> {
-  const tokenJson = storedTokenJson ?? (await rcloneRemoteTokenJson(remoteName));
-  let parsed: { access_token?: string; refresh_token?: string; expiry?: string };
-  try {
-    parsed = JSON.parse(tokenJson) as typeof parsed;
-  } catch {
-    throw new Error("remote_token_unavailable");
-  }
-  const expiryMs = parsed.expiry ? Date.parse(parsed.expiry) : NaN;
-  if (parsed.access_token && Number.isFinite(expiryMs) && expiryMs - Date.now() > 60_000) {
-    return { accessToken: parsed.access_token, tokenJson }; // secret-scan-ok: field names, no secret
-  }
-  if (!parsed.refresh_token) {
-    if (parsed.access_token) {
-      return { accessToken: parsed.access_token, tokenJson }; // secret-scan-ok: field names, no secret
-    }
-    throw new Error("remote_token_unavailable");
-  }
-  const { clientId, clientSecret } = providerEnv(provider);
-  const form = new URLSearchParams();
-  form.set("grant_type", "refresh_token");
-  form.set("refresh_token", parsed.refresh_token);
-  form.set("client_id", clientId);
-  form.set("client_secret", clientSecret);
-  const response = await fetch(PROVIDERS[provider].tokenUrl, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
-    const reason = body.error_description ?? body.error;
-    throw new CloudProviderRequestError(
-      "token_refresh",
-      response.status,
-      reason === undefined ? undefined : textFromUnknown(reason),
-    );
-  }
-  const renewed = buildRcloneToken({
-    access_token: body.access_token, // secret-scan-ok: field names, no secret
-    // Microsoft may rotate the refresh token; keep the old one when it does not.
-    refresh_token:
-      typeof body.refresh_token === "string" && body.refresh_token ? body.refresh_token : parsed.refresh_token, // secret-scan-ok: field names, no secret
-    expires_in: typeof body.expires_in === "number" ? body.expires_in : undefined,
-    token_type: typeof body.token_type === "string" ? body.token_type : undefined,
-  });
-  try {
-    await saveRcloneRemoteToken(remoteName, renewed);
-  } catch (err) {
-    // The renewed token still serves this call; the next one renews again.
-    console.warn(`[workspace-sync] could not save a renewed token for ${remoteName}: ${(err as Error).message}`);
-  }
-  return { accessToken: body.access_token, tokenJson: renewed }; // secret-scan-ok: field names, no secret
-}
-
-async function graphGet<T>(accessToken: string, url: string): Promise<T> {
-  const response = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) {
-    const err = body?.error as { message?: string } | undefined;
-    throw new CloudProviderRequestError("graph", response.status, err?.message);
-  }
-  return body as T;
-}
-
-export async function workspaceSharePointSitesList(params: {
-  remoteId: string;
-  query?: string;
-  projectId?: string;
-}): Promise<SharePointSite[]> {
-  const remote = workspaceRemoteGetForProject(params.remoteId, params.projectId);
-  if (remote.provider !== "onedrive") {
-    throw new Error("SharePoint sites can only be listed on a OneDrive connection.");
-  }
-  const { accessToken } = await freshAccessToken("onedrive", remote.remoteName);
-  const query = (params.query ?? "").trim() || "*";
-  const data = await graphGet<{ value?: Array<Record<string, unknown>> }>(
-    accessToken,
-    `https://graph.microsoft.com/v1.0/sites?search=${encodeURIComponent(query)}`,
-  );
-  return (data.value ?? [])
-    .map((site) => ({
-      id: typeof site.id === "string" ? site.id : "",
-      name:
-        typeof site.displayName === "string" && site.displayName.length > 0
-          ? site.displayName
-          : typeof site.name === "string"
-            ? site.name
-            : "",
-      webUrl: typeof site.webUrl === "string" ? site.webUrl : "",
-    }))
-    .filter((site) => site.id.length > 0 && site.name.length > 0);
-}
-
-/**
- * Attach a SharePoint site's default document library as its OWN remote,
- * reusing the source OneDrive remote's token. The new remote then behaves like
- * any other cloud account in the folder picker and mount flows.
- */
-export async function workspaceSharePointSiteAttach(params: {
-  remoteId: string;
-  siteId: string;
-  projectId?: string;
-}): Promise<WorkspaceRemote> {
-  const source = workspaceRemoteGetForProject(params.remoteId, params.projectId);
-  if (source.provider !== "onedrive") {
-    throw new Error("SharePoint sites can only be attached via a OneDrive connection.");
-  }
-  // The new remote starts from the token as it now stands, renewed if it had expired.
-  const { accessToken, tokenJson } = await freshAccessToken("onedrive", source.remoteName);
-
-  const siteUrl = `https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(params.siteId)}`;
-  const site = await graphGet<{ displayName?: string; name?: string }>(accessToken, siteUrl);
-  const drive = await graphGet<{ id?: string }>(accessToken, `${siteUrl}/drive`);
-  if (typeof drive.id !== "string" || drive.id.length === 0) {
-    throw new Error("sharepoint_drive_resolution_failed");
-  }
-  const siteName =
-    (typeof site.displayName === "string" && site.displayName.length > 0 && site.displayName) ||
-    (typeof site.name === "string" && site.name.length > 0 && site.name) ||
-    "SharePoint site";
-
-  const { clientId, clientSecret } = providerEnv("onedrive");
-  const remoteName = makeRemoteName("onedrive", source.jobId);
-  await createRcloneRemote({
-    remoteName,
-    provider: "onedrive",
-    tokenJson,
-    clientId,
-    clientSecret,
-    extraParams: { drive_id: drive.id, drive_type: "documentLibrary" },
-  });
-
-  const db = getDb();
-  const id = randomUUID();
-  const now = toIsoNow();
-  db.prepare(
-    `INSERT INTO workspace_remotes (id, jobId, remoteName, provider, label, createdAt)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(id, source.jobId ?? null, remoteName, "onedrive", siteName, now);
-
-  return { id, jobId: source.jobId, remoteName, provider: "onedrive", label: siteName, createdAt: now };
 }
 
 let childRcloneVersion: { value?: string; checkedAt: number } | null = null;
@@ -1424,138 +695,6 @@ export async function removeRcloneWorkdirFile(absolutePath: string): Promise<voi
     return;
   }
   await rcloneRc("operations/deletefile", { fs: "/", remote: absolutePath.replace(/^\/+/, "") });
-}
-
-export async function handleWorkspaceOAuthCallback(params: {
-  code?: string;
-  error?: string;
-  state?: string;
-}): Promise<{ statusCode: number; html: string }> {
-  const state = params.state;
-  if (!state) {
-    return {
-      statusCode: 400,
-      html: htmlResponse("Invalid callback", "Missing OAuth state. You can close this tab."),
-    };
-  }
-
-  let sessionId: string;
-  try {
-    sessionId = parseRelayPayloadState(state);
-  } catch {
-    return {
-      statusCode: 400,
-      html: htmlResponse("Invalid callback", "State token is invalid. You can close this tab."),
-    };
-  }
-
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(sessionId) as
-    | Record<string, unknown>
-    | undefined;
-  if (!row) {
-    return {
-      statusCode: 404,
-      html: htmlResponse("Session not found", "This authorisation session was not found. You can close this tab."),
-    };
-  }
-
-  const session = rowToOAuthSession(row);
-
-  if (params.error) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      params.error,
-      toIsoNow(),
-      session.id,
-    );
-    return {
-      statusCode: 200,
-      html: htmlResponse("Access denied", "Authorisation was denied. You can close this tab."),
-    };
-  }
-
-  if (!params.code) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      "missing_code",
-      toIsoNow(),
-      session.id,
-    );
-    return {
-      statusCode: 400,
-      html: htmlResponse("Invalid callback", "Missing authorisation code. You can close this tab."),
-    };
-  }
-
-  try {
-    const { clientId, clientSecret } = providerEnv(session.provider);
-    const token = await exchangeProviderToken({
-      provider: session.provider,
-      code: params.code,
-      clientId,
-      clientSecret,
-      redirectUri: relayCallbackUrl(),
-    });
-
-    // Dropbox returns the granted scopes here, which is the cheapest possible
-    // answer to "can this connection ever see team folders" -- no extra call,
-    // and it is known before the namespace lookup is even attempted (#296).
-    if (session.provider === "dropbox") {
-      const missing = dropboxMissingScopes(token.scope);
-      if (missing.length > 0) {
-        console.warn(
-          `[workspace-sync] dropbox connected without ${missing.join(", ")}: team folders cannot be ` +
-            "listed for a Business account until that permission is enabled on the Dropbox app",
-        );
-      }
-    }
-
-    const descriptor = PROVIDERS[session.provider];
-    const extraParams = descriptor.remoteParams
-      ? await descriptor.remoteParams({ accessToken: token.access_token })
-      : undefined;
-
-    const remoteName = makeRemoteName(session.provider, session.jobId);
-    const tokenJson = buildRcloneToken(token);
-    await createRcloneRemote({
-      remoteName,
-      provider: session.provider,
-      tokenJson,
-      clientId,
-      clientSecret,
-      extraParams,
-    });
-
-    db.prepare(
-      `INSERT INTO workspace_remotes (id, jobId, remoteName, provider, label, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(randomUUID(), session.jobId ?? null, remoteName, session.provider, null, toIsoNow());
-
-    db.prepare("UPDATE oauth_sessions SET status = ?, remoteName = ?, completedAt = ?, error = NULL WHERE id = ?").run(
-      "complete",
-      remoteName,
-      toIsoNow(),
-      session.id,
-    );
-
-    return {
-      statusCode: 200,
-      html: htmlResponse("Connected", "Cloud storage is connected. You can close this tab."),
-    };
-  } catch (error) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      parseSyncError(error),
-      toIsoNow(),
-      session.id,
-    );
-
-    return {
-      statusCode: 500,
-      html: htmlResponse("Connection failed", "Failed to complete authorisation. You can close this tab."),
-    };
-  }
 }
 
 /**
@@ -1661,6 +800,7 @@ export function buildRcloneTransferRequest(input: {
   remotePath: string;
   resync?: boolean;
   memoryOnlyConfig: boolean;
+  keepLowLevelRetries?: boolean;
   /** False for a mount marked `listing: "walk"` -- no recursive listing. */
   fastList?: boolean;
 }): { endpoint: string; payload: Record<string, unknown> } {
@@ -1687,7 +827,7 @@ export function buildRcloneTransferRequest(input: {
       payload: {
         _async: true,
         command: input.direction === "bisync" ? "bisync" : "sync",
-        arg: rcloneMemoryOnlyArgs([...excludeArgs, source, destination], opt),
+        arg: rcloneMemoryOnlyArgs([...excludeArgs, source, destination], opt, input.keepLowLevelRetries),
       },
     };
   }
@@ -1894,6 +1034,7 @@ export function buildRcloneChildInvocation(input: {
   remotePath: string;
   resync?: boolean;
   memoryOnlyConfig: boolean;
+  keepLowLevelRetries?: boolean;
   fastList?: boolean;
   paths: RcloneChildPaths;
 }): { args: string[] } {
@@ -1918,7 +1059,7 @@ export function buildRcloneChildInvocation(input: {
   opt["log-level"] = "INFO";
   opt.stats = "5s";
   const flags = input.memoryOnlyConfig
-    ? rcloneMemoryOnlyArgs([], opt)
+    ? rcloneMemoryOnlyArgs([], opt, input.keepLowLevelRetries)
     : encodeRcloneCommandOptions({ ...opt, config: input.paths.configPath });
   const excludeArgs = WORKSPACE_SYNC_EXCLUDES.map((rule) => `--exclude=${rule}`);
   return {
@@ -1969,6 +1110,7 @@ type ChildTransferInput = {
   remotePath: string;
   resync: boolean;
   memoryOnlyConfig: boolean;
+  keepLowLevelRetries: boolean;
   redactions: readonly string[];
   fastList: boolean;
 };
@@ -2007,6 +1149,7 @@ async function runChildTransfer(input: ChildTransferInput): Promise<void> {
     remotePath: input.remotePath,
     resync: input.resync,
     memoryOnlyConfig: input.memoryOnlyConfig,
+    keepLowLevelRetries: input.keepLowLevelRetries,
     fastList: input.fastList,
     paths,
   });
@@ -2058,7 +1201,7 @@ async function runChildTransfer(input: ChildTransferInput): Promise<void> {
     return;
   }
 
-  let errorText = redactGoogleWorkspaceDriveSecrets(outcome.error ?? "sync_failed", input.redactions);
+  let errorText = redactRcloneSecrets(outcome.error ?? "sync_failed", input.redactions);
   if (input.mountId && shouldFallBackToWalk(outcome)) {
     markMountListingWalk(input.mountId);
     errorText = `${errorText} ${WALK_FALLBACK_NOTE}`;
@@ -2180,8 +1323,9 @@ export async function workspaceSync(params: {
       runnerMode,
     );
 
+    let resolvedRemote: ResolvedRemoteFs | undefined;
     try {
-      const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
+      resolvedRemote = await resolveConnectionRemoteFs(remote, cleanSub, { operationId });
       const remotePath = resolvedRemote.fs;
       // The pair's listings follow the state dir's move to `~/.1p` first, as on
       // the mount path.
@@ -2204,6 +1348,7 @@ export async function workspaceSync(params: {
         // Resolve to the caller as soon as the child is started, exactly as the
         // rc path resolves on submission; the queue slot is held by the
         // completion promise below.
+        const leased = resolvedRemote;
         return {
           operationId,
           completion: runChildTransfer({
@@ -2215,9 +1360,10 @@ export async function workspaceSync(params: {
             remotePath,
             resync: effectiveResync,
             memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+            keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
             redactions: resolvedRemote.redactions,
             fastList: true,
-          }),
+          }).finally(() => leased.release()),
         };
       }
       const { endpoint, payload } = buildRcloneTransferRequest({
@@ -2226,14 +1372,17 @@ export async function workspaceSync(params: {
         remotePath,
         resync: effectiveResync,
         memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+        keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
       });
       const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload, {
         redactions: resolvedRemote.redactions,
       });
       const rcloneJobId = extractRcloneJobId(rc);
       db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
+      // The daemon runs the pass after this returns; its lease ends when refreshSyncOperation settles it.
       return { operationId };
     } catch (error) {
+      resolvedRemote?.release();
       db.prepare("UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
         "failed",
         parseSyncError(error),
@@ -2300,7 +1449,34 @@ export async function workspaceSyncMount(params: {
   const cleanLocal = normalizeRemotePath(params.localSubPath);
   const localPath = cleanLocal ? path.join(params.localBasePath, cleanLocal) : params.localBasePath;
   const cleanRemote = normalizeRemotePath(params.remotePath);
-  const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanRemote);
+  const operationId = randomUUID();
+  const resolvedRemote = await resolveConnectionRemoteFs(remote, cleanRemote, { operationId });
+  let handedToDaemon = false;
+  try {
+    const submitted = await submitMountTransfer({
+      params,
+      operationId,
+      localPath,
+      resolvedRemote,
+    });
+    handedToDaemon = submitted.handedToDaemon;
+    return { operationId };
+  } finally {
+    // A child pass has finished by now; a daemon pass keeps its lease until refreshSyncOperation settles it.
+    if (!handedToDaemon) {
+      resolvedRemote.release();
+    }
+  }
+}
+
+async function submitMountTransfer(input: {
+  params: Parameters<typeof workspaceSyncMount>[0];
+  operationId: string;
+  localPath: string;
+  resolvedRemote: ResolvedRemoteFs;
+}): Promise<{ handedToDaemon: boolean }> {
+  const { params, operationId, localPath, resolvedRemote } = input;
+  const db = getDb();
   const remoteFsPath = resolvedRemote.fs;
 
   // After the state dir moved to `~/.1p` the pair has a new session name, and
@@ -2328,8 +1504,6 @@ export async function workspaceSyncMount(params: {
     requireRcloneHeadroom(resolveRcloneMemoryPlan(), params.mountId);
   }
   const fastList = params.listing !== MOUNT_LISTING_WALK;
-
-  const operationId = randomUUID();
   const startedAt = toIsoNow();
 
   db.prepare(
@@ -2360,10 +1534,11 @@ export async function workspaceSyncMount(params: {
       remotePath: remoteFsPath,
       resync,
       memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+      keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
       redactions: resolvedRemote.redactions,
       fastList,
     });
-    return { operationId };
+    return { handedToDaemon: false };
   }
 
   const { endpoint, payload } = buildRcloneTransferRequest({
@@ -2372,6 +1547,7 @@ export async function workspaceSyncMount(params: {
     remotePath: remoteFsPath,
     resync,
     memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+    keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
     fastList,
   });
 
@@ -2381,7 +1557,7 @@ export async function workspaceSyncMount(params: {
     });
     const rcloneJobId = extractRcloneJobId(rc);
     db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
-    return { operationId };
+    return { handedToDaemon: true };
   } catch (error) {
     db.prepare("UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
       "failed",
@@ -2609,6 +1785,8 @@ export async function refreshSyncOperation(
     if (!status.finished) {
       return operation;
     }
+    // The pass is over, so its broker lease (a Dropbox, OneDrive or Box remote) is too.
+    releaseOperationLeases(operation.id);
 
     const commandFailure = rcloneCoreCommandFailure(status.output);
     const success = status.success !== false && !status.error && !commandFailure;
@@ -2635,14 +1813,13 @@ export async function refreshSyncOperation(
     }
     let errorText: string | null = null;
     if (!success) {
-      errorText = redactGoogleWorkspaceDriveSecrets(commandFailure ?? status.error ?? "sync_failed", []);
+      errorText = redactRcloneSecrets(commandFailure ?? status.error ?? "sync_failed", []);
       // The job error alone is often just "bisync aborted". The transfer
       // group's stats carry rclone's last real error (e.g. permission
       // denied on a path) -- append it while the group still exists.
       try {
         const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
-        const lastError =
-          typeof stats?.lastError === "string" ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), []) : "";
+        const lastError = typeof stats?.lastError === "string" ? redactRcloneSecrets(stats.lastError.trim(), []) : "";
         if (lastError && !errorText.includes(lastError)) {
           errorText = truncateForModel(`${errorText}: ${lastError}`, 600, {
             what: "sync error",
@@ -2687,6 +1864,7 @@ export async function refreshSyncOperation(
     // corruption hunt after a runaway transfer that never existed).
     const message = parseSyncError(error);
     if (/job not found/i.test(message)) {
+      releaseOperationLeases(operation.id);
       db.prepare(
         `UPDATE sync_operations
          SET status = ?, completedAt = ?, error = ?
@@ -2784,7 +1962,30 @@ export async function workspaceRemoteSize(params: {
     return { bytes: cached.bytes, files: cached.files, sizelessFiles: cached.sizelessFiles };
   }
 
-  const resolved = await resolveGoogleWorkspaceDriveFs(remote, remotePath);
+  const size = await withResolvedRemote(remote, remotePath, async (resolved) => await sizeOf(remote, resolved));
+  cacheWorkspaceRemoteSize(cacheKey, size);
+  return size;
+}
+
+/** Resolve a remote for one short command and end its broker lease when the command does. */
+async function withResolvedRemote<T>(
+  remote: WorkspaceRemote,
+  remotePath: string | undefined,
+  run: (resolved: ResolvedRemoteFs) => Promise<T>,
+): Promise<T> {
+  const resolved = await resolveConnectionRemoteFs(remote, remotePath);
+  try {
+    return await run(resolved);
+  } finally {
+    resolved.release();
+  }
+}
+
+function providerLabel(remote: WorkspaceRemote): string {
+  return CLOUD_DRIVE_PROVIDERS[remote.provider as OAuthProvider]?.label ?? "The cloud folder";
+}
+
+async function sizeOf(remote: WorkspaceRemote, resolved: ResolvedRemoteFs): Promise<WorkspaceRemoteSize> {
   let size: WorkspaceRemoteSize;
   if (resolved.memoryOnlyConfig) {
     const output = await rcloneMemoryOnlyCommand({
@@ -2792,12 +1993,13 @@ export async function workspaceRemoteSize(params: {
       arg: [resolved.fs],
       opt: { json: true, "log-level": "OFF" },
       redactions: resolved.redactions,
+      keepLowLevelRetries: resolved.keepLowLevelRetries,
     });
     try {
       size = normaliseRemoteSize(JSON.parse(output) as unknown);
     } catch (error) {
       if (error instanceof SyntaxError) {
-        throw new Error("Google Drive returned an invalid folder size", { cause: error });
+        throw new Error(`${providerLabel(remote)} returned an invalid folder size`, { cause: error });
       }
       throw error;
     }
@@ -2821,125 +2023,20 @@ export async function workspaceRemoteSize(params: {
     const result = await rcloneRc<Record<string, unknown>>("operations/size", { fs: resolved.fs, remote: "" });
     size = normaliseRemoteSize(result);
   }
-  cacheWorkspaceRemoteSize(cacheKey, size);
   return size;
-}
-
-/**
- * Pin an already-connected Dropbox remote to its team namespace.
- *
- * Remotes created before #296 carry no `root_namespace`, so rclone binds the
- * member namespace and a team-space account never sees a team folder. Rather
- * than making every affected customer reconnect, re-create the remote under
- * its own name with the namespace attached -- the same call connect makes, so
- * there stays exactly one path that writes an rclone remote.
- *
- * The condition to check is whether the remote carries a namespace, NOT
- * whether its listing came back empty. Those look alike only for a member
- * whose own Dropbox folder happens to be empty. The first version of this
- * fired on an empty listing, which is why the reopening evidence reads "two
- * return the personal namespace, four return an empty root": the two had a
- * folder of their own, so the repair could never reach them.
- */
-export async function healDropboxTeamNamespace(remote: {
-  provider: string;
-  remoteName: string;
-}): Promise<DropboxNamespaceOutcome> {
-  if (remote.provider !== "dropbox") {
-    return { status: "not_dropbox" };
-  }
-
-  const config = await rcloneRemoteConfig(remote.remoteName).catch(() => undefined);
-  if (!config) {
-    return { status: "remote_unavailable" };
-  }
-  // Already pinned: whatever it lists is the honest answer, and no Dropbox
-  // call is spent on a healthy connection.
-  if (typeof config.root_namespace === "string" && config.root_namespace.length > 0) {
-    return { status: "already_pinned", namespace: config.root_namespace };
-  }
-  const tokenJson = typeof config.token === "string" ? config.token : undefined;
-  if (!tokenJson) {
-    return { status: "remote_unavailable" };
-  }
-
-  let accessToken: string;
-  try {
-    accessToken = (await freshAccessToken("dropbox", remote.remoteName, tokenJson)).accessToken;
-  } catch (error) {
-    return { status: "lookup_failed", detail: String(error) };
-  }
-
-  const lookup = await lookupDropboxNamespace(accessToken);
-  if (!lookup.ok) {
-    console.warn(`[workspace-sync] dropbox namespace lookup refused for ${remote.remoteName}: ${lookup.detail}`);
-    return lookup.missingScope
-      ? { status: "missing_scope", scope: DROPBOX_NAMESPACE_SCOPE, detail: lookup.detail }
-      : { status: "lookup_failed", detail: lookup.detail };
-  }
-
-  const namespace = lookup.params.root_namespace;
-  if (typeof namespace !== "string" || namespace.length === 0) {
-    return { status: "personal_account" };
-  }
-
-  try {
-    const { clientId, clientSecret } = providerEnv("dropbox");
-    await createRcloneRemote({
-      remoteName: remote.remoteName,
-      provider: "dropbox",
-      tokenJson,
-      clientId,
-      clientSecret,
-      extraParams: lookup.params,
-    });
-  } catch (error) {
-    console.warn(`[workspace-sync] dropbox namespace repair failed for ${remote.remoteName}: ${String(error)}`);
-    return { status: "lookup_failed", detail: String(error) };
-  }
-
-  console.info(`[workspace-sync] repaired dropbox remote ${remote.remoteName} onto team namespace ${namespace}`);
-  return { status: "pinned", namespace };
-}
-
-/**
- * The sentence the operator or the customer's agent reads.
- *
- * Every branch names the provider's own actionable fact: which permission
- * Dropbox refused, what it said when the lookup failed, or that the listing
- * moved to the team space. Only the cases where nothing about the namespace
- * is wrong fall through to the plain empty-folder note.
- */
-export function dropboxNamespaceNote(outcome: DropboxNamespaceOutcome | undefined): string | undefined {
-  switch (outcome?.status) {
-    case "missing_scope":
-      return (
-        `This Dropbox app is missing the '${outcome.scope}' permission, so Dropbox refused to say ` +
-        "which namespace this account uses. Only the member's own folder is visible and team folders " +
-        `cannot be listed. Enable '${outcome.scope}' on the Dropbox app, then reconnect this account. ` +
-        `Dropbox said: ${outcome.detail}`
-      );
-    case "lookup_failed":
-      return (
-        "Dropbox could not confirm which namespace this account uses, so only the member's own folder " +
-        "is visible; if this is a Business account, its team folders are not listed here. " +
-        `Dropbox said: ${outcome.detail}`
-      );
-    case "pinned":
-      return (
-        "This is a Dropbox Business account, so the listing has moved to the team space where team " +
-        "folders live. The member's own Dropbox folder appears here as one of the entries."
-      );
-    default:
-      return undefined;
-  }
 }
 
 async function listRemoteDirEntries(
   remote: WorkspaceRemote,
   remotePath: string,
 ): Promise<Array<Record<string, unknown>>> {
-  const resolved = await resolveGoogleWorkspaceDriveFs(remote, remotePath);
+  return await withResolvedRemote(remote, remotePath, async (resolved) => await listEntries(remote, resolved));
+}
+
+async function listEntries(
+  remote: WorkspaceRemote,
+  resolved: ResolvedRemoteFs,
+): Promise<Array<Record<string, unknown>>> {
   let entries: Array<Record<string, unknown>>;
   if (resolved.memoryOnlyConfig) {
     const output = await rcloneMemoryOnlyCommand({
@@ -2952,6 +2049,7 @@ async function listRemoteDirEntries(
         "no-mimetype": true,
       },
       redactions: resolved.redactions,
+      keepLowLevelRetries: resolved.keepLowLevelRetries,
     });
     try {
       const parsed = JSON.parse(output) as unknown;
@@ -2960,7 +2058,7 @@ async function listRemoteDirEntries(
       }
       entries = parsed as Array<Record<string, unknown>>;
     } catch {
-      throw new Error("Google Drive returned an invalid folder listing");
+      throw new Error(`${providerLabel(remote)} returned an invalid folder listing`);
     }
   } else if ((await resolveRcloneRunnerMode()) === "child") {
     const output = await rcloneNamedRemoteCommand({
@@ -2993,44 +2091,22 @@ async function listRemoteDirEntries(
   return entries;
 }
 
-/**
- * Browse a remote, reporting anything that makes the listing not mean what it
- * appears to mean.
- *
- * For Dropbox this is where a connection made before #296 repairs itself. The
- * check is on the remote's own config rather than on the listing being empty,
- * so a team member with folders of their own is reached too; it costs one
- * local `config/dump`, and an already-pinned remote stops there without
- * spending a Dropbox call. It runs at the root only: once the namespace
- * changes, a sub-path resolved in the old namespace no longer refers to
- * anything, so the retry would be meaningless.
- */
+/** Browse a remote's folders (files are not listed), as the folder picker shows them. */
 export async function workspaceRemoteBrowse(params: { remoteId: string; path?: string; projectId?: string }): Promise<{
   folders: Array<{ name: string; path: string }>;
-  dropboxNamespace?: DropboxNamespaceOutcome;
 }> {
   const remote = getRemoteOrThrow(params.remoteId);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
   const { path } = params;
   const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
-  let entries = await listRemoteDirEntries(remote, remotePath);
-
-  let dropboxNamespace: DropboxNamespaceOutcome | undefined;
-  if (remotePath === "" && remote.provider === "dropbox") {
-    dropboxNamespace = await healDropboxTeamNamespace(remote);
-    if (dropboxNamespace.status === "pinned") {
-      entries = await listRemoteDirEntries(remote, remotePath);
-    }
-  }
-
+  const entries = await listRemoteDirEntries(remote, remotePath);
   const folders = entries
     .filter((item) => item.IsDir)
     .map((item) => ({
       name: item.Name as string,
       path: remotePath ? `${remotePath}/${item.Name as string}` : (item.Name as string),
     }));
-
-  return { folders, dropboxNamespace };
+  return { folders };
 }
 
 export async function workspaceRemoteListDir(params: {
@@ -3049,20 +2125,20 @@ export async function workspaceRemoteMkdir(params: {
   const remote = getRemoteOrThrow(params.remoteId);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
   const cleanPath = params.path.replace(/^\/+|\/+$/g, "");
-  const resolved = await resolveGoogleWorkspaceDriveFs(remote, remote.connectionRefId ? cleanPath : undefined);
-  if (resolved.memoryOnlyConfig) {
-    await rcloneMemoryOnlyCommand({
-      command: "mkdir",
-      arg: [resolved.fs],
-      redactions: resolved.redactions,
+  if (remote.connectionRefId) {
+    await withResolvedRemote(remote, cleanPath, async (resolved) => {
+      await rcloneMemoryOnlyCommand({
+        command: "mkdir",
+        arg: [resolved.fs],
+        redactions: resolved.redactions,
+        keepLowLevelRetries: resolved.keepLowLevelRetries,
+      });
     });
     return;
   }
   if ((await resolveRcloneRunnerMode()) === "child") {
-    // The rc endpoint takes the remote and the path apart; the CLI takes one
-    // `remote:path`. This remote is named (the configless branch returned
-    // above), so resolving it again costs nothing and fetches no credential.
-    const target = await resolveGoogleWorkspaceDriveFs(remote, cleanPath);
+    // The CLI takes one `remote:path`; a named remote resolves with no credential fetched.
+    const target = await resolveConnectionRemoteFs(remote, cleanPath);
     await rcloneNamedRemoteCommand({
       command: "mkdir",
       arg: [target.fs],
@@ -3070,5 +2146,7 @@ export async function workspaceRemoteMkdir(params: {
     });
     return;
   }
-  await rcloneRc("operations/mkdir", { fs: resolved.fs, remote: cleanPath });
+  // The rc endpoint takes the remote and the path apart.
+  const root = await resolveConnectionRemoteFs(remote);
+  await rcloneRc("operations/mkdir", { fs: root.fs, remote: cleanPath });
 }

@@ -68,12 +68,15 @@ afterEach(() => {
 });
 
 describe("the workspace RPC surface", () => {
-  it("is 39 core handlers, googleDrive.connect included since the flip", () => {
-    // The cutover's arithmetic closed: the 38 that came core first plus
-    // googleDrive.connect, which followed when the plugin retired. Still the
-    // 39 that were advertised before the move.
-    expect(handlers.size).toBe(39);
-    expect(handlers.has("workspace.googleDrive.connect")).toBe(true);
+  it("is 37 core handlers: cloudDrive.connect for every drive, and no relay OAuth methods", () => {
+    // The 39 the plugin advertised, less the relay's workspace.oauth.start and
+    // workspace.oauth.status, with workspace.googleDrive.connect grown into
+    // workspace.cloudDrive.connect for Google Drive, Dropbox, OneDrive and Box.
+    expect(handlers.size).toBe(37);
+    expect(handlers.has("workspace.cloudDrive.connect")).toBe(true);
+    for (const retired of ["workspace.googleDrive.connect", "workspace.oauth.start", "workspace.oauth.status"]) {
+      expect(handlers.has(retired)).toBe(false);
+    }
   });
 });
 

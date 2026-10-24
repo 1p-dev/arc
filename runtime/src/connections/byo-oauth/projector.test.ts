@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BOX_DESCRIPTOR } from "../cloud-drive/box.js";
-import { jsonResponse } from "../cloud-drive/cloud-drive.test-helpers.js";
+import { bodyText, jsonResponse } from "../cloud-drive/cloud-drive.test-helpers.js";
 import { parseByoOAuthBundle, serializeByoOAuthBundle } from "./bundle.js";
 import { ByoAccessTokenProjector } from "./projector.js";
 
@@ -25,7 +25,7 @@ function singleUseProvider() {
   let issued = 0;
   const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const form = new URLSearchParams(String(init?.body));
+    const form = new URLSearchParams(bodyText(init));
     if (form.get("refresh_token") !== current) {
       return jsonResponse({ error: "invalid_grant" }, 400);
     }

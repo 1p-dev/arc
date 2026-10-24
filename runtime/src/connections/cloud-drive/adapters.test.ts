@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { parseByoOAuthBundle } from "../byo-oauth/bundle.js";
 import { createConnectionService } from "../service.js";
 import { createCloudDriveConnectionAdapter, CLOUD_DRIVE_DESCRIPTORS } from "./adapter.js";
-import { CALLER, capturedSecretItem, intentStore, jsonResponse, memoryVault } from "./cloud-drive.test-helpers.js";
+import {
+  bodyText,
+  CALLER,
+  capturedSecretItem,
+  intentStore,
+  jsonResponse,
+  memoryVault,
+  urlOf,
+} from "./cloud-drive.test-helpers.js";
 import type { CloudDriveDescriptor } from "./types.js";
 
 const STATE = "s".repeat(43);
@@ -84,7 +92,7 @@ function harness(test: Case, responder?: (url: string, init?: RequestInit) => Re
   const store = intentStore();
   const deliver = vi.fn(async () => ({ status: "queued" as const, deliveryId: "delivery-1" }));
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = urlOf(input);
     const custom = responder?.(url, init);
     if (custom) {
       return custom;
@@ -245,8 +253,8 @@ describe("cloud drive adapter specifics", () => {
   it("sends the Microsoft scopes on the token request and Box its refresh token on revocation", async () => {
     const onedrive = harness(CASES[1]);
     await connect(CASES[1], onedrive);
-    const tokenCall = onedrive.fetch.mock.calls.find(([url]) => String(url) === CASES[1].tokenUrl);
-    expect(new URLSearchParams(String(tokenCall?.[1]?.body)).get("scope")).toContain("Files.ReadWrite.All");
+    const tokenCall = onedrive.fetch.mock.calls.find(([url]) => urlOf(url) === CASES[1].tokenUrl);
+    expect(new URLSearchParams(bodyText(tokenCall?.[1])).get("scope")).toContain("Files.ReadWrite.All");
 
     const box = harness(CASES[2]);
     await connect(CASES[2], box);
@@ -254,8 +262,8 @@ describe("cloud drive adapter specifics", () => {
       credentialRef: { source: "vault", provider: "player-one", id: box.itemId },
       caller: CALLER,
     });
-    const revoke = box.fetch.mock.calls.find(([url]) => String(url) === "https://api.box.com/oauth2/revoke");
-    const form = new URLSearchParams(String(revoke?.[1]?.body));
+    const revoke = box.fetch.mock.calls.find(([url]) => urlOf(url) === "https://api.box.com/oauth2/revoke");
+    const form = new URLSearchParams(bodyText(revoke?.[1]));
     expect(form.get("token")).toBe("refresh-1");
     expect(form.get("client_secret")).toBe("app-secret");
     expect(new Headers(revoke?.[1]?.headers).get("authorization")).toBeNull();

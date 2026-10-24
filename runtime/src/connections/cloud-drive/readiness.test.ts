@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { serializeByoOAuthBundle } from "../byo-oauth/bundle.js";
 import { createCloudDriveConnectionAdapter } from "./adapter.js";
 import { BOX_DESCRIPTOR } from "./box.js";
-import { CALLER, intentStore, jsonResponse, memoryVault } from "./cloud-drive.test-helpers.js";
+import { CALLER, intentStore, jsonResponse, memoryVault, urlOf } from "./cloud-drive.test-helpers.js";
 import { DROPBOX_DESCRIPTOR, dropboxTeamNamespaceParams } from "./dropbox.js";
 import { ONEDRIVE_DESCRIPTOR } from "./onedrive.js";
 import { aggregateDriveReadiness } from "./readiness.js";
@@ -42,7 +42,7 @@ function adapterWith(
 ) {
   const vault = memoryVault(items);
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/token")) {
       return jsonResponse({ access_token: "access-1", expires_in: 3_600, token_type: "Bearer" }); // secret-scan-ok: fixture
     }

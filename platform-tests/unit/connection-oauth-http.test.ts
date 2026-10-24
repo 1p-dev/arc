@@ -18,20 +18,19 @@ function responseHarness() {
 }
 
 describe("generic gateway OAuth callback route", () => {
-  it("leaves the legacy one-segment OAuth callback for the existing plugin route", async () => {
+  it("owns the retired one-segment relay callback too, answering it as an unknown path", async () => {
+    const oauthCallback = vi.fn();
     const handler = createConnectionOAuthHttpHandler({
-      service: { hasAdapter: vi.fn(), oauthCallback: vi.fn() } as never,
+      service: { hasAdapter: vi.fn(() => false), oauthCallback } as never,
     });
     const harness = responseHarness();
 
     await expect(
-      handler(
-        { method: "GET", url: "/oauth/callback?state=legacy" } as IncomingMessage,
-        harness.response,
-      ),
-    ).resolves.toBe(false);
-    expect(harness.response.statusCode).toBe(0);
-    expect(harness.body()).toBe("");
+      handler({ method: "GET", url: "/oauth/callback?state=legacy" } as IncomingMessage, harness.response),
+    ).resolves.toBe(true);
+    expect(harness.response.statusCode).toBe(404);
+    expect(harness.body()).toBe("Not Found");
+    expect(oauthCallback).not.toHaveBeenCalled();
   });
 
   it("returns a real 404 for unknown or malformed OAuth adapter paths", async () => {

@@ -1,16 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  connectGoogleDriveForWorkspace,
+  connectCloudDriveForWorkspace,
+  type CloudDriveConnectDependencies,
+} from "../../runtime/src/workspaces/cloud-drive-connect.js";
+import {
+  buildCloudDriveSetupSessionKey,
   googleDriveSetupInstruction,
-} from "../../runtime/src/workspaces/google-workspace-drive-connect.js";
+} from "../../runtime/src/workspaces/cloud-drive-setup.js";
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
-import { buildGoogleDriveSetupSessionKey } from "../../runtime/src/workspaces/google-workspace-drive.js";
 
-// The dependency contract is not exported, but it is the second parameter of
-// the function under test, so the doubles can be typed from it instead of
-// answering `never` and refusing every per-test override.
-type DriveDeps = Parameters<typeof connectGoogleDriveForWorkspace>[1];
+// Google Drive through the coordinator every Workspaces drive tile shares.
+const connectGoogleDriveForWorkspace = (
+  input: { projectId: string; connectionId?: string },
+  deps: CloudDriveConnectDependencies,
+) => connectCloudDriveForWorkspace({ provider: "gdrive", ...input }, deps);
+const buildGoogleDriveSetupSessionKey = (projectId: string) => buildCloudDriveSetupSessionKey("gdrive", projectId);
+
+type DriveDeps = CloudDriveConnectDependencies;
 type DriveReadinessResult = Awaited<ReturnType<DriveDeps["readiness"]>>;
 type DriveDeliveryResult = Awaited<ReturnType<DriveDeps["deliver"]>>;
 
@@ -91,6 +98,7 @@ describe("Google Drive workspace connection coordinator", () => {
       connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps),
     ).resolves.toMatchObject({ status: "connected", remote: { id: "remote-1" } });
     expect(deps.connectRemote).toHaveBeenCalledWith({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,

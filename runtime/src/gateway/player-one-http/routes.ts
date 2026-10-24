@@ -19,7 +19,6 @@ import { registerPlayerOneAdminCompatibilityRoute } from "../../platform/player-
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
-import { handleWorkspaceOAuthCallback } from "../../workspaces/sync.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getConfigHome = (): string => resolvePlayerOneConfigHome();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
@@ -71,8 +70,6 @@ import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
  *     patch in player-one/src/gateway/session-utils.ts). The UI lazy-loads
  *     each avatar on demand via a normal <img> fetch.
  *     Project images and cached project icons share this hosted-asset route.
- *   - `/oauth/callback` (+ legacy alias) — workspace OAuth callback
- *     (Google Drive, Dropbox, etc.)
  *
  * The avatar handler does its own path-traversal guard (the resolved
  * avatar path must stay inside the workspace directory) so a crafted
@@ -287,28 +284,6 @@ export function installPlayerOneHttpRoutes(): void {
     handler: backupMoveListingHttpHandler,
     auth: "plugin",
     match: "prefix",
-  });
-
-  const oauthCallbackHandler = async (req: any, res: any) => {
-    const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-    const result = await handleWorkspaceOAuthCallback({
-      code: parsedUrl.searchParams.get("code") ?? undefined,
-      error: parsedUrl.searchParams.get("error") ?? undefined,
-      state: parsedUrl.searchParams.get("state") ?? undefined,
-    });
-    res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(result.html);
-  };
-  api.registerHttpRoute({
-    path: "/oauth/callback",
-    handler: oauthCallbackHandler,
-    auth: "plugin",
-  });
-  // Backward-compatible alias for older generated callback URLs.
-  api.registerHttpRoute({
-    path: "/plugin/team-orchestration/oauth/callback",
-    handler: oauthCallbackHandler,
-    auth: "plugin",
   });
 }
 

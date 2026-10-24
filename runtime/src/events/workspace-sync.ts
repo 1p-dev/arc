@@ -2,8 +2,8 @@ import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import type { PluginLogger } from "../plugins/types.js";
-import { redactGoogleWorkspaceDriveSecrets } from "../workspaces/google-workspace-drive.js";
 import { workspaceSyncAll } from "../workspaces/manager.js";
+import { redactRcloneSecrets } from "../workspaces/rclone-redaction.js";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
 type WorkspaceFileOrigin = "user" | "sync" | "system";
@@ -141,7 +141,7 @@ function describeUnhealthyMounts(results: readonly WorkspaceSyncOutcome[]): stri
     .filter((result) => result.status === "failed" || result.status === "skipped")
     .map((result) => {
       const reason = result.error?.trim();
-      return `${result.mountId} ${result.status}: ${reason ? redactGoogleWorkspaceDriveSecrets(reason, []) : "no reason recorded"}`;
+      return `${result.mountId} ${result.status}: ${reason ? redactRcloneSecrets(reason) : "no reason recorded"}`;
     })
     .join("; ");
 }

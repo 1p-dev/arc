@@ -85,7 +85,9 @@ describe("environment-gated Player One OAuth test connection", () => {
       store: {} as any,
       service: {} as any,
     });
-    await expect(disabled.runtime.catalogue()).resolves.toHaveLength(2);
+    expect((await disabled.runtime.catalogue()).map((manifest) => manifest.id)).not.toContain(
+      "player-one-test-service",
+    );
 
     const enabled = createConnectionService({
       testCallbackUrl: CALLBACK,
@@ -95,8 +97,11 @@ describe("environment-gated Player One OAuth test connection", () => {
       service: {} as any,
     });
     await expect(enabled.runtime.catalogue()).resolves.toEqual([
+      expect.objectContaining({ id: "box" }),
+      expect.objectContaining({ id: "dropbox" }),
       expect.objectContaining({ id: "google-workspace" }),
       expect.objectContaining({ id: "microsoft-365" }),
+      expect.objectContaining({ id: "onedrive" }),
       expect.objectContaining({
         id: "player-one-test-service",
         setup: {

@@ -443,10 +443,9 @@ const ADVERTISED = [
   "set-sentry",
   "sidebar.chats.list",
   "project.setup.create",
-  // The workspace surface, moved out of the plugin in chunk 08 (38 methods)
-  // -- and all 39 since chunk 23's leaf series brought
-  // `workspace.googleDrive.connect` home over the gateway's own runtime
-  // getters.
+  // The workspace surface, moved out of the plugin in chunk 08, with
+  // `workspace.cloudDrive.connect` over the gateway's own runtime getters.
+  "workspace.cloudDrive.connect",
   "workspace.create",
   "workspace.delete",
   "workspace.files.copy",
@@ -463,7 +462,6 @@ const ADVERTISED = [
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
-  "workspace.googleDrive.connect",
   "workspace.list",
   "workspace.mount.add",
   "workspace.mount.history",
@@ -472,8 +470,6 @@ const ADVERTISED = [
   "workspace.mount.preflight",
   "workspace.mount.remove",
   "workspace.mount.resync",
-  "workspace.oauth.start",
-  "workspace.oauth.status",
   "workspace.pin",
   "workspace.providers.list",
   "workspace.rclone.status",

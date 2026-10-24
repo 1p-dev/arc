@@ -34,10 +34,11 @@ const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..
  * Paths the gateway's own HTTP server answers before the route registry is
  * consulted, so no registrar names them: the readiness probe, the WebSocket
  * (served at the root; every front door strips `/ws`), the auth and
- * compatibility API, the OpenAI-compatible API, and the hooks under
- * `hooks.path` (default `/hooks`).
+ * compatibility API, the OpenAI-compatible API, the hooks under
+ * `hooks.path` (default `/hooks`), and every connection adapter's OAuth
+ * callback (`/oauth/<adapter>/callback`, `connections/http.ts`).
  */
-const SERVED_BY_THE_HTTP_SERVER = ["/health", "/ws", "/api", "/v1", "/hooks"];
+const SERVED_BY_THE_HTTP_SERVER = ["/health", "/ws", "/api", "/v1", "/hooks", "/oauth"];
 
 /**
  * Registered, but never public. The admin control plane reaches `/internal`
@@ -124,7 +125,7 @@ afterAll(() => {
 
 describe("the gateway's public paths and the front doors the repo ships", () => {
   it("reads the gateway's own routes from the registry, the A2A, webhook and avatar-pool ones among them", () => {
-    for (const path of ["/__a2a__", "/webhooks", "/__avatar-pool__", "/__avatars__", "/mcp", "/oauth/callback"]) {
+    for (const path of ["/__a2a__", "/webhooks", "/__avatar-pool__", "/__avatars__", "/mcp", "/oauth"]) {
       expect(served).toContain(path);
     }
   });

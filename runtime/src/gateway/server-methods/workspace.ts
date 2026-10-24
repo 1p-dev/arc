@@ -17,12 +17,11 @@
  * `{code, message}`. The UI reads `payload?.message || res.error?.message`, so
  * both surface today; unifying them is a wire change, not a move.
  *
- * `workspace.googleDrive.connect` IS here since plugin-migration chunk 23's
- * leaf series: the connections and session-input runtimes it needs are
- * process-global slots the runtime reads through its own getters now (the
- * same slots the plugin's api.runtime proxies late-bound to). It stays the
- * one ADMIN-scoped method of the thirty-nine: it starts an owner-facing setup
- * turn whose `connections` tool is itself owner-only.
+ * `workspace.cloudDrive.connect` (Google Drive, Dropbox, OneDrive and Box):
+ * the connections and session-input runtimes it needs are process-global
+ * slots the runtime reads through its own getters. It stays the one
+ * ADMIN-scoped method here: it starts an owner-facing setup turn whose
+ * `connections` tool is itself owner-only.
  */
 
 import * as fs from "fs/promises";
@@ -33,11 +32,12 @@ import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { workspaceErrorMessage } from "../../jobs/model/coordination-context.js";
 import { isOAuthProvider } from "../../orchestration/types.js";
-import type { FormProvider, OAuthProvider, SyncDirection, Workspace } from "../../orchestration/types.js";
+import type { FormProvider, SyncDirection, Workspace } from "../../orchestration/types.js";
 import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
-import { textFromUnknown } from "../../shared/unknown-text.js";
+import { connectCloudDriveForWorkspace } from "../../workspaces/cloud-drive-connect.js";
+import { configureWorkspaceConnectionRuntime } from "../../workspaces/connection-runtime-store.js";
 import {
   copyWorkspacePath,
   crossMoveWorkspacePath,
@@ -55,8 +55,6 @@ import {
   writeWorkspaceFileFromBase64,
 } from "../../workspaces/files.js";
 import { workspaceFormProvidersList, workspaceRemoteConnectForm } from "../../workspaces/form-providers.js";
-import { connectGoogleDriveForWorkspace } from "../../workspaces/google-workspace-drive-connect.js";
-import { configureGoogleWorkspaceDriveRuntime } from "../../workspaces/google-workspace-drive.js";
 import { base64ByteLength, maybeRecordUpload } from "../../workspaces/large-upload-tracker.js";
 import { selectWorkspacesForList } from "../../workspaces/list-query.js";
 import {
@@ -75,19 +73,16 @@ import {
   workspaceSyncAll,
   workspaceTouch,
 } from "../../workspaces/manager.js";
+import { workspaceSharePointSiteAttach, workspaceSharePointSitesList } from "../../workspaces/sharepoint.js";
 import {
   parseSyncError,
-  workspaceOAuthStart,
-  workspaceOAuthStatus,
+  workspaceConnectionRemoteConnect,
   workspaceProvidersList,
   workspaceRcloneStatus,
-  workspaceGoogleDriveRemoteConnect,
   workspaceRemoteListDir,
   workspaceRemoteMkdir,
   workspaceRemotesDisconnect,
   workspaceRemotesList,
-  workspaceSharePointSiteAttach,
-  workspaceSharePointSitesList,
   workspaceSync,
   workspaceSyncStatus,
 } from "../../workspaces/sync.js";
@@ -203,28 +198,6 @@ function guardedFileBrowserCheck(
 }
 
 export const workspaceHandlers: GatewayRequestHandlers = {
-  "workspace.oauth.start": async ({ params, respond }) => {
-    const { provider, jobId } = params as { provider: OAuthProvider; jobId?: string };
-    try {
-      if (!isOAuthProvider(provider)) {
-        respond(false, { error: "invalid_provider", message: `Unsupported provider: ${textFromUnknown(provider)}` });
-        return;
-      }
-      const result = await workspaceOAuthStart({ provider, jobId });
-      respond(true, result);
-    } catch (error) {
-      respond(false, { error: "workspace_oauth_start_failed", message: parseSyncError(error) });
-    }
-  },
-  "workspace.oauth.status": async ({ params, respond }) => {
-    const { stateToken } = params as { stateToken: string };
-    try {
-      const result = await workspaceOAuthStatus({ stateToken });
-      respond(true, result);
-    } catch (error) {
-      respond(false, { error: "workspace_oauth_status_failed", message: parseSyncError(error) });
-    }
-  },
   "workspace.remotes.list": async ({ params, respond }) => {
     const { jobId, projectId } = (params ?? {}) as { jobId?: string; projectId?: string };
     try {
@@ -884,11 +857,16 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "workspace.googleDrive.connect": async ({ params, respond }) => {
-    const { projectId, connectionId } = (params ?? {}) as {
+  "workspace.cloudDrive.connect": async ({ params, respond }) => {
+    const { provider, projectId, connectionId } = (params ?? {}) as {
+      provider?: unknown;
       projectId?: string;
       connectionId?: string;
     };
+    if (!isOAuthProvider(provider)) {
+      respond(false, { error: "invalid_provider", message: "That cloud provider is not supported." });
+      return;
+    }
     if (!projectId?.trim()) {
       respond(false, { error: "project_id_required", message: "Choose a project first." });
       return;
@@ -900,13 +878,13 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       // by identity, so this handler-time configure is idempotent; the module
       // cannot configure at import time because the runtime slot is filled
       // later in boot.
-      configureGoogleWorkspaceDriveRuntime(connections);
-      const result = await connectGoogleDriveForWorkspace(
-        { projectId, ...(connectionId ? { connectionId } : {}) },
+      configureWorkspaceConnectionRuntime(connections);
+      const result = await connectCloudDriveForWorkspace(
+        { provider, projectId, ...(connectionId ? { connectionId } : {}) },
         {
-          readiness: async (input) => await connections.cloudDriveReadiness({ provider: "gdrive", ...input }),
+          readiness: async (input) => await connections.cloudDriveReadiness(input),
           rcloneStatus: workspaceRcloneStatus,
-          connectRemote: workspaceGoogleDriveRemoteConnect,
+          connectRemote: workspaceConnectionRemoteConnect,
           ensureSession: async (sessionKey) => {
             await sessionInput.ensureTarget({ sessionKey });
           },
@@ -917,7 +895,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(true, result);
     } catch (error) {
       respond(false, {
-        error: "workspace_google_drive_connect_failed",
+        error: "workspace_cloud_drive_connect_failed",
         message: parseSyncError(error),
       });
     }

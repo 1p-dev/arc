@@ -700,16 +700,12 @@ export const WorkspaceCloudConnectInput = {
     provider: {
       type: "string",
       enum: OAUTH_PROVIDERS,
-      description: "Cloud storage provider to connect (must show configured: true in workspace_cloud_status).",
+      description: "Cloud storage provider to connect.",
     },
-  },
-} as const;
-
-export const WorkspaceCloudConnectStatusInput = {
-  type: "object",
-  required: ["stateToken"],
-  properties: {
-    stateToken: { type: "string", description: "State token returned by workspace_cloud_connect." },
+    connectionId: {
+      type: "string",
+      description: "The account the user chose, from a choose_account reply. Omit otherwise.",
+    },
   },
 } as const;
 

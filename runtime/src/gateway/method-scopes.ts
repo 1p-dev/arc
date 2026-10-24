@@ -331,8 +331,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "workspace.mount.preflight",
     "workspace.mount.remove",
     "workspace.mount.resync",
-    "workspace.oauth.start",
-    "workspace.oauth.status",
     "workspace.pin",
     "workspace.providers.list",
     "workspace.rclone.status",
@@ -1003,7 +1001,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Starts an owner-facing connection setup turn whose `connections` tool is
     // itself owner-only. A write-only request must not seed an ordinary durable
     // row under the stable setup idempotency key before an owner retries.
-    "workspace.googleDrive.connect",
+    "workspace.cloudDrive.connect",
   ],
 };
 

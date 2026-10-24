@@ -6,9 +6,8 @@
  *   workspace.mount.history  -- recent runs with client-facing status text
  *
  * Moved here from `plugin/src/rpc/workspace-mount-actions.ts` in chunk 08,
- * bodies VERBATIM, alongside the other 38 workspace methods. None of the three
- * needed the plugin runtime, so unlike `workspace.googleDrive.connect` the whole
- * file crossed.
+ * bodies VERBATIM, alongside the other workspace methods. None of the three
+ * needed the plugin runtime, so the whole file crossed.
  *
  * They stayed out of the main workspace module in the plugin to keep two agents
  * off one file, and they stay in their own module here for the same reason: the
