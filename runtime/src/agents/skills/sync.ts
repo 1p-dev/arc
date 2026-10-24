@@ -47,6 +47,8 @@ import {
 } from "../../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
+import { operatorSearchableSkillRoots } from "../../plugins/operator-extensions/skills.js";
+import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { AGENT_SKILL_ROLES, type AgentSkillRole } from "./agent-skill-role.js";
@@ -1417,6 +1419,47 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
 }
 
 /**
+ * Merge the install's operator extension skills into the search index, last,
+ * so an operator skill replaces any universal skill of the same name
+ * (planning/install-extensions). Read in place from the root-owned packages,
+ * which change only with a gateway restart, so there is no cache to keep.
+ * Only a package's `skills/` is searchable; its `skill-data/` children stay
+ * load-only, as the shipped children do.
+ */
+async function mergeOperatorSkillsIntoIndex(): Promise<number> {
+  let merged = 0;
+  for (const root of operatorSearchableSkillRoots(getOperatorExtensions().packages)) {
+    let names: string[];
+    try {
+      names = (await fs.readdir(root, { withFileTypes: true }))
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .toSorted();
+    } catch {
+      continue;
+    }
+    const contents = await Promise.all(names.map((name) => readFileOrNull(path.join(root, name, "SKILL.md"))));
+    for (const [i, name] of names.entries()) {
+      const content = contents[i];
+      if (!content) continue;
+      const entry: SearchableSkill = {
+        name: parseFrontmatterField(content, "name") || name,
+        description: parseFrontmatterField(content, "description") || "",
+        emoji: resolveSkillEmoji(content),
+        tags: parseArrayField(content, "tags"),
+        tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
+        path: path.join(root, name, "SKILL.md"),
+      };
+      const existing = indexState.searchIndex.findIndex((s) => s.name === entry.name && !s.role);
+      if (existing >= 0) indexState.searchIndex[existing] = entry;
+      else indexState.searchIndex.push(entry);
+      merged += 1;
+    }
+  }
+  return merged;
+}
+
+/**
  * Scan `~/.1p/skills/` for NON-bundled skill folders and merge them into
  * the search index. These are forge-installed pack skills (`agent-management.ts`
  * copies a pack's skills here so they are visible) and operator/agent skills
@@ -1826,7 +1869,8 @@ export async function ensureOrchestrationSkills(
   const { orphanCount, customCount } = await bootTime("skills:index-merge", async () => {
     const orphans = await mergeOrphanMainSkillsIntoIndex(retiredNames);
     const customs = await mergeCustomSkillsIntoIndex();
-    if (orphans > 0 || customs > 0) {
+    const operators = await mergeOperatorSkillsIntoIndex();
+    if (orphans > 0 || customs > 0 || operators > 0) {
       rebuildStemIndex();
     }
     return { orphanCount: orphans, customCount: customs };
@@ -1861,7 +1905,8 @@ export async function refreshSkillIndex(
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;
   const orphanCount = await mergeOrphanMainSkillsIntoIndex(retiredNames);
   const customCount = await mergeCustomSkillsIntoIndex();
-  if (orphanCount > 0 || customCount > 0) rebuildStemIndex();
+  const operatorCount = await mergeOperatorSkillsIntoIndex();
+  if (orphanCount > 0 || customCount > 0 || operatorCount > 0) rebuildStemIndex();
   // The OLD loader's per-root memo goes too, which the listing, the per-run
   // skill entries and the env overrides all read (#751). This rebuilt the
   // search index only, so `skills_refresh` could report N skills indexed while

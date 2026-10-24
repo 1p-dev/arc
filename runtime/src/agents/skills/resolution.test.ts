@@ -38,8 +38,14 @@ vi.mock("./agent-skill-role.js", async (importOriginal) => ({
 }));
 
 import { playerOneConfigHomePath, resolvePlayerOneCustomSkillsDir } from "../../canon/paths.js";
+import { setOperatorExtensionsForTest } from "../../plugins/operator-extensions/state.js";
 import { PASSTHROUGH_AGENT_ID } from "../../projects/store.js";
-import { resolveActiveProjectId, resolveSkillWithContext, resolveWorkspaceSkill } from "./resolution.js";
+import {
+  describeSkillLookup,
+  resolveActiveProjectId,
+  resolveSkillWithContext,
+  resolveWorkspaceSkill,
+} from "./resolution.js";
 
 let home: string;
 let previousHome: string | undefined;
@@ -168,5 +174,58 @@ describe("the jail", () => {
       content: "OWN",
       source: "workspace",
     });
+  });
+});
+
+describe("operator extension skills", () => {
+  const install = (root: string) =>
+    setOperatorExtensionsForTest({
+      dirs: [join(root, "..")],
+      packages: [
+        {
+          id: "acme-cloud",
+          version: "1.0.0",
+          gatewayRange: ">=0.0.1",
+          root,
+          prompt: null,
+          skillsDir: join(root, "skills"),
+          skillDataDir: join(root, "skill-data"),
+          hasCode: false,
+          rangeChecked: true,
+        },
+      ],
+      refused: [],
+    });
+
+  afterEach(() => setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] }));
+
+  it("outrank every other source, the active project and the workspace included", async () => {
+    const root = join(home, "operator", "acme-cloud");
+    place(join(root, "skills"), "hosting-help", "OPERATOR");
+    place(join(root, "skill-data"), "hosting-child", "OPERATOR CHILD");
+    place(resolvePlayerOneCustomSkillsDir(), "hosting-help", "CUSTOM");
+    stubs.workspaceHits.set(
+      `${workspace}::hosting-help`,
+      place(join(workspace, "skills"), "hosting-help", "WORKSPACE"),
+    );
+    install(root);
+
+    const hit = await resolveSkillWithContext("hosting-help", { workspaceDir: workspace, agentId: "main" });
+    const child = await resolveSkillWithContext("hosting-child", { agentId: "main" });
+
+    expect(hit).toMatchObject({ content: "OPERATOR", source: "operator/acme-cloud" });
+    expect(child).toMatchObject({ content: "OPERATOR CHILD", source: "operator/acme-cloud" });
+    expect(describeSkillLookup("hosting-help", { agentId: "main" })[0]).toBe(
+      `${join(root, "skills", "hosting-help", "SKILL.md")} (operator/acme-cloud)`,
+    );
+  });
+
+  it("stay out of a jailed agent's reach, as the shared rungs do", async () => {
+    const root = join(home, "operator", "acme-cloud");
+    place(join(root, "skills"), "hosting-help", "OPERATOR");
+    install(root);
+
+    expect(await resolveSkillWithContext("hosting-help", { agentId: "jail", sandbox: true })).toBeNull();
+    expect(await resolveSkillWithContext("hosting-help", { agentId: PASSTHROUGH_AGENT_ID })).toBeNull();
   });
 });

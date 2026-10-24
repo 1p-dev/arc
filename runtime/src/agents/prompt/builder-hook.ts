@@ -14,6 +14,8 @@ import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safe
 import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
+import { renderOperatorPromptBlocks } from "../../plugins/operator-extensions/prompt-section.js";
+import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
@@ -340,6 +342,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
+    // The install's operator extensions (planning/install-extensions): standing
+    // text the host requires of every agent, read once per process, so it is
+    // part of the cached prefix and identical for every agent on the install.
+    const operatorPromptRun = promptFileRun(renderOperatorPromptBlocks(getOperatorExtensions().packages));
+
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
     if (customBase) {
@@ -350,7 +357,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         .filter(Boolean)
         .join("\n\n");
       return {
-        systemPrompt: [updateGateDirective, customBase].filter(Boolean).join("\n\n"),
+        systemPrompt: joinPromptSections([operatorPromptRun, updateGateDirective, customBase]),
         appendFinalSystemContext:
           joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
         ...(diskSafeguardTail ? { appendTrailingModelContext: diskSafeguardTail } : {}),
@@ -658,6 +665,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     const sharedPrefixSections: PromptSection[] = [
       promptFileRun(sharedSkillsPrompt),
+
+      operatorPromptRun, // the host's standing text, the same bytes for every agent
 
       sandboxed ? promptFileRun(roleSpecificSkillsPrompt) : "", // preserve the sandbox kernel before host guidance
 

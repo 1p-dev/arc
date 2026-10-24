@@ -95,6 +95,7 @@ import { configurePermissionRequests } from "../permission-requests/registry.js"
 import { startPlatformLink } from "../platform/platform-link.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
+import { enforceRequiredOperatorExtensions } from "../plugins/operator-extensions/required.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
@@ -1085,6 +1086,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // the plugins and the listener all come after (the 0.3.274 shakedown, ten
     // seconds of route.quarantine_fail_open on an upgraded tenant).
     await bringModelRoutingCurrent({ log });
+    // The host's required operator extensions (planning/install-extensions):
+    // a policy the host ships as a package must be loaded before any agent
+    // can run, so a missing or refused one stops the boot here.
+    enforceRequiredOperatorExtensions();
     // The Player One boot sequence -- the one-shot process side effects that used to
     // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
     // every step keeps its old position ahead of the registration work;

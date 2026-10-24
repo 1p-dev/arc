@@ -42,6 +42,8 @@ import {
   resolvePlayerOneCustomSkillsDir,
   resolvePlayerOneManagedSkillsDir,
 } from "../../canon/paths.js";
+import { operatorSkillLegs } from "../../plugins/operator-extensions/skills.js";
+import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import {
   listProjectSkills,
   readProjectSkillFile,
@@ -211,6 +213,11 @@ export function isSkillName(name: string): boolean {
 
 export function describeSkillLookup(skillName: string, context: SkillResolutionContext): string[] {
   const lines: string[] = [];
+  if (!jailed(context)) {
+    for (const leg of operatorSkillLegs(getOperatorExtensions().packages, skillName)) {
+      lines.push(`${path.join(leg.dir, "SKILL.md")} (${leg.source})`);
+    }
+  }
   const projectId = resolveActiveProjectId(context);
   if (projectId) lines.push(`project ${projectId}: skills/${skillName}/SKILL.md and skill-data/${skillName}/SKILL.md`);
   if (context.workspaceDir) {
@@ -268,6 +275,16 @@ export async function resolveSkillWithContext(
 ): Promise<ResolvedSkill | null> {
   if (!isSkillName(skillName)) return null;
   const { workspaceDir } = context;
+  // The install's operator extensions outrank every other source: a hosted
+  // policy skill must not be shadowed by a project, workspace or custom copy.
+  // Jailed agents never reach them, as they never reach the shared rungs.
+  if (!jailed(context)) {
+    for (const leg of operatorSkillLegs(getOperatorExtensions().packages, skillName)) {
+      const skillFile = path.join(leg.dir, "SKILL.md");
+      const content = await readIfExists(skillFile);
+      if (content) return { dir: leg.dir, skillFile, content, source: leg.source };
+    }
+  }
   const projectId = resolveActiveProjectId(context);
   if (projectId) {
     try {

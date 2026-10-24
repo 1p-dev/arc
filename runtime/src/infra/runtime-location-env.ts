@@ -1,3 +1,4 @@
+import { REQUIRED_EXTENSIONS_ENV } from "../plugins/operator-extensions/env.js";
 import { normalizeEnvVarKey } from "./host-env-security.js";
 
 /**
@@ -68,6 +69,8 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
   "PLAYER_ONE_RAW_STREAM",
   "PLAYER_ONE_CACHE_TRACE",
+  // Which operator extensions the gateway must load (plugins/operator-extensions).
+  REQUIRED_EXTENSIONS_ENV,
   // The home the config home hangs off, and its fallbacks.
   "HOME",
   "USERPROFILE",

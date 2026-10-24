@@ -12,7 +12,7 @@ The shipped extensions live under `runtime/extensions/`, one directory each.
 | `package.json` | for a packaged extension | The `player-one.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
 | `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
 | `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |
-| `skills/` | optional | Skill directories named in the manifest `skills` array, attached to agents only while the extension is enabled. |
+| `skills/` | optional | Skill directories named in the manifest `skills` array. They feed only the older skill loader, whose prompt block the runtime switches off, so `skills_search`, `skills_load` and force-loading do not see them; an operator extension (below) is the way to ship skills that agents use. |
 
 The manifest filename is a canon fact, owned by `runtime/src/canon/plugin-manifest-filename.ts` and reached from the plugins domain through `runtime/src/plugins/manifest.ts`. The loader reads `1p.plugin.json` and no other name.
 
@@ -92,6 +92,22 @@ Eighty-two directories, of which eighty are extensions and two hold shared helpe
 | Runtime services and commands | 8 | Sandbox and harness backends, device pairing, voice commands, diagnostics. |
 
 Extensions are configured by asking the assistant, which drives the same runtime methods the Admin pages use; Admin > Communications and Admin > Providers (`/admin/providers`) are where the result is checked. The `plugins` CLI group lists, inspects, enables, disables, installs and updates them.
+
+## Operator extensions
+
+Whoever runs an install can customise it with operator extensions: packages in an operator folder that load on every boot and that the tenant cannot switch off. The plan, with the decisions behind it, is `planning/install-extensions/PLAN.md`; the code is `runtime/src/plugins/operator-extensions/`.
+
+| | |
+|---|---|
+| Folder | `/etc/1p/extensions` by default. `PLAYER_ONE_OPERATOR_EXTENSION_DIRS` (a path list) replaces it. |
+| Package | One folder: `1p.plugin.json` with `id`, `version` and `gateway` (a semver range of gateway versions), plus any of `prompt.md`, `skills/` and `skill-data/`. The layout is fixed; the manifest names no paths. |
+| Trust | The folder, the package and every file in it owned by root and writable by nobody else. A symlink, a hard link or anything but plain files and folders refuses the whole package. |
+| Prompt | Each package's `prompt.md` (8 KiB at most) is added by core to every agent's shared system prompt as `## <id>/prompt.md`, in id order, after the shared force-loaded skills. It is part of the cached prefix, so it is byte-identical for every agent and changes only when the package does. It also leads a custom base prompt. |
+| Skills | `skills/` entries are searchable and loadable; `skill-data/` entries are loadable only. An operator skill outranks every other source for the same name, the active project and the workspace included. Jailed agents do not reach them. |
+| Required | `PLAYER_ONE_REQUIRED_EXTENSIONS` lists ids the gateway refuses to start without (`evt=operator-extension-required-missing`). |
+| Code | Not loaded from operator packages yet; a package that carries an entry module logs `evt=operator-extension-code-not-loaded`. |
+
+Both variables are host-only (`runtime/src/infra/runtime-location-env.ts`), so `1p.json` `env.vars` and the state-dir `.env` cannot set them. Every load and refusal logs a line: `evt=operator-extension-loaded` and `evt=operator-extension-refused` with the path and the reason.
 
 ## Testing one
 

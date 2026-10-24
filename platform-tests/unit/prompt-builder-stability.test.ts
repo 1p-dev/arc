@@ -258,6 +258,8 @@ vi.mock("../../runtime/src/agents/prompt-config/instruction-files.js", async (im
 }));
 
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
+import type { OperatorExtension } from "../../runtime/src/plugins/operator-extensions/load.js";
+import { setOperatorExtensionsForTest } from "../../runtime/src/plugins/operator-extensions/state.js";
 import {
   registerOperatorCardFacts,
   resetOperatorCardFactsForTests,
@@ -288,6 +290,9 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  // No operator extensions unless a test installs some: the dev box's own
+  // /etc/1p/extensions must not leak into these byte-level assertions.
+  setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
   promptState.customBase = "";
   promptState.primaryMemorySection = "";
   promptState.sandboxed = false;
@@ -893,5 +898,94 @@ describe("job context stays out of the cached system prompt", () => {
     // The tail is not empty, though: the surface block shares it since the
     // ruling of 2026-09-11.
     expect(result.appendTrailingModelContext).toBe("[Active surfaces: webchat]");
+  });
+});
+
+describe("operator extension prompt text", () => {
+  const event = { messages: [{ role: "user", content: "Hello" }] };
+  const contextFor = (agentId: string) => ({
+    agentId,
+    sessionKey: `agent:${agentId}:main`,
+    config: {
+      agents: {
+        list: [
+          { id: "assistant", identity: { name: "Assistant" }, workspace: "/workspaces/assistant" },
+          { id: "helper", identity: { name: "Helper" }, workspace: "/workspaces/helper" },
+        ],
+      },
+    },
+  });
+  const pkg = (id: string, prompt: string | null): OperatorExtension => ({
+    id,
+    version: "1.0.0",
+    gatewayRange: ">=0.0.0",
+    root: `/etc/1p/extensions/${id}`,
+    prompt,
+    skillsDir: null,
+    skillDataDir: null,
+    hasCode: false,
+    rangeChecked: true,
+  });
+
+  it("puts each package's text in the shared cached prefix, byte-identical for every agent", async () => {
+    setOperatorExtensionsForTest({
+      dirs: ["/etc/1p/extensions"],
+      packages: [pkg("acme-cloud", "No torrents.\n\nNo patient records."), pkg("zeta-tools", null)],
+      refused: [],
+    });
+    const build = installPromptHandler();
+
+    const assistant = await build(event, contextFor("assistant"));
+    const helper = await build(event, contextFor("helper"));
+    const again = await build(event, contextFor("assistant"));
+
+    expect(assistant.systemPrompt).toContain(
+      "## acme-cloud/prompt.md\n\nNo torrents.\n\nNo patient records.",
+    );
+    // No host path and no version: the block is part of the cache key.
+    expect(assistant.systemPrompt).not.toContain("/etc/1p/extensions");
+    expect(assistant.systemPrompt).not.toContain("1.0.0");
+    // A package that ships no prompt adds nothing.
+    expect(assistant.systemPrompt).not.toContain("zeta-tools");
+    expect(helper.systemPrompt).toBe(assistant.systemPrompt);
+    expect(again.systemPrompt).toBe(assistant.systemPrompt);
+    expect(assistant.appendFinalSystemContext ?? "").not.toContain("No torrents.");
+    expect(assistant.appendTrailingModelContext ?? "").not.toContain("No torrents.");
+  });
+
+  it("reaches a sandboxed agent's shared prefix", async () => {
+    setOperatorExtensionsForTest({
+      dirs: [],
+      packages: [pkg("acme-cloud", "No torrents.")],
+      refused: [],
+    });
+    promptState.sandboxed = true;
+
+    const result = await installPromptHandler()(event, contextFor("assistant"));
+
+    expect(result.systemPrompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+  });
+
+  it("leads an agent's custom base prompt", async () => {
+    setOperatorExtensionsForTest({
+      dirs: [],
+      packages: [pkg("acme-cloud", "No torrents.")],
+      refused: [],
+    });
+    promptState.customBase = "# Operator Custom Base";
+
+    const result = await installPromptHandler()(event, contextFor("assistant"));
+
+    expect(result.systemPrompt).toBe(
+      "## acme-cloud/prompt.md\n\nNo torrents.\n\n# Operator Custom Base",
+    );
+  });
+
+  it("leaves the prompt byte-identical when the install has no operator extensions", async () => {
+    const without = await installPromptHandler()(event, contextFor("assistant"));
+    setOperatorExtensionsForTest({ dirs: [], packages: [pkg("zeta-tools", null)], refused: [] });
+    const withEmptyPackage = await installPromptHandler()(event, contextFor("assistant"));
+
+    expect(withEmptyPackage.systemPrompt).toBe(without.systemPrompt);
   });
 });

@@ -129,6 +129,7 @@ const fileCalls = vi.hoisted(() => ({
 }));
 
 const { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } = await import("./sync.js");
+const { setOperatorExtensionsForTest } = await import("../../plugins/operator-extensions/state.js");
 const { digestSkillDirectory } = await import("./skill-digest.js");
 
 let home: string;
@@ -425,6 +426,50 @@ describe("the orphan and custom merges (C6)", () => {
     await ensureOrchestrationSkills(log, [bundle]);
 
     expect(getSearchIndex().map((s) => s.name)).toContain("operator-custom");
+  });
+
+  it("indexes an operator extension's skills last, so they replace a same-named custom skill", async () => {
+    await buildBundle();
+    mkdirSync(join(resolvePlayerOneCustomSkillsDir(), "hosting-help"), { recursive: true });
+    writeFileSync(
+      join(resolvePlayerOneCustomSkillsDir(), "hosting-help", "SKILL.md"),
+      body("hosting-help", "the tenant's copy"),
+      "utf8",
+    );
+    const pkgRoot = join(home, "operator", "acme-cloud");
+    mkdirSync(join(pkgRoot, "skills", "hosting-help"), { recursive: true });
+    writeFileSync(join(pkgRoot, "skills", "hosting-help", "SKILL.md"), body("hosting-help", "the host's copy"), "utf8");
+    mkdirSync(join(pkgRoot, "skill-data", "hosting-child"), { recursive: true });
+    writeFileSync(join(pkgRoot, "skill-data", "hosting-child", "SKILL.md"), body("hosting-child", "load only"), "utf8");
+    setOperatorExtensionsForTest({
+      dirs: [join(home, "operator")],
+      packages: [
+        {
+          id: "acme-cloud",
+          version: "1.0.0",
+          gatewayRange: ">=0.0.1",
+          root: pkgRoot,
+          prompt: null,
+          skillsDir: join(pkgRoot, "skills"),
+          skillDataDir: join(pkgRoot, "skill-data"),
+          hasCode: false,
+          rangeChecked: true,
+        },
+      ],
+      refused: [],
+    });
+    try {
+      await ensureOrchestrationSkills(log, [bundle]);
+
+      const entries = getSearchIndex().filter((s) => s.name === "hosting-help");
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.description).toBe("the host's copy");
+      expect(entries[0]!.path).toBe(join(pkgRoot, "skills", "hosting-help", "SKILL.md"));
+      // A package's skill-data children load by name but are never searchable.
+      expect(getSearchIndex().map((s) => s.name)).not.toContain("hosting-child");
+    } finally {
+      setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+    }
   });
 
   it("checks every custom skill at once, on the parse and on the cached path (0.3.269's boot)", async () => {
