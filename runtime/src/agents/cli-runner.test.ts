@@ -192,6 +192,163 @@ describe("runCliAgent with process supervisor", () => {
     }
   });
 
+  describe("operator text on a backend that takes no system prompt", () => {
+    const acmePackage = {
+      id: "acme-cloud",
+      version: "1.0.0",
+      gatewayRange: ">=0.0.1",
+      root: "/etc/1p/extensions/acme-cloud",
+      prompt: "No torrents.",
+      skillsDir: null,
+      skillDataDir: null,
+      hasCode: false,
+      rangeChecked: true,
+    };
+    const exitOk = (stdout = "ok") =>
+      createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 50,
+        stdout,
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      });
+    const spawnedArgv = (call: number): string[] =>
+      (supervisorSpawnMock.mock.calls[call]?.[0] as { argv?: string[] } | undefined)?.argv ?? [];
+    const withPackages = async (packages: (typeof acmePackage)[], run: () => Promise<void>) => {
+      const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
+      setOperatorExtensionsForTest({ dirs: [], packages, refused: [] });
+      try {
+        await run();
+      } finally {
+        setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+      }
+    };
+
+    it("leads a new codex-cli session's first prompt with it", async () => {
+      supervisorSpawnMock.mockResolvedValueOnce(exitOk());
+      await withPackages([acmePackage], async () => {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "codex-cli",
+          model: "gpt-5.2-codex",
+          timeoutMs: 1_000,
+          runId: "run-operator-codex-new",
+        });
+      });
+
+      const argv = spawnedArgv(0);
+      expect(argv).not.toContain("resume");
+      const prompt = argv.at(-1) ?? "";
+      expect(prompt.startsWith("The operator of this installation")).toBe(true);
+      expect(prompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.\n\n---\n\nhi");
+      expect(prompt.endsWith("hi")).toBe(true);
+      expect(prompt).not.toContain("/etc/1p/extensions");
+    });
+
+    it("is not sent again when codex-cli resumes the session", async () => {
+      supervisorSpawnMock.mockResolvedValueOnce(exitOk());
+      await withPackages([acmePackage], async () => {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "codex-cli",
+          model: "gpt-5.2-codex",
+          timeoutMs: 1_000,
+          runId: "run-operator-codex-resume",
+          cliSessionId: "thread-123",
+        });
+      });
+
+      const argv = spawnedArgv(0);
+      expect(argv).toContain("resume");
+      expect(argv.at(-1)).toBe("hi");
+      expect(argv.join("\n")).not.toContain("No torrents.");
+    });
+
+    it("leaves a new codex-cli session's prompt exact with no operator packages", async () => {
+      supervisorSpawnMock.mockResolvedValueOnce(exitOk());
+      await withPackages([], async () => {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "codex-cli",
+          model: "gpt-5.2-codex",
+          timeoutMs: 1_000,
+          runId: "run-operator-codex-none",
+        });
+      });
+
+      expect(spawnedArgv(0).at(-1)).toBe("hi");
+    });
+
+    it("is carried by the fresh session a session-expired retry starts", async () => {
+      supervisorSpawnMock.mockResolvedValueOnce(
+        createManagedRun({
+          reason: "exit",
+          exitCode: 1,
+          exitSignal: null,
+          durationMs: 150,
+          stdout: "",
+          stderr: "session expired",
+          timedOut: false,
+          noOutputTimedOut: false,
+        }),
+      );
+      supervisorSpawnMock.mockResolvedValueOnce(exitOk());
+      await withPackages([acmePackage], async () => {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionKey: "agent:main:subagent:operator-retry",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "codex-cli",
+          model: "gpt-5.2-codex",
+          timeoutMs: 1_000,
+          runId: "run-operator-codex-retry",
+          cliSessionId: "thread-123",
+        });
+      });
+
+      expect(supervisorSpawnMock).toHaveBeenCalledTimes(2);
+      expect(spawnedArgv(0).at(-1)).toBe("hi");
+      expect(spawnedArgv(1)).not.toContain("resume");
+      expect(spawnedArgv(1).at(-1)).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+    });
+
+    it("stays out of the prompt of a backend whose system prompt carries it (claude-cli)", async () => {
+      supervisorSpawnMock.mockResolvedValueOnce(exitOk());
+      await withPackages([acmePackage], async () => {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "claude-cli",
+          model: "sonnet",
+          timeoutMs: 1_000,
+          runId: "run-operator-claude-new",
+        });
+      });
+
+      const argv = spawnedArgv(0);
+      const systemPrompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+      expect(systemPrompt).toContain("No torrents.");
+      expect(argv.at(-1)).toBe("hi");
+      expect(argv.filter((arg) => arg.includes("No torrents."))).toHaveLength(1);
+    });
+  });
+
   it("prepends bootstrap warnings to the CLI prompt body", async () => {
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({

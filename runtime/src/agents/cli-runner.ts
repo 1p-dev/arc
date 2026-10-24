@@ -6,6 +6,7 @@ import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { prependOperatorPrompt } from "../plugins/operator-extensions/first-prompt.js";
 import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
@@ -156,7 +157,7 @@ export async function runCliAgent(params: {
 
   // The host's operator extensions (planning/install-extensions) lead, as they
   // lead every embedded agent's prompt. A backend that takes no system prompt
-  // (no systemPromptArg) does not receive them.
+  // (no systemPromptArg) gets them on a new session's first prompt instead.
   const extraSystemPrompt = [
     renderOperatorPromptBlocks(getOperatorExtensions().packages),
     params.extraSystemPrompt?.trim(),
@@ -267,6 +268,11 @@ export async function runCliAgent(params: {
     let prompt = prependBootstrapPromptWarning(params.prompt, bootstrapPromptWarning.lines, {
       preserveExactPrompt: heartbeatPrompt,
     });
+    // A new session the system prompt cannot reach (codex-cli) is sent the
+    // operator text on its first prompt; a resume already has it in history.
+    if (isNew && !systemPromptArg) {
+      prompt = prependOperatorPrompt(prompt, getOperatorExtensions().packages);
+    }
     if (params.images && params.images.length > 0) {
       const imagePayload = await writeCliImages(params.images);
       imagePaths = imagePayload.paths;

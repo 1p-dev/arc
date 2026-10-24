@@ -84,6 +84,16 @@ export type SessionAcpMeta = {
    * (old tracker #852). Absent when the agent names none.
    */
   currentModel?: string;
+  /**
+   * The install's operator text (planning/install-extensions) has not reached
+   * this harness session yet, so the next turn leads with it. Set when Player
+   * One starts a fresh harness session while operator packages carry prompt
+   * text (a resume that fell back to another harness session included), and
+   * cleared once a turn carrying it reached the harness. A oneshot
+   * session keeps it set, because each of its turns starts a fresh harness
+   * session. Absent otherwise, and always absent with no operator packages.
+   */
+  operatorPromptPending?: true;
 };
 
 export type AcpSessionRuntimeOptions = {
