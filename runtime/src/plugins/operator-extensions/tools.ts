@@ -23,7 +23,8 @@
  *  - a definition without a description, which the catalogue cannot hold, or
  *    a factory that needs a real run context to answer the probe.
  * Optional tools keep their ordinary meaning (built only for an allowlist that
- * names them) and are neither recorded nor granted.
+ * names them) and are neither recorded nor granted; each is reported as a
+ * warning, so the operator sees why it reaches no agent by default.
  */
 
 import { JAIL_FLOOR } from "../../agents/sandbox/jail-floor.js";
@@ -90,12 +91,9 @@ export function recordOperatorTool(params: {
   source: string;
   pushDiagnostic: (diagnostic: PluginDiagnostic) => void;
 }): void {
-  if (params.optional) {
-    return;
-  }
-  const refuse = (tool: string, reason: string) => {
+  const refuse = (tool: string, reason: string, level: PluginDiagnostic["level"] = "error") => {
     const message = `operator tool refused (${params.packageId}): ${tool}: ${reason}`;
-    params.pushDiagnostic({ level: "error", pluginId: params.packageId, source: params.source, message });
+    params.pushDiagnostic({ level, pluginId: params.packageId, source: params.source, message });
     const key = `${params.packageId}:${tool}:${reason}`;
     if (!reported.has(key)) {
       reported.add(key);
@@ -106,6 +104,20 @@ export function recordOperatorTool(params: {
     }
   };
 
+  if (params.optional) {
+    const names = (probe(params.factory) ?? []).map((def) => {
+      const name = typeof def?.name === "string" ? def.name : "";
+      return isOperatorToolName(name) ? name : JSON.stringify(name.slice(0, 80));
+    });
+    for (const name of names.length > 0 ? names : ["-"]) {
+      refuse(
+        name,
+        "an optional tool is neither recorded nor granted; it is built only for an allow list that names it",
+        "warn",
+      );
+    }
+    return;
+  }
   const pkg = getOperatorExtensions().packages.find((candidate) => candidate.id === params.packageId);
   if (!pkg) {
     refuse("-", "not a loaded operator package");

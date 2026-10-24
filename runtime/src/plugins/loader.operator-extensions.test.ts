@@ -303,7 +303,7 @@ describe("an operator package's tools", () => {
     ]);
   });
 
-  it("are not recorded or granted when optional, or when the factory needs a real run to answer", () => {
+  it("are not recorded or granted when optional (a warning says so), or when the factory needs a real run to answer", () => {
     const root = writeToolPackage("acme-cloud", [
       { name: "acme_optional", optional: true },
       { name: "acme_needs_run", throwsOnProbe: true },
@@ -316,8 +316,12 @@ describe("an operator package's tools", () => {
     expect(getTool("acme_optional")).toBeUndefined();
     expect(operatorToolClaim("acme_needs_run")).toBeUndefined();
     expect(diagnosticsOf(registry, "acme-cloud")).toEqual([
+      "operator tool refused (acme-cloud): acme_optional: an optional tool is neither recorded nor granted; it is built only for an allow list that names it",
       "operator tool refused (acme-cloud): -: the tool factory returned no definition for the registry probe",
     ]);
+    expect(registry.diagnostics.find((diag) => diag.message.includes("acme_optional: an optional tool"))?.level).toBe(
+      "warn",
+    );
   });
 
   it("stay claimed, unchanged, across a second load in the same process", () => {
