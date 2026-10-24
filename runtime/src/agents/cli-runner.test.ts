@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { HOST_RULES_FRAME } from "../plugins/operator-extensions/first-prompt.js";
 import { makeAbortReason } from "./abort-reason.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
@@ -245,7 +246,8 @@ describe("runCliAgent with process supervisor", () => {
       const argv = spawnedArgv(0);
       expect(argv).not.toContain("resume");
       const prompt = argv.at(-1) ?? "";
-      expect(prompt.startsWith("The operator of this installation")).toBe(true);
+      expect(prompt.startsWith(HOST_RULES_FRAME)).toBe(true);
+      expect(prompt.indexOf("## nano-guard/SKILL.md")).toBeLessThan(prompt.indexOf("## acme-cloud/prompt.md"));
       expect(prompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.\n\n---\n\nhi");
       expect(prompt.endsWith("hi")).toBe(true);
       expect(prompt).not.toContain("/etc/1p/extensions");
@@ -273,7 +275,7 @@ describe("runCliAgent with process supervisor", () => {
       expect(argv.join("\n")).not.toContain("No torrents.");
     });
 
-    it("leaves a new codex-cli session's prompt exact with no operator packages", async () => {
+    it("sends a new codex-cli session the guard alone with no operator packages", async () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([], async () => {
         await runCliAgent({
@@ -288,7 +290,10 @@ describe("runCliAgent with process supervisor", () => {
         });
       });
 
-      expect(spawnedArgv(0).at(-1)).toBe("hi");
+      const sent = spawnedArgv(0).at(-1) ?? "";
+      expect(sent).toContain("## nano-guard/SKILL.md");
+      expect(sent).not.toContain("prompt.md");
+      expect(sent.endsWith("\n\n---\n\nhi")).toBe(true);
     });
 
     it("is carried by the fresh session a session-expired retry starts", async () => {

@@ -25,20 +25,7 @@ import { isWithin } from "../../canon/paths.js";
 // Moved out of `plugin/src/skills-prompt-builder.ts` by plugin-migration chunk 22, body verbatim.
 import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "../prompt-config/config.js";
 import type { ResolvedSkillVisibility } from "../skills/visibility.js";
-import { joinPromptFileBlocks, renderPromptFileBlock } from "./file-blocks.js";
-
-/**
- * Strip YAML frontmatter from a SKILL.md file, returning only the body.
- */
-function stripFrontmatter(content: string): string {
-  // Normalise CRLF → LF (files scp'd from Windows may have \r\n)
-  const norm = content.replace(/\r\n/g, "\n");
-  const match = norm.match(/^---\n[\s\S]*?\n---\n*/);
-  if (match) {
-    return norm.slice(match[0].length).trim();
-  }
-  return norm.trim();
-}
+import { joinPromptFileBlocks, renderPromptFileBlock, stripFrontmatter } from "./file-blocks.js";
 
 /**
  * Build the force-loaded content block. Each skill renders as its own file

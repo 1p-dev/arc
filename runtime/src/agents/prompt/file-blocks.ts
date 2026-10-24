@@ -14,6 +14,19 @@
  * is a setext H2, and directly at the start of a block is frontmatter.
  */
 
+/**
+ * Strip YAML frontmatter from a SKILL.md file, returning only the body.
+ */
+export function stripFrontmatter(content: string): string {
+  // Normalise CRLF → LF (files scp'd from Windows may have \r\n)
+  const norm = content.replace(/\r\n/g, "\n");
+  const match = norm.match(/^---\n[\s\S]*?\n---\n*/);
+  if (match) {
+    return norm.slice(match[0].length).trim();
+  }
+  return norm.trim();
+}
+
 /** Divides two consecutive file blocks. */
 export const PROMPT_FILE_SEPARATOR = "---";
 

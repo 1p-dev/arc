@@ -6,7 +6,7 @@ import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { withTimeout } from "../../infra/timeout.js";
-import { prependOperatorPrompt } from "../../plugins/operator-extensions/first-prompt.js";
+import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
@@ -866,7 +866,7 @@ export class AcpSessionManager {
               }
               for await (const event of runtime.runTurn({
                 handle,
-                text: carriesOperatorPrompt ? prependOperatorPrompt(input.text, operatorPackages) : input.text,
+                text: carriesOperatorPrompt ? prependHostRules(input.text, operatorPackages) : input.text,
                 attachments: input.attachments,
                 mode: input.mode,
                 requestId: input.requestId,

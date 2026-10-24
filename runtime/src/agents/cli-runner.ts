@@ -6,7 +6,7 @@ import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { prependOperatorPrompt } from "../plugins/operator-extensions/first-prompt.js";
+import { prependHostRules } from "../plugins/operator-extensions/first-prompt.js";
 import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
@@ -271,7 +271,7 @@ export async function runCliAgent(params: {
     // A new session the system prompt cannot reach (codex-cli) is sent the
     // operator text on its first prompt; a resume already has it in history.
     if (isNew && !systemPromptArg) {
-      prompt = prependOperatorPrompt(prompt, getOperatorExtensions().packages);
+      prompt = prependHostRules(prompt, getOperatorExtensions().packages);
     }
     if (params.images && params.images.length > 0) {
       const imagePayload = await writeCliImages(params.images);

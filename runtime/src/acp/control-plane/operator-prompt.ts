@@ -1,17 +1,18 @@
 /**
- * When an ACP coding harness is sent the install's operator text
- * (planning/install-extensions, open question 2).
+ * When an ACP coding harness is sent the host's rules: the install-neutral
+ * guard and the operator packages' text (planning/install-extensions, open
+ * question 2).
  *
- * A harness runs its own agent loop with its own system prompt, so the
- * operator text leads the first prompt of every harness session Player One
- * starts (prependOperatorPrompt). The harness keeps that prompt in its own
+ * A harness runs its own agent loop with its own system prompt, so the rules
+ * lead the first prompt of every harness session Player One starts
+ * (prependHostRules). The harness keeps that prompt in its own
  * history, which a reconnect or a resume replays, so later turns are not sent
  * it again. `acp.operatorPromptPending` carries "the next turn reaches a
  * harness session that has not had it" across turns and gateway restarts.
  */
 
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
-import { hasOperatorPrompt } from "../../plugins/operator-extensions/first-prompt.js";
+import { hasHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
 import type { AcpRuntimeHandle } from "../runtime/types.js";
 
@@ -32,7 +33,7 @@ export function operatorPromptOnInit(params: {
   resumed: boolean;
   packages: readonly OperatorExtension[];
 }): OperatorPromptPendingField {
-  return operatorPromptPendingField(!params.resumed && hasOperatorPrompt(params.packages));
+  return operatorPromptPendingField(!params.resumed && hasHostRules(params.packages));
 }
 
 /**
@@ -54,7 +55,7 @@ export function operatorPromptOnEnsure(params: {
     params.ensured.backendSessionId?.trim() !== failed &&
     params.ensured.agentSessionId?.trim() !== failed;
   return operatorPromptPendingField(
-    params.previous.operatorPromptPending === true || (replaced && hasOperatorPrompt(params.packages)),
+    params.previous.operatorPromptPending === true || (replaced && hasHostRules(params.packages)),
   );
 }
 
@@ -73,7 +74,7 @@ export function operatorPromptPendingAfterTurn(params: {
   delivered: boolean;
   packages: readonly OperatorExtension[];
 }): boolean | undefined {
-  if (params.mode === "oneshot" && hasOperatorPrompt(params.packages)) {
+  if (params.mode === "oneshot" && hasHostRules(params.packages)) {
     return true;
   }
   if (params.carried && params.delivered) {

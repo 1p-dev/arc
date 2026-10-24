@@ -50,7 +50,7 @@ vi.mock("../runtime/registry.js", async (importOriginal) => ({
 
 let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
 let setOperatorExtensionsForTest: typeof import("../../plugins/operator-extensions/state.js").setOperatorExtensionsForTest;
-let prependOperatorPrompt: typeof import("../../plugins/operator-extensions/first-prompt.js").prependOperatorPrompt;
+let prependHostRules: typeof import("../../plugins/operator-extensions/first-prompt.js").prependHostRules;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:codex:acp:operator-1";
@@ -131,13 +131,6 @@ function pending(): boolean {
   return hoisted.store.get(KEY)?.acp?.operatorPromptPending === true;
 }
 
-function expectNothingStored(): void {
-  expect(hoisted.writes.length).toBeGreaterThan(0);
-  for (const write of hoisted.writes) {
-    expect(Object.keys(write)).not.toContain("operatorPromptPending");
-  }
-}
-
 /**
  * A harness whose stored session cannot be resumed (its home did not survive a
  * pod roll): `resumeSessionId` fails, and the plain ensure returns
@@ -164,7 +157,7 @@ describe("ACP harness sessions and the operator text", () => {
     vi.resetModules();
     ({ AcpSessionManager } = await import("./manager.js"));
     ({ setOperatorExtensionsForTest } = await import("../../plugins/operator-extensions/state.js"));
-    ({ prependOperatorPrompt } = await import("../../plugins/operator-extensions/first-prompt.js"));
+    ({ prependHostRules } = await import("../../plugins/operator-extensions/first-prompt.js"));
     hoisted.store.clear();
     hoisted.writes.length = 0;
     hoisted.requireAcpRuntimeBackendMock.mockReset();
@@ -184,7 +177,7 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "fix the test");
     await turn(manager, "now the docs");
 
-    expect(runtime.sent).toEqual([prependOperatorPrompt("fix the test", [acmePackage]), "now the docs"]);
+    expect(runtime.sent).toEqual([prependHostRules("fix the test", [acmePackage]), "now the docs"]);
     expect(runtime.sent[0]).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
     expect(runtime.sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
     expect(pending()).toBe(false);
@@ -207,7 +200,7 @@ describe("ACP harness sessions and the operator text", () => {
     expect(runtime.sent).toEqual(["carry on"]);
   });
 
-  it("changes nothing, sent or stored, with no operator packages", async () => {
+  it("sends the guard alone on a fresh session's first turn with no operator packages", async () => {
     withPackages([]);
     const runtime = useRuntime();
     const manager = new AcpSessionManager();
@@ -215,11 +208,13 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "fix the test");
     await turn(manager, "now the docs");
 
-    expect(runtime.sent).toEqual(["fix the test", "now the docs"]);
-    expectNothingStored();
+    expect(runtime.sent).toEqual([prependHostRules("fix the test", []), "now the docs"]);
+    expect(runtime.sent[0]).toContain("## nano-guard/SKILL.md");
+    expect(runtime.sent[0]).not.toContain("prompt.md");
+    expect(pending()).toBe(false);
   });
 
-  it("changes nothing, sent or stored, for a oneshot session with no operator packages", async () => {
+  it("sends the guard on every turn of a oneshot session with no operator packages", async () => {
     withPackages([]);
     const runtime = useRuntime();
     const manager = new AcpSessionManager();
@@ -227,8 +222,7 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual(["first", "second"]);
-    expectNothingStored();
+    expect(runtime.sent).toEqual([prependHostRules("first", []), prependHostRules("second", [])]);
   });
 
   it("keeps it for the next turn when the caller aborts before the harness was sent the turn", async () => {
@@ -255,7 +249,7 @@ describe("ACP harness sessions and the operator text", () => {
     expect(pending()).toBe(true);
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependOperatorPrompt("second", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules("second", [acmePackage])]);
     expect(pending()).toBe(false);
   });
 
@@ -273,8 +267,8 @@ describe("ACP harness sessions and the operator text", () => {
 
     expect(runtime.ensureSession.mock.calls.some(([input]) => input.resumeSessionId === "acpx-session-1")).toBe(true);
     expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("second", [acmePackage]),
+      prependHostRules("first", [acmePackage]),
+      prependHostRules("second", [acmePackage]),
       "third",
     ]);
   });
@@ -287,10 +281,10 @@ describe("ACP harness sessions and the operator text", () => {
 
     await turn(new AcpSessionManager(), "second");
 
-    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage]), "second"]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), "second"]);
   });
 
-  it("changes nothing, sent or stored, on the resume fallback with no operator packages", async () => {
+  it("sends the guard again to the session a failed resume falls back to, with no operator packages", async () => {
     withPackages([]);
     const runtime = useRuntime();
     failResumes(runtime);
@@ -298,8 +292,7 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(new AcpSessionManager(), "first");
     await turn(new AcpSessionManager(), "second");
 
-    expect(runtime.sent).toEqual(["first", "second"]);
-    expectNothingStored();
+    expect(runtime.sent).toEqual([prependHostRules("first", []), prependHostRules("second", [])]);
   });
 
   it("sends it again after a first turn that failed before any output, then stops", async () => {
@@ -316,8 +309,8 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "third");
 
     expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("second", [acmePackage]),
+      prependHostRules("first", [acmePackage]),
+      prependHostRules("second", [acmePackage]),
       "third",
     ]);
   });
@@ -335,7 +328,7 @@ describe("ACP harness sessions and the operator text", () => {
     expect(pending()).toBe(false);
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage]), "second"]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), "second"]);
   });
 
   it("carries it on the fresh-handle retry of an early acpx exit", async () => {
@@ -348,10 +341,7 @@ describe("ACP harness sessions and the operator text", () => {
 
     await turn(manager, "first");
 
-    expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("first", [acmePackage]),
-    ]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("first", [acmePackage])]);
     expect(pending()).toBe(false);
   });
 
@@ -364,7 +354,7 @@ describe("ACP harness sessions and the operator text", () => {
 
     // The restarted manager re-ensured the handle and rewrote the meta before the turn.
     expect(runtime.ensureSession).toHaveBeenCalledTimes(2);
-    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage])]);
     expect(pending()).toBe(false);
   });
 
@@ -380,10 +370,7 @@ describe("ACP harness sessions and the operator text", () => {
     expect(pending()).toBe(true);
     await turn(restarted, "second");
 
-    expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("second", [acmePackage]),
-    ]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("second", [acmePackage])]);
   });
 
   it("survives the runtime-option, mode and status rewrites of the meta before the first turn", async () => {
@@ -404,7 +391,7 @@ describe("ACP harness sessions and the operator text", () => {
     expect(pending()).toBe(true);
 
     await turn(manager, "first");
-    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage])]);
   });
 
   it("arms it again when a binding resets its session in place", async () => {
@@ -418,8 +405,8 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "after reset");
 
     expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("after reset", [acmePackage]),
+      prependHostRules("first", [acmePackage]),
+      prependHostRules("after reset", [acmePackage]),
     ]);
   });
 
@@ -430,7 +417,7 @@ describe("ACP harness sessions and the operator text", () => {
 
     await turn(manager, "change course", "steer");
 
-    expect(runtime.sent).toEqual([prependOperatorPrompt("change course", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules("change course", [acmePackage])]);
   });
 
   it("leads every turn of a oneshot session, whose harness session closes after each turn", async () => {
@@ -441,10 +428,7 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([
-      prependOperatorPrompt("first", [acmePackage]),
-      prependOperatorPrompt("second", [acmePackage]),
-    ]);
+    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("second", [acmePackage])]);
   });
 
   it("spares a resumed oneshot session's first turn, then leads the fresh ones after it", async () => {
@@ -461,6 +445,6 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual(["first", prependOperatorPrompt("second", [acmePackage])]);
+    expect(runtime.sent).toEqual(["first", prependHostRules("second", [acmePackage])]);
   });
 });
