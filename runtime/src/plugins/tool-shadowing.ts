@@ -6,6 +6,11 @@
  * renamed `oc_*` tools) the full list is filtered here before any policy runs.
  * Without this the turn filter's last-wins map kept the plugin's copy, and
  * the jail ceiling, which admits by name, let it reach a sandboxed agent.
+ *
+ * An operator package's claim on a name a core tool turns out to hold is
+ * withdrawn by the next filter a run applies
+ * (operator-extensions/tool-names.ts), whether or not the package's copy was
+ * built beside it.
  */
 
 import type { AnyAgentTool } from "../agents/tools/common.js";

@@ -54,6 +54,7 @@ import { createFlushModelCachesTool, registerModelCacheFlushMethod } from "../..
 // Misc glue (cache primers + dynamic tools + site settings)
 import { loadToolConfigCache } from "../../agents/tools/registry/agent-tool-config.js";
 import { recordPluginTool } from "../../agents/tools/registry/catalog.js";
+import { registryProbeContext } from "../../agents/tools/registry/probe-context.js";
 // The sessions domain is runtime-owned (runtime src/sessions, src/chat-catalog,
 // src/agents/tools/sessions); the plugin still registers its hooks and tools
 // and starts its reaper, through the migration seam, until chunks 22 and 23
@@ -335,7 +336,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // same tool is one registration (core-registrations.ts).
   {
     const origRegisterTool = api.registerTool.bind(api) as (factory: CoreToolFactory, key?: string) => void;
-    const stubCtx = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+    const stubCtx = registryProbeContext();
     api.registerTool = (factory: CoreToolFactory) => {
       let key: string | undefined;
       try {

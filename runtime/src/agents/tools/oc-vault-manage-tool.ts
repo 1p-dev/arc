@@ -55,6 +55,7 @@ import {
   VAULT_REF_SCHEMA,
 } from "./oc-vault-manage-tool.params.js";
 import { errorResult, invalidRequest, jsonResult } from "./oc-vault-manage-tool.results.js";
+import { REGISTRY_PROBE_AGENT_ID } from "./registry/probe-context.js";
 
 type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
@@ -79,7 +80,7 @@ function capabilityCatalogue(): Array<{ id: VaultCapabilityId; label: string }> 
 export function createOcVaultManageTool(context: VaultToolContext, dependencies: OcVaultManageDependencies = {}) {
   // The plugin registry probes factories with this reserved identity to index
   // schemas. Execution still performs the real owner/default-agent check.
-  const registryProbe = context.agentId === "__registry_probe__";
+  const registryProbe = context.agentId === REGISTRY_PROBE_AGENT_ID;
   if (!registryProbe && !isVaultManagementSurfaceAllowed(context)) {
     return null;
   }

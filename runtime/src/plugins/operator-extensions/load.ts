@@ -7,6 +7,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import type { OperatorToolRole } from "../../agents/tools/policy/operator-tool-roles.js";
 import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "../../canon/plugin-manifest-filename.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
 import { parseOperatorExtensionManifest } from "./manifest.js";
@@ -41,6 +42,8 @@ export type OperatorExtension = {
   skillDataDir: string | null;
   /** The package carries an entry module, which the plugin loader loads as an operator plugin. */
   hasCode: boolean;
+  /** The roles its manifest grants the code's tools to; undefined means every operator tool role. */
+  toolRoles?: OperatorToolRole[];
   /** The package's own config.json for its code, when it ships one. Tenant plugin config never applies. */
   config?: Record<string, unknown> | null;
   /** False when the gateway build carries no version to check the range against. */
@@ -84,7 +87,7 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
   if (!verdict.ok) {
     return refuse(verdict.reason);
   }
-  const { id, version, gateway } = verdict.manifest;
+  const { id, version, gateway, toolRoles } = verdict.manifest;
   const rangeChecked = !UNRELEASED_GATEWAY_VERSION.test(opts.gatewayVersion.trim());
   if (rangeChecked && !satisfiesSemverRange(opts.gatewayVersion, gateway)) {
     return refuse(`needs gateway ${gateway}, this is ${opts.gatewayVersion}`, id);
@@ -122,6 +125,7 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
       skillsDir: hasDir(SKILLS_DIR) ? path.join(root, SKILLS_DIR) : null,
       skillDataDir: hasDir(SKILL_DATA_DIR) ? path.join(root, SKILL_DATA_DIR) : null,
       hasCode: tree.files.some((file) => CODE_ENTRY.test(file)),
+      ...(toolRoles ? { toolRoles } : {}),
       config,
       rangeChecked,
     },

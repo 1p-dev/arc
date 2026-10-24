@@ -369,6 +369,11 @@ export function coreToolFactories(): CoreToolFactory[] {
   return state.toolFactories;
 }
 
+/** Whether a core tool factory was registered under this tool name. */
+export function isCoreToolFactoryName(name: string): boolean {
+  return state.toolFactoryKeys.has(name);
+}
+
 export function clearCoreToolFactoriesForTest(): void {
   state.toolFactories = [];
   state.toolFactoryKeys = new Set();

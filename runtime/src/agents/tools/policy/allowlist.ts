@@ -10,7 +10,9 @@
  *
  * The allowlist is the agent's resolved `tools.allow` + `tools.alsoAllow`
  * (minus `deny`) from 1p.json, plus the permanent runtime-tool floor for
- * ordinary agents. This does NOT otherwise expand the Player One `profile`: a
+ * ordinary agents, plus the operator-tool grant (operator-tool-grant.ts): the
+ * named tools an operator package's code registered, for the roles it names.
+ * This does NOT otherwise expand the Player One `profile`: a
  * profile-only tool is not seen here. That matches what progressive disclosure
  * can load: a tool must be in allow/alsoAllow (a tool group) to be loadable, not
  * merely in a profile.
@@ -28,6 +30,7 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
+import { operatorToolsGrantedTo } from "./operator-tool-grant.js";
 import type { AgentToolPolicy } from "./visibility.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
@@ -107,7 +110,9 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
  *  Exported for unit tests (drive it with resolveTools(group) output) so the reader's
  *  ACTUAL output -- what tools_load / tools_search / the classifier consume -- is pinned,
  *  including the invariant that main (profile:"full") is NOT treated as unclamped (which
- *  would over-grant the coordinator-only plugin tools). */
+ *  would over-grant the coordinator-only plugin tools). Operator package tools keep that
+ *  true: they are a named grant, each name claimed by the package that registered it,
+ *  not a widening of the profile. */
 export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
   // An imported agent has no tool surface here at all. An empty set is the
   // enforcement ceiling, not the absence of a policy: null would mean "no
@@ -134,7 +139,9 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
     return new Set();
   }
   const required = requiredOrdinaryRuntimeTools(entry, tools);
-  const allow = new Set([...explicitAllow, ...required]);
+  // The operator grant joins before `deny`, so a tenant's per-agent deny still
+  // removes an operator tool; unlike the floor it is not protected from it.
+  const allow = new Set([...explicitAllow, ...required, ...operatorToolsGrantedTo(entry)]);
   // A configured exclusive empty allowlist is a real closed policy. Only a
   // readable config with no policy at all is represented by null.
   if (allow.size === 0) {

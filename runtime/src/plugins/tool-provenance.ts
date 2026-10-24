@@ -5,6 +5,8 @@ export type PluginToolMeta = {
   pluginId: string;
   pluginInstance?: PluginInstanceIdentity;
   optional: boolean;
+  /** Built from an operator package's registration (plugins/operator-extensions/tools.ts). */
+  operatorExtension?: true;
 };
 
 const pluginToolMeta = new WeakMap<AnyAgentTool, PluginToolMeta>();

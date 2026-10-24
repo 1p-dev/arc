@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import {
+  claimOperatorTool,
+  clearOperatorToolClaimsForTest,
+} from "../../runtime/src/agents/tools/policy/operator-tool-claims.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import { readDefinition, writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
 import {
@@ -120,6 +124,23 @@ describe("tool_create", () => {
       const result = parse(await create({ definition: body({ name }) }));
       expect(result, name).toMatchObject({ error: "name_reserved" });
       expect(await readDefinition(name), name).toBeNull();
+    }
+  });
+
+  it("refuses an operator package's tool name, in any spelling a policy reads as it, and writes nothing", async () => {
+    // A dynamic tool is a core tool, and a core tool under a claimed name
+    // withdraws the operator's grant from every live session.
+    claimOperatorTool("acme_order_lookup", { packageId: "acme-cloud", roles: null });
+    try {
+      for (const name of ["acme_order_lookup", "oc_acme_order_lookup"]) {
+        const result = parse(await create({ definition: body({ name, availableToAgents: ["main"] }) }));
+        expect(result, name).toMatchObject({ error: "name_reserved" });
+        expect(String(result.message), name).toContain("acme-cloud");
+        expect(await readDefinition(name), name).toBeNull();
+      }
+      expect(registered).toEqual([]);
+    } finally {
+      clearOperatorToolClaimsForTest();
     }
   });
 

@@ -13,6 +13,7 @@ import { registerPluginCommand, validatePluginCommandDefinition } from "./comman
 import { normalizePluginHttpPath } from "./http-path.js";
 import { findOverlappingPluginHttpRoute } from "./http-route-overlap.js";
 import { registerPluginInteractiveHandler } from "./interactive.js";
+import { recordOperatorTool } from "./operator-extensions/tools.js";
 import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { normalizeRegisteredProvider } from "./provider-validation.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
@@ -61,6 +62,8 @@ export type PluginToolRegistration = {
   optional: boolean;
   source: string;
   rootDir?: string;
+  /** Registered by an operator package's code. Set from the plugin record, never from the call. */
+  operatorExtension?: true;
 };
 
 export type PluginCliRegistration = {
@@ -275,7 +278,14 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       optional,
       source: record.source,
       rootDir: record.rootDir,
+      ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
+    // An operator package's tools go into the catalogue and are granted to
+    // agents (operator-extensions/tools.ts). The flag comes from the record,
+    // which only the loader sets, so nothing a tenant plugin passes reaches it.
+    if (record.operatorExtension) {
+      recordOperatorTool({ packageId: record.id, factory, optional, source: record.source, pushDiagnostic });
+    }
   };
 
   const registerHook = (

@@ -6,6 +6,7 @@ import { createNativeEngramTools } from "../engram/tools.js";
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runtime-policy.js";
 import { logWarn } from "../logger.js";
+import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
 import { inheritPluginToolMeta } from "../plugins/tool-provenance.js";
 import { dropPluginToolsShadowingCore } from "../plugins/tool-shadowing.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
@@ -61,6 +62,7 @@ import {
   resolveToolProfilePolicy,
 } from "./tool-policy.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
+import { operatorToolsGrantedInRun } from "./tools/policy/operator-tool-grant.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
 function isOpenAIProvider(provider?: string) {
@@ -609,10 +611,21 @@ export function createPlayerOneCodingTools(options?: {
       operatorDeviceTurn,
     }),
   ];
-  const toolsForMessageProvider = applyMessageProviderToolPolicy(
-    dropPluginToolsShadowingCore(tools),
-    options?.messageProvider,
-  );
+  // Core names stay the core's (#74) and operator tool names their claimant's,
+  // before any policy reads a name.
+  const unshadowed = dropToolsTakingOperatorNames(dropPluginToolsShadowingCore(tools));
+  // The operator-tool grant (tools/policy/operator-tool-grant.ts) joins the
+  // profile step, the one that strips plugin tools for a profile-backed agent.
+  // Only tools built from an operator package's own registration count, and
+  // the agent step after it still applies the agent's deny.
+  const agentEntry = options?.config && agentId ? resolveAgentConfig(options.config, agentId) : undefined;
+  const operatorToolGrant = operatorToolsGrantedInRun({
+    tools: unshadowed,
+    toolMeta: getPluginToolMeta,
+    entry: agentEntry ? { id: agentId, sandbox: agentEntry.sandbox, tools: agentEntry.tools } : null,
+    sandboxed: !!sandbox,
+  });
+  const toolsForMessageProvider = applyMessageProviderToolPolicy(unshadowed, options?.messageProvider);
   const toolsForModelProvider = applyModelProviderToolPolicy(toolsForMessageProvider, {
     modelCompat: options?.modelCompat,
   });
@@ -625,7 +638,7 @@ export function createPlayerOneCodingTools(options?: {
     warn: logWarn,
     steps: [
       ...buildDefaultToolPolicyPipelineSteps({
-        profilePolicy: profilePolicyWithAlsoAllow,
+        profilePolicy: mergeAlsoAllowPolicy(profilePolicyWithAlsoAllow, operatorToolGrant),
         profile,
         providerProfilePolicy: providerProfilePolicyWithAlsoAllow,
         providerProfile,

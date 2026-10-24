@@ -6,6 +6,7 @@ import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.
 import { coreToolFactories } from "./core-registrations.js";
 import { loadPlayerOnePlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
+import { mayBuildUnderName, operatorToolClaimant } from "./operator-extensions/tool-names.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, getGatewayPluginToolRegistry } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
 import { CORE_TOOLS_PROVENANCE_ID } from "./tool-shadowing.js";
@@ -92,7 +93,16 @@ export function resolvePluginTools(params: {
     pluginInstance: undefined,
     factory,
   })) as unknown as typeof registry.tools;
-  for (const entry of [...coreEntries, ...registry.tools]) {
+  // Operator packages' tools come next, so a same-name conflict below keeps
+  // the operator copy. A claimed name is refused to every other plugin even
+  // when the claimant builds nothing in this run (operator-extensions/
+  // tool-names.ts). A stable partition: within each tier the registration
+  // order holds.
+  const operatorEntries = registry.tools.filter((entry) => entry.operatorExtension === true);
+  const otherEntries = registry.tools.filter((entry) => entry.operatorExtension !== true);
+  const entries = [...coreEntries, ...operatorEntries, ...otherEntries];
+  for (const [index, entry] of entries.entries()) {
+    const isCore = index < coreEntries.length;
     if (blockedPlugins.has(entry.pluginId)) {
       continue;
     }
@@ -160,12 +170,24 @@ export function resolvePluginTools(params: {
         registry.diagnostics.push({ level: "error", pluginId: entry.pluginId, source: entry.source, message });
         continue;
       }
+      // The grant follows an operator tool's name, so only its claimant may
+      // build under it. A core factory keeps the name (#74); the run's filter
+      // withdraws the claim (operator-extensions/tool-names.ts).
+      if (!isCore && !mayBuildUnderName(tool.name, entry)) {
+        const message = `plugin tool name conflict (${entry.pluginId}): ${tool.name} is operator package ${operatorToolClaimant(tool.name)}'s tool`;
+        if (!params.suppressNameConflicts) {
+          log.error(message);
+          registry.diagnostics.push({ level: "error", pluginId: entry.pluginId, source: entry.source, message });
+        }
+        continue;
+      }
       nameSet.add(tool.name);
       existing.add(tool.name);
       setPluginToolMeta(tool, {
         pluginId: entry.pluginId,
         pluginInstance: entry.pluginInstance,
         optional: entry.optional,
+        ...(entry.operatorExtension === true ? { operatorExtension: true as const } : {}),
       });
       tools.push(tool);
     }
