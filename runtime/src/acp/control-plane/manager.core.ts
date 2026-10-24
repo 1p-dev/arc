@@ -72,6 +72,7 @@ import {
 } from "./manager.utils.js";
 import {
   carryOperatorPromptPending,
+  operatorPromptOnEnsure,
   operatorPromptOnInit,
   operatorPromptPendingAfterTurn,
   operatorPromptPendingField,
@@ -787,10 +788,8 @@ export class AcpSessionManager {
             sessionKey,
           });
           const resolvedMeta = requireReadySessionMeta(resolution);
-          // A fresh harness session's first turn leads with the install's
-          // operator text; its own history carries it from then on.
           const operatorPackages = getOperatorExtensions().packages;
-          const carriesOperatorPrompt = resolvedMeta.operatorPromptPending === true;
+          let carriesOperatorPrompt = false;
           let runtime: AcpRuntime | undefined;
           let handle: AcpRuntimeHandle | undefined;
           let meta: SessionAcpMeta | undefined;
@@ -799,6 +798,7 @@ export class AcpSessionManager {
           let onCallerAbort: (() => void) | undefined;
           let activeTurnStarted = false;
           let sawTurnOutput = false;
+          let sawRuntimeEvent = false;
           let retryFreshHandle = false;
           let skipPostTurnCleanup = false;
           try {
@@ -810,6 +810,11 @@ export class AcpSessionManager {
             runtime = ensured.runtime;
             handle = ensured.handle;
             meta = ensured.meta;
+            // A fresh harness session's first turn leads with the install's
+            // operator text; its own history carries it from then on. Read
+            // after the ensure, which marks a resume that fell back to another
+            // harness session.
+            carriesOperatorPrompt = meta.operatorPromptPending === true;
             const { modelNotice, currentModel } = await this.applyRuntimeControls({
               cfg: input.cfg,
               sessionKey,
@@ -867,6 +872,9 @@ export class AcpSessionManager {
                 requestId: input.requestId,
                 signal: combinedSignal,
               })) {
+                // A runtime that never started the turn (aborted before its
+                // prompt was spawned) streams nothing at all.
+                sawRuntimeEvent = true;
                 if (!eventGate.open) {
                   continue;
                 }
@@ -923,7 +931,7 @@ export class AcpSessionManager {
               operatorPromptPending: operatorPromptPendingAfterTurn({
                 mode: resolvedMeta.mode,
                 carried: carriesOperatorPrompt,
-                delivered: true,
+                delivered: sawRuntimeEvent,
                 packages: operatorPackages,
               }),
             });
@@ -1352,6 +1360,7 @@ export class AcpSessionManager {
         fallbackMessage: "Could not initialize ACP session runtime.",
       });
     let ensured: AcpRuntimeHandle;
+    let failedResumeSessionId: string | undefined;
     if (persistedResumeSessionId) {
       try {
         ensured = await ensureSession(persistedResumeSessionId);
@@ -1368,6 +1377,7 @@ export class AcpSessionManager {
           `acp-manager: resume init failed for ${params.sessionKey}; retrying without persisted ACP session id: ${acpError.message}`,
         );
         ensured = await ensureSession();
+        failedResumeSessionId = persistedResumeSessionId;
       }
     } else {
       ensured = await ensureSession();
@@ -1405,9 +1415,15 @@ export class AcpSessionManager {
       state: previousMeta.state,
       lastActivityAt: now,
       ...(previousMeta.lastError ? { lastError: previousMeta.lastError } : {}),
-      ...carryOperatorPromptPending(previousMeta),
+      ...operatorPromptOnEnsure({
+        previous: previousMeta,
+        failedResumeSessionId,
+        ensured,
+        packages: getOperatorExtensions().packages,
+      }),
     };
     const shouldPersistMeta =
+      previousMeta.operatorPromptPending !== nextMeta.operatorPromptPending ||
       previousMeta.backend !== nextMeta.backend ||
       previousMeta.runtimeSessionName !== nextMeta.runtimeSessionName ||
       !identityEquals(previousIdentity, nextIdentity) ||

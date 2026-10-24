@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
-import type { AcpRuntime, AcpRuntimeEvent } from "../runtime/types.js";
+import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 
 /**
  * The install's operator text reaches every ACP coding harness on the first
@@ -73,7 +73,7 @@ function createRuntime() {
   const sent: string[] = [];
   const scripts: TurnScript[] = [];
   let ensured = 0;
-  const ensureSession = vi.fn(async (input: { sessionKey: string; mode: string; resumeSessionId?: string }) => {
+  const ensureSession = vi.fn(async (input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> => {
     ensured += 1;
     return {
       sessionKey: input.sessionKey,
@@ -81,7 +81,11 @@ function createRuntime() {
       runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime-${ensured}`,
     };
   });
-  const runTurn = vi.fn((input: { text: string }) => {
+  const runTurn = vi.fn((input: { text: string; signal?: AbortSignal }) => {
+    // As AcpxRuntime does: an already-aborted turn returns before its prompt is spawned.
+    if (input.signal?.aborted) {
+      return (async function* (): AsyncGenerator<AcpRuntimeEvent> {})();
+    }
     sent.push(input.text);
     const script = scripts.shift();
     if (script) {
@@ -125,6 +129,34 @@ async function turn(
 
 function pending(): boolean {
   return hoisted.store.get(KEY)?.acp?.operatorPromptPending === true;
+}
+
+function expectNothingStored(): void {
+  expect(hoisted.writes.length).toBeGreaterThan(0);
+  for (const write of hoisted.writes) {
+    expect(Object.keys(write)).not.toContain("operatorPromptPending");
+  }
+}
+
+/**
+ * A harness whose stored session cannot be resumed (its home did not survive a
+ * pod roll): `resumeSessionId` fails, and the plain ensure returns
+ * `fallbackSessionId`, or a new harness session id when it is not given.
+ */
+function failResumes(runtime: ReturnType<typeof createRuntime>, fallbackSessionId?: string): void {
+  let created = 0;
+  runtime.ensureSession.mockImplementation(async (input) => {
+    if (input.resumeSessionId) {
+      throw new Error(`session/load failed: no session ${input.resumeSessionId}`);
+    }
+    created += 1;
+    return {
+      sessionKey: input.sessionKey,
+      backend: "acpx",
+      runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime-${created}`,
+      backendSessionId: created === 1 ? "acpx-session-1" : (fallbackSessionId ?? `acpx-session-${created}`),
+    };
+  });
 }
 
 describe("ACP harness sessions and the operator text", () => {
@@ -184,10 +216,90 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "now the docs");
 
     expect(runtime.sent).toEqual(["fix the test", "now the docs"]);
-    expect(hoisted.writes.length).toBeGreaterThan(0);
-    for (const write of hoisted.writes) {
-      expect(Object.keys(write)).not.toContain("operatorPromptPending");
-    }
+    expectNothingStored();
+  });
+
+  it("changes nothing, sent or stored, for a oneshot session with no operator packages", async () => {
+    withPackages([]);
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "oneshot" });
+    await turn(manager, "first");
+    await turn(manager, "second");
+
+    expect(runtime.sent).toEqual(["first", "second"]);
+    expectNothingStored();
+  });
+
+  it("keeps it for the next turn when the caller aborts before the harness was sent the turn", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    // The user presses stop while the turn is still checking the harness, after the actor started.
+    const caller = new AbortController();
+    runtime.getStatus.mockImplementationOnce(async () => {
+      caller.abort();
+      return { summary: "status=alive", details: { status: "alive" } };
+    });
+
+    await manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "first",
+      mode: "prompt",
+      requestId: "r-first",
+      signal: caller.signal,
+    });
+    expect(runtime.getStatus).toHaveBeenCalled();
+    expect(runtime.sent).toEqual([]);
+    expect(pending()).toBe(true);
+    await turn(manager, "second");
+
+    expect(runtime.sent).toEqual([prependOperatorPrompt("second", [acmePackage])]);
+    expect(pending()).toBe(false);
+  });
+
+  it("sends it again when resuming the stored harness session fails and the manager starts another", async () => {
+    const runtime = useRuntime();
+    failResumes(runtime);
+    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    const before = new AcpSessionManager();
+    await turn(before, "first");
+    expect(pending()).toBe(false);
+
+    const restarted = new AcpSessionManager();
+    await turn(restarted, "second");
+    await turn(restarted, "third");
+
+    expect(runtime.ensureSession.mock.calls.some(([input]) => input.resumeSessionId === "acpx-session-1")).toBe(true);
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("second", [acmePackage]),
+      "third",
+    ]);
+  });
+
+  it("does not send it again when the resume fallback lands on the same harness session", async () => {
+    const runtime = useRuntime();
+    failResumes(runtime, "acpx-session-1");
+    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(new AcpSessionManager(), "first");
+
+    await turn(new AcpSessionManager(), "second");
+
+    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage]), "second"]);
+  });
+
+  it("changes nothing, sent or stored, on the resume fallback with no operator packages", async () => {
+    withPackages([]);
+    const runtime = useRuntime();
+    failResumes(runtime);
+    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(new AcpSessionManager(), "first");
+    await turn(new AcpSessionManager(), "second");
+
+    expect(runtime.sent).toEqual(["first", "second"]);
+    expectNothingStored();
   });
 
   it("sends it again after a first turn that failed before any output, then stops", async () => {

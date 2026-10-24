@@ -13,6 +13,7 @@
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import { hasOperatorPrompt } from "../../plugins/operator-extensions/first-prompt.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
+import type { AcpRuntimeHandle } from "../runtime/types.js";
 
 type OperatorPromptPendingField = Pick<SessionAcpMeta, "operatorPromptPending">;
 
@@ -26,7 +27,7 @@ export function carryOperatorPromptPending(meta: SessionAcpMeta | undefined): Op
   return operatorPromptPendingField(meta?.operatorPromptPending);
 }
 
-/** A newly initialised session is pending unless it resumed an existing harness session. */
+/** A newly initialized session is pending unless it resumed an existing harness session. */
 export function operatorPromptOnInit(params: {
   resumed: boolean;
   packages: readonly OperatorExtension[];
@@ -35,11 +36,36 @@ export function operatorPromptOnInit(params: {
 }
 
 /**
+ * The pending value a re-ensured handle's meta keeps. When resuming the stored
+ * harness session failed and the manager fell back to another harness session,
+ * that session has not had the text, so it is pending again. A fallback handle
+ * that names no session id is counted as another session: sent twice rather
+ * than never.
+ */
+export function operatorPromptOnEnsure(params: {
+  previous: SessionAcpMeta;
+  failedResumeSessionId: string | undefined;
+  ensured: Pick<AcpRuntimeHandle, "backendSessionId" | "agentSessionId">;
+  packages: readonly OperatorExtension[];
+}): OperatorPromptPendingField {
+  const failed = params.failedResumeSessionId;
+  const replaced =
+    failed !== undefined &&
+    params.ensured.backendSessionId?.trim() !== failed &&
+    params.ensured.agentSessionId?.trim() !== failed;
+  return operatorPromptPendingField(
+    params.previous.operatorPromptPending === true || (replaced && hasOperatorPrompt(params.packages)),
+  );
+}
+
+/**
  * The pending value once a turn has ended, or undefined to leave it as it is.
- * A turn that carried the text clears it once the turn completed or the harness
- * produced output; one that failed before any output keeps it, so the text is
- * sent twice rather than never. A oneshot session's harness session is closed
- * after every turn and its next turn starts a fresh one, so it is pending again.
+ * A turn that carried the text clears it once it reached the harness: the
+ * runtime streamed any event for a turn that completed, or output for one that
+ * failed. A turn the runtime never started (aborted before its prompt was
+ * spawned) or one that failed before any output keeps it, so the text is sent
+ * twice rather than never. A oneshot session's harness session is closed after
+ * every turn and its next turn starts a fresh one, so it is pending again.
  */
 export function operatorPromptPendingAfterTurn(params: {
   mode: SessionAcpMeta["mode"];
