@@ -1263,19 +1263,11 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
           "onedrive",
           "box"
         ],
-        "description": "Cloud storage provider to connect (must show configured: true in workspace_cloud_status)."
-      }
-    }
-  },
-  "WorkspaceCloudConnectStatusInput": {
-    "type": "object",
-    "required": [
-      "stateToken"
-    ],
-    "properties": {
-      "stateToken": {
+        "description": "Cloud storage provider to connect."
+      },
+      "connectionId": {
         "type": "string",
-        "description": "State token returned by workspace_cloud_connect."
+        "description": "The account the user chose, from a choose_account reply. Omit otherwise."
       }
     }
   },
@@ -2108,7 +2100,6 @@ exports[`tool schemas as data > exports exactly the pinned names 1`] = `
   "WorkspaceCloudAttachInput",
   "WorkspaceCloudBrowseInput",
   "WorkspaceCloudConnectInput",
-  "WorkspaceCloudConnectStatusInput",
   "WorkspaceCloudDetachInput",
   "WorkspaceCloudHistoryInput",
   "WorkspaceCloudMkdirInput",

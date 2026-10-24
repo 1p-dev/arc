@@ -5,24 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
-  configureGoogleWorkspaceDriveRuntime,
-  resetGoogleWorkspaceDriveRuntimeForTests,
-} from "../../runtime/src/workspaces/google-workspace-drive.js";
+  configureWorkspaceConnectionRuntime,
+  resetWorkspaceConnectionRuntimeForTests,
+} from "../../runtime/src/workspaces/connection-runtime-store.js";
 import { workspaceMountAdd } from "../../runtime/src/workspaces/manager.js";
 import {
   resetWorkspaceRemoteSizeCacheForTests,
-  workspaceGoogleDriveRemoteConnect,
+  workspaceConnectionRemoteConnect,
 } from "../../runtime/src/workspaces/sync.js";
 
 describe("workspace mount capacity guard", () => {
   let root: string;
 
   beforeEach(async () => {
-    resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceConnectionRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
     root = await mkdtemp(path.join(tmpdir(), "player-one-mount-capacity-"));
     setDbPathForTests(path.join(root, "orchestration.db"));
-    configureGoogleWorkspaceDriveRuntime({
+    configureWorkspaceConnectionRuntime({
+      cloudDriveAccessToken: async () => {
+        throw new Error("unused");
+      },
       googleWorkspaceDriveCredentials: async () => ({
         connectionId: "vault-item-1",
         accountEmail: "drive-user@example.test", // pii-ok -- reserved placeholder domain
@@ -36,7 +39,7 @@ describe("workspace mount capacity guard", () => {
   });
 
   afterEach(async () => {
-    resetGoogleWorkspaceDriveRuntimeForTests();
+    resetWorkspaceConnectionRuntimeForTests();
     resetWorkspaceRemoteSizeCacheForTests();
     closeDb();
     setDbPathForTests(null);
@@ -49,7 +52,8 @@ describe("workspace mount capacity guard", () => {
     getDb().prepare(
       "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
     ).run("workspace-1", "workspace-1", "Workspace", root, now, now);
-    const remote = workspaceGoogleDriveRemoteConnect({
+    const remote = workspaceConnectionRemoteConnect({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       projectId: "project-a",
       accountEmail: "drive-user@example.test", // pii-ok -- reserved placeholder domain

@@ -60,7 +60,6 @@ export const TOOLS_WORKSPACE_MANAGE = [
 export const TOOLS_WORKSPACE_CLOUD = [
   "workspace_cloud_status",
   "workspace_cloud_connect",
-  "workspace_cloud_connect_status",
   "workspace_cloud_browse",
   "workspace_cloud_mkdir",
   "workspace_cloud_attach",

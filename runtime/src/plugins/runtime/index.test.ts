@@ -228,7 +228,8 @@ describe("plugin runtime command execution", () => {
       status: vi.fn(),
       disconnect: vi.fn(),
       prepareUse: vi.fn(),
-      googleWorkspaceDriveReadiness: vi.fn(),
+      cloudDriveReadiness: vi.fn(),
+      cloudDriveAccessToken: vi.fn(),
       googleWorkspaceDriveCredentials: vi.fn(),
       mailboxAccessToken: vi.fn(),
     };

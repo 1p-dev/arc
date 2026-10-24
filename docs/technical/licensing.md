@@ -14,7 +14,6 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
 | Flowdown library | `flowdown/` | None | `flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
 | Document service | `services/player-one-docs/` | None | `services/player-one-docs/package.json` carries no `license` field |
-| OAuth relay | `services/relay/` | None | `services/relay/package.json` carries no `license` field |
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
 | Voice bot | `services/voice-bot/` | None | Python service with `requirements.txt` only, and no manifest that declares a licence |

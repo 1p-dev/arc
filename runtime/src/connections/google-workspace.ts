@@ -2,6 +2,7 @@ import { PlatformRefusalError } from "../agents/tools/tool-refusal.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
+import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
 import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
@@ -48,7 +49,7 @@ import type {
   ConnectionManifest,
   ConnectionUseSpec,
   GoogleWorkspaceDriveCredentials,
-  GoogleWorkspaceDriveReadiness,
+  CloudDriveReadiness,
 } from "./types.js";
 
 const INTENT_TTL_MS = 15 * 60_000;
@@ -301,10 +302,7 @@ export type GoogleWorkspaceConnectionAdapterDependencies = {
 };
 
 export type GoogleWorkspaceConnectionAdapter = ConnectionAdapter & {
-  driveReadiness(input: {
-    connectionId?: string;
-    caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveReadiness>;
+  driveReadiness(input: { connectionId?: string; caller: ConnectionCallerContext }): Promise<CloudDriveReadiness>;
   driveCredentials(input: {
     connectionId: string;
     caller: ConnectionCallerContext;
@@ -438,7 +436,7 @@ async function connectedGoogleItems(
   return authorised;
 }
 
-function googleDriveFailureStatus(response: Response, body: string): GoogleWorkspaceDriveReadiness["status"] {
+function googleDriveFailureStatus(response: Response, body: string): CloudDriveReadiness["status"] {
   const normalized = body.toLowerCase();
   if (
     normalized.includes("service_disabled") ||
@@ -460,7 +458,7 @@ async function probeGoogleDriveAccount(
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
-): Promise<GoogleWorkspaceDriveReadiness> {
+): Promise<CloudDriveReadiness> {
   const account = driveAccount(item);
   let material: Buffer | undefined;
   let accessToken: Buffer | undefined;
@@ -510,42 +508,12 @@ async function driveReadiness(
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
-): Promise<GoogleWorkspaceDriveReadiness> {
+): Promise<CloudDriveReadiness> {
   const service = deps.service ?? (await getVaultService());
   const items = await connectedGoogleItems(service, input);
-  if (items.length === 0) {
-    return { status: "missing_connection" };
-  }
-  const results = await Promise.all(items.map(async (item) => await probeGoogleDriveAccount(item, service, deps)));
-  if (results.length > 1) {
-    return {
-      status: "choose_account",
-      accounts: results.flatMap((result) =>
-        result.connectionId
-          ? [
-              {
-                connectionId: result.connectionId,
-                ...(result.accountEmail ? { accountEmail: result.accountEmail } : {}),
-              },
-            ]
-          : [],
-      ),
-    };
-  }
-  const ready = results.filter(
-    (result): result is GoogleWorkspaceDriveReadiness & { connectionId: string } =>
-      result.status === "ready" && typeof result.connectionId === "string",
+  return aggregateDriveReadiness(
+    await Promise.all(items.map(async (item) => await probeGoogleDriveAccount(item, service, deps))),
   );
-  if (ready.length === 1) {
-    return ready[0];
-  }
-  for (const status of ["api_disabled", "missing_scope", "reconnect_required", "temporarily_unavailable"] as const) {
-    const match = results.find((result) => result.status === status);
-    if (match) {
-      return match;
-    }
-  }
-  return { status: "missing_connection" };
 }
 
 async function driveCredentials(

@@ -1037,6 +1037,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
+| `workspace.cloudDrive.connect` | `operator.admin` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.create` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.delete` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.files.copy` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
@@ -1053,7 +1054,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `workspace.files.upload` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.get` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.getDefault` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
-| `workspace.googleDrive.connect` | `operator.admin` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.list` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.mount.add` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.mount.history` | `operator.write` |  | `gateway/server-methods/workspace-mount-actions.ts` |  |
@@ -1062,8 +1062,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `workspace.mount.progress` | `operator.write` |  | `gateway/server-methods/workspace-mount-actions.ts` |  |
 | `workspace.mount.remove` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.mount.resync` | `operator.write` |  | `gateway/server-methods/workspace-mount-actions.ts` |  |
-| `workspace.oauth.start` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
-| `workspace.oauth.status` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.pin` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.providers.list` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |
 | `workspace.rclone.status` | `operator.write` |  | `gateway/server-methods/workspace.ts` |  |

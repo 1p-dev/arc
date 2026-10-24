@@ -3,10 +3,11 @@ import type { SessionInputOrigin } from "../agents/session-input/types.js";
 import { PlatformRefusalError } from "../agents/tools/tool-refusal.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
+import { canonicalHttpsUrl, connectionCallbackPath, resolveConnectionCallbackUrl } from "./callback-url.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
 
 export const GOOGLE_WORKSPACE_ADAPTER_ID = "google-workspace";
-export const GOOGLE_WORKSPACE_CALLBACK_PATH = "/oauth/google-workspace/callback";
+export const GOOGLE_WORKSPACE_CALLBACK_PATH = connectionCallbackPath(GOOGLE_WORKSPACE_ADAPTER_ID);
 export const GOOGLE_WORKSPACE_SETUP_CONSUMER = "google-workspace-setup";
 
 const IDENTITY_SCOPES = [
@@ -260,36 +261,8 @@ export function optionalEmail(value: unknown): string | undefined {
   return normalized;
 }
 
-function canonicalHttpsUrl(value: string, label: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    !parsed.hostname ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  return parsed.toString();
-}
-
 export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
-  if (!raw) {
-    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
-  }
-  const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
-  return new URL(GOOGLE_WORKSPACE_CALLBACK_PATH, base).toString();
+  return resolveConnectionCallbackUrl(GOOGLE_WORKSPACE_ADAPTER_ID, env);
 }
 
 export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>): GoogleWorkspaceOptions {

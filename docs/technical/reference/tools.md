@@ -240,8 +240,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `worker_status` | Inspect one worker by session key using the durable worker ledger. | deferred | `coordinator-control`, `job-admin`, `job-debug`, `job-manage`, `sessions` | coordinator, main | - |
 | `workspace_cloud_attach` | Attach a cloud folder to a workspace so it syncs (two-way by default). | deferred | `workspace-cloud` | main | - |
 | `workspace_cloud_browse` | List folders in a connected cloud account (folders only, same as the UI picker). | deferred | `workspace-cloud` | main | - |
-| `workspace_cloud_connect` | Start connecting a cloud storage account (OAuth). | deferred | `workspace-cloud` | main | - |
-| `workspace_cloud_connect_status` | Check whether a cloud-account connection started with workspace_cloud_connect has completed. | deferred | `workspace-cloud` | main | - |
+| `workspace_cloud_connect` | Connect a cloud drive account to this chat's project for folder sync. | deferred | `workspace-cloud` | main | - |
 | `workspace_cloud_detach` | Detach a synced cloud folder from a workspace. | deferred | `workspace-cloud` | main | - |
 | `workspace_cloud_history` | Recent sync runs for one attached cloud folder: status, when, duration, bytes moved, and a client-friendly error line for failures. | deferred | `workspace-cloud` | main | - |
 | `workspace_cloud_mkdir` | Create a folder in a connected cloud account, from the drive root (parents are created too). | deferred | `workspace-cloud` | main | - |

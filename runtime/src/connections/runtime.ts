@@ -1,4 +1,4 @@
-import { configureGoogleWorkspaceDriveRuntime } from "../workspaces/google-workspace-drive.js";
+import { configureWorkspaceConnectionRuntime } from "../workspaces/connection-runtime-store.js";
 import { createConnectionService, type ConnectionService, type ConnectionServiceDependencies } from "./service.js";
 import type { ConnectionRuntime } from "./types.js";
 
@@ -29,8 +29,8 @@ export function initializeGatewayConnectionService(input: {
   try {
     const service = (input.createService ?? createConnectionService)(input.dependencies);
     gatewayConnectionRuntime = service.runtime;
-    // The Google Workspace Drive bridge learns its runtime HERE, at boot, and
-    // not from the `workspace.googleDrive.connect` handler alone. The
+    // The workspace cloud-drive bridge learns its runtime HERE, at boot, and
+    // not from the `workspace.cloudDrive.connect` handler alone. The
     // boot-started workspace-sync daemon asks the bridge for credentials on its
     // first poll, a minute after boot and long before anyone presses Connect,
     // so a store fed only by that handler is empty for the life of a process
@@ -41,7 +41,7 @@ export function initializeGatewayConnectionService(input: {
     // place a gateway connection runtime comes into being. The handler keeps
     // its own configure: the candidate store dedups by identity and this is the
     // same object, so the connect path is unchanged.
-    configureGoogleWorkspaceDriveRuntime(service.runtime);
+    configureWorkspaceConnectionRuntime(service.runtime);
     return service;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

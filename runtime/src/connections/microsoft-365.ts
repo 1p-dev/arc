@@ -1,6 +1,17 @@
 import { getVaultService } from "../vault/runtime.js";
-import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
+import type { VaultSearchResult, VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
+import { requireVaultUse } from "./byo-oauth/start.js";
+import {
+  callerSession,
+  callerVaultContext,
+  connectionRef,
+  ensureRuntimeGrant,
+  itemKind,
+  itemProvenance,
+  revokeIntegrationGrants,
+} from "./byo-oauth/vault-items.js";
+import { canonicalHttpsUrl, connectionCallbackPath, resolveConnectionCallbackUrl } from "./callback-url.js";
 import {
   connectionOperatorContext,
   newOAuthState,
@@ -52,11 +63,18 @@ import type {
  * once connected.
  */
 
-export const MICROSOFT_365_CALLBACK_PATH = `/oauth/${MICROSOFT_365_ADAPTER_ID}/callback`;
+export const MICROSOFT_365_CALLBACK_PATH = connectionCallbackPath(MICROSOFT_365_ADAPTER_ID);
 const INTENT_TTL_MS = 15 * 60_000;
 const PROCESSING_LEASE_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const PROVIDER_LABEL = "Microsoft 365";
+/**
+ * The adapter as the shared bring-your-own-client Vault helpers name it: its id
+ * is the integration principal holding the runtime grant
+ * (MICROSOFT_365_BROKER_CONSUMER), and `<id>-setup` the exchange's
+ * (MICROSOFT_365_SETUP_CONSUMER).
+ */
+const MICROSOFT_365_PRINCIPAL = { id: MICROSOFT_365_ADAPTER_ID } as const;
 
 /** The delegated permissions the app registration needs, as the Entra portal names them. */
 export const MICROSOFT_365_REQUIRED_PERMISSIONS = [
@@ -179,36 +197,8 @@ export const MICROSOFT_365_CONNECTION_MANIFEST: ConnectionManifest = {
   defaults: { access: "readwrite", maxConcurrentRequests: 1 },
 };
 
-function canonicalHttpsUrl(value: string, label: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    !parsed.hostname ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  return parsed.toString();
-}
-
 export function resolveMicrosoft365CallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
-  if (!raw) {
-    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
-  }
-  const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
-  return new URL(MICROSOFT_365_CALLBACK_PATH, base).toString();
+  return resolveConnectionCallbackUrl(MICROSOFT_365_ADAPTER_ID, env);
 }
 
 function callbackUrl(deps: Microsoft365ConnectionAdapterDependencies): string {
@@ -258,33 +248,6 @@ function stateToken(value: string): string {
   return normalized;
 }
 
-function callerSession(caller: ConnectionCallerContext): string {
-  const sessionKey = optionalText(caller.sessionKey, 2_048);
-  if (!sessionKey) {
-    throw new Error("a current chat session is required to start OAuth");
-  }
-  return sessionKey;
-}
-
-function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorizationContext {
-  const agentId = optionalText(caller.agentId, 200);
-  if (!agentId) {
-    throw new Error("a current agent is required to manage connections");
-  }
-  return {
-    principalType: "agent",
-    principalId: agentId,
-    agentId,
-    projectId: optionalText(caller.projectId, 200),
-    sessionKey: callerSession(caller),
-    consumer: "connections",
-    purpose: "manage a tenant-owned external connection",
-    mainAgent: agentId === "main",
-    sandboxed: false,
-    passthrough: false,
-  };
-}
-
 function setupContext(projectId?: string): VaultAuthorizationContext {
   return {
     principalType: "integration",
@@ -302,27 +265,6 @@ function runtimeContext(projectId?: string): VaultAuthorizationContext {
     projectId,
     consumer: MICROSOFT_365_BROKER_CONSUMER,
     purpose: "sign in to a connected Microsoft 365 mailbox for the email channel",
-  };
-}
-
-async function requireVaultUse(
-  service: VaultService,
-  caller: ConnectionCallerContext,
-  itemId: string,
-): Promise<VaultSearchResult> {
-  const access = await service.checkItemAccess(callerVaultContext(caller), { itemId, mode: "use" });
-  if (!access.allowed) {
-    throw new VaultAccessDeniedError();
-  }
-  return access.item;
-}
-
-function connectionRef(id: string) {
-  return {
-    source: "connection" as const,
-    provider: "player-one" as const,
-    adapter: MICROSOFT_365_ADAPTER_ID,
-    id,
   };
 }
 
@@ -402,14 +344,6 @@ export function disconnectedMicrosoft365Metadata(previous: VaultItemMetadata): V
 }
 
 type ItemView = VaultStoredItem | VaultSearchResult | ConnectionItemView;
-
-function itemKind(item: ItemView) {
-  return "metadata" in item ? item.metadata.kind : item.kind;
-}
-
-function itemProvenance(item: ItemView) {
-  return "metadata" in item ? item.metadata.provenance : item.provenance;
-}
 
 export function isConnectedMicrosoft365Item(item: ItemView): boolean {
   return (
@@ -537,50 +471,6 @@ export function buildMicrosoft365AuthorisationUrl(input: {
   return url.toString();
 }
 
-async function ensureRuntimeGrant(
-  service: VaultService,
-  management: VaultAuthorizationContext,
-  item: VaultStoredItem,
-): Promise<void> {
-  const grants = await service.listItemGrants(management, item.id);
-  if (
-    grants.some(
-      (grant) =>
-        grant.effect === "allow" &&
-        grant.principalType === "integration" &&
-        grant.principalId === MICROSOFT_365_BROKER_CONSUMER &&
-        grant.expiresAt === undefined &&
-        grant.actions.includes("use"),
-    )
-  ) {
-    return;
-  }
-  await service.grantItem(management, {
-    itemId: item.id,
-    principalType: "integration",
-    principalId: MICROSOFT_365_BROKER_CONSUMER,
-    projectId: item.projectId,
-    actions: ["use"],
-  });
-}
-
-async function revokeIntegrationGrants(
-  service: VaultService,
-  management: VaultAuthorizationContext,
-  itemId: string,
-): Promise<void> {
-  const grants = await service.listItemGrants(management, itemId);
-  await Promise.all(
-    grants
-      .filter(
-        (grant) =>
-          grant.principalType === "integration" &&
-          (grant.principalId === MICROSOFT_365_BROKER_CONSUMER || grant.principalId === MICROSOFT_365_SETUP_CONSUMER),
-      )
-      .map((grant) => service.revokeGrant(management, grant.id).catch(() => undefined)),
-  );
-}
-
 function parseIntentOptions(input: Record<string, unknown>): Microsoft365Options & { clientId: string } {
   try {
     const options = normalizeOptions(input);
@@ -693,7 +583,9 @@ async function deliverStatus(
           adapter: MICROSOFT_365_ADAPTER_ID,
           provider: PROVIDER_LABEL,
           status,
-          ...(status === "connected" ? { connectionRef: connectionRef(intent.credentialItemId) } : {}),
+          ...(status === "connected"
+            ? { connectionRef: connectionRef(MICROSOFT_365_PRINCIPAL, intent.credentialItemId) }
+            : {}),
           ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
           ...(status === "failed" && intent.errorCode ? { errorCode: intent.errorCode } : {}),
         },
@@ -739,7 +631,7 @@ async function recoverStoredConnection(
   if (!isConnectedMicrosoft365Item(item) || !metadataHasIntent(item.metadata, intent.id)) {
     return undefined;
   }
-  await ensureRuntimeGrant(service, connectionOperatorContext(item.projectId), item);
+  await ensureRuntimeGrant(MICROSOFT_365_PRINCIPAL, service, connectionOperatorContext(item.projectId), item);
   return { item, accountHint: optionalMicrosoft365Email(item.metadata.provenance?.accountHint) };
 }
 
@@ -816,7 +708,7 @@ async function completeCallback(input: {
   } finally {
     bundle.fill(0);
   }
-  await ensureRuntimeGrant(service, management, connected);
+  await ensureRuntimeGrant(MICROSOFT_365_PRINCIPAL, service, management, connected);
   return token.accountEmail;
 }
 
@@ -954,7 +846,9 @@ async function status(
     return {
       status: intent.status,
       connectionId: intent.id,
-      ...(intent.status === "complete" ? { connectionRef: connectionRef(intent.credentialItemId) } : {}),
+      ...(intent.status === "complete"
+        ? { connectionRef: connectionRef(MICROSOFT_365_PRINCIPAL, intent.credentialItemId) }
+        : {}),
       ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
     };
@@ -970,7 +864,7 @@ async function status(
   return {
     status: connected ? "connected" : "not_connected",
     credentialRef: ref,
-    ...(connected ? { connectionRef: connectionRef(item.id) } : {}),
+    ...(connected ? { connectionRef: connectionRef(MICROSOFT_365_PRINCIPAL, item.id) } : {}),
     ...(connected && accountHint ? { accountEmail: accountHint } : {}),
   };
 }
@@ -1009,7 +903,7 @@ async function disconnect(
       metadata: disconnectedMicrosoft365Metadata(item.metadata),
       material: clientMaterial,
     });
-    await revokeIntegrationGrants(service, management, item.id);
+    await revokeIntegrationGrants(MICROSOFT_365_PRINCIPAL, service, management, item.id);
     // The Microsoft identity platform has no token revocation endpoint for a
     // refresh token; the grant is removed here and expires on Microsoft's side
     // when the token does. An administrator can revoke it at once in Entra.

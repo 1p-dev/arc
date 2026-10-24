@@ -6,7 +6,7 @@ Most day-to-day operation happens by asking the main assistant: it repairs a sta
 
 ## Pages
 
-- [Self-hosting](self-hosting.md): a complete installation with Docker Compose, the environment file, the first start, the voice bot and the relay.
+- [Self-hosting](self-hosting.md): a complete installation with Docker Compose, the environment file, the first start and the voice bot.
 - [Providers](providers.md): what an installation needs from each AI provider, and how a key or a sign-in reaches the runtime.
 - [Search deployment](search.md): Fold, its vector store and the indexer, and how they attach to a runtime.
 - [Health and troubleshooting](health.md): the readiness and health endpoints, what each state means, and the repair paths.

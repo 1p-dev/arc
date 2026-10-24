@@ -1,11 +1,11 @@
 ---
 name: cloud-drives
-description: "Connect and manage cloud drive sync for a workspace with Google Drive, Dropbox, OneDrive or Box through the workspace_cloud tools: the browser OAuth connect flow, creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring and reading sync errors. Triggers: connect a cloud drive or cloud account, sync a folder with Google Drive or Dropbox, attach or detach a cloud folder, my files are not syncing."
+description: "Connect and manage cloud drive sync for a workspace with Google Drive, Dropbox, OneDrive or Box through the workspace_cloud tools: connecting a drive (Dropbox, OneDrive and Box through the user's own app, set up in chat), creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring and reading sync errors. Triggers: connect a cloud drive or cloud account, set up Dropbox, OneDrive or Box, sync a folder with Google Drive or Dropbox, attach or detach a cloud folder, my files are not syncing."
 metadata:
   player-one:
     emoji: "☁️"
     always: false
-tags: [sharepoint, document library, microsoft 365]
+tags: [sharepoint, document library, microsoft 365, dropbox app, entra app registration, box custom app, redirect uri]
 ---
 
 # Cloud drives — connect, attach, sync
@@ -17,11 +17,7 @@ a restricted agent: don't improvise — tell the user to open their workspace's
 **Cloud sync** tab in the Workspaces UI, where they can do all of this
 themselves.
 
-**Always start with `workspace_cloud_status`.** It answers, in one call: which
-providers this server supports (and which are actually `configured`), which
-accounts are already connected, whether the sync service is running, and what
-is already attached with its last sync result. Most requests end up needing
-none of the other tools.
+**Always start with `workspace_cloud_status`.** It answers, in one call: which providers can be connected, which accounts are already connected, whether the sync service is running, and what is already attached with its last sync result. Most requests end up needing none of the other tools.
 
 Pass `workspace` when you know which one you mean. Omitting it works while there is only one workspace you can reach; when there are several the call answers `workspace_required` and lists them by name, so pick one and repeat the call rather than guessing.
 
@@ -29,17 +25,26 @@ These tools are project-scoped. A workspace that belongs to another project answ
 
 ## Connecting an account
 
-1. If the provider shows `configured: false`, stop: the server has no OAuth
-   app registered for it. Tell the user plainly that this provider isn't set
-   up on their server yet and the operator needs to configure it — there is
-   nothing you or they can click to fix it.
-2. `workspace_cloud_connect` returns a consent URL. Send it to the user as a
-   markdown link; they complete it in their browser. **Credentials never pass
-   through you** — never ask for passwords, tokens, or app keys, and refuse
-   them if offered.
-3. Poll `workspace_cloud_connect_status` with the stateToken every 10–20
-   seconds while you wait. It stays `pending` until they finish; on `complete`
-   it gives you the `remoteId` for the next steps.
+`workspace_cloud_connect` with the provider connects the drive to this chat's project. It answers `connected` with the `remoteId` for the next steps, `choose_account` when several accounts are connected (ask the user, then call again with their `connectionId`), or `setup_required` with the reason, when the drive is not ready yet. **Credentials never pass through you**: client secrets go only through the setup form's secure field, and you never ask for or accept passwords, tokens, app secrets or authorisation codes in chat.
+
+Google Drive rides this instance's Google Workspace connection: set it up with the google-workspace skill.
+
+Dropbox, OneDrive and Box sign in through an app the user creates in the provider's developer console, with this instance's own callback as its redirect URI; Player One holds no app of its own. You set it up with them in chat:
+
+1. Start from the reason. `missing_connection` means a new app. Any other reason comes with the existing connection's `connectionId` (in the tool reply, or in the setup notice's data), which is also its Vault reference: fix what the reason names and `start` again with it, reusing the app and its captured secret.
+2. `connections` `action:"requirements"` with the adapter (for OneDrive, the `tenant` once the user knows it) returns the exact `callbackUrl` for this instance, the `permissions` the app needs, the `consoleUrl` and notes. Give the user that callback exactly as returned. An instance without a public https address cannot connect these drives: say so plainly and stop.
+3. Load the provider's child skill with `skills_load` (`cloud-drive-app-dropbox`, `cloud-drive-app-onedrive` or `cloud-drive-app-box`) and walk the user through the console one page at a time, the way the child describes.
+4. Show the adapter's setup step whose stage is `options` with `ui_show`, passing its card as it is (the app's client ID, and for OneDrive the tenant), then the step whose stage is `credentials`: its secret field saves the client secret straight to Vault and the answer carries only its Vault reference. Stop after each `ui_show` and continue on the next turn.
+5. `connections` `action:"start"` with that Vault reference and the same options returns an authorisation link. Give it to the user. The provider returns to this instance, and a `connection-status` card arrives in this chat with the stable `connectionRef`; do not poll.
+6. Verify with `connections` `action:"status"` and the `connectionRef`. `drive.status` reads:
+   - `ready`: done.
+   - `missing_scope`: the app lacks a permission the child lists. The user adds it, then you `start` again with the same `connectionRef`, which re-consents without a new app or secret.
+   - `reconnect_required`: the grant was revoked, the secret expired or (Box) the connection sat unused for 60 days. `start` again with the same `connectionRef`; a new client secret needs a fresh capture.
+   - `drive_unavailable`: Microsoft has no OneDrive behind that account (no licence, or never opened).
+   - `temporarily_unavailable`: the provider did not answer; try again shortly.
+7. Tell the user to return to Workspaces, choose **Connect storage** and click the drive again, or call `workspace_cloud_connect` yourself if they want you to carry on here.
+
+A setup started from a Workspaces tile arrives as a typed `connection-setup` notice naming the `provider`, with `source` `workspace-add-cloud-drive`: the user already chose the drive, so go straight to the setup.
 
 ## SharePoint
 
@@ -118,7 +123,7 @@ doesn't fix), and warn the user it can take a long time on big folders.
   almost always means the files went somewhere else; check the absolute
   `workspacePath` against where you actually wrote them. Never report this as a
   successful transfer. `bytesTransferred: 0` says the same thing.
-- `auth` — the account needs reconnecting: run the connect flow again.
+- `auth`: the account needs reconnecting. Check `connections` `status`, then `start` again with the same `connectionRef`.
 - `permissions` — a file wasn't writable; this is a server-side setup problem
   (sync service running as the wrong user). Operator territory — report it,
   don't retry in a loop.
@@ -147,9 +152,7 @@ baselined and will sync normally. Read `lastSync.resync` on the run that
 actually happened rather than predicting one.
 - `network` — provider unreachable; usually transient.
 
-When you explain any of this to the user, use plain language ("your Google
-Drive connection expired — I'll send you a link to reconnect"), not the
-kind names or raw error text.
+When you explain any of this to the user, use plain language ("your Google Drive connection expired, so I'll send you a link to reconnect"), not the kind names or raw error text.
 
 ## Detaching
 

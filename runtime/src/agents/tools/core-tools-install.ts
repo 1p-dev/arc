@@ -169,7 +169,6 @@ import { workspaceCallerContext } from "../../workspaces/access.js";
 import {
   createWorkspaceCloudAttachTool,
   createWorkspaceCloudBrowseTool,
-  createWorkspaceCloudConnectStatusTool,
   createWorkspaceCloudConnectTool,
   createWorkspaceCloudDetachTool,
   createWorkspaceCloudHistoryTool,
@@ -579,8 +578,7 @@ export function installCoreAgentTools(): void {
   // operator-grade: they must NOT enter SANDBOX_BUILTINS or any
   // sandbox-reachable group (status is the only candidate for jailed agents).
   api.registerTool((ctx: any) => createWorkspaceCloudStatusTool(workspaceCallerContext(ctx)));
-  api.registerTool((_ctx: any) => createWorkspaceCloudConnectTool());
-  api.registerTool((_ctx: any) => createWorkspaceCloudConnectStatusTool());
+  api.registerTool((ctx: any) => createWorkspaceCloudConnectTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudBrowseTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudMkdirTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceCloudAttachTool(workspaceCallerContext(ctx)));

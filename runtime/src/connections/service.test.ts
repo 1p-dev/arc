@@ -25,6 +25,8 @@ describe("generic connection service", () => {
     });
 
     await expect(service.runtime.catalogue()).resolves.toEqual([
+      expect.objectContaining({ id: "box" }),
+      expect.objectContaining({ id: "dropbox" }),
       expect.objectContaining({
         id: "google-workspace",
         setup: {
@@ -35,6 +37,7 @@ describe("generic connection service", () => {
         },
       }),
       expect.objectContaining({ id: "microsoft-365" }),
+      expect.objectContaining({ id: "onedrive" }),
     ]);
   });
 

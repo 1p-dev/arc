@@ -168,8 +168,14 @@ describe("Microsoft 365 connection adapter", () => {
       service: {} as any,
     });
     const catalogue = await service.runtime.catalogue();
-    expect(catalogue.map((manifest) => manifest.id)).toEqual(["google-workspace", "microsoft-365"]);
-    const manifest = catalogue[1];
+    expect(catalogue.map((manifest) => manifest.id)).toEqual([
+      "box",
+      "dropbox",
+      "google-workspace",
+      "microsoft-365",
+      "onedrive",
+    ]);
+    const manifest = catalogue.find((entry) => entry.id === "microsoft-365")!;
     expect(manifest.auth).toEqual({ kind: "oauth2", bringYourOwnClient: true });
     expect(manifest.setup.steps.map((step) => step.stage)).toEqual(["options", "credentials"]);
     expect(manifest.setup.steps[0].form.fields.map((field) => field.id)).toEqual(["clientId", "tenant"]);

@@ -166,7 +166,6 @@ Two more trees sit beside `src/` inside `runtime/`.
 | `search-indexer/` | The search indexer. TypeScript with its own Dockerfile, workflow and contracts. | `src/` |
 | `voice-bot/` | The voice bot. Python with its own Dockerfile and workflow. | `src/` |
 | `vault/` | The vault binary. Go, with its own workflow. | `cmd/` |
-| `relay/` | The OAuth relay for workspace sync. A Cloudflare Worker deployed separately with wrangler. | `wrangler.toml` |
 
 ## Rules that shape the layout
 

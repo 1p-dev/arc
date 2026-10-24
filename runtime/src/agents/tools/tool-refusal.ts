@@ -218,10 +218,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "file_not_found",
   "file_too_large_to_edit",
   "not_a_file",
-  "connect_session_not_found",
   "mount_not_found",
-  "provider_not_configured",
   "unsupported_provider",
+  // `workspace_cloud_connect`: cloud drives connect to a project, and this chat is in none.
+  "project_required",
   // `oc_vault_manage`: the item is referenced, so it is not deletable. A
   // deliberate no with the reference list in the same result.
   "item_in_use",
@@ -576,6 +576,12 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // `oc_vault_manage`: the check itself failed, which is a fault, unlike
   // `item_in_use` beside it -- a deliberate no with the remedy in the sentence.
   "reference_check_failed",
+  // `workspace_cloud_connect`: the connection service or the sync engine is not
+  // there to ask, or the provider could not be reached. Nothing the agent
+  // passed was wrong.
+  "connection_unavailable",
+  "sync_unavailable",
+  "temporarily_unavailable",
   // The Workspace file and cloud tools. Every one of these is a subsystem that
   // failed on the tool's behalf (a read, a write, a sync, a mount), which is
   // exactly the shape the save_memory nudge exists for.
@@ -594,7 +600,6 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "workspace_cloud_attach_failed",
   "workspace_cloud_browse_failed",
   "workspace_cloud_connect_failed",
-  "workspace_cloud_connect_status_failed",
   "workspace_cloud_detach_failed",
   "workspace_cloud_history_failed",
   "workspace_cloud_mkdir_failed",

@@ -193,17 +193,6 @@ export type ProviderFormField = {
   defaultValue?: string;
 };
 
-export type WorkspaceOAuthStartResult = {
-  authUrl: string;
-  stateToken: string;
-};
-
-export type WorkspaceOAuthStatusResult = {
-  status: "pending" | "complete" | "failed" | "not_found";
-  remoteName?: string;
-  error?: string;
-};
-
 export type WorkspaceRemote = {
   id: string;
   jobId?: string;
@@ -212,10 +201,12 @@ export type WorkspaceRemote = {
   label?: string;
   connectionRefId?: string;
   connectionProjectId?: string;
+  /** Non-secret backend options: a OneDrive drive ID, a Dropbox team namespace. */
+  connectionOptions?: Record<string, string>;
   createdAt: string;
 };
 
-export type GoogleDriveConnectResult =
+export type CloudDriveConnectResult =
   | { status: "connected"; remote: WorkspaceRemote }
   | {
       status: "choose_account";
@@ -257,7 +248,7 @@ export type WorkspaceProviderStatus = {
   /** Human name from the runtime; older runtimes omit it. */
   displayName?: string;
   configured: boolean;
-  /** "oauth" (browser flow) vs "form" (credentials form); older runtimes omit it. */
+  /** "oauth" (a cloud drive connected through a connection) vs "form" (credentials form); older runtimes omit it. */
   kind?: "oauth" | "form";
   /** Credential form definition, present on kind "form" entries. */
   fields?: ProviderFormField[];
@@ -1464,33 +1455,17 @@ export function useJobsApi() {
         return res.payload as WorkspaceDirSummary;
       },
 
-      oauthStart: async (provider: OAuthProvider, jobId?: string) => {
-        const res = await gw.request("workspace.oauth.start", { provider, jobId });
+      connectCloudDrive: async (params: {
+        provider: OAuthProvider;
+        projectId: string;
+        connectionId?: string;
+      }) => {
+        const res = await gw.request("workspace.cloudDrive.connect", params);
         if (!res.ok) {
           const payload = res.payload as { message?: string } | undefined;
-          throw new Error(payload?.message || res.error?.message || "Failed to start OAuth flow.");
+          throw new Error(payload?.message || res.error?.message || "Failed to connect the cloud drive.");
         }
-        return res.payload as WorkspaceOAuthStartResult;
-      },
-
-      oauthStatus: async (stateToken: string) => {
-        const res = await gw.request("workspace.oauth.status", { stateToken });
-        if (!res.ok) {
-          const payload = res.payload as { message?: string } | undefined;
-          throw new Error(payload?.message || res.error?.message || "Failed to get OAuth status.");
-        }
-        return res.payload as WorkspaceOAuthStatusResult;
-      },
-
-      connectGoogleDrive: async (params: { projectId: string; connectionId?: string }) => {
-        const res = await gw.request("workspace.googleDrive.connect", params);
-        if (!res.ok) {
-          const payload = res.payload as { message?: string } | undefined;
-          throw new Error(
-            payload?.message || res.error?.message || "Failed to connect Google Drive.",
-          );
-        }
-        return res.payload as GoogleDriveConnectResult;
+        return res.payload as CloudDriveConnectResult;
       },
 
       listRemotes: async (jobId?: string, projectId?: string) => {
@@ -1777,8 +1752,8 @@ export function useJobsApi() {
         }
       },
 
-      listSharePointSites: async (remoteId: string, query?: string) => {
-        const res = await gw.request("workspace.sharepoint.sites.list", { remoteId, query });
+      listSharePointSites: async (remoteId: string, projectId: string, query?: string) => {
+        const res = await gw.request("workspace.sharepoint.sites.list", { remoteId, projectId, query });
         if (!res.ok) {
           const payload = res.payload as { message?: string } | undefined;
           throw new Error(
@@ -1788,8 +1763,8 @@ export function useJobsApi() {
         return res.payload as SharePointSite[];
       },
 
-      attachSharePointSite: async (remoteId: string, siteId: string) => {
-        const res = await gw.request("workspace.sharepoint.attach", { remoteId, siteId });
+      attachSharePointSite: async (remoteId: string, siteId: string, projectId: string) => {
+        const res = await gw.request("workspace.sharepoint.attach", { remoteId, siteId, projectId });
         if (!res.ok) {
           const payload = res.payload as { message?: string } | undefined;
           throw new Error(

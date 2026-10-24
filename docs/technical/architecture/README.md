@@ -18,7 +18,6 @@ The runtime is our own source and tracks no upstream; the MIT licence notice for
 | Search indexer | `services/search-indexer/` | A service with an embedded SQLite database and an FTS5 index over sessions, jobs, tasks, agents, skills and workspace file names. |
 | Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls. |
 | Document CLI | `services/player-one-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image at `/opt/player-one-docs`. |
-| OAuth relay | `services/relay/` | A Cloudflare Worker that completes the OAuth handshake for workspace sync. Deployed separately from the images. |
 | Sandbox images | `runtime/Dockerfile.sandbox`, `runtime/Dockerfile.sandbox-common`, `runtime/Dockerfile.sandbox-browser` | The Debian images agents run commands in: a minimal base, a toolchain layer on top of it, and a browser image carrying Chromium, openbox and noVNC. |
 
 Two more pieces come from outside the repository: Fold, the memory store that gives agents proto-holographic recall over workspaces and memory, and Qdrant, the vector store behind it. Both are ordinary services the runtime reaches over HTTP.

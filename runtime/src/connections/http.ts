@@ -28,10 +28,9 @@ export function createConnectionOAuthHttpHandler(input: {
 }): (req: IncomingMessage, res: ServerResponse) => Promise<boolean> {
   return async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    // Preserve the plugin-owned legacy /oauth/callback route used by rclone.
-    // The runtime owns every other /oauth/* path so malformed or unknown
-    // adapter routes cannot fall through to a plugin or the control UI.
-    if (!url.pathname.startsWith("/oauth/") || url.pathname === "/oauth/callback") {
+    // The runtime owns every /oauth/* path, so a malformed or unknown adapter
+    // route cannot fall through to a plugin or the control UI.
+    if (!url.pathname.startsWith("/oauth/")) {
       return false;
     }
     const match = /^\/oauth\/([a-z0-9][a-z0-9-]{0,63})\/callback$/u.exec(url.pathname);

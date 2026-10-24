@@ -75,9 +75,9 @@ Voice runs as its own service, so that one deployment can serve several installa
 
 Then set two lines in `.env` and restart the runtime: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it) and `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at (the browser opens only a WebSocket there; the runtime starts and ends calls over HTTP at `VOICE_BOT_URL`'s host). No shared secret is needed: the runtime proves itself to the voice bot with a credential derived from its own token. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice Models > Health and agents (`/admin/voice/health`) runs the four health checks.
 
-## 7. Deploy the OAuth relay
+## 7. Cloud drives
 
-Workspace cloud sync signs in to cloud drives through one fixed callback address, so a provider application can be registered once for every installation you run. Deploy `services/relay/` as a Cloudflare Worker with wrangler, give it `RELAY_SECRET`, and set the same `RELAY_SECRET` and `RELAY_CALLBACK_URL` on the runtime, with the client id and secret of each cloud provider you enable. Until then, connecting a drive fails with a message naming the missing variable.
+Workspace cloud sync needs nothing set on the server. Google Drive rides the installation's Google Workspace connection; Dropbox, OneDrive and Box each sign in through an app the user creates in the provider's own developer console, set up in chat: clicking a drive in Workspaces opens a setup chat in which the assistant gives the exact redirect URI for this installation, walks through the console, and takes the app's secret through a secure form into the Vault. The providers accept only an https redirect URI, so the installation needs a public https address in `PLAYER_ONE_GATEWAY_PUBLIC_URL` or `PLAYER_ONE_PUBLIC_URL`, and the front door must route `/oauth/` to the runtime (the reference Compose file does).
 
 ## Updating
 

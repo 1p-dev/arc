@@ -2,7 +2,7 @@
 
 Player One runs as one main process, the runtime, plus a small set of separate programs. Each has its own directory under `services/` in the repository. This page says what each one is, why it is separate, how the runtime reaches it, what it stores and what it needs to run.
 
-They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. One is a binary baked into the runtime image that agents run as a child process, `player-one-docs`. The relay is a Cloudflare Worker the runtime never connects to.
+They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. One is a binary baked into the runtime image that agents run as a child process, `player-one-docs`.
 
 | Directory | Kind | Language | Reached by | Deployed as |
 |---|---|---|---|---|
@@ -10,7 +10,6 @@ They are not all the same kind of thing. Three are long-running services with an
 | `services/search-indexer/` | Service | TypeScript on Node | HTTP, both directions | Its own container |
 | `services/vault/` | Service | Go | Two unix sockets | Included in the runtime image |
 | `services/player-one-docs/` | CLI | Node plus Python | Child process | Included in the runtime image |
-| `services/relay/` | Worker | TypeScript | Browser redirect only | A Cloudflare Worker, deployed once |
 
 ## Voice bot
 
@@ -90,29 +89,13 @@ It stores nothing beyond the files it is asked to write, and refuses to overwrit
 
 State: shipped, part of the standard runtime image. A bare-metal host installs the same toolchain with `scripts/install-player-one-docs.sh`.
 
-## Relay
-
-A single fixed HTTPS callback address for OAuth flows, so a provider application can be registered once against one URL while many installations, each on its own hostname, use it.
-
-It is a Cloudflare Worker named `oauth-relay`, one file at `services/relay/src/index.ts`, deployed with wrangler. The runtime never connects to it. `runtime/src/workspaces/sync.ts` builds the provider authorisation URL with the relay's `/cb` as the redirect and a base64url `state` carrying the installation's return URL, a payload and an HMAC-SHA-256 signature over that payload. The provider redirects the browser to the relay; the relay verifies the signature, strips the return URL and signature out of the state and issues a 302 to the installation's `/oauth/callback`. The return URL must be https and must not point back at the relay. Only `GET /cb` and `GET /health` exist.
-
-It stores nothing: no database, no cache, no log of codes.
-
-| Needs | Value |
-|---|---|
-| Ports | None; it runs on Cloudflare's edge |
-| Worker secret | `RELAY_SECRET`, with `HMAC_SECRET` accepted as an older name |
-| Runtime side | `RELAY_SECRET` set to the same value, `RELAY_CALLBACK_URL`, and the client id and secret for each cloud provider |
-
-State: shipped. It is used by workspace cloud sync, whose OAuth start path fails with a missing-variable message when the two runtime variables are absent. See [Workspaces and cloud sync](../subsystems/workspaces.md).
-
 ## Other containers in the deployment
 
 `ops/deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and Fold, the memory store ([Fold](../memory/fold.md)), with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
 
 ## What a complete installation runs
 
-All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker and `player-one-docs` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
+All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker and `player-one-docs` inside the runtime image, the voice bot, the search indexer, and Fold with its Qdrant vector store. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
 
 The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Player One.
 

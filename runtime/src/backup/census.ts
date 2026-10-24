@@ -700,7 +700,14 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Subscription registrations; secret columns redacted unless ticked.",
   ),
-  table("orchestration.db", "oauth_sessions", { owner: "instance", secret: true }, "OAuth sessions."),
+  // Unused since the OAuth relay went (2026-10-24), kept so a backup made before then still restores: each one
+  // carries this table's row dump, and a restore refuses a table the census does not carry.
+  table(
+    "orchestration.db",
+    "oauth_sessions",
+    { owner: "instance", secret: true },
+    "The retired OAuth relay's sessions.",
+  ),
   table("orchestration.db", "backup_audit", { owner: "instance" }, "The backup audit log."),
   table("orchestration.db", "backup_exports", { owner: "leave" }, "The workbench's own export registry."),
   table("orchestration.db", "backup_export_parts", { owner: "leave" }, "The workbench's own export registry."),

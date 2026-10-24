@@ -142,6 +142,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_messages_jobId ON messages(jobId);
     CREATE INDEX IF NOT EXISTS idx_messages_toAgentId ON messages(toAgentId);
 
+    -- The OAuth relay's sign-in sessions. Nothing reads or writes them since the
+    -- relay was removed (2026-10-24). The table stays because every backup made
+    -- with secrets before then carries its row dump, and a restore refuses a
+    -- table the census does not carry (backup/restore-census.ts).
     CREATE TABLE IF NOT EXISTS oauth_sessions (
       id          TEXT PRIMARY KEY,
       provider    TEXT NOT NULL,
@@ -165,6 +169,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       label       TEXT,
       connectionRefId TEXT,
       connectionProjectId TEXT,
+      connectionOptions TEXT,
       createdAt   TEXT NOT NULL
     );
 
@@ -1084,6 +1089,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "workspace_remotes", "label", "TEXT");
   migrateAddColumn(db, "workspace_remotes", "connectionRefId", "TEXT");
   migrateAddColumn(db, "workspace_remotes", "connectionProjectId", "TEXT");
+  migrateAddColumn(db, "workspace_remotes", "connectionOptions", "TEXT");
   migrateAddColumn(db, "sync_operations", "bytesTransferred", "INTEGER");
   migrateAddColumn(db, "sync_operations", "rcloneJobId", "INTEGER");
   migrateAddColumn(db, "workspaces", "slug", "TEXT NOT NULL DEFAULT ''");

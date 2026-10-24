@@ -12,7 +12,6 @@ import type {
   WorkspaceRemote,
 } from "@/gateway/jobsApi";
 import { useJobsApi } from "@/gateway/jobsApi";
-import { useOAuthConnect } from "@/hooks/useOAuthConnect";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import FormConnectModal from "@/components/workspace/FormConnectModal";
 import { useProject } from "@/contexts/ProjectContext";
@@ -113,6 +112,18 @@ const FORM_PROVIDER_GLYPHS: Record<FormProvider, ({ className }: { className?: s
 
 const OAUTH_PROVIDER_IDS: OAuthProvider[] = ["gdrive", "dropbox", "onedrive", "box"];
 
+/**
+ * What each cloud drive tile says under its name. Google Drive rides the
+ * Google Workspace connection; the others sign in through an app the user
+ * creates in the provider's console, which the setup chat walks them through.
+ */
+const OAUTH_PROVIDER_DESCRIPTIONS: Record<OAuthProvider, string> = {
+  gdrive: "Drive read/write access for folder sync",
+  dropbox: "Folder sync through your own Dropbox app",
+  onedrive: "OneDrive and SharePoint, through your own Microsoft app",
+  box: "Folder sync through your own Box app",
+};
+
 const FORM_PROVIDER_IDS: FormProvider[] = ["webdav", "s3", "sftp"];
 
 function isFormProvider(id: StorageProvider | "github"): id is FormProvider {
@@ -131,7 +142,7 @@ const SERVICES: Array<{
     id,
     kind: "oauth" as const,
     label: `Connect to ${providerLabel(id)}`,
-    description: id === "gdrive" ? "Drive read/write access for folder sync" : undefined,
+    description: OAUTH_PROVIDER_DESCRIPTIONS[id],
     glyph: PROVIDER_GLYPHS[id],
     available: true,
   })),
@@ -151,14 +162,11 @@ const SERVICES: Array<{
 
 function ServicePickerModal({
   connecting,
-  configured,
   formSupported,
   onClose,
   onSelect,
 }: {
   connecting: OAuthProvider | null;
-  /** OAuth: provider id → credentials configured on this instance; null = unknown (fail open). */
-  configured: Record<string, boolean> | null;
   /** Form providers: id → the runtime listed it; null = the fetch failed (fail open). */
   formSupported: Record<string, boolean> | null;
   onClose: () => void;
@@ -195,11 +203,10 @@ function ServicePickerModal({
           {SERVICES.map((service) => {
             const isConnecting = connecting === service.id;
             const isForm = service.kind === "form";
-            const isConfigured = isForm || service.id === "github" || service.id === "gdrive" || (configured?.[service.id] ?? true);
             // A form provider needs a runtime that lists it (older runtimes
             // lack workspace.remote.connectForm). Fail open when unknown.
             const isSupported = !isForm || (formSupported?.[service.id] ?? true);
-            const selectable = service.available && isConfigured && isSupported;
+            const selectable = service.available && isSupported;
             const Icon = service.glyph;
             return (
               <button
@@ -233,9 +240,6 @@ function ServicePickerModal({
                   {!service.available && (
                     <div className="text-[11px] text-muted-foreground mt-1">Coming soon</div>
                   )}
-                  {service.available && !isConfigured && (
-                    <div className="text-[11px] text-muted-foreground mt-1">Not set up on this server</div>
-                  )}
                   {service.available && !isSupported && (
                     <div className="text-[11px] text-muted-foreground mt-1">Needs a runtime update</div>
                   )}
@@ -250,17 +254,20 @@ function ServicePickerModal({
   );
 }
 
-function GoogleDriveAccountModal({
+function CloudDriveAccountModal({
+  provider,
   accounts,
   connecting,
   onClose,
   onSelect,
 }: {
+  provider: OAuthProvider;
   accounts: Array<{ connectionId: string; accountEmail?: string }>;
   connecting: boolean;
   onClose: () => void;
   onSelect: (connectionId: string) => void;
 }) {
+  const Glyph = PROVIDER_GLYPHS[provider];
   return createPortal(
     <div className="fixed inset-0 z-[210] flex items-center justify-center bg-foreground/40 backdrop-blur-sm" onClick={onClose}>
       <div
@@ -277,10 +284,10 @@ function GoogleDriveAccountModal({
           <X className="w-4 h-4" />
         </button>
         <h2 className="text-[15px] font-bold tracking-wider uppercase text-foreground mb-2">
-          Choose Google account
+          Choose {providerLabel(provider)} account
         </h2>
         <p className="text-sm text-muted-foreground mb-5">
-          Select the Google Workspace account to use for this project.
+          Select the {providerLabel(provider)} account to use for this project.
         </p>
         <div className="space-y-2">
           {accounts.map((account, index) => (
@@ -291,9 +298,9 @@ function GoogleDriveAccountModal({
               onClick={() => onSelect(account.connectionId)}
               className="w-full flex items-center gap-3 rounded-lg border border-border px-4 py-3 text-left hover:border-brand-icon hover:bg-brand-icon/5 disabled:opacity-60"
             >
-              {connecting ? <Loader2 className="h-5 w-5 animate-spin" /> : <GoogleDriveGlyph className="h-7 w-7" />}
+              {connecting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Glyph className="h-7 w-7" />}
               <span className="font-medium text-foreground">
-                {account.accountEmail || `Google Workspace account ${index + 1}`}
+                {account.accountEmail || `${providerLabel(provider)} account ${index + 1}`}
               </span>
             </button>
           ))}
@@ -310,7 +317,6 @@ function GoogleDriveAccountModal({
 
 export default function ConnectStorageButton({ jobId, onConnected, onRemoteConnected, className, buttonRef }: ConnectStorageButtonProps) {
   const api = useJobsApi();
-  const { connect } = useOAuthConnect();
   const navigate = useNavigate();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -319,7 +325,10 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   const [connecting, setConnecting] = useState<OAuthProvider | null>(null);
   const [providers, setProviders] = useState<WorkspaceProviderStatus[] | null>(null);
   const [formModal, setFormModal] = useState<{ provider: FormProvider; fields: ProviderFormField[] } | null>(null);
-  const [driveAccounts, setDriveAccounts] = useState<Array<{ connectionId: string; accountEmail?: string }> | null>(null);
+  const [driveAccounts, setDriveAccounts] = useState<{
+    provider: OAuthProvider;
+    accounts: Array<{ connectionId: string; accountEmail?: string }>;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -335,15 +344,6 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
     };
   }, [api]);
 
-  // OAuth gating (entries without kind are from older, oauth-only runtimes).
-  const configured = useMemo(
-    () =>
-      providers
-        ? Object.fromEntries(providers.filter((p) => p.kind !== "form").map((p) => [p.provider, p.configured]))
-        : null,
-    [providers],
-  );
-
   // Form-provider gating: listed by the runtime at all (kind "form")?
   const formSupported = useMemo(
     () =>
@@ -353,16 +353,20 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
     [providers],
   );
 
-  const connectGoogleDrive = async (connectionId?: string) => {
+  // Every cloud drive tile: readiness for this project, then the remote, the
+  // account choice, or the project's setup chat that walks the user through
+  // connecting it.
+  const connectCloudDrive = async (provider: OAuthProvider, connectionId?: string) => {
     if (projectGuard.disabled || !projectId) return;
-    setConnecting("gdrive");
+    setConnecting(provider);
     try {
-      const result = await api.connectGoogleDrive({
+      const result = await api.connectCloudDrive({
+        provider,
         projectId,
         ...(connectionId ? { connectionId } : {}),
       });
       if (result.status === "choose_account") {
-        setDriveAccounts(result.accounts);
+        setDriveAccounts({ provider, accounts: result.accounts });
         return;
       }
       if (result.status === "setup_required") {
@@ -375,7 +379,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         toast.error(result.message);
         return;
       }
-      toast.success("Connected Google Drive.");
+      toast.success(`Connected ${providerLabel(provider)}.`);
       setDriveAccounts(null);
       setOpen(false);
       onRemoteConnected?.(result.remote);
@@ -394,10 +398,6 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
       return;
     }
     if (connecting) return;
-    if (id === "gdrive") {
-      await connectGoogleDrive();
-      return;
-    }
     if (isFormProvider(id)) {
       let entry = providers?.find((p) => p.provider === id && p.kind === "form");
       if (!entry && providers === null) {
@@ -418,34 +418,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
       setFormModal({ provider: id, fields: entry.fields });
       return;
     }
-    setConnecting(id);
-    try {
-      const result = await connect(id, jobId);
-      if (result.status === "complete") {
-        toast.success(`Connected ${providerLabel(id)}.`);
-        setOpen(false);
-        onConnected?.();
-        if (onRemoteConnected && result.remoteName) {
-          try {
-            const remotes = await api.listRemotes(undefined, projectId);
-            const remote = remotes.find((r) => r.remoteName === result.remoteName);
-            if (remote) onRemoteConnected(remote);
-          } catch {
-            /* remote lookup is best-effort; the host page reloads remotes anyway */
-          }
-        }
-        return;
-      }
-      if (result.status === "timeout") {
-        toast.error("Connection timed out. Please try again.");
-        return;
-      }
-      toast.error(result.error || "Connection failed.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Connection failed.");
-    } finally {
-      setConnecting(null);
-    }
+    await connectCloudDrive(id);
   };
 
   return (
@@ -462,13 +435,12 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
           disabled={Boolean(connecting) || projectGuard.disabled}
         >
           {connecting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Cloud className="h-4 w-4" aria-hidden="true" />}
-          {connecting ? "Waiting for authorisation..." : "Connect storage"}
+          {connecting ? "Connecting..." : "Connect storage"}
         </button>
       </ProjectActionGuardTooltip>
       {open && !projectGuard.disabled && (
         <ServicePickerModal
           connecting={connecting}
-          configured={configured}
           formSupported={formSupported}
           // While the credential form is open on top, Escape/overlay events
           // must not also close the picker underneath it.
@@ -492,11 +464,12 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         />
       )}
       {driveAccounts && !projectGuard.disabled && (
-        <GoogleDriveAccountModal
-          accounts={driveAccounts}
-          connecting={connecting === "gdrive"}
+        <CloudDriveAccountModal
+          provider={driveAccounts.provider}
+          accounts={driveAccounts.accounts}
+          connecting={connecting === driveAccounts.provider}
           onClose={() => !connecting && setDriveAccounts(null)}
-          onSelect={(connectionId) => void connectGoogleDrive(connectionId)}
+          onSelect={(connectionId) => void connectCloudDrive(driveAccounts.provider, connectionId)}
         />
       )}
     </>

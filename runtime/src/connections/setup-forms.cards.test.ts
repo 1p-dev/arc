@@ -20,6 +20,7 @@ import {
 } from "../canon/a2ui-chat-catalogue.mjs";
 import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
+import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
 import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
@@ -29,6 +30,7 @@ const MANIFESTS: ConnectionManifest[] = [
   GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
   MICROSOFT_365_CONNECTION_MANIFEST,
   PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST,
+  ...CLOUD_DRIVE_DESCRIPTORS.map((descriptor) => descriptor.manifest),
 ];
 
 const STEPS = MANIFESTS.flatMap((manifest) =>

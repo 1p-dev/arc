@@ -6,9 +6,10 @@
 // every invariant (no workspace-root mounts, no nested shares, collision
 // guard, stale-lock recovery) is enforced by the wrapped functions.
 //
-// Credentials NEVER pass through agents: connect returns a browser consent
-// URL for the USER to open; the OAuth secret exchange stays in the
-// relay/gateway. See planning/cloud-drives/agent-cloud-tools.md for the full design.
+// Credentials NEVER pass through agents: a drive connects through the
+// connections tool's secure setup (the user's own OAuth app, or the Google
+// Workspace connection for Google Drive), and the gateway owns the token
+// exchange and refresh. See planning/cloud-drives/agent-cloud-tools.md.
 
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
@@ -25,13 +26,14 @@ import {
   WorkspaceCloudAttachInput,
   WorkspaceCloudBrowseInput,
   WorkspaceCloudConnectInput,
-  WorkspaceCloudConnectStatusInput,
   WorkspaceCloudDetachInput,
   WorkspaceCloudHistoryInput,
   WorkspaceCloudMkdirInput,
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
 } from "../agents/tools/registry/tool-schemas.js";
+import { getGatewayConnectionRuntime } from "../connections/runtime.js";
+import type { ConnectionRuntime } from "../connections/types.js";
 import { isOAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../orchestration/types.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import {
@@ -41,6 +43,8 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "./access.js";
+import { connectWhenCloudDriveReady } from "./cloud-drive-connect.js";
+import { CLOUD_DRIVE_PROVIDERS } from "./cloud-drive-providers.js";
 import {
   ensureDefaultWorkspace,
   workspaceMountAdd,
@@ -51,10 +55,8 @@ import {
 } from "./manager.js";
 import { classifySyncError, defaultLocalSubPathFor } from "./mounts.js";
 import {
-  dropboxNamespaceNote,
   parseSyncError,
-  workspaceOAuthStart,
-  workspaceOAuthStatus,
+  workspaceConnectionRemoteConnect,
   workspaceProvidersList,
   workspaceRcloneStatus,
   workspaceRemoteBrowse,
@@ -298,7 +300,7 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
     name: "workspace_cloud_status",
     label: "Cloud Sync Status",
     description:
-      "Cloud sync overview for a workspace: available storage providers (and whether each is configured on this server), " +
+      "Cloud sync overview for a workspace: the storage providers it can connect, " +
       "connected cloud accounts, sync daemon health, and every attached cloud folder with its last sync result. " +
       "Call this FIRST for any cloud-drive request — it tells you what is possible and what already exists. " +
       "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure. " +
@@ -396,7 +398,7 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
         };
         if (remotes.length === 0) {
           response.hint =
-            "No cloud accounts connected yet. Use workspace_cloud_connect to start the browser consent flow (only for providers with configured: true).";
+            "No cloud accounts connected yet. Use workspace_cloud_connect with the provider the user wants.";
         }
         return ok(response);
       } catch (error) {
@@ -407,21 +409,32 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
 }
 
 // ---------------------------------------------------------------------------
-// workspace_cloud_connect — start OAuth; the USER completes it in the browser
+// workspace_cloud_connect — connect a drive for this chat's project, or say how to set it up
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceCloudConnectTool() {
+export function createWorkspaceCloudConnectTool(
+  context: WorkspaceCallerContext = {},
+  dependencies: {
+    getRuntime?: () => Pick<ConnectionRuntime, "cloudDriveReadiness"> | undefined;
+    connectRemote?: typeof workspaceConnectionRemoteConnect;
+    rcloneStatus?: () => Promise<{ running: boolean }>;
+  } = {},
+) {
+  const getRuntime = dependencies.getRuntime ?? getGatewayConnectionRuntime;
+  const connectRemote = dependencies.connectRemote ?? workspaceConnectionRemoteConnect;
+  const rcloneStatus = dependencies.rcloneStatus ?? workspaceRcloneStatus;
   return {
     name: "workspace_cloud_connect",
     label: "Connect Cloud Account",
     description:
-      "Start connecting a cloud storage account (OAuth). Returns an authUrl the USER must open in their browser to grant access — " +
-      "send it to them as a markdown link, then poll workspace_cloud_connect_status with the returned stateToken. " +
-      "NEVER ask the user for passwords or tokens; the browser consent flow is the only way credentials enter the system. " +
-      "Fails when the provider has no OAuth app configured on this server (workspace_cloud_status shows configured flags).",
+      "Connect a cloud drive account to this chat's project for folder sync. Returns connected with a remoteId for workspace_cloud_browse and workspace_cloud_attach; " +
+      "choose_account with the accounts to ask the user about (call again with the chosen connectionId); or setup_required, " +
+      "meaning the drive is not connected yet and the reply names the skill that sets it up in this chat. " +
+      "Dropbox, OneDrive and Box sign in through the user's own app; Google Drive through the Google Workspace connection. " +
+      "NEVER ask the user for passwords, tokens or app secrets in chat: secrets go only through the setup form's secure field.",
     parameters: WorkspaceCloudConnectInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { provider } = params as { provider: string };
+      const { provider, connectionId } = params as { provider: string; connectionId?: string };
       try {
         if (!isOAuthProvider(provider)) {
           return err(
@@ -429,80 +442,59 @@ export function createWorkspaceCloudConnectTool() {
             `'${provider}' is not a supported cloud provider. Use workspace_cloud_status to list providers.`,
           );
         }
-        const providers = await workspaceProvidersList();
-        const entry = providers.find((p) => p.provider === provider);
-        if (!entry?.configured) {
-          return err(
-            "provider_not_configured",
-            `${entry?.displayName ?? provider} has no OAuth app configured on this server, so accounts cannot be connected. An operator must register the app (client id/secret) first.`,
-          );
+        const projectId = resolveWorkspaceCallerProjectId(context);
+        const sessionKey = context.sessionKey?.trim();
+        const agentId = context.agentId?.trim();
+        if (!projectId || !sessionKey || !agentId) {
+          return err("project_required", "Cloud drives connect to a project. Move this chat into a project first.");
         }
-        const { authUrl, stateToken } = await workspaceOAuthStart({ provider: provider });
-        return ok({
+        const runtime = getRuntime();
+        if (!runtime) {
+          return err("connection_unavailable", "The connection service is not running in this gateway process.");
+        }
+        const { label } = CLOUD_DRIVE_PROVIDERS[provider];
+        const readiness = await runtime.cloudDriveReadiness({
           provider,
-          authUrl,
-          stateToken,
-          message:
-            `Send the user this link to connect their ${entry.displayName} account: [Connect ${entry.displayName}](${authUrl}). ` +
-            "After they finish the browser consent, poll workspace_cloud_connect_status with the stateToken (every 10-20 seconds; it stays 'pending' until they complete it).",
+          ...(connectionId?.trim() ? { connectionId: connectionId.trim() } : {}),
+          caller: { sessionKey, agentId, projectId },
+        });
+        const step = await connectWhenCloudDriveReady(
+          { provider, projectId, readiness },
+          { rcloneStatus, connectRemote },
+        );
+        if (step.status === "choose_account") {
+          return ok({
+            status: "choose_account",
+            provider,
+            accounts: step.accounts,
+            message: `Several ${label} accounts are connected. Ask the user which one, then call again with its connectionId.`,
+          });
+        }
+        if (step.status === "connected") {
+          return ok({
+            status: "connected",
+            provider,
+            remoteId: step.remote.id,
+            label: step.remote.label || undefined,
+            message: `Connected. Use workspace_cloud_browse with remoteId '${step.remote.id}' to pick a folder, then workspace_cloud_attach.`,
+          });
+        }
+        if (step.status === "error") {
+          return err(step.reason, step.message);
+        }
+        const skill =
+          provider === "gdrive"
+            ? "the google-workspace skill and its Drive guidance"
+            : `the cloud-drives skill and its cloud-drive-app-${provider} child`;
+        return ok({
+          status: "setup_required",
+          provider,
+          reason: readiness.status,
+          ...(readiness.connectionId ? { connectionId: readiness.connectionId } : {}),
+          message: `${label} is not ready for this project (${readiness.status}). Load ${skill} with skills_load and set it up with the user in this chat, then call workspace_cloud_connect again.`,
         });
       } catch (error) {
         return err("workspace_cloud_connect_failed", parseSyncError(error));
-      }
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// workspace_cloud_connect_status — poll the OAuth session
-// ---------------------------------------------------------------------------
-
-export function createWorkspaceCloudConnectStatusTool() {
-  return {
-    name: "workspace_cloud_connect_status",
-    label: "Cloud Connect Status",
-    description:
-      "Check whether a cloud-account connection started with workspace_cloud_connect has completed. " +
-      "Returns 'pending' until the user finishes the browser consent — wait and poll again (every 10-20 seconds, don't spam). " +
-      "On success returns the new remoteId for workspace_cloud_browse / workspace_cloud_attach.",
-    parameters: WorkspaceCloudConnectStatusInput,
-    async execute(_id: string, params: Record<string, unknown>) {
-      const { stateToken } = params as { stateToken: string };
-      try {
-        const result = await workspaceOAuthStatus({ stateToken });
-        if (result.status === "not_found") {
-          return err(
-            "connect_session_not_found",
-            "No connection attempt matches that stateToken. Start again with workspace_cloud_connect.",
-          );
-        }
-        if (result.status === "pending") {
-          return ok({
-            status: "pending",
-            message: "The user has not finished the browser consent yet. Wait and poll again.",
-          });
-        }
-        if (result.status === "failed") {
-          return ok({
-            status: "failed",
-            error: result.error,
-            message: `The connection failed: ${result.error ?? "unknown error"}. Start again with workspace_cloud_connect.`,
-          });
-        }
-        // complete — resolve the freshly-created remote to its id
-        const remotes = await workspaceRemotesList({});
-        const remote = result.remoteName ? remotes.find((r) => r.remoteName === result.remoteName) : undefined;
-        return ok({
-          status: "complete",
-          remoteId: remote?.id,
-          provider: remote?.provider,
-          label: remote?.label || undefined,
-          message: remote
-            ? `Account connected. Use workspace_cloud_browse with remoteId '${remote.id}' to pick a folder, then workspace_cloud_attach.`
-            : "Account connected, but the new account row was not found yet — call workspace_cloud_status to list accounts.",
-        });
-      } catch (error) {
-        return err("workspace_cloud_connect_status_failed", (error as Error).message);
       }
     },
   };
@@ -525,16 +517,12 @@ export function createWorkspaceCloudBrowseTool(context: WorkspaceCallerContext =
       try {
         const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
         const remote = await findRemote(remoteId, context);
-        const { folders, dropboxNamespace } = await workspaceRemoteBrowse({
+        const { folders } = await workspaceRemoteBrowse({
           remoteId: remote.id,
           path,
           projectId,
         });
-        // A namespace or permission problem must never read as "this folder is
-        // empty": that sentence sent issue #296 round three times.
-        const namespaceNote = dropboxNamespaceNote(dropboxNamespace);
-        const note =
-          namespaceNote ?? (folders.length === 0 ? "No sub-folders here (files are not listed)." : undefined);
+        const note = folders.length === 0 ? "No sub-folders here (files are not listed)." : undefined;
         return ok({
           remoteId: remote.id,
           provider: remote.provider,

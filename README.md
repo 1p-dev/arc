@@ -59,10 +59,9 @@ Player One is provider-agnostic. An installation connects the AI accounts it is 
 | [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
 | [Voice bot](docs/technical/subsystems/voice.md) | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
 | [Document toolchain](docs/technical/services/README.md) | `services/player-one-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
-| [OAuth relay](docs/technical/services/README.md) | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
 | [Sandbox images](docs/technical/subsystems/sandbox.md) | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
-A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker and the document toolchain travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers; the relay is deployed once.
+A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker and the document toolchain travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers.
 
 ## Documentation
 
@@ -73,7 +72,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Getting started
 
-- Install a complete installation with Docker Compose: [Self-hosting](docs/technical/operate/self-hosting.md). The runtime, the web UI, the search indexer, and Fold with Qdrant come up from one compose file; the voice bot and the OAuth relay follow.
+- Install a complete installation with Docker Compose: [Self-hosting](docs/technical/operate/self-hosting.md). The runtime, the web UI, the search indexer, and Fold with Qdrant come up from one compose file; the voice bot follows.
 - Build and run from a checkout: [Setting up a development environment](docs/technical/develop/setup.md). Node 22.19 or later and pnpm 10.23 for the runtime, npm for the UI, Docker for the container route and the sandbox images.
 - Build the images and understand a release: [Building and releasing](docs/technical/develop/build.md).
 - Run an installation: [Operating Player One](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).

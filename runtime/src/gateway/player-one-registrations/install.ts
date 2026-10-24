@@ -838,7 +838,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
         }
       });
     }
-    // workspace.googleDrive.connect is a core runtime handler
+    // workspace.cloudDrive.connect is a core runtime handler
     // (runtime/src/gateway/server-methods/workspace.ts, chunk 23); the
     // other 38 workspace methods have been core since chunk 08.
     // project.avatar.* are core runtime handlers

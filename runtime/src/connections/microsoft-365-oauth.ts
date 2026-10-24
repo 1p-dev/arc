@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { withTimeout } from "../infra/timeout.js";
+import { accountEmailFromIdToken } from "./byo-oauth/token-request.js";
 import { fetchBoundedText } from "./oauth-utils.js";
 
 /**
@@ -263,30 +264,7 @@ export function isMicrosoft365OAuthBundle(material: Uint8Array): boolean {
  * label, never an authorisation.
  */
 export function microsoft365AccountEmailFromIdToken(idToken: unknown): string | undefined {
-  if (typeof idToken !== "string") {
-    return undefined;
-  }
-  const segments = idToken.split(".");
-  if (segments.length < 2 || !segments[1]) {
-    return undefined;
-  }
-  let claims: unknown;
-  try {
-    claims = JSON.parse(Buffer.from(segments[1], "base64url").toString("utf8")) as unknown;
-  } catch {
-    return undefined;
-  }
-  if (!claims || typeof claims !== "object" || Array.isArray(claims)) {
-    return undefined;
-  }
-  const record = claims as Record<string, unknown>;
-  for (const key of ["email", "preferred_username", "upn"]) {
-    const email = optionalMicrosoft365Email(record[key]);
-    if (email) {
-      return email;
-    }
-  }
-  return undefined;
+  return accountEmailFromIdToken(idToken);
 }
 
 function parseTokenResponse(text: string): TokenResponse {

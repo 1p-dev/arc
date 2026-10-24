@@ -9,14 +9,19 @@ import {
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { resetRcloneChildStateForTests } from "../../runtime/src/workspaces/rclone-child.js";
+import {
+  ensureRcloneChildDirs,
+  resetRcloneChildStateForTests,
+  resolveRcloneChildPaths,
+} from "../../runtime/src/workspaces/rclone-child.js";
 import {
   parseRcloneConfig,
+  prepareRcloneNamedConfig,
   RCLONE_CONFIG_MODE,
   resetRcloneConfigPreparationForTests,
+  upsertRcloneConfigSection,
 } from "../../runtime/src/workspaces/rclone-config.js";
 import {
-  handleWorkspaceOAuthCallback,
   workspaceRemoteBrowse,
   workspaceRemotesDisconnect,
   workspaceRemoteSize,
@@ -24,23 +29,17 @@ import {
 } from "../../runtime/src/workspaces/sync.js";
 
 /**
- * A named remote, connected and then synced, with the gateway running rclone
+ * A named remote, browsed, sized and synced, with the gateway running rclone
  * itself and no daemon anywhere.
  *
- * This is the gap that kept the sidecar alive after 2026-09-13. Google Drive is
- * configless -- its remote is a connection string in the argv of a child -- so
- * the first cut of the child path was complete for Drive-only tenants and
- * useless for everybody else: Dropbox, OneDrive, Box and the form providers
- * need a config file with a token in it, and the only one that existed belonged
- * to the daemon's container.
- *
- * The pass here is Box: the one OAuth provider with no `remoteParams` hook, so
- * the connection is one token exchange and nothing else, and what is being
- * tested is the config file rather than a provider's quirks.
+ * Cloud drives are configless -- their remote is a connection string in the
+ * argv of a memory-only child -- so a named remote is now only a form provider
+ * (WebDAV, S3, SFTP): a section with its secret in the gateway's own config
+ * file. The section is seeded directly here, as the form connect writes it;
+ * what is being tested is the config file and the child, not a provider.
  */
 
 const NOW = "2026-09-13T10:00:00.000Z";
-const BOX_TOKEN_URL = "https://api.box.com/oauth2/token";
 
 let root: string;
 let argvFile: string;
@@ -93,43 +92,23 @@ function lastArgv(command: string): string[] {
   return runs[runs.length - 1];
 }
 
-/** The state the relay hands back: base64url of `{payload: <session id>}`. */
-function relayState(sessionId: string): string {
-  return Buffer.from(JSON.stringify({ payload: sessionId }), "utf-8").toString("base64url");
-}
+const WEBDAV_PASS = "webdav-obscured-pass"; // secret-scan-ok: fixture
 
-async function connectBox(): Promise<{ remoteId: string; remoteName: string }> {
-  const sessionId = "session-box-1";
-  getDb()
-    .prepare(
-      "INSERT INTO oauth_sessions (id, provider, jobId, returnUrl, status, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .run(sessionId, "box", null, "https://gateway.example/done", "pending", NOW);
-
-  vi.stubGlobal("fetch", async (input: unknown) => {
-    const url = String(input);
-    if (url.startsWith(BOX_TOKEN_URL)) {
-      return new Response(
-        JSON.stringify({
-          access_token: "box-access-token", // secret-scan-ok: fixture
-          refresh_token: "box-refresh-token", // secret-scan-ok: fixture
-          token_type: "Bearer",
-          expires_in: 3600,
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    }
-    throw new Error(`unexpected fetch: ${url}`);
+async function seedWebdav(): Promise<{ remoteId: string; remoteName: string }> {
+  const remoteName = "webdav-global-1234abcd";
+  const paths = resolveRcloneChildPaths();
+  ensureRcloneChildDirs(paths);
+  const config = await prepareRcloneNamedConfig({ paths });
+  await upsertRcloneConfigSection({
+    configPath: config,
+    name: remoteName,
+    type: "webdav",
+    parameters: { url: "https://dav.example.test/remote.php", user: "alice", pass: WEBDAV_PASS },
   });
-
-  const result = await handleWorkspaceOAuthCallback({ code: "auth-code", state: relayState(sessionId) });
-  expect(result.statusCode).toBe(200);
-
-  const row = getDb().prepare("SELECT id, remoteName FROM workspace_remotes").get() as {
-    id: string;
-    remoteName: string;
-  };
-  return { remoteId: row.id, remoteName: row.remoteName };
+  getDb()
+    .prepare("INSERT INTO workspace_remotes (id, remoteName, provider, createdAt) VALUES (?, ?, ?, ?)")
+    .run("remote-webdav", remoteName, "webdav", NOW);
+  return { remoteId: "remote-webdav", remoteName };
 }
 
 beforeEach(async () => {
@@ -146,9 +125,6 @@ beforeEach(async () => {
   process.env.WORKSPACE_SYNC_RCLONE_SAMPLE_MS = "50";
   process.env.WORKSPACE_SYNC_RCLONE_BIN = writeFakeRclone();
   process.env.ARGV_FILE = argvFile;
-  process.env.BOX_CLIENT_ID = "box-client-id";
-  process.env.BOX_CLIENT_SECRET = "box-client-secret"; // secret-scan-ok: fixture
-  process.env.RELAY_CALLBACK_URL = "https://relay.example/callback";
   delete process.env.RCLONE_LEGACY_CONFIG_PATH;
   delete process.env.RCLONE_LEGACY_CACHE_PATH;
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -166,18 +142,12 @@ afterEach(async () => {
 });
 
 describe.skipIf(process.platform !== "linux")("a named remote in child mode", () => {
-  it("connects into the gateway's own config, then browses, sizes and syncs as a child", async () => {
-    const { remoteId, remoteName } = await connectBox();
+  it("keeps the section in the gateway's own config, then browses, sizes and syncs as a child", async () => {
+    const { remoteId, remoteName } = await seedWebdav();
 
-    // 1. Connect wrote the section the daemon's config/create would have.
+    // 1. The section sits in the gateway's owner-only config.
     const sections = parseRcloneConfig(fs.readFileSync(configPath, "utf8"));
-    const section = sections.get(remoteName);
-    expect(section?.type).toBe("box");
-    expect(section?.client_id).toBe("box-client-id");
-    expect(JSON.parse(section?.token ?? "{}")).toMatchObject({
-      access_token: "box-access-token", // secret-scan-ok: fixture
-      refresh_token: "box-refresh-token", // secret-scan-ok: fixture
-    });
+    expect(sections.get(remoteName)?.type).toBe("webdav");
     expect(fs.statSync(configPath).mode & 0o777).toBe(RCLONE_CONFIG_MODE);
     // No daemon was involved: the fake rclone has not run yet, and nothing
     // reached 127.0.0.1:5572 (an unexpected fetch throws).
@@ -189,8 +159,8 @@ describe.skipIf(process.platform !== "linux")("a named remote in child mode", ()
     const lsjson = lastArgv("lsjson");
     expect(lsjson).toContain(`--config=${configPath}`);
     expect(lsjson).toContain(`${remoteName}:`);
-    // The token stays in the file. A command line is world-readable in /proc.
-    expect(lsjson.join(" ")).not.toContain("box-access-token");
+    // The secret stays in the file. A command line is world-readable in /proc.
+    expect(lsjson.join(" ")).not.toContain(WEBDAV_PASS);
 
     // 3. So does sizing a folder.
     await expect(workspaceRemoteSize({ remoteId, path: "Knowledge" })).resolves.toEqual({
@@ -232,11 +202,11 @@ describe.skipIf(process.platform !== "linux")("a named remote in child mode", ()
     // The memory guards ride on a named remote's pass exactly as on Drive's.
     expect(bisync).toContain("--use-mmap");
     expect(bisync).toContain("--use-json-log");
-    expect(bisync.join(" ")).not.toContain("box-access-token");
+    expect(bisync.join(" ")).not.toContain(WEBDAV_PASS);
   }, 30_000);
 
-  it("takes the token off the disk when the account is disconnected", async () => {
-    const { remoteId, remoteName } = await connectBox();
+  it("takes the secret off the disk when the account is disconnected", async () => {
+    const { remoteId, remoteName } = await seedWebdav();
     expect(fs.readFileSync(configPath, "utf8")).toContain(remoteName);
 
     await workspaceRemotesDisconnect({ remoteId });
@@ -244,7 +214,7 @@ describe.skipIf(process.platform !== "linux")("a named remote in child mode", ()
     const text = fs.readFileSync(configPath, "utf8");
     expect(text).not.toContain(remoteName);
     // Not merely unlinked from the parse: the bytes are gone.
-    expect(text).not.toContain("box-refresh-token");
+    expect(text).not.toContain(WEBDAV_PASS);
   }, 30_000);
 
   it("adopts the daemon's remotes and its bisync listings on the first run, once", async () => {

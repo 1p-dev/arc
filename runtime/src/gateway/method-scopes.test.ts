@@ -57,7 +57,7 @@ describe("method scope resolution", () => {
     ["config.patch", ["operator.admin"]],
     ["wizard.start", ["operator.admin"]],
     ["update.run", ["operator.admin"]],
-    ["workspace.googleDrive.connect", ["operator.admin"]],
+    ["workspace.cloudDrive.connect", ["operator.admin"]],
     ["channel.pair.list", ["operator.pairing"]],
     ["channel.pair.approve", ["operator.pairing"]],
   ])("resolves least-privilege scopes for %s", (method, expected) => {
@@ -270,12 +270,12 @@ describe("operator scope authorization", () => {
     });
   });
 
-  it("requires owner scope for Workspace Google Drive setup", () => {
-    expect(authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.write"])).toEqual({
+  it("requires owner scope for Workspace cloud drive setup", () => {
+    expect(authorizeOperatorScopesForMethod("workspace.cloudDrive.connect", ["operator.write"])).toEqual({
       allowed: false,
       missingScope: "operator.admin",
     });
-    expect(authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.admin"])).toEqual({
+    expect(authorizeOperatorScopesForMethod("workspace.cloudDrive.connect", ["operator.admin"])).toEqual({
       allowed: true,
     });
   });
