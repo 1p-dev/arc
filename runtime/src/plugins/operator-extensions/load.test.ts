@@ -272,3 +272,63 @@ describe("hostile operator folders and packages", () => {
     expect(refusalReasons([base])).toEqual([". is not a plain directory"]);
   });
 });
+
+describe("the manifest's toolRoles", () => {
+  const manifest = (id: string, toolRoles: unknown) => ({ id, version: "1.0.0", gateway: ">=4.0.0", toolRoles });
+
+  it("leaves the grant to every role when the field is absent", () => {
+    makePackage(base, "all");
+
+    const [pkg] = load([base]).packages;
+
+    expect(pkg.toolRoles).toBeUndefined();
+  });
+
+  it("carries the named roles, deduplicated, in role order", () => {
+    makePackage(base, "narrow", manifest("narrow", ["worker", "main", "worker"]));
+
+    const set = load([base]);
+
+    expect(set.refused).toEqual([]);
+    expect(set.packages[0].toolRoles).toEqual(["main", "worker"]);
+  });
+
+  it("refuses the whole package for a name that is not an operator tool role", () => {
+    const cases: Array<[string, unknown]> = [
+      ["unknown", ["main", "admin"]],
+      ["support", ["support"]],
+      ["sandbox", ["sandbox"]],
+      ["engram", ["engram"]],
+      ["passthrough", ["passthrough"]],
+      ["coder", ["coder"]],
+      ["case", ["Main"]],
+      ["padded", [" main"]],
+      ["empty", []],
+      ["string", "main"],
+      ["number", [1]],
+      ["null", null],
+    ];
+    for (const [id, toolRoles] of cases) {
+      makePackage(base, id, manifest(id, toolRoles));
+    }
+
+    const set = load([base]);
+
+    expect(set.packages).toEqual([]);
+    const reasons = Object.fromEntries(set.refused.map((refusal) => [path.basename(refusal.path), refusal.reason]));
+    expect(reasons).toEqual({
+      unknown: 'manifest toolRoles may name only main, coordinator or worker (got "admin")',
+      support: 'manifest toolRoles may name only main, coordinator or worker (got "support")',
+      sandbox: 'manifest toolRoles may name only main, coordinator or worker (got "sandbox")',
+      engram: 'manifest toolRoles may name only main, coordinator or worker (got "engram")',
+      passthrough: 'manifest toolRoles may name only main, coordinator or worker (got "passthrough")',
+      coder: 'manifest toolRoles may name only main, coordinator or worker (got "coder")',
+      case: 'manifest toolRoles may name only main, coordinator or worker (got "Main")',
+      padded: 'manifest toolRoles may name only main, coordinator or worker (got " main")',
+      empty: "manifest toolRoles must be a non-empty list of main, coordinator or worker",
+      string: "manifest toolRoles must be a non-empty list of main, coordinator or worker",
+      number: "manifest toolRoles may name only main, coordinator or worker (got 1)",
+      null: "manifest toolRoles must be a non-empty list of main, coordinator or worker",
+    });
+  });
+});
