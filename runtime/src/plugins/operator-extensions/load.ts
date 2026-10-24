@@ -20,8 +20,11 @@ const SKILLS_DIR = "skills";
 const SKILL_DATA_DIR = "skill-data";
 const CODE_ENTRY = /^(index\.(c?js|mjs|ts)|package\.json)$/;
 
-/** The unstamped build's version: nothing can be range-checked against it. */
-const UNSTAMPED_GATEWAY_VERSION = "0.0.0";
+/**
+ * A build that is not a release: the unstamped `0.0.0` sentinel, or a dev
+ * stamp on it (`0.0.0-a2a.<sha>`). Nothing can be range-checked against it.
+ */
+const UNRELEASED_GATEWAY_VERSION = /^v?0\.0\.0(?:[-+].*)?$/;
 
 export type OperatorExtension = {
   id: string;
@@ -79,7 +82,7 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
     return refuse(verdict.reason);
   }
   const { id, version, gateway } = verdict.manifest;
-  const rangeChecked = opts.gatewayVersion !== UNSTAMPED_GATEWAY_VERSION;
+  const rangeChecked = !UNRELEASED_GATEWAY_VERSION.test(opts.gatewayVersion.trim());
   if (rangeChecked && !satisfiesSemverRange(opts.gatewayVersion, gateway)) {
     return refuse(`needs gateway ${gateway}, this is ${opts.gatewayVersion}`, id);
   }

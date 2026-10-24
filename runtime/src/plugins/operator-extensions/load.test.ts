@@ -112,12 +112,24 @@ describe("the gateway range", () => {
     expect(set.refused).toEqual([{ path: root, id: "old", reason: "needs gateway >=3.0.0 <4.0.0, this is 4.0.12" }]);
   });
 
-  it("loads on an unstamped build and says the range went unchecked", () => {
-    makePackage(base, "pkg", { id: "pkg", version: "1.0.0", gateway: ">=9.0.0" });
+  it.each(["0.0.0", "0.0.0-a2a.b44fbd35e"])(
+    "loads on the unreleased build %s and says the range went unchecked",
+    (version) => {
+      makePackage(base, "pkg", { id: "pkg", version: "1.0.0", gateway: ">=9.0.0" });
 
-    const [pkg] = load([base], { gatewayVersion: "0.0.0" }).packages;
+      const [pkg] = load([base], { gatewayVersion: version }).packages;
 
-    expect(pkg.rangeChecked).toBe(false);
+      expect(pkg.rangeChecked).toBe(false);
+    },
+  );
+
+  it("checks a release's pre-release stamp like any other version", () => {
+    makePackage(base, "pkg", { id: "pkg", version: "1.0.0", gateway: ">=4.0.0 <5.0.0" });
+
+    expect(load([base], { gatewayVersion: "4.1.0-rc.1" }).packages[0]?.rangeChecked).toBe(true);
+    expect(load([base], { gatewayVersion: "5.0.1" }).refused[0]?.reason).toBe(
+      "needs gateway >=4.0.0 <5.0.0, this is 5.0.1",
+    );
   });
 });
 
