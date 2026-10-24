@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -50,6 +50,7 @@ import {
   removeRcloneConfigSection,
   upsertRcloneConfigSection,
 } from "./rclone-config.js";
+import { signRelayState } from "./relay-state.js";
 import {
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
@@ -431,14 +432,6 @@ function relayCallbackUrl(): string {
 
 function callbackReturnUrl(): string {
   return `${resolveGatewayBaseUrl()}/oauth/callback`;
-}
-
-function hmacHex(secret: string, message: string): string {
-  return createHmac("sha256", secret).update(message).digest("hex");
-}
-
-function buildRelayState(params: { returnUrl: string; payload: string; sig: string }): string {
-  return encodeBase64Url(JSON.stringify(params));
 }
 
 function parseRelayPayloadState(state: string): string {
@@ -978,9 +971,10 @@ export async function workspaceOAuthStart(params: {
   const { clientId } = providerEnv(params.provider);
 
   const sessionId = randomUUID();
-  const payload = sessionId;
-  const sig = hmacHex(relaySecret, payload);
-  const state = buildRelayState({ returnUrl, payload, sig });
+  // Signed over the return URL and an expiry as well as the session id (#75).
+  const state = encodeBase64Url(
+    JSON.stringify(signRelayState({ secret: relaySecret, returnUrl, sessionId, nowMs: Date.now() })), // secret-scan-ok: a variable, not a value
+  );
 
   const provider = PROVIDERS[params.provider];
   const authParams = provider.authParams(clientId, relayUrl, state);
