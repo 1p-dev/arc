@@ -11,7 +11,10 @@ import type { ByoOAuthProviderDescriptor } from "./types.js";
  * it, and a disconnect turns it back into a reusable client.
  */
 
-export function setupConsumer(descriptor: ByoOAuthProviderDescriptor): string {
+/** The parts of a descriptor these helpers read; the Microsoft 365 mailbox adapter passes only its id. */
+type Principal = Pick<ByoOAuthProviderDescriptor, "id">;
+
+export function setupConsumer(descriptor: Principal): string {
   return `${descriptor.id}-setup`;
 }
 
@@ -62,7 +65,7 @@ export function runtimeContext(descriptor: ByoOAuthProviderDescriptor, projectId
   };
 }
 
-export function connectionRef(descriptor: ByoOAuthProviderDescriptor, id: string) {
+export function connectionRef(descriptor: Principal, id: string) {
   return { source: "connection" as const, provider: "player-one" as const, adapter: descriptor.id, id };
 }
 
@@ -201,7 +204,7 @@ export function assertClientSource(descriptor: ByoOAuthProviderDescriptor, item:
 }
 
 export async function ensureRuntimeGrant(
-  descriptor: ByoOAuthProviderDescriptor,
+  descriptor: Principal,
   service: VaultService,
   management: VaultAuthorizationContext,
   item: VaultStoredItem,
@@ -229,7 +232,7 @@ export async function ensureRuntimeGrant(
 }
 
 export async function revokeIntegrationGrants(
-  descriptor: ByoOAuthProviderDescriptor,
+  descriptor: Principal,
   service: VaultService,
   management: VaultAuthorizationContext,
   itemId: string,
