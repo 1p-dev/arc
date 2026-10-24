@@ -379,7 +379,7 @@ describe("skills-visibility: sandbox jailing", () => {
     expect(result.hinted).toEqual([]);
   });
 
-  it("keeps a configured sandbox list but re-adds the required nano pair", async () => {
+  it("keeps a configured sandbox list but re-adds the required nano set", async () => {
     stubs.sandboxed.add("sandy");
 
     const result = await visibility(
@@ -391,6 +391,7 @@ describe("skills-visibility: sandbox jailing", () => {
 
     const names = result.forceLoaded.map((s) => s.name);
     expect(names).toContain("sandbox-agent-core");
+    expect(names).toContain("nano-guard");
     expect(names).toContain("nano-hosting");
     expect(names).toContain("nano-todo");
     expect(names).not.toContain("nano-agent-security");

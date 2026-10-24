@@ -35,6 +35,7 @@ describe("the call-reply skill", () => {
       "sandbox-agent-core",
       "sandbox-remember",
       "nano-silent-reply",
+      "nano-guard",
       "nano-hosting",
       "nano-todo",
     ]);
