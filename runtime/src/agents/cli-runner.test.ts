@@ -138,6 +138,60 @@ describe("runCliAgent with process supervisor", () => {
     expect(input.scopeKey).toContain("thread-123");
   });
 
+  it("leads a CLI backend's system prompt with the install's operator extension text", async () => {
+    const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
+    setOperatorExtensionsForTest({
+      dirs: [],
+      packages: [
+        {
+          id: "acme-cloud",
+          version: "1.0.0",
+          gatewayRange: ">=0.0.1",
+          root: "/etc/1p/extensions/acme-cloud",
+          prompt: "No torrents.",
+          skillsDir: null,
+          skillDataDir: null,
+          hasCode: false,
+          rangeChecked: true,
+        },
+      ],
+      refused: [],
+    });
+    supervisorSpawnMock.mockResolvedValueOnce(
+      createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 50,
+        stdout: "ok",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      }),
+    );
+    try {
+      await runCliAgent({
+        sessionId: "s1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        prompt: "hi",
+        provider: "claude-cli",
+        model: "sonnet",
+        timeoutMs: 1_000,
+        runId: "run-operator",
+      });
+
+      const spawned = supervisorSpawnMock.mock.calls[0]?.[0] as { argv?: string[] } | undefined;
+      const argv = spawned?.argv ?? [];
+      const systemPrompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+      expect(argv).toContain("--append-system-prompt");
+      expect(systemPrompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+      expect(systemPrompt).not.toContain("/etc/1p/extensions");
+    } finally {
+      setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+    }
+  });
+
   it("prepends bootstrap warnings to the CLI prompt body", async () => {
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({

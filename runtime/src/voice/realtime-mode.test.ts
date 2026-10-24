@@ -40,6 +40,7 @@ const {
   realtimeVoiceFor,
   resolveRealtimeVoiceSession,
 } = await import("./realtime-mode.js");
+const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
 
 let workspace: string;
 const openai = [{ provider: "openai" }];
@@ -191,6 +192,58 @@ describe("what the Realtime session is told", () => {
     // Only the agent's part is cut: the frame and the closing line survive whole.
     expect(text.startsWith(FAST_VOICE_FRAME)).toBe(true);
     expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
+  });
+});
+
+describe("the install's operator extensions on a Fast voice call", () => {
+  const install = (prompt: string) =>
+    setOperatorExtensionsForTest({
+      dirs: [],
+      packages: [
+        {
+          id: "acme-cloud",
+          version: "1.0.0",
+          gatewayRange: ">=0.0.1",
+          root: "/etc/1p/extensions/acme-cloud",
+          prompt,
+          skillsDir: null,
+          skillDataDir: null,
+          hasCode: false,
+          rangeChecked: true,
+        },
+      ],
+      refused: [],
+    });
+
+  afterEach(() => setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] }));
+
+  it("follow the frame, ahead of the agent's own part", async () => {
+    install("No torrents.");
+
+    const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
+
+    expect(text.startsWith(`${FAST_VOICE_FRAME}\n\n## acme-cloud/prompt.md\n\nNo torrents.\n\nYou speak as Ada`)).toBe(
+      true,
+    );
+  });
+
+  it("are never clipped: the agent's part gives way", async () => {
+    install("Policy line. ".repeat(500).trim());
+    instructions.readPresentInstructionScopes.mockResolvedValue([
+      { fileName: "AGENTS.md", heading: "AGENTS.md", content: "x".repeat(40_000) },
+    ]);
+
+    const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
+
+    expect(text.length).toBeLessThanOrEqual(REALTIME_INSTRUCTIONS_MAX_CHARS);
+    expect(text).toContain("Policy line. ".repeat(500).trim());
+    expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
+  });
+
+  it("leave the instructions as they were when the install has none", async () => {
+    const without = await buildRealtimeVoiceInstructions({ agentId: "ada" });
+    install("");
+    expect(await buildRealtimeVoiceInstructions({ agentId: "ada" })).toBe(without);
   });
 });
 

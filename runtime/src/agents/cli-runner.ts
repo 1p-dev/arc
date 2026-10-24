@@ -6,6 +6,8 @@ import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
+import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
 import {
@@ -152,7 +154,14 @@ export async function runCliAgent(params: {
   const normalizedModel = normalizeCliModel(modelId, backend);
   const modelDisplay = `${params.provider}/${modelId}`;
 
-  const extraSystemPrompt = [params.extraSystemPrompt?.trim(), "Tools are disabled in this session. Do not call tools."]
+  // The host's operator extensions (planning/install-extensions) lead, as they
+  // lead every embedded agent's prompt. A backend that takes no system prompt
+  // (no systemPromptArg) does not receive them.
+  const extraSystemPrompt = [
+    renderOperatorPromptBlocks(getOperatorExtensions().packages),
+    params.extraSystemPrompt?.trim(),
+    "Tools are disabled in this session. Do not call tools.",
+  ]
     .filter(Boolean)
     .join("\n");
 

@@ -26,6 +26,8 @@ import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
+import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
+import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
@@ -154,9 +156,13 @@ export async function buildRealtimeVoiceInstructions(params: {
     }
   }
 
-  // The frame and the closing line are never clipped: only the agent's part is.
-  const room = REALTIME_INSTRUCTIONS_MAX_CHARS - FAST_VOICE_FRAME.length - FAST_VOICE_CLOSING.length - 6;
-  return [FAST_VOICE_FRAME, clip(sections.join("\n\n"), room), FAST_VOICE_CLOSING].join("\n\n");
+  // The frame, the host's operator extensions (planning/install-extensions)
+  // and the closing line are never clipped: only the agent's part is.
+  const operatorText = renderOperatorPromptBlocks(getOperatorExtensions().packages);
+  const head = operatorText ? [FAST_VOICE_FRAME, operatorText] : [FAST_VOICE_FRAME];
+  const fixedLength = [...head, FAST_VOICE_CLOSING].join("\n\n").length;
+  const room = Math.max(0, REALTIME_INSTRUCTIONS_MAX_CHARS - fixedLength - 4);
+  return [...head, clip(sections.join("\n\n"), room), FAST_VOICE_CLOSING].join("\n\n");
 }
 
 /**
