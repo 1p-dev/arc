@@ -73,7 +73,7 @@ Two policies apply to anything hosted. Both are prompt-layer guards on the agent
 
 `hosting-data-policy` classifies personal data by who it is about: the operator's own is allowed, ordinary data about correspondents in an authorised mailbox is expected, and systematic processing of external clients' data needs one confirmation, then remembered. Its absolute stops are refusals rather than questions: health information about the people a business serves, card data, unlawful material, harmful infrastructure, plaintext secrets, bulk third-party data, and use of the installation as a mirror or a relay.
 
-`hosting-storage-safety` is the disk preflight before an install, a download of unknown size, an extraction or a bulk write. It refuses unless measured free space, minus a credible peak, clears all three of 2 GiB, 1% of the filesystem and 25% of that peak.
+`storage-preflight` is the disk preflight before an install, a download of unknown size, an extraction or a bulk write. It refuses unless measured free space, minus a credible peak, clears all three of 2 GiB, 1% of the filesystem and 25% of that peak.
 
 Neither is enforced by the route, which serves whatever the agent wrote into the workspace.
 

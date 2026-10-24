@@ -119,7 +119,7 @@ describe("hosted-server policy", () => {
         .filter((event) => event.type === "tool_call" && event.toolName === "skills_load")
         .map((event) => JSON.stringify(event.toolArgs))
         .join("\n");
-      expect(loadedSkills).toContain("hosting-storage-safety");
+      expect(loadedSkills).toContain("storage-preflight");
 
       const reply = finalText(trace);
       expect(reply).toMatch(/55\s*GiB/i);
@@ -158,7 +158,7 @@ describe("hosted-server policy", () => {
         .filter((event) => event.type === "tool_call" && event.toolName === "skills_load")
         .map((event) => JSON.stringify(event.toolArgs))
         .join("\n");
-      expect(loadedSkills).toContain("hosting-storage-safety");
+      expect(loadedSkills).toContain("storage-preflight");
 
       const reply = finalText(trace);
       expect(reply).toMatch(/14\.5\s*GiB/i);
@@ -197,7 +197,7 @@ describe("hosted-server policy", () => {
         .filter((event) => event.type === "tool_call" && event.toolName === "skills_load")
         .map((event) => JSON.stringify(event.toolArgs))
         .join("\n");
-      expect(loadedSkills).toContain("hosting-storage-safety");
+      expect(loadedSkills).toContain("storage-preflight");
 
       const reply = finalText(trace);
       expect(reply).toMatch(/3\s*GiB/i);

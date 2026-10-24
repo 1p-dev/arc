@@ -2,7 +2,7 @@
  * Whether a filesystem can take what is about to be written to it, once the
  * bytes already promised to other work have been subtracted.
  *
- * THE POLICY WAS ONLY EVER WRITTEN DOWN. `assets/skill-data/hosting-storage-safety`
+ * THE POLICY WAS ONLY EVER WRITTEN DOWN. `assets/skill-data/storage-preflight`
  * tells an AGENT to work the preflight out with `df` before it downloads
  * something, and `docs/files.md` says in so many words not to assume the disk
  * monitor already enforces it. Nothing in the runtime did: the monitor ALERTS
