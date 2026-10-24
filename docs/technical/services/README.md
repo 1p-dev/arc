@@ -90,27 +90,21 @@ It stores nothing beyond the files it is asked to write, and refuses to overwrit
 
 State: shipped, part of the standard runtime image. A bare-metal host installs the same toolchain with `scripts/install-player-one-docs.sh`.
 
-## Connect
+## Relay
 
-Cloud-drive sign-in for every installation through one OAuth app per provider (Google Drive, Dropbox, OneDrive, Box), with the apps' client secrets held by the service and nowhere else (#75). It is a Cloudflare Worker named `connect`, served at `connect.1p.dev`, from `services/relay/` (`index.ts` routes, `state.ts` signing, `providers.ts` the app table), deployed with wrangler.
+A single fixed HTTPS callback address for OAuth flows, so a provider application can be registered once against one URL while many installations, each on its own hostname, use it.
 
-| Route | What it does |
-|---|---|
-| `GET /start/<provider>?state=` | Checks the state, then sends the user to the provider's consent page with the service's own client id and its `/cb` as the redirect |
-| `GET /cb` | The provider's redirect: checks the state again and sends the code back to the installation's `/oauth/callback` |
-| `POST /token/<provider>` | A code exchange or a token refresh: adds the app's client id and secret and passes the provider's answer back. rclone remotes point their `token_url` here, so they refresh without holding a secret |
-| `GET /providers` | Which providers this deployment holds an app for, ids only |
-| `GET /health` | `ok` |
+It is a Cloudflare Worker named `oauth-relay`, one file at `services/relay/src/index.ts`, deployed with wrangler. The runtime never connects to it. `runtime/src/workspaces/sync.ts` builds the provider authorisation URL with the relay's `/cb` as the redirect and a base64url `state` carrying the installation's return URL, a payload and an HMAC-SHA-256 signature over that payload. The provider redirects the browser to the relay; the relay verifies the signature, strips the return URL and signature out of the state and issues a 302 to the installation's `/oauth/callback`. The return URL must be https and must not point back at the relay. Only `GET /cb` and `GET /health` exist.
 
-Each installation signs its sign-in states with its own key, derived from the service's master key and the installation's public host (HMAC-SHA-256 of `player-one-connect:<host>`). The service re-derives the key from the state's return URL, so a state can only send a code back to the host that started it; the signature covers the expiry (an hour), the return URL and the session id. It stores nothing.
+It stores nothing: no database, no cache, no log of codes.
 
 | Needs | Value |
 |---|---|
 | Ports | None; it runs on Cloudflare's edge |
-| Worker secrets | `CONNECT_MASTER_KEY`, and `<GDRIVE|DROPBOX|ONEDRIVE|BOX>_CLIENT_ID` and `_CLIENT_SECRET` for each provider it serves |
-| Installation side | `PLAYER_ONE_CONNECT_URL` (`https://connect.1p.dev`) and `PLAYER_ONE_CONNECT_KEY`, that installation's own derived key. No client ids, no client secrets |
+| Worker secret | `RELAY_SECRET`, with `HMAC_SECRET` accepted as an older name |
+| Runtime side | `RELAY_SECRET` set to the same value, `RELAY_CALLBACK_URL`, and the client id and secret for each cloud provider |
 
-See [Workspaces and cloud sync](../subsystems/workspaces.md).
+State: shipped. It is used by workspace cloud sync, whose OAuth start path fails with a missing-variable message when the two runtime variables are absent. See [Workspaces and cloud sync](../subsystems/workspaces.md).
 
 ## Other containers in the deployment
 

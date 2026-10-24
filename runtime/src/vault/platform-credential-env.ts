@@ -5,10 +5,6 @@ import {
 
 const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
-  // This instance's key for signing cloud-drive sign-in states at the connect
-  // service (workspaces/relay-state.ts): good only for its own host, but still
-  // not an agent child's to hold.
-  "PLAYER_ONE_CONNECT_KEY",
   "PLAYER_ONE_GATEWAY_PASSWORD",
   "PLAYER_ONE_GATEWAY_TOKEN",
   "PLAYER_ONE_INTERNAL_SECRET",
