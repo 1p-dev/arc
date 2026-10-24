@@ -86,7 +86,11 @@ const CASES: Case[] = [
   },
 ];
 
-function harness(test: Case, responder?: (url: string, init?: RequestInit) => Response | undefined) {
+function harness(
+  test: Case,
+  responder?: (url: string, init?: RequestInit) => Response | undefined,
+  state: () => string = () => STATE,
+) {
   const id = test.descriptor.id;
   const vault = memoryVault([{ item: capturedSecretItem(id), material: Buffer.from("app-secret") }]);
   const store = intentStore();
@@ -114,7 +118,7 @@ function harness(test: Case, responder?: (url: string, init?: RequestInit) => Re
     deliver,
     fetch: fetch as unknown as typeof globalThis.fetch,
     env: { PLAYER_ONE_GATEWAY_PUBLIC_URL: `${ORIGIN}/` },
-    stateToken: () => STATE,
+    stateToken: state,
     now: () => 1_000,
   });
   return { adapter, vault, store, deliver, fetch, itemId: `${id}-client-1` };
@@ -248,6 +252,47 @@ describe("cloud drive adapter specifics", () => {
     );
     await connect(test, h);
     expect(h.store.intents.get(STATE)).toMatchObject({ status: "failed", errorCode: "missing_scopes" });
+  });
+
+  it("keeps a single-tenant OneDrive registration on its tenant when re-consent and reconnect pass no tenant", async () => {
+    const test = CASES[1];
+    // Each start is its own intent: a reused state would complete from Vault without an exchange.
+    const states = ["a", "b", "c", "d", "e"].map((letter) => letter.repeat(43));
+    let next = 0;
+    const h = harness(test, undefined, () => states[next++] ?? "z".repeat(43));
+    await h.adapter.start({
+      credentialRef: { source: "vault", provider: "player-one", id: h.itemId },
+      options: { clientId: "client-1", ...test.options },
+      caller: CALLER,
+    });
+    await h.adapter.oauthCallback({ state: states[0], code: "code-1" });
+    const ref = { source: "vault" as const, provider: "player-one" as const, id: h.itemId };
+    const tenantUrls = () =>
+      h.fetch.mock.calls
+        .map(([url]) => urlOf(url))
+        .filter((url) => url.startsWith("https://login.microsoftonline.com"));
+
+    // missing_scope: start again with the connection and no options, or with the form's default.
+    for (const options of [{}, { tenant: "common" }]) {
+      h.fetch.mockClear();
+      const started = await h.adapter.start({ credentialRef: ref, options, caller: CALLER });
+      const url = new URL(String(started.authorizationUrl));
+      expect(`${url.origin}${url.pathname}`).toBe(test.authorizeHost);
+      await h.adapter.oauthCallback({ state: String(started.connectionId), code: "code-2" });
+      expect(tenantUrls()).toEqual([test.tokenUrl]);
+      expect(parseByoOAuthBundle(h.vault.material(h.itemId), "onedrive").options).toEqual({
+        tenant: "contoso.onmicrosoft.com",
+      });
+    }
+
+    // Disconnected back to a reusable client, then connected again without a tenant.
+    await h.adapter.disconnect({ credentialRef: ref, caller: CALLER });
+    const restarted = await h.adapter.start({ credentialRef: ref, options: {}, caller: CALLER });
+    expect(String(restarted.authorizationUrl)).toContain("/contoso.onmicrosoft.com/oauth2/v2.0/authorize");
+
+    // An explicit tenant still wins over the stored one.
+    const moved = await h.adapter.start({ credentialRef: ref, options: { tenant: "organizations" }, caller: CALLER });
+    expect(String(moved.authorizationUrl)).toContain("/organizations/oauth2/v2.0/authorize");
   });
 
   it("sends the Microsoft scopes on the token request and Box its refresh token on revocation", async () => {

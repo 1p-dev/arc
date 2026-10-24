@@ -27,6 +27,19 @@ function tenantOf(options: Record<string, string>): string {
   return normalizeMicrosoft365Tenant(options.tenant);
 }
 
+/**
+ * The tenant the caller supplied, or nothing. `common` is the default (the
+ * options form prefills it and `tenantOf` falls back to it), so it never
+ * overrides the tenant a stored client or connection already carries: a
+ * re-consent with no options, or with the form's default, keeps a
+ * single-tenant registration on its Directory ID (AADSTS50194 otherwise), the
+ * rule the Microsoft 365 mailbox adapter follows.
+ */
+function suppliedTenant(input: Record<string, unknown>): Record<string, string> {
+  const tenant = normalizeMicrosoft365Tenant(input.tenant);
+  return tenant === "common" ? {} : { tenant };
+}
+
 export const ONEDRIVE_DESCRIPTOR: CloudDriveDescriptor = {
   id: "onedrive",
   label: "OneDrive",
@@ -62,7 +75,7 @@ export const ONEDRIVE_DESCRIPTOR: CloudDriveDescriptor = {
     secretLabel: "Client secret value",
     secretDescription: "Create a client secret under the registration's Certificates & secrets and paste its Value.",
   }),
-  normalizeClientOptions: (input) => ({ tenant: normalizeMicrosoft365Tenant(input.tenant) }),
+  normalizeClientOptions: suppliedTenant,
   authorizeUrl: (options) => `https://login.microsoftonline.com/${tenantOf(options)}/oauth2/v2.0/authorize`,
   tokenUrl: (options) => `https://login.microsoftonline.com/${tenantOf(options)}/oauth2/v2.0/token`,
   requestedScopes: ONEDRIVE_SCOPES,

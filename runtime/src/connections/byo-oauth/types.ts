@@ -25,6 +25,9 @@ export type ByoOAuthProviderDescriptor = {
   /**
    * The non-secret client options this provider takes besides the client ID,
    * validated. They travel in the intent and the bundle (a Microsoft tenant).
+   * Only what the caller supplied: they override what a stored client or
+   * connection carries, so a default belongs in the endpoint functions, never
+   * here, or a re-consent with no options would replace the stored value.
    */
   normalizeClientOptions(input: Record<string, unknown>): Record<string, string>;
   authorizeUrl(options: Record<string, string>): string;
