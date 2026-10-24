@@ -67,13 +67,16 @@ function grants(claim: OperatorToolClaim, role: OperatorToolRole): boolean {
 
 /** The operator tool names granted to this agent, sorted, for the allowlist reader (L3). */
 export function operatorToolsGrantedTo(entry: OperatorGrantAgentEntry | null | undefined): string[] {
+  // An install without operator tools pays nothing on the reader's hot path.
+  const claims = listOperatorToolClaims();
+  if (claims.length === 0) {
+    return [];
+  }
   const role = operatorToolRoleOf(entry);
   if (!role) {
     return [];
   }
-  return listOperatorToolClaims()
-    .filter(([, claim]) => grants(claim, role))
-    .map(([name]) => name);
+  return claims.filter(([, claim]) => grants(claim, role)).map(([name]) => name);
 }
 
 /**
@@ -93,7 +96,7 @@ export function operatorToolsGrantedInRun<TTool extends { name: string }>(params
   /** The run is sandboxed, whatever the entry says. */
   sandboxed?: boolean;
 }): string[] {
-  if (params.sandboxed) {
+  if (params.sandboxed || listOperatorToolClaims().length === 0) {
     return [];
   }
   const role = operatorToolRoleOf(params.entry);
