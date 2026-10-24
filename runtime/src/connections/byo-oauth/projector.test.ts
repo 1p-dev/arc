@@ -141,4 +141,81 @@ describe("ByoAccessTokenProjector", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/refresh-|access-/u);
   });
+
+  /** A Vault whose next `failures` writes fail, as a locked or briefly unreachable store would. */
+  function flakyVault(failures: number) {
+    const item = vaultItem(bundle("refresh-0"));
+    let remaining = failures;
+    // What each write carried, read while the call runs: the projector wipes its copy afterwards.
+    const attempts: string[] = [];
+    const writeBack = vi.fn(async (input: { itemId: string; material: Buffer }) => {
+      const written = parseByoOAuthBundle(input.material, "box");
+      attempts.push(`${written.clientId}:${written.refreshToken}`);
+      if (remaining > 0) {
+        remaining -= 1;
+        throw new Error("vault write failed (transient)");
+      }
+      await item.writeBack(input);
+    });
+    return { item, writeBack, attempts };
+  }
+
+  it("refreshes from a rotated Box token whose write-back failed, never from the spent one in Vault", async () => {
+    const provider = singleUseProvider();
+    const { item, writeBack } = flakyVault(2);
+    const projector = new ByoAccessTokenProjector({
+      descriptor: BOX_DESCRIPTOR,
+      fetch: provider.fetch as unknown as typeof globalThis.fetch,
+      writeBack,
+      logger: { warn: vi.fn() },
+    });
+    await expect(projector.project({ itemId: "box-1", load: item.load })).resolves.toMatchObject({
+      accessToken: "access-1",
+    });
+    // Box honours only refresh-1 now, and Vault still holds refresh-0. The retry fails as well.
+    await expect(projector.project({ itemId: "box-1", load: item.load, forceRefresh: true })).resolves.toMatchObject({
+      accessToken: "access-2",
+    });
+    expect(parseByoOAuthBundle(item.material(), "box").refreshToken).toBe(provider.current());
+  });
+
+  it("retries the write at the next turn and keeps serving the cached token once Vault takes it", async () => {
+    const provider = singleUseProvider();
+    const { item, writeBack } = flakyVault(1);
+    const projector = new ByoAccessTokenProjector({
+      descriptor: BOX_DESCRIPTOR,
+      fetch: provider.fetch as unknown as typeof globalThis.fetch,
+      writeBack,
+      logger: { warn: vi.fn() },
+    });
+    await projector.project({ itemId: "box-1", load: item.load });
+    await expect(projector.project({ itemId: "box-1", load: item.load })).resolves.toMatchObject({
+      accessToken: "access-1",
+    });
+    expect(provider.fetch).toHaveBeenCalledTimes(1);
+    expect(parseByoOAuthBundle(item.material(), "box").refreshToken).toBe("refresh-1");
+    await expect(projector.project({ itemId: "box-1", load: item.load, forceRefresh: true })).resolves.toMatchObject({
+      accessToken: "access-2",
+    });
+    expect(parseByoOAuthBundle(item.material(), "box").refreshToken).toBe("refresh-2");
+  });
+
+  it("drops the kept token once the item changes to anything else", async () => {
+    const provider = singleUseProvider();
+    const { item, writeBack, attempts } = flakyVault(1);
+    const projector = new ByoAccessTokenProjector({
+      descriptor: BOX_DESCRIPTOR,
+      fetch: provider.fetch as unknown as typeof globalThis.fetch,
+      writeBack,
+      logger: { warn: vi.fn() },
+    });
+    await projector.project({ itemId: "box-1", load: item.load });
+    // A re-consent stored a new bundle, whose token is the one Box honours.
+    const reconsented = vaultItem(bundle("refresh-1", "client-2"));
+    await expect(
+      projector.project({ itemId: "box-1", load: reconsented.load, forceRefresh: true }),
+    ).resolves.toMatchObject({ accessToken: "access-2" });
+    // The failed write, then the re-consented bundle's rotation; the kept one is never written over it.
+    expect(attempts).toEqual(["client-1:refresh-1", "client-2:refresh-2"]);
+  });
 });

@@ -17,6 +17,14 @@ import type { ByoAccessToken, ByoOAuthProviderDescriptor } from "./types.js";
  *
  * The cache is keyed on the bundle's own fingerprint, so a reconnect, or a
  * write-back this process did not make, discards the cached token.
+ *
+ * A write-back that fails leaves the only refresh token the provider still
+ * honours in this process (Box spent the one Vault holds). It is kept, keyed to
+ * the Vault material it replaces: while Vault still returns that material, the
+ * kept bundle is the refresh source and every turn retries the write first.
+ * It goes once Vault holds it, or once the item changes to anything else (a
+ * re-consent or a disconnect). A restart before the write lands loses it, and
+ * the connection then needs reconnecting, as before.
  */
 
 const DEFAULT_REFRESH_SKEW_MS = 60_000;
@@ -27,6 +35,12 @@ type Cached = {
   token: Buffer; // secret-scan-ok: short-lived projection
   expiresAt: number;
   accountEmail?: string;
+};
+
+/** A rotated bundle Vault has not taken yet, and the fingerprint of the Vault material it replaces. */
+type Unstored = {
+  replaces: string;
+  material: Buffer; // secret-scan-ok: in-memory rotated bundle
 };
 
 export type ByoRefreshTokenWriteBack = (input: { itemId: string; material: Buffer }) => Promise<void>;
@@ -44,6 +58,7 @@ export class ByoAccessTokenProjector {
   readonly #writeBack: ByoRefreshTokenWriteBack;
   readonly #logger?: { warn(message: string): void };
   readonly #cache = new Map<string, Cached>();
+  readonly #unstored = new Map<string, Unstored>();
   readonly #turns = new Map<string, Promise<unknown>>();
 
   constructor(options: {
@@ -87,6 +102,10 @@ export class ByoAccessTokenProjector {
       cached.token.fill(0);
     }
     this.#cache.clear();
+    for (const kept of this.#unstored.values()) {
+      kept.material.fill(0);
+    }
+    this.#unstored.clear();
   }
 
   async #projectInTurn(input: {
@@ -94,9 +113,12 @@ export class ByoAccessTokenProjector {
     load: () => Promise<Buffer>;
     forceRefresh?: boolean;
   }): Promise<ByoAccessToken> {
-    const material = await input.load();
+    const loaded = await input.load();
+    let source: Buffer | undefined;
     try {
-      const current = fingerprint(material);
+      const settled = await this.#settleUnstored(input.itemId, loaded);
+      source = settled.source;
+      const current = settled.stored;
       const cached = this.#cache.get(input.itemId);
       if (cached && cached.fingerprint !== current) {
         cached.token.fill(0);
@@ -104,9 +126,63 @@ export class ByoAccessTokenProjector {
       } else if (cached && !input.forceRefresh && cached.expiresAt > this.#now() + this.#refreshSkewMs) {
         return this.#copy(cached);
       }
-      return this.#copy(await this.#refresh(input.itemId, material, current));
+      return this.#copy(await this.#refresh(input.itemId, source ?? loaded, current));
     } finally {
-      material.fill(0);
+      loaded.fill(0);
+      source?.fill(0);
+    }
+  }
+
+  /**
+   * The bundle to refresh from and the fingerprint of what Vault now holds.
+   * Retries a failed write-back first; `source` is a copy of the kept bundle
+   * while Vault still lacks it.
+   */
+  async #settleUnstored(itemId: string, loaded: Buffer): Promise<{ stored: string; source?: Buffer }> {
+    const stored = fingerprint(loaded);
+    const kept = this.#unstored.get(itemId);
+    if (!kept) {
+      return { stored };
+    }
+    const keptPrint = fingerprint(kept.material);
+    if (kept.replaces === stored) {
+      try {
+        await this.#store(itemId, kept.material);
+      } catch {
+        return { stored, source: Buffer.from(kept.material) };
+      }
+      this.#forgetUnstored(itemId);
+      this.#rekeyCache(itemId, stored, keptPrint);
+      return { stored: keptPrint, source: Buffer.from(kept.material) };
+    }
+    // Vault holds the kept bundle after all (a write that failed late), or the item moved on.
+    this.#forgetUnstored(itemId);
+    if (keptPrint === stored) {
+      this.#rekeyCache(itemId, kept.replaces, stored);
+    }
+    return { stored };
+  }
+
+  /** Writes a copy, so the writer may wipe what it was given while this keeps the original. */
+  async #store(itemId: string, material: Buffer): Promise<void> {
+    const copy = Buffer.from(material);
+    try {
+      await this.#writeBack({ itemId, material: copy });
+    } finally {
+      copy.fill(0);
+    }
+  }
+
+  #forgetUnstored(itemId: string): void {
+    this.#unstored.get(itemId)?.material.fill(0);
+    this.#unstored.delete(itemId);
+  }
+
+  /** The cached token came from the kept bundle's lineage, so it stays valid for the material Vault now holds. */
+  #rekeyCache(itemId: string, from: string, to: string): void {
+    const cached = this.#cache.get(itemId);
+    if (cached?.fingerprint === from) {
+      cached.fingerprint = to;
     }
   }
 
@@ -153,14 +229,17 @@ export class ByoAccessTokenProjector {
         options: bundle.options,
       });
       try {
-        await this.#writeBack({ itemId, material: rotated });
+        await this.#store(itemId, rotated);
         stored = fingerprint(rotated);
+        this.#forgetUnstored(itemId);
       } catch (error) {
         this.#logger?.warn(
-          `[connections:${this.#descriptor.id}] rotated refresh token was not stored: ${
+          `[connections:${this.#descriptor.id}] rotated refresh token was not stored, kept in memory and retried: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
+        this.#forgetUnstored(itemId);
+        this.#unstored.set(itemId, { replaces: current, material: Buffer.from(rotated) });
       } finally {
         rotated.fill(0);
       }
