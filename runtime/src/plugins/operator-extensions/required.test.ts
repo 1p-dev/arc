@@ -8,7 +8,7 @@ import {
   resolveRequiredExtensionIds,
 } from "./env.js";
 import type { OperatorExtension, OperatorExtensionSet } from "./load.js";
-import { findMissingRequiredExtensions } from "./required.js";
+import { findMissingRequiredExtensions, findRequiredOperatorPluginFailures } from "./required.js";
 import { operatorSearchableSkillRoots, operatorSkillLegs } from "./skills.js";
 
 const pkg = (id: string, roots: { skills?: boolean; skillData?: boolean } = {}): OperatorExtension => ({
@@ -80,5 +80,20 @@ describe("operator skill legs", () => {
       { dir: "/etc/1p/extensions/beta/skill-data/hosting-data-policy", source: "operator/beta" },
     ]);
     expect(operatorSearchableSkillRoots(packages)).toEqual(["/etc/1p/extensions/alpha/skills"]);
+  });
+});
+
+describe("required operator packages whose code failed", () => {
+  it("names a required operator package whose plugin errored, and nothing else", () => {
+    const plugins = [
+      { id: "cloud", operatorExtension: true, status: "error", error: "invalid config: greeting" },
+      { id: "policy", operatorExtension: true, status: "loaded" },
+      { id: "tenant-own", status: "error", error: "broken" },
+      { id: "optional", operatorExtension: true, status: "error" },
+    ];
+
+    expect(findRequiredOperatorPluginFailures(["cloud", "policy", "tenant-own"], plugins)).toEqual([
+      { id: "cloud", reason: "invalid config: greeting" },
+    ]);
   });
 });

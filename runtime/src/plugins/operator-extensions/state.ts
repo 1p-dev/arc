@@ -20,7 +20,6 @@ export const OPERATOR_EXTENSION_EVENTS = {
   loaded: "operator-extension-loaded",
   refused: "operator-extension-refused",
   rangeUnchecked: "operator-extension-range-unchecked",
-  codeNotLoaded: "operator-extension-code-not-loaded",
 } as const;
 
 const STATE_KEY = Symbol.for("player-one.plugins.operator-extensions");
@@ -40,6 +39,7 @@ function logSet(set: OperatorExtensionSet): void {
         promptBytes: pkg.prompt ? Buffer.byteLength(pkg.prompt) : 0,
         skills: Boolean(pkg.skillsDir),
         skillData: Boolean(pkg.skillDataDir),
+        code: pkg.hasCode,
       },
       "operator extension loaded",
     );
@@ -47,12 +47,6 @@ function logSet(set: OperatorExtensionSet): void {
       log.warn(
         { evt: OPERATOR_EXTENSION_EVENTS.rangeUnchecked, id: pkg.id, range: pkg.gatewayRange },
         "this gateway build carries no version, so the package's gateway range was not checked",
-      );
-    }
-    if (pkg.hasCode) {
-      log.warn(
-        { evt: OPERATOR_EXTENSION_EVENTS.codeNotLoaded, id: pkg.id },
-        "operator packages contribute prompt text and skills only; the package's code was not loaded",
       );
     }
   }

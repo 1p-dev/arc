@@ -77,6 +77,27 @@ describe("loading operator extensions", () => {
     expect(second.hasCode).toBe(true);
   });
 
+  it("reads the package's own config for its code", () => {
+    const root = makePackage(base, "pkg");
+    writeFile(path.join(root, "index.cjs"), "module.exports = {}");
+    writeFile(path.join(root, "config.json"), JSON.stringify({ adminUrl: "https://admin.example" }));
+
+    const [pkg] = load([base]).packages;
+
+    expect(pkg.hasCode).toBe(true);
+    expect(pkg.config).toEqual({ adminUrl: "https://admin.example" });
+  });
+
+  it.each([
+    ["{ not json", "config.json is not valid JSON"],
+    ["[1, 2]", "config.json is not a JSON object"],
+  ])("refuses a package whose config is %s", (content, reason) => {
+    const root = makePackage(base, "pkg");
+    writeFile(path.join(root, "config.json"), content);
+
+    expect(load([base]).refused).toEqual([{ path: root, id: "pkg", reason }]);
+  });
+
   it("treats a missing operator folder as no extensions, not a refusal", () => {
     expect(load([path.join(base, "absent")])).toEqual({
       dirs: [path.join(base, "absent")],

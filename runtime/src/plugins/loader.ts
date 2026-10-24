@@ -679,6 +679,10 @@ function resolveCandidateDuplicateRank(params: {
       env: params.env,
     });
 
+  if (params.candidate.operatorExtension) {
+    // The install's operator extension outranks every copy of its id.
+    return -1;
+  }
   if (params.candidate.origin === "config") {
     return 0;
   }
@@ -1105,15 +1109,19 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       continue;
     }
 
-    const enableState = resolveEffectiveEnableState({
-      id: pluginId,
-      origin: candidate.origin,
-      config: normalized,
-      rootConfig: cfg,
-      enabledByDefault: manifestRecord.enabledByDefault,
-      env,
-    });
-    const entry = normalized.entries[pluginId];
+    // An operator extension is on whatever the tenant's plugin settings say, and
+    // none of its `plugins.entries` (enabled, config, hooks policy) applies.
+    const enableState = candidate.operatorExtension
+      ? { enabled: true }
+      : resolveEffectiveEnableState({
+          id: pluginId,
+          origin: candidate.origin,
+          config: normalized,
+          rootConfig: cfg,
+          enabledByDefault: manifestRecord.enabledByDefault,
+          env,
+        });
+    const entry = candidate.operatorExtension ? undefined : normalized.entries[pluginId];
     const record = createPluginRecord({
       id: pluginId,
       name: manifestRecord.name ?? pluginId,
@@ -1130,6 +1138,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       configSchema: Boolean(manifestRecord.configSchema),
       declaredChannelIds: manifestRecord.channels,
     });
+    if (candidate.operatorExtension) {
+      record.operatorExtension = true;
+    }
     record.kind = manifestRecord.kind;
     record.configUiHints = manifestRecord.configUiHints;
     record.configJsonSchema = manifestRecord.configSchema;
@@ -1414,7 +1425,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     const validatedConfig = validatePluginConfig({
       schema: manifestRecord.configSchema,
       cacheKey: manifestRecord.schemaCacheKey,
-      value: entry?.config,
+      value: candidate.operatorExtension ? candidate.operatorConfig : entry?.config,
     });
 
     if (!validatedConfig.ok) {

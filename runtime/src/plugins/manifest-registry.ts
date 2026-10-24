@@ -288,6 +288,10 @@ function resolveDuplicatePrecedenceRank(params: {
   config?: PlayerOneConfig;
   env: NodeJS.ProcessEnv;
 }): number {
+  if (params.candidate.operatorExtension) {
+    // The install's operator extension outranks every copy of its id.
+    return -1;
+  }
   if (params.candidate.origin === "config") {
     return 0;
   }

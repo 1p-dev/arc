@@ -48,3 +48,35 @@ export function enforceRequiredOperatorExtensions(exit: (code: number) => never 
   }
   exit(1);
 }
+
+type LoadedPluginRecord = { id: string; operatorExtension?: boolean; status: string; error?: string };
+
+/** The required operator packages whose code the plugin loader could not load. Pure. */
+export function findRequiredOperatorPluginFailures(
+  required: readonly string[],
+  plugins: readonly LoadedPluginRecord[],
+): Array<{ id: string; reason: string }> {
+  const wanted = new Set(required);
+  return plugins
+    .filter((plugin) => plugin.operatorExtension && wanted.has(plugin.id) && plugin.status === "error")
+    .map((plugin) => ({ id: plugin.id, reason: plugin.error ?? "plugin load failed" }));
+}
+
+/** Boot gate after the plugin load: a required package whose code failed stops the process. */
+export function enforceRequiredOperatorPluginLoads(
+  plugins: readonly LoadedPluginRecord[],
+  exit: (code: number) => never = (code) => process.exit(code),
+): void {
+  const failures = findRequiredOperatorPluginFailures(resolveRequiredExtensionIds(), plugins);
+  if (failures.length === 0) {
+    return;
+  }
+  const log = createTaggedLogger(createSubsystemLogger("plugins/operator-extensions"), "operator-extensions");
+  for (const failure of failures) {
+    log.error(
+      { evt: REQUIRED_EXTENSION_MISSING_EVENT, id: failure.id, reason: failure.reason },
+      "required operator extension's code did not load; the gateway will not start without it",
+    );
+  }
+  exit(1);
+}

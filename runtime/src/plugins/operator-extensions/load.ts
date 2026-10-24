@@ -18,6 +18,7 @@ export const OPERATOR_PROMPT_MAX_BYTES = 8 * 1024;
 const PROMPT_FILE = "prompt.md";
 const SKILLS_DIR = "skills";
 const SKILL_DATA_DIR = "skill-data";
+const CONFIG_FILE = "config.json";
 const CODE_ENTRY = /^(index\.(c?js|mjs|ts)|package\.json)$/;
 
 /**
@@ -38,8 +39,10 @@ export type OperatorExtension = {
   skillsDir: string | null;
   /** Load-only child skills root, when the package has one. */
   skillDataDir: string | null;
-  /** The package carries an entry module; code is not loaded from operator packages yet. */
+  /** The package carries an entry module, which the plugin loader loads as an operator plugin. */
   hasCode: boolean;
+  /** The package's own config.json for its code, when it ships one. Tenant plugin config never applies. */
+  config?: Record<string, unknown> | null;
   /** False when the gateway build carries no version to check the range against. */
   rangeChecked: boolean;
 };
@@ -94,6 +97,19 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
     }
     prompt = bytes.toString("utf8").replace(/\r\n/g, "\n").trim() || null;
   }
+  let config: Record<string, unknown> | null = null;
+  if (files.has(CONFIG_FILE)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fs.readFileSync(path.join(root, CONFIG_FILE), "utf8"));
+    } catch {
+      return refuse(`${CONFIG_FILE} is not valid JSON`, id);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return refuse(`${CONFIG_FILE} is not a JSON object`, id);
+    }
+    config = parsed as Record<string, unknown>;
+  }
   const hasDir = (name: string) => tree.files.some((file) => file.startsWith(`${name}${path.sep}`));
   return {
     ok: true,
@@ -106,6 +122,7 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
       skillsDir: hasDir(SKILLS_DIR) ? path.join(root, SKILLS_DIR) : null,
       skillDataDir: hasDir(SKILL_DATA_DIR) ? path.join(root, SKILL_DATA_DIR) : null,
       hasCode: tree.files.some((file) => CODE_ENTRY.test(file)),
+      config,
       rangeChecked,
     },
   };

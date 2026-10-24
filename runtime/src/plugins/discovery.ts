@@ -17,6 +17,7 @@ import {
   type PlayerOnePackageManifest,
   type PackageManifest,
 } from "./manifest.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { formatPosixMode, isPathInside, safeRealpathSync, safeStatSync } from "./path-safety.js";
 import { resolvePluginCacheInputs, resolvePluginSourceRoots } from "./roots.js";
 import type { PluginBundleFormat, PluginDiagnostic, PluginFormat, PluginOrigin } from "./types.js";
@@ -47,6 +48,14 @@ export type PluginCandidate = {
   packageManifest?: PlayerOnePackageManifest;
   bundledManifest?: PluginManifest;
   bundledManifestPath?: string;
+  /**
+   * Set for a package from the install's operator folder (plugins/operator-extensions):
+   * it outranks every same-id candidate, is enabled whatever the tenant's plugin
+   * settings say, and takes its config from the package, never from `plugins.entries`.
+   */
+  operatorExtension?: true;
+  /** The operator package's own config.json, for an operator-extension candidate. */
+  operatorConfig?: Record<string, unknown>;
 };
 
 export type PluginDiscoveryResult = {
@@ -896,6 +905,29 @@ export function discoverPlayerOnePlugins(params: {
   // caller's workspace into every later caller's cached candidates.
   const workspaceContributes = Boolean(roots.workspace && fs.existsSync(roots.workspace));
   const stampWorkspaceDir = workspaceContributes ? workspaceDir || undefined : undefined;
+
+  // The install's operator extensions that carry code come first, so that any
+  // same-id copy found below (a load path, an install, a workspace copy) loses.
+  // Their folders passed the operator trust rule already (root-owned throughout).
+  for (const pkg of getOperatorExtensions().packages) {
+    if (!pkg.hasCode) {
+      continue;
+    }
+    const before = candidates.length;
+    discoverFromPath({
+      rawPath: pkg.root,
+      origin: "config",
+      ownershipUid: params.ownershipUid,
+      env,
+      candidates,
+      diagnostics,
+      seen,
+    });
+    for (const candidate of candidates.slice(before)) {
+      candidate.operatorExtension = true;
+      candidate.operatorConfig = pkg.config ?? undefined;
+    }
+  }
 
   const extra = params.extraPaths ?? [];
   for (const extraPath of extra) {

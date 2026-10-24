@@ -165,6 +165,8 @@ export type PluginRecord = {
   source: string;
   rootDir?: string;
   origin: PluginOrigin;
+  /** Loaded from the install's operator folder (plugins/operator-extensions). */
+  operatorExtension?: boolean;
   workspaceDir?: string;
   enabled: boolean;
   status: "loaded" | "disabled" | "error";

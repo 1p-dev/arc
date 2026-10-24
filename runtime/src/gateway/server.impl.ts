@@ -95,7 +95,10 @@ import { configurePermissionRequests } from "../permission-requests/registry.js"
 import { startPlatformLink } from "../platform/platform-link.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
-import { enforceRequiredOperatorExtensions } from "../plugins/operator-extensions/required.js";
+import {
+  enforceRequiredOperatorExtensions,
+  enforceRequiredOperatorPluginLoads,
+} from "../plugins/operator-extensions/required.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { pinGatewayPluginToolRegistry } from "../plugins/runtime.js";
 import {
@@ -1112,6 +1115,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       baseMethods,
       preferSetupRuntimeForChannelPlugins: deferredConfiguredChannelPluginIds.length > 0,
     }));
+    enforceRequiredOperatorPluginLoads(pluginRegistry.plugins);
   } else {
     baseMethods = listGatewayMethods();
     baseGatewayMethods = baseMethods;
