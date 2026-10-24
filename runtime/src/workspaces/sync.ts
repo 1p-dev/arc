@@ -1327,10 +1327,11 @@ export async function workspaceSync(params: {
     try {
       resolvedRemote = await resolveConnectionRemoteFs(remote, cleanSub, { operationId });
       const remotePath = resolvedRemote.fs;
+      const sessionFs = resolvedRemote.sessionFs;
       // The pair's listings follow the state dir's move to `~/.1p` first, as on
       // the mount path.
       if (params.direction === "bisync") {
-        await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath: remotePath });
+        await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath: sessionFs });
       }
       // Our records say this pair has never baselined, but a pass whose outcome
       // we could not read leaves exactly that trace, so ask rclone before
@@ -1338,7 +1339,7 @@ export async function workspaceSync(params: {
       // (#559, finishing #556). `firstBisync` here is always inferred: this path
       // has no operator-forced re-baseline to protect.
       let effectiveResync = Boolean(firstBisync);
-      if (effectiveResync && (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath }))) {
+      if (effectiveResync && (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: sessionFs }))) {
         effectiveResync = false;
         // The row was written before the remote was resolved; keep it honest
         // about what was actually submitted (the flag #492 added).
@@ -1478,11 +1479,12 @@ async function submitMountTransfer(input: {
   const { params, operationId, localPath, resolvedRemote } = input;
   const db = getDb();
   const remoteFsPath = resolvedRemote.fs;
+  const sessionFs = resolvedRemote.sessionFs;
 
   // After the state dir moved to `~/.1p` the pair has a new session name, and
   // its listings must follow it before anything asks rclone about them.
   if (params.direction === "bisync") {
-    await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath });
+    await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath: sessionFs });
   }
 
   // Our log says this pair has never baselined, but a pass whose outcome we
@@ -1491,7 +1493,7 @@ async function submitMountTransfer(input: {
   // anyway, so this can only ever avoid an unnecessary re-baseline.
   let resync = params.resync === true;
   if (resync && params.probeExistingBaseline) {
-    if (await rcloneHasBisyncBaseline({ localPath, remoteFsPath })) {
+    if (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: sessionFs })) {
       resync = false;
     }
   }

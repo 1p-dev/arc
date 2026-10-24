@@ -7,6 +7,7 @@ import {
   configureWorkspaceConnectionRuntime,
   resetWorkspaceConnectionRuntimeForTests,
 } from "./connection-runtime-store.js";
+import { bisyncSessionName } from "./mounts.js";
 import { redactRcloneSecrets } from "./rclone-redaction.js";
 
 const ACCESS = "access-token-value"; // secret-scan-ok: fixture
@@ -24,8 +25,15 @@ function remote(provider: WorkspaceRemote["provider"], connectionOptions?: Recor
 }
 
 function runtime() {
+  let drawn = 0;
   const value = {
-    googleWorkspaceDriveCredentials: vi.fn(),
+    googleWorkspaceDriveCredentials: vi.fn(async () => ({
+      clientId: "google-client", // secret-scan-ok: fixture
+      clientSecret: "google-secret", // secret-scan-ok: fixture
+      refreshToken: "google-refresh", // secret-scan-ok: fixture
+      accessToken: `google-access-${++drawn}`, // secret-scan-ok: fixture
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+    })),
     cloudDriveAccessToken: vi.fn(async () => ({ accessToken: ACCESS, expiresAt: Date.now() + 3_600_000 })),
   };
   configureWorkspaceConnectionRuntime(value as never);
@@ -117,13 +125,42 @@ describe("the memory-only bridge for Dropbox, OneDrive and Box", () => {
     expect(normalizeRemoteOptions("dropbox", { root_namespace: "12" })).toEqual({ root_namespace: "12" });
   });
 
+  // rclone names a bisync pair after each side's Fs: `:<backend>{hash}:<path>`
+  // for a connection string, with the `{hash}` (the parameters) dropped.
+  it.each([
+    ["gdrive", ":drive{AbC12}:Team/Docs"],
+    ["dropbox", ":dropbox{AbC12}:Team/Docs"],
+    ["onedrive", ":onedrive{AbC12}:Team/Docs"],
+    ["box", ":box{AbC12}:Team/Docs"],
+  ] as const)(
+    "names the %s bisync session as rclone does, without the connection parameters",
+    async (provider, rcloneFs) => {
+      runtime();
+      const resolved = await resolveConnectionRemoteFs(remote(provider), "/Team/Docs/");
+      const session = bisyncSessionName("/data/ws/Docs", resolved.sessionFs);
+      expect(session).toBe(bisyncSessionName("/data/ws/Docs", rcloneFs));
+      expect(session).not.toMatch(/client|token|127\.0\.0\.1|player-one-broker|access-token/u);
+      // The same pair keeps its name across operations, whatever token or broker port each one gets.
+      const again = await resolveConnectionRemoteFs(remote(provider), "Team/Docs");
+      expect(again.fs).not.toBe(resolved.fs);
+      expect(bisyncSessionName("/data/ws/Docs", again.sessionFs)).toBe(session);
+      resolved.release();
+      again.release();
+    },
+  );
+
   it("resolves a named remote (WebDAV, S3, SFTP) with no credential and no lease", async () => {
     const rt = runtime();
     const resolved = await resolveConnectionRemoteFs(
       { id: "r", remoteName: "webdav-global-1", provider: "webdav", createdAt: "now" },
       "/a/b/",
     );
-    expect(resolved).toMatchObject({ fs: "webdav-global-1:a/b", memoryOnlyConfig: false, redactions: [] });
+    expect(resolved).toMatchObject({
+      fs: "webdav-global-1:a/b",
+      sessionFs: "webdav-global-1:a/b",
+      memoryOnlyConfig: false,
+      redactions: [],
+    });
     expect(rt.cloudDriveAccessToken).not.toHaveBeenCalled();
   });
 });

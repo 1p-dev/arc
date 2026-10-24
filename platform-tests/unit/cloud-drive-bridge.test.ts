@@ -14,7 +14,8 @@ import {
   configureWorkspaceConnectionRuntime,
   resetWorkspaceConnectionRuntimeForTests,
 } from "../../runtime/src/workspaces/connection-runtime-store.js";
-import { resetRcloneChildStateForTests } from "../../runtime/src/workspaces/rclone-child.js";
+import { bisyncSessionName } from "../../runtime/src/workspaces/mounts.js";
+import { resetRcloneChildStateForTests, resolveRcloneChildPaths } from "../../runtime/src/workspaces/rclone-child.js";
 import { resetRcloneConfigPreparationForTests } from "../../runtime/src/workspaces/rclone-config.js";
 import { workspaceRemoteBrowse, workspaceRemoteSize, workspaceSyncMount } from "../../runtime/src/workspaces/sync.js";
 
@@ -237,6 +238,55 @@ describe.skipIf(process.platform !== "linux")("a Box remote from the user's own 
     expect(JSON.stringify(row)).not.toMatch(/box-access|token/u);
     expect(String(operation.error ?? "")).not.toContain("box-access");
   }, 30_000);
+
+  it("finds the pair's baseline under the session name rclone gives a connection remote", async () => {
+    getDb()
+      .prepare(
+        `INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, localSubPath, direction, label, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("mount-1", "ws-1", "remote-box", "Knowledge", "knowledge", "bisync", null, NOW);
+    const localPath = path.join(root, "workspace", "knowledge");
+    // rclone names the pair after the Fs `:box{hash}:Knowledge`, dropping the hash.
+    const session = bisyncSessionName(localPath, ":box{AbC12}:Knowledge");
+    const workdir = resolveRcloneChildPaths().bisyncWorkdir;
+    fs.mkdirSync(workdir, { recursive: true });
+    fs.writeFileSync(path.join(workdir, `${session}.path1.lst`), "# bisync listing\n");
+
+    const { operationId } = await workspaceSyncMount({
+      workspaceId: "ws-1",
+      localBasePath: path.join(root, "workspace"),
+      remoteId: "remote-box",
+      mountId: "mount-1",
+      remotePath: "Knowledge",
+      localSubPath: "knowledge",
+      direction: "bisync",
+      resync: true,
+      probeExistingBaseline: true,
+    });
+    const operation = getDb().prepare("SELECT resync FROM sync_operations WHERE id = ?").get(operationId) as {
+      resync: number;
+    };
+    expect(operation.resync).toBe(0);
+    expect(lastArgv("bisync")).not.toContain("--resync");
+  }, 30_000);
+
+  it("refuses a row whose stored options cannot be read, before any token is drawn", async () => {
+    const insert = getDb().prepare(
+      `INSERT INTO workspace_remotes (id, remoteName, provider, label, connectionRefId, connectionProjectId, connectionOptions, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // Read as no options, a SharePoint library's row would sync the account's own OneDrive.
+    insert.run("remote-sp-text", "onedrive-a", "onedrive", "Site", "vault-od", "project-a", "{not json", NOW);
+    insert.run("remote-sp-array", "onedrive-b", "onedrive", "Site", "vault-od", "project-a", '["drive_id"]', NOW);
+    for (const remoteId of ["remote-sp-text", "remote-sp-array"]) {
+      await expect(workspaceRemoteBrowse({ remoteId, projectId: "project-a" })).rejects.toThrow(
+        "remote_options_invalid",
+      );
+    }
+    expect(accessToken).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([]);
+  });
 
   it("answers another project exactly as a missing remote, before any token is drawn", async () => {
     await expect(workspaceRemoteBrowse({ remoteId: "remote-box", projectId: "project-b" })).rejects.toThrow(

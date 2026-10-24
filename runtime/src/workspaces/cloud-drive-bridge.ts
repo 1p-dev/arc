@@ -22,6 +22,14 @@ import { RcloneTokenBroker, type BrokerLeaseScope } from "./rclone-token-broker.
 
 export type ResolvedRemoteFs = {
   fs: string;
+  /**
+   * The filesystem as bisync names its session: rclone names the pair after
+   * the Fs, `:<backend>{hash}:<path>` for a connection string, and drops the
+   * `{hash}` that stands for the parameters. So the baseline probe and the
+   * listing adoption name a connection remote by its backend and path alone,
+   * never by the token, lease or broker port in `fs`.
+   */
+  sessionFs: string;
   /** Exact strings to strip from anything rclone says about this command. */
   redactions: string[];
   memoryOnlyConfig: boolean;
@@ -81,6 +89,7 @@ export async function resolveConnectionRemoteFs(
   if (!remote.connectionRefId) {
     return {
       fs: `${remote.remoteName}:${path}`,
+      sessionFs: `${remote.remoteName}:${path}`,
       redactions: [],
       memoryOnlyConfig: false,
       keepLowLevelRetries: true,
@@ -100,6 +109,7 @@ export async function resolveConnectionRemoteFs(
     });
     return {
       fs: `${root}${path}`,
+      sessionFs: `:${CLOUD_DRIVE_PROVIDERS.gdrive.backend}:${path}`,
       redactions,
       memoryOnlyConfig: true,
       keepLowLevelRetries: false,
@@ -111,8 +121,9 @@ export async function resolveConnectionRemoteFs(
   const scope = { provider, connectionId, projectId, operationId: options.operationId ?? `cmd:${randomUUID()}` };
   const token = await brokerAccessToken(scope, false);
   const { lease, tokenUrl } = await tokenBroker().issue({ ...scope, initialAccessToken: token.accessToken }); // secret-scan-ok: short-lived projection, no literal secret
+  const { backend } = CLOUD_DRIVE_PROVIDERS[provider];
   const root = buildRcloneBrokeredConnection({
-    backend: CLOUD_DRIVE_PROVIDERS[provider].backend,
+    backend,
     accessToken: token.accessToken, // secret-scan-ok: short-lived projection, no literal secret
     expiresAt: token.expiresAt,
     lease,
@@ -121,6 +132,7 @@ export async function resolveConnectionRemoteFs(
   });
   return {
     fs: `${root}${path}`,
+    sessionFs: `:${backend}:${path}`,
     redactions: [root, token.accessToken, lease],
     memoryOnlyConfig: true,
     keepLowLevelRetries: true,
