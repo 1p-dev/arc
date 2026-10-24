@@ -14,11 +14,21 @@ import {
  * chat and send the user there.
  */
 
-export type CloudDriveConnectResult =
+/**
+ * The step after readiness that the tile and the agent's `workspace_cloud_connect`
+ * share: connect when ready, otherwise say what stands in the way. Only what
+ * each does with `setup` differs (the tile opens the setup chat, the tool names
+ * the skill in the agent's own chat).
+ */
+export type CloudDriveReadinessStep =
   | { status: "connected"; remote: WorkspaceRemote }
   | { status: "choose_account"; accounts: Array<{ connectionId: string; accountEmail?: string }> }
-  | { status: "setup_required"; reason: string; sessionKey: string }
-  | { status: "error"; reason: string; message: string };
+  | { status: "error"; reason: "sync_unavailable" | "temporarily_unavailable"; message: string }
+  | { status: "setup"; readiness: CloudDriveReadiness };
+
+export type CloudDriveConnectResult =
+  | Exclude<CloudDriveReadinessStep, { status: "setup" }>
+  | { status: "setup_required"; reason: string; sessionKey: string };
 
 export type CloudDriveConnectDependencies = {
   readiness(input: {
@@ -51,24 +61,11 @@ export type CloudDriveConnectDependencies = {
   }): Promise<{ status: "queued" | "duplicate" | "processed" | "dropped" }>;
 };
 
-export async function connectCloudDriveForWorkspace(
-  input: { provider: OAuthProvider; projectId: string; connectionId?: string },
-  dependencies: CloudDriveConnectDependencies,
-): Promise<CloudDriveConnectResult> {
-  const { provider } = input;
-  const { label, adapter } = CLOUD_DRIVE_PROVIDERS[provider];
-  const projectId = input.projectId.trim();
-  if (!projectId) {
-    throw new Error("project_id_required");
-  }
-  const connectionId = input.connectionId?.trim();
-  const sessionKey = buildCloudDriveSetupSessionKey(provider, projectId);
-  const readiness = await dependencies.readiness({
-    provider,
-    ...(connectionId ? { connectionId } : {}),
-    caller: { sessionKey, agentId: "main", projectId },
-  });
-
+export async function connectWhenCloudDriveReady(
+  input: { provider: OAuthProvider; projectId: string; readiness: CloudDriveReadiness },
+  dependencies: Pick<CloudDriveConnectDependencies, "rcloneStatus" | "connectRemote">,
+): Promise<CloudDriveReadinessStep> {
+  const { provider, projectId, readiness } = input;
   if (readiness.status === "choose_account") {
     return { status: "choose_account", accounts: readiness.accounts ?? [] };
   }
@@ -94,9 +91,34 @@ export async function connectCloudDriveForWorkspace(
   if (readiness.status === "temporarily_unavailable") {
     return {
       status: "error",
-      reason: readiness.status,
-      message: `${label} could not be checked just now. Try again shortly.`,
+      reason: "temporarily_unavailable",
+      message: `${CLOUD_DRIVE_PROVIDERS[provider].label} could not be checked just now. Try again shortly.`,
     };
+  }
+  return { status: "setup", readiness };
+}
+
+export async function connectCloudDriveForWorkspace(
+  input: { provider: OAuthProvider; projectId: string; connectionId?: string },
+  dependencies: CloudDriveConnectDependencies,
+): Promise<CloudDriveConnectResult> {
+  const { provider } = input;
+  const { label, adapter } = CLOUD_DRIVE_PROVIDERS[provider];
+  const projectId = input.projectId.trim();
+  if (!projectId) {
+    throw new Error("project_id_required");
+  }
+  const connectionId = input.connectionId?.trim();
+  const sessionKey = buildCloudDriveSetupSessionKey(provider, projectId);
+  const readiness = await dependencies.readiness({
+    provider,
+    ...(connectionId ? { connectionId } : {}),
+    caller: { sessionKey, agentId: "main", projectId },
+  });
+
+  const step = await connectWhenCloudDriveReady({ provider, projectId, readiness }, dependencies);
+  if (step.status !== "setup") {
+    return step;
   }
 
   await dependencies.assignInitialSessionProject(sessionKey, projectId);

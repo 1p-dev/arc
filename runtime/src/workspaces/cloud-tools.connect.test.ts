@@ -4,7 +4,7 @@ import { createWorkspaceCloudConnectTool } from "./cloud-tools.js";
 
 const CONTEXT = { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-a" };
 
-function tool(readiness: CloudDriveReadiness, context: Record<string, unknown> = CONTEXT) {
+function tool(readiness: CloudDriveReadiness, context: Record<string, unknown> = CONTEXT, running = true) {
   const cloudDriveReadiness = vi.fn(async () => readiness);
   const connectRemote = vi.fn(() => ({
     id: "remote-1",
@@ -16,7 +16,7 @@ function tool(readiness: CloudDriveReadiness, context: Record<string, unknown> =
   const instance = createWorkspaceCloudConnectTool(context, {
     getRuntime: () => ({ cloudDriveReadiness }),
     connectRemote,
-    rcloneStatus: async () => ({ running: true }),
+    rcloneStatus: async () => ({ running }),
   });
   return { instance, cloudDriveReadiness, connectRemote };
 }
@@ -60,6 +60,19 @@ describe("workspace_cloud_connect", () => {
     expect(String(result.message)).toContain("cloud-drive-app-onedrive");
     expect(JSON.stringify(result)).not.toMatch(/https?:\/\//u);
     expect(connectRemote).not.toHaveBeenCalled();
+  });
+
+  it("answers the shared retry outcomes the tile gives: sync not running, provider not answering", async () => {
+    const stopped = tool({ status: "ready", connectionId: "vault-1" }, CONTEXT, false);
+    expect(payload(await stopped.instance.execute("call-1", { provider: "box" }))).toMatchObject({
+      error: "sync_unavailable",
+    });
+    expect(stopped.connectRemote).not.toHaveBeenCalled();
+    const { instance } = tool({ status: "temporarily_unavailable" });
+    expect(payload(await instance.execute("call-1", { provider: "dropbox" }))).toMatchObject({
+      error: "temporarily_unavailable",
+      message: "Dropbox could not be checked just now. Try again shortly.",
+    });
   });
 
   it("refuses outside a project and for an unknown provider", async () => {

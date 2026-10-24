@@ -43,6 +43,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "./access.js";
+import { connectWhenCloudDriveReady } from "./cloud-drive-connect.js";
 import { CLOUD_DRIVE_PROVIDERS } from "./cloud-drive-providers.js";
 import {
   ensureDefaultWorkspace,
@@ -457,35 +458,29 @@ export function createWorkspaceCloudConnectTool(
           ...(connectionId?.trim() ? { connectionId: connectionId.trim() } : {}),
           caller: { sessionKey, agentId, projectId },
         });
-        if (readiness.status === "choose_account") {
+        const step = await connectWhenCloudDriveReady(
+          { provider, projectId, readiness },
+          { rcloneStatus, connectRemote },
+        );
+        if (step.status === "choose_account") {
           return ok({
             status: "choose_account",
             provider,
-            accounts: readiness.accounts ?? [],
+            accounts: step.accounts,
             message: `Several ${label} accounts are connected. Ask the user which one, then call again with its connectionId.`,
           });
         }
-        if (readiness.status === "ready" && readiness.connectionId) {
-          if (!(await rcloneStatus()).running) {
-            return err("sync_unavailable", "Cloud file sync is temporarily unavailable. Try again shortly.");
-          }
-          const remote = connectRemote({
-            provider,
-            connectionId: readiness.connectionId,
-            projectId,
-            ...(readiness.accountEmail ? { accountEmail: readiness.accountEmail } : {}),
-            ...(readiness.remoteOptions ? { options: readiness.remoteOptions } : {}),
-          });
+        if (step.status === "connected") {
           return ok({
             status: "connected",
             provider,
-            remoteId: remote.id,
-            label: remote.label || undefined,
-            message: `Connected. Use workspace_cloud_browse with remoteId '${remote.id}' to pick a folder, then workspace_cloud_attach.`,
+            remoteId: step.remote.id,
+            label: step.remote.label || undefined,
+            message: `Connected. Use workspace_cloud_browse with remoteId '${step.remote.id}' to pick a folder, then workspace_cloud_attach.`,
           });
         }
-        if (readiness.status === "temporarily_unavailable") {
-          return err("temporarily_unavailable", `${label} could not be checked just now. Try again shortly.`);
+        if (step.status === "error") {
+          return err(step.reason, step.message);
         }
         const skill =
           provider === "gdrive"
