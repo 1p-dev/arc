@@ -70,15 +70,21 @@ export function operatorToolClaim(name: string): OperatorToolClaim | undefined {
   return state.claims.get(name);
 }
 
+/** Whether any operator package holds a claim, so an install without operator tools skips every check. */
+export function hasOperatorToolClaims(): boolean {
+  return state.claims.size > 0;
+}
+
 /** Every claimed name with its claim, sorted by name. */
 export function listOperatorToolClaims(): Array<[string, OperatorToolClaim]> {
   return Array.from(state.claims.entries()).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**
- * Withdraw a claim because the name belongs to a core tool, and refuse it from
- * now on. Called where a run first sees the core tool beside the package's copy
- * (plugins/tool-shadowing.ts), for a core name the record-time check missed.
+ * Withdraw a claim because the name belongs to a core tool, and refuse it for
+ * the rest of the process. Called where a run first builds a core tool under a
+ * claimed name (plugins/operator-extensions/tool-names.ts), for a core name the
+ * record-time check could not see.
  */
 export function refuseOperatorToolName(name: string): void {
   state.claims.delete(name);

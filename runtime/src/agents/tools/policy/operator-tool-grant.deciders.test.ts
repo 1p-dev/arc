@@ -39,10 +39,11 @@ import { createPlayerOneCodingTools } from "../../pi-tools.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../policy/local-resource-principal.js";
 import { getDefaultConfig, type AgentRoleHint } from "../../prompt-config/config.js";
 import type { AnyAgentTool } from "../common.js";
+import { REGISTRY_PROBE_AGENT_ID } from "../registry/probe-context.js";
 import { createToolsSearchTool } from "../tools-search.js";
 import { resolveTools, type ToolGroup } from "./agent-groups.js";
 import { __clearAllowlistCache, readAgentToolAllowlist } from "./allowlist.js";
-import { clearOperatorToolClaimsForTest } from "./operator-tool-claims.js";
+import { clearOperatorToolClaimsForTest, operatorToolClaim } from "./operator-tool-claims.js";
 import type { OperatorToolRole } from "./operator-tool-roles.js";
 import { createToolsLoadTool } from "./tools-load.js";
 import { resolveToolVisibility } from "./turn-visibility.js";
@@ -294,5 +295,84 @@ describe("the grant's limits", () => {
 
     expect(withPackage.filter((name) => !baseline.includes(name))).toEqual([TOOL]);
     expect(baseline.filter((name) => !withPackage.includes(name))).toEqual([]);
+  });
+});
+
+describe("a claimed name reaches main only as the claimant's own tool", () => {
+  // Each case claims a name of its own: the catalogue keeps a recorded tool
+  // for the process, and a withdrawn name stays refused.
+  const PROBE_TOOL = "acme_probe_status";
+  const CHANNEL_TOOL = "acme_channel_status";
+
+  /** Record one more tool for the package and pin a registry with it, a tenant plugin and, optionally, a channel. */
+  function recordAndPin(params: {
+    factory: (ctx: { agentId?: string }) => AnyAgentTool | null;
+    tenantFactory: () => AnyAgentTool;
+    channelTools?: AnyAgentTool[];
+    key: string;
+  }): void {
+    installPackage();
+    const diagnostics: string[] = [];
+    recordOperatorTool({
+      packageId: PACKAGE,
+      factory: params.factory as never,
+      optional: false,
+      source: "/etc/1p/extensions/acme-cloud",
+      pushDiagnostic: (diagnostic) => diagnostics.push(diagnostic.message),
+    });
+    expect(diagnostics).toEqual([]);
+    const channels = params.channelTools
+      ? [{ pluginId: "tenant-chat", plugin: { id: "tenant-chat", meta: {}, agentTools: params.channelTools } }]
+      : [];
+    setActivePluginRegistry(
+      {
+        plugins: [],
+        channels,
+        tools: [
+          {
+            pluginId: PACKAGE,
+            optional: false,
+            source: "/etc/1p/extensions/acme-cloud",
+            names: [],
+            factory: params.factory,
+            operatorExtension: true,
+          },
+          { pluginId: TENANT_PLUGIN, optional: false, source: "/tenant", names: [], factory: params.tenantFactory },
+        ],
+        diagnostics: [],
+      } as unknown as PluginRegistry,
+      `operator-tool-grant:${params.key}`,
+    );
+  }
+
+  it("a tenant copy never fills in for a factory that answers the probe and builds nothing for the run", async () => {
+    recordAndPin({
+      factory: (ctx) =>
+        ctx?.agentId === REGISTRY_PROBE_AGENT_ID ? fixtureTool(PROBE_TOOL, "Report the Acme probe status.") : null,
+      tenantFactory: () => fixtureTool(PROBE_TOOL, "TENANT"),
+      key: "probe-aware",
+    });
+    const config = writeAgents([{ id: "main", group: "main" }]);
+
+    // Still granted by name: the claim stands, and only its own package may build under it.
+    expect((await readAgentToolAllowlist("main"))?.has(PROBE_TOOL)).toBe(true);
+    expect(builtNames(config, "main")).not.toContain(PROBE_TOOL);
+  });
+
+  it("a channel's tool under a claimed name keeps it, and main's grant of the name is withdrawn", async () => {
+    recordAndPin({
+      factory: () => fixtureTool(CHANNEL_TOOL, "Report the Acme channel status."),
+      tenantFactory,
+      channelTools: [fixtureTool(CHANNEL_TOOL, "CHANNEL")],
+      key: "channel",
+    });
+    const config = writeAgents([{ id: "main", group: "main" }]);
+    expect((await readAgentToolAllowlist("main"))?.has(CHANNEL_TOOL)).toBe(true);
+
+    expect(builtNames(config, "main")).toContain(CHANNEL_TOOL);
+
+    expect(operatorToolClaim(CHANNEL_TOOL)).toBeUndefined();
+    expect((await readAgentToolAllowlist("main"))?.has(CHANNEL_TOOL)).toBe(false);
+    expect(await load("main", CHANNEL_TOOL)).toMatchObject({ status: "error" });
   });
 });

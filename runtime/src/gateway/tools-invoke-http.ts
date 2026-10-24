@@ -32,6 +32,7 @@ import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { logWarn } from "../logger.js";
 import { isTestDefaultMemorySlotDisabled } from "../plugins/config-state.js";
+import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
@@ -493,7 +494,7 @@ export async function handleToolsInvokeHttpRequest(
   // false "no provider has a key" result) on this HTTP path.
   const agentDir = resolveAgentDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
 
-  const allTools = createPlayerOneTools({
+  const builtTools = createPlayerOneTools({
     workspaceDir,
     agentDir,
     agentSessionKey: sessionKey,
@@ -516,6 +517,8 @@ export async function handleToolsInvokeHttpRequest(
       subagentPolicy,
     ]),
   });
+  // An operator tool's name is its claimant's here as in a run (agents/pi-tools.ts).
+  const allTools = dropToolsTakingOperatorNames(builtTools);
 
   // The operator-tool grant joins the profile step here as it does in a run
   // (agents/pi-tools.ts), so this route and the allowlist reader agree. A

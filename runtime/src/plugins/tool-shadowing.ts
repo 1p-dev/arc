@@ -7,16 +7,13 @@
  * Without this the turn filter's last-wins map kept the plugin's copy, and
  * the jail ceiling, which admits by name, let it reach a sandboxed agent.
  *
- * An operator package's copy also loses its grant here. The grant is by name
- * (agents/tools/policy/operator-tool-grant.ts), and for main, whose profile
- * builds every core tool, the allowlist is the only gate: a claimed name that
- * turns out to be a core tool's would otherwise hand main that core tool. The
- * recorder refuses every core name it can see at boot; this is the backstop
- * for one built only in a run (a channel's tool, for example).
+ * An operator package's claim on a name a core tool turns out to hold is
+ * withdrawn by the next filter a run applies
+ * (operator-extensions/tool-names.ts), whether or not the package's copy was
+ * built beside it.
  */
 
 import type { AnyAgentTool } from "../agents/tools/common.js";
-import { refuseOperatorToolName } from "../agents/tools/policy/operator-tool-claims.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPluginToolMeta } from "./tool-provenance.js";
 
@@ -38,9 +35,6 @@ export function dropPluginToolsShadowingCore(tools: AnyAgentTool[]): AnyAgentToo
     const pluginId = pluginIdOf(tool);
     if (pluginId === undefined || !coreNames.has(tool.name)) {
       return true;
-    }
-    if (getPluginToolMeta(tool)?.operatorExtension === true) {
-      refuseOperatorToolName(tool.name);
     }
     const key = `${pluginId}:${tool.name}`;
     if (!reported.has(key)) {

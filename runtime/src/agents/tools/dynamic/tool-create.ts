@@ -17,6 +17,8 @@ import type { PlayerOneConfig } from "../../../config/types.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { RESERVED_SANDBOX_TOOL_NAMES } from "../../sandbox/jail-floor.js";
 import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
+import { normalizeToolName } from "../../tool-policy-shared.js";
+import { operatorToolClaim } from "../policy/operator-tool-claims.js";
 import { aliasTargetRejectionReason } from "./alias-targets.js";
 import { executeDynamicTool, previewResolvedRequest } from "./executor.js";
 import { registerOne, snapshotCatalogue, unregisterOne } from "./registrar.js";
@@ -197,6 +199,16 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
       // definition under it would only confuse which one a call reaches.
       if (RESERVED_SANDBOX_TOOL_NAMES.has(def.name)) {
         return err("name_reserved", `'${def.name}' is a built-in tool's name; create the tool under another name`);
+      }
+      // An operator package's tool holds this name (plugins/operator-extensions).
+      // A dynamic tool is a core tool, and a core tool under a claimed name
+      // withdraws the operator's grant from every live session.
+      const operatorClaim = operatorToolClaim(normalizeToolName(def.name));
+      if (operatorClaim) {
+        return err(
+          "name_reserved",
+          `'${def.name}' is operator package ${operatorClaim.packageId}'s tool; create the tool under another name`,
+        );
       }
       const badPrefix = sandboxPrefixCheck(def);
       if (badPrefix) {

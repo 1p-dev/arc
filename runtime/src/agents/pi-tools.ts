@@ -6,6 +6,7 @@ import { createNativeEngramTools } from "../engram/tools.js";
 import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runtime-policy.js";
 import { logWarn } from "../logger.js";
+import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
 import { inheritPluginToolMeta } from "../plugins/tool-provenance.js";
 import { dropPluginToolsShadowingCore } from "../plugins/tool-shadowing.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
@@ -610,7 +611,9 @@ export function createPlayerOneCodingTools(options?: {
       operatorDeviceTurn,
     }),
   ];
-  const unshadowed = dropPluginToolsShadowingCore(tools);
+  // Core names stay the core's (#74) and operator tool names their claimant's,
+  // before any policy reads a name.
+  const unshadowed = dropToolsTakingOperatorNames(dropPluginToolsShadowingCore(tools));
   // The operator-tool grant (tools/policy/operator-tool-grant.ts) joins the
   // profile step, the one that strips plugin tools for a profile-backed agent.
   // Only tools built from an operator package's own registration count, and

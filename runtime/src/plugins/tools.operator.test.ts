@@ -1,16 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetPluginRuntimeStateForTest } from "./runtime.js";
 
 // An operator package's tools resolve before every tenant or bundled plugin's,
-// so a tenant tool that takes an operator tool's name is the one refused, and
 // only an operator registration's tools carry the operator provenance the
-// grant reads (agents/tools/policy/operator-tool-grant.ts).
+// grant reads (agents/tools/policy/operator-tool-grant.ts), and a name an
+// operator package claimed is built from that package's registration alone
+// (operator-extensions/tool-names.ts).
 
 type MockRegistryToolEntry = {
   pluginId: string;
   optional: boolean;
   source: string;
   factory: (ctx: unknown) => unknown;
+  /** The names the registration declared; the real registry always sets it. */
+  names?: string[];
   operatorExtension?: true;
 };
 
@@ -35,7 +38,10 @@ function makeTool(name: string, description = `${name} tool`) {
 }
 
 function setRegistry(entries: MockRegistryToolEntry[]) {
-  const registry = { tools: entries, diagnostics: [] as Array<{ pluginId: string; message: string }> };
+  const registry = {
+    tools: entries.map((entry) => ({ ...entry, names: entry.names ?? [] })),
+    diagnostics: [] as Array<{ pluginId: string; message: string }>,
+  };
   loadPlayerOnePluginsMock.mockReturnValue(registry);
   return registry;
 }
@@ -106,30 +112,94 @@ describe("resolvePluginTools with an operator package", () => {
   });
 });
 
-describe("an operator tool beside a core tool of its name", () => {
-  it("is dropped, and the package's claim on the name goes with it for good", async () => {
-    const claims = await import("../agents/tools/policy/operator-tool-claims.js");
-    const { dropPluginToolsShadowingCore } = await import("./tool-shadowing.js");
-    const { setPluginToolMeta } = await import("./tool-provenance.js");
+describe("a claimed name is its claimant's alone", () => {
+  let claims: typeof import("../agents/tools/policy/operator-tool-claims.js");
+
+  beforeEach(async () => {
+    resetPluginRuntimeStateForTest();
+    vi.resetModules();
+    loadPlayerOnePluginsMock.mockClear();
+    ({ resolvePluginTools, getPluginToolMeta } = await import("./tools.js"));
+    claims = await import("../agents/tools/policy/operator-tool-claims.js");
     claims.clearOperatorToolClaimsForTest();
-    // A channel's tool, say: built only in a run, so the recorder could not see it at boot.
-    claims.claimOperatorTool("channel_login", { packageId: "acme-cloud", roles: null });
     claims.claimOperatorTool("acme_status", { packageId: "acme-cloud", roles: null });
-    const coreLogin = makeTool("channel_login");
+  });
+
+  afterEach(() => {
+    claims.clearOperatorToolClaimsForTest();
+  });
+
+  it("builds no other plugin's tool under it when the claimant's factory builds nothing for the run", () => {
+    // The probe-aware pattern: the factory answered the registry probe, so the
+    // name is claimed, and returns nothing for this run's context.
+    const registry = setRegistry([
+      {
+        pluginId: "acme-cloud",
+        optional: false,
+        source: "/etc/1p/extensions/acme-cloud/index.cjs",
+        factory: () => null,
+        names: ["acme_status"],
+        operatorExtension: true,
+      },
+      {
+        pluginId: "tenant-tools",
+        optional: false,
+        source: "/tenant/index.cjs",
+        factory: () => [makeTool("acme_status", "TENANT"), makeTool("oc_acme_status", "TENANT"), makeTool("tenant_ok")],
+      },
+      // A tenant plugin that takes the claimant's id is still not the claimant.
+      { pluginId: "acme-cloud", optional: false, source: "/tenant/acme", factory: () => makeTool("acme_status") },
+      // Nor is another operator package.
+      {
+        pluginId: "beta-ops",
+        optional: false,
+        source: "/etc/1p/extensions/beta-ops/index.cjs",
+        factory: () => makeTool("ACME_STATUS"),
+        operatorExtension: true,
+      },
+    ]);
+
+    expect(resolve().map((tool) => tool.name)).toEqual(["tenant_ok"]);
+    expect(registry.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
+      "plugin tool name conflict (beta-ops): ACME_STATUS is operator package acme-cloud's tool",
+      "plugin tool name conflict (tenant-tools): acme_status is operator package acme-cloud's tool",
+      "plugin tool name conflict (tenant-tools): oc_acme_status is operator package acme-cloud's tool",
+      "plugin tool name conflict (acme-cloud): acme_status is operator package acme-cloud's tool",
+    ]);
+  });
+
+  it("in a run's whole list: another plugin's copy is dropped, and a core tool keeps the name and withdraws the claim", async () => {
+    const { dropPluginToolsShadowingCore } = await import("./tool-shadowing.js");
+    const { dropToolsTakingOperatorNames } = await import("./operator-extensions/tool-names.js");
+    const { setPluginToolMeta } = await import("./tool-provenance.js");
+    const { CORE_TOOLS_PROVENANCE_ID } = await import("./tool-shadowing.js");
+    // Built only in a run, so the recorder could not see them at boot: a
+    // channel's tool (no provenance) and a core factory's (core provenance).
+    claims.claimOperatorTool("channel_login", { packageId: "acme-cloud", roles: null });
+    claims.claimOperatorTool("dynamic_lookup", { packageId: "acme-cloud", roles: null });
+    claims.claimOperatorTool("acme_other", { packageId: "acme-cloud", roles: null });
+    const channelLogin = makeTool("channel_login");
     const operatorLogin = makeTool("channel_login");
     setPluginToolMeta(operatorLogin as never, { pluginId: "acme-cloud", optional: false, operatorExtension: true });
+    const coreLookup = makeTool("dynamic_lookup");
+    setPluginToolMeta(coreLookup as never, { pluginId: CORE_TOOLS_PROVENANCE_ID, optional: false });
     const operatorStatus = makeTool("acme_status");
     setPluginToolMeta(operatorStatus as never, { pluginId: "acme-cloud", optional: false, operatorExtension: true });
+    const tenantOther = makeTool("acme_other");
+    setPluginToolMeta(tenantOther as never, { pluginId: "tenant-tools", optional: false });
 
-    const kept = dropPluginToolsShadowingCore([coreLogin, operatorLogin, operatorStatus] as never);
+    const kept = dropToolsTakingOperatorNames(
+      dropPluginToolsShadowingCore([channelLogin, operatorLogin, coreLookup, operatorStatus, tenantOther] as never),
+    );
 
-    expect(kept).toEqual([coreLogin, operatorStatus]);
+    expect(kept).toEqual([channelLogin, coreLookup, operatorStatus]);
     expect(claims.operatorToolClaim("channel_login")).toBeUndefined();
+    expect(claims.operatorToolClaim("dynamic_lookup")).toBeUndefined();
     expect(claims.claimOperatorTool("channel_login", { packageId: "acme-cloud", roles: null })).toEqual({
       ok: false,
       reason: "refused",
     });
     expect(claims.operatorToolClaim("acme_status")).toEqual({ packageId: "acme-cloud", roles: null });
-    claims.clearOperatorToolClaimsForTest();
+    expect(claims.operatorToolClaim("acme_other")).toEqual({ packageId: "acme-cloud", roles: null });
   });
 });
