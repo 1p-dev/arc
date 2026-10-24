@@ -195,6 +195,7 @@ import {
 import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.js";
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 import { recordPluginTool } from "./registry/catalog.js";
+import { registryProbeContext } from "./registry/probe-context.js";
 import { createSkillsRefreshTool } from "./skills-refresh.js";
 import { createToolsListTool } from "./tools-list.js";
 import { createToolsManageTool } from "./tools-manage.js";
@@ -245,7 +246,7 @@ const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: strin
  */
 export function installCoreAgentTools(): void {
   const log = createSubsystemLogger("core-tools");
-  const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+  const stubCtx: any = registryProbeContext();
   let pluginRuntime: ReturnType<typeof createPluginRuntime> | null = null;
   const api = {
     logger: log,
