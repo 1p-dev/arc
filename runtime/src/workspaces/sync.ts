@@ -50,7 +50,13 @@ import {
   removeRcloneConfigSection,
   upsertRcloneConfigSection,
 } from "./rclone-config.js";
-import { signRelayState } from "./relay-state.js";
+import {
+  CONNECT_KEY_ENV,
+  connectServiceProviders,
+  connectStartUrl,
+  connectTokenUrl,
+  signConnectState,
+} from "./relay-state.js";
 import {
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
@@ -86,20 +92,14 @@ type Logger = {
   error?: (message: string) => void;
 };
 
+/**
+ * What this instance knows about a cloud-drive provider. The OAuth app itself
+ * (client id and secret, consent and token URLs, scopes) belongs to the
+ * connect service (services/relay), which no instance can see past.
+ */
 type ProviderDescriptor = {
   displayName: string;
-  /** Env var prefix: `${envPrefix}_CLIENT_ID` / `${envPrefix}_CLIENT_SECRET`. */
-  envPrefix: string;
-  authUrl: string;
-  tokenUrl: string;
   remoteType: string;
-  authParams: (clientId: string, relayCallbackUrl: string, state: string) => URLSearchParams;
-  tokenParams: (input: {
-    code: string;
-    clientId: string;
-    clientSecret: string;
-    redirectUri: string;
-  }) => URLSearchParams;
   /**
    * Extra rclone remote parameters resolved at connect time, after the token
    * exchange (e.g. OneDrive must resolve drive_id/drive_type via Graph before
@@ -107,30 +107,6 @@ type ProviderDescriptor = {
    */
   remoteParams?: (input: { accessToken: string }) => Promise<Record<string, unknown>>;
 };
-
-function standardTokenParams({
-  code,
-  clientId,
-  clientSecret,
-  redirectUri,
-}: {
-  code: string;
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}): URLSearchParams {
-  const params = new URLSearchParams();
-  params.set("code", code);
-  params.set("client_id", clientId);
-  params.set("client_secret", clientSecret);
-  params.set("redirect_uri", redirectUri);
-  params.set("grant_type", "authorization_code");
-  return params;
-}
-
-// Scopes rclone's onedrive backend expects; Sites.Read.All keeps SharePoint
-// document libraries reachable once site selection lands in the picker.
-const ONEDRIVE_SCOPE = "Files.ReadWrite.All offline_access Sites.Read.All User.Read";
 
 async function resolveOneDriveRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
   const response = await fetch("https://graph.microsoft.com/v1.0/me/drive", {
@@ -270,79 +246,10 @@ async function resolveDropboxRemoteParams(input: { accessToken: string }): Promi
 }
 
 export const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
-  gdrive: {
-    displayName: "Google Drive",
-    envPrefix: "GDRIVE",
-    authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-    tokenUrl: "https://oauth2.googleapis.com/token",
-    remoteType: "drive",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("scope", "https://www.googleapis.com/auth/drive");
-      params.set("access_type", "offline");
-      params.set("prompt", "consent");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: async () => ({ scope: "drive" }),
-  },
-  dropbox: {
-    displayName: "Dropbox",
-    envPrefix: "DROPBOX",
-    authUrl: "https://www.dropbox.com/oauth2/authorize",
-    tokenUrl: "https://api.dropboxapi.com/oauth2/token",
-    remoteType: "dropbox",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("token_access_type", "offline");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: resolveDropboxRemoteParams,
-  },
-  onedrive: {
-    displayName: "OneDrive",
-    envPrefix: "ONEDRIVE",
-    authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    remoteType: "onedrive",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("response_mode", "query");
-      params.set("scope", ONEDRIVE_SCOPE);
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-    remoteParams: resolveOneDriveRemoteParams,
-  },
-  box: {
-    displayName: "Box",
-    envPrefix: "BOX",
-    authUrl: "https://account.box.com/api/oauth2/authorize",
-    tokenUrl: "https://api.box.com/oauth2/token",
-    remoteType: "box",
-    authParams: (clientId, relayCallbackUrl, state) => {
-      const params = new URLSearchParams();
-      params.set("client_id", clientId);
-      params.set("redirect_uri", relayCallbackUrl);
-      params.set("response_type", "code");
-      params.set("state", state);
-      return params;
-    },
-    tokenParams: standardTokenParams,
-  },
+  gdrive: { displayName: "Google Drive", remoteType: "drive", remoteParams: async () => ({ scope: "drive" }) },
+  dropbox: { displayName: "Dropbox", remoteType: "dropbox", remoteParams: resolveDropboxRemoteParams },
+  onedrive: { displayName: "OneDrive", remoteType: "onedrive", remoteParams: resolveOneDriveRemoteParams },
+  box: { displayName: "Box", remoteType: "box" },
 };
 
 function toIsoNow(): string {
@@ -391,14 +298,6 @@ function resolveRcloneRcUrl(): string {
   return parsed.toString().replace(/\/$/, "");
 }
 
-function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret: string } {
-  const { envPrefix } = PROVIDERS[provider];
-  return {
-    clientId: requiredEnv(`${envPrefix}_CLIENT_ID`),
-    clientSecret: requiredEnv(`${envPrefix}_CLIENT_SECRET`),
-  };
-}
-
 function resolveGatewayBaseUrl(): string {
   const publicBase = optionalEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL");
   const listenBase = optionalEnv("PLAYER_ONE_GATEWAY_LISTEN_URL");
@@ -419,15 +318,6 @@ function resolveGatewayBaseUrl(): string {
   parsed.search = "";
   parsed.hash = "";
   return parsed.toString().replace(/\/$/, "");
-}
-
-function relayCallbackUrl(): string {
-  const url = requiredEnv("RELAY_CALLBACK_URL");
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:") {
-    throw new Error("invalid_relay_callback_url");
-  }
-  return parsed.toString();
 }
 
 function callbackReturnUrl(): string {
@@ -686,26 +576,17 @@ async function rcloneNamedRemoteCommand(input: {
   return outcome.stdout;
 }
 
-async function exchangeProviderToken(params: {
-  provider: OAuthProvider;
-  code: string;
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}): Promise<OAuthTokenResponse> {
-  const provider = PROVIDERS[params.provider];
-  const form = provider.tokenParams({
-    code: params.code,
-    clientId: params.clientId,
-    clientSecret: params.clientSecret,
-    redirectUri: params.redirectUri,
-  });
-
-  const response = await fetch(provider.tokenUrl, {
+/** POST a grant to the connect service's token endpoint, which adds the provider app's secret. */
+async function connectTokenRequest(provider: OAuthProvider, grant: Record<string, string>): Promise<Response> {
+  return fetch(connectTokenUrl(provider), {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form,
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams(grant),
   });
+}
+
+async function exchangeProviderToken(params: { provider: OAuthProvider; code: string }): Promise<OAuthTokenResponse> {
+  const response = await connectTokenRequest(params.provider, { grant_type: "authorization_code", code: params.code });
 
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
@@ -746,14 +627,13 @@ async function createRcloneRemote(params: {
   remoteName: string;
   provider: OAuthProvider;
   tokenJson: string;
-  clientId: string;
-  clientSecret: string;
   extraParams?: Record<string, unknown>;
 }): Promise<void> {
   const provider = PROVIDERS[params.provider];
+  // No client id or secret on the remote: rclone refreshes through the
+  // connect service's token endpoint, which adds the app's own (#75).
   const parameters: Record<string, unknown> = {
-    client_id: params.clientId,
-    client_secret: params.clientSecret,
+    token_url: connectTokenUrl(params.provider),
     token: params.tokenJson,
     ...params.extraParams,
   };
@@ -916,7 +796,7 @@ export class CloudProviderRequestError extends Error {
 /** The sync module's error codes as the sentences a person reads (the Cloud folders toasts). */
 const SYNC_ERROR_SENTENCES: Record<string, string> = {
   invalid_gateway_public_url: "PLAYER_ONE_GATEWAY_PUBLIC_URL must be a valid https URL.",
-  invalid_relay_callback_url: "RELAY_CALLBACK_URL must be a valid https URL.",
+  invalid_connect_url: "PLAYER_ONE_CONNECT_URL must be a valid https URL.",
   invalid_rclone_rc_url: "RCLONE_RC_URL must be a valid http(s) URL.",
   local_workspace_required: "A local workspace is required for cloud sync.",
   invalid_state_payload: "OAuth callback state was invalid.",
@@ -965,20 +845,15 @@ export async function workspaceOAuthStart(params: {
     throw new Error("unsupported_provider");
   }
 
-  const relaySecret = requiredEnv("RELAY_SECRET");
-  const relayUrl = relayCallbackUrl();
+  // This instance's own key: the connect service only accepts a state it
+  // signed for its own host (#75). The provider's app lives in the service.
+  const tenantKey = requiredEnv(CONNECT_KEY_ENV);
   const returnUrl = callbackReturnUrl();
-  const { clientId } = providerEnv(params.provider);
-
   const sessionId = randomUUID();
-  // Signed over the return URL and an expiry as well as the session id (#75).
   const state = encodeBase64Url(
-    JSON.stringify(signRelayState({ secret: relaySecret, returnUrl, sessionId, nowMs: Date.now() })), // secret-scan-ok: a variable, not a value
+    JSON.stringify(signConnectState({ tenantKey, returnUrl, sessionId, nowMs: Date.now() })),
   );
-
-  const provider = PROVIDERS[params.provider];
-  const authParams = provider.authParams(clientId, relayUrl, state);
-  const authUrl = `${provider.authUrl}?${authParams.toString()}`;
+  const authUrl = connectStartUrl(params.provider, state);
 
   const now = toIsoNow();
   const db = getDb();
@@ -1113,15 +988,15 @@ export async function workspaceRemotesDisconnect(params: {
 export async function workspaceProvidersList(): Promise<
   Array<{ provider: OAuthProvider; displayName: string; configured: boolean; kind: "oauth" }>
 > {
-  return OAUTH_PROVIDERS.map((provider) => {
-    const { envPrefix, displayName } = PROVIDERS[provider];
-    return {
-      provider,
-      displayName,
-      configured: Boolean(optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`)),
-      kind: "oauth" as const,
-    };
-  });
+  // A provider is connectable when this instance can sign a state and the
+  // connect service holds an app for it; the service says which it holds.
+  const available = optionalEnv(CONNECT_KEY_ENV) ? await connectServiceProviders() : new Set<string>();
+  return OAUTH_PROVIDERS.map((provider) => ({
+    provider,
+    displayName: PROVIDERS[provider].displayName,
+    configured: available.has(provider),
+    kind: "oauth" as const,
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1236,16 +1111,9 @@ async function freshAccessToken(
     }
     throw new Error("remote_token_unavailable");
   }
-  const { clientId, clientSecret } = providerEnv(provider);
-  const form = new URLSearchParams();
-  form.set("grant_type", "refresh_token");
-  form.set("refresh_token", parsed.refresh_token);
-  form.set("client_id", clientId);
-  form.set("client_secret", clientSecret);
-  const response = await fetch(PROVIDERS[provider].tokenUrl, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form,
+  const response = await connectTokenRequest(provider, {
+    grant_type: "refresh_token",
+    refresh_token: parsed.refresh_token, // secret-scan-ok: field names, no secret
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
@@ -1340,14 +1208,11 @@ export async function workspaceSharePointSiteAttach(params: {
     (typeof site.name === "string" && site.name.length > 0 && site.name) ||
     "SharePoint site";
 
-  const { clientId, clientSecret } = providerEnv("onedrive");
   const remoteName = makeRemoteName("onedrive", source.jobId);
   await createRcloneRemote({
     remoteName,
     provider: "onedrive",
     tokenJson,
-    clientId,
-    clientSecret,
     extraParams: { drive_id: drive.id, drive_type: "documentLibrary" },
   });
 
@@ -1483,14 +1348,7 @@ export async function handleWorkspaceOAuthCallback(params: {
   }
 
   try {
-    const { clientId, clientSecret } = providerEnv(session.provider);
-    const token = await exchangeProviderToken({
-      provider: session.provider,
-      code: params.code,
-      clientId,
-      clientSecret,
-      redirectUri: relayCallbackUrl(),
-    });
+    const token = await exchangeProviderToken({ provider: session.provider, code: params.code });
 
     // Dropbox returns the granted scopes here, which is the cheapest possible
     // answer to "can this connection ever see team folders" -- no extra call,
@@ -1512,14 +1370,7 @@ export async function handleWorkspaceOAuthCallback(params: {
 
     const remoteName = makeRemoteName(session.provider, session.jobId);
     const tokenJson = buildRcloneToken(token);
-    await createRcloneRemote({
-      remoteName,
-      provider: session.provider,
-      tokenJson,
-      clientId,
-      clientSecret,
-      extraParams,
-    });
+    await createRcloneRemote({ remoteName, provider: session.provider, tokenJson, extraParams });
 
     db.prepare(
       `INSERT INTO workspace_remotes (id, jobId, remoteName, provider, label, createdAt)
@@ -2878,13 +2729,10 @@ export async function healDropboxTeamNamespace(remote: {
   }
 
   try {
-    const { clientId, clientSecret } = providerEnv("dropbox");
     await createRcloneRemote({
       remoteName: remote.remoteName,
       provider: "dropbox",
       tokenJson,
-      clientId,
-      clientSecret,
       extraParams: lookup.params,
     });
   } catch (error) {

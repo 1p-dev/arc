@@ -77,7 +77,7 @@ Then set two lines in `.env` and restart the runtime: `VOICE_BOT_URL=ws://voice-
 
 ## 7. Deploy the OAuth relay
 
-Workspace cloud sync signs in to cloud drives through one fixed callback address, so a provider application can be registered once for every installation you run. Deploy `services/relay/` as a Cloudflare Worker with wrangler, give it `RELAY_SECRET`, and set the same `RELAY_SECRET` and `RELAY_CALLBACK_URL` on the runtime, with the client id and secret of each cloud provider you enable. Until then, connecting a drive fails with a message naming the missing variable.
+Workspace cloud sync signs in to cloud drives through the connect service, one OAuth app per provider for every installation you run. To run your own, deploy `services/relay/` as a Cloudflare Worker with wrangler, give it a `CONNECT_MASTER_KEY` and each provider's client id and secret, and set `PLAYER_ONE_CONNECT_URL` and `PLAYER_ONE_CONNECT_KEY` on the runtime, the key being HMAC-SHA-256 of `player-one-connect:<your public host>` under the master key ([services](../services/README.md#connect)). The runtime holds no provider secret. Until both are set, no cloud drive is offered.
 
 ## Updating
 

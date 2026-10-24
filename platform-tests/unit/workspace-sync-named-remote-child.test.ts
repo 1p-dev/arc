@@ -40,7 +40,8 @@ import {
  */
 
 const NOW = "2026-09-13T10:00:00.000Z";
-const BOX_TOKEN_URL = "https://api.box.com/oauth2/token";
+// The connect service exchanges the code; the instance never calls Box itself (#75).
+const BOX_TOKEN_URL = "https://connect.example.dev/token/box";
 
 let root: string;
 let argvFile: string;
@@ -146,9 +147,7 @@ beforeEach(async () => {
   process.env.WORKSPACE_SYNC_RCLONE_SAMPLE_MS = "50";
   process.env.WORKSPACE_SYNC_RCLONE_BIN = writeFakeRclone();
   process.env.ARGV_FILE = argvFile;
-  process.env.BOX_CLIENT_ID = "box-client-id";
-  process.env.BOX_CLIENT_SECRET = "box-client-secret"; // secret-scan-ok: fixture
-  process.env.RELAY_CALLBACK_URL = "https://relay.example/callback";
+  process.env.PLAYER_ONE_CONNECT_URL = "https://connect.example.dev";
   delete process.env.RCLONE_LEGACY_CONFIG_PATH;
   delete process.env.RCLONE_LEGACY_CACHE_PATH;
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -173,7 +172,8 @@ describe.skipIf(process.platform !== "linux")("a named remote in child mode", ()
     const sections = parseRcloneConfig(fs.readFileSync(configPath, "utf8"));
     const section = sections.get(remoteName);
     expect(section?.type).toBe("box");
-    expect(section?.client_id).toBe("box-client-id");
+    expect(section?.token_url).toBe(BOX_TOKEN_URL);
+    expect(section?.client_secret).toBeUndefined();
     expect(JSON.parse(section?.token ?? "{}")).toMatchObject({
       access_token: "box-access-token", // secret-scan-ok: fixture
       refresh_token: "box-refresh-token", // secret-scan-ok: fixture
