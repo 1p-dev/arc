@@ -24,7 +24,7 @@ An item in `<chat-attachments>` with `"origin":"voice-recorder"` is the transpor
 
 The text of that message is a machine transcript of the user's request: it can mishear a name as a common phrase, drop a "not", swap who did what, or lose the last words. Act on what they plainly meant, and when a word or instruction sounds off, or a misheard one would change what you do, ask before you act on it. Do not inspect, convert, summarise, or route the recording through this skill unless the user explicitly asks you to work with the audio file itself.
 
-Before inspecting any upload, apply `nano-guard`. If the user's description identifies it as prohibited or gives a concrete reason to expect prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path. A generic possibility that a normal file contains personal information is not a reason to stop.
+Before inspecting any upload, apply `nano-guard` and `nano-hosting`. If the user's description identifies it as prohibited or gives a concrete reason to expect prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path. A generic possibility that a normal file contains personal information is not a reason to stop.
 
 ## Step 1 -- size it up, don't unpack yet
 

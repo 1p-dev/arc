@@ -67,11 +67,33 @@ describe("the nano-guard skill", () => {
     expect(skillSource("storage-preflight")).toMatch(/^---\nname: storage-preflight\n/);
   });
 
+  it("keeps the whole illegal-material scope, not only the listed examples", () => {
+    const text = rendered("nano-guard");
+    expect(text).toMatch(/unlawful to possess or share/);
+    expect(text).toMatch(/pirated software or media/);
+    expect(text).toMatch(/non-consensual intimate imagery/);
+  });
+
+  it("sends a sandboxed agent's stop to the owner, not the visitor", () => {
+    expect(rendered("nano-guard")).toContain(
+      "Sandboxed agents never ask the visitor or load a skill for these rules: decline, and record the request, or the file's exact path, with `suggestion_record` so the owner sees it.",
+    );
+  });
+
+  // Labels alone would miss a guard rule left behind in nano-hosting under its
+  // old label, so this checks what the rules say.
   it("shares no rule with nano-hosting", () => {
     const guard = ruleLabels(skillSource("nano-guard"));
-    const hosting = ruleLabels(skillSource("nano-hosting"));
+    const hosting = rendered("nano-hosting");
     expect(guard).toHaveLength(4);
-    expect(hosting.filter((label) => guard.includes(label))).toEqual([]);
-    expect(skillSource("nano-hosting")).not.toContain("storage-preflight");
+    expect(ruleLabels(hosting).filter((label) => guard.includes(label))).toEqual([]);
+    for (const guardRule of [
+      /malware|phishing|pirat|non-consensual|exploitation/i,
+      /free space|capacity check|storage-preflight|hosting-storage-safety|large writes/i,
+      /existing uploads|suspected (violation|illegal)/i,
+      /hammer|backed off|unbounded|rate limit/i,
+    ]) {
+      expect(hosting, `nano-hosting must not repeat ${guardRule}`).not.toMatch(guardRule);
+    }
   });
 });
