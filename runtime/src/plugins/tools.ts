@@ -8,6 +8,7 @@ import { loadPlayerOnePlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, getGatewayPluginToolRegistry } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
+import { CORE_TOOLS_PROVENANCE_ID } from "./tool-shadowing.js";
 import type { PlayerOnePluginToolContext } from "./types.js";
 
 export { getPluginToolMeta } from "./tool-provenance.js";
@@ -76,20 +77,22 @@ export function resolvePluginTools(params: {
   const allowlist = normalizeAllowlist(params.toolAllowlist);
   const blockedPlugins = new Set<string>();
 
-  // The runtime's own tool factories ride AFTER the registry's (ruling R1,
-  // chunk 23). The core list is keyed by tool name at registration, so a
-  // second module graph or a hot re-registration adds nothing to it
-  // (core-registrations.ts); across the two lists the append makes no
-  // collision rule, and the name check below keeps the first.
+  // The runtime's own tool factories go FIRST, so the name check below keeps
+  // the core tool and refuses a plugin tool that takes its name (#74). They
+  // rode after the registry's while the team-orchestration plugin was being
+  // folded in (ruling R1, chunk 23); that plugin is retired, and a plugin copy
+  // winning a core name let it replace a tool a sandboxed agent's jail admits.
+  // The core list is keyed by tool name at registration, so a second module
+  // graph or a hot re-registration adds nothing to it (core-registrations.ts).
   const coreEntries = coreToolFactories().map((factory) => ({
-    pluginId: "player-one-core",
+    pluginId: CORE_TOOLS_PROVENANCE_ID,
     source: "core",
     names: [] as string[],
     optional: false,
     pluginInstance: undefined,
     factory,
   })) as unknown as typeof registry.tools;
-  for (const entry of [...registry.tools, ...coreEntries]) {
+  for (const entry of [...coreEntries, ...registry.tools]) {
     if (blockedPlugins.has(entry.pluginId)) {
       continue;
     }

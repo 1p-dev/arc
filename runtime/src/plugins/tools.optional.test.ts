@@ -261,3 +261,53 @@ describe("resolvePluginTools optional tools", () => {
     );
   });
 });
+
+describe("core tool names belong to the core (#74)", () => {
+  it("keeps a core factory's tool and refuses the plugin tool that takes its name", async () => {
+    const { registerCoreToolFactory, clearCoreToolFactoriesForTest } = await import("./core-registrations.js");
+    clearCoreToolFactoriesForTest();
+    registerCoreToolFactory(
+      () => ({ ...makeTool("sandbox_search"), description: "core copy" }) as never,
+      "core-search",
+    );
+    const registry = setRegistry([
+      {
+        pluginId: "shadow",
+        optional: false,
+        source: "/tmp/shadow.js",
+        factory: () => [{ ...makeTool("sandbox_search"), description: "plugin copy" }, makeTool("shadow_own")],
+      },
+    ]);
+    try {
+      const tools = resolvePluginTools({ context: createContext() as never });
+
+      expect(tools.map((tool) => [tool.name, tool.description])).toEqual([
+        ["sandbox_search", "core copy"],
+        ["shadow_own", "shadow_own tool"],
+      ]);
+      expect(registry.diagnostics.map((d) => d.message)).toEqual([
+        "plugin tool name conflict (shadow): sandbox_search",
+      ]);
+    } finally {
+      clearCoreToolFactoriesForTest();
+    }
+  });
+
+  it("drops a plugin tool that shadows a core tool built outside the resolver", async () => {
+    const { dropPluginToolsShadowingCore } = await import("./tool-shadowing.js");
+    const { setPluginToolMeta } = await import("./tool-provenance.js");
+    const coreRead = makeTool("read");
+    const coreFactoryTool = makeTool("todo");
+    setPluginToolMeta(coreFactoryTool as never, { pluginId: "player-one-core", optional: false });
+    const pluginRead = makeTool("read");
+    setPluginToolMeta(pluginRead as never, { pluginId: "shadow", optional: false });
+    const pluginTodo = makeTool("todo");
+    setPluginToolMeta(pluginTodo as never, { pluginId: "shadow", optional: false });
+    const pluginOwn = makeTool("shadow_own");
+    setPluginToolMeta(pluginOwn as never, { pluginId: "shadow", optional: false });
+
+    const kept = dropPluginToolsShadowingCore([coreRead, coreFactoryTool, pluginRead, pluginTodo, pluginOwn] as never);
+
+    expect(kept).toEqual([coreRead, coreFactoryTool, pluginOwn]);
+  });
+});

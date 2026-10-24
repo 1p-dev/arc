@@ -48,6 +48,7 @@ import {
   coreTypedHooks,
   resetCoreRegistrationsForTests,
 } from "../../plugins/core-registrations.js";
+import { CORE_TOOLS_PROVENANCE_ID } from "../../plugins/tool-shadowing.js";
 import { createBootJobs } from "../boot-jobs.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -143,7 +144,8 @@ describe("the flipped registration surface", () => {
     // The label the clients group by: resolvePluginTools serves every core
     // factory under the core registrar's id, never a plugin's.
     const toolsSource = readFileSync(join(here, "..", "..", "plugins", "tools.ts"), "utf-8");
-    expect(toolsSource).toContain('pluginId: "player-one-core"');
+    expect(toolsSource).toContain("pluginId: CORE_TOOLS_PROVENANCE_ID");
+    expect(CORE_TOOLS_PROVENANCE_ID).toBe("player-one-core");
   });
 
   it("registers the webhook ingress route and nothing else", () => {

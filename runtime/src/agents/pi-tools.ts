@@ -7,6 +7,7 @@ import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js
 import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runtime-policy.js";
 import { logWarn } from "../logger.js";
 import { inheritPluginToolMeta } from "../plugins/tool-provenance.js";
+import { dropPluginToolsShadowingCore } from "../plugins/tool-shadowing.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { isSubagentSessionKey } from "../routing/session-key.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
@@ -608,7 +609,10 @@ export function createPlayerOneCodingTools(options?: {
       operatorDeviceTurn,
     }),
   ];
-  const toolsForMessageProvider = applyMessageProviderToolPolicy(tools, options?.messageProvider);
+  const toolsForMessageProvider = applyMessageProviderToolPolicy(
+    dropPluginToolsShadowingCore(tools),
+    options?.messageProvider,
+  );
   const toolsForModelProvider = applyModelProviderToolPolicy(toolsForMessageProvider, {
     modelCompat: options?.modelCompat,
   });
