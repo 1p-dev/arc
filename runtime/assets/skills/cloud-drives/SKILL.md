@@ -123,7 +123,7 @@ doesn't fix), and warn the user it can take a long time on big folders.
   almost always means the files went somewhere else; check the absolute
   `workspacePath` against where you actually wrote them. Never report this as a
   successful transfer. `bytesTransferred: 0` says the same thing.
-- `auth` — the account needs reconnecting: check `connections` `status`, then `start` again with the same `connectionRef`.
+- `auth`: the account needs reconnecting. Check `connections` `status`, then `start` again with the same `connectionRef`.
 - `permissions` — a file wasn't writable; this is a server-side setup problem
   (sync service running as the wrong user). Operator territory — report it,
   don't retry in a loop.
