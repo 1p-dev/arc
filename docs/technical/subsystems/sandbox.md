@@ -65,7 +65,7 @@ Everything else the agent can do is a dynamic tool the owner writes. Author-time
 
 ## What it knows
 
-The prompt is assembled by `defaultSandboxConfig()` in `runtime/src/agents/prompt-config/config.ts`. Sandboxed agents get the minimal base, so the force-loaded block is effectively the whole system prompt: the `sandbox-agent-core` kernel and the `sandbox-remember` notebook, plus the required `nano-hosting` and `nano-todo`. Hints are empty, because a hint names platform internals. Only `AGENTS.md` and `ROLE.md` load from bootstrap.
+The prompt is assembled by `defaultSandboxConfig()` in `runtime/src/agents/prompt-config/config.ts`. Sandboxed agents get the minimal base, so the force-loaded block is effectively the whole system prompt: the `sandbox-agent-core` kernel and the `sandbox-remember` notebook, plus the required `nano-guard`, `nano-hosting` and `nano-todo`. Hints are empty, because a hint names platform internals. Only `AGENTS.md` and `ROLE.md` load from bootstrap.
 
 `runtime/src/agents/sandbox/knowledge.ts` reads every `KNOWLEDGE/*.md` file in the workspace on each prompt build, in lexicographic order, to a 64 KB soft cap.
 

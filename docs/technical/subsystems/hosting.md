@@ -69,7 +69,7 @@ The post path is guarded more tightly, needing the second secret and a same-orig
 
 ## The rules agents carry
 
-Two policies apply to anything hosted. Both are prompt-layer guards on the agent, reached through `nano-hosting`, which is loaded into every agent.
+Every ordinary and sandboxed agent carries two prompt-layer guards. `nano-guard` holds the rules every install keeps: refuse illegal or abusive material, run the disk preflight before installs and large downloads, name a suspected illegal upload and ask rather than open or delete it, and never hammer an external service. `nano-hosting` adds the rules that exist because the install is hosted, and reaches its detail through `hosting-data-policy`.
 
 `hosting-data-policy` classifies personal data by who it is about: the operator's own is allowed, ordinary data about correspondents in an authorised mailbox is expected, and systematic processing of external clients' data needs one confirmation, then remembered. Its absolute stops are refusals rather than questions: health information about the people a business serves, card data, unlawful material, harmful infrastructure, plaintext secrets, bulk third-party data, and use of the installation as a mirror or a relay.
 
