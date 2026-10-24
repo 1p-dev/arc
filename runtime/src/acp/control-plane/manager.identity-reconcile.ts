@@ -11,6 +11,7 @@ import {
 import type { AcpRuntime, AcpRuntimeHandle, AcpRuntimeStatus } from "../runtime/types.js";
 import type { SessionAcpMeta, SessionEntry } from "./manager.types.js";
 import { hasLegacyAcpIdentityProjection } from "./manager.utils.js";
+import { carryOperatorPromptPending } from "./operator-prompt.js";
 
 function withCurrentModel(currentModel: string | undefined): { currentModel?: string } {
   return currentModel ? { currentModel } : {};
@@ -114,6 +115,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     state: params.meta.state,
     ...(params.meta.lastError ? { lastError: params.meta.lastError } : {}),
     ...withCurrentModel(reportedModel ?? params.meta.currentModel),
+    ...carryOperatorPromptPending(params.meta),
   };
   if (!identityEquals(currentIdentity, nextIdentity)) {
     const currentAgentSessionId = currentIdentity?.agentSessionId ?? "<none>";
@@ -152,6 +154,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         lastActivityAt: now,
         ...(base.lastError ? { lastError: base.lastError } : {}),
         ...withCurrentModel(reportedModel ?? base.currentModel),
+        ...carryOperatorPromptPending(base),
       };
     },
   });

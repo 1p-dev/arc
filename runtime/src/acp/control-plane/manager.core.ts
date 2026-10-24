@@ -6,6 +6,8 @@ import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { prependOperatorPrompt } from "../../plugins/operator-extensions/first-prompt.js";
+import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
@@ -68,6 +70,12 @@ import {
   resolveMissingMetaError,
   resolveRuntimeIdleTtlMs,
 } from "./manager.utils.js";
+import {
+  carryOperatorPromptPending,
+  operatorPromptOnInit,
+  operatorPromptPendingAfterTurn,
+  operatorPromptPendingField,
+} from "./operator-prompt.js";
 import { CachedRuntimeState, RuntimeCache } from "./runtime-cache.js";
 import {
   inferRuntimeOptionPatchFromConfigOption,
@@ -433,6 +441,10 @@ export class AcpSessionManager {
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
+        ...operatorPromptOnInit({
+          resumed: Boolean(input.resumeSessionId?.trim()),
+          packages: getOperatorExtensions().packages,
+        }),
       };
       try {
         const persisted = await this.writeSessionMeta({
@@ -775,6 +787,10 @@ export class AcpSessionManager {
             sessionKey,
           });
           const resolvedMeta = requireReadySessionMeta(resolution);
+          // A fresh harness session's first turn leads with the install's
+          // operator text; its own history carries it from then on.
+          const operatorPackages = getOperatorExtensions().packages;
+          const carriesOperatorPrompt = resolvedMeta.operatorPromptPending === true;
           let runtime: AcpRuntime | undefined;
           let handle: AcpRuntimeHandle | undefined;
           let meta: SessionAcpMeta | undefined;
@@ -845,7 +861,7 @@ export class AcpSessionManager {
               }
               for await (const event of runtime.runTurn({
                 handle,
-                text: input.text,
+                text: carriesOperatorPrompt ? prependOperatorPrompt(input.text, operatorPackages) : input.text,
                 attachments: input.attachments,
                 mode: input.mode,
                 requestId: input.requestId,
@@ -904,6 +920,12 @@ export class AcpSessionManager {
               sessionKey,
               state: "idle",
               clearLastError: true,
+              operatorPromptPending: operatorPromptPendingAfterTurn({
+                mode: resolvedMeta.mode,
+                carried: carriesOperatorPrompt,
+                delivered: true,
+                packages: operatorPackages,
+              }),
             });
             return;
           } catch (error) {
@@ -932,6 +954,12 @@ export class AcpSessionManager {
               sessionKey,
               state: "error",
               lastError: acpError.message,
+              operatorPromptPending: operatorPromptPendingAfterTurn({
+                mode: resolvedMeta.mode,
+                carried: carriesOperatorPrompt,
+                delivered: sawTurnOutput,
+                packages: operatorPackages,
+              }),
             });
             throw acpError;
           } finally {
@@ -1377,6 +1405,7 @@ export class AcpSessionManager {
       state: previousMeta.state,
       lastActivityAt: now,
       ...(previousMeta.lastError ? { lastError: previousMeta.lastError } : {}),
+      ...carryOperatorPromptPending(previousMeta),
     };
     const shouldPersistMeta =
       previousMeta.backend !== nextMeta.backend ||
@@ -1494,6 +1523,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
+          ...carryOperatorPromptPending(base),
         };
       },
       failOnError: true,
@@ -1664,6 +1694,8 @@ export class AcpSessionManager {
     state: SessionAcpMeta["state"];
     lastError?: string;
     clearLastError?: boolean;
+    /** The operator text's pending value after this write; left as it is when omitted. */
+    operatorPromptPending?: boolean;
   }): Promise<void> {
     await this.writeSessionMeta({
       cfg: params.cfg,
@@ -1688,6 +1720,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
+          ...operatorPromptPendingField(params.operatorPromptPending ?? base.operatorPromptPending),
         };
         if (params.lastError?.trim()) {
           next.lastError = params.lastError.trim();

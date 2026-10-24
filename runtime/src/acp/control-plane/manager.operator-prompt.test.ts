@@ -1,0 +1,354 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
+import type { AcpRuntime, AcpRuntimeEvent } from "../runtime/types.js";
+
+/**
+ * The install's operator text reaches every ACP coding harness on the first
+ * prompt of each harness session Player One starts, and only there: the
+ * harness's own history carries it from then on (planning/install-extensions,
+ * open question 2). The store double keeps one real entry per key, so the
+ * pending flag survives exactly what a real store would keep.
+ */
+
+const hoisted = vi.hoisted(() => ({
+  store: new Map<string, { acp?: SessionAcpMeta }>(),
+  writes: [] as SessionAcpMeta[],
+  requireAcpRuntimeBackendMock: vi.fn(),
+}));
+
+vi.mock("../runtime/session-meta.js", () => ({
+  listAcpSessionEntries: async () => [],
+  readAcpSessionEntry: (params: { sessionKey: string }) => {
+    const entry = hoisted.store.get(params.sessionKey);
+    return entry ? { sessionKey: params.sessionKey, storeSessionKey: params.sessionKey, entry, acp: entry.acp } : null;
+  },
+  upsertAcpSessionMeta: async (params: {
+    sessionKey: string;
+    mutate: (current: SessionAcpMeta | undefined, entry: { acp?: SessionAcpMeta } | undefined) => unknown;
+  }) => {
+    const entry = hoisted.store.get(params.sessionKey);
+    const next = params.mutate(entry?.acp, entry) as SessionAcpMeta | null | undefined;
+    if (next === undefined) {
+      return entry ?? null;
+    }
+    if (next === null) {
+      hoisted.store.delete(params.sessionKey);
+      return null;
+    }
+    const nextEntry = { ...entry, acp: next };
+    hoisted.store.set(params.sessionKey, nextEntry);
+    hoisted.writes.push(next);
+    return nextEntry;
+  },
+}));
+
+vi.mock("../runtime/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../runtime/registry.js")>()),
+  requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
+}));
+
+let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
+let setOperatorExtensionsForTest: typeof import("../../plugins/operator-extensions/state.js").setOperatorExtensionsForTest;
+let prependOperatorPrompt: typeof import("../../plugins/operator-extensions/first-prompt.js").prependOperatorPrompt;
+
+const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
+const KEY = "agent:codex:acp:operator-1";
+
+const acmePackage: OperatorExtension = {
+  id: "acme-cloud",
+  version: "1.0.0",
+  gatewayRange: ">=0.0.1",
+  root: "/etc/1p/extensions/acme-cloud",
+  prompt: "No torrents.",
+  skillsDir: null,
+  skillDataDir: null,
+  hasCode: false,
+  rangeChecked: true,
+};
+
+type TurnScript = (text: string) => AsyncGenerator<AcpRuntimeEvent>;
+
+function createRuntime() {
+  const sent: string[] = [];
+  const scripts: TurnScript[] = [];
+  let ensured = 0;
+  const ensureSession = vi.fn(async (input: { sessionKey: string; mode: string; resumeSessionId?: string }) => {
+    ensured += 1;
+    return {
+      sessionKey: input.sessionKey,
+      backend: "acpx",
+      runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime-${ensured}`,
+    };
+  });
+  const runTurn = vi.fn((input: { text: string }) => {
+    sent.push(input.text);
+    const script = scripts.shift();
+    if (script) {
+      return script(input.text);
+    }
+    return (async function* () {
+      yield { type: "done" as const };
+    })();
+  });
+  const getStatus = vi.fn(async () => ({ summary: "status=alive", details: { status: "alive" } }));
+  const runtime: AcpRuntime = {
+    ensureSession,
+    runTurn,
+    getStatus,
+    getCapabilities: async () => ({ controls: ["session/set_mode", "session/set_config_option", "session/status"] }),
+    setMode: async () => {},
+    setConfigOption: async () => {},
+    cancel: async () => {},
+    close: async () => {},
+  };
+  return { runtime, sent, scripts, ensureSession, getStatus };
+}
+
+function useRuntime() {
+  const state = createRuntime();
+  hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: state.runtime });
+  return state;
+}
+
+function withPackages(packages: OperatorExtension[]): void {
+  setOperatorExtensionsForTest({ dirs: [], packages, refused: [] });
+}
+
+async function turn(
+  manager: InstanceType<typeof AcpSessionManager>,
+  text: string,
+  mode: "prompt" | "steer" = "prompt",
+) {
+  await manager.runTurn({ cfg, sessionKey: KEY, text, mode, requestId: `r-${text}` });
+}
+
+function pending(): boolean {
+  return hoisted.store.get(KEY)?.acp?.operatorPromptPending === true;
+}
+
+describe("ACP harness sessions and the operator text", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ AcpSessionManager } = await import("./manager.js"));
+    ({ setOperatorExtensionsForTest } = await import("../../plugins/operator-extensions/state.js"));
+    ({ prependOperatorPrompt } = await import("../../plugins/operator-extensions/first-prompt.js"));
+    hoisted.store.clear();
+    hoisted.writes.length = 0;
+    hoisted.requireAcpRuntimeBackendMock.mockReset();
+    withPackages([acmePackage]);
+  });
+
+  afterEach(() => {
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+  });
+
+  it("leads a fresh session's first turn, and only that turn, with the text", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    expect(pending()).toBe(true);
+
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    expect(runtime.sent).toEqual([prependOperatorPrompt("fix the test", [acmePackage]), "now the docs"]);
+    expect(runtime.sent[0]).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+    expect(runtime.sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
+    expect(pending()).toBe(false);
+  });
+
+  it("never sends it to a session that resumed an existing harness session", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({
+      cfg,
+      sessionKey: KEY,
+      agent: "codex",
+      mode: "persistent",
+      resumeSessionId: "7f4a78e0-f6be-43fe-855c-c1c4fd229bc4",
+    });
+    expect(pending()).toBe(false);
+
+    await turn(manager, "carry on");
+
+    expect(runtime.sent).toEqual(["carry on"]);
+  });
+
+  it("changes nothing, sent or stored, with no operator packages", async () => {
+    withPackages([]);
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    expect(runtime.sent).toEqual(["fix the test", "now the docs"]);
+    expect(hoisted.writes.length).toBeGreaterThan(0);
+    for (const write of hoisted.writes) {
+      expect(Object.keys(write)).not.toContain("operatorPromptPending");
+    }
+  });
+
+  it("sends it again after a first turn that failed before any output, then stops", async () => {
+    const runtime = useRuntime();
+    runtime.scripts.push(async function* () {
+      yield { type: "error" as const, message: "Authentication required" };
+    });
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    await expect(turn(manager, "first")).rejects.toThrow("Authentication required");
+    expect(pending()).toBe(true);
+    await turn(manager, "second");
+    await turn(manager, "third");
+
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("second", [acmePackage]),
+      "third",
+    ]);
+  });
+
+  it("counts a first turn that failed after the harness answered as delivered", async () => {
+    const runtime = useRuntime();
+    runtime.scripts.push(async function* () {
+      yield { type: "text_delta" as const, text: "on it" };
+      yield { type: "error" as const, message: "harness crashed" };
+    });
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    await expect(turn(manager, "first")).rejects.toThrow("harness crashed");
+    expect(pending()).toBe(false);
+    await turn(manager, "second");
+
+    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage]), "second"]);
+  });
+
+  it("carries it on the fresh-handle retry of an early acpx exit", async () => {
+    const runtime = useRuntime();
+    runtime.scripts.push(async function* () {
+      yield { type: "error" as const, message: "acpx exited with code 1" };
+    });
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    await turn(manager, "first");
+
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("first", [acmePackage]),
+    ]);
+    expect(pending()).toBe(false);
+  });
+
+  it("still delivers it when the gateway restarts between the spawn and the first turn", async () => {
+    const runtime = useRuntime();
+    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    const restarted = new AcpSessionManager();
+    await turn(restarted, "first");
+
+    // The restarted manager re-ensured the handle and rewrote the meta before the turn.
+    expect(runtime.ensureSession).toHaveBeenCalledTimes(2);
+    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage])]);
+    expect(pending()).toBe(false);
+  });
+
+  it("keeps it through the handle re-ensure after a restart when that first turn then fails", async () => {
+    const runtime = useRuntime();
+    runtime.scripts.push(async function* () {
+      yield { type: "error" as const, message: "Authentication required" };
+    });
+    await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    const restarted = new AcpSessionManager();
+    await expect(turn(restarted, "first")).rejects.toThrow("Authentication required");
+    expect(pending()).toBe(true);
+    await turn(restarted, "second");
+
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("second", [acmePackage]),
+    ]);
+  });
+
+  it("survives the runtime-option, mode and status rewrites of the meta before the first turn", async () => {
+    const runtime = useRuntime();
+    runtime.getStatus.mockResolvedValue({
+      summary: "status=alive",
+      details: { status: "alive", agentSessionId: "agent-session-1" },
+    } as never);
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    await manager.updateSessionRuntimeOptions({ cfg, sessionKey: KEY, patch: { timeoutSeconds: 120 } });
+    expect(pending()).toBe(true);
+    await manager.setSessionRuntimeMode({ cfg, sessionKey: KEY, runtimeMode: "plan" });
+    expect(pending()).toBe(true);
+    await manager.getSessionStatus({ cfg, sessionKey: KEY });
+    expect(hoisted.store.get(KEY)?.acp?.identity?.agentSessionId).toBe("agent-session-1");
+    expect(pending()).toBe(true);
+
+    await turn(manager, "first");
+    expect(runtime.sent).toEqual([prependOperatorPrompt("first", [acmePackage])]);
+  });
+
+  it("arms it again when a binding resets its session in place", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(manager, "first");
+
+    await manager.closeSession({ cfg, sessionKey: KEY, reason: "reset-in-place-reset", clearMeta: false });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    await turn(manager, "after reset");
+
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("after reset", [acmePackage]),
+    ]);
+  });
+
+  it("leads a first turn sent as a steer", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+
+    await turn(manager, "change course", "steer");
+
+    expect(runtime.sent).toEqual([prependOperatorPrompt("change course", [acmePackage])]);
+  });
+
+  it("leads every turn of a oneshot session, whose harness session closes after each turn", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "oneshot" });
+
+    await turn(manager, "first");
+    await turn(manager, "second");
+
+    expect(runtime.sent).toEqual([
+      prependOperatorPrompt("first", [acmePackage]),
+      prependOperatorPrompt("second", [acmePackage]),
+    ]);
+  });
+
+  it("spares a resumed oneshot session's first turn, then leads the fresh ones after it", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({
+      cfg,
+      sessionKey: KEY,
+      agent: "codex",
+      mode: "oneshot",
+      resumeSessionId: "7f4a78e0-f6be-43fe-855c-c1c4fd229bc4",
+    });
+
+    await turn(manager, "first");
+    await turn(manager, "second");
+
+    expect(runtime.sent).toEqual(["first", prependOperatorPrompt("second", [acmePackage])]);
+  });
+});
