@@ -136,10 +136,10 @@ export default function CloudFoldersDialog({
 
   const searchSites = useCallback(
     (query: string) => {
-      if (!oneDriveSource) return;
+      if (!oneDriveSource || !projectId) return;
       setSpLoading(true);
       api
-        .listSharePointSites(oneDriveSource.id, query.trim() || undefined)
+        .listSharePointSites(oneDriveSource.id, projectId, query.trim() || undefined)
         .then((sites) => setSpSites(sites))
         .catch((err) => {
           setSpSites([]);
@@ -147,14 +147,14 @@ export default function CloudFoldersDialog({
         })
         .finally(() => setSpLoading(false));
     },
-    [api, oneDriveSource],
+    [api, oneDriveSource, projectId],
   );
 
   const attachSite = async (site: SharePointSite) => {
-    if (projectGuard.disabled || !oneDriveSource || spAttachingId) return;
+    if (projectGuard.disabled || !oneDriveSource || !projectId || spAttachingId) return;
     setSpAttachingId(site.id);
     try {
-      const added = await api.attachSharePointSite(oneDriveSource.id, site.id);
+      const added = await api.attachSharePointSite(oneDriveSource.id, site.id, projectId);
       setExtraRemotes((prev) => [...prev, added]);
       setRemoteId(added.id);
       setSpOpen(false);
