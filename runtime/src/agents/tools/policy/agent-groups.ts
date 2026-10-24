@@ -190,6 +190,15 @@ export function listGroups(): Array<{
   });
 }
 
+/**
+ * The base profile a group writes to `agents.list[i].tools.profile`, if any.
+ * A group is not stored on the agent, so the profile is how a reader of the
+ * resolved policy tells which group it came from.
+ */
+export function profileOfGroup(group: ToolGroup): string | undefined {
+  return GROUP_DEFINITIONS[group].profile;
+}
+
 /** Return true if `group` is a recognised group id. */
 export function isKnownGroup(group: string): group is ToolGroup {
   return Object.prototype.hasOwnProperty.call(GROUP_DEFINITIONS, group);

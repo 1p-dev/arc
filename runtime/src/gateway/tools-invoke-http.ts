@@ -19,6 +19,7 @@ import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "..
 import { collectExplicitAllowlist, mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
+import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-grant.js";
 import { readLegacyRefsInToolArguments } from "../agents/tools/tool-arguments.js";
 import {
   ACCOUNT_ID_HEADER,
@@ -516,6 +517,16 @@ export async function handleToolsInvokeHttpRequest(
     ]),
   });
 
+  // The operator-tool grant joins the profile step here as it does in a run
+  // (agents/pi-tools.ts), so this route and the allowlist reader agree. A
+  // jailed caller was refused above, and the grant reads the jail itself too.
+  const agentEntry = agentId ? resolveAgentConfig(cfg, agentId) : undefined;
+  const operatorToolGrant = operatorToolsGrantedInRun({
+    tools: allTools,
+    toolMeta: getPluginToolMeta,
+    entry: agentEntry ? { id: agentId, sandbox: agentEntry.sandbox, tools: agentEntry.tools } : null,
+  });
+
   const subagentFiltered = applyToolPolicyPipeline({
     // oxlint-disable-next-line typescript/no-explicit-any
     tools: allTools as any,
@@ -524,7 +535,7 @@ export async function handleToolsInvokeHttpRequest(
     warn: logWarn,
     steps: [
       ...buildDefaultToolPolicyPipelineSteps({
-        profilePolicy: profilePolicyWithAlsoAllow,
+        profilePolicy: mergeAlsoAllowPolicy(profilePolicyWithAlsoAllow, operatorToolGrant),
         profile,
         providerProfilePolicy: providerProfilePolicyWithAlsoAllow,
         providerProfile,

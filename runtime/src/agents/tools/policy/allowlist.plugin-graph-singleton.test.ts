@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../../plugins/sdk-alias.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../../policy/local-resource-principal.js";
 import { __clearAllowlistCache, readAgentToolAllowlistSync } from "./allowlist.js";
+import { claimOperatorTool, clearOperatorToolClaimsForTest } from "./operator-tool-claims.js";
 
 /**
  * The sync reader's mtime cache is ONE per process across the plugin loader's
@@ -22,9 +24,11 @@ import { __clearAllowlistCache, readAgentToolAllowlistSync } from "./allowlist.j
  */
 
 type AllowlistModule = typeof import("./allowlist.js");
+type ClaimsModule = typeof import("./operator-tool-claims.js");
 
 const AGENT = "zz-allowlist-graph";
 let pluginGraph: AllowlistModule;
+let pluginGraphClaims: ClaimsModule;
 let directory = "";
 let configPath = "";
 const previous: Record<string, string | undefined> = {};
@@ -55,6 +59,9 @@ beforeAll(async () => {
   pluginGraph = (await jiti.import(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "allowlist.ts"),
   )) as AllowlistModule;
+  pluginGraphClaims = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "operator-tool-claims.ts"),
+  )) as ClaimsModule;
   // The seam died with chunk 23's tool cutover; the proof compiles the module
   // by path -- the same second evaluation any transitive plugin-graph import
   // gets.
@@ -107,5 +114,29 @@ describe("the allowlist reader's config cache is one across the plugin loader's 
 
     pluginGraph.__clearAllowlistCache();
     expect([...(readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("timer");
+  });
+});
+
+// The plugin loader claims an operator package's tool names (plugins/
+// operator-extensions/tools.ts) and the allowlist reader can run in either
+// graph, so a claim made in one must be the other's too.
+describe("operator tool claims are one across the plugin loader's second graph", () => {
+  it("reaches the other graph's allowlist reader, in both directions", () => {
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ agents: { list: [{ id: AGENT, tools: { profile: "messaging" } }] } }),
+    );
+    __clearAllowlistCache();
+    invalidateAgentLocalResourcePrincipalCache();
+    expect(pluginGraphClaims.claimOperatorTool).not.toBe(claimOperatorTool);
+
+    pluginGraphClaims.claimOperatorTool("zz_graph_operator_tool", { packageId: "zz-graph", roles: null });
+    expect(readAgentToolAllowlistSync(AGENT)?.has("zz_graph_operator_tool")).toBe(true);
+
+    clearOperatorToolClaimsForTest();
+    expect(pluginGraph.readAgentToolAllowlistSync(AGENT)?.has("zz_graph_operator_tool")).toBe(false);
+    claimOperatorTool("zz_graph_core_claim", { packageId: "zz-graph", roles: ["coordinator"] });
+    expect(pluginGraph.readAgentToolAllowlistSync(AGENT)?.has("zz_graph_core_claim")).toBe(true);
+    pluginGraphClaims.clearOperatorToolClaimsForTest();
   });
 });
