@@ -49,9 +49,6 @@ dev-certs/
 .1p/
 .local*
 
-# Cloudflare Wrangler local cache
-services/relay/.wrangler/
-
 # Test device identity (persisted to skip pairing)
 .test-device.json
 
