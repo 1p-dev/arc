@@ -1,6 +1,7 @@
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
+import { canonicalHttpsUrl, connectionCallbackPath, resolveConnectionCallbackUrl } from "./callback-url.js";
 import {
   connectionOperatorContext,
   newOAuthState,
@@ -52,7 +53,7 @@ import type {
  * once connected.
  */
 
-export const MICROSOFT_365_CALLBACK_PATH = `/oauth/${MICROSOFT_365_ADAPTER_ID}/callback`;
+export const MICROSOFT_365_CALLBACK_PATH = connectionCallbackPath(MICROSOFT_365_ADAPTER_ID);
 const INTENT_TTL_MS = 15 * 60_000;
 const PROCESSING_LEASE_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -179,36 +180,8 @@ export const MICROSOFT_365_CONNECTION_MANIFEST: ConnectionManifest = {
   defaults: { access: "readwrite", maxConcurrentRequests: 1 },
 };
 
-function canonicalHttpsUrl(value: string, label: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    !parsed.hostname ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-    throw new Error(`${label} must be a valid HTTPS URL`);
-  }
-  return parsed.toString();
-}
-
 export function resolveMicrosoft365CallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_PUBLIC_URL?.trim() ||
-    env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
-  if (!raw) {
-    throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
-  }
-  const base = canonicalHttpsUrl(raw.replace(/\/+$/u, ""), "public gateway URL");
-  return new URL(MICROSOFT_365_CALLBACK_PATH, base).toString();
+  return resolveConnectionCallbackUrl(MICROSOFT_365_ADAPTER_ID, env);
 }
 
 function callbackUrl(deps: Microsoft365ConnectionAdapterDependencies): string {

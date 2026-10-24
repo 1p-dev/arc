@@ -3,6 +3,7 @@ import type {
   DeliverSessionInputResult,
   SessionInputOrigin,
 } from "../agents/session-input/types.js";
+import type { OAuthProvider } from "../orchestration/types.js";
 import type { VaultRef } from "../vault/types.js";
 import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
 
@@ -170,30 +171,44 @@ export type ConnectionOAuthCallbackResult = {
   html: string;
 };
 
-export type GoogleWorkspaceDriveReadinessStatus =
+/** A cloud drive Workspaces syncs with: Google Drive rides Google Workspace, the others the user's own app. */
+export type CloudDriveProvider = OAuthProvider;
+
+export type CloudDriveReadinessStatus =
   | "ready"
   | "choose_account"
   | "missing_connection"
   | "missing_scope"
   | "api_disabled"
+  | "drive_unavailable"
   | "reconnect_required"
   | "temporarily_unavailable";
 
-export type GoogleWorkspaceDriveAccount = {
+export type CloudDriveAccount = {
   connectionId: string;
   accountEmail?: string;
 };
 
-export type GoogleWorkspaceDriveReadiness = {
-  status: GoogleWorkspaceDriveReadinessStatus;
+export type CloudDriveReadiness = {
+  status: CloudDriveReadinessStatus;
   connectionId?: string;
   accountEmail?: string;
-  accounts?: GoogleWorkspaceDriveAccount[];
+  accounts?: CloudDriveAccount[];
+  /** Non-secret rclone backend options a ready drive needs, such as a OneDrive drive ID. */
+  remoteOptions?: Record<string, string>;
+};
+
+/** A short-lived access token for a connected cloud drive. Trusted in-process projection: never persisted or returned to a UI or an agent. */
+export type CloudDriveAccessToken = {
+  accessToken: string; // secret-scan-ok: short-lived trusted projection
+  expiresAt: number;
+  accountEmail?: string;
 };
 
 /** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
-export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & {
-  // secret-scan-ok: type only
+export type GoogleWorkspaceDriveCredentials = CloudDriveAccount & GoogleWorkspaceDriveSecrets; // secret-scan-ok: type names only
+
+type GoogleWorkspaceDriveSecrets = {
   clientId: string; // secret-scan-ok: trusted configless-rclone projection
   clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
   refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
@@ -239,10 +254,23 @@ export type ConnectionRuntime = {
     transport?: "structured" | "proxy";
     caller: ConnectionCallerContext;
   }): Promise<ConnectionPrepareUseResult>;
-  googleWorkspaceDriveReadiness(params: {
+  /** Is this cloud drive connected and usable for the caller's project, and through which account? */
+  cloudDriveReadiness(params: {
+    provider: CloudDriveProvider;
     connectionId?: string;
     caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveReadiness>;
+  }): Promise<CloudDriveReadiness>;
+  /**
+   * A short-lived access token for a connected Dropbox, OneDrive or Box
+   * account. The client secret and refresh token never leave the connection
+   * service; the gateway refreshes. Google Drive uses its own credentials path.
+   */
+  cloudDriveAccessToken(params: {
+    provider: CloudDriveProvider;
+    connectionId: string;
+    caller: ConnectionCallerContext;
+    forceRefresh?: boolean;
+  }): Promise<CloudDriveAccessToken>;
   googleWorkspaceDriveCredentials(params: {
     connectionId: string;
     caller: ConnectionCallerContext;

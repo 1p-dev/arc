@@ -35,7 +35,8 @@ function runtime() {
       consumer: "google-workspace",
       purpose: "test",
     })),
-    googleWorkspaceDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
+    cloudDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
+    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: 1 })), // secret-scan-ok: fixture
     googleWorkspaceDriveCredentials: vi.fn(async () => ({
       connectionId: "connection-1",
       clientId: "client-id", // secret-scan-ok: fixture

@@ -904,7 +904,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       const result = await connectGoogleDriveForWorkspace(
         { projectId, ...(connectionId ? { connectionId } : {}) },
         {
-          readiness: async (input) => await connections.googleWorkspaceDriveReadiness(input),
+          readiness: async (input) => await connections.cloudDriveReadiness({ provider: "gdrive", ...input }),
           rcloneStatus: workspaceRcloneStatus,
           connectRemote: workspaceGoogleDriveRemoteConnect,
           ensureSession: async (sessionKey) => {

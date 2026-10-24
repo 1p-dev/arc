@@ -1,0 +1,97 @@
+import type { VaultService } from "../../vault/service.js";
+import type { ConnectionOAuthIntentStore } from "../store.js";
+import type { ConnectionDelivery, ConnectionManifest } from "../types.js";
+
+/**
+ * A provider the user brings their own OAuth app for: the user creates the app
+ * in the provider's developer console, registers this instance's callback, and
+ * captures the app's client secret into Vault through the setup form. The
+ * descriptor is everything provider-specific; `adapter.ts` supplies the rest.
+ *
+ * The adapter id doubles as the Vault integration principal that holds the
+ * runtime grant on a connected item (`<id>`) and, suffixed, the short-lived
+ * principal that completes the exchange (`<id>-setup`).
+ */
+export type ByoOAuthProviderDescriptor = {
+  id: string;
+  label: string;
+  /** What one connected item is, for titles: "Dropbox account". */
+  accountNoun: string;
+  /** Vault tags the captured client carries besides the adapter id and `oauth-client`. */
+  clientTags: readonly string[];
+  /** Tags a connected item gains, and loses again on disconnect. */
+  connectedTags: readonly string[];
+  manifest: ConnectionManifest;
+  /**
+   * The non-secret client options this provider takes besides the client ID,
+   * validated. They travel in the intent and the bundle (a Microsoft tenant).
+   */
+  normalizeClientOptions(input: Record<string, unknown>): Record<string, string>;
+  authorizeUrl(options: Record<string, string>): string;
+  tokenUrl(options: Record<string, string>): string;
+  /** Scopes sent with the authorisation request (and token requests, where `scopeOnTokenRequest`). */
+  requestedScopes: readonly string[];
+  scopeOnTokenRequest: boolean;
+  extraAuthorizeParams?(options: Record<string, string>): Record<string, string>;
+  /** Scopes the grant must hold, compared case-insensitively; unchecked when the provider reports none. */
+  requiredScopes: readonly string[];
+  /** The account label for a fresh grant, when the token response carries none. */
+  identify?(input: ProviderCall): Promise<string | undefined>;
+  /** Revoke the grant at the provider. Absent where the provider has no revocation endpoint. */
+  revoke?(input: ProviderRevocation): Promise<void>;
+  /** Setup facts for `connections requirements`, besides the callback URL and scopes. */
+  requirements(options: Record<string, string>): Record<string, unknown>;
+};
+
+export type ProviderCall = {
+  accessToken: string; // secret-scan-ok: short-lived provider call
+  fetch: typeof globalThis.fetch;
+  timeoutMs: number;
+};
+
+export type ProviderRevocation = {
+  bundle: ByoOAuthBundle;
+  /** A current access token, drawn only by a provider whose revocation needs one. */
+  accessToken(): Promise<string>;
+  fetch: typeof globalThis.fetch;
+  timeoutMs: number;
+};
+
+export type ByoOAuthBundle = {
+  version: 1;
+  provider: string;
+  clientId: string; // secret-scan-ok: type only
+  clientSecret: string; // secret-scan-ok: type only
+  refreshToken: string; // secret-scan-ok: type only
+  scopes: string[];
+  accountEmail?: string;
+  options: Record<string, string>;
+};
+
+export type ByoOAuthClient = {
+  clientId: string; // secret-scan-ok: type only
+  clientSecret: string; // secret-scan-ok: type only
+  options: Record<string, string>;
+};
+
+type Logger = { warn(message: string): void };
+
+export type ByoOAuthAdapterDependencies = {
+  store?: ConnectionOAuthIntentStore;
+  service?: VaultService;
+  deliver: ConnectionDelivery;
+  env?: NodeJS.ProcessEnv;
+  fetch?: typeof globalThis.fetch;
+  logger?: Logger;
+  now?: () => number;
+  stateToken?: () => string;
+  requestTimeoutMs?: number;
+  /** Test override for each adapter's public callback URL, keyed by adapter id. */
+  callbackUrls?: Readonly<Record<string, string>>;
+};
+
+export type ByoAccessToken = {
+  accessToken: string; // secret-scan-ok: short-lived trusted projection
+  expiresAt: number;
+  accountEmail?: string;
+};

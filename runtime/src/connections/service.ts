@@ -1,6 +1,12 @@
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
+import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
+import {
+  CLOUD_DRIVE_DESCRIPTORS,
+  createCloudDriveConnectionAdapter,
+  type CloudDriveConnectionAdapter,
+} from "./cloud-drive/adapter.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
@@ -20,7 +26,8 @@ import type {
 export type ConnectionService = ReturnType<typeof createConnectionService>;
 export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDependencies &
   PlayerOneTestServiceConnectionAdapterDependencies &
-  Microsoft365ConnectionAdapterDependencies & {
+  Microsoft365ConnectionAdapterDependencies &
+  ByoOAuthAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
   };
 
@@ -165,6 +172,19 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
   register(googleWorkspace);
   register(createMicrosoft365ConnectionAdapter(dependencies));
+  const cloudDrives = new Map<string, CloudDriveConnectionAdapter>();
+  for (const descriptor of CLOUD_DRIVE_DESCRIPTORS) {
+    const adapter = createCloudDriveConnectionAdapter(descriptor, dependencies);
+    register(adapter);
+    cloudDrives.set(adapter.provider, adapter);
+  }
+  const cloudDrive = (provider: string): CloudDriveConnectionAdapter => {
+    const adapter = cloudDrives.get(provider);
+    if (!adapter) {
+      throw new Error(`unsupported cloud drive: ${provider}`);
+    }
+    return adapter;
+  };
   if (resolvePlayerOneTestServiceReceiverUrl(dependencies.env ?? process.env)) {
     register(createPlayerOneTestServiceConnectionAdapter(dependencies));
   }
@@ -252,7 +272,11 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         purpose: spec.purpose,
       };
     },
-    googleWorkspaceDriveReadiness: async (params) => await googleWorkspace.driveReadiness(params),
+    cloudDriveReadiness: async ({ provider, ...params }) =>
+      provider === "gdrive"
+        ? await googleWorkspace.driveReadiness(params)
+        : await cloudDrive(provider).driveReadiness(params),
+    cloudDriveAccessToken: async ({ provider, ...params }) => await cloudDrive(provider).accessToken(params),
     googleWorkspaceDriveCredentials: async (params) => await googleWorkspace.driveCredentials(params),
     mailboxAccessToken: async (params) => {
       const ref = connectionRef(params.connectionRef);
