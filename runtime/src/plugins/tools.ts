@@ -92,7 +92,14 @@ export function resolvePluginTools(params: {
     pluginInstance: undefined,
     factory,
   })) as unknown as typeof registry.tools;
-  for (const entry of [...coreEntries, ...registry.tools]) {
+  // Operator packages' tools come next, so a tenant or bundled plugin tool that
+  // takes an operator tool's name is the one refused as a conflict below: the
+  // grant follows the name, and a tenant copy must never be built in its place
+  // (operator-extensions/tools.ts). A stable partition: within each tier the
+  // registration order holds.
+  const operatorEntries = registry.tools.filter((entry) => entry.operatorExtension === true);
+  const otherEntries = registry.tools.filter((entry) => entry.operatorExtension !== true);
+  for (const entry of [...coreEntries, ...operatorEntries, ...otherEntries]) {
     if (blockedPlugins.has(entry.pluginId)) {
       continue;
     }
@@ -166,6 +173,7 @@ export function resolvePluginTools(params: {
         pluginId: entry.pluginId,
         pluginInstance: entry.pluginInstance,
         optional: entry.optional,
+        ...(entry.operatorExtension === true ? { operatorExtension: true as const } : {}),
       });
       tools.push(tool);
     }

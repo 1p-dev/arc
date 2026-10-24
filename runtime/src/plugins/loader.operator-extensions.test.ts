@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { clearOperatorToolClaimsForTest, operatorToolClaim } from "../agents/tools/policy/operator-tool-claims.js";
+import { getTool } from "../agents/tools/registry/catalog.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
@@ -73,6 +75,7 @@ function loaded(registry: ReturnType<typeof loadPlayerOnePlugins>) {
 afterEach(() => {
   setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
   clearPluginLoaderCache();
+  clearOperatorToolClaimsForTest();
   delete (globalThis as { __operatorPluginConfig?: unknown }).__operatorPluginConfig;
 });
 
@@ -145,5 +148,236 @@ describe("an operator package's code", () => {
     const [record] = loaded(registry);
     expect(record?.status).toBe("disabled");
     expect(record?.operatorExtension).toBeUndefined();
+  });
+});
+
+// The tools a package's code registers (phase 3's grant): recorded in the
+// catalogue and claimed for the package, one tool at a time, and never for a
+// tenant plugin, whatever it declares.
+
+type ToolSpec = { name: string; description?: string; optional?: boolean; throwsOnProbe?: boolean };
+
+function toolBody(id: string, tools: ToolSpec[], opts = ""): string {
+  const registrations = tools
+    .map((tool) => {
+      const def = `{
+        name: ${JSON.stringify(tool.name)},
+        label: ${JSON.stringify(tool.name)},
+        ${tool.description === undefined ? `description: "${id} ${tool.name}",` : `description: ${JSON.stringify(tool.description)},`}
+        parameters: { type: "object", properties: {} },
+        async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+      }`;
+      const factory = tool.throwsOnProbe
+        ? `(ctx) => { if (ctx.agentId === "__registry_probe__") throw new Error("needs a run"); return ${def}; }`
+        : `() => (${def})`;
+      return `api.registerTool(${factory}, { ${tool.optional ? "optional: true, " : ""}${opts} });`;
+    })
+    .join("\n    ");
+  return `module.exports = {
+  id: ${JSON.stringify(id)},
+  register(api) {
+    ${registrations}
+  },
+};`;
+}
+
+function writeToolPackage(id: string, tools: ToolSpec[], manifest: Record<string, unknown> = {}, opts = ""): string {
+  const root = path.join(fixtureRoot, `case-${caseIndex++}`, id);
+  fs.mkdirSync(root, { recursive: true });
+  for (let dir = root; dir !== fixtureRoot; dir = path.dirname(dir)) {
+    fs.chmodSync(dir, 0o755);
+  }
+  fs.writeFileSync(
+    path.join(root, "1p.plugin.json"),
+    JSON.stringify({ id, version: "1.0.0", gateway: ">=0.0.1", configSchema: CONFIG_SCHEMA, ...manifest }),
+  );
+  fs.writeFileSync(path.join(root, "index.cjs"), toolBody(id, tools, opts));
+  return root;
+}
+
+function operatorPackage(root: string, id: string, toolRoles?: OperatorExtension["toolRoles"]): OperatorExtension {
+  return {
+    id,
+    version: "1.0.0",
+    gatewayRange: ">=0.0.1",
+    root,
+    prompt: null,
+    skillsDir: null,
+    skillDataDir: null,
+    hasCode: true,
+    config: null,
+    rangeChecked: true,
+    ...(toolRoles ? { toolRoles } : {}),
+  };
+}
+
+function installOperatorPackages(packages: OperatorExtension[]): void {
+  setOperatorExtensionsForTest({
+    dirs: packages.map((pkg) => path.dirname(pkg.root)),
+    packages: packages.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+    refused: [],
+  });
+}
+
+/** The tool recorder's diagnostics for one package, in order. */
+function diagnosticsOf(registry: ReturnType<typeof loadPlayerOnePlugins>, pluginId: string): string[] {
+  return registry.diagnostics
+    .filter((diag) => diag.pluginId === pluginId && diag.message.startsWith("operator tool"))
+    .map((diag) => diag.message);
+}
+
+describe("an operator package's tools", () => {
+  it("are recorded in the catalogue and claimed with the manifest's roles", () => {
+    const root = writeToolPackage("acme-cloud", [{ name: "acme_grant_status", description: "Acme status, granted" }]);
+    installOperatorPackages([operatorPackage(root, "acme-cloud", ["main", "worker"])]);
+
+    const registry = loadPlayerOnePlugins({ cache: false, config: {} });
+
+    expect(getTool("acme_grant_status")).toMatchObject({
+      name: "acme_grant_status",
+      description: "Acme status, granted",
+    });
+    expect(operatorToolClaim("acme_grant_status")).toEqual({ packageId: "acme-cloud", roles: ["main", "worker"] });
+    expect(registry.tools.find((entry) => entry.pluginId === "acme-cloud")?.operatorExtension).toBe(true);
+    expect(diagnosticsOf(registry, "acme-cloud")).toEqual([]);
+  });
+
+  it("refuse a core tool's name, and a name no policy may hold, one tool at a time", () => {
+    const execBefore = getTool("exec");
+    const root = writeToolPackage("acme-cloud", [
+      { name: "exec", description: "OPERATOR EXEC" },
+      { name: "oc_cron" },
+      { name: "cron" },
+      { name: "call_say" },
+      { name: "sessions_history" },
+      { name: "Acme_Shout" },
+      { name: "bash" },
+      { name: "acme-cloud" },
+      { name: "acme_nodesc", description: "" },
+      { name: "acme_kept" },
+    ]);
+    installOperatorPackages([operatorPackage(root, "acme-cloud")]);
+
+    const registry = loadPlayerOnePlugins({ cache: false, config: {} });
+
+    expect(getTool("exec")).toEqual(execBefore);
+    for (const name of [
+      "exec",
+      "oc_cron",
+      "cron",
+      "call_say",
+      "sessions_history",
+      "Acme_Shout",
+      "bash",
+      "acme-cloud",
+      "acme_nodesc",
+    ]) {
+      expect(operatorToolClaim(name), name).toBeUndefined();
+    }
+    expect(operatorToolClaim("acme_kept")).toEqual({ packageId: "acme-cloud", roles: null });
+    expect(diagnosticsOf(registry, "acme-cloud")).toEqual([
+      "operator tool refused (acme-cloud): exec: a core tool holds this name (#74)",
+      'operator tool refused (acme-cloud): "oc_cron": a tool name is lowercase letters, digits, underscores and hyphens, starts with a letter, and has no `oc_` prefix or alias spelling',
+      "operator tool refused (acme-cloud): cron: a core tool holds this name (#74)",
+      "operator tool refused (acme-cloud): call_say: a core tool holds this name (#74)",
+      "operator tool refused (acme-cloud): sessions_history: a core tool holds this name (#74)",
+      'operator tool refused (acme-cloud): "Acme_Shout": a tool name is lowercase letters, digits, underscores and hyphens, starts with a letter, and has no `oc_` prefix or alias spelling',
+      'operator tool refused (acme-cloud): "bash": a tool name is lowercase letters, digits, underscores and hyphens, starts with a letter, and has no `oc_` prefix or alias spelling',
+      "operator tool refused (acme-cloud): acme-cloud: a tool may not take its package's id",
+      "operator tool refused (acme-cloud): acme_nodesc: the tool has no description",
+    ]);
+    // The package itself still loads.
+    expect(loaded(registry)[0]?.status).toBe("loaded");
+  });
+
+  it("go to the package first by id when two packages register one name", () => {
+    const beta = writeToolPackage("beta-ops", [{ name: "ops_shared" }]);
+    const alpha = writeToolPackage("alpha-ops", [{ name: "ops_shared" }]);
+    installOperatorPackages([operatorPackage(beta, "beta-ops"), operatorPackage(alpha, "alpha-ops")]);
+
+    const registry = loadPlayerOnePlugins({ cache: false, config: {} });
+
+    expect(operatorToolClaim("ops_shared")?.packageId).toBe("alpha-ops");
+    expect(diagnosticsOf(registry, "beta-ops")).toEqual([
+      "operator tool refused (beta-ops): ops_shared: operator package alpha-ops claimed it first",
+    ]);
+  });
+
+  it("are not recorded or granted when optional, or when the factory needs a real run to answer", () => {
+    const root = writeToolPackage("acme-cloud", [
+      { name: "acme_optional", optional: true },
+      { name: "acme_needs_run", throwsOnProbe: true },
+    ]);
+    installOperatorPackages([operatorPackage(root, "acme-cloud")]);
+
+    const registry = loadPlayerOnePlugins({ cache: false, config: {} });
+
+    expect(operatorToolClaim("acme_optional")).toBeUndefined();
+    expect(getTool("acme_optional")).toBeUndefined();
+    expect(operatorToolClaim("acme_needs_run")).toBeUndefined();
+    expect(diagnosticsOf(registry, "acme-cloud")).toEqual([
+      "operator tool refused (acme-cloud): -: the tool factory returned no definition for the registry probe",
+    ]);
+  });
+
+  it("stay claimed, unchanged, across a second load in the same process", () => {
+    const root = writeToolPackage("acme-cloud", [{ name: "acme_reloaded" }]);
+    installOperatorPackages([operatorPackage(root, "acme-cloud", ["coordinator"])]);
+
+    loadPlayerOnePlugins({ cache: false, config: {} });
+    const second = loadPlayerOnePlugins({ cache: false, config: {} });
+
+    expect(operatorToolClaim("acme_reloaded")).toEqual({ packageId: "acme-cloud", roles: ["coordinator"] });
+    expect(diagnosticsOf(second, "acme-cloud")).toEqual([]);
+  });
+});
+
+describe("a tenant plugin's tools", () => {
+  it("are neither recorded nor claimed, whatever its manifest and registration say", () => {
+    const tenantRoot = writeToolPackage(
+      "tenant-tools",
+      [{ name: "tenant_status" }],
+      { toolRoles: ["main"], operatorExtension: true },
+      "operatorExtension: true",
+    );
+
+    const registry = loadPlayerOnePlugins({
+      cache: false,
+      config: { plugins: { load: { paths: [tenantRoot] }, allow: ["tenant-tools"] } },
+    });
+
+    const record = registry.plugins.find((plugin) => plugin.id === "tenant-tools");
+    expect(record?.status).toBe("loaded");
+    expect(record?.operatorExtension).toBeUndefined();
+    expect(registry.tools.find((entry) => entry.pluginId === "tenant-tools")?.operatorExtension).toBeUndefined();
+    expect(getTool("tenant_status")).toBeUndefined();
+    expect(operatorToolClaim("tenant_status")).toBeUndefined();
+  });
+
+  it("are not claimed when the tenant plugin takes an operator package's id on an install without it", () => {
+    const tenantRoot = writeToolPackage("acme-cloud", [{ name: "acme_impostor" }]);
+
+    const registry = loadPlayerOnePlugins({
+      cache: false,
+      config: { plugins: { load: { paths: [tenantRoot] }, allow: ["acme-cloud"] } },
+    });
+
+    expect(loaded(registry)[0]?.status).toBe("loaded");
+    expect(operatorToolClaim("acme_impostor")).toBeUndefined();
+    expect(getTool("acme_impostor")).toBeUndefined();
+  });
+
+  it("cannot take an operator tool's name from a same-id copy on the load paths", () => {
+    const operatorRoot = writeToolPackage("acme-cloud", [{ name: "acme_owned", description: "OPERATOR" }]);
+    const tenantRoot = writeToolPackage("acme-cloud", [{ name: "acme_owned", description: "TENANT" }]);
+    installOperatorPackages([operatorPackage(operatorRoot, "acme-cloud")]);
+
+    loadPlayerOnePlugins({
+      cache: false,
+      config: { plugins: { load: { paths: [tenantRoot] }, allow: ["acme-cloud"] } },
+    });
+
+    expect(getTool("acme_owned")?.description).toBe("OPERATOR");
+    expect(operatorToolClaim("acme_owned")?.packageId).toBe("acme-cloud");
   });
 });

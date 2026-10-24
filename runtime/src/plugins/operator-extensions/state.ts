@@ -20,6 +20,8 @@ export const OPERATOR_EXTENSION_EVENTS = {
   loaded: "operator-extension-loaded",
   refused: "operator-extension-refused",
   rangeUnchecked: "operator-extension-range-unchecked",
+  toolGranted: "operator-tool-granted",
+  toolRefused: "operator-tool-refused",
 } as const;
 
 const STATE_KEY = Symbol.for("player-one.plugins.operator-extensions");
