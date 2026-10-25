@@ -1,11 +1,11 @@
 /**
- * `nano-guard` holds the rules every install keeps, whoever hosts it: refuse
- * illegal or abusive material, pass the disk preflight, name a suspected
- * upload and ask, never hammer a service. It sits in the cached prefix every
- * ordinary agent shares, so it must render the same bytes on every install,
- * and it must stay neutral: anything that exists only because the install is
- * hosted belongs in `nano-hosting`, which leaves this tree, while the guard
- * stays.
+ * `nano-guard` holds the rules every install keeps, whoever hosts it: decline
+ * harmful material, check free space before big installs and downloads, name a
+ * suspected upload and ask, keep retries to a service bounded. It sits in the
+ * cached prefix every ordinary agent shares, so it must render the same bytes
+ * on every install, and it must stay neutral and gentle: it is what a
+ * self-hosted install runs, and a host that needs stricter rules replaces it
+ * from an operator package (forceLoad.replace).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -67,33 +67,39 @@ describe("the nano-guard skill", () => {
     expect(skillSource("storage-preflight")).toMatch(/^---\nname: storage-preflight\n/);
   });
 
-  it("keeps the whole illegal-material scope, not only the listed examples", () => {
+  // The strict wording is a host's to add, by replacing this file; a
+  // self-hosted install gets the clear harms and a question everywhere else.
+  it("is the gentle guard: the clear harms, and none of a strict host's wording", () => {
     const text = rendered("nano-guard");
-    expect(text).toMatch(/unlawful to possess or share/);
-    expect(text).toMatch(/pirated software or media/);
-    expect(text).toMatch(/non-consensual intimate imagery/);
+    expect(ruleLabels(skillSource("nano-guard"))).toEqual([
+      "harmful material",
+      "disk space",
+      "suspected illegal uploads",
+      "external services",
+    ]);
+    for (const kept of [/abuse or exploitation material/, /non-consensual intimate imagery/, /malware/, /phishing/]) {
+      expect(text).toMatch(kept);
+    }
+    for (const strict of [
+      /pirat/i,
+      /stolen or leaked/i,
+      /legality is genuinely uncertain/i,
+      /unlawful to possess/i,
+      /never override/i,
+    ]) {
+      expect(text, `nano-guard must not match ${strict}`).not.toMatch(strict);
+    }
+  });
+
+  it("asks rather than refuses when space is short or an upload is suspect", () => {
+    const text = rendered("nano-guard");
+    expect(text).toContain("If space is short or can't be measured, say so and ask before starting.");
+    expect(text).toContain("Name the file and ask the user what to do.");
   });
 
   it("sends a sandboxed agent's stop to the owner, not the visitor", () => {
     expect(rendered("nano-guard")).toContain(
       "Sandboxed agents never ask the visitor or load a skill for these rules: decline, and record the request, or the file's exact path, with `suggestion_record` so the owner sees it.",
     );
-  });
-
-  // Labels alone would miss a guard rule left behind in nano-hosting under its
-  // old label, so this checks what the rules say.
-  it("shares no rule with nano-hosting", () => {
-    const guard = ruleLabels(skillSource("nano-guard"));
-    const hosting = rendered("nano-hosting");
-    expect(guard).toHaveLength(4);
-    expect(ruleLabels(hosting).filter((label) => guard.includes(label))).toEqual([]);
-    for (const guardRule of [
-      /malware|phishing|pirat|non-consensual|exploitation/i,
-      /free space|capacity check|storage-preflight|hosting-storage-safety|large writes/i,
-      /existing uploads|suspected (violation|illegal)/i,
-      /hammer|backed off|unbounded|rate limit/i,
-    ]) {
-      expect(hosting, `nano-hosting must not repeat ${guardRule}`).not.toMatch(guardRule);
-    }
   });
 });
