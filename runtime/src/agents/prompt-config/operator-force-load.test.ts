@@ -1,13 +1,15 @@
 /**
  * The install's operator packages applied to the force-loaded lists: an
  * addition goes wherever `nano-guard` goes, at a fixed place a tenant's
- * prompt-config.json cannot move or drop, and joins the shared cache prefix.
+ * prompt-config.json cannot move or drop, and joins the shared cache prefix;
+ * a persisted nano-* name nothing ships any more is dropped.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resetBundledSkillNamesForTest } from "../../plugins/operator-extensions/bundled.js";
 import { CORE_HOST_RULES } from "../../plugins/operator-extensions/force-load.js";
 import { FIXTURE_ADDED_SKILL, writeHostRulesPackage } from "../../plugins/operator-extensions/package.test-fixtures.js";
 import { setOperatorExtensionsForTest } from "../../plugins/operator-extensions/state.js";
@@ -17,7 +19,9 @@ import {
   getDefaultForceLoadedSkills,
   getDefaultForceLoadedSkillsForAgent,
   getEffectiveSkillsConfig,
+  PROMPT_CONFIG_FILENAME,
   type PromptConfig,
+  reconcilePromptConfigsAtBoot,
   ROLE_FORCE_DEFAULTS,
 } from "./config.js";
 
@@ -128,5 +132,62 @@ describe("an operator package's forceLoad.add", () => {
     expect(getCacheSharedSkillNames().forceLoaded.has("nano-guard")).toBe(true);
     expect(getDefaultForceLoadedSkills("main")).not.toContain(FIXTURE_ADDED_SKILL);
     expect(getDefaultConfig("sandbox").skills?.forceLoaded).not.toContain(FIXTURE_ADDED_SKILL);
+  });
+});
+
+describe("a persisted nano-* name that nothing ships", () => {
+  it("is dropped, while bundled, packaged and non-nano names stay", () => {
+    installFixturePackage();
+
+    const resolved = getEffectiveSkillsConfig(
+      withForceLoaded(["nano-retired-rule", "nano-loop", "custom-skill", FIXTURE_ADDED_SKILL]),
+      "coder",
+    ).forceLoaded;
+
+    expect(resolved).not.toContain("nano-retired-rule");
+    expect(resolved).toContain("nano-loop");
+    expect(resolved).toContain("custom-skill");
+    expect(resolved.at(-1)).toBe(FIXTURE_ADDED_SKILL);
+  });
+
+  it("includes a package's addition once the package has left the install", () => {
+    const sandboxed = getEffectiveSkillsConfig(
+      withForceLoaded(["sandbox-agent-core", FIXTURE_ADDED_SKILL]),
+      "jailed",
+      true,
+    ).forceLoaded;
+
+    expect(sandboxed).toEqual(
+      getEffectiveSkillsConfig(withForceLoaded(["sandbox-agent-core"]), "jailed", true).forceLoaded,
+    );
+    expect(sandboxed).not.toContain(FIXTURE_ADDED_SKILL);
+  });
+
+  it("is kept when the bundle cannot be read, since nothing can be judged stale against it", () => {
+    process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR = path.join(base, "no-bundle", "skills");
+    resetBundledSkillNamesForTest();
+    try {
+      const resolved = getEffectiveSkillsConfig(withForceLoaded(["nano-retired-rule"]), "coder").forceLoaded;
+
+      expect(resolved).toContain("nano-retired-rule");
+    } finally {
+      delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
+      resetBundledSkillNamesForTest();
+    }
+  });
+
+  it("is stripped from the file by the boot pass", async () => {
+    const workspace = path.join(base, "workspace");
+    fs.mkdirSync(workspace);
+    fs.writeFileSync(
+      path.join(workspace, PROMPT_CONFIG_FILENAME),
+      JSON.stringify(withForceLoaded(["nano-retired-rule", "custom-skill", "nano-loop"])),
+    );
+
+    const [outcome] = await reconcilePromptConfigsAtBoot([{ id: "coder", workspace, stripWorkerHints: false }]);
+    const written = JSON.parse(fs.readFileSync(path.join(workspace, PROMPT_CONFIG_FILENAME), "utf8")) as PromptConfig;
+
+    expect(outcome.removedForceLoadedSkills).toEqual(["nano-retired-rule"]);
+    expect(written.skills?.forceLoaded).toEqual(["custom-skill", "nano-loop"]);
   });
 });

@@ -28,7 +28,7 @@ import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { jailCeiling } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
-import { installForceLoadAdds, withOperatorForceLoads } from "./operator-force-load.js";
+import { installForceLoadAdds, isStaleForceLoadedSkill, withOperatorForceLoads } from "./operator-force-load.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -165,7 +165,9 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  * To retire another force-loaded skill: add its name here. For a RENAME,
  * add the OLD name (the new one arrives via the role defaults / baseline
  * merge). No new migration code needed; the existing path catches it on
- * next boot.
+ * next boot. A nano-* skill needs no entry: once neither the bundle nor an
+ * operator package ships it, the same layers drop it as stale
+ * (operator-force-load.ts), and a package that still adds it keeps it.
  */
 export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "agent-core", // -> split into the nano-* skills (2026-04-16)
@@ -855,7 +857,8 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
  *  -- any name in DEPRECATED_FORCE_LOADED_SKILLS is stripped before the list
  *  reaches the system prompt builder. This is the critical "can never reach
  *  the LLM" layer; the disk migration in agent-provision.ts is a courtesy that
- *  also keeps prompt-config.json files honest.
+ *  also keeps prompt-config.json files honest. A persisted nano-* name that no
+ *  longer ships anywhere is dropped the same way (operator-force-load.ts).
  *
  *  The install's operator additions are appended last, after the deprecated
  *  filter, wherever the list carries `nano-guard`: a tenant's list cannot drop
@@ -878,11 +881,12 @@ export function getEffectiveSkillsConfig(
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
+  const persistedForce = skills.forceLoaded.filter((name) => !isStaleForceLoadedSkill(name));
   const resolvedForce =
-    skills.forceLoaded.length > 0
+    persistedForce.length > 0
       ? isSandbox
-        ? [...new Set([...skills.forceLoaded, ...SANDBOX_REQUIRED])]
-        : mergeBaselineNanoSkills(skills.forceLoaded)
+        ? [...new Set([...persistedForce, ...SANDBOX_REQUIRED])]
+        : mergeBaselineNanoSkills(persistedForce)
       : defaultForce;
   return {
     forceLoaded: withOperatorForceLoads(resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s))),
@@ -1551,13 +1555,18 @@ export async function stripDeprecatedForceLoadedToolsFromConfig(
 
 type StripStep = { config: PromptConfig; removed: string[] };
 
+/** A force-loaded name no prompt may carry: deprecated, or a nano-* name nothing ships any more. */
+function isRetiredForceLoadedSkill(name: string): boolean {
+  return DEPRECATED_FORCE_LOADED_SKILLS.includes(name) || isStaleForceLoadedSkill(name);
+}
+
 function withoutDeprecatedForceLoadedSkills(config: PromptConfig): StripStep {
   const skills = config.skills;
-  const removed = (skills?.forceLoaded ?? []).filter((n) => DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  const removed = (skills?.forceLoaded ?? []).filter(isRetiredForceLoadedSkill);
   if (!skills || removed.length === 0) {
     return { config, removed: [] };
   }
-  const forceLoaded = skills.forceLoaded.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  const forceLoaded = skills.forceLoaded.filter((n) => !isRetiredForceLoadedSkill(n));
   return { config: { ...config, skills: { ...skills, forceLoaded } }, removed };
 }
 

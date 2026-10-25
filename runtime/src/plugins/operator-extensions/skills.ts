@@ -10,6 +10,7 @@
  * them.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import type { OperatorExtension } from "./load.js";
 
@@ -27,4 +28,26 @@ export function operatorSkillLegs(packages: readonly OperatorExtension[], skillN
 /** The searchable skills roots, in package id order. */
 export function operatorSearchableSkillRoots(packages: readonly OperatorExtension[]): string[] {
   return packages.flatMap((pkg) => (pkg.skillsDir ? [pkg.skillsDir] : []));
+}
+
+/** Every skill name the packages ship, in either root: a folder holding a SKILL.md. */
+export function operatorSkillNames(packages: readonly OperatorExtension[]): Set<string> {
+  const names = new Set<string>();
+  for (const root of packages.flatMap((pkg) => [pkg.skillsDir, pkg.skillDataDir])) {
+    if (!root) {
+      continue;
+    }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory() && fs.existsSync(path.join(root, entry.name, "SKILL.md"))) {
+        names.add(entry.name);
+      }
+    }
+  }
+  return names;
 }
