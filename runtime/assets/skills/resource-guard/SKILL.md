@@ -37,7 +37,7 @@ Before you cancel anything, read `gatewayMemory.diagnosis` in `oc_resource_statu
 Two traps this table exists to prevent:
 
 - **A heap snapshot is not a default move.** When `heapUsedMiB` is small next to `rssMiB`, a snapshot shows a small tidy heap and reads as "no leak" while the instance is dying. Check the verdict first. Snapshots are also expensive: on an instance near its limit, writing one can trigger the very kill you are diagnosing.
-- **A runtime restart does not reclaim memory on a hosted instance.** It restarts in place, keeping the same process and the same allocated memory. Only a full instance stop/start replaces the process. Never tell a user a runtime restart will fix a memory problem. Worse, repeated restarts into the same workload are exactly what arms the safe-mode breaker and locks the instance out of background work.
+- **A runtime restart does not reclaim memory on a container install.** It restarts in place, keeping the same process and the same allocated memory. Only a full instance stop/start replaces the process. Never tell a user a runtime restart will fix a memory problem. Worse, repeated restarts into the same workload are exactly what arms the safe-mode breaker and locks the instance out of background work.
 
 ## The way we do it
 
