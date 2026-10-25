@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stripFrontmatter } from "../../agents/prompt/file-blocks.js";
 import type { OperatorToolRole } from "../../agents/tools/policy/operator-tool-roles.js";
+import { isWithin } from "../../canon/paths.js";
 import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "../../canon/plugin-manifest-filename.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
 import { FORCE_LOAD_ADD_PREFIX, type OperatorForceLoad, parseOperatorExtensionManifest } from "./manifest.js";
@@ -239,7 +240,9 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
     }
     config = parsed as Record<string, unknown>;
   }
-  const hasDir = (name: string) => tree.files.some((file) => file.startsWith(`${name}${path.sep}`));
+  // Lexical is enough: the trust walk refused every symlink in the package.
+  const hasDir = (name: string) =>
+    tree.files.some((file) => isWithin(path.join(root, name), path.join(root, file), { realpath: false }));
   return {
     ok: true,
     pkg: {
