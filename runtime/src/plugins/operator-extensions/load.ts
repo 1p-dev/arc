@@ -13,6 +13,7 @@ import type { OperatorToolRole } from "../../agents/tools/policy/operator-tool-r
 import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "../../canon/plugin-manifest-filename.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
 import { FORCE_LOAD_ADD_PREFIX, type OperatorForceLoad, parseOperatorExtensionManifest } from "./manifest.js";
+import { operatorSkillLegs } from "./skills.js";
 import { checkOperatorFolder, checkPackageTree } from "./trust.js";
 
 /**
@@ -87,14 +88,22 @@ export type LoadOptions = {
 
 type PackageVerdict = { ok: true; pkg: OperatorExtension } | { ok: false; refusal: OperatorExtensionRefusal };
 
+/** A nano-* file rides every prompt, so it is capped; any other declared name loads on demand. */
+function oversized(name: string, bytes: number): boolean {
+  return name.startsWith(FORCE_LOAD_ADD_PREFIX) && bytes > FORCE_LOAD_SKILL_MAX_BYTES;
+}
+
 /**
  * The fault in a package's `forceLoad`, or null. Every name it declares must
  * be a skill the package ships with a body, so a required package that lost a
  * file refuses to load instead of quietly running the bundled copy or nothing
- * (the resolver falls through to the next source on a miss). An added name
- * must not be bundled (shipping a bundled name is a replacement), and a
- * replaced one must be (a typo would replace nothing). A nano-* file is
- * capped, because it rides every prompt.
+ * (the resolver falls through to the next source on a miss). The body is
+ * checked in the copy that is read: the resolver and the host rules take the
+ * first non-empty SKILL.md, `skills/` before `skill-data/`, and never fall
+ * back past one that holds only frontmatter. An added name must not be
+ * bundled (shipping a bundled name is a replacement), and a replaced one must
+ * be (a typo would replace nothing). A nano-* file is capped, because it
+ * rides every prompt.
  */
 function checkForceLoad(
   root: string,
@@ -116,16 +125,67 @@ function checkForceLoad(
     const shipped = [SKILLS_DIR, SKILL_DATA_DIR]
       .map((dir) => path.join(dir, name, SKILL_FILE))
       .filter((file) => files.has(file));
-    let body = false;
+    let read: { file: string; content: string } | null = null;
     for (const file of shipped) {
       const bytes = fs.readFileSync(path.join(root, file));
-      if (name.startsWith(FORCE_LOAD_ADD_PREFIX) && bytes.length > FORCE_LOAD_SKILL_MAX_BYTES) {
+      if (oversized(name, bytes.length)) {
         return `${file} is ${bytes.length} bytes, over ${FORCE_LOAD_SKILL_MAX_BYTES}`;
       }
-      body ||= stripFrontmatter(bytes.toString("utf8")).length > 0;
+      if (!read && bytes.length > 0) {
+        read = { file, content: bytes.toString("utf8") };
+      }
     }
-    if (!body) {
+    if (!read) {
       return `forceLoad names "${name}", but the package ships no ${SKILLS_DIR}/${name}/${SKILL_FILE} or ${SKILL_DATA_DIR}/${name}/${SKILL_FILE} with a body`;
+    }
+    if (!stripFrontmatter(read.content)) {
+      return `forceLoad names "${name}", but ${read.file}, the copy that is read, has no body`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The fault in a package's `forceLoad` that only the other packages can
+ * cause, or null. The first package in id order to ship a name non-empty
+ * supplies it everywhere, so when an earlier package ships a declared name,
+ * its copy is the one that is read and must pass the same body and size
+ * checks the declaring package's own copy did.
+ */
+function checkForceLoadAcrossPackages(pkg: OperatorExtension, earlier: readonly OperatorExtension[]): string | null {
+  for (const name of [...pkg.forceLoadAdd, ...pkg.forceLoadReplace]) {
+    const read = firstShippedCopy(earlier, name);
+    if (!read) {
+      continue;
+    }
+    const where = `forceLoad names "${name}", but the copy read first is ${read.file} in package "${read.id}"`;
+    if (oversized(name, read.bytes.length)) {
+      return `${where}, which is ${read.bytes.length} bytes, over ${FORCE_LOAD_SKILL_MAX_BYTES}`;
+    }
+    if (!stripFrontmatter(read.bytes.toString("utf8"))) {
+      return `${where}, which has no body`;
+    }
+  }
+  return null;
+}
+
+/** The first non-empty SKILL.md for the name, in the order the resolver and the host rules read them (skills.ts). */
+function firstShippedCopy(
+  packages: readonly OperatorExtension[],
+  name: string,
+): { id: string; file: string; bytes: Buffer } | null {
+  for (const other of packages) {
+    for (const leg of operatorSkillLegs([other], name)) {
+      const file = path.join(leg.dir, SKILL_FILE);
+      let bytes: Buffer;
+      try {
+        bytes = fs.readFileSync(file);
+      } catch {
+        continue;
+      }
+      if (bytes.length > 0) {
+        return { id: other.id, file: path.relative(other.root, file), bytes };
+      }
     }
   }
   return null;
@@ -203,7 +263,8 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
  * Every package in every folder, in folder order then name order. A missing
  * folder is normal (no operator extensions); an untrusted one refuses all it
  * holds. The first package to claim an id keeps it. The result is sorted by
- * id, so the host rules it feeds are byte-stable across boots.
+ * id, so the host rules it feeds are byte-stable across boots, and a package
+ * whose declared skill an earlier package supplies without a body is refused.
  */
 export function loadOperatorExtensions(opts: LoadOptions): OperatorExtensionSet {
   const packages: OperatorExtension[] = [];
@@ -239,5 +300,16 @@ export function loadOperatorExtensions(opts: LoadOptions): OperatorExtensionSet 
     }
   }
   packages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { dirs: opts.dirs, packages, refused };
+  // In id order, against the packages kept so far: a refused package's files
+  // are never read, and a package can only be shadowed by an earlier one.
+  const kept: OperatorExtension[] = [];
+  for (const pkg of packages) {
+    const fault = checkForceLoadAcrossPackages(pkg, kept);
+    if (fault) {
+      refused.push({ path: pkg.root, id: pkg.id, reason: fault });
+      continue;
+    }
+    kept.push(pkg);
+  }
+  return { dirs: opts.dirs, packages: kept, refused };
 }

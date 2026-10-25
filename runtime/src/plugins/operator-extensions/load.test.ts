@@ -379,9 +379,72 @@ describe("the manifest's forceLoad", () => {
       `forceLoad names "${name}", but the package ships no skills/${name}/SKILL.md or skill-data/${name}/SKILL.md with a body`;
     expect(reasons).toEqual({
       missing: shipsNo("nano-guard"),
-      empty: shipsNo("nano-empty"),
+      empty: `forceLoad names "nano-empty", but ${path.join("skill-data", "nano-empty", "SKILL.md")}, the copy that is read, has no body`,
       elsewhere: shipsNo("nano-elsewhere"),
     });
+  });
+
+  it("checks the body of the copy that is read, skills/ before skill-data/", () => {
+    // The resolver and the host rules take the first non-empty SKILL.md and
+    // never fall back past one that holds only frontmatter.
+    const shadowed = makePackage(base, "shadowed", manifest("shadowed", { add: ["nano-acme"] }));
+    writeFile(path.join(shadowed, "skills", "nano-acme", "SKILL.md"), "---\nname: nano-acme\n---\n");
+    writeFile(path.join(shadowed, "skill-data", "nano-acme", "SKILL.md"), skill("ACME RULES"));
+    // An empty file is skipped by both readers, so the next copy is the one read.
+    const skipped = makePackage(base, "skipped", manifest("skipped", { add: ["nano-acme"] }));
+    writeFile(path.join(skipped, "skills", "nano-acme", "SKILL.md"), "");
+    writeFile(path.join(skipped, "skill-data", "nano-acme", "SKILL.md"), skill("ACME RULES"));
+
+    const set = load([base]);
+
+    expect(set.packages.map((pkg) => pkg.id)).toEqual(["skipped"]);
+    expect(set.refused).toEqual([
+      {
+        path: shadowed,
+        id: "shadowed",
+        reason: `forceLoad names "nano-acme", but ${path.join("skills", "nano-acme", "SKILL.md")}, the copy that is read, has no body`,
+      },
+    ]);
+  });
+
+  it("checks a declared name's copy in an earlier package, which is the one read", () => {
+    // Undeclared copies in packages that sort first: one with only
+    // frontmatter, one over the cap, one with a body.
+    const early = makePackage(base, "a-early", manifest("a-early", {}));
+    writeFile(path.join(early, "skills", "nano-blank", "SKILL.md"), "---\nname: nano-blank\n---\n");
+    writeFile(path.join(early, "skill-data", "nano-big", "SKILL.md"), "x".repeat(FORCE_LOAD_SKILL_MAX_BYTES + 1));
+    writeFile(path.join(early, "skill-data", "nano-shared", "SKILL.md"), skill("EARLY RULES"));
+    const blank = makePackage(base, "b-blank", manifest("b-blank", { add: ["nano-blank"] }));
+    writeFile(path.join(blank, "skill-data", "nano-blank", "SKILL.md"), skill("BLANK RULES"));
+    const big = makePackage(base, "c-big", manifest("c-big", { add: ["nano-big"] }));
+    writeFile(path.join(big, "skill-data", "nano-big", "SKILL.md"), skill("BIG RULES"));
+    const shared = makePackage(base, "d-shared", manifest("d-shared", { add: ["nano-shared"] }));
+    writeFile(path.join(shared, "skill-data", "nano-shared", "SKILL.md"), skill("SHARED RULES"));
+
+    const set = load([base]);
+
+    expect(set.packages.map((pkg) => pkg.id)).toEqual(["a-early", "d-shared"]);
+    const reasons = Object.fromEntries(set.refused.map((r) => [r.id, r.reason]));
+    expect(reasons).toEqual({
+      "b-blank": `forceLoad names "nano-blank", but the copy read first is ${path.join("skills", "nano-blank", "SKILL.md")} in package "a-early", which has no body`,
+      "c-big": `forceLoad names "nano-big", but the copy read first is ${path.join("skill-data", "nano-big", "SKILL.md")} in package "a-early", which is ${FORCE_LOAD_SKILL_MAX_BYTES + 1} bytes, over ${FORCE_LOAD_SKILL_MAX_BYTES}`,
+    });
+  });
+
+  it("never counts a refused package's copy against a later one", () => {
+    const early = makePackage(base, "a-early", manifest("a-early", {}));
+    writeFile(path.join(early, "skills", "nano-blank", "SKILL.md"), "---\nname: nano-blank\n---\n");
+    // Refused for nano-blank, so its own frontmatter-only nano-late is never read.
+    const middle = makePackage(base, "b-middle", manifest("b-middle", { add: ["nano-blank"] }));
+    writeFile(path.join(middle, "skill-data", "nano-blank", "SKILL.md"), skill("BLANK RULES"));
+    writeFile(path.join(middle, "skill-data", "nano-late", "SKILL.md"), "---\nname: nano-late\n---\n");
+    const late = makePackage(base, "c-late", manifest("c-late", { add: ["nano-late"] }));
+    writeFile(path.join(late, "skill-data", "nano-late", "SKILL.md"), skill("LATE RULES"));
+
+    const set = load([base]);
+
+    expect(set.packages.map((pkg) => pkg.id)).toEqual(["a-early", "c-late"]);
+    expect(set.refused.map((r) => r.id)).toEqual(["b-middle"]);
   });
 
   it("refuses an add that names a bundled skill, and a replace that names none", () => {
