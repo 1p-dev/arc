@@ -207,6 +207,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/operator-notes.ts",
   "agents/tools/operator/notify.ts",
   "agents/tools/policy/allowlist.ts",
+  "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
   "agents/tools/summarise-file-tool.ts",
   "agents/tools/timer-tool.ts",

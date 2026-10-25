@@ -24,7 +24,6 @@
 
 import { agentHasLocalResourcePrincipal, isAgentJailed } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
-import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
 import { profileOfGroup } from "./agent-groups.js";
 import {
@@ -51,7 +50,10 @@ export function operatorToolRoleOf(entry: OperatorGrantAgentEntry | null | undef
   if (!agentId || agentId === ENGRAM_AGENT_ID || agentId === PASSTHROUGH_AGENT_ID) {
     return null;
   }
-  if (isActiveSandboxMode(entry.sandbox) || isAgentJailed(agentId) || !agentHasLocalResourcePrincipal(agentId)) {
+  // Jailed (read fail-closed: an unreadable registry counts as jailed) or
+  // imported: never granted. The entry's own sandbox block is the registry's
+  // input, so isAgentJailed already covers it.
+  if (isAgentJailed(agentId) || !agentHasLocalResourcePrincipal(agentId)) {
     return null;
   }
   const tools = entry.tools;
