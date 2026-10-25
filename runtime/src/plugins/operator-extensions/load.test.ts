@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadOperatorExtensions, OPERATOR_PROMPT_MAX_BYTES } from "./load.js";
+import { FORCE_LOAD_SKILL_MAX_BYTES, loadOperatorExtensions } from "./load.js";
 
 // The real rule trusts root only. A test cannot create root-owned files, so it
 // trusts its own uid, and simulates a foreign owner by trusting another uid.
@@ -37,11 +37,18 @@ function makePackage(
   return root;
 }
 
-function load(dirs: string[], opts: { gatewayVersion?: string; trustedUid?: number } = {}) {
+/** The bundle the loader checks `forceLoad` against, unless a test passes its own. */
+const BUNDLED = new Set(["nano-guard", "nano-loop", "bug-report"]);
+
+function load(
+  dirs: string[],
+  opts: { gatewayVersion?: string; trustedUid?: number; bundledSkills?: ReadonlySet<string> | null } = {},
+) {
   return loadOperatorExtensions({
     dirs,
     gatewayVersion: opts.gatewayVersion ?? "4.0.12",
     trustedUid: opts.trustedUid ?? uid,
+    bundledSkills: opts.bundledSkills === undefined ? BUNDLED : opts.bundledSkills,
   });
 }
 
@@ -55,10 +62,9 @@ afterEach(() => {
 });
 
 describe("loading operator extensions", () => {
-  it("loads a package's prompt and skill roots, sorted by id", () => {
+  it("loads a package's skill roots, sorted by id", () => {
     const zeta = makePackage(base, "zeta");
     const alpha = makePackage(base, "alpha");
-    writeFile(path.join(alpha, "prompt.md"), "\r\nNo torrents.\r\n\r\nNo PHI.\r\n");
     writeFile(path.join(alpha, "skills", "hosting-help", "SKILL.md"), "---\nname: hosting-help\n---\n");
     writeFile(path.join(alpha, "skill-data", "hosting-data-policy", "SKILL.md"), "body");
     writeFile(path.join(zeta, "index.cjs"), "module.exports = {}");
@@ -68,11 +74,11 @@ describe("loading operator extensions", () => {
     expect(set.refused).toEqual([]);
     expect(set.packages.map((pkg) => pkg.id)).toEqual(["alpha", "zeta"]);
     const [first, second] = set.packages;
-    expect(first.prompt).toBe("No torrents.\n\nNo PHI.");
     expect(first.skillsDir).toBe(path.join(alpha, "skills"));
     expect(first.skillDataDir).toBe(path.join(alpha, "skill-data"));
     expect(first.hasCode).toBe(false);
-    expect(second.prompt).toBeNull();
+    expect(first.forceLoadAdd).toEqual([]);
+    expect(first.forceLoadReplace).toEqual([]);
     expect(second.skillsDir).toBeNull();
     expect(second.hasCode).toBe(true);
   });
@@ -226,12 +232,16 @@ describe("hostile operator folders and packages", () => {
     expect(refusalReasons([base])).toContain("prompt.md is hard-linked");
   });
 
-  it("refuses an oversized prompt", () => {
+  it("refuses a package that still ships prompt.md, which is no longer read", () => {
     const root = makePackage(base, "pkg");
-    writeFile(path.join(root, "prompt.md"), "x".repeat(OPERATOR_PROMPT_MAX_BYTES + 1));
+    writeFile(path.join(root, "prompt.md"), "No torrents.");
 
-    expect(refusalReasons([base])).toEqual([
-      `prompt.md is ${OPERATOR_PROMPT_MAX_BYTES + 1} bytes, over ${OPERATOR_PROMPT_MAX_BYTES}`,
+    expect(load([base]).refused).toEqual([
+      {
+        path: root,
+        id: "pkg",
+        reason: "prompt.md is no longer read; ship a nano-* skill and list it in forceLoad.add",
+      },
     ]);
   });
 
@@ -330,5 +340,114 @@ describe("the manifest's toolRoles", () => {
       number: "manifest toolRoles may name only main, coordinator or worker (got 1)",
       null: "manifest toolRoles must be a non-empty list of main, coordinator or worker",
     });
+  });
+});
+
+describe("the manifest's forceLoad", () => {
+  const manifest = (id: string, forceLoad: unknown) => ({ id, version: "1.0.0", gateway: ">=4.0.0", forceLoad });
+  const skill = (body: string) => `---\nname: x\ndescription: y\n---\n\n${body}\n`;
+
+  it("carries the names of a package that ships every skill it declares", () => {
+    const root = makePackage(
+      base,
+      "cloud",
+      manifest("cloud", { add: ["nano-cloud-hosting"], replace: ["nano-guard", "bug-report"] }),
+    );
+    writeFile(path.join(root, "skill-data", "nano-cloud-hosting", "SKILL.md"), skill("# Hosting"));
+    writeFile(path.join(root, "skill-data", "nano-guard", "SKILL.md"), skill("# Strict guard"));
+    writeFile(path.join(root, "skills", "bug-report", "SKILL.md"), skill("# Bug report"));
+
+    const set = load([base]);
+
+    expect(set.refused).toEqual([]);
+    expect(set.packages[0]).toMatchObject({
+      forceLoadAdd: ["nano-cloud-hosting"],
+      forceLoadReplace: ["nano-guard", "bug-report"],
+    });
+  });
+
+  it("refuses a declared skill the package does not ship, or ships empty", () => {
+    makePackage(base, "missing", manifest("missing", { replace: ["nano-guard"] }));
+    const empty = makePackage(base, "empty", manifest("empty", { add: ["nano-empty"] }));
+    writeFile(path.join(empty, "skill-data", "nano-empty", "SKILL.md"), "---\nname: nano-empty\n---\n\n");
+    const elsewhere = makePackage(base, "elsewhere", manifest("elsewhere", { add: ["nano-elsewhere"] }));
+    writeFile(path.join(elsewhere, "nano-elsewhere", "SKILL.md"), skill("# Not in a skills root"));
+
+    const reasons = Object.fromEntries(load([base]).refused.map((r) => [r.id, r.reason]));
+
+    const shipsNo = (name: string) =>
+      `forceLoad names "${name}", but the package ships no skills/${name}/SKILL.md or skill-data/${name}/SKILL.md with a body`;
+    expect(reasons).toEqual({
+      missing: shipsNo("nano-guard"),
+      empty: shipsNo("nano-empty"),
+      elsewhere: shipsNo("nano-elsewhere"),
+    });
+  });
+
+  it("refuses an add that names a bundled skill, and a replace that names none", () => {
+    const add = makePackage(base, "add", manifest("add", { add: ["nano-guard"] }));
+    writeFile(path.join(add, "skill-data", "nano-guard", "SKILL.md"), skill("# Strict guard"));
+    const typo = makePackage(base, "typo", manifest("typo", { replace: ["nano-gaurd"] }));
+    writeFile(path.join(typo, "skill-data", "nano-gaurd", "SKILL.md"), skill("# Strict guard"));
+
+    const reasons = Object.fromEntries(load([base]).refused.map((r) => [r.id, r.reason]));
+
+    expect(reasons).toEqual({
+      add: 'forceLoad.add names the bundled skill "nano-guard"; list it in forceLoad.replace',
+      typo: 'forceLoad.replace names "nano-gaurd", which is not a bundled skill',
+    });
+  });
+
+  it("skips the bundle checks, and only those, when the bundle cannot be read", () => {
+    const root = makePackage(base, "typo", manifest("typo", { replace: ["nano-gaurd"] }));
+    writeFile(path.join(root, "skill-data", "nano-gaurd", "SKILL.md"), skill("# Strict guard"));
+    const missing = makePackage(base, "missing", manifest("missing", { replace: ["nano-guard"] }));
+
+    const set = load([base], { bundledSkills: null });
+
+    expect(set.packages.map((pkg) => pkg.id)).toEqual(["typo"]);
+    expect(set.refused.map((r) => r.path)).toEqual([missing]);
+  });
+
+  it("caps a declared nano-* file, and only a nano-* one", () => {
+    const big = makePackage(base, "big", manifest("big", { add: ["nano-big"] }));
+    writeFile(path.join(big, "skill-data", "nano-big", "SKILL.md"), "x".repeat(FORCE_LOAD_SKILL_MAX_BYTES + 1));
+    const report = makePackage(base, "report", manifest("report", { replace: ["bug-report"] }));
+    writeFile(path.join(report, "skills", "bug-report", "SKILL.md"), "x".repeat(FORCE_LOAD_SKILL_MAX_BYTES + 1));
+
+    const set = load([base]);
+
+    expect(set.packages.map((pkg) => pkg.id)).toEqual(["report"]);
+    expect(set.refused.map((r) => r.reason)).toEqual([
+      `${path.join("skill-data", "nano-big", "SKILL.md")} is ${FORCE_LOAD_SKILL_MAX_BYTES + 1} bytes, over ${FORCE_LOAD_SKILL_MAX_BYTES}`,
+    ]);
+  });
+
+  it("refuses the whole package for a malformed forceLoad", () => {
+    const cases: Array<[string, unknown, string]> = [
+      ["list", ["nano-x"], "manifest forceLoad must be an object with only add and replace"],
+      ["null", null, "manifest forceLoad must be an object with only add and replace"],
+      ["remove", { remove: ["nano-guard"] }, "manifest forceLoad must be an object with only add and replace"],
+      ["string", { add: "nano-x" }, "manifest forceLoad.add must be a list of skill names"],
+      ["nonnano", { add: ["hosting-help"] }, 'manifest forceLoad.add may name only nano-* skills (got "hosting-help")'],
+      ["twice", { add: ["nano-x", "nano-x"] }, 'manifest forceLoad.add names "nano-x" twice'],
+      ["both", { add: ["nano-x"], replace: ["nano-x"] }, 'manifest forceLoad names "nano-x" in both add and replace'],
+      [
+        "traversal",
+        { replace: ["../nano-guard"] },
+        'manifest forceLoad.replace may name only lowercase skill folders (got "../nano-guard")',
+      ],
+      ["case", { add: ["Nano-x"] }, 'manifest forceLoad.add may name only lowercase skill folders (got "Nano-x")'],
+      ["number", { replace: [1] }, "manifest forceLoad.replace may name only lowercase skill folders (got 1)"],
+    ];
+    for (const [id, forceLoad] of cases) {
+      makePackage(base, id, manifest(id, forceLoad));
+    }
+
+    const set = load([base]);
+
+    expect(set.packages).toEqual([]);
+    const reasons = Object.fromEntries(set.refused.map((refusal) => [path.basename(refusal.path), refusal.reason]));
+    expect(reasons).toEqual(Object.fromEntries(cases.map(([id, , reason]) => [id, reason])));
   });
 });

@@ -1,7 +1,7 @@
 /**
  * When an ACP coding harness is sent the host's rules: the install-neutral
- * guard and the operator packages' text (planning/install-extensions, open
- * question 2).
+ * guard and the operator packages' added skills (planning/install-extensions,
+ * open question 2).
  *
  * A harness runs its own agent loop with its own system prompt, so the rules
  * lead the first prompt of every harness session Player One starts

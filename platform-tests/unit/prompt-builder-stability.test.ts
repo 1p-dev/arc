@@ -257,8 +257,16 @@ vi.mock("../../runtime/src/agents/prompt-config/instruction-files.js", async (im
   buildPersistentInstructionsSection: async () => ({ text: "", scopes: [] }),
 }));
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
-import type { OperatorExtension } from "../../runtime/src/plugins/operator-extensions/load.js";
+import { renderHostRuleBlocks } from "../../runtime/src/plugins/operator-extensions/host-rules.js";
+import {
+  FIXTURE_HOST_RULES,
+  FIXTURE_STRICT_GUARD,
+  operatorPackageStub,
+  writeHostRulesPackage,
+} from "../../runtime/src/plugins/operator-extensions/package.test-fixtures.js";
 import { setOperatorExtensionsForTest } from "../../runtime/src/plugins/operator-extensions/state.js";
 import {
   registerOperatorCardFacts,
@@ -748,8 +756,9 @@ describe("low-disk safeguard prompt", () => {
     const result = await installPromptHandler()(event, contextFor("owner"));
 
     // The safeguard flips with disk state, so it rides the model-bound tail and
-    // the cached base stays byte-identical whatever the disk does (#867).
-    expect(result.systemPrompt).toBe("# Operator Custom Base");
+    // the cached base stays byte-identical whatever the disk does (#867). The
+    // host rules lead a custom base, here the bundled guard alone.
+    expect(result.systemPrompt).toBe(`${renderHostRuleBlocks([])}\n\n# Operator Custom Base`);
     expect(result.appendTrailingModelContext).toContain("Low-disk safeguard (mandatory)");
     expect(result.appendTrailingModelContext).toContain(
       "Cached entry reading: state: 100 MiB free of 10 GiB (0.98% free).",
@@ -766,7 +775,7 @@ describe("low-disk safeguard prompt", () => {
 
     const result = await installPromptHandler()(event, contextFor("owner"));
 
-    expect(result.systemPrompt).toBe("# Operator Custom Base");
+    expect(result.systemPrompt).toBe(`${renderHostRuleBlocks([])}\n\n# Operator Custom Base`);
     expect(promptMocks.resolveSkill).not.toHaveBeenCalled();
   });
 
@@ -776,7 +785,7 @@ describe("low-disk safeguard prompt", () => {
 
     const result = await installPromptHandler()(event, contextFor("assistant"));
 
-    expect(result.systemPrompt).toBe("# Assistant Custom Base");
+    expect(result.systemPrompt).toBe(`${renderHostRuleBlocks([])}\n\n# Assistant Custom Base`);
     expect(promptMocks.readDiskSafeguard).not.toHaveBeenCalled();
     expect(promptMocks.resolveSkill).not.toHaveBeenCalled();
   });
@@ -901,7 +910,7 @@ describe("job context stays out of the cached system prompt", () => {
   });
 });
 
-describe("operator extension prompt text", () => {
+describe("the host rules", () => {
   const event = { messages: [{ role: "user", content: "Hello" }] };
   const contextFor = (agentId: string) => ({
     agentId,
@@ -915,77 +924,90 @@ describe("operator extension prompt text", () => {
       },
     },
   });
-  const pkg = (id: string, prompt: string | null): OperatorExtension => ({
-    id,
-    version: "1.0.0",
-    gatewayRange: ">=0.0.0",
-    root: `/etc/1p/extensions/${id}`,
-    prompt,
-    skillsDir: null,
-    skillDataDir: null,
-    hasCode: false,
-    rangeChecked: true,
+  let packageBase: string;
+
+  beforeEach(() => {
+    packageBase = mkdtempSync(nodePath.join(tmpdir(), "prompt-builder-package-"));
   });
 
-  it("puts each package's text in the shared cached prefix, byte-identical for every agent", async () => {
+  afterEach(() => {
+    rmSync(packageBase, { recursive: true, force: true });
+  });
+
+  const installFixturePackage = () =>
     setOperatorExtensionsForTest({
-      dirs: ["/etc/1p/extensions"],
-      packages: [pkg("acme-cloud", "No torrents.\n\nNo patient records."), pkg("zeta-tools", null)],
+      dirs: [packageBase],
+      packages: [writeHostRulesPackage(packageBase), operatorPackageStub("zeta-tools")],
       refused: [],
     });
+
+  it("lead the shared cached prefix when skill preload is off, byte-identical for every agent", async () => {
+    installFixturePackage();
     const build = installPromptHandler();
 
     const assistant = await build(event, contextFor("assistant"));
     const helper = await build(event, contextFor("helper"));
     const again = await build(event, contextFor("assistant"));
 
-    expect(assistant.systemPrompt).toContain(
-      "## acme-cloud/prompt.md\n\nNo torrents.\n\nNo patient records.",
-    );
+    expect(assistant.systemPrompt.startsWith(`${FIXTURE_HOST_RULES}\n\n`)).toBe(true);
     // No host path and no version: the block is part of the cache key.
-    expect(assistant.systemPrompt).not.toContain("/etc/1p/extensions");
+    expect(assistant.systemPrompt).not.toContain(packageBase);
     expect(assistant.systemPrompt).not.toContain("1.0.0");
-    // A package that ships no prompt adds nothing.
+    // A package that adds nothing adds nothing.
     expect(assistant.systemPrompt).not.toContain("zeta-tools");
     expect(helper.systemPrompt).toBe(assistant.systemPrompt);
     expect(again.systemPrompt).toBe(assistant.systemPrompt);
-    expect(assistant.appendFinalSystemContext ?? "").not.toContain("No torrents.");
-    expect(assistant.appendTrailingModelContext ?? "").not.toContain("No torrents.");
+    expect(assistant.appendFinalSystemContext ?? "").not.toContain(FIXTURE_STRICT_GUARD);
+    expect(assistant.appendTrailingModelContext ?? "").not.toContain(FIXTURE_STRICT_GUARD);
   });
 
-  it("reaches a sandboxed agent's shared prefix", async () => {
-    setOperatorExtensionsForTest({
-      dirs: [],
-      packages: [pkg("acme-cloud", "No torrents.")],
-      refused: [],
-    });
+  it("lead a sandboxed agent's shared prefix when skill preload is off", async () => {
+    installFixturePackage();
     promptState.sandboxed = true;
 
     const result = await installPromptHandler()(event, contextFor("assistant"));
 
-    expect(result.systemPrompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+    expect(result.systemPrompt.startsWith(`${FIXTURE_HOST_RULES}\n\n`)).toBe(true);
   });
 
-  it("leads an agent's custom base prompt", async () => {
-    setOperatorExtensionsForTest({
-      dirs: [],
-      packages: [pkg("acme-cloud", "No torrents.")],
-      refused: [],
-    });
+  it("lead an agent's custom base prompt, which carries no force-loaded skills", async () => {
+    installFixturePackage();
     promptState.customBase = "# Operator Custom Base";
 
     const result = await installPromptHandler()(event, contextFor("assistant"));
 
-    expect(result.systemPrompt).toBe(
-      "## acme-cloud/prompt.md\n\nNo torrents.\n\n# Operator Custom Base",
-    );
+    expect(result.systemPrompt).toBe(`${FIXTURE_HOST_RULES}\n\n# Operator Custom Base`);
   });
 
-  it("leaves the prompt byte-identical when the install has no operator extensions", async () => {
+  it("render once on the standard path, where the force-loaded skills carry them", async () => {
+    installFixturePackage();
+    promptState.skillPreload = true;
+    promptState.skillsVisibility = {
+      forceLoaded: [
+        {
+          name: "nano-guard",
+          content: `---\nname: nano-guard\n---\n\n${FIXTURE_STRICT_GUARD}`,
+          path: `${packageBase}/acme-cloud/skill-data/nano-guard/SKILL.md`,
+          promptScope: "shared",
+        },
+      ],
+      hinted: [],
+      discoverable: [],
+    };
+
+    const result = await installPromptHandler()(event, contextFor("assistant"));
+    const whole = `${result.systemPrompt}\n\n${result.appendFinalSystemContext ?? ""}`;
+
+    expect(whole.split(FIXTURE_STRICT_GUARD)).toHaveLength(2);
+    expect(whole).not.toContain("ACME HOSTING");
+  });
+
+  it("are the bundled guard alone when the install has no packages, or packages that add nothing", async () => {
     const without = await installPromptHandler()(event, contextFor("assistant"));
-    setOperatorExtensionsForTest({ dirs: [], packages: [pkg("zeta-tools", null)], refused: [] });
+    setOperatorExtensionsForTest({ dirs: [], packages: [operatorPackageStub("zeta-tools")], refused: [] });
     const withEmptyPackage = await installPromptHandler()(event, contextFor("assistant"));
 
+    expect(without.systemPrompt.startsWith(`${renderHostRuleBlocks([])}\n\n`)).toBe(true);
     expect(withEmptyPackage.systemPrompt).toBe(without.systemPrompt);
   });
 });

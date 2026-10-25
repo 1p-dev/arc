@@ -1,9 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { HOST_RULES_FRAME } from "../plugins/operator-extensions/first-prompt.js";
+import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
+import type { OperatorExtension } from "../plugins/operator-extensions/load.js";
+import {
+  FIXTURE_HOST_RULES,
+  FIXTURE_STRICT_GUARD,
+  writeHostRulesPackage,
+} from "../plugins/operator-extensions/package.test-fixtures.js";
 import { makeAbortReason } from "./abort-reason.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
@@ -30,6 +38,11 @@ const hoisted = vi.hoisted(() => {
   };
 });
 const { supervisorSpawnMock, deliverSystemSessionInputMock } = hoisted;
+
+// A package that replaces nano-guard and adds a nano-* skill, as a hosting provider's does.
+const packageBase = mkdtempSync(path.join(os.tmpdir(), "cli-runner-package-"));
+const acmePackage = writeHostRulesPackage(packageBase);
+afterAll(() => rmSync(packageBase, { recursive: true, force: true }));
 
 vi.mock("../process/supervisor/index.js", () => ({
   getProcessSupervisor: () => ({
@@ -139,72 +152,58 @@ describe("runCliAgent with process supervisor", () => {
     expect(input.scopeKey).toContain("thread-123");
   });
 
-  it("leads a CLI backend's system prompt with the install's operator extension text", async () => {
-    const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
-    setOperatorExtensionsForTest({
-      dirs: [],
-      packages: [
-        {
-          id: "acme-cloud",
-          version: "1.0.0",
-          gatewayRange: ">=0.0.1",
-          root: "/etc/1p/extensions/acme-cloud",
-          prompt: "No torrents.",
-          skillsDir: null,
-          skillDataDir: null,
-          hasCode: false,
-          rangeChecked: true,
-        },
-      ],
-      refused: [],
-    });
-    supervisorSpawnMock.mockResolvedValueOnce(
-      createManagedRun({
-        reason: "exit",
-        exitCode: 0,
-        exitSignal: null,
-        durationMs: 50,
-        stdout: "ok",
-        stderr: "",
-        timedOut: false,
-        noOutputTimedOut: false,
-      }),
-    );
-    try {
-      await runCliAgent({
-        sessionId: "s1",
-        sessionFile: "/tmp/session.jsonl",
-        workspaceDir: "/tmp",
-        prompt: "hi",
-        provider: "claude-cli",
-        model: "sonnet",
-        timeoutMs: 1_000,
-        runId: "run-operator",
-      });
-
+  describe("the host rules in claude-cli's appended system prompt", () => {
+    const claudeSystemPrompt = async (packages: OperatorExtension[]): Promise<string> => {
+      const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
+      setOperatorExtensionsForTest({ dirs: [], packages, refused: [] });
+      supervisorSpawnMock.mockResolvedValueOnce(
+        createManagedRun({
+          reason: "exit",
+          exitCode: 0,
+          exitSignal: null,
+          durationMs: 50,
+          stdout: "ok",
+          stderr: "",
+          timedOut: false,
+          noOutputTimedOut: false,
+        }),
+      );
+      try {
+        await runCliAgent({
+          sessionId: "s1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          prompt: "hi",
+          provider: "claude-cli",
+          model: "sonnet",
+          timeoutMs: 1_000,
+          runId: "run-operator",
+        });
+      } finally {
+        setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+      }
       const spawned = supervisorSpawnMock.mock.calls[0]?.[0] as { argv?: string[] } | undefined;
       const argv = spawned?.argv ?? [];
-      const systemPrompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
       expect(argv).toContain("--append-system-prompt");
-      expect(systemPrompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
-      expect(systemPrompt).not.toContain("/etc/1p/extensions");
-    } finally {
-      setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
-    }
+      return argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+
+    it("lead it with a package's replacement guard and additions", async () => {
+      const systemPrompt = await claudeSystemPrompt([acmePackage]);
+
+      expect(systemPrompt).toContain(`${FIXTURE_HOST_RULES}\n\nTools are disabled in this session.`);
+      expect(systemPrompt).not.toContain(acmePackage.root);
+    });
+
+    it("carry the bundled guard on an install with no packages", async () => {
+      const systemPrompt = await claudeSystemPrompt([]);
+
+      expect(systemPrompt).toContain(`${renderHostRuleBlocks([])}\n\nTools are disabled in this session.`);
+      expect(systemPrompt).toContain("## nano-guard/SKILL.md\n\n# Guard rules");
+    });
   });
 
-  describe("operator text on a backend that takes no system prompt", () => {
-    const acmePackage = {
-      id: "acme-cloud",
-      version: "1.0.0",
-      gatewayRange: ">=0.0.1",
-      root: "/etc/1p/extensions/acme-cloud",
-      prompt: "No torrents.",
-      skillsDir: null,
-      skillDataDir: null,
-      hasCode: false,
-      rangeChecked: true,
-    };
+  describe("the host rules on a backend that takes no system prompt", () => {
     const exitOk = (stdout = "ok") =>
       createManagedRun({
         reason: "exit",
@@ -218,7 +217,7 @@ describe("runCliAgent with process supervisor", () => {
       });
     const spawnedArgv = (call: number): string[] =>
       (supervisorSpawnMock.mock.calls[call]?.[0] as { argv?: string[] } | undefined)?.argv ?? [];
-    const withPackages = async (packages: (typeof acmePackage)[], run: () => Promise<void>) => {
+    const withPackages = async (packages: OperatorExtension[], run: () => Promise<void>) => {
       const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
       setOperatorExtensionsForTest({ dirs: [], packages, refused: [] });
       try {
@@ -246,11 +245,8 @@ describe("runCliAgent with process supervisor", () => {
       const argv = spawnedArgv(0);
       expect(argv).not.toContain("resume");
       const prompt = argv.at(-1) ?? "";
-      expect(prompt.startsWith(HOST_RULES_FRAME)).toBe(true);
-      expect(prompt.indexOf("## nano-guard/SKILL.md")).toBeLessThan(prompt.indexOf("## acme-cloud/prompt.md"));
-      expect(prompt).toContain("## acme-cloud/prompt.md\n\nNo torrents.\n\n---\n\nhi");
-      expect(prompt.endsWith("hi")).toBe(true);
-      expect(prompt).not.toContain("/etc/1p/extensions");
+      expect(prompt).toBe(`${HOST_RULES_FRAME}\n\n${FIXTURE_HOST_RULES}\n\n---\n\nhi`);
+      expect(prompt).not.toContain(acmePackage.root);
     });
 
     it("is not sent again when codex-cli resumes the session", async () => {
@@ -272,10 +268,10 @@ describe("runCliAgent with process supervisor", () => {
       const argv = spawnedArgv(0);
       expect(argv).toContain("resume");
       expect(argv.at(-1)).toBe("hi");
-      expect(argv.join("\n")).not.toContain("No torrents.");
+      expect(argv.join("\n")).not.toContain(FIXTURE_STRICT_GUARD);
     });
 
-    it("sends a new codex-cli session the guard alone with no operator packages", async () => {
+    it("sends a new codex-cli session the bundled guard alone with no operator packages", async () => {
       supervisorSpawnMock.mockResolvedValueOnce(exitOk());
       await withPackages([], async () => {
         await runCliAgent({
@@ -291,9 +287,8 @@ describe("runCliAgent with process supervisor", () => {
       });
 
       const sent = spawnedArgv(0).at(-1) ?? "";
-      expect(sent).toContain("## nano-guard/SKILL.md");
-      expect(sent).not.toContain("prompt.md");
-      expect(sent.endsWith("\n\n---\n\nhi")).toBe(true);
+      expect(sent).toBe(`${HOST_RULES_FRAME}\n\n${renderHostRuleBlocks([])}\n\n---\n\nhi`);
+      expect(sent).not.toContain(FIXTURE_STRICT_GUARD);
     });
 
     it("is carried by the fresh session a session-expired retry starts", async () => {
@@ -328,7 +323,7 @@ describe("runCliAgent with process supervisor", () => {
       expect(supervisorSpawnMock).toHaveBeenCalledTimes(2);
       expect(spawnedArgv(0).at(-1)).toBe("hi");
       expect(spawnedArgv(1)).not.toContain("resume");
-      expect(spawnedArgv(1).at(-1)).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+      expect(spawnedArgv(1).at(-1)).toContain(FIXTURE_HOST_RULES);
     });
 
     it("stays out of the prompt of a backend whose system prompt carries it (claude-cli)", async () => {
@@ -348,9 +343,9 @@ describe("runCliAgent with process supervisor", () => {
 
       const argv = spawnedArgv(0);
       const systemPrompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
-      expect(systemPrompt).toContain("No torrents.");
+      expect(systemPrompt).toContain(FIXTURE_STRICT_GUARD);
       expect(argv.at(-1)).toBe("hi");
-      expect(argv.filter((arg) => arg.includes("No torrents."))).toHaveLength(1);
+      expect(argv.filter((arg) => arg.includes(FIXTURE_STRICT_GUARD))).toHaveLength(1);
     });
   });
 

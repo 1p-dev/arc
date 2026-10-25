@@ -41,6 +41,9 @@ const {
   resolveRealtimeVoiceSession,
 } = await import("./realtime-mode.js");
 const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
+const { renderHostRuleBlocks, resetHostRulesForTest } = await import("../plugins/operator-extensions/host-rules.js");
+const { FIXTURE_HOST_RULES, writeHostRulesPackage } =
+  await import("../plugins/operator-extensions/package.test-fixtures.js");
 
 let workspace: string;
 const openai = [{ provider: "openai" }];
@@ -195,40 +198,48 @@ describe("what the Realtime session is told", () => {
   });
 });
 
-describe("the install's operator extensions on a Fast voice call", () => {
-  const install = (prompt: string) =>
-    setOperatorExtensionsForTest({
-      dirs: [],
-      packages: [
-        {
-          id: "acme-cloud",
-          version: "1.0.0",
-          gatewayRange: ">=0.0.1",
-          root: "/etc/1p/extensions/acme-cloud",
-          prompt,
-          skillsDir: null,
-          skillDataDir: null,
-          hasCode: false,
-          rangeChecked: true,
-        },
-      ],
-      refused: [],
-    });
+describe("the host rules on a Fast voice call", () => {
+  let packageBase: string;
 
-  afterEach(() => setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] }));
+  beforeEach(() => {
+    packageBase = mkdtempSync(path.join(tmpdir(), "player-one-fast-voice-package-"));
+    resetHostRulesForTest();
+  });
 
-  it("follow the frame, ahead of the agent's own part", async () => {
-    install("No torrents.");
+  afterEach(() => {
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+    resetHostRulesForTest();
+    rmSync(packageBase, { recursive: true, force: true });
+  });
+
+  const install = (pkg = writeHostRulesPackage(packageBase)) =>
+    setOperatorExtensionsForTest({ dirs: [packageBase], packages: [pkg], refused: [] });
+
+  it("carry the bundled guard after the frame on an install with no packages", async () => {
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
 
     const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
 
-    expect(text.startsWith(`${FAST_VOICE_FRAME}\n\n## acme-cloud/prompt.md\n\nNo torrents.\n\nYou speak as Ada`)).toBe(
-      true,
-    );
+    expect(text.startsWith(`${FAST_VOICE_FRAME}\n\n${renderHostRuleBlocks([])}\n\nYou speak as Ada`)).toBe(true);
+    expect(text).toContain("## nano-guard/SKILL.md\n\n# Guard rules");
+  });
+
+  it("carry a package's replacement guard and its additions, ahead of the agent's own part", async () => {
+    install();
+
+    const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
+
+    expect(text.startsWith(`${FAST_VOICE_FRAME}\n\n${FIXTURE_HOST_RULES}\n\nYou speak as Ada`)).toBe(true);
   });
 
   it("are never clipped: the agent's part gives way", async () => {
-    install("Policy line. ".repeat(500).trim());
+    const pkg = writeHostRulesPackage(packageBase);
+    const longRules = `# Hosting rules\n\n${"Policy line. ".repeat(500).trim()}`;
+    writeFileSync(
+      path.join(pkg.skillDataDir as string, "nano-acme-hosting", "SKILL.md"),
+      `---\nname: nano-acme-hosting\n---\n\n${longRules}\n`,
+    );
+    install(pkg);
     instructions.readPresentInstructionScopes.mockResolvedValue([
       { fileName: "AGENTS.md", heading: "AGENTS.md", content: "x".repeat(40_000) },
     ]);
@@ -236,14 +247,8 @@ describe("the install's operator extensions on a Fast voice call", () => {
     const text = await buildRealtimeVoiceInstructions({ agentId: "ada" });
 
     expect(text.length).toBeLessThanOrEqual(REALTIME_INSTRUCTIONS_MAX_CHARS);
-    expect(text).toContain("Policy line. ".repeat(500).trim());
+    expect(text).toContain(longRules);
     expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
-  });
-
-  it("leave the instructions as they were when the install has none", async () => {
-    const without = await buildRealtimeVoiceInstructions({ agentId: "ada" });
-    install("");
-    expect(await buildRealtimeVoiceInstructions({ agentId: "ada" })).toBe(without);
   });
 });
 

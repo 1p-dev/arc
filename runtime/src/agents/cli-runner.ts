@@ -7,7 +7,7 @@ import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { prependHostRules } from "../plugins/operator-extensions/first-prompt.js";
-import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
+import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
@@ -155,16 +155,18 @@ export async function runCliAgent(params: {
   const normalizedModel = normalizeCliModel(modelId, backend);
   const modelDisplay = `${params.provider}/${modelId}`;
 
-  // The host's operator extensions (planning/install-extensions) lead, as they
-  // lead every embedded agent's prompt. A backend that takes no system prompt
-  // (no systemPromptArg) gets them on a new session's first prompt instead.
+  // The host rules (planning/install-extensions) lead, as they lead every
+  // embedded agent's prompt: no force-loaded skill reaches a CLI backend. A
+  // backend that takes no system prompt (no systemPromptArg) gets them on a
+  // new session's first prompt instead.
   const extraSystemPrompt = [
-    renderOperatorPromptBlocks(getOperatorExtensions().packages),
-    params.extraSystemPrompt?.trim(),
-    "Tools are disabled in this session. Do not call tools.",
+    renderHostRuleBlocks(getOperatorExtensions().packages),
+    [params.extraSystemPrompt?.trim(), "Tools are disabled in this session. Do not call tools."]
+      .filter(Boolean)
+      .join("\n"),
   ]
     .filter(Boolean)
-    .join("\n");
+    .join("\n\n");
 
   const sessionLabel = params.sessionKey ?? params.sessionId;
   const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
@@ -269,7 +271,7 @@ export async function runCliAgent(params: {
       preserveExactPrompt: heartbeatPrompt,
     });
     // A new session the system prompt cannot reach (codex-cli) is sent the
-    // operator text on its first prompt; a resume already has it in history.
+    // host rules on its first prompt; a resume already has them in history.
     if (isNew && !systemPromptArg) {
       prompt = prependHostRules(prompt, getOperatorExtensions().packages);
     }

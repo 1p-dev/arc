@@ -371,6 +371,7 @@ vi.mock("../../runtime/src/agents/sandbox/knowledge.js", async (importOriginal) 
 }));
 
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
+import { renderHostRuleBlocks } from "../../runtime/src/plugins/operator-extensions/host-rules.js";
 import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
 import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
@@ -1267,9 +1268,12 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     // The disk safeguard is an interrupt that flips with disk state, so it
-    // rides the tail here too, not the cached base (#867).
+    // rides the tail here too, not the cached base (#867). A custom base
+    // carries no force-loaded skills, so the host rules lead it: here the
+    // bundled guard alone.
     expect(result).toEqual({
       systemPrompt: [
+        renderHostRuleBlocks([]),
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "# Operator Custom Base",
       ].join("\n\n"),

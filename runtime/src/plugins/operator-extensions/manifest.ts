@@ -1,11 +1,11 @@
 /**
  * The manifest of an operator extension: the same `1p.plugin.json` a plugin
  * carries, read for the three fields an operator package must state and the
- * one it may (`toolRoles`). Pure: the caller reads the file, this decides what
- * it says.
+ * two it may (`toolRoles`, `forceLoad`). Pure: the caller reads the file, this
+ * decides what it says.
  *
- * The package layout is fixed (`prompt.md`, `skills/`, `skill-data/`), so the
- * manifest names no paths: nothing in it can point outside the package.
+ * The package layout is fixed (`skills/`, `skill-data/`), so the manifest
+ * names no paths: nothing in it can point outside the package.
  *
  * `toolRoles` narrows which agents are granted the tools the package's code
  * registers (agents/tools/policy/operator-tool-grant.ts). Without it every
@@ -13,6 +13,13 @@
  * an operator tool role refuses the whole package, like any other manifest
  * fault, rather than being dropped: a typo must not quietly widen or empty a
  * grant the operator meant to state.
+ *
+ * `forceLoad` states what the package does to the force-loaded skills:
+ * `add` names nano-* skills it ships, which core force-loads wherever it
+ * force-loads `nano-guard`; `replace` names bundled skills it ships its own
+ * copy of. There is no removal. The checks that need the package's files and
+ * the bundle are load.ts's; the shape is checked here, and any fault refuses
+ * the whole package, as toolRoles does.
  */
 
 import {
@@ -29,6 +36,19 @@ import { isSemverRange, isSemverVersion } from "../../infra/semver-range.js";
  */
 const OPERATOR_EXTENSION_ID = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
+/**
+ * A skill name in `forceLoad`: one folder name in the same strict shape as an
+ * id, which every bundled skill already has. Nothing with a separator, a dot
+ * or a case variant can name a folder outside the one meant.
+ */
+const FORCE_LOAD_SKILL_NAME = OPERATOR_EXTENSION_ID;
+
+/** The prefix every added skill carries: nano-* skills are hidden from search and load like core host rules. */
+export const FORCE_LOAD_ADD_PREFIX = "nano-";
+
+/** What a package does to the force-loaded skills. Both lists hold distinct names, in declaration order. */
+export type OperatorForceLoad = { add: string[]; replace: string[] };
+
 export type OperatorExtensionManifest = {
   id: string;
   version: string;
@@ -36,6 +56,8 @@ export type OperatorExtensionManifest = {
   gateway: string;
   /** The roles granted the package's tools, in OPERATOR_TOOL_ROLES order; absent means every one. */
   toolRoles?: OperatorToolRole[];
+  /** The skills it adds to and replaces in the force-loaded lists; both empty when it states none. */
+  forceLoad: OperatorForceLoad;
 };
 
 export type ManifestVerdict = { ok: true; manifest: OperatorExtensionManifest } | { ok: false; reason: string };
@@ -65,6 +87,77 @@ function parseToolRoles(record: Record<string, unknown>): ToolRolesVerdict {
   return { ok: true, roles: OPERATOR_TOOL_ROLES.filter((role) => value.includes(role)) };
 }
 
+const FORCE_LOAD_FIELD = "forceLoad";
+const FORCE_LOAD_KEYS = ["add", "replace"] as const;
+
+type ForceLoadVerdict = { ok: true; forceLoad: OperatorForceLoad } | { ok: false; reason: string };
+
+/** One list of the `forceLoad` field: absent, or distinct skill names. */
+function parseForceLoadList(
+  record: Record<string, unknown>,
+  key: (typeof FORCE_LOAD_KEYS)[number],
+): { ok: true; names: string[] } | { ok: false; reason: string } {
+  const value = record[key];
+  if (value === undefined) {
+    return { ok: true, names: [] };
+  }
+  const label = `manifest ${FORCE_LOAD_FIELD}.${key}`;
+  if (!Array.isArray(value)) {
+    return { ok: false, reason: `${label} must be a list of skill names` };
+  }
+  const names: string[] = [];
+  for (const name of value) {
+    if (typeof name !== "string" || !FORCE_LOAD_SKILL_NAME.test(name)) {
+      return {
+        ok: false,
+        reason: `${label} may name only lowercase skill folders (got ${JSON.stringify(name) ?? String(name)})`,
+      };
+    }
+    if (names.includes(name)) {
+      return { ok: false, reason: `${label} names "${name}" twice` };
+    }
+    names.push(name);
+  }
+  return { ok: true, names };
+}
+
+/** Read the optional `forceLoad` field: absent, or an object with only `add` and `replace`. */
+function parseForceLoad(record: Record<string, unknown>): ForceLoadVerdict {
+  if (!Object.prototype.hasOwnProperty.call(record, FORCE_LOAD_FIELD)) {
+    return { ok: true, forceLoad: { add: [], replace: [] } };
+  }
+  const value = record[FORCE_LOAD_FIELD];
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => !(FORCE_LOAD_KEYS as readonly string[]).includes(key))
+  ) {
+    return { ok: false, reason: `manifest ${FORCE_LOAD_FIELD} must be an object with only add and replace` };
+  }
+  const lists = value as Record<string, unknown>;
+  const add = parseForceLoadList(lists, "add");
+  if (!add.ok) {
+    return add;
+  }
+  const replace = parseForceLoadList(lists, "replace");
+  if (!replace.ok) {
+    return replace;
+  }
+  const notNano = add.names.find((name) => !name.startsWith(FORCE_LOAD_ADD_PREFIX));
+  if (notNano) {
+    return {
+      ok: false,
+      reason: `manifest ${FORCE_LOAD_FIELD}.add may name only ${FORCE_LOAD_ADD_PREFIX}* skills (got "${notNano}")`,
+    };
+  }
+  const both = add.names.find((name) => replace.names.includes(name));
+  if (both) {
+    return { ok: false, reason: `manifest ${FORCE_LOAD_FIELD} names "${both}" in both add and replace` };
+  }
+  return { ok: true, forceLoad: { add: add.names, replace: replace.names } };
+}
+
 function field(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
@@ -92,5 +185,18 @@ export function parseOperatorExtensionManifest(raw: unknown): ManifestVerdict {
   if (!toolRoles.ok) {
     return toolRoles;
   }
-  return { ok: true, manifest: { id, version, gateway, ...(toolRoles.roles ? { toolRoles: toolRoles.roles } : {}) } };
+  const forceLoad = parseForceLoad(record);
+  if (!forceLoad.ok) {
+    return forceLoad;
+  }
+  return {
+    ok: true,
+    manifest: {
+      id,
+      version,
+      gateway,
+      ...(toolRoles.roles ? { toolRoles: toolRoles.roles } : {}),
+      forceLoad: forceLoad.forceLoad,
+    },
+  };
 }

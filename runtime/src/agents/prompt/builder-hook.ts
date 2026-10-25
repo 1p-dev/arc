@@ -14,7 +14,7 @@ import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safe
 import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
-import { renderOperatorPromptBlocks } from "../../plugins/operator-extensions/prompt-section.js";
+import { renderHostRuleBlocks } from "../../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
@@ -342,10 +342,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
-    // The install's operator extensions (planning/install-extensions): standing
-    // text the host requires of every agent, read once per process, so it is
-    // part of the cached prefix and identical for every agent on the install.
-    const operatorPromptRun = promptFileRun(renderOperatorPromptBlocks(getOperatorExtensions().packages));
+    // The host rules (planning/install-extensions): `nano-guard` and each
+    // operator package's added skills, read from the packages and the bundle
+    // only. The standard path carries them already, in the shared force-loaded
+    // skills. A custom base prompt and an agent without skill preload carry no
+    // force-loaded skills, so the rules lead those prompts instead, where the
+    // same bytes stay a cached prefix: neither switch in a tenant's
+    // prompt-config.json drops them.
+    const hostRulesRun = promptFileRun(renderHostRuleBlocks(getOperatorExtensions().packages));
 
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
@@ -357,7 +361,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         .filter(Boolean)
         .join("\n\n");
       return {
-        systemPrompt: joinPromptSections([operatorPromptRun, updateGateDirective, customBase]),
+        systemPrompt: joinPromptSections([hostRulesRun, updateGateDirective, customBase]),
         appendFinalSystemContext:
           joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
         ...(diskSafeguardTail ? { appendTrailingModelContext: diskSafeguardTail } : {}),
@@ -666,7 +670,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     const sharedPrefixSections: PromptSection[] = [
       promptFileRun(sharedSkillsPrompt),
 
-      operatorPromptRun, // the host's standing text, the same bytes for every agent
+      promptConfig.plugin.skillPreload ? "" : hostRulesRun, // the host rules, when no force-loaded skill carries them
 
       sandboxed ? promptFileRun(roleSpecificSkillsPrompt) : "", // preserve the sandbox kernel before host guidance
 

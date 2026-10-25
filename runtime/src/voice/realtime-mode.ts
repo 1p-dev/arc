@@ -26,7 +26,7 @@ import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
-import { renderOperatorPromptBlocks } from "../plugins/operator-extensions/prompt-section.js";
+import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
@@ -156,10 +156,11 @@ export async function buildRealtimeVoiceInstructions(params: {
     }
   }
 
-  // The frame, the host's operator extensions (planning/install-extensions)
-  // and the closing line are never clipped: only the agent's part is.
-  const operatorText = renderOperatorPromptBlocks(getOperatorExtensions().packages);
-  const head = operatorText ? [FAST_VOICE_FRAME, operatorText] : [FAST_VOICE_FRAME];
+  // The frame, the host rules (planning/install-extensions) and the closing
+  // line are never clipped: only the agent's part is. The call is saved, so
+  // the rules hold here although the model has no tools.
+  const hostRules = renderHostRuleBlocks(getOperatorExtensions().packages);
+  const head = hostRules ? [FAST_VOICE_FRAME, hostRules] : [FAST_VOICE_FRAME];
   const fixedLength = [...head, FAST_VOICE_CLOSING].join("\n\n").length;
   const room = Math.max(0, REALTIME_INSTRUCTIONS_MAX_CHARS - fixedLength - 4);
   return [...head, clip(sections.join("\n\n"), room), FAST_VOICE_CLOSING].join("\n\n");

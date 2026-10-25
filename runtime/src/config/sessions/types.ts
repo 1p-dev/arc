@@ -85,13 +85,13 @@ export type SessionAcpMeta = {
    */
   currentModel?: string;
   /**
-   * The install's operator text (planning/install-extensions) has not reached
-   * this harness session yet, so the next turn leads with it. Set when Player
-   * One starts a fresh harness session while operator packages carry prompt
-   * text (a resume that fell back to another harness session included), and
-   * cleared once a turn carrying it reached the harness. A oneshot
-   * session keeps it set, because each of its turns starts a fresh harness
-   * session. Absent otherwise, and always absent with no operator packages.
+   * The install's host rules (planning/install-extensions) have not reached
+   * this harness session yet, so the next turn leads with them. Set when Player
+   * One starts a fresh harness session while there are host rules to send (a
+   * resume that fell back to another harness session included), and cleared
+   * once a turn carrying them reached the harness. A oneshot session keeps it
+   * set, because each of its turns starts a fresh harness session. Absent
+   * otherwise, and always absent when no host rule can be read.
    */
   operatorPromptPending?: true;
 };

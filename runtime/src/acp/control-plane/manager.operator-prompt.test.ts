@@ -1,10 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import { HOST_RULES_FRAME } from "../../plugins/operator-extensions/first-prompt.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
+import { FIXTURE_HOST_RULES, writeHostRulesPackage } from "../../plugins/operator-extensions/package.test-fixtures.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 
 /**
- * The install's operator text reaches every ACP coding harness on the first
+ * The install's host rules reach every ACP coding harness on the first
  * prompt of each harness session Player One starts, and only there: the
  * harness's own history carries it from then on (planning/install-extensions,
  * open question 2). The store double keeps one real entry per key, so the
@@ -55,17 +60,10 @@ let prependHostRules: typeof import("../../plugins/operator-extensions/first-pro
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:codex:acp:operator-1";
 
-const acmePackage: OperatorExtension = {
-  id: "acme-cloud",
-  version: "1.0.0",
-  gatewayRange: ">=0.0.1",
-  root: "/etc/1p/extensions/acme-cloud",
-  prompt: "No torrents.",
-  skillsDir: null,
-  skillDataDir: null,
-  hasCode: false,
-  rangeChecked: true,
-};
+// A package that replaces nano-guard and adds a nano-* skill, as a hosting provider's does.
+const packageBase = mkdtempSync(path.join(os.tmpdir(), "acp-operator-package-"));
+const acmePackage: OperatorExtension = writeHostRulesPackage(packageBase);
+afterAll(() => rmSync(packageBase, { recursive: true, force: true }));
 
 type TurnScript = (text: string) => AsyncGenerator<AcpRuntimeEvent>;
 
@@ -152,7 +150,7 @@ function failResumes(runtime: ReturnType<typeof createRuntime>, fallbackSessionI
   });
 }
 
-describe("ACP harness sessions and the operator text", () => {
+describe("ACP harness sessions and the host rules", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ AcpSessionManager } = await import("./manager.js"));
@@ -178,7 +176,7 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "now the docs");
 
     expect(runtime.sent).toEqual([prependHostRules("fix the test", [acmePackage]), "now the docs"]);
-    expect(runtime.sent[0]).toContain("## acme-cloud/prompt.md\n\nNo torrents.");
+    expect(runtime.sent[0]).toBe(`${HOST_RULES_FRAME}\n\n${FIXTURE_HOST_RULES}\n\n---\n\nfix the test`);
     expect(runtime.sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
     expect(pending()).toBe(false);
   });
@@ -209,8 +207,8 @@ describe("ACP harness sessions and the operator text", () => {
     await turn(manager, "now the docs");
 
     expect(runtime.sent).toEqual([prependHostRules("fix the test", []), "now the docs"]);
-    expect(runtime.sent[0]).toContain("## nano-guard/SKILL.md");
-    expect(runtime.sent[0]).not.toContain("prompt.md");
+    expect(runtime.sent[0]).toContain("## nano-guard/SKILL.md\n\n# Guard rules");
+    expect(runtime.sent[0]).not.toContain(FIXTURE_HOST_RULES);
     expect(pending()).toBe(false);
   });
 

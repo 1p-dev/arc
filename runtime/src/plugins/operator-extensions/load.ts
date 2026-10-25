@@ -1,24 +1,36 @@
 /**
  * Read the operator folders into a set of packages: trust, manifest, gateway
- * range and prompt, each a refusal of the whole package when it fails.
- * Synchronous and called once per process (state.ts): the folders are small
- * and root-owned, and nothing a turn does changes them.
+ * range and the skills the manifest's `forceLoad` names, each a refusal of
+ * the whole package when it fails. Synchronous and called once per process
+ * (state.ts): the folders are small and root-owned, and nothing a turn does
+ * changes them.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { stripFrontmatter } from "../../agents/prompt/file-blocks.js";
 import type { OperatorToolRole } from "../../agents/tools/policy/operator-tool-roles.js";
 import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "../../canon/plugin-manifest-filename.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
-import { parseOperatorExtensionManifest } from "./manifest.js";
+import { FORCE_LOAD_ADD_PREFIX, type OperatorForceLoad, parseOperatorExtensionManifest } from "./manifest.js";
 import { checkOperatorFolder, checkPackageTree } from "./trust.js";
 
-/** The prompt text one package may add to every agent's system prompt. */
-export const OPERATOR_PROMPT_MAX_BYTES = 8 * 1024;
+/**
+ * The largest SKILL.md a package may declare for a nano-* name in `forceLoad`.
+ * Those files ride every agent's prompt, every coding harness's first prompt
+ * and the Fast voice instructions, so their size is capped as prompt.md's was.
+ */
+export const FORCE_LOAD_SKILL_MAX_BYTES = 8 * 1024;
 
-const PROMPT_FILE = "prompt.md";
+/**
+ * The file a package used to add prompt text with. It is no longer read, and
+ * a package that still ships it is refused rather than loaded without it: a
+ * required package whose rules moved must fail closed, not run without them.
+ */
+const RETIRED_PROMPT_FILE = "prompt.md";
 const SKILLS_DIR = "skills";
 const SKILL_DATA_DIR = "skill-data";
+const SKILL_FILE = "SKILL.md";
 const CONFIG_FILE = "config.json";
 const CODE_ENTRY = /^(index\.(c?js|mjs|ts)|package\.json)$/;
 
@@ -34,8 +46,10 @@ export type OperatorExtension = {
   gatewayRange: string;
   /** Absolute package folder. */
   root: string;
-  /** The package's prompt text, trimmed, or null when it ships none. */
-  prompt: string | null;
+  /** The nano-* skills it ships that core force-loads wherever `nano-guard` is force-loaded, in declaration order. */
+  forceLoadAdd: string[];
+  /** The bundled skills it ships its own copy of, in declaration order. */
+  forceLoadReplace: string[];
   /** Searchable skills root, when the package has one. */
   skillsDir: string | null;
   /** Load-only child skills root, when the package has one. */
@@ -63,9 +77,59 @@ export type LoadOptions = {
   gatewayVersion: string;
   /** The uid that must own everything; root on a real install, the test's own uid in tests. */
   trustedUid: number;
+  /**
+   * Every skill name the image ships (operator-extensions/bundled.ts). Null
+   * when the bundle cannot be read: the checks against it are then skipped,
+   * and the caller says so.
+   */
+  bundledSkills: ReadonlySet<string> | null;
 };
 
 type PackageVerdict = { ok: true; pkg: OperatorExtension } | { ok: false; refusal: OperatorExtensionRefusal };
+
+/**
+ * The fault in a package's `forceLoad`, or null. Every name it declares must
+ * be a skill the package ships with a body, so a required package that lost a
+ * file refuses to load instead of quietly running the bundled copy or nothing
+ * (the resolver falls through to the next source on a miss). An added name
+ * must not be bundled (shipping a bundled name is a replacement), and a
+ * replaced one must be (a typo would replace nothing). A nano-* file is
+ * capped, because it rides every prompt.
+ */
+function checkForceLoad(
+  root: string,
+  files: ReadonlySet<string>,
+  forceLoad: OperatorForceLoad,
+  bundledSkills: ReadonlySet<string> | null,
+): string | null {
+  if (bundledSkills) {
+    const bundledAdd = forceLoad.add.find((name) => bundledSkills.has(name));
+    if (bundledAdd) {
+      return `forceLoad.add names the bundled skill "${bundledAdd}"; list it in forceLoad.replace`;
+    }
+    const unknownReplace = forceLoad.replace.find((name) => !bundledSkills.has(name));
+    if (unknownReplace) {
+      return `forceLoad.replace names "${unknownReplace}", which is not a bundled skill`;
+    }
+  }
+  for (const name of [...forceLoad.add, ...forceLoad.replace]) {
+    const shipped = [SKILLS_DIR, SKILL_DATA_DIR]
+      .map((dir) => path.join(dir, name, SKILL_FILE))
+      .filter((file) => files.has(file));
+    let body = false;
+    for (const file of shipped) {
+      const bytes = fs.readFileSync(path.join(root, file));
+      if (name.startsWith(FORCE_LOAD_ADD_PREFIX) && bytes.length > FORCE_LOAD_SKILL_MAX_BYTES) {
+        return `${file} is ${bytes.length} bytes, over ${FORCE_LOAD_SKILL_MAX_BYTES}`;
+      }
+      body ||= stripFrontmatter(bytes.toString("utf8")).length > 0;
+    }
+    if (!body) {
+      return `forceLoad names "${name}", but the package ships no ${SKILLS_DIR}/${name}/${SKILL_FILE} or ${SKILL_DATA_DIR}/${name}/${SKILL_FILE} with a body`;
+    }
+  }
+  return null;
+}
 
 function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
   const refuse = (reason: string, id?: string): PackageVerdict => ({ ok: false, refusal: { path: root, id, reason } });
@@ -92,13 +156,15 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
   if (rangeChecked && !satisfiesSemverRange(opts.gatewayVersion, gateway)) {
     return refuse(`needs gateway ${gateway}, this is ${opts.gatewayVersion}`, id);
   }
-  let prompt: string | null = null;
-  if (files.has(PROMPT_FILE)) {
-    const bytes = fs.readFileSync(path.join(root, PROMPT_FILE));
-    if (bytes.length > OPERATOR_PROMPT_MAX_BYTES) {
-      return refuse(`${PROMPT_FILE} is ${bytes.length} bytes, over ${OPERATOR_PROMPT_MAX_BYTES}`, id);
-    }
-    prompt = bytes.toString("utf8").replace(/\r\n/g, "\n").trim() || null;
+  if (files.has(RETIRED_PROMPT_FILE)) {
+    return refuse(
+      `${RETIRED_PROMPT_FILE} is no longer read; ship a ${FORCE_LOAD_ADD_PREFIX}* skill and list it in forceLoad.add`,
+      id,
+    );
+  }
+  const forceLoadFault = checkForceLoad(root, files, verdict.manifest.forceLoad, opts.bundledSkills);
+  if (forceLoadFault) {
+    return refuse(forceLoadFault, id);
   }
   let config: Record<string, unknown> | null = null;
   if (files.has(CONFIG_FILE)) {
@@ -121,7 +187,8 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
       version,
       gatewayRange: gateway,
       root,
-      prompt,
+      forceLoadAdd: verdict.manifest.forceLoad.add,
+      forceLoadReplace: verdict.manifest.forceLoad.replace,
       skillsDir: hasDir(SKILLS_DIR) ? path.join(root, SKILLS_DIR) : null,
       skillDataDir: hasDir(SKILL_DATA_DIR) ? path.join(root, SKILL_DATA_DIR) : null,
       hasCode: tree.files.some((file) => CODE_ENTRY.test(file)),
@@ -136,7 +203,7 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
  * Every package in every folder, in folder order then name order. A missing
  * folder is normal (no operator extensions); an untrusted one refuses all it
  * holds. The first package to claim an id keeps it. The result is sorted by
- * id, so the prompt text it feeds is byte-stable across boots.
+ * id, so the host rules it feeds are byte-stable across boots.
  */
 export function loadOperatorExtensions(opts: LoadOptions): OperatorExtensionSet {
   const packages: OperatorExtension[] = [];

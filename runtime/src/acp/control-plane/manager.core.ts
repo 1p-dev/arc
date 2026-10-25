@@ -811,7 +811,7 @@ export class AcpSessionManager {
             handle = ensured.handle;
             meta = ensured.meta;
             // A fresh harness session's first turn leads with the install's
-            // operator text; its own history carries it from then on. Read
+            // host rules; its own history carries them from then on. Read
             // after the ensure, which marks a resume that fell back to another
             // harness session.
             carriesOperatorPrompt = meta.operatorPromptPending === true;
@@ -1710,7 +1710,7 @@ export class AcpSessionManager {
     state: SessionAcpMeta["state"];
     lastError?: string;
     clearLastError?: boolean;
-    /** The operator text's pending value after this write; left as it is when omitted. */
+    /** The host rules' pending value after this write; left as it is when omitted. */
     operatorPromptPending?: boolean;
   }): Promise<void> {
     await this.writeSessionMeta({
