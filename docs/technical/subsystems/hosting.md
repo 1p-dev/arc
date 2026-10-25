@@ -69,13 +69,11 @@ The post path is guarded more tightly, needing the second secret and a same-orig
 
 ## The rules agents carry
 
-Every ordinary and sandboxed agent carries two prompt-layer guards. `nano-guard` holds the rules every install keeps: refuse illegal or abusive material, run the disk preflight before installs and large downloads, name a suspected illegal upload and ask rather than open or delete it, and never hammer an external service. `nano-hosting` adds the rules that exist because the install is hosted, and reaches its detail through `hosting-data-policy`.
-
-`hosting-data-policy` classifies personal data by who it is about: the operator's own is allowed, ordinary data about correspondents in an authorised mailbox is expected, and systematic processing of external clients' data needs one confirmation, then remembered. Its absolute stops are refusals rather than questions: health information about the people a business serves, card data, unlawful material, harmful infrastructure, plaintext secrets, bulk third-party data, and use of the installation as a mirror or a relay.
+Every ordinary and sandboxed agent carries the install guard, `nano-guard`, as a force-loaded skill: decline harmful material (abuse or exploitation material, non-consensual intimate imagery, malware, phishing kits, tools for attacking other people's systems), check free space with `storage-preflight` before an install or a large download and ask when it is short, name a suspected illegal upload and ask rather than open or delete it, and keep retries to an external service few and bounded. It is deliberately gentle, because it is what a self-hosted install runs. A host that needs stricter rules, or rules that exist only because the install is hosted, ships them in its operator package: it replaces `nano-guard` with its own copy and adds its own `nano-*` skills through the manifest's `forceLoad` ([operator extensions](../runtime/plugins-and-extensions.md#operator-extensions)).
 
 `storage-preflight` is the disk preflight before an install, a download of unknown size, an extraction or a bulk write. It refuses unless measured free space, minus a credible peak, clears all three of 2 GiB, 1% of the filesystem and 25% of that peak.
 
-Neither is enforced by the route, which serves whatever the agent wrote into the workspace.
+None of this is enforced by the route, which serves whatever the agent wrote into the workspace.
 
 ## Related
 
