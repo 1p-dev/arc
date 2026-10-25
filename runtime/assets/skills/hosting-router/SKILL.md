@@ -1,6 +1,6 @@
 ---
 name: hosting-router
-description: "Routes put it on the internet, make it reachable and give it a public URL to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting versus the platform-admin control plane."
+description: "Routes put it on the internet, make it reachable and give it a public URL to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The first split is a new publish versus a hosted site that is down."
 tier: core
 tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live, gateway]
 metadata:
@@ -19,10 +19,6 @@ A thin map. When a request is about hosting, publishing, or deploying something 
 
 If something already hosted is **down** -- the public link 404s after a restart, the app won't stay up, the page is unreachable -- that is recovery, not a fresh host. Load `heal-hosting` and stop. Everything below is for a **new** publish.
 
-## The rule that fixes the common failure
-
-**"Host my app" is the operator's own self-service hosting** through the `hosting` tool and per-tenant runtime hosting API. Only route to `player-one-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
-
 ## Which skill owns what
 
 | The request | Load |
@@ -33,7 +29,6 @@ If something already hosted is **down** -- the public link 404s after a restart,
 | An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
 | A daemon with no web page -- "run this in the background", "start at boot", a sync agent or userspace VPN (e.g. Tailscale) | `background-services` |
 | A temporary public address for a port on a machine that has none (a paired computer, a box behind NAT): a local model, SSH or another TCP port, a webhook receiver for an afternoon | `cloudflare-quick-tunnel` |
-| Platform super-admin managing tenants' custom-domain bindings (UAT) | `player-one-admin-api` |
 
 Whatever you host, record it in `nano-services` (the registry) so health checks can find it.
 

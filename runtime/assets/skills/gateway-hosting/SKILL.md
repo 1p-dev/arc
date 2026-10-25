@@ -11,13 +11,13 @@ disable-model-invocation: true
 
 # Gateway hosting
 
-Agents never receive the gateway's internal hosting credential and must not call its loopback compatibility API. Use `hosting`; the trusted tool performs any Player One Admin calls server-side.
+Agents never receive the gateway's internal hosting credential and must not call its loopback compatibility API. Use `hosting`; the trusted tool makes any call to the install's binding service server-side.
 
 - `host-app` with `public: true`: register a managed server, obtain a stable public URL, autostart after runtime boots and respawn failures.
 - `mount`: publish a static workspace. Add `ttlMinutes` for a disposable preview; use `promote` after the operator confirms it should be permanent.
 - `list`, `logs`, `stop`, `restart`, `unmount`: inspect and control existing registrations.
 
-Custom domains and low-level binding changes remain operator-owned in Player One Admin. Give the operator the generated site URL and hand that step back rather than seeking an internal credential.
+Custom domains and low-level binding changes are the operator's, made outside the instance wherever the install provides them. Give the operator the generated site URL and hand that step back rather than seeking an internal credential.
 
 ## Operator hand-off
 

@@ -381,7 +381,7 @@ When the operator says the site is done, do not just agree. Check every item bel
 - [ ] The customer's own domain is connected, the site loads there over HTTPS with no mixed-content warnings, and everything above was checked on that address.
 - [ ] Analytics is installed, if the customer wants it.
 
-Search engines only ever find the site on the customer's **own domain**. The platform's temporary `*.my.1p.dev` address is deliberately kept out of search (it sends `X-Robots-Tag: noindex`), so a site with no custom domain will not appear in Google however good its tags are. Say so if the operator expects search traffic and has not connected a domain yet.
+Search engines index the site on the customer's **own domain**. A temporary address the install allocates may be kept out of search: when its responses carry `X-Robots-Tag: noindex`, a site with no custom domain will not appear in Google however good its tags are. Say so if the operator expects search traffic and has not connected a domain yet.
 
 ## Design quality
 
@@ -430,7 +430,7 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 **Runtime hosting returns an error:**
 - Check `hosting list` and `hosting logs`
 - Check the port is not already bound to another site
-- Do not call the internal compatibility API; report a missing Player One Admin binding to the operator
+- Do not call the internal compatibility API; report a missing public URL binding to the operator
 
 **npm install fails:**
 - Check network access from the runtime host
