@@ -117,10 +117,9 @@ describe("prompt-config role inference", () => {
     expect(getDefaultForceLoadedSkills("passthrough")).not.toContain("nano-saving-memory");
   });
 
-  it("force-loads the install guard and the hosted-server guard for ordinary active roles only", () => {
+  it("force-loads the install guard for ordinary active roles only", () => {
     for (const role of ["main", "coordinator", "coder", "writer", "general", "sandbox"]) {
       expect(getDefaultForceLoadedSkills(role)).toContain("nano-guard");
-      expect(getDefaultForceLoadedSkills(role)).toContain("nano-hosting");
     }
     expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
     expect(getDefaultForceLoadedSkills("engram")).toEqual([]);
@@ -136,9 +135,7 @@ describe("prompt-config role inference", () => {
     };
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-todo");
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-guard");
-    expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-guard");
-    expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain(
       "nano-saving-memory",
     );

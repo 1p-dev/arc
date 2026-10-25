@@ -337,8 +337,7 @@ const NANO_BASELINE = [
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
   "nano-narration", // one-sentence narration before tool calls
-  "nano-guard", // install-neutral guard: illegal material, disk preflight, suspected uploads, hammering
-  "nano-hosting", // hosted-only rules (PHI, card data, SMTP, cloud IP); leaves in install-extensions phase 5
+  "nano-guard", // install-neutral guard: harmful material, disk preflight, suspected uploads, hammering
   "nano-boundaries", // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)
   "nano-silent-reply", // NO_REPLY convention for group/channel/auto messages (every agent)
@@ -388,7 +387,7 @@ const SECURITY = ["nano-agent-security"];
  * kernel plus a small required nano set. Per-agent prompt config can customise
  * the rest, but cannot remove SANDBOX_REQUIRED.
  */
-const SANDBOX_REQUIRED = ["nano-guard", "nano-hosting", "nano-todo"];
+const SANDBOX_REQUIRED = ["nano-guard", "nano-todo"];
 // `call-reply` is last: appending keeps every earlier position, and the
 // force-loaded block is a prompt-prefix cache key. It is loaded for sandbox
 // runs and nowhere else -- no other role has `call_say` on its surface.

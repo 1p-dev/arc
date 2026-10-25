@@ -67,7 +67,6 @@ const NANO_BASELINE = [
   "nano-tool-naming",
   "nano-narration",
   "nano-guard",
-  "nano-hosting",
   "nano-boundaries",
   "nano-anti-ai-voice",
   "nano-silent-reply",
@@ -121,7 +120,7 @@ describe("getEffectiveSkillsConfig", () => {
   it("a sandboxed agent gets the sandbox kernel, never the nano baseline", () => {
     const resolved = getEffectiveSkillsConfig(EMPTY, "anyone", true);
     expect(resolved.forceLoaded).toEqual(getDefaultForceLoadedSkillsForAgent("anyone", true));
-    const sandboxCarries = new Set(["nano-guard", "nano-hosting", "nano-todo", "nano-silent-reply"]);
+    const sandboxCarries = new Set(["nano-guard", "nano-todo", "nano-silent-reply"]);
     for (const name of NANO_BASELINE) {
       if (sandboxCarries.has(name)) continue;
       expect(resolved.forceLoaded).not.toContain(name);
@@ -135,7 +134,7 @@ describe("getEffectiveSkillsConfig", () => {
       "jailed",
       true,
     );
-    expect(resolved.forceLoaded).toEqual(["custom-jail-skill", "nano-guard", "nano-hosting", "nano-todo"]);
+    expect(resolved.forceLoaded).toEqual(["custom-jail-skill", "nano-guard", "nano-todo"]);
     expect(resolved.forceLoaded).not.toContain("nano-loop");
   });
 
@@ -239,7 +238,6 @@ describe("getEffectiveSkillsConfig", () => {
         "sandbox-remember",
         "nano-silent-reply",
         "nano-guard",
-        "nano-hosting",
         "nano-todo",
         // Added 2026-09-04, last so no earlier position moves: the sandbox is
         // the only role whose surface carries `call_say`.

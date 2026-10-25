@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetBundledSkillNamesForTest } from "../../plugins/operator-extensions/bundled.js";
+import { getBundledSkillNames, resetBundledSkillNamesForTest } from "../../plugins/operator-extensions/bundled.js";
 import { CORE_HOST_RULES } from "../../plugins/operator-extensions/force-load.js";
 import { FIXTURE_ADDED_SKILL, writeHostRulesPackage } from "../../plugins/operator-extensions/package.test-fixtures.js";
 import { setOperatorExtensionsForTest } from "../../plugins/operator-extensions/state.js";
@@ -63,6 +63,23 @@ describe("the core host rules", () => {
       expect(getEffectiveSkillsConfig(withForceLoaded(["custom-jail-skill"]), "jailed", true).forceLoaded).toContain(
         name,
       );
+    }
+  });
+});
+
+describe("the default force-load lists", () => {
+  // A skill that leaves the bundle leaves the lists in the same change. Left
+  // behind, it is a load miss on every agent, since role defaults are never
+  // pruned as stale; a host that still wants it adds it from its package.
+  it("name only skills the bundle ships", () => {
+    const bundled = getBundledSkillNames();
+    expect(bundled).not.toBeNull();
+    const defaults = new Set([
+      ...Object.keys(ROLE_FORCE_DEFAULTS).flatMap((role) => getDefaultForceLoadedSkills(role)),
+      ...getDefaultForceLoadedSkillsForAgent("jailed", true),
+    ]);
+    for (const name of defaults) {
+      expect(bundled?.has(name), `${name} is force-loaded by default but the bundle does not ship it`).toBe(true);
     }
   });
 });

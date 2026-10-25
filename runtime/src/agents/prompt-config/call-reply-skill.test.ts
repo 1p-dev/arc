@@ -36,7 +36,6 @@ describe("the call-reply skill", () => {
       "sandbox-remember",
       "nano-silent-reply",
       "nano-guard",
-      "nano-hosting",
       "nano-todo",
     ]);
   });

@@ -392,7 +392,6 @@ describe("skills-visibility: sandbox jailing", () => {
     const names = result.forceLoaded.map((s) => s.name);
     expect(names).toContain("sandbox-agent-core");
     expect(names).toContain("nano-guard");
-    expect(names).toContain("nano-hosting");
     expect(names).toContain("nano-todo");
     expect(names).not.toContain("nano-agent-security");
   });
