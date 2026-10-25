@@ -28,6 +28,7 @@ import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { jailCeiling } from "../sandbox/jail-floor.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
+import { installForceLoadAdds, withOperatorForceLoads } from "./operator-force-load.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -493,13 +494,32 @@ const CACHE_SHARED_SKILL_NAMES: CacheSharedSkillNames = {
   hinted: new Set(intersectRoleSkillDefaults(getDefaultHintedSkills)),
 };
 
+let cacheSharedWithAdds: { adds: readonly string[]; names: CacheSharedSkillNames } | undefined;
+
 /**
  * Skill names that can safely lead every ordinary agent prompt. The sets are
  * derived from role defaults so adding or removing a universal skill updates
  * cache ordering through the same source of truth as prompt configuration.
+ * The install's operator additions join them: they go wherever `nano-guard`
+ * goes, which is every ordinary role, so they belong to the shared prefix.
+ * Built on first use, after the packages are read, and again only when they
+ * change (a test installing another set).
  */
 export function getCacheSharedSkillNames(): CacheSharedSkillNames {
-  return CACHE_SHARED_SKILL_NAMES;
+  const adds = installForceLoadAdds();
+  if (adds.length === 0) {
+    return CACHE_SHARED_SKILL_NAMES;
+  }
+  if (cacheSharedWithAdds?.adds !== adds) {
+    cacheSharedWithAdds = {
+      adds,
+      names: {
+        forceLoaded: new Set([...CACHE_SHARED_SKILL_NAMES.forceLoaded, ...adds]),
+        hinted: CACHE_SHARED_SKILL_NAMES.hinted,
+      },
+    };
+  }
+  return cacheSharedWithAdds.names;
 }
 
 /**
@@ -836,6 +856,11 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
  *  reaches the system prompt builder. This is the critical "can never reach
  *  the LLM" layer; the disk migration in agent-provision.ts is a courtesy that
  *  also keeps prompt-config.json files honest.
+ *
+ *  The install's operator additions are appended last, after the deprecated
+ *  filter, wherever the list carries `nano-guard`: a tenant's list cannot drop
+ *  or move them, and retiring a name from the bundle does not strip a package
+ *  that still adds it.
  */
 export function getEffectiveSkillsConfig(
   config: PromptConfig,
@@ -860,7 +885,7 @@ export function getEffectiveSkillsConfig(
         : mergeBaselineNanoSkills(skills.forceLoaded)
       : defaultForce;
   return {
-    forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),
+    forceLoaded: withOperatorForceLoads(resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s))),
     hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints).filter((s) => !RETIRED_HINTED_SKILLS.includes(s)),
   };
 }
