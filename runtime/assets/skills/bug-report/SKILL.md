@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, after heal and the Admin panel update check have not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
+description: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, after heal has not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
 tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken]
 metadata:
   player-one:
@@ -21,7 +21,7 @@ Note: Don't forget to check the logs to find specific causes if appropriate.
 
 ## Scope gate
 
-Decide whether the request belongs here before asking for a name, email, screenshot, session handle or support-access permission.
+Decide whether the request belongs here before asking for a name, email, screenshot or session handle.
 
 A report belongs here when:
 
@@ -34,13 +34,9 @@ An external restriction can still reveal a reportable Player One problem. Report
 
 If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Player One changed.
 
-## Update gate for fault reports
+## Before the first reporting step
 
-Once the scope gate confirms a possible Player One fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.1p.dev/updates**, and check whether a Player One update is available. Explain that the support team can only support faults on the latest version offered there because Player One changes quickly. You cannot tell what the latest Player One version is from the running component version, memory or release notes.
-
-Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
-
-When an offered update is unapplied, do not simply refuse. Say in one or two plain sentences that the report has to wait until the update is on, because the support team works on the latest version and the fault may already be fixed in it. Then offer to run the update now, and if the operator agrees, hand over to the update workflow (the `main-update` skill). Keep everything gathered so far, and when the update is done, ask them to retry the failing action and pick the report up from where it stopped rather than starting again.
+A host's rules may name a skill for support reports. When yours do, load it now and follow the steps it adds to this workflow.
 
 Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish a Player One defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
@@ -48,12 +44,11 @@ Use the `heal` router before considering this report path. Check the smallest re
 
 Support must be able to understand the problem. Do not make a private support ticket so vague that the goal, failure or affected item is unclear. A private ticket may include an ordinary private detail that the user volunteered, such as a relevant person, organisation, project or item name, or brief task context, when that detail materially helps explain the fault. Use the minimum needed.
 
-The user volunteering a private detail is not permission to send it. Before submission, show one complete final report and its privacy disclosure together. List every private detail that would be shared, explain that it will go to Player One's private support team, and ask whether they approve sending that final report. Include it only after an explicit yes. If they decline, remove or generalise it and show the complete revised report and disclosure again. Keep this final approval separate from the earlier session-pointer and support-access decisions.
+The user volunteering a private detail is not permission to send it. Before submission, show one complete final report and its privacy disclosure together. List every private detail that would be shared, explain that it will go to Player One's private support team, and ask whether they approve sending that final report. Include it only after an explicit yes. If they decline, remove or generalise it and show the complete revised report and disclosure again. Keep this final approval separate from the earlier session-pointer decision.
 
 Never include these, even if the user offers or approves them: health or medical information (including PHI); payment-card, bank or financial-account data; passwords, API keys, tokens, authentication cookies or other credentials; government-issued identity or tax numbers; biometric or genetic identifiers; or any other information that could enable identity theft or account access. Do not include full prompts, full conversations, private file contents or large private excerpts. Use only the short ordinary detail needed to make the report understandable.
 
 - **Session pointers are optional and separately approved.** After approval, always include the current non-null `sessionId` and construct a support-openable chat URL when possible. Sharing a pointer in chat, approving ordinary private context, or approving it for private support is not consent to publish it elsewhere.
-- **Instance and thread access requires separate, explicit permission.** Consent to include a session handle does not authorise Player One administrators or support agents, including AI agents, to sign in to the user's instance or inspect the thread. Ask the support-access question below separately, treat anything short of a clear yes as no permission, and record the decision only in the private support ticket. Never publish it.
 - **Requester name and email belong in the private requester fields** so the team can reply. List them in the final privacy check. Keep the email out of the subject, report message, screenshots, logs and every public destination. A name may appear in the private message only when it is independently relevant to the fault and the user approves that use.
 - **A public GitHub issue remains redacted.** Private-ticket approval does not carry over. Start a fresh public draft with requester details and ordinary private context removed. Include a session handle only after telling the user the issue is public and receiving explicit consent for that public destination.
 - Inspect screenshots and filenames before attaching them. Remove prohibited data and irrelevant private information. If a screenshot retains an ordinary private detail needed to explain the fault, name that detail in the final privacy check and attach the image only after approval.
@@ -64,7 +59,7 @@ Never include these, even if the user offers or approves them: health or medical
 2. **Ground every claim.** Only write what you can verify: what the user told you, what an available site-context marker says about their page, or what your tools return. Treat anything else as unknown, ask if it matters, and leave it out if it does not. Never present an assumption as a fact.
 3. **Promise nothing.** No "this will be fixed", no timeline. The most you say is "I've sent this to the team".
 4. **Keep it brief.** Support know their job; they need a precise starting point, not an essay. Leave out sections that don't apply rather than padding them.
-5. **Guide the user bit by bit.** Ask one short question or consent decision at a time. Do not bundle the update check, problem details, contact details, session pointer, support access and screenshot into one request. Ask only for the next missing piece and stop once the report is clear enough.
+5. **Guide the user bit by bit.** Ask one short question or consent decision at a time. Do not bundle problem details, contact details, session pointer and screenshot into one request. Ask only for the next missing piece and stop once the report is clear enough.
 
 ## What you can and can't see
 
@@ -99,7 +94,7 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 
 ## Step 2 -- gather the pieces
 
-Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer and support-access decisions separate from each other and from every other request.
+Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer decision separate from every other request.
 
 - **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never PlayerOne/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
   - If they give no name, use **"Player One customer"**.
@@ -108,10 +103,9 @@ Gather these pieces over small turns. Wait for each answer before asking for the
 - **Relevant private context.** Do not ask the user to disclose private information. If they have already volunteered an ordinary private detail that materially explains the fault, keep only the minimum needed in the draft and flag it for the final privacy check. Never collect or retain a prohibited category from the privacy rule.
 - **The page where it happened.** Use the current marker's safe static path when present. Otherwise ask for a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
 - **The optional chat pointer.** Ask: *"May I include this chat's session ID and a link to it in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info`. Always include its current non-null `sessionId`. Use the returned `sessionKey`, the `web-ui-pages` skill and the public URL already in your context for the chat link. If `sessionId` is null, call `chat_info` again just before drafting; if it is still unavailable, say so and include the `sessionKey` as the fallback locator. Never invent a session ID or host. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit every session pointer.
-- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your Player One instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no, but the support team may not be able to help you in that case."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
 - **Screenshots.** Ask for a cropped screenshot that excludes prohibited data and irrelevant private detail. Inspect it before sending. If it still contains an ordinary private detail needed to show the fault, list that detail in the final privacy check and attach it only after approval.
 
-If the user declines the session pointer or support access, accept the choice without pressure and explain the practical limit once. Tailor it to what they declined: without a session pointer the team may be unable to find the affected chat; without access permission they may be unable to inspect it. Say plainly that the report can still be submitted, but the team may not be able to diagnose an issue they cannot access. Permission helps investigation but does not guarantee a diagnosis. Do not ask again.
+If the user declines the session pointer, accept the choice without pressure and explain the practical limit once: without it the team may be unable to find the affected chat. Say plainly that the report can still be submitted. Do not ask again.
 
 ## Step 3 -- help them screenshot
 
@@ -145,8 +139,6 @@ Two fields for the ticket:
 - **`subject`** -- one short plain-language line ("Save button does nothing on the Settings page"). Prefix a feature request with `Feature request:`.
 - **`message`** -- the report itself, in the user's words. Fill only the parts you have; a "this button looks wrong" report may have no reproduction steps and that's fine.
 
-For a private support ticket, always include the support-access decision. Omit it from every public issue. For a fault report, include the operator's confirmed update-check outcome so support can see that the gate was satisfied; omit it for a feature request.
-
 ### A report the operator wrote or approved is filed as written
 
 The operator may hand you finished report text, or approve one specific draft word for word and tell you to send it. That text is the `message`. File it exactly as it stands: their wording, their headings, their order, and every part they put in, including anything this template has no slot for, such as a severity line, numbered points or their own title line. Keep their typos, their emphasis and their line breaks. A report they approved and a report you rewrote from it are two different reports, and only one of them is theirs.
@@ -155,7 +147,7 @@ When their text opens with its own title line, use that line for the `subject` a
 
 Two things remain yours on an operator-written body:
 
-- **The lines the ticket needs go in a short block above their text, never inside it.** Add `Type`, the `Update check` outcome for a fault report, the `Support access` decision for a private ticket, and any session pointer they approved. Leave out a line their own text already covers. Everything below that block stays exactly as they wrote it.
+- **The lines the ticket needs go in a short block above their text, never inside it.** Add `Type`, any line a host's support skill adds, and any session pointer they approved. Leave out a line their own text already covers. Everything below that block stays exactly as they wrote it.
 - **The privacy rule still applies to text you did not write.** Read it against the prohibited categories before it goes anywhere, and check a public issue for the ordinary private context that a public destination excludes. When something has to come out, tell them which part and why, and ask them to amend it or approve the removal. Their words change only when they say so.
 
 Compose the body from the template below when the operator described the problem in conversation instead of handing you a finished report. Where you drafted with them and they edited it, the version they approved is the version that goes.
@@ -164,11 +156,9 @@ Compose the body from the template below when the operator described the problem
 Type: <Might be a platform issue / Feature request>
 Overall goal: <what the operator or agent was trying to accomplish, clearly stated in one sentence>
 Reported from: <generic page name, safe static path, or channel type>
-Update check: <No update offered / Updated and fault reproduced / Update could not be completed>   (omit for feature requests)
 Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
 Session link: <approved link from web-ui-pages and the current sessionKey>   (omit when unavailable or without explicit consent)
 Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
-Support access: <Approved / Not approved> for authorised Player One administrators and support agents, including Player One's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
 What's happening:
@@ -215,7 +205,7 @@ In the same message, disclose the exact private information in that final packag
 
 If there is no ordinary private information in the report body or attachments, say so, while still naming the private requester name and email. Wait for an explicit yes to the complete final report and disclosure. If the answer is no or unclear, revise it and show the whole final package again, including the complete report, attachment list and updated privacy disclosure. Submit only the latest package the user explicitly approved.
 
-**Pre-submit self-check:** where the operator wrote or approved the body, confirm that the message carries their text unchanged and that every line you added sits in the block above it. For a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the `Update check` line records that outcome accurately. Confirm that the report contains observed facts rather than an inferred cause and gives support enough context to understand the problem. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Remove all prohibited data, credentials, full prompts, full conversations, private file contents, unnecessary identifiers, private paths and private URLs. For every ordinary private detail that remains in a private ticket, confirm that the user volunteered it, it materially helps explain the fault, it appeared in the final privacy list, and the user explicitly approved that list. Confirm that every time and version came from a named source and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line, requester details and ordinary private context.
+**Pre-submit self-check:** where the operator wrote or approved the body, confirm that the message carries their text unchanged and that every line you added sits in the block above it. Confirm that the report contains observed facts rather than an inferred cause and gives support enough context to understand the problem. If the user declined a session pointer, confirm that you explained its limitation once. Remove all prohibited data, credentials, full prompts, full conversations, private file contents, unnecessary identifiers, private paths and private URLs. For every ordinary private detail that remains in a private ticket, confirm that the user volunteered it, it materially helps explain the fault, it appeared in the final privacy list, and the user explicitly approved that list. Confirm that every time and version came from a named source and that log excerpts are the minimum needed. For a public issue, remove requester details and ordinary private context.
 
 ### The request
 
@@ -279,11 +269,9 @@ For the private support intake, use this shape:
 
 > "Filed at `<ticket URL or reference>`. Your name and email were included as private support contact details. The report included `<brief list of material actually sent, including the clear overall goal and any technical evidence>`. The ordinary private details you approved were: `<specific list / none in the report body or attachments>`. It did not include health or medical information, payment or financial-account data, credentials, government identifiers, full prompts, full conversations, private file contents, or unapproved private details. `<The current session ID and constructed chat link you approved were included / The current session ID you approved was included, but a chat link could not be constructed / No session pointer was included.>`"
 
-In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
-
 For a public GitHub issue, use this shape:
 
-> "Filed at `<GitHub issue URL>`. It included `<brief list of sanitised report material, including the overall goal and any technical evidence>`. No requester name or email, support-access decision, private task detail, exact prompt, verbatim conversation, credentials, tokens, other personal information, phone numbers, other contact details, device or pairing IDs, or other identifiers was included. `<Only the current session ID and chat link you separately approved for this public issue were included / No session pointer was included.>`"
+> "Filed at `<GitHub issue URL>`. It included `<brief list of sanitised report material, including the overall goal and any technical evidence>`. No requester name or email, private task detail, exact prompt, verbatim conversation, credentials, tokens, other personal information, phone numbers, other contact details, device or pairing IDs, or other identifiers was included. `<Only the current session ID and chat link you separately approved for this public issue were included / No session pointer was included.>`"
 
 Do not use either sentence if it would be inaccurate. Correct the draft before filing, or describe any additional safe attachment that was actually included. If filing failed, say clearly that nothing was filed.
 
