@@ -71,6 +71,21 @@ describe("a page's file tab", () => {
     expect(screen.getByText("1 / 3")).toBeTruthy();
   });
 
+  it("keeps the pager just left of full screen, at one width while paging", async () => {
+    openLocalTab("workspace:ws1", { kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" } });
+    render(<Page />);
+    await screen.findByText("2 / 3");
+    // Its own slot, after the tab's other controls and right before full screen (operator, 2026-10-26).
+    const pager = document.querySelector("[data-panels-pager]")!;
+    expect(pager.parentElement!.hasAttribute("data-panels-pager-slot")).toBe(true);
+    expect(document.querySelector("[data-panels-controls] [data-panels-pager]")).toBeNull();
+    expect(pager.parentElement!.nextElementSibling!.getAttribute("aria-label")).toBe("Full screen");
+    // The count sits over an invisible copy of its widest form, in tabular figures, so its width never changes.
+    const sizer = pager.querySelector("[aria-hidden='true'].invisible")!;
+    expect(sizer.textContent).toBe("8 / 8");
+    expect(sizer.parentElement!.className).toContain("tabular-nums");
+  });
+
   it("leaves arrow keys typed in a field alone", async () => {
     openLocalTab("workspace:ws1", { kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" } });
     render(<Page />);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
@@ -18,7 +18,7 @@ import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { PANEL_BAND_BUTTON, PanelBandControls, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
+import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
@@ -32,7 +32,8 @@ import type { PanelTab } from "./types";
  * the corner) and nothing floats over the preview (ruling 5). Every tab, a lone
  * one too, is a tab with its own close (ruling 4 as amended). The
  * visible tab's controls come from the tab itself through the controls slot
- * (`panel-controls-slot.tsx`), then fullscreen.
+ * (`panel-controls-slot.tsx`), then its previous and next in the pager slot,
+ * then fullscreen.
  *
  * Every tab stays mounted and is only hidden when another is visible (B8): an
  * iframe moved or remounted reloads, and a noVNC session would drop.
@@ -63,6 +64,7 @@ export default function PanelHost({
   const { state, activeTab, focus, close } = panels;
   const hostRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [pagerSlot, setPagerSlot] = useState<HTMLElement | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
@@ -149,7 +151,7 @@ export default function PanelHost({
       ) : null}
       {/* The band is the pages' own tab header (`ResponsiveTabHeader`, as on Automations and the other pages with
           tabs): the same underline tabs, type and overflow menu, not a style of its own (operator, 2026-10-13). The
-          visible tab's own controls, then open in a new tab and full screen, sit at its right end. Each tab closes from
+          visible tab's own controls, then open in a new tab, its pager and full screen, sit at its right end. Each tab closes from
           its own close; the band's own close went with the bare title (operator, 2026-10-13). */}
       <ResponsiveTabHeader
         data-panels-band=""
@@ -198,6 +200,9 @@ export default function PanelHost({
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
               </a>
             ) : null}
+            {/* Previous and next sit here, just left of full screen and after every other control, in a place of
+                their own so they never move while paging (operator, 2026-10-26). */}
+            <div ref={setPagerSlot} data-panels-pager-slot="" className="flex items-center empty:hidden" />
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -300,7 +305,7 @@ export default function PanelHost({
               aria-hidden={!visible}
               {...(visible ? {} : { inert: "" })}
             >
-              <PanelControlsSlotProvider slot={visible ? slot : null}>
+              <PanelControlsSlotProvider slot={visible ? slot : null} pagerSlot={visible ? pagerSlot : null}>
                 <PanelTabContent
                   tab={tab}
                   visible={visible}
@@ -509,7 +514,6 @@ function FolderTab({
   );
   const explorer = useRef<WorkspaceExplorerHandle>(null);
   // Previous and next file in the folder listed, on the band and with the arrow keys (the pop-up's, now the tab's).
-  const slot = usePanelControlsSlot();
   const neighbours = openFile ? explorer.current?.fileNeighbours?.(openFile) : undefined;
   const step = useCallback(
     (to: { path: string } | null | undefined) => {
@@ -554,17 +558,15 @@ function FolderTab({
         <div className="absolute inset-0 flex flex-col" onKeyDown={onFileKeyDown}>
           {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: openFile })} /> : null}
           {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
-            <PanelBandControls slot={slot}>
-              <button type="button" onClick={() => step(neighbours.prev)} disabled={!neighbours.prev} className={PANEL_BAND_BUTTON} title="Previous file (←)" aria-label="Previous file">
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {neighbours.index + 1} / {neighbours.count}
-              </span>
-              <button type="button" onClick={() => step(neighbours.next)} disabled={!neighbours.next} className={PANEL_BAND_BUTTON} title="Next file (→)" aria-label="Next file">
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </PanelBandControls>
+            <PanelBandPager
+              noun="file"
+              index={neighbours.index}
+              count={neighbours.count}
+              hasPrevious={!!neighbours.prev}
+              hasNext={!!neighbours.next}
+              onPrevious={() => step(neighbours.prev)}
+              onNext={() => step(neighbours.next)}
+            />
           ) : null}
           <div data-panels-file-crumbs="" className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-xs text-muted-foreground">
             <button
@@ -676,7 +678,6 @@ function FileTabSteps({
   children: ReactNode;
 }) {
   const neighbours = useFolderNeighbours(workspaceId, path);
-  const slot = usePanelControlsSlot();
   const { saveView } = panels;
   const step = useCallback(
     (to: WorkspaceDirEntry | null | undefined) => {
@@ -695,17 +696,15 @@ function FileTabSteps({
     // Focusable, so a click anywhere in the file puts the arrow keys here.
     <div className="h-full outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
       {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
-        <PanelBandControls slot={slot ?? null}>
-          <button type="button" onClick={() => step(neighbours.prev)} disabled={!neighbours.prev} className={PANEL_BAND_BUTTON} title="Previous file (←)" aria-label="Previous file">
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {neighbours.index + 1} / {neighbours.count}
-          </span>
-          <button type="button" onClick={() => step(neighbours.next)} disabled={!neighbours.next} className={PANEL_BAND_BUTTON} title="Next file (→)" aria-label="Next file">
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </PanelBandControls>
+        <PanelBandPager
+          noun="file"
+          index={neighbours.index}
+          count={neighbours.count}
+          hasPrevious={!!neighbours.prev}
+          hasNext={!!neighbours.next}
+          onPrevious={() => step(neighbours.prev)}
+          onNext={() => step(neighbours.next)}
+        />
       ) : null}
       {children}
     </div>
