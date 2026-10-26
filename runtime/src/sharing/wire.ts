@@ -58,6 +58,24 @@ export function readShareAddress(raw: unknown, allowPlainHttp: boolean): string 
   return origin.startsWith("https://") || (allowPlainHttp && origin.startsWith("http://")) ? origin : null;
 }
 
+/** The most a share's name may be, in code points (the RPC and card bound it the same). */
+export const SHARE_NAME_MAX_CHARS = 200;
+
+/**
+ * A share's name, or null (security code review W-3). The one reader of it on
+ * both sides: a member reads the roster's name through it, and the owner reads
+ * every name it is given through it before a row holds it, so an owner never
+ * signs a name its members would refuse. Line breaks fold into spaces; control,
+ * direction and invisible formatting characters are refused.
+ */
+export function readShareName(raw: unknown): string | null {
+  return readA2aPeerText(raw, SHARE_NAME_MAX_CHARS, { foldLineBreaks: true });
+}
+
+/** What an owner is told when a name it gave cannot be a share's name. */
+export const SHARE_NAME_RULE =
+  "A share's name is plain text of at most 200 characters, with no control, direction or invisible characters.";
+
 /** A profile as data: a display name required, the rest bounded or dropped. */
 export function readShareProfile(raw: Static<typeof ProfileSchema>): ShareProfile | null {
   const displayName = readA2aDisplayName(raw.displayName);

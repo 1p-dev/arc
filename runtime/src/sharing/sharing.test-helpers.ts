@@ -34,6 +34,22 @@ export const HOSTILE_SHARE_FILENAMES: ReadonlyArray<[string, string]> = [
   ["the share folder's incoming in other case", "InComing"],
 ];
 
+/**
+ * Share names no side may hold (security code review W-3): the peer-text rule
+ * refuses each, so an owner refuses them at every entry point and a member
+ * refuses a roster carrying one. A line break is not here: it folds to a space.
+ */
+export const HOSTILE_SHARE_NAMES: ReadonlyArray<[string, string]> = [
+  ["a bidi override", "Agreement\u202Etxt.exe"],
+  ["a right-to-left mark", "Agreement\u200F"],
+  ["a bidi isolate", "\u2067Agreement"],
+  ["a zero-width space", "Agree\u200Bment"],
+  ["a byte order mark", "Agree\uFEFFment"],
+  ["a NUL", "Agree\u0000ment"],
+  ["a C1 control", "Agree\u0085ment"],
+  ["a name past 200 characters", "a".repeat(201)],
+];
+
 export function shareUuid(): string {
   return crypto.randomUUID();
 }

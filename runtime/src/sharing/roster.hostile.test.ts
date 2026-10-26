@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createA2aTestKeys, type A2aTestKeys } from "../a2a/a2a.test-helpers.js";
 import { memberTag } from "./paths.js";
 import { buildRosterBody, checkRosterBody, signRoster, type RosterCheckContext } from "./roster.js";
-import { HOSTILE_SHARE_FILENAMES, shareUuid } from "./sharing.test-helpers.js";
+import { HOSTILE_SHARE_FILENAMES, HOSTILE_SHARE_NAMES, shareUuid } from "./sharing.test-helpers.js";
 
 const owner = createA2aTestKeys();
 const jake = createA2aTestKeys();
@@ -173,5 +173,20 @@ describe("tags never collide and names are plain", () => {
       ok: false,
       detail: "owner_member",
     });
+  });
+});
+
+describe("the share name is peer text (security code review W-3)", () => {
+  it.each(HOSTILE_SHARE_NAMES)("refuses a roster whose share name carries %s", (_label, name) => {
+    expect(checkRosterBody(signRoster(body({ name }), owner.privateKeyPem), CONTEXT)).toEqual({
+      ok: false,
+      reason: "bad_roster",
+      detail: "share_name",
+    });
+  });
+
+  it("folds a line break in the share name to a space and trims it", () => {
+    const check = checkRosterBody(signRoster(body({ name: " Agreement\nDraft two " }), owner.privateKeyPem), CONTEXT);
+    expect(check).toMatchObject({ ok: true, body: { name: "Agreement Draft two" } });
   });
 });

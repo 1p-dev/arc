@@ -24,6 +24,7 @@ import { bumpRosterNumberInTransaction, insertRosterRowInTransaction } from "./s
 import type { ShareRecord } from "./store-rows.js";
 import { insertShareRowInTransaction, runShareTransaction } from "./store.js";
 import { SHARE_DEFAULT_EXPIRY_DAYS, SHARE_MAX_DOCUMENTS, type ShareRefusal } from "./types.js";
+import { readShareName, SHARE_NAME_RULE } from "./wire.js";
 
 function refuse(code: ShareRefusal["code"], message: string): ShareRefusal {
   return { ok: false, code, message };
@@ -61,6 +62,12 @@ export type CreateOwnedShareInput = {
 export async function createOwnedShare(
   input: CreateOwnedShareInput,
 ): Promise<{ ok: true; share: ShareRecord } | ShareRefusal> {
+  // The members' reader of the name, applied before the row holds it (W-3):
+  // a name they would refuse would make them refuse every roster after it.
+  const named = input.name?.trim() ? readShareName(input.name) : undefined;
+  if (named === null) {
+    return refuse("invalid_settings", SHARE_NAME_RULE);
+  }
   const agent = resolveShareAgent(parseAgentSessionKey(input.sessionKey)?.agentId);
   if (!agent.ok) {
     return agent;
@@ -83,7 +90,7 @@ export async function createOwnedShare(
   if (!linkDigest) {
     return refuse("link_unavailable", "The link secret cannot be read on this instance.");
   }
-  const name = (input.name?.trim() || admitted.documents[0]?.filename || "Shared files").slice(0, 200);
+  const name = named ?? readShareName(admitted.documents[0]?.filename) ?? "Shared files";
   await runShareTransaction((database) => {
     insertShareRowInTransaction(database, {
       localId: shareId,

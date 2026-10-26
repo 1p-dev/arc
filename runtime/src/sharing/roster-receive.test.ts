@@ -6,11 +6,12 @@ import {
   type A2aTestKeys,
 } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { createMemberShareChat } from "./chat.js";
 import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
 import { shareCopyPath } from "./paths.js";
 import { receiveRosterOnMember } from "./roster-receive.js";
 import { buildRosterBody, signRoster } from "./roster.js";
-import { memberShareRow, shareUuid } from "./sharing.test-helpers.js";
+import { HOSTILE_SHARE_NAMES, memberShareRow, shareUuid } from "./sharing.test-helpers.js";
 import { insertMemberShareDocument, listShareDocuments } from "./store-documents.js";
 import { listShareRoster } from "./store-roster.js";
 import { getShareByLocalId, insertShare } from "./store.js";
@@ -71,6 +72,7 @@ function signed(
     members?: ReturnType<typeof member>[];
     documents?: Array<{ filename: string; state: "on" | "off" }>;
     state?: "active" | "ended";
+    name?: string;
   } = {},
 ) {
   return signRoster(
@@ -78,7 +80,7 @@ function signed(
       shareId,
       number,
       state: extra.state ?? "active",
-      name: "Agreement",
+      name: extra.name ?? "Agreement",
       issuedAt: 1,
       expiresAt: null,
       ownerParticipantId: OWNER_PID,
@@ -211,4 +213,36 @@ describe("later rosters", () => {
     });
     expect(getShareByLocalId(row.localId)?.state).toBe("ended");
   });
+});
+
+describe("the share name is read before it titles anything (security code review W-3)", () => {
+  it("the joined chat's title is the read name: a line break folds to a space", async () => {
+    vi.mocked(createMemberShareChat).mockClear();
+    const row = await askedShare();
+    await receiveRosterOnMember({
+      share: getShareByLocalId(row.localId)!,
+      signed: signed(row.shareId, 1, { name: "Agreement\nDraft two" }),
+      now: 5,
+    });
+    expect(vi.mocked(createMemberShareChat)).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Agreement Draft two" }),
+    );
+    expect(getShareByLocalId(row.localId)?.name).toBe("Agreement Draft two");
+  });
+
+  it.each(HOSTILE_SHARE_NAMES)(
+    "a later roster whose share name carries %s is refused and the old rows and name stand",
+    async (_label, name) => {
+      const row = await askedShare();
+      await receiveRosterOnMember({ share: getShareByLocalId(row.localId)!, signed: signed(row.shareId, 1), now: 5 });
+      const result = await receiveRosterOnMember({
+        share: getShareByLocalId(row.localId)!,
+        signed: signed(row.shareId, 2, { name, documents: [] }),
+        now: 6,
+      });
+      expect(result).toEqual({ ok: false, reason: "bad_roster" });
+      expect(getShareByLocalId(row.localId)).toMatchObject({ name: "Agreement", rosterNumber: 1 });
+      expect(listShareDocuments(row.localId).map((doc) => doc.filename)).toEqual(["agreement.md"]);
+    },
+  );
 });

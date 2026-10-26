@@ -14,6 +14,8 @@ import { listShareDocuments, setShareDocumentStateInTransaction } from "./store-
 import { bumpRosterNumberInTransaction } from "./store-roster.js";
 import type { ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
+import type { ShareRefusal } from "./types.js";
+import { readShareName, SHARE_NAME_RULE } from "./wire.js";
 
 /**
  * Apply a settings patch the caller has authorised for its class. Documents
@@ -24,7 +26,12 @@ export async function applyOwnedShareUpdate(
   patch: Omit<ShareUpdatePatch, "addTabs" | "agent">,
   by: "operator" | "agent",
   now: number,
-): Promise<{ ok: true; share: ShareRecord }> {
+): Promise<{ ok: true; share: ShareRecord } | ShareRefusal> {
+  // The members' reader of the name, before the row holds it (W-3).
+  const name = patch.name?.trim() ? readShareName(patch.name) : undefined;
+  if (name === null) {
+    return { ok: false, code: "invalid_settings", message: SHARE_NAME_RULE };
+  }
   const documents = listShareDocuments(share.localId);
   const ownerDocs = new Set(
     documents.filter((doc) => doc.addedByParticipantId === share.ownerParticipantId).map((doc) => doc.filename),
@@ -41,7 +48,6 @@ export async function applyOwnedShareUpdate(
       }
     }
     const expiresAt = patch.expiresInDays === undefined ? undefined : expiryFromDays(patch.expiresInDays, now);
-    const name = patch.name?.trim() ? patch.name.trim().slice(0, 200) : undefined;
     updateShareInTransaction(
       database,
       share.localId,

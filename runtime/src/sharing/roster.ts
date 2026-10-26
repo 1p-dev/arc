@@ -8,7 +8,8 @@
  * passes before a row moves, and it refuses `bad_roster` on any of: a bad
  * signature, another share's id, another owner key (finding 1), a member key
  * id that is not its key's digest or a participant id moved to another key
- * (finding 2), colliding member tags (finding 4), a filename the rule refuses
+ * (finding 2), a share name the peer-text rule refuses (W-3), colliding
+ * member tags (finding 4), a filename the rule refuses
  * or two that fold alike (finding 26), an `http:` address outside the test
  * mode (finding 22), or more than 50 members or 200 documents. Pure: no I/O.
  */
@@ -26,7 +27,7 @@ import {
   type ShareAgentFacts,
   type ShareProfile,
 } from "./types.js";
-import { readShareAddress, readShareProfile, type SignedShareRoster } from "./wire.js";
+import { readShareAddress, readShareName, readShareProfile, type SignedShareRoster } from "./wire.js";
 
 const RosterMemberSchema = Type.Object({
   participantId: Type.String(),
@@ -177,6 +178,12 @@ export function checkRosterBody(signed: SignedShareRoster, context: RosterCheckC
   if (!isShareUuid(raw.owner.participantId)) {
     return bad("owner_participant");
   }
+  // The share name is peer text like every other string on this wire (W-3):
+  // it titles the member's chat and every notice.
+  const name = readShareName(raw.name);
+  if (!name) {
+    return bad("share_name");
+  }
   const heldKeyByParticipant = new Map(context.held.map((row) => [row.participantId, row.keyId]));
   const heldParticipantByKey = new Map(context.held.map((row) => [row.keyId, row.participantId]));
   const participants = new Set<string>();
@@ -239,5 +246,5 @@ export function checkRosterBody(signed: SignedShareRoster, context: RosterCheckC
     }
     names.add(reading.nameKey);
   }
-  return { ok: true, body: { ...raw, members } };
+  return { ok: true, body: { ...raw, name, members } };
 }
