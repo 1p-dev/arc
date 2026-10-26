@@ -1,0 +1,194 @@
+/**
+ * A member's first roster through the real member route and the real chat
+ * path (the second live journey, engram/inbox/2026-10-26-sharing-live-journey-2.md).
+ *
+ * F3: on host.example.com every roster push answered 500, because the member's share
+ * chat was bound before its catalogue row existed ("chat catalogue row
+ * disappeared before binding"), so no member could ever join. The tests that
+ * should have caught it doubled `chat.js` or stubbed its target; nothing here
+ * does: the store entry, the transcript, the catalogue row and the title are
+ * the production writers over this test's state root and databases.
+ *
+ * Doubled: the operator bell registry (a spy, as the route's other tests do),
+ * the face fetch (a spy: it would call the owner's address) and the files
+ * hooks (core's seam, a spy).
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { A2aTestKeys } from "../../a2a/a2a.test-helpers.js";
+import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import { askOperator } from "../../channels/operator/registry.js";
+import { getChat, recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { clearConfigCache, loadConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import { resolveSessionGenerationIdentity } from "../../gateway/session-generation-identity.js";
+import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
+import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.lookup.js";
+import { workspaceCreate } from "../../workspaces/manager.js";
+import { fetchShareMemberFace } from "../faces.js";
+import { resetShareFilesHooksForTests, setShareFilesHooks } from "../files-hooks.js";
+import { buildRosterBody, signRoster } from "../roster.js";
+import { memberShareRow, shareUuid } from "../sharing.test-helpers.js";
+import { getShareByLocalId, insertShare } from "../store.js";
+import { startShareRouteHarness, type ShareRouteHarness } from "./share-route.test-helpers.js";
+
+vi.mock("../../channels/operator/registry.js", () => ({
+  askOperator: vi.fn(async () => ({
+    requestId: "bell",
+    token: "t",
+    notifiedChannels: [],
+    failedChannels: [],
+    deduplicated: false,
+  })),
+  cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock("../faces.js", () => ({ fetchShareMemberFace: vi.fn(async () => {}) }));
+
+const AGENT = "share-joiner";
+const SHARE_NAME = "Shareholders' Agreement";
+const OWNER_PID = shareUuid();
+const SELF_PID = shareUuid();
+
+let harness: ShareRouteHarness;
+let owner: A2aTestKeys;
+let askingChat: string;
+const onShareJoined = vi.fn(async () => {});
+
+beforeEach(async () => {
+  harness = await startShareRouteHarness();
+  setSessionsDbPathForTests(path.join(harness.env.directory, "sessions.db"));
+  harness.env.writeAgentsConfig([{ id: "main", default: true }, { id: AGENT }]);
+  clearConfigCache();
+  await workspaceCreate({
+    name: "joiner workspace",
+    localPath: path.join(harness.env.directory, "workspaces", AGENT),
+    agentId: AGENT,
+    projectLinkMode: "owner-managed",
+  });
+  owner = harness.newKeys();
+  // The chat the person asked from, made the ordinary way so a notice can land in it.
+  askingChat = `agent:${AGENT}:dashboard:${shareUuid()}`;
+  await recordExternalUserActivity({ sessionKey: askingChat, agentId: AGENT });
+  await ensureSessionInputTarget({ sessionKey: askingChat });
+  vi.mocked(askOperator).mockClear();
+  vi.mocked(fetchShareMemberFace).mockClear();
+  onShareJoined.mockClear();
+  setShareFilesHooks({ onShareJoined });
+});
+
+afterEach(async () => {
+  resetShareFilesHooksForTests();
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  await harness.dispose();
+  clearConfigCache();
+});
+
+function selfKeys(): { keyId: string; publicKey: string } {
+  const identity = loadA2aInstanceIdentity();
+  if (!identity.ok) {
+    throw new Error("no instance identity");
+  }
+  return { keyId: identity.identity.keyId, publicKey: identity.identity.publicKey };
+}
+
+function member(keys: { keyId: string; publicKey: string }, participantId: string, isOwner: boolean) {
+  return {
+    participantId,
+    keyId: keys.keyId,
+    publicKey: keys.publicKey,
+    address: isOwner ? "https://owner.example" : "https://member.example",
+    profile: { displayName: isOwner ? "Felix" : "Jake", installation: isOwner ? "mai" : "Legal" },
+    agent: { name: "Assistant" },
+    joinedAt: 1,
+    isOwner,
+  };
+}
+
+async function askedShare() {
+  const row = memberShareRow({
+    ownerKeyId: owner.keyId,
+    ownerPublicKey: owner.publicKey,
+    agentId: AGENT,
+    askedFromSessionKey: askingChat,
+  });
+  await insertShare(row);
+  return row;
+}
+
+/** The owner's push of roster `number`, signed and welcomed as the owner's sender sends it. */
+async function pushRoster(
+  row: Awaited<ReturnType<typeof askedShare>>,
+  number: number,
+  state: "active" | "ended" | "expired",
+) {
+  const signed = signRoster(
+    buildRosterBody({
+      shareId: row.shareId,
+      number,
+      state,
+      name: SHARE_NAME,
+      issuedAt: 1,
+      expiresAt: null,
+      ownerParticipantId: OWNER_PID,
+      ownerKeyId: owner.keyId,
+      members: [member(owner, OWNER_PID, true), member(selfKeys(), SELF_PID, false)],
+      documents: [{ filename: "agreement.md", state: "on" }],
+    }),
+    owner.privateKeyPem,
+  );
+  return await harness.post({
+    path: `/__a2a__/shares/${row.shareId}/roster`,
+    body: JSON.stringify({ v: 1, kind: "roster", roster: signed, welcome: { requestId: row.requestId } }),
+    signer: owner,
+  });
+}
+
+function storePathOf(sessionKey: string): string {
+  return resolveGatewaySessionStoreTarget({ cfg: loadConfig(), key: sessionKey, scanLegacyKeys: false }).storePath;
+}
+
+/** The share notices written into a chat's transcript, read from the file the production writer appended to. */
+async function shareNoticesIn(sessionKey: string): Promise<string[]> {
+  const storePath = storePathOf(sessionKey);
+  const sessionId = SessionStore.get(storePath, sessionKey)?.sessionId ?? "";
+  const file = resolveSessionGenerationIdentity({ sessionKey, sessionId, agentId: AGENT, storePath }).transcriptPath;
+  // The append is passive and in the chat's lane; wait for it rather than for a fixed time.
+  await vi.waitFor(() => expect(fs.readFileSync(file, "utf8")).toContain("share-notice"), { timeout: 5_000 });
+  return fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.includes('"share-notice"'));
+}
+
+describe("a member's first roster creates its share chat through the real chat path (the second live journey, F3)", () => {
+  it("answers 200 and the share is active in a new chat of the agent, catalogued and titled with the share's name", async () => {
+    const row = await askedShare();
+    const reply = await pushRoster(row, 1, "active");
+    expect(reply.status, reply.body).toBe(200);
+    expect(JSON.parse(reply.body)).toMatchObject({ ok: true, accepted: 1 });
+
+    const share = getShareByLocalId(row.localId);
+    expect(share).toMatchObject({ state: "active", rosterNumber: 1, name: SHARE_NAME, selfParticipantId: SELF_PID });
+    const sessionKey = share?.localSessionKey ?? "";
+    expect(sessionKey).toMatch(new RegExp(`^agent:${AGENT}:dashboard:[0-9a-f-]{36}$`));
+    expect(sessionKey).not.toBe(askingChat);
+
+    // The store entry and the catalogue row name the same generation, and both carry the title.
+    const entry = SessionStore.get(storePathOf(sessionKey), sessionKey);
+    expect(entry?.sessionId).toBeTruthy();
+    const catalogued = getChat(sessionKey);
+    expect(catalogued).toMatchObject({ sessionId: entry?.sessionId, agentId: AGENT, title: SHARE_NAME });
+
+    // The joined line lands in the new chat and in the chat the ask came from.
+    expect((await shareNoticesIn(sessionKey)).filter((line) => line.includes("Joined a share"))).toHaveLength(1);
+    expect((await shareNoticesIn(askingChat)).filter((line) => line.includes("Joined a share"))).toHaveLength(1);
+    expect(vi.mocked(askOperator)).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupeKey: `share-joined:${row.shareId}` }),
+    );
+    expect(onShareJoined).toHaveBeenCalledWith({ shareLocalId: row.localId, sessionKey });
+  });
+});

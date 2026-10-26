@@ -3,8 +3,19 @@
  * share, made through the ordinary creation path and titled with the share's
  * name before any entry is written in it, so the first notice lands in a chat
  * the person can already see by name.
+ *
+ * The ordinary path for a chat an external party brings into being is two
+ * steps, as an A2A hosted conversation (`a2a/conversation/local-chat.ts`) and a
+ * stranger's telephone call (`voice/telephony/chat.ts`) take them: the
+ * catalogue row first (`recordExternalUserActivity`), then the store entry and
+ * transcript bound to it (`ensureSessionInputTarget`, which requires that row
+ * and rolls its own write back when the binding fails). Without the row the
+ * binding answered "chat catalogue row disappeared before binding", the first
+ * roster's join threw, and no member could ever join (the second live journey,
+ * F3, engram/inbox/2026-10-26-sharing-live-journey-2.md).
  */
 
+import { recordExternalUserActivity } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { ensureSessionInputTarget } from "../gateway/session-input-target.js";
@@ -12,11 +23,13 @@ import { resolveGatewaySessionStoreTarget } from "../gateway/session-utils.looku
 import { buildDashboardSessionKey } from "../sessions/dashboard-session-key.js";
 
 export type ShareChatDeps = {
+  recordExternalUserActivity: (params: { sessionKey: string; agentId: string }) => Promise<unknown>;
   ensureTarget: (sessionKey: string) => Promise<{ sessionKey: string }>;
   setTitle: (sessionKey: string, title: string) => Promise<void>;
 };
 
 const DEFAULT_DEPS: ShareChatDeps = {
+  recordExternalUserActivity: (params) => recordExternalUserActivity(params),
   ensureTarget: (sessionKey) => ensureSessionInputTarget({ sessionKey }),
   setTitle: async (sessionKey, title) => {
     const target = resolveGatewaySessionStoreTarget({ cfg: loadConfig(), key: sessionKey, scanLegacyKeys: false });
@@ -24,13 +37,16 @@ const DEFAULT_DEPS: ShareChatDeps = {
   },
 };
 
-/** Make the chat and title it; answers its key. */
+/** Make the chat (its catalogue row, then its entry) and title it; answers its key. */
 export async function createMemberShareChat(
   params: { agentId: string; title: string },
-  deps: ShareChatDeps = DEFAULT_DEPS,
+  deps: Partial<ShareChatDeps> = {},
 ): Promise<string> {
-  const ensured = await deps.ensureTarget(buildDashboardSessionKey(params.agentId));
+  const resolved: ShareChatDeps = { ...DEFAULT_DEPS, ...deps };
+  const sessionKey = buildDashboardSessionKey(params.agentId);
+  await resolved.recordExternalUserActivity({ sessionKey, agentId: params.agentId });
+  const ensured = await resolved.ensureTarget(sessionKey);
   const title = params.title.trim() || "Shared";
-  await deps.setTitle(ensured.sessionKey, title);
+  await resolved.setTitle(ensured.sessionKey, title);
   return ensured.sessionKey;
 }

@@ -48,7 +48,15 @@ export async function startShareRouteHarness(): Promise<ShareRouteHarness> {
         res.writeHead(404);
         res.end();
       }
-    })();
+    })().catch(() => {
+      // A handler that throws answers 500, as the gateway's plugin route does
+      // ("plugin http route failed"), so a test sees the live symptom at once
+      // instead of a request that never ends.
+      if (!res.headersSent) {
+        res.writeHead(500);
+      }
+      res.end();
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
