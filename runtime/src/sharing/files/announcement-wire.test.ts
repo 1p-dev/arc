@@ -83,10 +83,18 @@ describe("send announcement wire", () => {
     });
   });
 
-  it("a size over 64 MiB is too_large", () => {
-    expect(parseShareSendAnnouncement(sampleAnnouncement({ size: SHARE_DOCUMENT_MAX_BYTES + 1 }))).toEqual({
+  it("a size over 64 MiB is too_large, naming what the body declared so the receiving agent can be told", () => {
+    const body = sampleAnnouncement({ size: SHARE_DOCUMENT_MAX_BYTES + 1 });
+    expect(parseShareSendAnnouncement(body)).toEqual({
       ok: false,
       reason: "too_large",
+      declared: {
+        sendId: body.sendId,
+        filename: body.filename,
+        size: SHARE_DOCUMENT_MAX_BYTES + 1,
+        sha256: body.sha256,
+        builtOnSha256: body.builtOnSha256,
+      },
     });
   });
 

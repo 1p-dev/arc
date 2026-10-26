@@ -48,7 +48,15 @@ function safeCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-export type AnnouncementReading = { ok: true; value: ShareSendAnnouncement } | { ok: false; reason: ShareWireRefusal };
+/** What a refused body declared, read only far enough to name it to the receiving agent. */
+export type DeclaredShareSend = Pick<
+  ShareSendAnnouncement,
+  "sendId" | "filename" | "size" | "sha256" | "builtOnSha256"
+>;
+
+export type AnnouncementReading =
+  | { ok: true; value: ShareSendAnnouncement }
+  | { ok: false; reason: ShareWireRefusal; declared?: DeclaredShareSend };
 
 const BAD_BODY: AnnouncementReading = { ok: false, reason: "bad_body" };
 
@@ -72,15 +80,27 @@ export function parseShareSendAnnouncement(
   if (!safeCount(body.size)) {
     return BAD_BODY;
   }
-  if (body.size > SHARE_DOCUMENT_MAX_BYTES) {
-    return { ok: false, reason: "too_large" };
-  }
   if (typeof body.sha256 !== "string" || !SHA256.test(body.sha256)) {
     return BAD_BODY;
   }
   const builtOn = body.builtOnSha256;
   if (builtOn !== null && (typeof builtOn !== "string" || !SHA256.test(builtOn))) {
     return BAD_BODY;
+  }
+  if (body.size > SHARE_DOCUMENT_MAX_BYTES) {
+    // The receiving agent is told the file was too big (group 3 ruling), so
+    // the refusal carries what the body declared, each field already read.
+    return {
+      ok: false,
+      reason: "too_large",
+      declared: {
+        sendId: body.sendId,
+        filename: filename.filename,
+        size: body.size,
+        sha256: body.sha256,
+        builtOnSha256: builtOn,
+      },
+    };
   }
   if (typeof body.newDocument !== "boolean" || typeof body.note !== "string") {
     return BAD_BODY;

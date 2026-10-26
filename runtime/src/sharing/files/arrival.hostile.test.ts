@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { insertReceivedSend, updateShareSend } from "../sends.js";
+import { insertReceivedSend, listShareSendRows, updateShareSend } from "../sends.js";
 import { findShareDocumentByName, insertShareDocumentInTransaction } from "../store-documents.js";
 import { getShareRosterMember } from "../store-roster.js";
 import type { ShareRosterMember } from "../store-rows.js";
 import { runShareTransaction } from "../store.js";
+import { SHARE_DOCUMENT_MAX_BYTES } from "../types.js";
 import { receiveShareSend } from "./arrival.js";
 import {
   MEMBER_ID,
@@ -91,6 +92,30 @@ describe("arrival, hostile (findings 10 and 26, L8)", () => {
     expect((world.effects.entries[0]?.data as { event: string } | undefined)?.event).toBe("refused");
   });
 
+  it("a declared size over 64 MiB is refused too_large, nothing is accepted, and the transcript carries the refused share-announcement naming the sender as a foreign agent", async () => {
+    world = await setupShareFilesWorld();
+    const size = SHARE_DOCUMENT_MAX_BYTES + 1;
+    const announced = memberAnnouncement(world);
+    const body: Record<string, unknown> = {
+      ...announced.body,
+      size,
+      offer: { ...(announced.body.offer as object), totalBytes: size },
+    };
+    expect(await receiveShareSend({ share: world.share(), sender: member(), body })).toEqual({
+      ok: false,
+      reason: "too_large",
+    });
+    expect(accepts()).toEqual([]);
+    expect(listShareSendRows(world.share().localId)).toEqual([]);
+    expect(world.effects.entries).toHaveLength(1);
+    const refusal = world.effects.entries[0] as { text: string; data: { event: string; sendId: string } };
+    expect(refusal.data).toMatchObject({ event: "refused", sendId: body.sendId });
+    expect(refusal.text).toContain('"agreement.md"');
+    expect(refusal.text).toContain(`${size} bytes`);
+    expect(refusal.text).toContain("64 MiB");
+    expect(refusal.text).toContain("foreign agent");
+  });
+
   it.each([
     ["the same name added by another", { filename: "agreement.md", newDocument: true }],
     ["another spelling of a held name", { filename: "Agreement.md", newDocument: true }],
@@ -150,3 +175,4 @@ describe("a document named incoming (the share's incoming folder)", () => {
     expect(accepts()).toEqual([]);
   });
 });
+

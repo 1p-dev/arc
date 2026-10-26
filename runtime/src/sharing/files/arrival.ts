@@ -30,9 +30,9 @@ import { shareCopyPath } from "../paths.js";
 import { insertReceivedSend, updateShareSend } from "../sends.js";
 import { findShareDocumentByName, insertMemberShareDocument, listShareDocuments } from "../store-documents.js";
 import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
-import { SHARE_MAX_DOCUMENTS, type ShareWireRefusal } from "../types.js";
+import { SHARE_DOCUMENT_MAX_BYTES, SHARE_MAX_DOCUMENTS, type ShareWireRefusal } from "../types.js";
 import { composeShareAnnouncementEntry } from "./announcement-entry.js";
-import { parseShareSendAnnouncement, type ShareSendAnnouncement } from "./announcement-wire.js";
+import { parseShareSendAnnouncement, type DeclaredShareSend, type ShareSendAnnouncement } from "./announcement-wire.js";
 import { writeShareChatChain } from "./budget-store.js";
 import { shareFilesConsumer } from "./consumer-instance.js";
 import { shareFilesDeps } from "./deps.js";
@@ -141,7 +141,7 @@ async function admitBytes(
 async function writeRefusalEntry(
   share: ShareRecord,
   sender: ShareRosterMember,
-  send: ShareSendAnnouncement,
+  send: DeclaredShareSend,
   capNote: string,
 ) {
   if (!share.localSessionKey) {
@@ -191,6 +191,14 @@ export async function receiveShareSend(
     allowLoopbackHttp: consumer?.shared()?.allowLoopbackHttp ?? false,
   });
   if (!parsed.ok) {
+    if (parsed.declared) {
+      await writeRefusalEntry(
+        share,
+        sender,
+        parsed.declared,
+        `it declares ${parsed.declared.size} bytes, more than the ${SHARE_DOCUMENT_MAX_BYTES / (1024 * 1024)} MiB a shared document may be`,
+      );
+    }
     return { ok: false, reason: parsed.reason };
   }
   const send = parsed.value;
