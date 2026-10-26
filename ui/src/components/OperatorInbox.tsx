@@ -80,6 +80,10 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
+import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInboxSection";
+import { withoutShareRequestBellRows } from "@/components/sharing/share-bell";
+import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
+import { chatPathForSessionKey } from "@/lib/chat-routes";
 
 /**
  * A notice (operator_notify): closed as soon as it is sent, because nothing
@@ -432,8 +436,8 @@ export default function OperatorInbox() {
     offset: 0,
   });
   const {
-    requests: pendingRequests,
-    notices: unreadNotices = NO_NOTICES,
+    requests: allPendingRequests,
+    notices: allUnreadNotices = NO_NOTICES,
     respond: respondToRequest,
     cancel: cancelRequest,
     markNoticesRead,
@@ -441,6 +445,20 @@ export default function OperatorInbox() {
     finaliseAction,
     releaseAction,
   } = useOperatorRequests({ status: "pending", limit: 50, includeUnreadNotices: true });
+  // Join requests (planning/shared-documents D6): their own section, first and at
+  // once. A share's bell row stands for the requests that section already shows,
+  // so it is left out of the generic list and never offers a generic answer.
+  const { requests: shareJoinRequests } = useShareJoinRequests();
+  const refreshShareRequests = useRefreshShares(null);
+  const shareJoinShareIds = useMemo(() => new Set(shareJoinRequests.map((request) => request.shareId)), [shareJoinRequests]);
+  const pendingRequests = useMemo(
+    () => withoutShareRequestBellRows(allPendingRequests, shareJoinShareIds),
+    [allPendingRequests, shareJoinShareIds],
+  );
+  const unreadNotices = useMemo(
+    () => withoutShareRequestBellRows(allUnreadNotices, shareJoinShareIds),
+    [allUnreadNotices, shareJoinShareIds],
+  );
   // Notices marked read by opening the bell stay listed until it closes, so
   // opening it clears the badge without whisking away what it was opened for.
   const [heldNotices, setHeldNotices] = useState<OperatorRequest[]>(NO_NOTICES);
@@ -544,7 +562,7 @@ export default function OperatorInbox() {
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const siteAssistRequests = pendingRequests.filter(isSiteAssistNudge);
   const effectiveUnread =
-    activeMessages.length + pendingRequests.length + unreadNotices.length + execApprovals.length;
+    activeMessages.length + pendingRequests.length + unreadNotices.length + execApprovals.length + shareJoinRequests.length;
   const bellRequests = useMemo(() => [...pendingRequests, ...shownNotices], [pendingRequests, shownNotices]);
   const notificationGroups = useMemo(
     () => groupNotificationsByProject(bellRequests, messages, projects),
@@ -584,12 +602,14 @@ export default function OperatorInbox() {
     replyRequests.length +
     siteAssistRequests.length +
     criticalNoticeCount +
-    execApprovals.length;
+    execApprovals.length +
+    shareJoinRequests.length;
   const notificationKeys = [
     ...activeMessages.map((message) => `message:${message.id}`),
     ...pendingRequests.map((request) => `request:${request.id}`),
     ...unreadNotices.map((notice) => `notice:${notice.id}`),
     ...execApprovals.map((approval) => `approval:${approval.id}`),
+    ...shareJoinRequests.map((request) => `share-request:${request.requestId}`),
   ];
   const hasUnseenNotifications = notificationKeys.some(
     (key) => !acknowledgedNotificationKeys.has(key),
@@ -601,9 +621,10 @@ export default function OperatorInbox() {
 
     // Opening the bell reads its notices: the badge stops counting them now,
     // and they stay in the list until the bell closes.
-    if (unreadNotices.length > 0) {
+    if (allUnreadNotices.length > 0) {
       setHeldNotices(unreadNotices.map((notice) => ({ ...notice, unread: false })));
-      readNotices(unreadNotices.map((notice) => notice.id));
+      // The share bell rows too: the Join requests section is where they were read.
+      readNotices(allUnreadNotices.map((notice) => notice.id));
     }
 
     setAcknowledgedNotificationKeys((current) => {
@@ -1108,6 +1129,14 @@ export default function OperatorInbox() {
           />
         </div>
         <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">
+          <ShareRequestsInboxSection
+            requests={shareJoinRequests}
+            onAnswered={refreshShareRequests}
+            onOpenChat={(sessionKey) => {
+              setOpen(false);
+              navigate(chatPathForSessionKey(sessionKey));
+            }}
+          />
           {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
             <section className="border-b border-border">
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
@@ -1269,7 +1298,8 @@ export default function OperatorInbox() {
           ) : null}
           {notificationGroups.length === 0 &&
           execApprovals.length === 0 &&
-          expiredExecApprovals.length === 0 ? (
+          expiredExecApprovals.length === 0 &&
+          shareJoinRequests.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
           ) : (
             notificationGroups.map((group) => (

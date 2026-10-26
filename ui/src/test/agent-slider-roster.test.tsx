@@ -45,6 +45,14 @@ async function face(participantId = memberRow().participantId as string): Promis
   });
 }
 
+function popupShown(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const found = document.querySelector<HTMLElement>("[data-share-face-popup]");
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+}
+
 beforeEach(() => {
   resetSharesStoreForTest();
   vi.stubGlobal("PointerEvent", MouseEvent);
@@ -90,7 +98,7 @@ describe("the roster faces", () => {
   it("Turn off clears Always for that sender on that share", async () => {
     setup([shareRow()], [{ shareId: SHARE_ID, senderKey: "key-jake" }]);
     fireEvent.click((await face()).closest("button") as HTMLElement);
-    const popup = await waitFor(() => document.querySelector<HTMLElement>("[data-share-face-popup]") as HTMLElement);
+    const popup = await popupShown();
     expect(popup.textContent).toContain("Wakes this chat: on");
     await act(async () => {
       fireEvent.click(within(popup).getByRole("button", { name: "Turn off" }));
@@ -109,19 +117,19 @@ describe("the roster faces", () => {
       }),
     ]);
     fireEvent.click((await face()).closest("button") as HTMLElement);
-    let popup = await waitFor(() => document.querySelector<HTMLElement>("[data-share-face-popup]") as HTMLElement);
+    let popup = await popupShown();
     expect(within(popup).queryByText("Owner")).toBeNull();
     cleanup();
     setup([shareRow({ role: "member", members: [memberRow({ participantId: SAM_PID, displayName: "Sam", isOwner: true })] })]);
     fireEvent.click((await face(SAM_PID)).closest("button") as HTMLElement);
-    popup = await waitFor(() => document.querySelector<HTMLElement>("[data-share-face-popup]") as HTMLElement);
+    popup = await popupShown();
     expect(within(popup).getByText("Owner")).toBeTruthy();
   });
 
   it("with two shares the popup names the share", async () => {
     setup([shareRow(), shareRow({ shareId: OTHER_SHARE_ID, name: "Board", members: [memberRow({ participantId: SAM_PID, displayName: "Sam" })] })]);
     fireEvent.click((await face(SAM_PID)).closest("button") as HTMLElement);
-    const popup = await waitFor(() => document.querySelector<HTMLElement>("[data-share-face-popup]") as HTMLElement);
+    const popup = await popupShown();
     expect(popup.textContent).toContain("In Board");
   });
 
