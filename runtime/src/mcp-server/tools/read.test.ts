@@ -314,6 +314,27 @@ describe("decisions_list", () => {
     expect(idle.text).toContain("No new decisions.");
   });
 
+  it("leaves out a bell that expects no reply, which is not a decision, and still moves the cursor past it", async () => {
+    const { ctx } = fakeContext({
+      "operator.listRequests": {
+        requests: [
+          request("bell", "2026-09-23T10:02:00.000Z", { expectReply: false }),
+          request("asked", "2026-09-23T10:01:00.000Z", { expectReply: true }),
+          request("before-the-column", "2026-09-23T10:00:00.000Z"),
+        ],
+      },
+    });
+    const result = await tool("decisions_list").run(ctx, {});
+    const structured = result.structured as { decisions: Array<{ id: string }>; cursor: string };
+    expect(structured.decisions.map((decision) => decision.id)).toEqual(["asked", "before-the-column"]);
+    expect(result.text).not.toContain("bell");
+    const forward = fakeContext({ "operator.listRequests": { requests: [] } });
+    await tool("decisions_list").run(forward.ctx, { after: structured.cursor });
+    expect(forward.call.mock.calls[0][1]).toMatchObject({
+      after: { createdAt: "2026-09-23T10:02:00.000Z", id: "bell" },
+    });
+  });
+
   it("refuses a cursor it did not hand out", async () => {
     const { ctx, call } = fakeContext({ "operator.listRequests": { requests: [] } });
     for (const after of [

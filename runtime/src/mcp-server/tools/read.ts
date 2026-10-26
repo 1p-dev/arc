@@ -324,6 +324,8 @@ type OperatorRequestRow = {
   createdAt: string;
   deadline?: string;
   projectId?: string;
+  /** False for a notice or a bell, which nothing waits on (absent on rows stored before the column). */
+  expectReply?: boolean;
 };
 
 /** The request list's cursor (`createdAt` and `id`) as one opaque string. */
@@ -388,16 +390,21 @@ const decisionsList = defineMcpTool({
       ...(after ? { after } : {}),
     });
     const requests = payload.requests ?? [];
-    const decisions = requests.map((request) => ({
-      id: request.id,
-      question: clip(request.question, "question"),
-      ...(request.context?.trim() ? { context: clip(request.context.trim(), "context") } : {}),
-      ...(describeSource(request.source) ? { from: describeSource(request.source) } : {}),
-      ...(request.urgency ? { urgency: request.urgency } : {}),
-      createdAt: request.createdAt,
-      ...(request.deadline ? { deadline: request.deadline } : {}),
-      ...(request.projectId ? { project: request.projectId } : {}),
-    }));
+    // A bell that expects no reply (a share join, a wake, a notice) is not a
+    // decision: answering one is refused not_a_question, so it is never listed.
+    // The cursor still moves past it, below, so a page of bells never sticks.
+    const decisions = requests
+      .filter((request) => request.expectReply !== false)
+      .map((request) => ({
+        id: request.id,
+        question: clip(request.question, "question"),
+        ...(request.context?.trim() ? { context: clip(request.context.trim(), "context") } : {}),
+        ...(describeSource(request.source) ? { from: describeSource(request.source) } : {}),
+        ...(request.urgency ? { urgency: request.urgency } : {}),
+        createdAt: request.createdAt,
+        ...(request.deadline ? { deadline: request.deadline } : {}),
+        ...(request.projectId ? { project: request.projectId } : {}),
+      }));
     // Newest first without a cursor, oldest first with one: either way the
     // next cursor is the newest decision seen, or the one passed in.
     const newest = after ? requests.at(-1) : requests[0];
