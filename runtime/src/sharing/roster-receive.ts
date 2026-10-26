@@ -277,12 +277,38 @@ export async function receiveShareRefusal(share: ShareRecord, requestId: string,
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.askedFromSessionKey });
 }
 
+/**
+ * The last pull per share (security code review W-1): when a pull within the
+ * last minute answered a number not above the one held, a body claiming a
+ * newer roster is a lie or a race, and pulling again would let one member spend
+ * this instance's request allowance at the owner and make the owner answer its
+ * whole roster for every body. In memory, as presence's coalescing is.
+ */
+const ROSTER_PULL_MEMO_MS = 60_000;
+const lastPullByShare = new Map<string, { pulledAt: number; answered: number }>();
+
+function pulledRecently(share: ShareRecord, now: number): boolean {
+  const last = lastPullByShare.get(share.localId);
+  if (!last) {
+    return false;
+  }
+  if (now - last.pulledAt >= ROSTER_PULL_MEMO_MS || now < last.pulledAt) {
+    lastPullByShare.delete(share.localId);
+    return false;
+  }
+  return last.answered <= share.rosterNumber;
+}
+
 /** Ask the owner for the roster it holds (finding 3); applies the answer as a push. */
 export async function pullRosterFromOwner(shareLocalId: string, now: number): Promise<RosterReceiveResult | null> {
   const share = getShareByLocalId(shareLocalId);
   if (!share || share.role !== "member" || share.state !== "active" || !share.ownerParticipantId) {
     return null;
   }
+  if (pulledRecently(share, now)) {
+    return { ok: true, accepted: share.rosterNumber };
+  }
+  lastPullByShare.set(share.localId, { pulledAt: now, answered: share.rosterNumber });
   const result = await postShareVerb(share.localId, share.ownerParticipantId, "roster", {
     v: SHARE_WIRE_VERSION,
     kind: "pull",
@@ -296,5 +322,9 @@ export async function pullRosterFromOwner(shareLocalId: string, now: number): Pr
   if (!verb.ok || verb.value.kind !== "roster") {
     return { ok: false, reason: "bad_roster" };
   }
-  return await receiveRosterOnMember({ share, signed: verb.value.roster, now });
+  const received = await receiveRosterOnMember({ share, signed: verb.value.roster, now });
+  if (received.ok) {
+    lastPullByShare.set(share.localId, { pulledAt: now, answered: received.accepted });
+  }
+  return received;
 }
