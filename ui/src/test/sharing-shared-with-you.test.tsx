@@ -24,6 +24,8 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
 
+import type { ReactNode } from "react";
+import { toast } from "sonner";
 import Connections from "@/pages/Connections";
 
 function memberShare(overrides: Record<string, unknown>) {
@@ -108,6 +110,28 @@ describe("Shared with you", () => {
     await waitFor(() =>
       expect(h.request.mock.calls.find((call) => call[0] === "shares.leave")?.[1]).toEqual({ shareId: "share_theirs" }),
     );
+  });
+
+  it("an owner's share name is literal text inside bdi on the row and in the Leave dialog", async () => {
+    // The owner chose the name: a right-to-left override in it must not turn
+    // the question the person confirms round (sharing security review item 19).
+    const name = "\u202Etcartnoc ruoY";
+    shares = [memberShare({ name })];
+    renderTab();
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_theirs"]')).not.toBeNull());
+    const row = document.querySelector('[data-share-row="share_theirs"]') as HTMLElement;
+    expect([...row.querySelectorAll("bdi")].map((node) => node.textContent)).toContain(name);
+    fireEvent.click(within(row).getByRole("button", { name: /Leave/ }));
+    const ask = await screen.findByRole("alertdialog");
+    const title = within(ask).getByRole("heading");
+    expect(title.querySelector("bdi")?.textContent).toBe(name);
+    expect(title.textContent).toBe(`Leave ${name}?`);
+    fireEvent.click(within(ask).getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled());
+    const said = vi.mocked(toast.success).mock.calls.at(-1)?.[0] as ReactNode;
+    expect(typeof said).not.toBe("string");
+    const { container } = render(<>{said}</>);
+    expect(container.querySelector("bdi")?.textContent).toBe(name);
   });
 
   it("lists nothing it owns here", async () => {

@@ -5,6 +5,7 @@ import { Inbox, LogOut, MessageSquare } from "lucide-react";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
+import { PeerText } from "@/components/sharing/PeerText";
 import type { ShareView } from "@/components/sharing/share-types";
 import { useGateway } from "@/gateway/hooks";
 import { leaveShare, shareErrorCode } from "@/gateway/sharesApi";
@@ -46,7 +47,13 @@ export function SharesWithYouSection({
             action: "Stop asking",
           }
         : {
-            title: `Leave ${share.name}?`,
+            // The share name is the owner's choice: inside PeerText's `<bdi>`, an
+            // override in it cannot turn the question round (sharing review item 19).
+            title: (
+              <>
+                Leave <PeerText value={share.name} clip={false} />?
+              </>
+            ),
             description: "Its owner and the others in it are told, and nothing more crosses to or from this installation.",
             action: "Leave",
           },
@@ -54,7 +61,15 @@ export function SharesWithYouSection({
     if (!go) return;
     try {
       await leaveShare(gateway, share.shareId);
-      toast.success(share.state === "asked" ? "Your ask is withdrawn." : `Left ${share.name}.`);
+      toast.success(
+        share.state === "asked" ? (
+          "Your ask is withdrawn."
+        ) : (
+          <>
+            Left <PeerText value={share.name} clip={false} />.
+          </>
+        ),
+      );
       await onChanged();
       heading.current?.focus();
     } catch (error) {
@@ -83,7 +98,11 @@ export function SharesWithYouSection({
                 data-share-state={share.state}
               >
                 <div className="min-w-0">
-                  {asked ? null : <p className="truncate text-sm font-medium text-foreground">{share.name}</p>}
+                  {asked ? null : (
+                    <p className="truncate text-sm font-medium text-foreground">
+                      <PeerText value={share.name} />
+                    </p>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {asked ? shareStateWords(share) : `Shared by ${by} · ${shareStateWords(share)}`}
                   </p>

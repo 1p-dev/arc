@@ -28,7 +28,9 @@ import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
  * be undone afterwards.
  */
 export type ConfirmQuestion = {
-  title: string;
+  /** A node, so a string another instance chose sits inside `PeerText` and
+   *  cannot reorder the question around it. */
+  title: ReactNode;
   description: string;
   /** The verb on the button that goes ahead. Names the act, never "OK". */
   action: string;
