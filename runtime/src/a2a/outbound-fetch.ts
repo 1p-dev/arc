@@ -151,7 +151,9 @@ export type A2aOutboundDestination = {
    * It opens the LOCAL NETWORK, the private IPv4 ranges and nothing else, by
    * a literal OR by a name whose every answer is public or on it, and it never
    * opens loopback (`localhost` included), link-local, carrier-grade NAT,
-   * unique-local IPv6 or a metadata address. The name case is the one that matters: two instances behind one
+   * unique-local IPv6 or a metadata address. A name with any answer on the
+   * local network is called on the local network ONLY: its public answers are
+   * dropped from the pin (see `a2aOutboundRoute`). The name case is the one that matters: two instances behind one
    * router is the ordinary home and office case, and there the second one's
    * public name resolves inward (split-horizon DNS on a NAS), which the literal
    * rule refuses whoever vouched. The answers are checked in the guard's own
@@ -400,9 +402,20 @@ export function a2aOutboundFetchPolicy(destination: A2aOutboundDestination): Ssr
  * checks are skipped for that one host, and THE RESOLVER BELOW IS THE CHECK:
  * every answer must be public or on the local network, or the call is refused
  * with the guard's own error before a socket exists. The guard pins the
- * connection to exactly the answers checked here. Handing the policy alone to
+ * connection to exactly the answers returned here. Handing the policy alone to
  * a guard would open the host to any address, which is why
  * `a2aOutboundFetchPolicy` never returns it.
+ *
+ * AN INWARD NAME IS CALLED INWARD ONLY (the Fable review of the LAN reach,
+ * LAN-1). When any answer is on the local network, only those answers are
+ * returned and every public one is dropped. Pinning a mixed set such as
+ * [10.0.0.5, 203.0.113.7] let Node's happy-eyeballs fall back from a refused
+ * private port to the public address, so a peer that controls its name's DNS
+ * learned from every share call whether a port on this instance's LAN was
+ * open: a one-bit port scan, reproduced by the review with raw TCP listeners.
+ * A name answering only public addresses is returned as it was. An
+ * IPv4-mapped IPv6 answer (`::ffff:10.0.0.7`) is judged as the IPv4 address
+ * it carries, so it counts as on the local network and is kept as resolved.
  *
  * `resolve` is the lookup underneath, for a test that plays DNS; it is wrapped,
  * never trusted.
@@ -418,7 +431,7 @@ export function a2aOutboundRoute(
   }
   const checked = async (hostname: string) => {
     const answers = await resolve(hostname, { all: true });
-    let inward = false;
+    const inward: typeof answers = [];
     for (const answer of answers) {
       if (!isPrivateIpAddress(answer.address)) {
         continue;
@@ -426,14 +439,15 @@ export function a2aOutboundRoute(
       if (!isOpenableLiteral(answer.address.toLowerCase(), "lan")) {
         throw new SsrFBlockedError("Blocked: resolves to an address the local network's opening does not cover");
       }
-      inward = true;
+      inward.push(answer);
     }
-    if (inward) {
-      // One line per call that the opening carried, by host and never by address
-      // (the guard's audit line is the one place an address is written down).
-      log.info(`evt=a2a-outbound-lan-name host=${hostname}`);
+    if (inward.length === 0) {
+      return answers;
     }
-    return answers;
+    // One line per call that the opening carried, by host and never by address
+    // (the guard's audit line is the one place an address is written down).
+    log.info(`evt=a2a-outbound-lan-name host=${hostname}`);
+    return inward;
   };
   // The guard calls its resolver one way only, `lookup(name, { all: true })`
   // (`resolvePinnedHostnameWithPolicy`), which is the overload `checked` is.

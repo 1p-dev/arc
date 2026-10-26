@@ -523,7 +523,40 @@ describe("the local network's reach, which sharing alone asks for (LOG.md 2026-1
     await expect(resolveThrough(lan("https://1p.example"), "192.168.1.20")).resolves.toMatchObject({
       addresses: ["192.168.1.20"],
     });
-    await expect(resolveThrough(lan("https://1p.example"), "93.184.216.34", "10.0.0.7")).resolves.toBeTruthy();
+    await expect(resolveThrough(lan("https://1p.example"), "93.184.216.34", "10.0.0.7")).resolves.toMatchObject({
+      addresses: ["10.0.0.7"],
+    });
+  });
+
+  it("calls an inward name inward only: every public answer beside a private one leaves the pin (Fable review, LAN-1)", async () => {
+    // A mixed pin let happy-eyeballs fall back from a refused LAN port to the
+    // public address, a one-bit port scan of this LAN for the name's owner.
+    for (const [answers, kept] of [
+      [["93.184.216.34", "10.0.0.7"], ["10.0.0.7"]],
+      [["10.0.0.7", "93.184.216.34"], ["10.0.0.7"]],
+      [["93.184.216.34", "::ffff:10.0.0.7"], ["::ffff:10.0.0.7"]],
+      [
+        ["2606:2800:220:1::1", "192.168.1.20", "8.8.8.8", "10.0.0.7"],
+        ["192.168.1.20", "10.0.0.7"],
+      ],
+    ]) {
+      const pinned = await resolveThrough(lan("https://1p.example"), ...answers);
+      expect(pinned.addresses, answers.join(",")).toEqual(kept);
+      // The pin the socket takes, asked the way undici's connector asks it.
+      const all = await new Promise<Array<{ address: string }>>((resolve, reject) =>
+        pinned.lookup("1p.example", { all: true }, (error, addresses) =>
+          error ? reject(error) : resolve(addresses as unknown as Array<{ address: string }>),
+        ),
+      );
+      expect(
+        all.map((entry) => entry.address),
+        answers.join(","),
+      ).toEqual(kept);
+    }
+    // A name answering only public addresses is pinned as it answered.
+    await expect(
+      resolveThrough(lan("https://1p.example"), "93.184.216.34", "2606:2800:220:1::1"),
+    ).resolves.toMatchObject({ addresses: ["93.184.216.34", "2606:2800:220:1::1"] });
   });
 
   it("still refuses a name that resolves to loopback, link-local, carrier-grade NAT, unique-local IPv6 or a metadata address", async () => {
