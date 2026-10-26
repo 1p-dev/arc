@@ -1229,6 +1229,39 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     expect(appended.filter((entry) => entry.data.event === "routed")).toEqual([]);
   });
 
+  it("respondToOperatorRequest on a no-reply row answers not_a_question, the row stays pending and no turn is delivered", async () => {
+    // Sharing security review, finding 12: the join-request bell is a pending
+    // row with `expectReply: false`. Answering it over the RPC or MCP's
+    // `decision_answer` used to mark it answered and wake the owner's agent
+    // with a turn saying the join was approved, though only
+    // `shares.requests.answer` decides a join.
+    const bell = await askOperator({
+      question: "Someone asks to join a share.",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      channels: ["telegram"],
+      expectReply: false,
+      dedupeKey: "share-request:share-1",
+    });
+
+    const refused = await respondToOperatorRequest({ requestId: bell.requestId, answer: "approve", via: "mcp" });
+
+    expect(refused).toEqual({ ok: false, sourceHandled: false, error: "not_a_question" });
+    expect(getOperatorRequest(bell.requestId)).toMatchObject({ status: "pending" });
+    expect(getOperatorRequest(bell.requestId)?.answeredAt).toBeFalsy();
+    expect(delivered).toEqual([]);
+
+    // The control: a question answered the same way is answered and delivered.
+    const question = await askOperator({
+      question: "Ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      channels: ["telegram"],
+    });
+    const answered = await respondToOperatorRequest({ requestId: question.requestId, answer: "yes", via: "in-app" });
+    expect(answered).toMatchObject({ ok: true });
+    expect(getOperatorRequest(question.requestId)).toMatchObject({ status: "answered", answer: "yes" });
+    expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+  });
+
   it("a pressed choice button answers with that choice, is claimed, and the chat hears the choice", async () => {
     const { requestId } = await askOperator({
       question: "Ship the release?",

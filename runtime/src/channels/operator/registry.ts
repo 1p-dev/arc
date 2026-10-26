@@ -1361,6 +1361,16 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   if (existing.status !== "pending") {
     return { ok: false, sourceHandled: false, error: `already_${existing.status}`, request: existing };
   }
+  // A row that expects no reply (a bell such as a share join request, a
+  // widening card's or a vault review's) is not a question: answering it would
+  // mark it answered and wake its agent with an owner-authority turn saying it
+  // was approved, though the real decision is made elsewhere. The channel
+  // matchers already skip such rows; this refuses the RPC and MCP's
+  // `decision_answer` the same way, before any write (sharing security review,
+  // finding 12). A row stored before the column existed is a question.
+  if (existing.expectReply === false) {
+    return { ok: false, sourceHandled: false, error: "not_a_question" };
+  }
 
   const answeredAt = new Date().toISOString();
   db.prepare(
