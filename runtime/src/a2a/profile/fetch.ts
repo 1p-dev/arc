@@ -43,6 +43,7 @@
  * has to offer "ask for access" over an honest neutral card.
  */
 
+import type { LookupFn } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
 import {
@@ -107,11 +108,16 @@ async function guardedGet(params: {
   caps: A2aOutboundCaps;
   /** What this call asks for, and what it will accept back. One list, both jobs. */
   expect: readonly string[];
+  /** Only for a test playing DNS and the socket: handed to the guard, never used in its place. */
+  lookupFn?: LookupFn;
+  fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: A2aProfileFetchFailure; detail?: string }> {
   const fetchGuarded = createA2aGuardedFetch({
     destination: params.destination,
     caps: params.caps,
     auditContext: "a2a-share-profile",
+    ...(params.lookupFn ? { lookupFn: params.lookupFn } : {}),
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
   let response: Response;
   try {
@@ -251,12 +257,17 @@ export function describeA2aPictureFailure(failure: Extract<A2aPictureFetchResult
 export async function fetchA2aPicture(params: {
   url: string;
   destination: A2aOutboundDestination;
+  /** Only for a test playing DNS and the socket underneath the REAL guard. */
+  lookupFn?: LookupFn;
+  fetchImpl?: typeof fetch;
 }): Promise<A2aPictureFetchResult> {
   const picture = await guardedGet({
     url: params.url,
     destination: params.destination,
     caps: A2A_OUTBOUND_CAPS.picture,
     expect: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType),
+    ...(params.lookupFn ? { lookupFn: params.lookupFn } : {}),
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
   if (!picture.ok) {
     return picture;

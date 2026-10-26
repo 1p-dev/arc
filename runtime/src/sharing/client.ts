@@ -56,6 +56,11 @@ export function setShareGuardStubsForTests(stubs: { lookupFn: LookupFn; fetchImp
   guardStubsForTests = stubs;
 }
 
+/** The stubs a test set, for the other share fetch that takes the guard: a member's face (`faces.ts`). */
+export function readShareGuardStubsForTests(): { lookupFn: LookupFn; fetchImpl: typeof fetch } | undefined {
+  return guardStubsForTests;
+}
+
 export function shareMemberUrl(address: string, shareId: string, verb: ShareMemberVerb): string {
   return `${address}${SHARE_MEMBER_PATH_PREFIX}${shareId}/${verb}`;
 }

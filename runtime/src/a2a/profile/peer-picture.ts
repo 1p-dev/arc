@@ -50,6 +50,7 @@
 import { createHash } from "node:crypto";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeA2aOrigin } from "../origin.js";
+import type { A2aOutboundDestination } from "../outbound-fetch.js";
 import { a2aSharePictureUrl } from "../pairing/peer-client.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
@@ -148,8 +149,7 @@ async function importPicture(params: {
   key: string;
   version?: string;
   url: string;
-  origin: string;
-  personApprovedOrigin: boolean;
+  destination: A2aOutboundDestination;
   /** Who it was for, in a log line: a peer id or a local agent id, never a path. */
   logLabel: string;
   fetchPicture: typeof fetchA2aPicture;
@@ -158,7 +158,7 @@ async function importPicture(params: {
   const attempt = attemptKey(params.key, params.version);
   const fetched = await params.fetchPicture({
     url: params.url,
-    destination: { origin: params.origin, personApprovedOrigin: params.personApprovedOrigin },
+    destination: params.destination,
   });
   if (!fetched.ok) {
     rememberFailure(attempt, params.now());
@@ -193,7 +193,7 @@ async function keepCurrentPicture(
     key: string;
     version?: string;
     url: string;
-    personApprovedOrigin: boolean;
+    destination: A2aOutboundDestination;
     logLabel: string;
   },
   deps: A2aPeerPictureDeps,
@@ -218,8 +218,7 @@ async function keepCurrentPicture(
       key: params.key,
       ...(params.version ? { version: params.version } : {}),
       url: params.url,
-      origin: new URL(params.url).origin,
-      personApprovedOrigin: params.personApprovedOrigin,
+      destination: params.destination,
       logLabel: params.logLabel,
       fetchPicture: deps.fetchPicture ?? fetchA2aPicture,
       now,
@@ -260,25 +259,40 @@ async function keepCurrentPicture(
  * and meanwhile the copy already kept answers. Undefined when there is no
  * picture yet, the path was refused, or an import failed within the last hour
  * -- and a refused path never reaches the network.
+ *
+ * `destinationFor` is how far the caller's own vouching reaches at the origin.
+ * Pairing passes none and keeps the rule below; a share member's face passes
+ * the share destination (`sharing/faces.ts`), because a person approved that
+ * member's roster address and the share calls already reach it on the LAN.
  */
 export async function resolveA2aPeerAuthorAvatar(
-  params: { peerId: string; returnOrigin: string; avatarPath: string; avatarVersion?: string },
+  params: {
+    peerId: string;
+    returnOrigin: string;
+    avatarPath: string;
+    avatarVersion?: string;
+    destinationFor?: (origin: string) => A2aOutboundDestination;
+  },
   deps: A2aPeerPictureDeps = {},
 ): Promise<string | undefined> {
   const url = a2aPeerPictureUrl(params.returnOrigin, params.avatarPath);
   if (!url) {
     return undefined;
   }
+  const origin = new URL(url).origin;
   return await keepCurrentPicture(
     {
       key: a2aPeerAuthorAvatarKey(params.peerId, params.avatarPath),
       ...(params.avatarVersion ? { version: params.avatarVersion } : {}),
       url,
-      // NOT PERSON-APPROVED, for the reason `outbound-fetch.ts` gives about this
-      // column: the SAS transcript means the peer could not swap it in flight,
-      // which is not the same as a person typing it. Two instances on one box
-      // are the one exception, and `two-instance-test-mode.ts` owns it.
-      personApprovedOrigin: isA2aTwoInstanceTestMode(),
+      // NOT PERSON-APPROVED by default, for the reason `outbound-fetch.ts` gives
+      // about this column: the SAS transcript means the peer could not swap it
+      // in flight, which is not the same as a person typing it. Two instances on
+      // one box are the one exception, and `two-instance-test-mode.ts` owns it.
+      destination: params.destinationFor?.(origin) ?? {
+        origin,
+        personApprovedOrigin: isA2aTwoInstanceTestMode(),
+      },
       logLabel: `peer ${params.peerId}`,
     },
     deps,
@@ -309,15 +323,16 @@ export async function resolveA2aImportedAgentAvatar(
   if (!origin || !shareToken) {
     return kept;
   }
+  const url = a2aSharePictureUrl({ origin, shareToken });
   return await keepCurrentPicture(
     {
       key: params.localAgentId,
       version: params.avatarVersion,
-      url: a2aSharePictureUrl({ origin, shareToken }),
+      url,
       // A PERSON APPROVED THIS ORIGIN: it is the publication's, confirmed by the
       // code two people read to each other, as the card refresh treats it
       // (`service.ts`).
-      personApprovedOrigin: true,
+      destination: { origin: new URL(url).origin, personApprovedOrigin: true },
       logLabel: `imported agent ${params.localAgentId}`,
     },
     deps,
