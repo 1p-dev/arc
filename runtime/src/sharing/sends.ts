@@ -241,6 +241,7 @@ export type ShareSendPatch = {
   waiting?: boolean;
   entryWritten?: boolean;
   recipients?: ShareSendRecipient[];
+  details?: ShareSendDetails;
 };
 
 /** Move one send's row; answers whether a row changed. */
@@ -275,6 +276,9 @@ export async function updateShareSend(
   }
   if (patch.recipients !== undefined) {
     put("recipients_json", JSON.stringify(patch.recipients));
+  }
+  if (patch.details !== undefined) {
+    put("details_json", JSON.stringify(patch.details));
   }
   if (sets.length === 0) {
     return false;

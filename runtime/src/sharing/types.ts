@@ -365,6 +365,10 @@ export const SHARE_NOTICE_EVENTS = [
   "share-ended",
   "share-expired",
   "share-paused",
+  // Files-and-wake's (LOG.md alert): Always on or off for a sender, and the chat's daily wake limit.
+  "always-on",
+  "always-off",
+  "wake-limit",
 ] as const;
 export type ShareNoticeEvent = (typeof SHARE_NOTICE_EVENTS)[number];
 

@@ -17,6 +17,11 @@ import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 /** The sender key that stands for anyone in a share. */
 export const SHARE_WAKE_ANYONE = "*";
 
+/** The bell for one sender's card in one chat, keyed by when the card appeared (L11). */
+export function shareWakeBellKey(sessionKey: string, senderKey: string, since: number): string {
+  return `share-wake:${sessionKey}:${senderKey}:${since}`;
+}
+
 export type ShareWakeRow = {
   sessionKey: string;
   shareLocalId: string;
@@ -235,4 +240,17 @@ export async function takeShareJoinWake(sessionKey: string, shareLocalId: string
       .run(now, sessionKey, shareLocalId, SHARE_WAKE_ANYONE),
   );
   return Number(result.changes ?? 0) === 1;
+}
+
+/** A share ended: none of its Always rows stands, in any chat. */
+export async function clearShareAlwaysForShare(shareLocalId: string, now: number): Promise<number> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET always = 0, always_set_at = NULL, always_set_by = NULL, updated_at = ?
+          WHERE share_local_id = ? AND always = 1`,
+      )
+      .run(now, shareLocalId),
+  );
+  return Number(result.changes ?? 0);
 }

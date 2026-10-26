@@ -8,11 +8,13 @@
  * after boot, pulls the roster of every live share this instance is a member
  * of from its owner, four at a time (finding 3: a member that was off while a
  * roster moved learns it on its own). Files-and-wake's `installShareFiles()`
- * is called here (U7) once that lane lands it.
+ * is called here (U7): the share-files transfer consumer, its hooks and the
+ * wake timer, registered before the transfer component is built.
  */
 
 import { db, type Row } from "../a2a/store/rows.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { installShareFiles, uninstallShareFiles } from "./files/install.js";
 import { startSharePresence } from "./presence.js";
 import { pullRosterFromOwner } from "./roster-receive.js";
 import { registerShareSweep } from "./sweep.js";
@@ -39,6 +41,12 @@ export function installSharing(): void {
     return;
   }
   stops = [];
+  try {
+    installShareFiles();
+    stops.push(uninstallShareFiles);
+  } catch (error) {
+    log.warn(`evt=share-files-install-failed: ${String(error)}`);
+  }
   try {
     stops.push(registerShareSweep());
   } catch (error) {

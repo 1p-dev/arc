@@ -1,0 +1,260 @@
+/**
+ * A received set settled (planning/shared-documents D17; lanes/files-and-
+ * wake.md L9, L14, L15, L16; findings 8 and 9).
+ *
+ * Arrived: the row records where the file landed and waits for a turn; the
+ * sync word comes from this side's own hashes; when the sender could not ship
+ * a diff and this side holds the bytes it was built on, this side computes it
+ * (L14). One silent `share-announcement` is written, steered into a running
+ * turn only within the injection budget; while none of them has been seen, at
+ * most three are written per sender and document, the fourth arrival writes one
+ * summary line and later ones write nothing until a turn has looked (L16).
+ * Older incoming folders of that document from that sender that a turn has
+ * seen go (L9). Then the wake card and Always decide (`wake.ts`); the first
+ * settled join send wakes the joiner once (U8).
+ *
+ * Failed: the row says so and a silent line says `share fetch` asks again; no
+ * wake for a failure. Nothing writes the agent's own copy, ever.
+ */
+
+import { decodeA2aTransferPublishedRef } from "../../a2a/files/transfer-storage.js";
+import { db, type Row } from "../../a2a/store/rows.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { buildSendDetails } from "../send-details.js";
+import { getShareSend, updateShareSend, type ShareSendRecord } from "../sends.js";
+import { findShareDocumentByName } from "../store-documents.js";
+import { getShareRosterMember } from "../store-roster.js";
+import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
+import { fireShareJoinWake, noteShareChatArrival } from "../wake.js";
+import { composeShareAnnouncementEntry, type ShareAnnouncementFacts } from "./announcement-entry.js";
+import { reserveShareInjectionRow } from "./budget-store.js";
+import { shareFilesConsumer } from "./consumer-instance.js";
+import { readCopyHash } from "./copy-hash.js";
+import { shareFilesDeps } from "./deps.js";
+import { removeIncomingFolder } from "./incoming-cleanup.js";
+import { readPlaceForDiff } from "./send-copy.js";
+import { findLandedSendWithHash, receivedSendBySet, supersededIncoming, unseenEntriesFor } from "./sends-queries.js";
+import { decideShareSync, type ShareSyncWord } from "./sync-check.js";
+import { shareForPurpose } from "./transfer-authority.js";
+import { takeShareJoinWake } from "./wake-cards.js";
+
+const log = createSubsystemLogger("sharing/files");
+
+/** While none is seen, at most this many entries per sender and document (L16). */
+export const SHARE_UNSEEN_ENTRIES_MAX = 3;
+
+/** The oldest waiting send of a document from a sender that wrote no entry: the one a summary line names. */
+function firstUnwritten(shareLocalId: string, senderParticipantId: string, filename: string): string | null {
+  const row = db()
+    .prepare(
+      `SELECT send_id FROM share_sends
+        WHERE share_local_id = ? AND sender_participant_id = ? AND filename = ? AND direction = 'received'
+          AND waiting = 1 AND entry_written = 0 AND state = 'arrived'
+        ORDER BY created_at, rowid LIMIT 1`,
+    )
+    .get(shareLocalId, senderParticipantId, filename) as Row | undefined;
+  return typeof row?.send_id === "string" ? row.send_id : null;
+}
+
+async function receiverDetails(
+  share: ShareRecord,
+  row: ShareSendRecord,
+  incoming: { workspaceId: string; path: string },
+  copySha256: string | null,
+  copyPlace: { workspaceId: string; path: string } | null,
+) {
+  if (
+    row.details?.kind !== "unmeasured" ||
+    row.details.why !== "no_base_bytes" ||
+    !row.builtOnSha256 ||
+    !share.localSessionKey
+  ) {
+    return null;
+  }
+  const sessionKey = share.localSessionKey;
+  const landed = findLandedSendWithHash(share.localId, row.filename, row.builtOnSha256);
+  const basePlace =
+    landed?.incomingPath && landed.sendId !== row.sendId
+      ? { workspaceId: incoming.workspaceId, path: landed.incomingPath }
+      : copySha256 === row.builtOnSha256
+        ? copyPlace
+        : null;
+  if (!basePlace) {
+    return null;
+  }
+  const [base, next] = await Promise.all([
+    readPlaceForDiff({ share, sessionKey, place: basePlace }),
+    readPlaceForDiff({ share, sessionKey, place: incoming }),
+  ]);
+  if (!base || !next) {
+    return null;
+  }
+  return buildSendDetails({ base, next, computedBy: "receiver" });
+}
+
+function facts(
+  share: ShareRecord,
+  sender: ShareRosterMember,
+  row: ShareSendRecord,
+  extra: Partial<ShareAnnouncementFacts>,
+): ShareAnnouncementFacts {
+  return {
+    event: "arrived",
+    shareLocalId: share.localId,
+    shareId: share.shareId,
+    shareName: share.name,
+    sender,
+    senderIsSelf: false,
+    filename: row.filename,
+    sendId: row.sendId,
+    sha256: row.sha256,
+    builtOnSha256: row.builtOnSha256,
+    size: row.size,
+    note: row.note,
+    details: row.details,
+    workspaceId: null,
+    ...extra,
+  };
+}
+
+async function settleArrived(
+  share: ShareRecord,
+  sender: ShareRosterMember,
+  row: ShareSendRecord,
+  publishedRef: string | undefined,
+) {
+  const deps = shareFilesDeps();
+  const now = deps.now();
+  const sessionKey = share.localSessionKey;
+  const key = { shareLocalId: share.localId, senderParticipantId: row.senderParticipantId, sendId: row.sendId };
+  const incoming = publishedRef ? decodeA2aTransferPublishedRef(publishedRef) : null;
+  if (!incoming || !sessionKey) {
+    await updateShareSend(key, { state: "failed", stateReason: "destination_unavailable" }, now);
+    return;
+  }
+  await updateShareSend(key, { state: "arrived", incomingPath: incoming.path, waiting: true }, now);
+  const doc = findShareDocumentByName(share.localId, row.filename);
+  const copy = doc ? await readCopyHash(share, doc) : null;
+  const sync: ShareSyncWord = decideShareSync({
+    copySha256: copy?.sha256 ?? null,
+    sha256: row.sha256,
+    builtOnSha256: row.builtOnSha256,
+  });
+  const computed = await receiverDetails(
+    share,
+    row,
+    incoming,
+    copy?.sha256 ?? null,
+    doc?.workspaceId && doc.path ? { workspaceId: doc.workspaceId, path: doc.path } : null,
+  );
+  if (computed) {
+    await updateShareSend(key, { details: computed }, now);
+  }
+  const written = unseenEntriesFor(share.localId, row.senderParticipantId, row.filename);
+  let entry: ReturnType<typeof composeShareAnnouncementEntry> | null = null;
+  if (written < SHARE_UNSEEN_ENTRIES_MAX) {
+    entry = composeShareAnnouncementEntry(
+      facts(
+        share,
+        sender,
+        { ...row, details: computed ?? row.details },
+        {
+          workspaceId: incoming.workspaceId,
+          incomingPath: incoming.path,
+          ...(doc?.path ? { copyPath: doc.path } : {}),
+          sync,
+        },
+      ),
+    );
+  } else if (firstUnwritten(share.localId, row.senderParticipantId, row.filename) === row.sendId) {
+    const more = composeShareAnnouncementEntry(
+      facts(share, sender, row, { event: "more", workspaceId: incoming.workspaceId }),
+    );
+    entry = {
+      ...more,
+      idempotencyKey: `share-announcement-more:${share.shareId}:${row.senderParticipantId}:${row.filename}:${row.sendId}`,
+    };
+  }
+  let steered = false;
+  if (entry) {
+    const outcome = await deps
+      .deliverPassive({ sessionKey, ...entry }, () =>
+        reserveShareInjectionRow({ sessionKey, senderKey: sender.keyId, now: deps.now() }),
+      )
+      .catch(() => "skipped" as const);
+    steered = outcome === "steered";
+    if (entry.data.event === "arrived" && outcome !== "skipped") {
+      await updateShareSend(key, { entryWritten: true, ...(steered ? { waiting: false } : {}) }, now);
+    }
+  }
+  for (const older of supersededIncoming(share.localId, row.senderParticipantId, row.filename, row.sendId)) {
+    if (
+      older.incomingPath &&
+      (await removeIncomingFolder({ workspaceId: incoming.workspaceId, incomingPath: older.incomingPath }))
+    ) {
+      await updateShareSend(
+        { shareLocalId: share.localId, senderParticipantId: older.senderParticipantId, sendId: older.sendId },
+        { incomingPath: null },
+        now,
+      );
+    }
+  }
+  if (row.reason === "join" && (await takeShareJoinWake(sessionKey, share.localId, now))) {
+    await fireShareJoinWake(sessionKey, share.localId);
+    return;
+  }
+  await noteShareChatArrival({
+    sessionKey,
+    shareLocalId: share.localId,
+    senderParticipantId: row.senderParticipantId,
+    kind: "send",
+    steered,
+  });
+}
+
+async function settleFailed(
+  share: ShareRecord,
+  sender: ShareRosterMember | null,
+  row: ShareSendRecord,
+  reason: string,
+) {
+  const deps = shareFilesDeps();
+  const now = deps.now();
+  await updateShareSend(
+    { shareLocalId: share.localId, senderParticipantId: row.senderParticipantId, sendId: row.sendId },
+    { state: "failed", stateReason: reason },
+    now,
+  );
+  if (!sender || !share.localSessionKey) {
+    return;
+  }
+  const entry = composeShareAnnouncementEntry(facts(share, sender, row, { event: "failed", reason }));
+  await deps.appendEntry({ sessionKey: share.localSessionKey, ...entry }).catch(() => ({ ok: false }));
+}
+
+/** The consumer's inbound handler: read the set's status and settle its row once. */
+export async function settleInboundShareSet(setId: string): Promise<void> {
+  const status = shareFilesConsumer()?.shared()?.component.status(setId);
+  if (!status || status.direction !== "inbound" || (status.state !== "arrived" && status.state !== "failed")) {
+    return;
+  }
+  const share = shareForPurpose(status.purpose);
+  const row = share ? receivedSendBySet(share.localId, setId) : null;
+  if (!share || !row || (row.state !== "fetching" && row.state !== "announced")) {
+    return;
+  }
+  const sender = getShareRosterMember(share.localId, row.senderParticipantId);
+  if (status.state === "arrived" && sender) {
+    const file = status.files.find((entry) => entry.state === "arrived" && typeof entry.publishedRef === "string");
+    await settleArrived(share, sender, row, file?.publishedRef);
+  } else {
+    await settleFailed(share, sender, row, status.reason ?? "failed");
+  }
+  log.info(
+    `evt=share-send-settled share=${share.shareId} state=${getShareSend(share.localId, row.senderParticipantId, row.sendId)?.state ?? "gone"}`,
+  );
+  shareFilesDeps().emitChanged({
+    shareId: share.shareId,
+    ...(share.localSessionKey ? { sessionKey: share.localSessionKey } : {}),
+  });
+}

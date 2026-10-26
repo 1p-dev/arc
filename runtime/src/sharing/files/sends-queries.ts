@@ -163,3 +163,23 @@ export function inFlightReceivedSends(): ShareSendRecord[] {
     .all() as Row[];
   return rows.map(rowToShareSend).filter((send): send is ShareSendRecord => send !== null);
 }
+
+/** The received send a set carries, by the set id this side accepted. */
+export function receivedSendBySet(shareLocalId: string, setId: string): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare("SELECT * FROM share_sends WHERE share_local_id = ? AND set_id = ? AND direction = 'received' LIMIT 1")
+      .get(shareLocalId, setId),
+  );
+}
+
+/** A send of one document by its id, made or received here, whoever sent it (a `builtOn` a tool names, L7). */
+export function findSendOfDocument(shareLocalId: string, filename: string, sendId: string): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        "SELECT * FROM share_sends WHERE share_local_id = ? AND filename = ? AND send_id = ? ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(shareLocalId, filename, sendId),
+  );
+}

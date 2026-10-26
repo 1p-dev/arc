@@ -1,0 +1,160 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { setShareTransportForTests } from "../client.js";
+import { resolveShareOutboxRoot } from "../outbox.js";
+import { sharePeerId, shareCopyPath } from "../paths.js";
+import { listShareSendRows } from "../sends.js";
+import { findShareDocumentByName } from "../store-documents.js";
+import { offerCurrentDocuments, sendShareFile } from "./send.js";
+import { MEMBER_ID, setupShareFilesWorld, sha256, type ShareFilesWorld } from "./share-files.test-helpers.js";
+
+let world: ShareFilesWorld;
+
+afterEach(() => {
+  world?.dispose();
+});
+
+const operator = { kind: "operator" as const, connection: { personDriven: true } };
+
+function send(overrides: Partial<Parameters<typeof sendShareFile>[0]> = {}) {
+  return sendShareFile({
+    authority: operator,
+    sessionKey: world.sessionKey,
+    shareId: world.share().shareId,
+    filename: "agreement.md",
+    note: "tightened clause 4",
+    to: "all",
+    ...overrides,
+  });
+}
+
+function outboxFolders(): string[] {
+  const root = resolveShareOutboxRoot();
+  return fs.existsSync(root) ? fs.readdirSync(root).filter((name) => name !== ".staging") : [];
+}
+
+describe("a send", () => {
+  it("snapshots the copy, offers it to each other member under the share's local id, announces it and moves the base", async () => {
+    world = await setupShareFilesWorld();
+    const result = await send();
+    expect(result).toMatchObject({ ok: true, send: { sha256: sha256("clause one\n"), builtOnSha256: null } });
+    const share = world.share();
+    expect(world.recorded.calls).toEqual([`offer ${sharePeerId(share.shareId, MEMBER_ID)}`]);
+    const [offered] = [...world.recorded.sets.values()];
+    expect(offered?.purpose).toEqual({ kind: "share-files", ref: share.localId });
+    expect(world.wire).toHaveLength(1);
+    expect(world.wire[0]?.url).toBe(`https://member.example/__a2a__/shares/${share.shareId}/announce`);
+    expect(world.wire[0]?.body).toMatchObject({
+      v: 1,
+      kind: "send",
+      filename: "agreement.md",
+      sha256: sha256("clause one\n"),
+      builtOnSha256: null,
+      note: "tightened clause 4",
+      reason: "send",
+      newDocument: false,
+      rosterNumber: share.rosterNumber,
+      details: { kind: "unmeasured", why: "no_base" },
+    });
+    expect(findShareDocumentByName(share.localId, "agreement.md")?.baseSha256).toBe(sha256("clause one\n"));
+    expect(world.effects.entries.map((entry) => (entry.data as { event: string }).event)).toEqual(["sent"]);
+    // The live offer keeps the snapshot.
+    expect(outboxFolders()).toHaveLength(1);
+  });
+
+  it("the next send is built on the last one and ships the diff from the snapshot it still holds (L14)", async () => {
+    world = await setupShareFilesWorld();
+    await send();
+    world.writeFile("docs/agreement.md", "clause one\nclause two\n");
+    const second = await send({ note: "added clause two" });
+    expect(second).toMatchObject({ ok: true, send: { builtOnSha256: sha256("clause one\n") } });
+    expect(world.wire[1]?.body.details).toMatchObject({ kind: "text", added: 1, removed: 0, computedBy: "sender" });
+  });
+
+  it("reads the copy through the safe open, never through a symlink, and nothing crosses", async () => {
+    world = await setupShareFilesWorld();
+    const outside = path.join(world.env.directory, "outside.md");
+    fs.writeFileSync(outside, "private\n");
+    const copy = path.join(world.root, "docs/agreement.md");
+    fs.rmSync(copy);
+    fs.symlinkSync(outside, copy);
+    const result = await send();
+    expect(result.ok).toBe(false);
+    expect(world.recorded.calls).toEqual([]);
+    expect(world.wire).toEqual([]);
+    expect(outboxFolders()).toEqual([]);
+  });
+
+  it("an unreachable recipient's set is cancelled and the snapshot goes with it", async () => {
+    world = await setupShareFilesWorld();
+    setShareTransportForTests(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    const result = await send();
+    expect(result).toMatchObject({ ok: true, recipients: [{ participantId: MEMBER_ID, outcome: "unreachable" }] });
+    expect(world.recorded.calls.some((call) => call.startsWith("cancel "))).toBe(true);
+    expect(outboxFolders()).toEqual([]);
+  });
+
+  it("sends only to members on the roster", async () => {
+    world = await setupShareFilesWorld();
+    expect(await send({ to: ["99999999-9999-4999-8999-999999999999"] })).toMatchObject({
+      ok: false,
+      code: "member_not_found",
+    });
+    expect(world.wire).toEqual([]);
+  });
+
+  it("refuses a chat the share is not bound to and an agent of another chat", async () => {
+    world = await setupShareFilesWorld();
+    expect(await send({ sessionKey: "agent:share-files-agent:dashboard:elsewhere" })).toMatchObject({
+      ok: false,
+      code: "share_not_found",
+    });
+    expect(
+      await send({ authority: { kind: "agent", agentId: "share-files-agent", sessionKey: "agent:x:dashboard:y" } }),
+    ).toMatchObject({ ok: false, code: "authority_refused" });
+  });
+
+  it("the owner cannot send a document the share does not hold; it adds it first", async () => {
+    world = await setupShareFilesWorld();
+    world.writeFile("docs/other.md", "x");
+    expect(await send({ filename: "other.md" })).toMatchObject({ ok: false, code: "document_unknown" });
+  });
+
+  it("a member's new document from shared/<shareTag>/ is added with no card and announced as new (L8)", async () => {
+    world = await setupShareFilesWorld({ role: "member" });
+    const share = world.share();
+    world.writeFile(shareCopyPath(share.ownerKeyId, share.shareId, "schedule.md"), "schedule\n");
+    const result = await send({ filename: "schedule.md", note: "" });
+    expect(result).toMatchObject({ ok: true });
+    expect(findShareDocumentByName(share.localId, "schedule.md")).toMatchObject({
+      addedByParticipantId: share.selfParticipantId,
+      state: "on",
+    });
+    expect(world.wire[0]?.body).toMatchObject({ newDocument: true, filename: "schedule.md" });
+  });
+
+  it("approval offers each On document the owner holds to the new member alone, with reason join (L15)", async () => {
+    world = await setupShareFilesWorld({ memberCount: 3 });
+    const offered = await offerCurrentDocuments({ shareLocalId: world.share().localId, participantId: MEMBER_ID });
+    expect(offered).toBe(1);
+    expect(world.recorded.calls).toEqual([`offer ${sharePeerId(world.share().shareId, MEMBER_ID)}`]);
+    expect(world.wire[0]?.body).toMatchObject({ reason: "join", note: "", builtOnSha256: null });
+    expect(listShareSendRows(world.share().localId)[0]).toMatchObject({ reason: "join", direction: "sent" });
+  });
+});
+
+describe("this lane subscribes to no workspace event", () => {
+  it("no module under sharing/files imports the panels service or a workspace event stream", () => {
+    const folder = path.dirname(new URL(import.meta.url).pathname);
+    for (const name of fs.readdirSync(folder)) {
+      if (!name.endsWith(".ts") || name.endsWith(".test.ts") || name.endsWith(".test-helpers.ts")) {
+        continue;
+      }
+      const source = fs.readFileSync(path.join(folder, name), "utf8");
+      expect(source, name).not.toMatch(/panels\/service|panels\/events|onWorkspace|workspace-events/);
+    }
+  });
+});

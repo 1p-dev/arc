@@ -211,6 +211,19 @@ type Landing = {
 };
 
 /**
+ * Where a set lands, as its consumer resolved it on this side: the workspace,
+ * the LOCAL agent whose `manage` writes there, the chat that scopes it, and the
+ * workspace-relative folder. A2A's comes from `resolveA2aTransferDestination`;
+ * a share's from `sharing/files/destination.ts`. Never a path a peer named.
+ */
+export type TransferLandingTarget = {
+  workspaceId: string;
+  actorAgentId: string;
+  sessionKey: string;
+  folder: string;
+};
+
+/**
  * The handle, resolved NOW, under the local writer's `manage`.
  *
  * Null is `destination_unavailable` in every caller: a handle this module did
@@ -228,9 +241,11 @@ async function land(destination: string, relativePath?: string): Promise<Landing
     return null;
   }
   const target = resolveA2aTransferDestination({ sessionKey: handle.sessionKey, setId: handle.setId });
-  if (!target) {
-    return null;
-  }
+  return target ? await landTransferAt(target, relativePath) : null;
+}
+
+/** A consumer's own landing, resolved NOW under its writer's `manage`; null is `destination_unavailable`. */
+export async function landTransferAt(target: TransferLandingTarget, relativePath?: string): Promise<Landing | null> {
   const path = relativePath === undefined ? target.folder : `${target.folder}/${relativePath}`;
   try {
     // `manage` AND NOT `use`, although no test can tell them apart today: `use` is the READ requirement, and
@@ -265,7 +280,23 @@ export async function admitA2aTransferStorage(
   /** For a test. Production measures the real filesystem. */
   seams: { statfs?: StatfsFn } = {},
 ): Promise<TransferReservation | TransferRefusal> {
-  const landing = await land(destination);
+  return await admitLandingStorage(bytes, await land(destination), seams);
+}
+
+/** `admitStorage` for a consumer's own landing. */
+export async function admitTransferStorageAt(
+  bytes: number,
+  target: TransferLandingTarget,
+  seams: { statfs?: StatfsFn } = {},
+): Promise<TransferReservation | TransferRefusal> {
+  return await admitLandingStorage(bytes, await landTransferAt(target), seams);
+}
+
+async function admitLandingStorage(
+  bytes: number,
+  landing: Landing | null,
+  seams: { statfs?: StatfsFn },
+): Promise<TransferReservation | TransferRefusal> {
   if (!landing) {
     return refuse("destination_unavailable");
   }
@@ -304,7 +335,29 @@ export async function findExistingA2aTransferFile(p: {
   length: number;
 }): Promise<{ publishedRef: string } | null> {
   try {
-    const landing = await land(p.destination, p.relativePath);
+    return await findExistingAt(await land(p.destination, p.relativePath), p);
+  } catch {
+    return null;
+  }
+}
+
+/** `findExisting` for a consumer's own landing: proved by hashing, never by a name. */
+export async function findExistingTransferFileAt(
+  target: TransferLandingTarget,
+  p: { relativePath: string; sha256: string; length: number },
+): Promise<{ publishedRef: string } | null> {
+  try {
+    return await findExistingAt(await landTransferAt(target, p.relativePath), p);
+  } catch {
+    return null;
+  }
+}
+
+async function findExistingAt(
+  landing: Landing | null,
+  p: { sha256: string; length: number },
+): Promise<{ publishedRef: string } | null> {
+  try {
     if (!landing) {
       return null;
     }
@@ -332,7 +385,23 @@ export async function publishA2aTransferFile(p: {
   relativePath: string;
   destination: string;
 }): Promise<{ publishedRef: string } | TransferRefusal> {
-  const landing = await land(p.destination, p.relativePath);
+  return await publishAt(await land(p.destination, p.relativePath), p.tempPath, "a2a_transfer_receive");
+}
+
+/** `publish` for a consumer's own landing: the same commit, guards and refusals as A2A's. */
+export async function publishTransferFileAt(
+  target: TransferLandingTarget,
+  p: { tempPath: string; relativePath: string },
+  options: { toolName: string },
+): Promise<{ publishedRef: string } | TransferRefusal> {
+  return await publishAt(await landTransferAt(target, p.relativePath), p.tempPath, options.toolName);
+}
+
+async function publishAt(
+  landing: Landing | null,
+  tempPath: string,
+  toolName: string,
+): Promise<{ publishedRef: string } | TransferRefusal> {
   if (!landing) {
     return refuse("destination_unavailable");
   }
@@ -346,7 +415,7 @@ export async function publishA2aTransferFile(p: {
       resolved: landing.resolved,
       relPath: landing.path,
       verb: "write",
-      toolName: "a2a_transfer_receive",
+      toolName,
     });
   } catch {
     return refuse("destination_unavailable");
@@ -359,7 +428,7 @@ export async function publishA2aTransferFile(p: {
       await writeWorkspaceFileFromLocalPath(
         { provider: "local", uri: landing.workspaceRoot },
         landing.path,
-        p.tempPath,
+        tempPath,
         false,
       );
     // A jailed chat's set (`inbox/<chat>/<set>/`) is written in its workspace's

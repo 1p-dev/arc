@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { insertReceivedSend, updateShareSend } from "../sends.js";
+import { findShareDocumentByName, insertShareDocumentInTransaction } from "../store-documents.js";
+import { getShareRosterMember } from "../store-roster.js";
+import type { ShareRosterMember } from "../store-rows.js";
+import { runShareTransaction } from "../store.js";
+import { receiveShareSend } from "./arrival.js";
+import {
+  MEMBER_ID,
+  memberAnnouncement,
+  setupShareFilesWorld,
+  sha256,
+  T0,
+  type ShareFilesWorld,
+} from "./share-files.test-helpers.js";
+
+let world: ShareFilesWorld;
+
+afterEach(() => {
+  world?.dispose();
+});
+
+function member(): ShareRosterMember {
+  const found = getShareRosterMember(world.share().localId, MEMBER_ID);
+  if (!found) {
+    throw new Error("no member");
+  }
+  return found;
+}
+
+async function announce(overrides: Record<string, unknown> & { content?: string } = {}) {
+  return await receiveShareSend({
+    share: world.share(),
+    sender: member(),
+    body: memberAnnouncement(world, overrides).body,
+  });
+}
+
+const accepts = () => world.recorded.calls.filter((call) => call.startsWith("accept"));
+
+describe("arrival, hostile (findings 10 and 26, L8)", () => {
+  it("the 51st document from one sender is refused document_cap before any set is accepted and the transcript carries the refusal", async () => {
+    world = await setupShareFilesWorld();
+    await runShareTransaction((database) => {
+      for (let index = 0; index < 50; index += 1) {
+        insertShareDocumentInTransaction(
+          database,
+          world.share().localId,
+          { filename: `doc-${index}.md`, state: "on", workspaceId: null, path: null, addedByParticipantId: MEMBER_ID },
+          T0,
+        );
+      }
+    });
+    const answer = await announce({ filename: "one-more.md", newDocument: true, builtOnSha256: null });
+    expect(answer).toEqual({ ok: false, reason: "document_cap" });
+    expect(accepts()).toEqual([]);
+    expect(findShareDocumentByName(world.share().localId, "one-more.md")).toBeNull();
+    const refusal = world.effects.entries[0] as { text: string; data: { event: string } };
+    expect(refusal.data.event).toBe("refused");
+    expect(refusal.text).toContain('"one-more.md"');
+    expect(refusal.text).toContain("50 documents");
+    expect(refusal.text).toContain("foreign agent");
+  });
+
+  it("a send that would pass the share's byte cap is refused too_large with nothing on disk", async () => {
+    world = await setupShareFilesWorld();
+    const held = randomUUID();
+    await insertReceivedSend({
+      shareLocalId: world.share().localId,
+      sendId: held,
+      senderParticipantId: MEMBER_ID,
+      filename: "agreement.md",
+      note: "",
+      details: null,
+      sha256: "f".repeat(64),
+      builtOnSha256: null,
+      size: 1024 * 1024 * 1024 - 5,
+      mediaType: null,
+      reason: "send",
+      state: "announced",
+      now: T0,
+    });
+    await updateShareSend(
+      { shareLocalId: world.share().localId, senderParticipantId: MEMBER_ID, sendId: held },
+      { state: "arrived", incomingPath: "shared/x/incoming/y/z/agreement.md" },
+      T0,
+    );
+    expect(await announce()).toEqual({ ok: false, reason: "too_large" });
+    expect(accepts()).toEqual([]);
+    expect((world.effects.entries[0]?.data as { event: string } | undefined)?.event).toBe("refused");
+  });
+
+  it.each([
+    ["the same name added by another", { filename: "agreement.md", newDocument: true }],
+    ["another spelling of a held name", { filename: "Agreement.md", newDocument: true }],
+    ["another spelling of a held name, as an existing document", { filename: "AGREEMENT.md", newDocument: false }],
+  ])("%s is refused name_taken with no row", async (_name, overrides) => {
+    world = await setupShareFilesWorld();
+    expect(await announce(overrides)).toEqual({ ok: false, reason: "name_taken" });
+    expect(accepts()).toEqual([]);
+  });
+
+  it("a document the share does not hold, not added with this send, is document_unknown", async () => {
+    world = await setupShareFilesWorld();
+    expect(await announce({ filename: "stranger.md" })).toEqual({ ok: false, reason: "document_unknown" });
+  });
+
+  it("a held (sender, send id) re-announced with another hash is send_conflict and the first row stands", async () => {
+    world = await setupShareFilesWorld();
+    const first = memberAnnouncement(world);
+    expect(await receiveShareSend({ share: world.share(), sender: member(), body: first.body })).toMatchObject({
+      ok: true,
+    });
+    const again = { ...first.body, sha256: sha256("something else"), offer: { ...(first.body.offer as object) } };
+    expect(await receiveShareSend({ share: world.share(), sender: member(), body: again })).toEqual({
+      ok: false,
+      reason: "send_conflict",
+    });
+    expect(accepts()).toHaveLength(1);
+  });
+
+  it("a fifth open set from one member is busy", async () => {
+    world = await setupShareFilesWorld();
+    const answers = [];
+    for (let index = 0; index < 5; index += 1) {
+      answers.push(await announce({ content: `v${index}\n` }));
+    }
+    expect(answers.slice(0, 4).every((answer) => answer.ok)).toBe(true);
+    expect(answers[4]).toEqual({ ok: false, reason: "busy" });
+  });
+
+  it.each(["../x", "a/b", "AGENTS.md", ".env", "café.md", "evil‮txt.md"])(
+    "a filename %j is refused before any row or accept",
+    async (filename) => {
+      world = await setupShareFilesWorld();
+      expect(await announce({ filename })).toEqual({ ok: false, reason: "unsafe_path" });
+      expect(accepts()).toEqual([]);
+    },
+  );
+});

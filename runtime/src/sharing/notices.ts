@@ -34,6 +34,9 @@ const NOTICE_SENTENCES: Record<ShareNoticeEvent, string> = {
   "share-ended": "The share ended",
   "share-expired": "The share expired",
   "share-paused": "The share is paused while this chat is in Trash",
+  "always-on": "A member's arrivals now wake this chat",
+  "always-off": "A member's arrivals no longer wake this chat",
+  "wake-limit": "The chat's daily limit on turns members start changed",
 };
 
 /** The model's text for a notice: the sentence, then each fact as quoted data. */

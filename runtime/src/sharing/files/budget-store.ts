@@ -232,3 +232,18 @@ export async function writeShareChatChain(
       .run(chain.id, chain.hop, now, sessionKey);
   });
 }
+
+/** This chat's coalesced wake, if one is due. */
+export function shareWakeDueFor(sessionKey: string): number | null {
+  return numberOrNull(readRow(sessionKey)?.due_at);
+}
+
+/** Hold a coalesced wake for later: a running turn's end, or the minute's end. */
+export async function setShareWakeDue(sessionKey: string, dueAt: number, now: number): Promise<void> {
+  await inTransaction(() => {
+    ensureRow(sessionKey, now);
+    db()
+      .prepare("UPDATE share_chat_budget SET due_at = ?, updated_at = ? WHERE local_session_key = ?")
+      .run(dueAt, now, sessionKey);
+  });
+}

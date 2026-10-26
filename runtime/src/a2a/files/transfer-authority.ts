@@ -168,7 +168,8 @@ const SET_ID_IN_PATH = /^\/__files__\/xfer_([a-f0-9]{64})\//;
 /** A manifest GET, a HEAD and a receipt POST: a small JSON answer or none. The component reads at most this. */
 const A2A_TRANSFER_JSON_CAPS: A2aOutboundCaps = { totalMs: 60_000, maxBytes: 16 * 1024 * 1024 };
 
-function capsFor(init: TransferFetchInit): A2aOutboundCaps {
+/** The read caps a transfer request gets, by what it asks for; shared with every transfer consumer that signs (D2). */
+export function a2aTransferFetchCaps(init: TransferFetchInit): A2aOutboundCaps {
   const range = init.method === "GET" ? /^bytes=(\d+)-(\d+)$/.exec(init.headers?.range ?? "") : null;
   if (!range) {
     return A2A_TRANSFER_JSON_CAPS;
@@ -233,7 +234,7 @@ export function createA2aTransferSignedFetch(deps: {
     const signed = createA2aSignedFetch({
       identity: identity.identity,
       destination: conversation.destination,
-      caps: capsFor(init),
+      caps: a2aTransferFetchCaps(init),
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     });
     try {
