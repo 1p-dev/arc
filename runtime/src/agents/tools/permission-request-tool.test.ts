@@ -132,3 +132,14 @@ describe("permission_request", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 });
+
+describe("permission_request never raises a share card", () => {
+  it("its kinds leave out share, which only the share tool raises after resolving what it names (D7)", () => {
+    const tool = createPermissionRequestTool({ agentId: "main", sessionKey: "agent:main:main", operatorDeviceTurn: {} });
+    const kinds = (tool.parameters as { properties: { kind: { enum?: string[]; anyOf?: Array<{ const?: string }> } } })
+      .properties.kind;
+    const allowed = kinds.enum ?? kinds.anyOf?.map((entry) => entry.const) ?? [];
+    expect(allowed.length).toBeGreaterThan(0);
+    expect(allowed).not.toContain("share");
+  });
+});

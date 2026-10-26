@@ -28,7 +28,9 @@ vi.mock("../agents/tools/rpc.js", () => ({
 vi.mock("../agents/sandbox/ownership.js", () => ({ getAgentOwner: (id: string) => mocks.owners[id] ?? null }));
 vi.mock("../agents/sandbox/workspace-shares.js", () => ({ applyWorkspaceShares: mocks.applyShares }));
 vi.mock("../agents/sandbox/admin-rights.js", () => ({ setSandboxAdminRights: mocks.setAdmin }));
-vi.mock("../workspaces/manager.js", () => ({
+vi.mock("../workspaces/manager.js", async (importOriginal) => ({
+  // The rest of the module stays real: the share kind's apply path imports it (sharing/files).
+  ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGet: async (id: string) => (mocks.workspaces.has(id) ? { id, localPath: `/w/${id}` } : null),
 }));
 vi.mock("../channels/operator/registry.js", () => ({

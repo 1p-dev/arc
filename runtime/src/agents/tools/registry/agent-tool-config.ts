@@ -202,6 +202,10 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   (planning/exec-approvals/agent-permission-modes.md, section 9). Agents no
  *   longer change permissions themselves; they ask, so every existing
  *   non-sandboxed agent needs the tool that asks.
+ * v15 → v16 (2026-10-26): `share` added to `TOOLS_ANY_ACTIVE`
+ *   (planning/shared-documents D28). An existing agent's stored policy
+ *   predates the name, so the re-resolve is what hands it the tool its share
+ *   chats need.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -209,7 +213,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 15;
+export const TOOL_CONFIG_VERSION = 16;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

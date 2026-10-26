@@ -11,7 +11,9 @@
  * reconcile (the Tools tab), shares are the sandbox share rows, and admin
  * rights are the sandbox-agent tool's sudoers rule. A model default is
  * written as its admin model page writes it, config.get then config.patch
- * over the loopback (agents/tools/model-defaults.ts).
+ * over the loopback (agents/tools/model-defaults.ts). A share is the sharing
+ * service's own act under the decision's authority
+ * (`sharing/files/share-request-apply.ts`).
  */
 
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
@@ -24,6 +26,7 @@ import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agent
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
+import { applyShareRequest } from "../sharing/files/share-request-apply.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import {
   PERMISSION_REQUEST_ENTRY_TYPE,
@@ -125,6 +128,9 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "model-default":
           await applyModelDefaultChange(change);
           return;
+        case "share":
+          // The sharing service applies it under this decision's authority (D7, D8).
+          return await applyShareRequest(record, change);
         default: {
           // Every kind the canon knows has its apply here; a new kind without one fails to compile.
           const unhandled: never = change;

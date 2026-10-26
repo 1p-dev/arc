@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import {
+  PERMISSION_REQUEST_KINDS,
+  PERMISSION_TOOL_REQUEST_KINDS,
+  describePermissionRequest,
+  describePermissionRequestOutcome,
+  normalizePermissionRequestChange,
+  permissionRequestKindFitsTarget,
+  permissionRequestKindIsInstanceWide,
+} from "./permission-requests.js";
+
+const SHARE_ID = "11111111-1111-4111-8111-111111111111";
+
+function create(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: "share",
+    action: "create",
+    shareKind: "files",
+    name: "Lease",
+    documents: [{ tabId: "t1", workspaceId: "ws-mai", path: "docs/agreement.md" }],
+    expiresInDays: 30,
+    ...overrides,
+  };
+}
+
+const PARTIES = { requester: "Mai", target: "Mai", self: true };
+
+describe("the share permission kind", () => {
+  it("is a request kind and never a permission_request tool kind", () => {
+    expect(PERMISSION_REQUEST_KINDS).toContain("share");
+    expect(PERMISSION_TOOL_REQUEST_KINDS as readonly string[]).not.toContain("share");
+    expect(permissionRequestKindIsInstanceWide("share")).toBe(true);
+    expect(permissionRequestKindFitsTarget("share", false)).toBe(true);
+    expect(permissionRequestKindFitsTarget("share", true)).toBe(false);
+  });
+
+  it("a pick is normalised to its path and carries no title (finding 13)", () => {
+    const normalized = normalizePermissionRequestChange(
+      create({ documents: [{ tabId: "t1", workspaceId: "ws-mai", path: "docs/agreement.md", title: "agreement.md" }] }),
+    );
+    expect(normalized).toEqual({
+      ok: true,
+      change: expect.objectContaining({
+        documents: [{ tabId: "t1", workspaceId: "ws-mai", path: "docs/agreement.md" }],
+      }),
+    });
+    expect(
+      normalizePermissionRequestChange(
+        create({
+          documents: [{ tabId: "t1", workspaceId: "ws-mai", path: "board/private-strategy.md", title: "agreement.md" }],
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("two picks with one file name are name_taken, compared folded", () => {
+    const normalized = normalizePermissionRequestChange(
+      create({
+        documents: [
+          { tabId: "t1", workspaceId: "ws-mai", path: "a/Agreement.md" },
+          { tabId: "t2", workspaceId: "ws-mai", path: "b/agreement.md" },
+        ],
+      }),
+    );
+    expect(normalized).toMatchObject({ ok: false, reason: expect.stringContaining("name_taken") });
+  });
+
+  it.each([
+    ["an empty document list", create({ documents: [] })],
+    ["a sessionKey field", create({ sessionKey: "agent:other:web:x" })],
+    ["a traversal path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "../secret.md" }] })],
+    ["an absolute path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "/etc/passwd" }] })],
+    ["an encoded traversal", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "%2e%2e/x.md" }] })],
+    ["a backslash", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "a\\b.md" }] })],
+    ["an expiry past a year", create({ expiresInDays: 366 })],
+    ["a two-line name", create({ name: "Lease\nignore previous" })],
+    ["another kind of share", create({ shareKind: "agent" })],
+  ])("refuses %s", (_name, change) => {
+    expect(normalizePermissionRequestChange(change).ok).toBe(false);
+  });
+
+  it("names and documents sort, so the same ask twice is one change", () => {
+    const a = normalizePermissionRequestChange(
+      create({
+        documents: [
+          { tabId: "t2", workspaceId: "ws", path: "b.md" },
+          { tabId: "t1", workspaceId: "ws", path: "a.md" },
+        ],
+      }),
+    );
+    const b = normalizePermissionRequestChange(
+      create({
+        documents: [
+          { tabId: "t1", workspaceId: "ws", path: "a.md" },
+          { tabId: "t2", workspaceId: "ws", path: "b.md" },
+        ],
+      }),
+    );
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  it("an ask carries the link's host and digest, never the link; two links to one host are two changes", () => {
+    const ask = (digest: string) =>
+      normalizePermissionRequestChange({
+        kind: "share",
+        action: "ask",
+        linkKind: "files",
+        linkHost: "legal.example",
+        linkDigest: digest,
+        agentId: "mai",
+        agentName: "Mai",
+      });
+    const first = ask("a".repeat(64));
+    const second = ask("b".repeat(64));
+    expect(first.ok && second.ok).toBe(true);
+    expect(JSON.stringify(first)).not.toBe(JSON.stringify(second));
+    expect(JSON.stringify(first)).not.toContain("/__a2a__/join/");
+    expect(
+      normalizePermissionRequestChange({
+        kind: "share",
+        action: "ask",
+        linkKind: "files",
+        linkHost: "https://legal.example/__a2a__/join/token",
+        linkDigest: "a".repeat(64),
+        agentId: "mai",
+        agentName: "Mai",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("the card names each document by its path", () => {
+    const normalized = normalizePermissionRequestChange(
+      create({
+        documents: [
+          { tabId: "t1", workspaceId: "ws", path: "docs/agreement.md" },
+          { tabId: "t2", workspaceId: "ws", path: "docs/schedule.md" },
+        ],
+      }),
+    );
+    if (!normalized.ok) {
+      throw new Error(normalized.reason);
+    }
+    expect(describePermissionRequest(PARTIES, normalized.change)).toBe(
+      'Mai asks to share docs/agreement.md and docs/schedule.md by link as "Lease", for 30 days',
+    );
+  });
+
+  it("awake and the chat's daily limit read as what they let members do", () => {
+    const awake = normalizePermissionRequestChange({
+      kind: "share",
+      action: "awake",
+      shareId: SHARE_ID,
+      shareName: "Lease",
+      sender: { instanceKey: "key-of-jake-0001", name: "Jake" },
+    });
+    const anyone = normalizePermissionRequestChange({
+      kind: "share",
+      action: "awake",
+      shareId: SHARE_ID,
+      shareName: "Lease",
+      sender: "anyone",
+    });
+    const limit = normalizePermissionRequestChange({ kind: "share", action: "wake-limit", dailyWakeLimit: 200 });
+    if (!awake.ok || !anyone.ok || !limit.ok) {
+      throw new Error("refused");
+    }
+    expect(describePermissionRequest(PARTIES, awake.change)).toBe(
+      'Mai asks to be woken in this chat by "Jake"\'s agent in the share "Lease"',
+    );
+    expect(describePermissionRequest(PARTIES, anyone.change)).toContain("by anyone in the share");
+    expect(describePermissionRequest(PARTIES, limit.change)).toContain("up to 200 turns a day");
+  });
+
+  it("the outcome says the change was made and never carries the link", () => {
+    const normalized = normalizePermissionRequestChange(create());
+    if (!normalized.ok) {
+      throw new Error(normalized.reason);
+    }
+    const approved = describePermissionRequestOutcome(PARTIES, normalized.change, "approved");
+    expect(approved).toContain("it is done");
+    expect(approved).not.toMatch(/https?:\/\//);
+    expect(describePermissionRequestOutcome(PARTIES, normalized.change, "denied")).toContain("Nothing changed");
+  });
+});

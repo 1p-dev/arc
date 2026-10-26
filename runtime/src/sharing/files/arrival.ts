@@ -33,6 +33,7 @@ import type { ShareRecord, ShareRosterMember } from "../store-rows.js";
 import { SHARE_MAX_DOCUMENTS, type ShareWireRefusal } from "../types.js";
 import { composeShareAnnouncementEntry } from "./announcement-entry.js";
 import { parseShareSendAnnouncement, type ShareSendAnnouncement } from "./announcement-wire.js";
+import { writeShareChatChain } from "./budget-store.js";
 import { shareFilesConsumer } from "./consumer-instance.js";
 import { shareFilesDeps } from "./deps.js";
 import { encodeShareFilesDestination, resolveShareFilesLanding } from "./destination.js";
@@ -274,6 +275,10 @@ export async function receiveShareSend(
     return { ok: false, reason: "invalid_offer" };
   }
   await updateShareSend(key, { state: "fetching", setId: accepted.setId }, now);
+  if (share.localSessionKey) {
+    // The latest causal chain to reach this chat, which a send this chat's agent makes in answer advances (L10).
+    await writeShareChatChain(share.localSessionKey, send.chain, now);
+  }
   shareFilesDeps().emitChanged({
     shareId: share.shareId,
     ...(share.localSessionKey ? { sessionKey: share.localSessionKey } : {}),

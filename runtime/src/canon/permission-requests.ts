@@ -27,6 +27,12 @@
  *   an agent, so it has no target: the asking agent stands in for one. Only
  *   the `models` tool raises it (`models action=set`), after resolving the
  *   model through the catalogue, so the card names what will be stored.
+ * - `share`: a widening act on a share of this chat's files (planning/
+ *   shared-documents D7): make one, add documents, hand its link to a member,
+ *   ask to join one, be woken by a member, or widen its settings. Instance-wide
+ *   like a model default, and raised only by the `share` tool, which resolves
+ *   everything the change names first; its vocabulary and wording are
+ *   `permission-requests-share.ts`.
  *
  * Who asks: any agent with the tool, for itself or for another agent. For a
  * sandboxed agent only its owner may ask, the same rule its configuration
@@ -41,8 +47,21 @@ import {
   isPermissionMode,
   type PermissionMode,
 } from "./exec-permission-modes.js";
+import {
+  describeShareChangeAsked,
+  describeShareRequestOutcome,
+  normalizeShareRequestChange,
+  type ShareRequestChange,
+} from "./permission-requests-share.js";
 
-export const PERMISSION_REQUEST_KINDS = ["mode", "tools", "workspaces", "sandbox-admin", "model-default"] as const;
+export const PERMISSION_REQUEST_KINDS = [
+  "mode",
+  "tools",
+  "workspaces",
+  "sandbox-admin",
+  "model-default",
+  "share",
+] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
 
@@ -117,18 +136,19 @@ export type PermissionRequestChange =
        * shows it beside the provider, so an API key is never approved unseen.
        */
       accountKind?: AccountKind;
-    };
+    }
+  | ShareRequestChange;
 
 /** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || kind === "model-default";
+    : kind === "mode" || kind === "tools" || kind === "model-default" || kind === "share";
 }
 
 /** A kind about the instance rather than an agent: it has no target, and the asking agent stands in for one. */
 export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind): boolean {
-  return kind === "model-default";
+  return kind === "model-default" || kind === "share";
 }
 
 export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired"] as const;
@@ -253,6 +273,8 @@ export function normalizePermissionRequestChange(
         },
       };
     }
+    case "share":
+      return normalizeShareRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -300,6 +322,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
         change.setting === "embedding" ? ", so anything already embedded is embedded again with the new model" : ""
       }`;
+    case "share":
+      return describeShareChangeAsked(change);
   }
 }
 
@@ -334,6 +358,9 @@ export function describePermissionRequestOutcome(
   change: PermissionRequestChange,
   status: Exclude<PermissionRequestStatus, "pending">,
 ): string {
+  if (change.kind === "share") {
+    return describeShareRequestOutcome(change, status);
+  }
   if (change.kind === "model-default") {
     // About the instance, not an agent: "X is now the default speech model", never "you can now make".
     const subject = modelDefaultSubject(change);

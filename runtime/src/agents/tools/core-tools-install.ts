@@ -98,6 +98,7 @@ import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js"
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
+import { createShareTool } from "../../agents/tools/share/index.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
 import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
@@ -570,6 +571,16 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
+  // Shares of this chat's files with other instances (planning/shared-documents D28).
+  api.registerTool((ctx: any) =>
+    createShareTool({
+      agentId: ctx?.agentId,
+      sessionKey: ctx?.sessionKey,
+      runId: ctx?.runId,
+      ...(typeof ctx?.messageChannel === "string" ? { messageChannel: ctx.messageChannel } : {}),
+      operatorDeviceTurn: ctx?.operatorDeviceTurn,
+    }),
+  );
   api.registerTool((ctx: any) => createWorkspaceUpdateTool(workspaceCallerContext(ctx)));
 
   // --- Workspace cloud sync (agent tools) ---

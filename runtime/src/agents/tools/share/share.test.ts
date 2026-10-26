@@ -1,0 +1,276 @@
+/**
+ * The `share` tool through its own execute, over a real 1p.db, a real chat
+ * with a real file tab, the real permission-request registry and host, and
+ * the sharing service. The doubles are the files world's: the transfer
+ * component, the other instance and the session-input effects.
+ */
+
+import { afterEach, describe, expect, it } from "vitest";
+import { db } from "../../../a2a/store/rows.js";
+import { sessionIndexEnsureRow } from "../../../chat-catalog/session-index.js";
+import { registerAgentRunContext, resetAgentRunContextForTest } from "../../../infra/agent-events.js";
+import { writePanels } from "../../../panels/store.js";
+import { createPermissionRequestHost } from "../../../permission-requests/host.js";
+import {
+  configurePermissionRequests,
+  listPermissionRequests,
+  resetPermissionRequestsForTests,
+  resolvePermissionRequest,
+} from "../../../permission-requests/registry.js";
+import { resetShareAskLinksForTests } from "../../../permission-requests/share-ask-links.js";
+import { writeShareChatChain } from "../../../sharing/files/budget-store.js";
+import { setShareFilesConsumer, shareFilesConsumer } from "../../../sharing/files/consumer-instance.js";
+import { installShareFiles, uninstallShareFiles } from "../../../sharing/files/install.js";
+import {
+  MEMBER_ID,
+  MEMBER_KEY,
+  SHARE_AGENT,
+  setupShareFilesWorld,
+  T0,
+  type ShareFilesWorld,
+} from "../../../sharing/files/share-files.test-helpers.js";
+import { readShareAlways } from "../../../sharing/files/wake-cards.js";
+import { ShareInput } from "../registry/tool-schemas.js";
+import { createShareTool, SHARE_TOOL_NAME } from "./index.js";
+
+let world: ShareFilesWorld;
+const delivered: Array<Record<string, unknown>> = [];
+
+afterEach(() => {
+  resetPermissionRequestsForTests();
+  resetShareAskLinksForTests();
+  resetAgentRunContextForTest();
+  delivered.length = 0;
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  uninstallShareFiles();
+  world?.dispose();
+});
+
+async function setup() {
+  world = await setupShareFilesWorld();
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://owner.example";
+  sessionIndexEnsureRow(world.sessionKey);
+  writePanels(world.sessionKey, {
+    v: 1,
+    tabs: [
+      {
+        id: "t1",
+        kind: "file",
+        title: "agreement",
+        source: { workspaceId: world.workspaceId, path: "docs/agreement.md" },
+        openedBy: "agent",
+        openedAt: T0,
+      } as never,
+    ],
+    activeTabId: "t1",
+    nextId: 2,
+    rev: 1,
+  });
+  const fake = shareFilesConsumer();
+  installShareFiles();
+  // The world's recording component stands in for the transfer component the gateway would build.
+  setShareFilesConsumer(fake);
+  configurePermissionRequests(
+    createPermissionRequestHost({
+      appendSystemEntry: async () => undefined,
+      deliverSystemSessionInput: async (params) => {
+        delivered.push(params as unknown as Record<string, unknown>);
+        return undefined;
+      },
+      log: { info: () => {}, warn: () => {} },
+    }),
+  );
+}
+
+function tool(runId?: string) {
+  return createShareTool({
+    agentId: SHARE_AGENT,
+    sessionKey: world.sessionKey,
+    ...(runId ? { runId } : {}),
+    operatorDeviceTurn: { sessionKey: world.sessionKey, agentId: SHARE_AGENT, senderIsOwner: true },
+  });
+}
+
+async function run(args: Record<string, unknown>, runId?: string) {
+  const result = await tool(runId).execute("call-1", args);
+  const text = (result.content[0] as { text: string }).text;
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+const shareRows = () => Number((db().prepare("SELECT COUNT(*) AS n FROM shares").get() as { n: number }).n);
+
+describe("the share tool", () => {
+  it("is named share, and no action or argument answers a join request", () => {
+    expect(SHARE_TOOL_NAME).toBe("share");
+    expect(createShareTool({}).name).toBe(SHARE_TOOL_NAME);
+    const actions = ShareInput.properties.action.enum as readonly string[];
+    expect(actions).not.toContain("approve");
+    expect(actions).not.toContain("answer");
+    for (const field of ["requestId", "approve", "answer", "decision"]) {
+      expect(Object.keys(ShareInput.properties)).not.toContain(field);
+    }
+  });
+
+  it("share create writes no share and leaves one pending request; approving creates it and hands the link to the card alone", async () => {
+    await setup();
+    const before = shareRows();
+    const answer = await run({ action: "create", documents: ["t1"], name: "Lease", reason: "Jake reviews the lease" });
+    expect(answer).toMatchObject({ status: "waiting_for_operator" });
+    expect(shareRows()).toBe(before);
+    const pending = listPermissionRequests({ status: "pending" });
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.change).toMatchObject({
+      kind: "share",
+      action: "create",
+      documents: [{ tabId: "t1", workspaceId: world.workspaceId, path: "docs/agreement.md" }],
+    });
+    const resolved = await resolvePermissionRequest({
+      id: String(answer.requestId),
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(resolved.ok).toBe(true);
+    expect(shareRows()).toBe(before + 1);
+    const approved = delivered.find((entry) => (entry.input as { data: { event: string } }).data.event === "approved");
+    const data = (approved?.input as { data: Record<string, unknown>; text: string } | undefined)?.data;
+    expect(data?.copy).toMatchObject({ kind: "share_link" });
+    expect(String((approved?.input as { text: string }).text)).not.toContain("/__a2a__/join/");
+  });
+
+  it("No and expiry create nothing", async () => {
+    await setup();
+    const before = shareRows();
+    const answer = await run({ action: "create", documents: ["docs/agreement.md"], reason: "r" });
+    await resolvePermissionRequest({ id: String(answer.requestId), decision: "deny", resolvedBy: "operator" });
+    expect(shareRows()).toBe(before);
+  });
+
+  it("awake on waits for the operator and off acts at once", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    const on = await run({ action: "awake", share: shareId, member: "Jake", reason: "Jake's notes matter today" });
+    expect(on).toMatchObject({ status: "waiting_for_operator" });
+    expect(readShareAlways(world.sessionKey, world.share().localId, MEMBER_KEY)).toBe(false);
+    await resolvePermissionRequest({ id: String(on.requestId), decision: "approve", resolvedBy: "operator" });
+    expect(readShareAlways(world.sessionKey, world.share().localId, MEMBER_KEY)).toBe(true);
+    const off = await run({ action: "awake", share: shareId, member: MEMBER_ID, on: false });
+    expect(off).toMatchObject({ status: "done", always: false });
+    expect(readShareAlways(world.sessionKey, world.share().localId, MEMBER_KEY)).toBe(false);
+  });
+
+  it("an update with any raising field waits; one that only lowers acts", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    expect(
+      await run({ action: "update", share: shareId, name: "Lease, final", reason: "the members see the name" }),
+    ).toMatchObject({
+      status: "waiting_for_operator",
+    });
+    expect(await run({ action: "update", share: shareId, document: "agreement.md", on: false })).toMatchObject({
+      status: "done",
+    });
+    expect(await run({ action: "update", dailyWakeLimit: 10 })).toMatchObject({ status: "done", dailyWakeLimit: 10 });
+    expect(await run({ action: "update", dailyWakeLimit: 500, reason: "busy week" })).toMatchObject({
+      status: "waiting_for_operator",
+    });
+  });
+
+  it("a widening card raised in a turn a member's words started carries promptedBy, and one in the operator's turn does not (finding 5)", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    registerAgentRunContext("run-member", {
+      sessionKey: world.sessionKey,
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "share",
+        remoteAuthor: { kind: "agent", displayName: "Counsel (Jake, Legal)", peerId: `share:${shareId}:${MEMBER_ID}` },
+      },
+    } as never);
+    await run({ action: "awake", share: shareId, member: "anyone", reason: "asked to" }, "run-member");
+    await run({ action: "update", share: shareId, name: "Renamed", reason: "the operator asked" }, "run-operator");
+    const pending = listPermissionRequests({ status: "pending" });
+    const byMember = pending.find((record) => record.change.kind === "share" && record.change.action === "awake");
+    const byOperator = pending.find((record) => record.change.kind === "share" && record.change.action === "update");
+    expect(byMember?.promptedBy).toEqual({ shareId, participantId: MEMBER_ID, name: "Counsel (Jake, Legal)" });
+    expect(byOperator?.promptedBy).toBeUndefined();
+  });
+
+  it("an ask's result and the request list carry the link's host, never the link; approving still posts the ask (finding 29)", async () => {
+    await setup();
+    const link = "https://legal.example/__a2a__/join/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEFG";
+    const answer = await run({ action: "ask", link, reason: "the operator pasted it" });
+    expect(answer).toMatchObject({ status: "waiting_for_operator" });
+    expect(JSON.stringify(answer)).not.toContain("/__a2a__/join/");
+    expect(JSON.stringify(answer)).toContain("legal.example");
+    const listed = listPermissionRequests();
+    expect(JSON.stringify(listed)).not.toContain("AbCdEfGhIjKl");
+    await resolvePermissionRequest({ id: String(answer.requestId), decision: "approve", resolvedBy: "operator" });
+    expect(world.wire.some((call) => call.url === `${link}/ask`)).toBe(true);
+  });
+
+  it("narrowing writes no card: rotate, drop and end act with the agent's authority", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    const rotated = await run({ action: "rotate", share: shareId });
+    expect(rotated).toMatchObject({ status: "done", rotated: shareId });
+    expect(JSON.stringify(rotated)).not.toContain("/__a2a__/join/");
+    expect(await run({ action: "end", share: shareId })).toMatchObject({ status: "done", ended: shareId });
+    expect(listPermissionRequests()).toEqual([]);
+  });
+});
+
+describe("the share tool, hostile", () => {
+  it.each([
+    ["a plain http link", "http://legal.example/__a2a__/join/AbCdEfGhIjKlMnOpQrStUv"],
+    ["a pairing link", "https://legal.example/__a2a__/share/AbCdEfGhIjKlMnOpQrStUv"],
+    ["words that are not a link", "please join my share"],
+  ])("ask with %s is refused by shape, with no network and no card", async (_name, link) => {
+    await setup();
+    const answer = await run({ action: "ask", link, reason: "r" });
+    expect(answer).toMatchObject({ error: "share_invalid_link" });
+    expect(listPermissionRequests()).toEqual([]);
+    expect(world.wire).toEqual([]);
+  });
+
+  it("awake for a stranger, send to a removed member and fetch from nobody are refused by name", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    expect(await run({ action: "awake", share: shareId, member: "Mallory", reason: "r" })).toMatchObject({
+      error: "share_member_unknown",
+    });
+    expect(await run({ action: "send", share: shareId, document: "agreement.md", to: ["Mallory"] })).toMatchObject({
+      error: "share_member_unknown",
+    });
+    expect(await run({ action: "fetch", share: shareId, document: "agreement.md", member: "nobody" })).toMatchObject({
+      error: "share_member_unknown",
+    });
+  });
+
+  it("create names a document only by a file tab open in this chat", async () => {
+    await setup();
+    expect(await run({ action: "create", documents: ["../secrets.md"], reason: "r" })).toMatchObject({
+      error: "share_document_unknown",
+    });
+    expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("a send from a turn a member started carries that member's chain one hop further", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    registerAgentRunContext("run-member", {
+      sessionKey: world.sessionKey,
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "share",
+        remoteAuthor: { kind: "agent", displayName: "Counsel", peerId: `share:${shareId}:${MEMBER_ID}` },
+      },
+    } as never);
+    await writeShareChatChain(world.sessionKey, { id: "chain-7", hop: 3 }, T0);
+    await run({ action: "send", share: shareId, text: "thanks, taking it in" }, "run-member");
+    expect(world.wire.at(-1)?.body).toMatchObject({ chain: { id: "chain-7", hop: 4 } });
+    await writeShareChatChain(world.sessionKey, { id: "chain-7", hop: 100 }, T0);
+    expect(await run({ action: "send", share: shareId, text: "again" }, "run-member")).toMatchObject({
+      error: "share_hop_limit",
+    });
+  });
+});

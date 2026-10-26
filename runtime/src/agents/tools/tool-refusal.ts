@@ -190,6 +190,20 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `panels/sources.ts` and `panels/service.ts`; the tool's own two are the channel and the missing chat.
   "panels_unsupported_channel",
   "no_chat",
+  // The `share` tool (planning/shared-documents D28): the share, member or
+  // document it was given is not one this chat holds, the link is not a share
+  // link, the card was not raised (the asker's chat, the pending limit), the
+  // causal chain is spent, or the sharing service refused with its own code
+  // carried beside `share_refused`. Every one names the next step.
+  "share_unsupported_channel",
+  "share_no_agent",
+  "share_not_found",
+  "share_member_unknown",
+  "share_document_unknown",
+  "share_invalid_link",
+  "share_hop_limit",
+  "share_ask_refused",
+  "share_refused",
   "invalid_source",
   "invalid_url",
   "invalid_view",

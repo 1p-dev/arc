@@ -16,7 +16,7 @@
 import { Type } from "@sinclair/typebox";
 import { PERMISSION_MODES } from "../../canon/exec-permission-modes.js";
 import { PERMISSION_REQUEST_PENDING_TEXT, PERMISSION_TOOL_REQUEST_KINDS } from "../../canon/permission-requests.js";
-import { raisePermissionRequest } from "../../permission-requests/registry.js";
+import { raisePermissionRequest, type PermissionRequestPromptedBy } from "../../permission-requests/registry.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import {
@@ -48,6 +48,8 @@ export async function askForAccess(params: {
   reason: string;
   sessionKey?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The share member whose words started this turn, which the card names (finding 5). */
+  promptedBy?: PermissionRequestPromptedBy;
 }): Promise<AskForAccessResult> {
   const denial = resolveOperatorDeviceDenial(
     params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: params.requesterId },
@@ -65,6 +67,7 @@ export async function askForAccess(params: {
     change: params.change,
     reason: params.reason,
     sessionKey: params.sessionKey,
+    ...(params.promptedBy ? { promptedBy: params.promptedBy } : {}),
   });
   if (!raised.ok) {
     return { ok: false, message: `Refused: ${raised.reason}. Nothing was asked.` };

@@ -491,6 +491,10 @@ export const TOOLS_ANY_ACTIVE = [
   // in SUPPORT_TOOLS or SANDBOX_BUILTINS: a sandboxed agent's owner asks on
   // its behalf, and the tool refuses a chat that is not the operator's.
   "permission_request",
+  // Shares of the chat's files with other instances (planning/shared-documents
+  // D28): widening waits for the operator's card, so it is safe for every
+  // active agent; a jailed agent is refused a share by the service itself.
+  "share",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

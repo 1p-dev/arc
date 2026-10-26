@@ -1760,6 +1760,117 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       }
     }
   },
+  "ShareInput": {
+    "type": "object",
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "list",
+          "create",
+          "add",
+          "invite",
+          "ask",
+          "send",
+          "fetch",
+          "awake",
+          "update",
+          "rotate",
+          "drop",
+          "leave",
+          "remove",
+          "end"
+        ],
+        "description": "list: this chat's shares and where your copy stands. send: a document (document) or words (text) to members. fetch: ask a member for what it last sent of a document. create, add, invite, ask, awake on, and an update that widens wait for the operator's card. awake off, drop, rotate, remove, leave, end, and an update that narrows are done at once."
+      },
+      "share": {
+        "type": "string",
+        "description": "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share."
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "create and add: the files to share, each the id of a file tab open in this chat or that tab's workspace path."
+      },
+      "name": {
+        "type": "string",
+        "description": "create: the share's name, one line. update: a new name."
+      },
+      "expiresInDays": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365,
+        "description": "create and update: end the share this many days from now (30 when create names none)."
+      },
+      "noExpiry": {
+        "type": "boolean",
+        "description": "create and update: true for a share with no end date."
+      },
+      "link": {
+        "type": "string",
+        "description": "ask: the share link the operator gave you in this chat."
+      },
+      "from": {
+        "type": "string",
+        "maxLength": 120,
+        "description": "ask: who sent the operator the link, as the operator said; shown to the share's owner."
+      },
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "send: the members to send to (participant ids or names from list); leave it out, or give [\\"all\\"], for every member."
+      },
+      "member": {
+        "type": "string",
+        "description": "invite: the member to hand the link to. awake: the member whose arrivals wake this chat, or \\"anyone\\". fetch and remove: the member."
+      },
+      "document": {
+        "type": "string",
+        "description": "send, fetch, drop and update: the document's name in the share, or your copy's path."
+      },
+      "on": {
+        "type": "boolean",
+        "description": "awake: true to be woken, false to stop. update with document: true to share it again, false to stop."
+      },
+      "note": {
+        "type": "string",
+        "maxLength": 4096,
+        "description": "send with a document: what changed and why, and whose sends you took in. Members read it."
+      },
+      "text": {
+        "type": "string",
+        "description": "send without a document: your words to the members."
+      },
+      "builtOn": {
+        "type": "string",
+        "description": "send with a document: the id of the send of it you took in as it was, when your copy started from that send."
+      },
+      "dailyWakeLimit": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "update without share: how many turns members may start in this chat a day; null for no limit. Raising it waits for the operator."
+      },
+      "reason": {
+        "type": "string",
+        "description": "Every action that waits for the operator: why, in one sentence the operator reads on the card."
+      }
+    }
+  },
   "PanelCommandInput": {
     "type": "object",
     "required": [
@@ -2082,6 +2193,7 @@ exports[`tool schemas as data > exports exactly the pinned names 1`] = `
   "RunCreateInput",
   "RunStartInput",
   "SessionDigestInput",
+  "ShareInput",
   "TaskAddInput",
   "TaskApprovePlanInput",
   "TaskAttachInput",

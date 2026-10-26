@@ -1,0 +1,158 @@
+/**
+ * The `share` tool's narrowing actions (planning/shared-documents D8 and the
+ * operator's ruling on group 5): stop being woken, turn a document Off, bring
+ * an expiry forward, lower the chat's daily wake limit, rotate the link, remove
+ * a member, leave, end. The chat's own agent may do each at once, with the
+ * agent's authority, and each writes its `share-notice` in the chat. An
+ * `update` with any widening part waits for a card instead (the classifier is
+ * core's one, `classifyOwnedShareUpdate`).
+ */
+
+import type { ShareRequestChange } from "../../../canon/permission-requests-share.js";
+import { readShareChatBudget } from "../../../sharing/files/budget-store.js";
+import { classifyOwnedShareUpdate } from "../../../sharing/owner-update.js";
+import { noteShareTouched } from "../../../sharing/presence.js";
+import {
+  endShare,
+  leaveShare,
+  removeShareMember,
+  rotateShareLink,
+  setChatAlways,
+  setChatBudgetLimit,
+  updateShareSettings,
+} from "../../../sharing/service.js";
+import type { ShareAuthority } from "../../../sharing/types.js";
+import { findChatShare, findMember, type ShareToolContext } from "./context.js";
+import { shareDone, shareRefused, shareServiceRefused } from "./results.js";
+import { shareUpdateWidening, shareWakeLimitRaise } from "./widen.js";
+
+type Args = Record<string, unknown>;
+
+function agentAuthority(ctx: ShareToolContext, sessionKey: string): ShareAuthority {
+  return { kind: "agent", agentId: ctx.agentId ?? "", sessionKey };
+}
+
+function touched(ctx: ShareToolContext, sessionKey: string, shareLocalId: string): void {
+  noteShareTouched({ ...(ctx.runId ? { runId: ctx.runId } : {}), sessionKey, shareLocalId });
+}
+
+export async function shareAwakeOff(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const share = findChatShare(sessionKey, args.share);
+  if (!share) {
+    return shareRefused("share_not_found", "Name a share in this chat.");
+  }
+  const anyone = args.member === "anyone";
+  const member = anyone ? null : findMember(share, args.member);
+  if (!anyone && !member) {
+    return shareRefused("share_member_unknown", "Name a member of this share, or anyone.");
+  }
+  const result = await setChatAlways({
+    authority: agentAuthority(ctx, sessionKey),
+    sessionKey,
+    shareId: share.shareId,
+    senderKey: member ? member.keyId : "*",
+    on: false,
+  });
+  return result.ok ? shareDone({ always: false, share: share.shareId }) : shareServiceRefused(result);
+}
+
+/** `update`: a share's settings, or this chat's daily wake limit when no share is named and a limit is. */
+export async function shareUpdate(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  if (args.dailyWakeLimit !== undefined && args.share === undefined) {
+    const limit = args.dailyWakeLimit === null ? null : Number(args.dailyWakeLimit);
+    const current = readShareChatBudget(sessionKey).dayLimit;
+    const raising = limit === null ? current !== null : current !== null && limit > current;
+    if (raising) {
+      return await shareWakeLimitRaise(ctx, sessionKey, limit, args);
+    }
+    const result = await setChatBudgetLimit({
+      authority: agentAuthority(ctx, sessionKey),
+      sessionKey,
+      dailyWakeLimit: limit,
+    });
+    return result.ok ? shareDone({ dailyWakeLimit: limit }) : shareServiceRefused(result);
+  }
+  const share = findChatShare(sessionKey, args.share);
+  if (!share || share.role !== "owner") {
+    return shareRefused("share_not_found", "Name a share this chat owns.");
+  }
+  const patch: Extract<ShareRequestChange, { action: "update" }>["patch"] = {};
+  if (args.noExpiry === true) {
+    patch.expiresInDays = null;
+  } else if (typeof args.expiresInDays === "number") {
+    patch.expiresInDays = args.expiresInDays;
+  }
+  if (typeof args.document === "string" && typeof args.on === "boolean") {
+    patch.documents = [{ filename: args.document, state: args.on ? "on" : "off" }];
+  }
+  if (typeof args.name === "string" && args.name.trim()) {
+    patch.name = args.name.trim();
+  }
+  if (Object.keys(patch).length === 0) {
+    return shareRefused("share_refused", "Name what to change: expiresInDays or noExpiry, document with on, or name.");
+  }
+  const kind = classifyOwnedShareUpdate(share, patch, Date.now());
+  if (kind === "widening") {
+    return await shareUpdateWidening(ctx, sessionKey, { shareId: share.shareId, name: share.name }, patch, args);
+  }
+  const result = await updateShareSettings(agentAuthority(ctx, sessionKey), { shareId: share.shareId, patch });
+  touched(ctx, sessionKey, share.localId);
+  return result.ok ? shareDone({ updated: share.shareId }) : shareServiceRefused(result);
+}
+
+/** `drop`: a document Off in a share this chat owns. */
+export async function shareDrop(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  if (typeof args.document !== "string") {
+    return shareRefused("share_document_unknown", "Name the document to stop sharing.");
+  }
+  return await shareUpdate(ctx, sessionKey, { share: args.share, document: args.document, on: false });
+}
+
+export async function shareRotate(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const share = findChatShare(sessionKey, args.share);
+  if (!share || share.role !== "owner") {
+    return shareRefused("share_not_found", "Only a share this chat owns has a link to rotate.");
+  }
+  const result = await rotateShareLink(agentAuthority(ctx, sessionKey), { shareId: share.shareId });
+  // The new link is the operator's to read in the share's dialog, never this result (Q12).
+  return result.ok
+    ? shareDone({
+        rotated: share.shareId,
+        note: "The old link no longer works. The operator reads the new one in the share's dialog.",
+      })
+    : shareServiceRefused(result);
+}
+
+export async function shareRemove(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const share = findChatShare(sessionKey, args.share);
+  if (!share || share.role !== "owner") {
+    return shareRefused("share_not_found", "Only the owner removes members.");
+  }
+  const member = findMember(share, args.member);
+  if (!member) {
+    return shareRefused("share_member_unknown", "Name a member of this share.");
+  }
+  const result = await removeShareMember(agentAuthority(ctx, sessionKey), {
+    shareId: share.shareId,
+    participantId: member.participantId,
+  });
+  return result.ok ? shareDone({ removed: member.participantId }) : shareServiceRefused(result);
+}
+
+export async function shareLeave(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const share = findChatShare(sessionKey, args.share);
+  if (!share || share.role !== "member") {
+    return shareRefused("share_not_found", "Leave names a share this chat joined.");
+  }
+  const result = await leaveShare(agentAuthority(ctx, sessionKey), { shareId: share.shareId });
+  return result.ok ? shareDone({ left: share.shareId }) : shareServiceRefused(result);
+}
+
+export async function shareEnd(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const share = findChatShare(sessionKey, args.share);
+  if (!share || share.role !== "owner") {
+    return shareRefused("share_not_found", "Only a share this chat owns can be ended from here.");
+  }
+  const result = await endShare(agentAuthority(ctx, sessionKey), { shareId: share.shareId });
+  return result.ok ? shareDone({ ended: share.shareId }) : shareServiceRefused(result);
+}

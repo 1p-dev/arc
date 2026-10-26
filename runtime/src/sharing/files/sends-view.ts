@@ -29,6 +29,8 @@ export type ShareSendView = {
   direction: "sent" | "received";
   sender: { participantId: string; name: string; installation: string | null; self: boolean };
   recipients: Array<{ participantId: string; name: string; outcome: string }> | null;
+  /** A sent row answered to a member's fetch: who asked (finding 7). */
+  requester?: { participantId: string; name: string };
   note: string;
   details: ShareSendDetails | null;
   hunkList?: StructuredPatchHunk[];
@@ -77,6 +79,17 @@ function view(
           outcome: entry.outcome,
         };
       }) ?? null,
+    ...(row.requesterParticipantId
+      ? {
+          requester: {
+            participantId: row.requesterParticipantId,
+            name: (() => {
+              const member = nameOf(roster, row.requesterParticipantId);
+              return member ? shareMemberAuthorName(member) : "a former member";
+            })(),
+          },
+        }
+      : {}),
     note: row.note,
     details: row.details,
     ...(row.details?.kind === "text" && row.details.patch ? { hunkList: hunkListFromPatch(row.details.patch) } : {}),

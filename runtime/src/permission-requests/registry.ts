@@ -65,7 +65,20 @@ export type PermissionRequestRecord = {
   expiresAtMs: number;
   resolvedAtMs?: number;
   resolvedBy?: string;
+  /**
+   * The share member whose words started the turn that asked (planning/
+   * shared-documents, finding 5): the card names it above the reason, so the
+   * operator sees a foreign agent prompted the request. Absent for a turn the
+   * operator started.
+   */
+  promptedBy?: PermissionRequestPromptedBy;
 };
+
+/** Who prompted a request from outside this instance: a share member, named as the share's roster names it. */
+export type PermissionRequestPromptedBy = { shareId: string; participantId: string; name: string };
+
+/** What an approved change may hand the approved entry, beside the record's own facts (a share's copy box, D7). */
+export type PermissionRequestApplied = { outcomeData?: Record<string, unknown> } | void;
 
 type EntryInput = {
   kind: "system";
@@ -82,7 +95,7 @@ export type PermissionRequestHost = {
   /** Why a change cannot be asked for (an unknown tool or workspace), or null. Asked before the card is raised. */
   checkChange?: (target: PermissionRequestAgent, change: PermissionRequestChange) => Promise<string | null>;
   /** Apply an approved change as one step. Throws, with words for the operator, when it cannot. */
-  apply: (record: PermissionRequestRecord) => Promise<void>;
+  apply: (record: PermissionRequestRecord) => Promise<PermissionRequestApplied>;
   /** Record the card in the asking chat without starting a turn. */
   appendPassive: (
     params: Omit<EntryInput, "kind"> & { sessionKey: string; idempotencyKey: string },
@@ -163,6 +176,7 @@ function entryData(record: PermissionRequestRecord, event: string): Record<strin
     ...(record.reason ? { reason: record.reason } : {}),
     expiresAtMs: record.expiresAtMs,
     ...(record.resolvedAtMs !== undefined ? { resolvedAtMs: record.resolvedAtMs } : {}),
+    ...(record.promptedBy ? { promptedBy: record.promptedBy } : {}),
   };
 }
 
@@ -184,6 +198,8 @@ export type RaisePermissionRequestInput = {
   /** Why the agent needs it, shown on the card. */
   reason?: string;
   sessionKey?: string;
+  /** The share member whose words started the asking turn (finding 5). */
+  promptedBy?: PermissionRequestPromptedBy;
 };
 
 export type RaisePermissionRequestResult =
@@ -273,6 +289,7 @@ export async function raisePermissionRequest(
     asked: partiesNow.self ? asked : `let ${target.name} ${asked}`,
     ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}),
     ...(input.sessionKey?.trim() ? { sessionKey: input.sessionKey.trim() } : {}),
+    ...(input.promptedBy ? { promptedBy: input.promptedBy } : {}),
     status: "pending",
     createdAtMs: now,
     expiresAtMs: now + PERMISSION_REQUEST_WINDOW_MS,
@@ -312,7 +329,11 @@ async function quietly(step: (() => Promise<unknown>) | undefined): Promise<void
   }
 }
 
-async function settle(record: PermissionRequestRecord, status: Exclude<PermissionRequestStatus, "pending">) {
+async function settle(
+  record: PermissionRequestRecord,
+  status: Exclude<PermissionRequestStatus, "pending">,
+  outcomeData?: Record<string, unknown>,
+) {
   const host = state.host;
   clearTimers(record.id);
   record.status = status;
@@ -333,7 +354,8 @@ async function settle(record: PermissionRequestRecord, status: Exclude<Permissio
         severity: status === "approved" ? "info" : "warn",
         rollupKey: rollupKey(record.id),
         modelContextLimit: 1,
-        data: entryData(record, status),
+        // The approved change's own facts ride the entry, never the model's text (a share's copy box, D7).
+        data: { ...entryData(record, status), ...(status === "approved" && outcomeData ? outcomeData : {}) },
       },
     })
     .catch((error: unknown) => host.log?.warn(`permission request answer not delivered: ${String(error)}`));
@@ -373,13 +395,15 @@ export async function resolvePermissionRequest(params: {
     return { ok: false, reason: `This request was already answered (${record.status}).`, record };
   }
   const host = state.host;
+  let outcomeData: Record<string, unknown> | undefined;
   if (params.decision === "approve") {
     if (!host) {
       return { ok: false, reason: "Permission requests are not available in this process.", record };
     }
     state.applying.add(record.id);
     try {
-      await host.apply(record);
+      const applied = await host.apply(record);
+      outcomeData = applied ? applied.outcomeData : undefined;
     } catch (error) {
       return {
         ok: false,
@@ -391,7 +415,7 @@ export async function resolvePermissionRequest(params: {
     }
   }
   record.resolvedBy = params.resolvedBy;
-  await settle(record, params.decision === "approve" ? "approved" : "denied");
+  await settle(record, params.decision === "approve" ? "approved" : "denied", outcomeData);
   return { ok: true, record };
 }
 
