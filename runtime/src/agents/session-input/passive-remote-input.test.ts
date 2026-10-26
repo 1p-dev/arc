@@ -1,7 +1,18 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { shareMemberProvenance } from "../../sharing/labels.js";
+import { closeInterruptedTurnIfNeeded } from "../pi-embedded-runner/run/interrupted-turn.js";
 import { formatMidTurnSteerText } from "../steering.js";
-import { deliverPassiveRemoteInput, resetPassiveRemoteInputForTests } from "./passive-remote-input.js";
+import { makeAgentAssistantMessage } from "../test-helpers/agent-message-fixtures.js";
+import {
+  appendRemoteRowToTranscript,
+  deliverPassiveRemoteInput,
+  resetPassiveRemoteInputForTests,
+} from "./passive-remote-input.js";
 
 const SHARE = "11111111-1111-4111-8111-111111111111";
 const member = {
@@ -105,5 +116,50 @@ describe("a member's words reach the model only under the foreign-agent marker",
       ),
     ).rejects.toThrow("the share door");
     expect(h.append).not.toHaveBeenCalled();
+  });
+});
+
+describe("a member's words appended between turns are no dangling turn (LOG.md F2)", () => {
+  /** A chat whose last turn completed, on disk, as the next run opens it. */
+  function completedChat(): { dir: string; file: string } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "share-words-closer-"));
+    const sm = SessionManager.create(dir, dir);
+    sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+    sm.appendMessage(makeAgentAssistantMessage({ content: [{ type: "text", text: "hi" }], timestamp: 2 }));
+    const file = sm.getSessionFile();
+    if (!file) {
+      throw new Error("the session wrote no file");
+    }
+    return { dir, file };
+  }
+
+  it("writes no interrupted-turn closer before the turn the member's words lead to", () => {
+    const { dir, file } = completedChat();
+    try {
+      expect(
+        appendRemoteRowToTranscript({
+          transcriptPath: file,
+          text: "Please review the new draft.",
+          provenance: shareMemberProvenance(SHARE, member),
+          idempotencyKey: "share-message:closer",
+        }),
+      ).toBe(true);
+      const next = SessionManager.open(file, dir);
+      expect(closeInterruptedTurnIfNeeded(next)).toBe(false);
+      const leaf = next.getLeafEntry();
+      expect(leaf?.type === "message" ? leaf.message.role : null).toBe("user");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a person's row appended the same way without the mark is still read as dangling (the control)", () => {
+    const { dir, file } = completedChat();
+    try {
+      appendInjectedUserMessageToTranscript({ transcriptPath: file, message: "are you there?", tailAppend: true });
+      expect(closeInterruptedTurnIfNeeded(SessionManager.open(file, dir))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

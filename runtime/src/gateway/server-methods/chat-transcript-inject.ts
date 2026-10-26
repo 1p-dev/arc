@@ -2,6 +2,7 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { APPENDED_WITHOUT_RUN_FIELD } from "../../sessions/appended-without-run.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail, type TailAppendFallbackReason } from "../../sessions/transcript-tail-append.js";
@@ -232,6 +233,13 @@ export function appendInjectedUserMessageToTranscript(params: {
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
+  /**
+   * The row waits for the next run as context and is no run's input, so it is
+   * stamped `playerOneAppendedWithoutRun` and the interrupted-turn closer walks
+   * past it (`sessions/appended-without-run.ts`). A share member's words
+   * appended between turns are such a row.
+   */
+  appendedWithoutRun?: boolean;
   now?: number;
   /**
    * The session this transcript belongs to, named on the live push only.
@@ -295,6 +303,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.provenance ? { provenance: params.provenance } : {}),
     ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
+    ...(params.appendedWithoutRun ? { [APPENDED_WITHOUT_RUN_FIELD]: true } : {}),
   };
 
   let tailFallbackReason: TailAppendFallbackReason | TailBranchFallbackReason | undefined;

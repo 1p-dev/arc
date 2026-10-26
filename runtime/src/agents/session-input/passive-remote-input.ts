@@ -76,6 +76,37 @@ function defaultResolveSessionId(sessionKey: string): { sessionId: string | null
   }
 }
 
+/**
+ * Write one passive `remote_peer` row to a transcript, once per idempotency
+ * key. The caller holds the session's write lock.
+ *
+ * The row is stamped appended-without-run: no run took the words as input, so
+ * none can have died owing them a reply. Without the stamp the interrupted-turn
+ * closer read the row as a dangling turn and wrote "Response interrupted ...
+ * finish anything still outstanding" before the next turn, telling the agent
+ * to finish a foreign agent's request (planning/shared-documents/LOG.md, F2).
+ */
+export function appendRemoteRowToTranscript(params: {
+  transcriptPath: string;
+  text: string;
+  provenance: InputProvenance;
+  idempotencyKey: string;
+  broadcastSessionKey?: string;
+}): boolean {
+  if (transcriptHasIdempotencyKey(params.transcriptPath, params.idempotencyKey)) {
+    return true;
+  }
+  return appendInjectedUserMessageToTranscript({
+    transcriptPath: params.transcriptPath,
+    message: params.text,
+    provenance: params.provenance as Record<string, unknown>,
+    idempotencyKey: params.idempotencyKey,
+    appendedWithoutRun: true,
+    ...(params.broadcastSessionKey ? { broadcastSessionKey: params.broadcastSessionKey } : {}),
+    tailAppend: true,
+  }).ok;
+}
+
 /** Append one passive `remote_peer` row in the session's lane, once per idempotency key. */
 async function appendRemoteRowInLane(params: {
   sessionKey: string;
@@ -96,17 +127,13 @@ async function appendRemoteRowInLane(params: {
     const lock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
     try {
       await prepareTranscriptForSystemEntryAppend(transcriptPath);
-      if (transcriptHasIdempotencyKey(transcriptPath, params.idempotencyKey)) {
-        return true;
-      }
-      return appendInjectedUserMessageToTranscript({
+      return appendRemoteRowToTranscript({
         transcriptPath,
-        message: params.text,
-        provenance: params.provenance as Record<string, unknown>,
+        text: params.text,
+        provenance: params.provenance,
         idempotencyKey: params.idempotencyKey,
         ...(canonicalKey ? { broadcastSessionKey: canonicalKey } : {}),
-        tailAppend: true,
-      }).ok;
+      });
     } finally {
       await lock.release();
     }
