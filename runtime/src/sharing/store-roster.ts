@@ -121,6 +121,18 @@ export async function markRosterPushMissed(shareLocalId: string, participantId: 
   );
 }
 
+/**
+ * Owner side: an owed push to a closed share is given up (security code review
+ * S2): nothing more is sent to that member, whatever it acked.
+ */
+export async function clearRosterPushOwed(shareLocalId: string, participantId: string): Promise<void> {
+  await runPlayerOneDbWrite(() =>
+    db()
+      .prepare("UPDATE share_roster SET next_push_at = NULL WHERE share_local_id = ? AND participant_id = ?")
+      .run(shareLocalId, participantId),
+  );
+}
+
 /** Owner side: a push is owed now (a roster change, an asker already on the roster asking again). */
 export function markRosterPushDueInTransaction(
   database: DatabaseSync,

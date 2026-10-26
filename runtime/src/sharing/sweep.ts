@@ -8,7 +8,8 @@
  *   days drops to expired;
  * - every owed roster to a live member is pushed again with the backoff, never
  *   given up while the share lives (finding 3); a newcomer's first ack
- *   finishes its approval;
+ *   finishes its approval; the final roster of an ended or expired share is
+ *   given up seven days after it closed, as an owed leave is (S2);
  * - each refusal owed one more attempt gets it, and is then settled whatever
  *   the outcome (finding 21);
  * - an owed leave is tried again, given up after seven days.
@@ -24,12 +25,12 @@ import { deliverShareRefusal, onNewMemberAcked } from "./answer.js";
 import { decideExpiry } from "./decide.js";
 import { emitSharesChanged } from "./events.js";
 import { closeOwnedShare, deliverOwedLeave } from "./membership.js";
-import { pushRosterTo } from "./roster-push.js";
+import { giveUpRosterPush, pushRosterTo } from "./roster-push.js";
 import { listOwedShareRefusals } from "./store-requests.js";
 import { listOwedRosterPushes } from "./store-roster.js";
 import { rowToShare, type ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
-import { SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_SWEEP_INTERVAL_MS } from "./types.js";
+import { SHARE_LEAVE_GIVE_UP_MS, SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_SWEEP_INTERVAL_MS } from "./types.js";
 
 const log = createSubsystemLogger("sharing");
 
@@ -74,6 +75,10 @@ export async function runShareSweep(
   for (const member of listOwedRosterPushes(now)) {
     const share = getShareByLocalId(member.shareLocalId);
     if (!share || (share.state !== "active" && share.state !== "ended" && share.state !== "expired")) {
+      continue;
+    }
+    if (share.state !== "active" && now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS) {
+      await giveUpRosterPush(share, member.participantId);
       continue;
     }
     const firstAck = member.ackedRosterNumber === 0;

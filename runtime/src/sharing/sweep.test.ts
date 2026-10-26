@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { setShareTransportForTests } from "./client.js";
+import { closeOwnedShare } from "./membership.js";
 import { ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
 import { bumpRosterNumberInTransaction, listShareRoster, markRosterPushDueInTransaction } from "./store-roster.js";
 import { getShareByLocalId, insertShare, runShareTransaction } from "./store.js";
@@ -22,13 +23,18 @@ const DAY = 24 * 60 * 60 * 1000;
 let env: A2aTestEnvironment;
 let calls: string[];
 let reachable: boolean;
+let closedAnswer: string | null;
 
 beforeEach(() => {
   env = createA2aTestEnvironment("sharing-sweep-");
   calls = [];
   reachable = false;
+  closedAnswer = null;
   setShareTransportForTests(async ({ url }) => {
     calls.push(url);
+    if (closedAnswer) {
+      return new Response(JSON.stringify({ error: closedAnswer }), { status: 403 });
+    }
     return reachable
       ? new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 })
       : new Response(JSON.stringify({ error: "unreachable" }), { status: 503 });
@@ -113,5 +119,60 @@ describe("expiry", () => {
     await runShareSweep(10);
     expect(getShareByLocalId(row.localId)?.state).toBe("expired");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a closed share's final roster is not owed for ever (security code review S2)", () => {
+  async function closedWithOwedMember(state: "ended" | "expired") {
+    const { row, memberPid } = await ownedWithOwedMember();
+    const share = getShareByLocalId(row.localId);
+    if (!share) {
+      throw new Error("no share");
+    }
+    await closeOwnedShare(share, state, "operator", 1);
+    return { row, memberPid };
+  }
+
+  const owed = (localId: string, participantId: string) =>
+    listShareRoster(localId).find((member) => member.participantId === participantId);
+
+  it.each(["ended", "expired"] as const)(
+    "an %s share's final roster to an unreachable member is given up after seven days and never sent again",
+    async (state) => {
+      const { row, memberPid } = await closedWithOwedMember(state);
+      expect(calls).toHaveLength(1);
+      for (let day = 1; day <= 8; day += 1) {
+        await runShareSweep(day * DAY);
+      }
+      const afterDay8 = calls.length;
+      expect(afterDay8).toBeGreaterThan(1);
+      expect(owed(row.localId, memberPid)?.nextPushAt).toBeNull();
+      for (let day = 9; day <= 40; day += 1) {
+        await runShareSweep(day * DAY);
+      }
+      expect(calls).toHaveLength(afterDay8);
+      expect(owed(row.localId, memberPid)?.nextPushAt).toBeNull();
+    },
+  );
+
+  it.each(["share_ended", "share_expired"])(
+    "a member answering %s to the final roster is settled on that answer",
+    async (answer) => {
+      closedAnswer = answer;
+      const { row, memberPid } = await closedWithOwedMember("ended");
+      expect(calls).toHaveLength(1);
+      expect(owed(row.localId, memberPid)?.nextPushAt).toBeNull();
+      await runShareSweep(DAY);
+      await runShareSweep(2 * DAY);
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it("still owes a live share's roster to a member answering share_ended (finding 3 stands)", async () => {
+    closedAnswer = "share_ended";
+    const { row, memberPid } = await ownedWithOwedMember();
+    await runShareSweep(1);
+    expect(calls).toHaveLength(1);
+    expect(owed(row.localId, memberPid)?.nextPushAt).not.toBeNull();
   });
 });

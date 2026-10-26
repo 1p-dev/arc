@@ -5,7 +5,9 @@
  * A push that misses is owed: the row's next push backs off from ten minutes
  * to once a day and is re-pushed by the sweep for as long as the share lives,
  * never given up while it is live (findings 3 and 20). A push that is answered
- * `accepted` at or past the number clears the owe.
+ * `accepted` at or past the number clears the owe. A closed share's final
+ * roster is given up seven days after it closed, or at once when the member
+ * answers that the share is closed (security code review S2).
  */
 
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
@@ -14,7 +16,13 @@ import { postShareVerb } from "./client.js";
 import { nextPushAt, shareStateAt } from "./decide.js";
 import { buildRosterBody, signRoster } from "./roster.js";
 import { listShareDocuments } from "./store-documents.js";
-import { listShareRoster, markRosterAcked, markRosterPushMissed, storeSignedRoster } from "./store-roster.js";
+import {
+  clearRosterPushOwed,
+  listShareRoster,
+  markRosterAcked,
+  markRosterPushMissed,
+  storeSignedRoster,
+} from "./store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "./store-rows.js";
 import { getShareByLocalId } from "./store.js";
 import { SHARE_WIRE_VERSION } from "./types.js";
@@ -93,11 +101,25 @@ export async function pushRosterTo(
     await markRosterAcked(share.localId, member.participantId, share.rosterNumber);
     return true;
   }
+  // A member of a closed share that answers it is closed already holds the
+  // final roster; only the answer was missed (security code review S2).
+  if (share.state !== "active" && !result.ok && result.status === 403 && CLOSED_ANSWERS.has(result.reason)) {
+    await giveUpRosterPush(share, member.participantId);
+    return false;
+  }
   await markRosterPushMissed(share.localId, member.participantId, nextPushAt(member.pushAttempts, options.now));
   log.info(
     `evt=share-roster-push-missed share=${share.shareId} number=${share.rosterNumber} reason=${result.ok ? "not_accepted" : result.reason}`,
   );
   return false;
+}
+
+const CLOSED_ANSWERS: ReadonlySet<string> = new Set(["share_ended", "share_expired"]);
+
+/** Stop owing a closed share's final roster to one member (S2). */
+export async function giveUpRosterPush(share: ShareRecord, participantId: string): Promise<void> {
+  await clearRosterPushOwed(share.localId, participantId);
+  log.info(`evt=share-roster-push-given-up share=${share.shareId} number=${share.rosterNumber}`);
 }
 
 /** Push the current roster to every member but this instance and those named, four at a time. */
