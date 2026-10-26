@@ -1,0 +1,238 @@
+/**
+ * The `share_chat_wake` rows (planning/shared-documents D9, D27; findings 8,
+ * 11 and 25): per chat, share and sender, whether that sender's arrivals may
+ * wake the chat (Always), and the wake card's count of what waits. The sender
+ * `*` stands for anyone in that share, and its row also carries the one join
+ * wake. Sends that wait are counted from `share_sends.waiting`, so a row holds
+ * only the words.
+ *
+ * Always is per share (finding 11): anyone-Always on one share never covers a
+ * member of another share in the same chat, and removing a member clears its
+ * Always for that share only.
+ */
+
+import { db, type Row } from "../../a2a/store/rows.js";
+import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
+
+/** The sender key that stands for anyone in a share. */
+export const SHARE_WAKE_ANYONE = "*";
+
+export type ShareWakeRow = {
+  sessionKey: string;
+  shareLocalId: string;
+  senderKey: string;
+  always: boolean;
+  alwaysSetAt: number | null;
+  alwaysSetBy: "operator" | "decision" | null;
+  joinWakeOnce: boolean;
+  waitingMessages: number;
+  waitingBytes: number;
+  waitingSince: number | null;
+  lastArrivalAt: number | null;
+  senderLabel: string | null;
+  bellSince: number | null;
+};
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function rowToWake(row: Row): ShareWakeRow {
+  const by = row.always_set_by;
+  return {
+    sessionKey: String(row.local_session_key),
+    shareLocalId: String(row.share_local_id),
+    senderKey: String(row.sender_instance_key),
+    always: Number(row.always) === 1,
+    alwaysSetAt: numberOrNull(row.always_set_at),
+    alwaysSetBy: by === "operator" || by === "decision" ? by : null,
+    joinWakeOnce: Number(row.join_wake_once) === 1,
+    waitingMessages: Number(row.waiting_messages ?? 0),
+    waitingBytes: Number(row.waiting_bytes ?? 0),
+    waitingSince: numberOrNull(row.waiting_since),
+    lastArrivalAt: numberOrNull(row.last_arrival_at),
+    senderLabel: typeof row.sender_label === "string" ? row.sender_label : null,
+    bellSince: numberOrNull(row.bell_since),
+  };
+}
+
+export function listShareWakeRows(sessionKey: string): ShareWakeRow[] {
+  return (
+    db()
+      .prepare("SELECT * FROM share_chat_wake WHERE local_session_key = ? ORDER BY share_local_id, sender_instance_key")
+      .all(sessionKey) as Row[]
+  ).map(rowToWake);
+}
+
+export function getShareWakeRow(sessionKey: string, shareLocalId: string, senderKey: string): ShareWakeRow | null {
+  const row = db()
+    .prepare(
+      "SELECT * FROM share_chat_wake WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ?",
+    )
+    .get(sessionKey, shareLocalId, senderKey) as Row | undefined;
+  return row ? rowToWake(row) : null;
+}
+
+/** Does this sender's arrival in this share wake this chat? Its own row or anyone's, in this share only. */
+export function readShareAlways(sessionKey: string, shareLocalId: string, senderKey: string): boolean {
+  const row = db()
+    .prepare(
+      `SELECT 1 FROM share_chat_wake
+        WHERE local_session_key = ? AND share_local_id = ? AND always = 1 AND sender_instance_key IN (?, ?)`,
+    )
+    .get(sessionKey, shareLocalId, senderKey, SHARE_WAKE_ANYONE);
+  return Boolean(row);
+}
+
+/** Make the row if it is not there yet; the caller's UPDATE then sets what it means. */
+function ensureWakeRow(sessionKey: string, shareLocalId: string, senderKey: string, now: number): void {
+  db()
+    .prepare(
+      `INSERT INTO share_chat_wake (local_session_key, share_local_id, sender_instance_key, updated_at)
+       VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    )
+    .run(sessionKey, shareLocalId, senderKey, now);
+}
+
+/**
+ * One arrival on the card. Answers whether the card for this sender just
+ * appeared (it had nothing waiting), which is when the bell rings once (L11).
+ */
+export async function recordShareArrival(params: {
+  sessionKey: string;
+  shareLocalId: string;
+  senderKey: string;
+  senderLabel: string;
+  kind: "message" | "send";
+  bytes: number;
+  now: number;
+}): Promise<{ cardAppeared: boolean }> {
+  return await runPlayerOneDbWrite(() => {
+    const before = getShareWakeRow(params.sessionKey, params.shareLocalId, params.senderKey);
+    ensureWakeRow(params.sessionKey, params.shareLocalId, params.senderKey, params.now);
+    db()
+      .prepare(
+        `UPDATE share_chat_wake
+            SET waiting_messages = waiting_messages + ?, waiting_bytes = waiting_bytes + ?,
+                waiting_since = COALESCE(waiting_since, ?), last_arrival_at = ?, sender_label = ?,
+                bell_since = COALESCE(bell_since, ?), updated_at = ?
+          WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ?`,
+      )
+      .run(
+        params.kind === "message" ? 1 : 0,
+        Math.max(0, Math.floor(params.bytes)),
+        params.now,
+        params.now,
+        params.senderLabel,
+        params.now,
+        params.now,
+        params.sessionKey,
+        params.shareLocalId,
+        params.senderKey,
+      );
+    return { cardAppeared: !before || before.bellSince === null };
+  });
+}
+
+/** A turn started: everything that arrived before it is taken in. Answers the rows cleared. */
+export async function clearShareWakeCards(sessionKey: string, before: number, now: number): Promise<number> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake
+            SET waiting_messages = 0, waiting_bytes = 0, waiting_since = NULL, bell_since = NULL, updated_at = ?
+          WHERE local_session_key = ? AND waiting_since IS NOT NULL AND COALESCE(last_arrival_at, 0) <= ?`,
+      )
+      .run(now, sessionKey, before),
+  );
+  return Number(result.changes ?? 0);
+}
+
+/** Always on for one sender (or anyone) in one share of one chat. */
+export async function setShareAlwaysRow(params: {
+  sessionKey: string;
+  shareLocalId: string;
+  senderKey: string;
+  by: "operator" | "decision";
+  now: number;
+}): Promise<void> {
+  await runPlayerOneDbWrite(() => {
+    ensureWakeRow(params.sessionKey, params.shareLocalId, params.senderKey, params.now);
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET always = 1, always_set_at = ?, always_set_by = ?, updated_at = ?
+          WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ?`,
+      )
+      .run(params.now, params.by, params.now, params.sessionKey, params.shareLocalId, params.senderKey);
+  });
+}
+
+/** Always off for one sender (or anyone) in one share of one chat; answers whether it was on. */
+export async function clearShareAlwaysRow(params: {
+  sessionKey: string;
+  shareLocalId: string;
+  senderKey: string;
+  now: number;
+}): Promise<boolean> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET always = 0, always_set_at = NULL, always_set_by = NULL, updated_at = ?
+          WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ? AND always = 1`,
+      )
+      .run(params.now, params.sessionKey, params.shareLocalId, params.senderKey),
+  );
+  return Number(result.changes ?? 0) > 0;
+}
+
+/** A member left one share: its Always there goes, in every chat; other shares keep theirs (finding 11). */
+export async function clearShareAlwaysForSender(shareLocalId: string, senderKey: string, now: number): Promise<number> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET always = 0, always_set_at = NULL, always_set_by = NULL, updated_at = ?
+          WHERE share_local_id = ? AND sender_instance_key = ? AND always = 1`,
+      )
+      .run(now, shareLocalId, senderKey),
+  );
+  return Number(result.changes ?? 0);
+}
+
+/** A chat went to Trash: none of its Always rows stands (finding 25). */
+export async function clearShareAlwaysForChat(sessionKey: string, now: number): Promise<number> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET always = 0, always_set_at = NULL, always_set_by = NULL, updated_at = ?
+          WHERE local_session_key = ? AND always = 1`,
+      )
+      .run(now, sessionKey),
+  );
+  return Number(result.changes ?? 0);
+}
+
+/** This instance joined: the first settled join send wakes the chat once (U8). */
+export async function armShareJoinWakeRow(sessionKey: string, shareLocalId: string, now: number): Promise<void> {
+  await runPlayerOneDbWrite(() => {
+    ensureWakeRow(sessionKey, shareLocalId, SHARE_WAKE_ANYONE, now);
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET join_wake_once = 1, updated_at = ?
+          WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ?`,
+      )
+      .run(now, sessionKey, shareLocalId, SHARE_WAKE_ANYONE);
+  });
+}
+
+/** Take the join wake if it is still armed: true exactly once. */
+export async function takeShareJoinWake(sessionKey: string, shareLocalId: string, now: number): Promise<boolean> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE share_chat_wake SET join_wake_once = 0, updated_at = ?
+          WHERE local_session_key = ? AND share_local_id = ? AND sender_instance_key = ? AND join_wake_once = 1`,
+      )
+      .run(now, sessionKey, shareLocalId, SHARE_WAKE_ANYONE),
+  );
+  return Number(result.changes ?? 0) === 1;
+}

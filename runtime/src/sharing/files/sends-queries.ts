@@ -1,0 +1,165 @@
+/**
+ * The aggregate reads over `share_sends` the arrival path, fetch and the sync
+ * check ask (lanes/files-and-wake.md L7, L9, L14, L16; findings 7 and 10).
+ * Read-only; the rows and their writes are `sharing/sends.ts`.
+ */
+
+import { db, type Row } from "../../a2a/store/rows.js";
+import { rowToShareSend, type ShareSendRecord } from "../sends.js";
+
+function one(row: unknown): ShareSendRecord | null {
+  return row ? rowToShareSend(row as Row) : null;
+}
+
+/** The last send this instance made of a document (a fetch answers only its bytes, finding 7). */
+export function lastSentSend(shareLocalId: string, filename: string): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        `SELECT * FROM share_sends
+          WHERE share_local_id = ? AND filename = ? AND direction = 'sent' AND reason <> 'fetch'
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(shareLocalId, filename),
+  );
+}
+
+/** The newest send of a document from one member that landed here. */
+export function latestArrivedFrom(
+  shareLocalId: string,
+  senderParticipantId: string,
+  filename: string,
+): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        `SELECT * FROM share_sends
+          WHERE share_local_id = ? AND sender_participant_id = ? AND filename = ? AND direction = 'received'
+            AND state = 'arrived'
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(shareLocalId, senderParticipantId, filename),
+  );
+}
+
+/** A landed incoming file of this hash, for a diff against the bytes a send was built on (L14). */
+export function findLandedSendWithHash(shareLocalId: string, filename: string, sha256: string): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        `SELECT * FROM share_sends
+          WHERE share_local_id = ? AND filename = ? AND sha256 = ? AND direction = 'received'
+            AND state = 'arrived' AND incoming_path IS NOT NULL
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(shareLocalId, filename, sha256),
+  );
+}
+
+/** Any send of a document with this hash, made or received here: what a built-on hash names (L7). */
+export function findSendWithHash(shareLocalId: string, filename: string, sha256: string): ShareSendRecord | null {
+  return one(
+    db()
+      .prepare(
+        `SELECT * FROM share_sends WHERE share_local_id = ? AND filename = ? AND sha256 = ?
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(shareLocalId, filename, sha256),
+  );
+}
+
+const HOLDING = `direction = 'received' AND (state IN ('announced', 'fetching') OR (state = 'arrived' AND incoming_path IS NOT NULL))`;
+
+/** Bytes a share's incoming tree holds or is about to hold (finding 10). */
+export function shareIncomingBytes(shareLocalId: string): number {
+  const row = db()
+    .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM share_sends WHERE share_local_id = ? AND ${HOLDING}`)
+    .get(shareLocalId) as Row | undefined;
+  return Number(row?.total ?? 0);
+}
+
+/** The same across every share on this instance (finding 10). */
+export function instanceIncomingBytes(): number {
+  const row = db().prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM share_sends WHERE ${HOLDING}`).get() as
+    | Row
+    | undefined;
+  return Number(row?.total ?? 0);
+}
+
+/** Sets from one member still on their way here: at most four at once (D2). */
+export function openInboundSends(shareLocalId: string, senderParticipantId: string): number {
+  const row = db()
+    .prepare(
+      `SELECT COUNT(*) AS open FROM share_sends
+        WHERE share_local_id = ? AND sender_participant_id = ? AND direction = 'received'
+          AND state IN ('announced', 'fetching')`,
+    )
+    .get(shareLocalId, senderParticipantId) as Row | undefined;
+  return Number(row?.open ?? 0);
+}
+
+/** Entries written for one member's sends of one document that no turn has seen yet (L16). */
+export function unseenEntriesFor(shareLocalId: string, senderParticipantId: string, filename: string): number {
+  const row = db()
+    .prepare(
+      `SELECT COUNT(*) AS unseen FROM share_sends
+        WHERE share_local_id = ? AND sender_participant_id = ? AND filename = ? AND direction = 'received'
+          AND waiting = 1 AND entry_written = 1`,
+    )
+    .get(shareLocalId, senderParticipantId, filename) as Row | undefined;
+  return Number(row?.unseen ?? 0);
+}
+
+/** Received sends waiting for a turn, per sender and document, in these shares. */
+export function waitingSendCounts(
+  shareLocalIds: readonly string[],
+): Array<{ shareLocalId: string; senderParticipantId: string; filename: string; count: number; since: number }> {
+  if (shareLocalIds.length === 0) {
+    return [];
+  }
+  const marks = shareLocalIds.map(() => "?").join(", ");
+  const rows = db()
+    .prepare(
+      `SELECT share_local_id, sender_participant_id, filename, COUNT(*) AS count, MIN(created_at) AS since
+         FROM share_sends
+        WHERE waiting = 1 AND direction = 'received' AND share_local_id IN (${marks})
+        GROUP BY share_local_id, sender_participant_id, filename
+        ORDER BY since`,
+    )
+    .all(...shareLocalIds) as Row[];
+  return rows.map((row) => ({
+    shareLocalId: String(row.share_local_id),
+    senderParticipantId: String(row.sender_participant_id),
+    filename: String(row.filename),
+    count: Number(row.count),
+    since: Number(row.since),
+  }));
+}
+
+/**
+ * Older landed sends of a document from one member that a turn has seen, other
+ * than the newest: their incoming folders may go (L9). Never an unseen one.
+ */
+export function supersededIncoming(
+  shareLocalId: string,
+  senderParticipantId: string,
+  filename: string,
+  newestSendId: string,
+): ShareSendRecord[] {
+  const rows = db()
+    .prepare(
+      `SELECT * FROM share_sends
+        WHERE share_local_id = ? AND sender_participant_id = ? AND filename = ? AND direction = 'received'
+          AND state = 'arrived' AND incoming_path IS NOT NULL AND waiting = 0 AND send_id <> ?`,
+    )
+    .all(shareLocalId, senderParticipantId, filename, newestSendId) as Row[];
+  return rows.map(rowToShareSend).filter((send): send is ShareSendRecord => send !== null);
+}
+
+/** Received sets still in flight, for a restart's reconcile. */
+export function inFlightReceivedSends(): ShareSendRecord[] {
+  const rows = db()
+    .prepare("SELECT * FROM share_sends WHERE direction = 'received' AND state IN ('announced', 'fetching')")
+    .all() as Row[];
+  return rows.map(rowToShareSend).filter((send): send is ShareSendRecord => send !== null);
+}
