@@ -48,6 +48,9 @@ export const A2A_PEER_RATE_LIMIT_SCOPES = {
   pairing: "a2a-pairing",
   protocol: "a2a-protocol",
   share: "a2a-share",
+  // The sharing round's link and member routes (planning/shared-documents D1).
+  shareJoin: "a2a-share-join",
+  shareMember: "a2a-share-member",
 } as const;
 
 export type A2aPeerRateLimitScope = (typeof A2A_PEER_RATE_LIMIT_SCOPES)[keyof typeof A2A_PEER_RATE_LIMIT_SCOPES];
@@ -85,8 +88,57 @@ export function chargeA2aPeerRateLimit(req: IncomingMessage, scope: A2aPeerRateL
   a2aPeerRateLimiter().recordFailure(resolveA2aClientAddress(req), scope);
 }
 
+/**
+ * What one AUTHENTICATED key may cost this instance in a minute, per scope:
+ * an approved share member's accepted requests (finding 8 of the sharing
+ * design review: the address limiter charges refusals only, so one member
+ * could flood the transcript and every operator connection), and an asker's
+ * signed asks on the join route. Keyed by the signer's key id as an identity,
+ * never as an address, so it neither shares a bucket with a stranger nor with
+ * another key.
+ */
+export const A2A_KEY_RATE_LIMIT_SCOPES = {
+  shareMember: "a2a-share-member",
+  shareAsk: "a2a-share-ask",
+} as const;
+
+export type A2aKeyRateLimitScope = (typeof A2A_KEY_RATE_LIMIT_SCOPES)[keyof typeof A2A_KEY_RATE_LIMIT_SCOPES];
+
+const KEY_RATE_LIMITS: Record<A2aKeyRateLimitScope, { maxAttempts: number; windowMs: number; lockoutMs: number }> = {
+  "a2a-share-member": { maxAttempts: 60, windowMs: 60_000, lockoutMs: 60_000 },
+  "a2a-share-ask": { maxAttempts: 10, windowMs: 60_000, lockoutMs: 60_000 },
+};
+
+const keyLimiters = new Map<A2aKeyRateLimitScope, AuthRateLimiter>();
+
+function keyLimiter(scope: A2aKeyRateLimitScope): AuthRateLimiter {
+  let found = keyLimiters.get(scope);
+  if (!found) {
+    found = createAuthRateLimiter({ ...KEY_RATE_LIMITS[scope], exemptLoopback: false });
+    keyLimiters.set(scope, found);
+  }
+  return found;
+}
+
+/** Whether this key may proceed in this scope, without charging. */
+export function checkA2aKeyRateLimit(keyId: string, scope: A2aKeyRateLimitScope): A2aPeerRateVerdict {
+  const verdict = keyLimiter(scope).check({ identity: `key:${keyId}` }, scope);
+  return verdict.allowed
+    ? { allowed: true }
+    : { allowed: false, retryAfterSeconds: Math.ceil(verdict.retryAfterMs / 1000) };
+}
+
+/** Charge one request to this key in this scope. */
+export function chargeA2aKeyRateLimit(keyId: string, scope: A2aKeyRateLimitScope): void {
+  keyLimiter(scope).recordFailure({ identity: `key:${keyId}` }, scope);
+}
+
 /** For a test that wants the next case to start from an empty counter. */
 export function resetA2aPeerRateLimitsForTests(): void {
   limiter?.dispose();
   limiter = null;
+  for (const found of keyLimiters.values()) {
+    found.dispose();
+  }
+  keyLimiters.clear();
 }

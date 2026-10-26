@@ -54,6 +54,7 @@ import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
+import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
@@ -2761,6 +2762,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         sessionKey: target.canonicalKey ?? key,
         participants: entry.participants,
       });
+    }
+    if (deleted) {
+      // Shares bound to a chat deleted for good end with it (planning/shared-
+      // documents finding 25): an owned share ends, a joined one is left and
+      // its owner told. Best effort, and never in the way of the delete.
+      await endSharesForDeletedChat(target.canonicalKey ?? key).catch(() => 0);
     }
 
     let purged: string[] = [];

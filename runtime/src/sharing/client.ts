@@ -1,0 +1,166 @@
+/**
+ * The only outbound share calls (A3, D3): the ask to a link's origin, and one
+ * signed verb to a roster member, each through the A2A signed fetch over the
+ * outbound guard with this instance's one identity.
+ *
+ * `personApprovedOrigin` is the two-instance test mode and nothing else (Q27,
+ * S1): every share call, `shares.join` included, goes to a public origin, and
+ * a pasted link is a person's paste of a STRANGER's address, which is not the
+ * same as a person vouching for a private one. A verb goes only to a member on
+ * the roster this side holds, of a share that is live here, at the roster's
+ * address: "the share is live here and the recipient is on the roster" is the
+ * check that stands where `assertGrantUsable` does for a paired peer.
+ */
+
+import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps } from "../a2a/outbound-fetch.js";
+import { createA2aSignedFetch } from "../a2a/signed-fetch.js";
+import { isA2aTwoInstanceTestMode } from "../a2a/two-instance-test-mode.js";
+import { A2A_REFUSAL_HEADER } from "../canon/wire-headers.js";
+import { shareAskUrl } from "./link.js";
+import { getShareRosterMember } from "./store-roster.js";
+import type { ShareRecord, ShareRosterMember } from "./store-rows.js";
+import { getShareByLocalId } from "./store.js";
+import { SHARE_MEMBER_PATH_PREFIX, type ShareMemberVerb } from "./types.js";
+
+export type ShareWireResult =
+  | { ok: true; status: number; body: Record<string, unknown> }
+  | { ok: false; status: number | null; reason: string; body?: Record<string, unknown> };
+
+/**
+ * For tests: stands in for the network after signing would happen, so a test
+ * can play the other instance without DNS or a socket. Never set in production.
+ */
+let transportForTests: ((call: { url: string; body: unknown }) => Promise<Response>) | undefined;
+
+export function setShareTransportForTests(
+  transport: ((call: { url: string; body: unknown }) => Promise<Response>) | undefined,
+): void {
+  transportForTests = transport;
+}
+
+export function shareMemberUrl(address: string, shareId: string, verb: ShareMemberVerb): string {
+  return `${address}${SHARE_MEMBER_PATH_PREFIX}${shareId}/${verb}`;
+}
+
+async function readBody(response: Response): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = await response.json();
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One signed POST of a JSON body to `url`, which must sit under `origin`. */
+export async function postSignedShareJson(params: {
+  origin: string;
+  url: string;
+  body: unknown;
+  caps: A2aOutboundCaps;
+}): Promise<ShareWireResult> {
+  const identity = loadA2aInstanceIdentity();
+  if (!identity.ok) {
+    return { ok: false, status: null, reason: "identity_unavailable" };
+  }
+  let response: Response;
+  try {
+    if (transportForTests) {
+      response = await transportForTests({ url: params.url, body: params.body });
+    } else {
+      const signedFetch = createA2aSignedFetch({
+        identity: identity.identity,
+        destination: { origin: params.origin, personApprovedOrigin: isA2aTwoInstanceTestMode() },
+        caps: params.caps,
+      });
+      response = await signedFetch(params.url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(params.body),
+      });
+    }
+  } catch {
+    return { ok: false, status: null, reason: "unreachable" };
+  }
+  const body = await readBody(response);
+  if (response.ok && body) {
+    return { ok: true, status: response.status, body };
+  }
+  const header = response.headers.get(A2A_REFUSAL_HEADER);
+  const reason = typeof body?.error === "string" ? body.error : (header ?? `http_${response.status}`);
+  return { ok: false, status: response.status, reason, ...(body ? { body } : {}) };
+}
+
+/** The ask to the link's origin (D1): the only call made before a share exists here. */
+export async function postShareAsk(params: { origin: string; token: string; body: unknown }): Promise<ShareWireResult> {
+  return await postSignedShareJson({
+    origin: params.origin,
+    url: shareAskUrl(params.origin, params.token),
+    body: params.body,
+    caps: A2A_OUTBOUND_CAPS.pairing,
+  });
+}
+
+function capsFor(verb: ShareMemberVerb): A2aOutboundCaps {
+  return verb === "roster" ? A2A_OUTBOUND_CAPS.pairing : A2A_OUTBOUND_CAPS.unary;
+}
+
+/** A verb to an address this side chose from its own rows (the owner's address, a refused asker's). */
+export async function postShareVerbToAddress(params: {
+  address: string;
+  shareId: string;
+  verb: ShareMemberVerb;
+  body: unknown;
+}): Promise<ShareWireResult> {
+  return await postSignedShareJson({
+    origin: params.address,
+    url: shareMemberUrl(params.address, params.shareId, params.verb),
+    body: params.body,
+    caps: capsFor(params.verb),
+  });
+}
+
+/**
+ * One signed verb to one member of a share this side holds, at the address the
+ * roster gives it. Refused without a call when the share is not live here or
+ * the member is not on the roster held.
+ */
+export async function postShareVerb(
+  shareLocalId: string,
+  participantId: string,
+  verb: ShareMemberVerb,
+  body: unknown,
+): Promise<ShareWireResult> {
+  const share = getShareByLocalId(shareLocalId);
+  if (!share || (share.state !== "active" && !(verb === "roster" && share.role === "owner"))) {
+    return { ok: false, status: null, reason: "share_not_live" };
+  }
+  const member = getShareRosterMember(shareLocalId, participantId);
+  if (!member || member.isSelf) {
+    return { ok: false, status: null, reason: "not_on_roster" };
+  }
+  return await postShareVerbToAddress({ address: member.address, shareId: share.shareId, verb, body });
+}
+
+/** Every other member of a share, the owner included; four calls at a time. */
+export async function announceToMembers(params: {
+  share: ShareRecord;
+  members: ReadonlyArray<ShareRosterMember>;
+  body: unknown;
+}): Promise<Array<{ participantId: string; result: ShareWireResult }>> {
+  const targets = params.members.filter((member) => !member.isSelf);
+  const results: Array<{ participantId: string; result: ShareWireResult }> = [];
+  for (let index = 0; index < targets.length; index += 4) {
+    const batch = targets.slice(index, index + 4);
+    const answered = await Promise.all(
+      batch.map(async (member) => ({
+        participantId: member.participantId,
+        result: await postShareVerb(params.share.localId, member.participantId, "announce", params.body),
+      })),
+    );
+    results.push(...answered);
+  }
+  return results;
+}

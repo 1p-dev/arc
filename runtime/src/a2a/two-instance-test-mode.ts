@@ -19,6 +19,12 @@
  * the late-reply poke (`transport/late-reply-watch.ts`) and the speaking
  * agent's picture (`profile/peer-picture.ts`), and for the pairing calls the
  * agent tool makes to a link a model supplied (`agents/tools/a2a-connections.ts`).
+ * And sharing (planning/shared-documents): every share call's
+ * `personApprovedOrigin` (`sharing/client.ts`, the ask and the member verbs,
+ * `shares.join` included), the `http:` link, address and roster address the
+ * share wire otherwise refuses (`sharing/link.ts` `shareAllowsPlainHttp`, read
+ * by `sharing/wire.ts` and `sharing/roster.ts`), and the share files consumer's
+ * transfer calls (files-and-wake's `sharing/files/`).
  */
 
 import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";

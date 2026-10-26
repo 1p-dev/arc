@@ -272,3 +272,19 @@ export async function updateShare(shareLocalId: string, patch: SharePatch, now: 
   await runPlayerOneDbWrite(() => updateShareInTransaction(db(), shareLocalId, patch, now));
   return getShareByLocalId(shareLocalId);
 }
+
+/**
+ * Claim the share's join bell for now, unless it rang within the quiet period
+ * (finding 19). One conditional update, so asks racing each other ring once.
+ */
+export async function claimShareRequestBell(shareLocalId: string, now: number, quietMs: number): Promise<boolean> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE shares SET request_bell_at = ?, updated_at = ?
+          WHERE local_id = ? AND (request_bell_at IS NULL OR request_bell_at <= ?)`,
+      )
+      .run(now, now, shareLocalId, now - quietMs),
+  );
+  return Number(result.changes ?? 0) === 1;
+}

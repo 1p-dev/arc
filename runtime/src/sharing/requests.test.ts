@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
+import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
+import { answerPendingShareRequest } from "./answer.js";
+import { setShareTransportForTests } from "./client.js";
+import { mintShareLinkDigest, deriveShareToken } from "./link.js";
+import { receiveShareAsk } from "./requests.js";
+import { ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
+import { listShareRequests } from "./store-requests.js";
+import { listShareRoster } from "./store-roster.js";
+import { getShareByLocalId, insertShare } from "./store.js";
+import { runShareSweep } from "./sweep.js";
+import { SHARE_MAX_MEMBERS } from "./types.js";
+import { shareRequestView } from "./views.js";
+
+vi.mock("../channels/operator/registry.js", () => ({
+  askOperator: vi.fn(async () => ({
+    requestId: "bell",
+    token: "t",
+    notifiedChannels: [],
+    failedChannels: [],
+    deduplicated: false,
+  })),
+  cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
+}));
+
+let env: A2aTestEnvironment;
+let calls: string[];
+let answerFor: (url: string) => Response;
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("sharing-requests-");
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://owner.example";
+  calls = [];
+  answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+  setShareTransportForTests(async ({ url }) => {
+    calls.push(url);
+    return answerFor(url);
+  });
+  vi.mocked(askOperator).mockClear();
+  vi.mocked(cancelOperatorRequestByDedupeKey).mockClear();
+});
+
+afterEach(() => {
+  setShareTransportForTests(undefined);
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  env.dispose();
+});
+
+async function ownedShare(members = 0) {
+  const identity = loadA2aInstanceIdentity();
+  if (!identity.ok) {
+    throw new Error("no identity");
+  }
+  const ownerPid = shareUuid();
+  const row = ownerShareRow({
+    ownerKeyId: identity.identity.keyId,
+    ownerPublicKey: identity.identity.publicKey,
+    ownerParticipantId: ownerPid,
+    selfParticipantId: ownerPid,
+  });
+  const roster = [
+    rosterRow({
+      participantId: ownerPid,
+      keyId: identity.identity.keyId,
+      publicKey: identity.identity.publicKey,
+      isOwner: true,
+      isSelf: true,
+    }),
+    ...Array.from({ length: members }, () => rosterRow({ address: "https://old-member.example" })),
+  ];
+  await insertShare({ ...row, linkDigest: mintShareLinkDigest(row.shareId, 0) }, roster);
+  return { share: row, token: deriveShareToken(row.shareId, 0) ?? "" }; // secret-scan-ok: derived in the test, not a literal
+}
+
+async function askAs(token: string, address = "https://joiner.example") {
+  const keys = createA2aTestKeys();
+  const outcome = await receiveShareAsk({
+    token,
+    askerKeyId: keys.keyId,
+    body: {
+      v: 1,
+      publicKey: keys.publicKey,
+      address,
+      profile: { displayName: "Jake", installation: "Horizon" },
+      agent: { name: "Mai" },
+      claimedSender: null,
+    },
+    clientAddress: "203.0.113.9",
+    now: Date.now(),
+  });
+  if (outcome.kind !== "real") {
+    throw new Error("decoyed");
+  }
+  return { keys, requestId: outcome.requestId };
+}
+
+describe("join requests ring once per share", () => {
+  it("raises one operator request for five asks on one share within a minute", async () => {
+    const { token } = await ownedShare();
+    for (let index = 0; index < 5; index += 1) {
+      await askAs(token);
+    }
+    await vi.waitFor(() => expect(vi.mocked(askOperator)).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(askOperator)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(askOperator).mock.calls[0]?.[0]).toMatchObject({ expectReply: false });
+  });
+
+  it("names the asker's host on the card", async () => {
+    const { share, token } = await ownedShare();
+    await askAs(token, "https://victim.example");
+    const owned = getShareByLocalId(share.localId);
+    const [request] = listShareRequests({ shareLocalId: share.localId });
+    if (!owned || !request) {
+      throw new Error("missing");
+    }
+    expect(shareRequestView(owned, request)).toMatchObject({ host: "victim.example", avatarUrl: null });
+  });
+});
+
+describe("approval", () => {
+  it("puts exactly one member on the roster and makes its one outbound call to the roster address", async () => {
+    const { share, token } = await ownedShare();
+    const { keys, requestId } = await askAs(token);
+    expect(calls).toEqual([]);
+    const answered = await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    expect(answered.ok).toBe(true);
+    const roster = listShareRoster(share.localId);
+    expect(roster.filter((member) => member.keyId === keys.keyId)).toHaveLength(1);
+    expect(calls).toEqual([`https://joiner.example/__a2a__/shares/${share.shareId}/roster`]);
+    expect(getShareByLocalId(share.localId)?.rosterNumber).toBe(1);
+  });
+
+  it("takes the bell down once nothing is pending", async () => {
+    const { token } = await ownedShare();
+    const one = await askAs(token);
+    const two = await askAs(token);
+    await answerPendingShareRequest({ requestId: one.requestId, answer: "refuse", now: Date.now() });
+    expect(vi.mocked(cancelOperatorRequestByDedupeKey)).not.toHaveBeenCalled();
+    await answerPendingShareRequest({ requestId: two.requestId, answer: "approve", now: Date.now() });
+    expect(vi.mocked(cancelOperatorRequestByDedupeKey)).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses the 51st approval and the roster number does not move", async () => {
+    const { share, token } = await ownedShare(SHARE_MAX_MEMBERS - 1);
+    const { requestId } = await askAs(token);
+    const before = getShareByLocalId(share.localId)?.rosterNumber;
+    expect(await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() })).toMatchObject({
+      ok: false,
+      code: "roster_full",
+    });
+    expect(getShareByLocalId(share.localId)?.rosterNumber).toBe(before);
+  });
+
+  it("tells the others of a new member only after its first ack", async () => {
+    const { token } = await ownedShare(1);
+    const { requestId } = await askAs(token);
+    answerFor = (url) =>
+      url.startsWith("https://joiner.example")
+        ? new Response(JSON.stringify({ error: "unreachable" }), { status: 503 })
+        : new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    expect(calls.filter((url) => url.startsWith("https://old-member.example"))).toEqual([]);
+
+    answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    await runShareSweep(Date.now() + 60 * 60 * 1000);
+    expect(calls.filter((url) => url.startsWith("https://old-member.example"))).toHaveLength(1);
+  });
+
+  it("refuses an answer to a request already answered", async () => {
+    const { token } = await ownedShare();
+    const { requestId } = await askAs(token);
+    await answerPendingShareRequest({ requestId, answer: "refuse", now: Date.now() });
+    expect(await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() })).toMatchObject({
+      ok: false,
+      code: "request_answered",
+    });
+    expect(
+      await answerPendingShareRequest({ requestId: shareUuid(), answer: "approve", now: Date.now() }),
+    ).toMatchObject({
+      ok: false,
+      code: "request_not_found",
+    });
+  });
+});
+
+describe("a refusal is best effort", () => {
+  it("is attempted once more by the sweep, then given up and never sent again", async () => {
+    const { token } = await ownedShare();
+    const { requestId } = await askAs(token);
+    answerFor = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+    await answerPendingShareRequest({ requestId, answer: "refuse", now: Date.now() });
+    expect(calls).toHaveLength(1);
+    await runShareSweep(Date.now());
+    expect(calls).toHaveLength(2);
+    await runShareSweep(Date.now());
+    expect(calls).toHaveLength(2);
+  });
+});

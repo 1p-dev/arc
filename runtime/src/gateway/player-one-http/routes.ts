@@ -49,6 +49,9 @@ import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { isValidAgentId } from "../../routing/session-key.js";
+import { SHARE_JOIN_ROUTE_PREFIX, shareJoinHttpHandler } from "../../sharing/http/join-route.js";
+import { SHARE_MEMBER_ROUTE_PREFIX, shareMemberHttpHandler } from "../../sharing/http/member-route.js";
+import { installSharing } from "../../sharing/install.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
 
@@ -214,6 +217,23 @@ export function installPlayerOneHttpRoutes(): void {
     auth: "plugin",
     match: "prefix",
   });
+  // The share link (`/__a2a__/join/<token>`, its neutral GET and the signed
+  // ask) and the member verbs (`/__a2a__/shares/<shareId>/<verb>`), each on a
+  // longer prefix than the pairing one, with its own denial path: a stranger's
+  // self-certifying signature on the ask, the roster this instance holds on a
+  // verb (planning/shared-documents D1, D3).
+  api.registerHttpRoute({
+    path: SHARE_JOIN_ROUTE_PREFIX,
+    handler: shareJoinHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  api.registerHttpRoute({
+    path: SHARE_MEMBER_ROUTE_PREFIX,
+    handler: shareMemberHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
   // A coding harness (Claude Code, Codex, Cursor) reaches Player One here with its
   // API key (planning/player-one-mcp/README.md). `auth: "plugin"` because the key,
   // not an operator token, is the credential: the handler owns its whole
@@ -275,6 +295,9 @@ export function installPlayerOneHttpRoutes(): void {
   // function must not wait for. Idempotent like its neighbours, for the same
   // in-process restart.
   installBackupMove();
+  // Sharing (planning/shared-documents): the sweep, presence, and the share
+  // files consumer, registered before the transfer component is built below.
+  installSharing();
   installA2aInstanceTransfer();
   // The move's signed listing: where a move's offers travel, since the component
   // delivers files and never offers. `auth: "plugin"` because the move code's

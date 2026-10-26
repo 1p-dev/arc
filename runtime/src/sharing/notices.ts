@@ -1,0 +1,145 @@
+/**
+ * The entries core writes into a share chat: the `share-notice` strip a person
+ * reads and the `share-request` card (D5, D6, U3).
+ *
+ * Passive, in the session lane, never a turn. The text is composed from local
+ * facts; every peer string, filename and path in it is JSON-quoted and every
+ * member is named by the foreign-agent marker (findings 5 and 26), so nothing a
+ * member chose reads as an instruction.
+ */
+
+import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { shareMemberModelMarker, type ShareMemberNaming } from "./labels.js";
+import type { ShareNoticeBy, ShareNoticeEntryData, ShareNoticeEvent, ShareRequestEntryData } from "./types.js";
+
+const log = createSubsystemLogger("sharing");
+
+const NOTICE_SENTENCES: Record<ShareNoticeEvent, string> = {
+  "share-created": "This chat shared files",
+  asked: "Asked to join a share; waiting for the owner",
+  joined: "Joined a share",
+  refused: "The owner said no to joining a share",
+  "member-joined": "A member joined the share",
+  "member-left": "A member left the share",
+  "member-removed": "A member was removed from the share",
+  removed: "This instance was removed from the share",
+  left: "Left the share",
+  "link-rotated": "The share's link was rotated; the old link no longer works",
+  "requests-expired": "Pending join requests expired",
+  "document-on": "A document is shared again",
+  "document-off": "A document is no longer shared",
+  "document-added": "A document was added to the share",
+  "document-dropped": "A document was dropped from the share",
+  "share-ended": "The share ended",
+  "share-expired": "The share expired",
+  "share-paused": "The share is paused while this chat is in Trash",
+};
+
+/** The model's text for a notice: the sentence, then each fact as quoted data. */
+export function composeShareNoticeText(params: {
+  event: ShareNoticeEvent;
+  shareId: string;
+  shareName: string;
+  by: ShareNoticeBy;
+  member?: ShareMemberNaming;
+  documents?: ReadonlyArray<{ filename: string }>;
+  detail?: string;
+}): string {
+  const parts = [`${NOTICE_SENTENCES[params.event]}: share ${JSON.stringify(params.shareName)} (id ${params.shareId})`];
+  if (params.member) {
+    parts.push(`member ${shareMemberModelMarker(params.shareId, params.member)}`);
+  }
+  if (params.documents?.length) {
+    parts.push(`documents ${params.documents.map((doc) => JSON.stringify(doc.filename)).join(", ")}`);
+  }
+  if (params.detail) {
+    parts.push(params.detail);
+  }
+  parts.push(`by ${params.by}`);
+  return `${parts.join("; ")}.`;
+}
+
+/** Write one `share-notice` into a chat. Best effort: a notice never fails the act it reports. */
+export async function appendShareNotice(params: {
+  sessionKey: string | null;
+  event: ShareNoticeEvent;
+  shareId: string;
+  shareName: string;
+  by: ShareNoticeBy;
+  member?: ShareMemberNaming;
+  documents?: ReadonlyArray<{ filename: string }>;
+  detail?: string;
+  idempotencyKey: string;
+  now?: number;
+}): Promise<boolean> {
+  if (!params.sessionKey) {
+    return false;
+  }
+  const data: ShareNoticeEntryData = {
+    source: "share-notice",
+    event: params.event,
+    shareId: params.shareId,
+    shareName: params.shareName,
+    by: params.by,
+    ...(params.member
+      ? {
+          member: {
+            participantId: params.member.participantId,
+            displayName: params.member.profile.displayName,
+            installation: params.member.profile.installation,
+            agentName: params.member.agent.name,
+          },
+        }
+      : {}),
+    ...(params.documents?.length ? { documents: params.documents.map((doc) => ({ filename: doc.filename })) } : {}),
+    ...(params.detail ? { reason: params.detail } : {}),
+  };
+  try {
+    const result = await appendSystemEntryInSessionLane({
+      sessionKey: params.sessionKey,
+      type: "share-notice",
+      text: composeShareNoticeText(params),
+      data,
+      idempotencyKey: params.idempotencyKey,
+      ...(params.now !== undefined ? { now: params.now } : {}),
+    });
+    return result.ok;
+  } catch (error) {
+    log.warn(`evt=share-notice-failed share=${params.shareId} event=${params.event}: ${String(error)}`);
+    return false;
+  }
+}
+
+/** The owner's join-request card, folded by request id in the UI (D6). Card-only for the model. */
+export async function appendShareRequestEntry(params: {
+  sessionKey: string | null;
+  data: Omit<ShareRequestEntryData, "source" | "cardOnly">;
+  now?: number;
+}): Promise<boolean> {
+  if (!params.sessionKey) {
+    return false;
+  }
+  const data: ShareRequestEntryData = { source: "share-request", ...params.data, cardOnly: true };
+  const asker = data.asker;
+  const text =
+    `${JSON.stringify(asker.displayName)} (${JSON.stringify(asker.installation)}) asks to join share ` +
+    `${JSON.stringify(data.shareName)} with agent ${JSON.stringify(asker.agentName)} from ${JSON.stringify(asker.host)}: ` +
+    `${data.event}. The operator answers on the card.`;
+  try {
+    const result = await appendSystemEntryInSessionLane({
+      sessionKey: params.sessionKey,
+      type: "share-request",
+      text,
+      data,
+      rollupKey: `share-request:${data.requestId}`,
+      modelContextLimit: 1,
+      idempotencyKey: `share-request:${data.requestId}:${data.event}`,
+      ...(params.now !== undefined ? { now: params.now } : {}),
+    });
+    return result.ok;
+  } catch (error) {
+    log.warn(`evt=share-request-entry-failed request=${data.requestId}: ${String(error)}`);
+    return false;
+  }
+}
