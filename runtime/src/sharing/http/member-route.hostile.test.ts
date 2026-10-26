@@ -126,6 +126,28 @@ describe("a member cannot flood", () => {
     expect(JSON.parse(reply.body)).toEqual({ error: "busy" });
     expect(vi.mocked(deliverPassiveRemoteInput)).not.toHaveBeenCalled();
   });
+
+  it("notes an accepted message's arrival with the byte count its admission was asked, so the waiting-bytes cap can hold", async () => {
+    const jake = harness.newKeys();
+    const row = await ownedShareWith([jake]);
+    const admitted: number[] = [];
+    const noted: Array<number | undefined> = [];
+    setShareFilesHooks({
+      admitShareArrival: (params) => {
+        admitted.push(params.bytes);
+        return { ok: true };
+      },
+      noteShareArrival: async (params) => {
+        noted.push(params.bytes);
+        return "waiting";
+      },
+    });
+    const body = message();
+    const reply = await harness.post({ path: `/__a2a__/shares/${row.shareId}/message`, body, signer: jake });
+    expect(reply.status).toBe(200);
+    expect(admitted).toEqual([Buffer.byteLength(body)]);
+    expect(noted).toEqual(admitted);
+  });
 });
 
 describe("removal reaches the stale", () => {

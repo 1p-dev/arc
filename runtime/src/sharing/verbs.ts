@@ -109,6 +109,7 @@ export async function handleMessageVerb(
     senderParticipantId: sender.participantId,
     kind: "message",
     steered: outcome === "steered",
+    bytes,
   });
   return { ok: true, body: { v: SHARE_WIRE_VERSION, ok: true, verdict } };
 }

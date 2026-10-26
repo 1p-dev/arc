@@ -83,6 +83,11 @@ export type ShareFilesHooks = {
     senderParticipantId: string;
     kind: "message" | "send";
     steered: boolean;
+    /**
+     * The arrival's size, the same count `admitShareArrival` was asked with,
+     * so the 256 KiB of waiting words per chat and sender can hold (finding 8).
+     */
+    bytes?: number;
   }): Promise<ShareArrivalVerdict>;
   /** The waiting cap per chat and sender, before anything is written (finding 8). */
   admitShareArrival(params: {
