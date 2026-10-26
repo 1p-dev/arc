@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, FileCode, TestTube, FileText, Link, FileOutput } from "lucide-react";
 import type { TaskArtifact, TaskArtifactKind } from "@/gateway/jobsApi";
+import { DiffContent } from "@/components/diff/DiffContent";
 
 const kindIcon: Record<TaskArtifactKind, typeof FileCode> = {
   file_diff: FileCode,
@@ -17,22 +18,6 @@ const kindLabel: Record<TaskArtifactKind, string> = {
   reference: "Reference",
   text: "Text",
 };
-
-function DiffContent({ content }: { content: string }) {
-  return (
-    <pre className="text-xs font-mono whitespace-pre-wrap overflow-x-auto">
-      {content.split("\n").map((line, i) => {
-        let cls = "text-card-foreground";
-        if (line.startsWith("+")) cls = "text-success";
-        else if (line.startsWith("-")) cls = "text-destructive";
-        else if (line.startsWith("@@")) cls = "text-info";
-        return (
-          <div key={i} className={cls}>{line}</div>
-        );
-      })}
-    </pre>
-  );
-}
 
 interface Props {
   artifacts: TaskArtifact[];
