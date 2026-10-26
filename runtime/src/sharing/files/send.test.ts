@@ -192,6 +192,15 @@ describe("a send", () => {
     expect(world.wire[0]?.body).toMatchObject({ reason: "join", note: "", builtOnSha256: null });
     expect(listShareSendRows(world.share().localId)[0]).toMatchObject({ reason: "join", direction: "sent" });
   });
+
+  it("a join send moves the document's base, so the owner's next send is built on the bytes the member holds (L7)", async () => {
+    world = await setupShareFilesWorld();
+    await offerCurrentDocuments({ shareLocalId: world.share().localId, participantId: MEMBER_ID });
+    expect(findShareDocumentByName(world.share().localId, "agreement.md")?.baseSha256).toBe(sha256("clause one\n"));
+    world.writeFile("docs/agreement.md", "clause one, tightened\n");
+    const result = await send();
+    expect(result).toMatchObject({ ok: true, send: { builtOnSha256: sha256("clause one\n") } });
+  });
 });
 
 describe("this lane subscribes to no workspace event", () => {

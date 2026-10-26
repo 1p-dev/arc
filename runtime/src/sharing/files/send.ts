@@ -324,6 +324,9 @@ export async function offerCurrentDocuments(params: { shareLocalId: string; part
       recipients: [member],
       now,
     });
+    // The base moves to what this instance sent, a join send as any other (L7): the owner's next send is
+    // built on the bytes every member holds, measured against them, and reads `behind` on an unchanged copy.
+    await setShareDocumentBase(share.localId, doc.filename, snapshot.sha256, now);
     offered += 1;
   }
   return offered;
