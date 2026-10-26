@@ -3,6 +3,8 @@
  * document from this side's copy with a note, words to members, and a fetch of
  * what a member last sent. A send from a turn a member's words started carries
  * that member's chain one hop further and stops at the team-chat ceiling.
+ * Words that reached a member draw the outgoing teammate card in this chat
+ * (`words-card.ts`).
  */
 
 import { requestShareFetch } from "../../../sharing/files/fetch.js";
@@ -10,9 +12,11 @@ import { sendShareFile } from "../../../sharing/files/send.js";
 import { sendShareWords } from "../../../sharing/files/words.js";
 import { noteShareTouched } from "../../../sharing/presence.js";
 import { listShareDocuments } from "../../../sharing/store-documents.js";
+import { getShareRosterMember } from "../../../sharing/store-roster.js";
 import type { ShareAuthority } from "../../../sharing/types.js";
 import { chainForSend, findChatShare, findMember, type ShareToolContext } from "./context.js";
-import { shareDone, shareRefused, shareServiceRefused } from "./results.js";
+import { shareDone, shareDoneWithCards, shareRefused, shareServiceRefused } from "./results.js";
+import { shareWordsCard } from "./words-card.js";
 
 type Args = Record<string, unknown>;
 
@@ -88,7 +92,19 @@ export async function shareSend(ctx: ShareToolContext, sessionKey: string, args:
     to: to.to,
     chain: chain.chain,
   });
-  return result.ok ? shareDone(result) : shareServiceRefused(result);
+  if (!result.ok) {
+    return shareServiceRefused(result);
+  }
+  const cards = shareWordsCard({
+    agentId: ctx.agentId ?? "",
+    sessionKey,
+    shareId: share.shareId,
+    messageId: result.messageId,
+    text: args.text.trim(),
+    recipients: result.recipients,
+    memberOf: (participantId) => getShareRosterMember(share.localId, participantId),
+  });
+  return shareDoneWithCards(result, cards);
 }
 
 export async function shareFetch(ctx: ShareToolContext, sessionKey: string, args: Args) {

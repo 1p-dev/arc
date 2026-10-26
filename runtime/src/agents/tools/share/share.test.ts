@@ -6,6 +6,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { isA2aPeerSendRecord } from "../../../a2a/conversation/peer-send.js";
 import { db } from "../../../a2a/store/rows.js";
 import { sessionIndexEnsureRow } from "../../../chat-catalog/session-index.js";
 import { registerAgentRunContext, resetAgentRunContextForTest } from "../../../infra/agent-events.js";
@@ -18,6 +19,11 @@ import {
   resolvePermissionRequest,
 } from "../../../permission-requests/registry.js";
 import { resetShareAskLinksForTests } from "../../../permission-requests/share-ask-links.js";
+import {
+  buildTeamChatTranscriptMessage,
+  extractTeamChatMessageDescriptors,
+  isTeamChatOutgoingMirror,
+} from "../../../sessions/team-chat.js";
 import { writeShareChatChain } from "../../../sharing/files/budget-store.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "../../../sharing/files/consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "../../../sharing/files/install.js";
@@ -227,6 +233,46 @@ describe("the share tool", () => {
     expect(JSON.stringify(rotated)).not.toContain("/__a2a__/join/");
     expect(await run({ action: "end", share: shareId })).toMatchObject({ status: "done", ended: shareId });
     expect(listPermissionRequests()).toEqual([]);
+  });
+});
+
+describe("the share tool's words in the sender's chat", () => {
+  it("words that reached a member draw this chat's outgoing card, addressed to that member, which no A2A reader takes", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    const result = await tool().execute("call-1", {
+      action: "send",
+      share: shareId,
+      text: "  the clause reads well  ",
+    });
+    // What the session guard does with the result: the card becomes this chat's row, off the model's result.
+    const { message, descriptors } = extractTeamChatMessageDescriptors({ role: "toolResult", ...result } as never);
+    expect(JSON.stringify(message)).not.toContain("teamChatMessages");
+    expect(descriptors).toHaveLength(1);
+    const card = descriptors[0];
+    expect(card).toMatchObject({
+      message: "the clause reads well",
+      teamChat: {
+        direction: "outgoing",
+        fromAgentId: SHARE_AGENT,
+        fromSessionKey: world.sessionKey,
+        toAgentId: SHARE_AGENT,
+        deliveryMode: "next-turn",
+        remoteRecipient: { kind: "agent", peerId: `share:${shareId}:${MEMBER_ID}` },
+      },
+    });
+    expect(card?.teamChat.toSessionKey).toBeUndefined();
+    expect(isA2aPeerSendRecord(card?.teamChat)).toBe(false);
+    expect(card && isTeamChatOutgoingMirror(buildTeamChatTranscriptMessage(card))).toBe(true);
+  });
+
+  it("words no member took draw no card, and the answer says why", async () => {
+    await setup();
+    world.answer = { status: 503, body: { error: "busy" } };
+    const result = await tool().execute("call-1", { action: "send", share: world.share().shareId, text: "hello" });
+    expect(extractTeamChatMessageDescriptors({ role: "toolResult", ...result } as never).descriptors).toEqual([]);
+    const text = JSON.parse((result.content[0] as { text: string }).text) as { recipients: Array<{ outcome: string }> };
+    expect(text.recipients).toEqual([expect.objectContaining({ outcome: "refused" })]);
   });
 });
 

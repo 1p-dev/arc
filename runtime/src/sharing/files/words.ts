@@ -10,12 +10,21 @@ import { randomUUID } from "node:crypto";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { requireNarrowing } from "../authority.js";
 import { postShareVerb } from "../client.js";
-import type { ShareFilesRpcAnswer } from "../files-hooks.js";
 import { shareMemberAuthorName } from "../labels.js";
 import { listShareRoster } from "../store-roster.js";
-import { SHARE_MESSAGE_MAX_BYTES, SHARE_WIRE_VERSION, type ShareAuthority } from "../types.js";
+import { SHARE_MESSAGE_MAX_BYTES, SHARE_WIRE_VERSION, type ShareAuthority, type ShareRefusal } from "../types.js";
 import { shareFilesDeps } from "./deps.js";
 import { liveShareInChat } from "./send.js";
+
+/** How each recipient answered: `taken_up` and `waiting` both reached it. */
+export type ShareWordsOutcome = {
+  participantId: string;
+  name: string;
+  outcome: "taken_up" | "waiting" | "unreachable" | "refused";
+  reason?: string;
+};
+
+export type ShareWordsSent = { ok: true; messageId: string; recipients: ShareWordsOutcome[] };
 
 export async function sendShareWords(params: {
   authority: ShareAuthority;
@@ -24,7 +33,7 @@ export async function sendShareWords(params: {
   text: string;
   to: "all" | readonly string[];
   chain: { id: string; hop: number };
-}): Promise<ShareFilesRpcAnswer> {
+}): Promise<ShareWordsSent | ShareRefusal> {
   const deps = shareFilesDeps();
   const found = liveShareInChat(params.shareId, params.sessionKey, deps.now());
   if (!found.ok) {
@@ -49,7 +58,7 @@ export async function sendShareWords(params: {
   const now = deps.now();
   const { results } = await runTasksWithConcurrency({
     limit: 4,
-    tasks: recipients.map((member) => async () => {
+    tasks: recipients.map((member) => async (): Promise<ShareWordsOutcome> => {
       const answer = await postShareVerb(share.localId, member.participantId, "message", {
         v: SHARE_WIRE_VERSION,
         messageId,

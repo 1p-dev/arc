@@ -6,6 +6,7 @@
  * `share_refused` with the service's own code beside it.
  */
 
+import type { TeamChatMessageDescriptor } from "../../../sessions/team-chat.js";
 import type { ShareRefusal } from "../../../sharing/types.js";
 import { jsonToolResult, toolRefusalResult } from "../registry/tool-result.js";
 
@@ -47,4 +48,17 @@ export function shareWaiting(params: { requestId: string; question: string; alre
 
 export function shareDone(fields: Record<string, unknown>) {
   return jsonToolResult({ status: "done", ...fields });
+}
+
+/**
+ * A done act that also draws teammate cards in this chat: the descriptors ride
+ * the result's details, where the session guard writes them and takes them off
+ * before the model reads the result (`words-card.ts`).
+ */
+export function shareDoneWithCards(fields: Record<string, unknown>, teamChatMessages: TeamChatMessageDescriptor[]) {
+  if (teamChatMessages.length === 0) {
+    return shareDone(fields);
+  }
+  const payload = { status: "done" as const, ...fields };
+  return { ...jsonToolResult(payload), details: { ...payload, teamChatMessages } };
 }
