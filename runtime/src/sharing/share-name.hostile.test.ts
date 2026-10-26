@@ -11,7 +11,9 @@ import { normalizeShareRequestChange } from "../canon/permission-requests-share.
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { applyOwnedShareUpdate } from "./owner-update.js";
 import { createOwnedShare } from "./owner.js";
+import { updateShareSettings } from "./service.js";
 import { HOSTILE_SHARE_NAMES, ownerShareRow, shareUuid } from "./sharing.test-helpers.js";
+import { listShareDocuments } from "./store-documents.js";
 import { getShareByLocalId, insertShare } from "./store.js";
 
 let env: A2aTestEnvironment;
@@ -56,6 +58,22 @@ describe("an owner cannot create or rename a share to a name its members would r
       const result = await applyOwnedShareUpdate(share, { name }, "operator", 2);
       expect(result).toMatchObject({ ok: false, code: "invalid_settings" });
       expect(getShareByLocalId(row.localId)).toMatchObject({ name: "Agreement", rosterNumber: share.rosterNumber });
+    },
+  );
+
+  it.each(HOSTILE_SHARE_NAMES)(
+    "a shares.update adding a tab and renaming with %s is refused invalid_settings before any document is added",
+    async (_label, name) => {
+      const row = ownerShareRow({ name: "Agreement" });
+      await insertShare(row);
+      const result = await updateShareSettings(
+        { kind: "operator", connection: { personDriven: true } },
+        { shareId: row.shareId, patch: { addTabs: [{ tabId: "tab-1" }], name } },
+        2,
+      );
+      expect(result).toMatchObject({ ok: false, code: "invalid_settings" });
+      expect(listShareDocuments(row.localId)).toEqual([]);
+      expect(getShareByLocalId(row.localId)).toMatchObject({ name: "Agreement" });
     },
   );
 

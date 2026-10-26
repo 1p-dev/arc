@@ -30,6 +30,7 @@ import { shareSelfProfile } from "./self-profile.js";
 import type { ShareRecord, ShareRequestRecord } from "./store-rows.js";
 import { getShare } from "./store.js";
 import type { ShareAuthority, ShareKind, ShareRefusal } from "./types.js";
+import { readShareName, SHARE_NAME_RULE } from "./wire.js";
 
 export type ShareResult<T> = ({ ok: true } & T) | ShareRefusal;
 
@@ -158,6 +159,11 @@ export async function updateShareSettings(
   }
   if (params.patch.agent !== undefined) {
     return { ok: false, code: "kind_not_supported", message: "Agent-kind settings are not built here yet." };
+  }
+  // The members' reader of the name runs before any document is added (code
+  // review W-3), so a refused rename never leaves the same call's documents.
+  if (params.patch.name?.trim() && readShareName(params.patch.name) === null) {
+    return { ok: false, code: "invalid_settings", message: SHARE_NAME_RULE };
   }
   let current = share;
   if (params.patch.addTabs?.length) {
