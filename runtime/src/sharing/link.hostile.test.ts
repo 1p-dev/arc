@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
+import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import {
   deriveShareLink,
   deriveShareToken,
@@ -52,6 +53,25 @@ describe("the link secret", () => {
     fs.writeFileSync(file, "not a secret");
     expect(ensureShareLinkSecret()).toBeNull();
     expect(fs.readFileSync(file, "utf8")).toBe("not a secret");
+  });
+});
+
+describe("the link secret's protected row (finding 15)", () => {
+  it("lies where an agent's file tools refuse to read or write it, even for an agent granted the whole state dir", async () => {
+    const secret = ensureShareLinkSecret(); // secret-scan-ok: minted in the test and compared, not a literal
+    // Read through link.ts's own resolver, so the pin breaks if the secret
+    // ever moves out of the protected sharing tree.
+    const file = resolveShareLinkSecretPath();
+    const policy = createAgentProtectedPathPolicy({
+      capabilityRoots: [env.directory],
+      env: process.env,
+      homedir: () => env.directory,
+    });
+    await expect(policy.assertPath({ path: file, operation: "read" })).rejects.toBeInstanceOf(AgentProtectedPathError);
+    await expect(policy.writeFile({ path: file, operation: "write", data: "swapped" })).rejects.toBeInstanceOf(
+      AgentProtectedPathError,
+    );
+    expect(ensureShareLinkSecret()?.equals(secret ?? Buffer.alloc(0))).toBe(true);
   });
 });
 
