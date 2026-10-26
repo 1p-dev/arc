@@ -25,6 +25,8 @@ import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { RosterFaces } from "@/components/sharing/RosterFaces";
+import { useChatShares } from "@/components/sharing/useChatShares";
 
 /** Avatar diameter (px). */
 const AVATAR_PX = 32;
@@ -597,7 +599,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
       .map((m) => toStripMember(m, false));
   }, [members, activeKey, toStripMember]);
 
-  const hasMembers = !!parent || children.length > 0;
+  const hasTeam = !!parent || children.length > 0;
+  // A share chat's roster shows even with no team (planning/shared-documents D25).
+  const shareMembers = useChatShares(sessionKey).members.length;
+  const hasMembers = hasTeam || shareMembers > 0;
 
   // The tidy clock: a face folds back once its five-minute window has
   // closed, and that moment arrives without any event, so the strip re-reads
@@ -607,7 +612,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // cleared when the last window closes, the strip empties, or it unmounts.
   const [now, setNow] = useState(() => Date.now());
   const clockNeeded =
-    hasMembers && [parent, ...children].some((member) => member !== undefined && isRecentlyActive(member.m, now));
+    hasTeam && [parent, ...children].some((member) => member !== undefined && isRecentlyActive(member.m, now));
   useEffect(() => {
     if (!clockNeeded) return;
     const id = window.setInterval(() => setNow(Date.now()), TIDY_INTERVAL_MS);
@@ -716,6 +721,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                 className={rowClassAt(visible.length + (overflow.length > 0 ? 1 : 0), true)}
               />
             </div>
+            {/* Share members, last in DOM order: the far left of the mirrored row, in their own space. */}
+            {sessionKey ? (
+              <RosterFaces sessionKey={sessionKey} className={hasTeam ? "mr-3" : undefined} onTooltipOpen={closeOverflow} />
+            ) : null}
           </div>
         </TooltipProvider>
       )}

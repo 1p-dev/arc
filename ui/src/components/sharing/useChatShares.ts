@@ -41,11 +41,13 @@ export type ChatShares = {
 
 const EMPTY_CHAT: ChatSharesSnapshot = readChatShares("");
 
-/** Re-read a chat's shares now: after the person's own write, before the event confirms it. */
-export function useRefreshChatShares(sessionKey: string | null | undefined): () => void {
-  const gateway = useGateway() as unknown as SharesStoreGateway;
+/** Re-read a chat's shares and the join requests now: after the person's own write, before the event confirms it. */
+export function useRefreshShares(sessionKey: string | null | undefined): () => void {
+  const gateway = useGateway() as unknown as SharesStoreGateway | null;
   return useCallback(() => {
-    if (sessionKey && gateway) void loadChatShares(gateway, sessionKey);
+    if (!gateway || typeof gateway.request !== "function") return;
+    if (sessionKey) void loadChatShares(gateway, sessionKey);
+    void loadShareRequests(gateway);
   }, [gateway, sessionKey]);
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "@/components/right-panel/preview-controls";
@@ -77,6 +77,16 @@ describe("no decorative cool hue is left in the swept files", () => {
   ];
 
   it.each(SWEPT)("%s", (file) => {
+    expect(read(file)).not.toMatch(RETIRED_PALETTE);
+  });
+
+  // Every sharing component, as it is added (planning/shared-documents D26):
+  // the share colour is the `--share` token, never a palette class.
+  const SHARING = readdirSync("src/components/sharing")
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => `src/components/sharing/${name}`);
+
+  it.each(SHARING)("%s", (file) => {
     expect(read(file)).not.toMatch(RETIRED_PALETTE);
   });
 

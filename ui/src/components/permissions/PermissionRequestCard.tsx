@@ -251,7 +251,8 @@ export function DecisionButton({
   onClick,
 }: {
   icon: LucideIcon;
-  label: string;
+  /** A node, so a peer's name inside it is drawn in `<bdi>`. */
+  label: ReactNode;
   title: string;
   primary?: boolean;
   disabled: boolean;

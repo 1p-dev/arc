@@ -139,6 +139,8 @@ import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { LIVE_CALL_BADGE_LABEL } from "@/components/chat/LiveCallBadge";
 import { publishTelephonyCalls, resetTelephonyCallStoreForTests } from "@/lib/telephony-call-store";
 import type { TelephonyCallRecord } from "@/lib/telephony-calls";
+import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
+import { shareRow } from "./helpers/sharing-fixtures";
 
 function LocationProbe() {
   const location = useLocation();
@@ -735,68 +737,81 @@ describe("ChatHeaderControls live telephone call badge", () => {
   });
 });
 
-describe("Invite to this chat", () => {
+describe("Share…", () => {
   const HOSTED_KEY = "agent:researcher:a2a:0123456789abcdef";
-  const JOIN_LINK = "https://ours.example/__a2a__/join/researcher/tok_en";
 
-  it("is offered only in a chat another installation started", async () => {
+  function answerShares(rows: Array<Record<string, unknown>>) {
+    const base = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "shares.list") return { ok: true, payload: { ok: true, shares: rows } };
+      if (method === "shares.requests.list") return { ok: true, payload: { ok: true, requests: [] } };
+      return base ? base(method, params) : { ok: true, payload: {} };
+    });
+  }
+
+  afterEach(() => {
+    resetSharesStoreForTest();
+  });
+
+  it("Share… opens the share dialog, which says the chat stays private", async () => {
     renderControls();
     await waitForSessionMeta();
     await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share" });
+    expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
+  });
+
+  it("Invite to this chat is gone, in any chat", async () => {
+    renderControls({ sessionKey: HOSTED_KEY });
+    await openActions();
     expect(screen.queryByRole("menuitem", { name: "Invite to this chat" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Share…" })).toBeInTheDocument();
   });
 
-  it("makes the link when asked, shows it once with a copy button, and calls nothing before", async () => {
-    const base = state.gateway.request.getMockImplementation();
-    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
-      if (method === "a2a.chat.invite.create") {
-        return {
-          ok: true,
-          payload: {
-            url: JOIN_LINK,
-            invite: {
-              inviteId: "inv_1",
-              sessionKey: HOSTED_KEY,
-              publicationId: "pub_1",
-              state: "live",
-              uses: 0,
-              expiresAtMs: NOW.getTime() + 7 * 24 * 60 * 60 * 1000,
-              createdAtMs: NOW.getTime(),
-            },
-          },
-        };
-      }
-      return base ? base(method, params) : { ok: true, payload: {} };
-    });
-    renderControls({ sessionKey: HOSTED_KEY });
-    await openActions();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Invite to this chat" }));
-    const dialog = await screen.findByRole("dialog", { name: "Invite to this chat" });
-    // Opening the dialog makes nothing.
-    expect(state.gateway.request.mock.calls.some(([method]) => method === "a2a.chat.invite.create")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite link" }));
-    expect(await within(dialog).findByText(JOIN_LINK)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Copy invite link" })).toBeInTheDocument();
-    expect(state.gateway.request).toHaveBeenCalledWith("a2a.chat.invite.create", { sessionKey: HOSTED_KEY });
-    expect(within(dialog).queryByRole("button", { name: "Create invite link" })).not.toBeInTheDocument();
+  it("the share icon shows only while the chat has an asked or active share", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, state: "ended" })]);
+    renderControls();
+    await waitForSessionMeta();
+    await waitFor(() => expect(state.gateway.request.mock.calls.some(([m]) => m === "shares.list")).toBe(true));
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).getAllByRole("button")).toHaveLength(2);
+    expect(controls.querySelector("[data-share-pill]")).toBeNull();
   });
 
-  it("says why when the runtime refuses", async () => {
-    const base = state.gateway.request.getMockImplementation();
-    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
-      if (method === "a2a.chat.invite.create") {
-        return {
-          ok: false,
-          error: { code: "INVALID_REQUEST", message: "no_origin", details: { reason: "no_origin" } },
-        };
-      }
-      return base ? base(method, params) : { ok: true, payload: {} };
+  it("the icon wears the waiting count, caps it at 99+, and names members and requests", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, pendingRequests: 150 })]);
+    renderControls();
+    const pill = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-share-pill]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
     });
+    expect(pill.querySelector("[data-share-pill-badge]")?.textContent).toBe("99+");
+    expect(pill.getAttribute("aria-label")).toBe("Sharing, 1 member, 99+ requests waiting");
+  });
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["negative", -3],
+  ])("a %s waiting count draws no badge", async (_label, count) => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, pendingRequests: count })]);
+    renderControls();
+    await waitFor(() => expect(document.querySelector("[data-share-pill]")).not.toBeNull());
+    expect(document.querySelector("[data-share-pill-badge]")).toBeNull();
+  });
+
+  it("a hosted chat's Share dialog offers the chat kind and a chat elsewhere does not", async () => {
     renderControls({ sessionKey: HOSTED_KEY });
     await openActions();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Invite to this chat" }));
-    const dialog = await screen.findByRole("dialog", { name: "Invite to this chat" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite link" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("does not know its own address");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    const hosted = await screen.findByRole("dialog", { name: "Share" });
+    expect(hosted.querySelector("[data-share-chat-invite]")).not.toBeNull();
+    cleanup();
+    renderControls();
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    const ordinary = await screen.findByRole("dialog", { name: "Share" });
+    expect(ordinary.querySelector("[data-share-chat-invite]")).toBeNull();
   });
 });

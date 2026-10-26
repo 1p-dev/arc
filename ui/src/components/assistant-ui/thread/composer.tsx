@@ -84,6 +84,7 @@ import {
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
+import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 
 /**
  * Drop the composer's attachments while keeping anything typed.
@@ -1467,6 +1468,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         )}
       >
         <QueuedMessagesPanel compact={compact} insideComposerFrame={!flat} />
+        {/* A share member's arrivals waiting for the person's choice, on a phone (planning/shared-documents D27). */}
+        <WakeCardSlot sessionKey={composerSessionKey} placement="composer" />
         {/*
          * The frame is the raised shadow, with no pseudo-elements and no focus
          * ring. A lone composer owns it directly. When the queue is present, the

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { parseShareLink, shareLinkUrl } from "./link.js";
-import { isSharePeerId, sharePeerId } from "./paths.js";
+import { isSharePeerId, shareNameKey, sharePeerId } from "./paths.js";
 import {
   SHARE_DOCUMENT_STATES,
   SHARE_JOIN_PATH_PREFIX,
@@ -59,6 +59,7 @@ type UiVocabulary = {
   isSharePeerId: (value: unknown) => boolean;
   isShareJoinLink: (value: unknown) => boolean;
   hasShareRefusalSentence: (code: string) => boolean;
+  shareNameKey: (filename: string) => string;
 };
 
 type UiCopyBox = { a2aCopyBoxesFromToolResult: (toolName: string, result: unknown) => unknown[] };
@@ -154,6 +155,13 @@ describe("the sharing vocabulary and the UI copy agree", () => {
     ];
     for (const value of corpus) {
       expect(ui.isShareJoinLink(value), value).toBe(parseShareLink(value, { allowPlainHttp: false }).ok);
+    }
+  });
+
+  it("folds a filename to the same key the runtime's name_taken check uses (D4)", () => {
+    const corpus = ["Agreement.md", "agreement.md", "Cafe\u0301.md", "Caf\u00e9.md", "ÉTÉ.txt", "İstanbul.md", "ß.md"];
+    for (const name of corpus) {
+      expect(ui.shareNameKey(name), name).toBe(shareNameKey(name));
     }
   });
 

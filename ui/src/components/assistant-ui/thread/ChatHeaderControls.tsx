@@ -20,7 +20,7 @@ import {
   FolderOpen,
   Pencil,
   Pin,
-  UserPlus,
+  Share2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -39,7 +39,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { InviteToChatDialog } from "@/components/chat/InviteToChatDialog";
+import { ShareDialog } from "@/components/sharing/ShareDialog";
+import { SharePillButton } from "@/components/sharing/SharePillButton";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
@@ -171,7 +172,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [forkBusy, setForkBusy] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -199,7 +200,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const agentLabel = agent?.name || agent?.identity?.name || agent?.profile?.name || agentId;
   // A chat another installation started with one of our shared agents: the
   // key's shape, on an agent that runs HERE (an imported agent's direct chat
-  // never is one). Only such a chat can have another connection invited in.
+  // never is one). Only such a chat can have another connection invited in:
+  // the Share dialog offers the chat kind's link there (planning/shared-documents Q19).
   const hostedChat = isA2aHostedSessionKey(sessionKey) && !isRemoteAgent(agent);
   const createdDate = useMemo(() => {
     if (!meta?.createdAt) return null;
@@ -446,6 +448,19 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           {reach}
         </Button>
       )}
+      {!readOnly && (
+        <SharePillButton
+          sessionKey={sessionKey}
+          triggerClass={triggerClass}
+          iconStroke={iconStroke}
+          reach={reach}
+          onOpen={() => {
+            setInfoOpen(false);
+            setActionsOpen(false);
+            setShareOpen(true);
+          }}
+        />
+      )}
 
       <Popover
         open={infoOpen}
@@ -595,12 +610,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               {pinned ? "Unpin" : "Pin"}
             </DropdownMenuItem>
           )}
-          {hostedChat && (
-            <DropdownMenuItem onSelect={() => setInviteOpen(true)}>
-              <UserPlus className="mr-2 h-4 w-4" />
-              Invite to this chat
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onSelect={() => setShareOpen(true)}>
+            <Share2 className="mr-2 h-4 w-4" />
+            Share…
+          </DropdownMenuItem>
           <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>
             {archiveBusy
               ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -738,8 +751,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         </DialogContent>
         </Dialog>
       )}
-      {!readOnly && hostedChat && (
-        <InviteToChatDialog sessionKey={sessionKey} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {!readOnly && (
+        <ShareDialog sessionKey={sessionKey} open={shareOpen} onOpenChange={setShareOpen} hostedChat={hostedChat} />
       )}
       <RowActionSheet
         action={sheet === "folder"

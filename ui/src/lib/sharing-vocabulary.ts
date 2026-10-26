@@ -85,6 +85,20 @@ export function isSharePeerId(peerId: unknown): boolean {
   return parts.length === 2 && parts.every((part) => UUID_PATTERN.test(part));
 }
 
+/**
+ * A document's key in a share (D4 as amended): its basename, NFC, case folded.
+ * Two files whose keys match cannot both be in one share; the page checks it
+ * before asking and the runtime refuses `name_taken` all the same.
+ */
+export function shareNameKey(filename: string): string {
+  return filename.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
+/** The basename of a workspace-relative path, the document's filename in a share. */
+export function shareFilenameOf(path: string): string {
+  return (path.split("/").pop() ?? "").normalize("NFC");
+}
+
 /** A send's note, measured in UTF-8 bytes (A42). */
 export const SHARE_NOTE_MAX_BYTES = 4096;
 /** A roster holds at most this many members, the owner included (finding 30). */

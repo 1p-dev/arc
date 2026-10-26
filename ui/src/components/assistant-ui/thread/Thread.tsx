@@ -27,6 +27,7 @@ import { ThreadRibbonBand } from "./RibbonBand";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
+import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
@@ -1732,6 +1733,8 @@ const Thread = ({
         <PrependAnchorKeeper viewportRef={viewportRef} topRoomRef={topRoomRef} active={prependHoldActive} makeRoom={makePrependRoom} onHeld={onPrependHeld} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
+        {/* A share member's arrivals waiting for the person's choice (planning/shared-documents D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
+        {!readOnly ? <WakeCardSlot sessionKey={runtimeSessionKey} placement="transcript" /> : null}
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction
             is running" moment on its own, could not say who asked or what came
