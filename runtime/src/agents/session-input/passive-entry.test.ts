@@ -22,6 +22,18 @@ describe("deliverPassiveSystemEntry", () => {
     expect(append).not.toHaveBeenCalled();
   });
 
+  it("keeps a lifecycle card's fold and model window when it is steered, as an append would", async () => {
+    const steer = vi.fn(() => true);
+    const append = vi.fn(async () => ({ ok: true as const }));
+    const card = { ...params, rollupKey: "share-request:r1", modelContextLimit: 1, data: { requestId: "r1" } };
+    await expect(deliverPassiveSystemEntry(card, { steer, append, resolveSessionId })).resolves.toBe("steered");
+    expect(steer).toHaveBeenCalledWith(
+      "sess-1",
+      expect.objectContaining({ rollupKey: "share-request:r1", modelContextLimit: 1, data: { requestId: "r1" } }),
+      expect.anything(),
+    );
+  });
+
   it("records the entry with no turn when nothing runs", async () => {
     const steer = vi.fn(() => false);
     const append = vi.fn(async () => ({ ok: true as const }));

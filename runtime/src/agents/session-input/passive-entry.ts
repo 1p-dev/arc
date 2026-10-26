@@ -63,6 +63,11 @@ export async function deliverPassiveSystemEntry(
       type: params.type,
       text: params.text,
       ...(params.severity ? { severity: params.severity } : {}),
+      // The fold and the model-context window travel with a steered entry as
+      // they do with an appended one: a lifecycle card (a share request's
+      // asked, approved, refused) keeps one row and one model copy either way.
+      ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+      ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
       ...(params.data ? { data: params.data } : {}),
       idempotencyKey: params.idempotencyKey,
     },

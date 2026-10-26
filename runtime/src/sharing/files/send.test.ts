@@ -6,6 +6,7 @@ import { resolveShareOutboxRoot } from "../outbox.js";
 import { sharePeerId, shareCopyPath } from "../paths.js";
 import { listShareSendRows } from "../sends.js";
 import { findShareDocumentByName } from "../store-documents.js";
+import { setShareFilesDepsForTests, shareFilesDeps } from "./deps.js";
 import { offerCurrentDocuments, sendShareFile } from "./send.js";
 import { MEMBER_ID, setupShareFilesWorld, sha256, type ShareFilesWorld } from "./share-files.test-helpers.js";
 
@@ -61,6 +62,26 @@ describe("a send", () => {
     expect(world.effects.entries.map((entry) => (entry.data as { event: string }).event)).toEqual(["sent"]);
     // The live offer keeps the snapshot.
     expect(outboxFolders()).toHaveLength(1);
+  });
+
+  it("writes its own sent entry into its running turn, never through the lane the tool's turn holds (the share end hang)", async () => {
+    world = await setupShareFilesWorld();
+    world.runActive.value = true;
+    const fakes = shareFilesDeps();
+    const asked: boolean[] = [];
+    setShareFilesDepsForTests({
+      ...fakes,
+      appendEntry: async () => {
+        throw new Error("a lane append from inside the sender's own turn waits for that turn");
+      },
+      deliverPassive: async (params, mayInject) => {
+        asked.push(await mayInject());
+        return await fakes.deliverPassive(params, mayInject);
+      },
+    });
+    await expect(send()).resolves.toMatchObject({ ok: true });
+    expect(asked).toEqual([true]);
+    expect(world.effects.entries.map((entry) => (entry.data as { event: string }).event)).toEqual(["sent"]);
   });
 
   it("the next send is built on the last one and ships the diff from the snapshot it still holds (L14)", async () => {

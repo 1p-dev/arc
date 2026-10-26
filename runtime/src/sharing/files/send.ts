@@ -271,9 +271,12 @@ async function writeSentEntry(params: {
     workspaceId: null,
     recipients: params.outcomes.map((outcome) => ({ name: outcome.name, outcome: outcome.outcome })),
   });
+  // This instance's own act in its own chat: steered into the running turn when
+  // there is one, never the lane append, which `share send` would wait on from
+  // inside that very turn (the share end hang, LOG.md 2026-10-26 22:50).
   await shareFilesDeps()
-    .appendEntry({ sessionKey: params.sessionKey, ...entry })
-    .catch(() => ({ ok: false }));
+    .deliverPassive({ sessionKey: params.sessionKey, ...entry }, async () => true)
+    .catch(() => "skipped" as const);
 }
 
 /**

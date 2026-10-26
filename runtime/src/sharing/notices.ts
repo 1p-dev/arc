@@ -2,18 +2,49 @@
  * The entries core writes into a share chat: the `share-notice` strip a person
  * reads and the `share-request` card (D5, D6, U3).
  *
- * Passive, in the session lane, never a turn. The text is composed from local
- * facts; every peer string, filename and path in it is JSON-quoted and every
- * member is named by the foreign-agent marker (findings 5 and 26), so nothing a
- * member chose reads as an instruction.
+ * Passive, never a turn: steered into the chat's running turn when there is
+ * one, recorded when it is idle (`deliverPassiveSystemEntry`, as the panels
+ * notices are). Never the session-lane append: the share tool writes these
+ * from inside that chat's own turn, and a lane append there waits on the turn
+ * that is waiting on the tool, which is how `share end` hung on mai
+ * (planning/shared-documents/LOG.md, the ruling of 2026-10-26 22:50).
+ *
+ * The text is composed from local facts; every peer string, filename and path
+ * in it is JSON-quoted and every member is named by the foreign-agent marker
+ * (findings 5 and 26), so nothing a member chose reads as an instruction.
  */
 
-import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
+import {
+  deliverPassiveSystemEntry,
+  type PassiveEntryDeps,
+  type PassiveEntryOutcome,
+} from "../agents/session-input/passive-entry.js";
+import type { AppendSystemEntryParams } from "../gateway/system-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { shareMemberModelMarker, type ShareMemberNaming } from "./labels.js";
 import type { ShareNoticeBy, ShareNoticeEntryData, ShareNoticeEvent, ShareRequestEntryData } from "./types.js";
 
 const log = createSubsystemLogger("sharing");
+
+let passiveDeps: PassiveEntryDeps = {};
+
+/** For tests: the steer, the append and the session lookup the delivery uses. Null restores the real ones. */
+export function setShareNoticeDepsForTests(deps: PassiveEntryDeps | null): void {
+  passiveDeps = deps ?? {};
+}
+
+/** One entry into a chat, steered or recorded; a failure is logged and never fails the act it reports. */
+async function deliverShareEntry(
+  params: AppendSystemEntryParams & { idempotencyKey: string },
+  failure: string,
+): Promise<PassiveEntryOutcome> {
+  try {
+    return await deliverPassiveSystemEntry(params, passiveDeps);
+  } catch (error) {
+    log.warn(`${failure}: ${String(error)}`);
+    return "skipped";
+  }
+}
 
 const NOTICE_SENTENCES: Record<ShareNoticeEvent, string> = {
   "share-created": "This chat shared files",
@@ -75,9 +106,9 @@ export async function appendShareNotice(params: {
   detail?: string;
   idempotencyKey: string;
   now?: number;
-}): Promise<boolean> {
+}): Promise<PassiveEntryOutcome> {
   if (!params.sessionKey) {
-    return false;
+    return "skipped";
   }
   const data: ShareNoticeEntryData = {
     source: "share-notice",
@@ -98,20 +129,17 @@ export async function appendShareNotice(params: {
     ...(params.documents?.length ? { documents: params.documents.map((doc) => ({ filename: doc.filename })) } : {}),
     ...(params.detail ? { reason: params.detail } : {}),
   };
-  try {
-    const result = await appendSystemEntryInSessionLane({
+  return await deliverShareEntry(
+    {
       sessionKey: params.sessionKey,
       type: "share-notice",
       text: composeShareNoticeText(params),
       data,
       idempotencyKey: params.idempotencyKey,
       ...(params.now !== undefined ? { now: params.now } : {}),
-    });
-    return result.ok;
-  } catch (error) {
-    log.warn(`evt=share-notice-failed share=${params.shareId} event=${params.event}: ${String(error)}`);
-    return false;
-  }
+    },
+    `evt=share-notice-failed share=${params.shareId} event=${params.event}`,
+  );
 }
 
 /** The owner's join-request card, folded by request id in the UI (D6). Card-only for the model. */
@@ -119,9 +147,9 @@ export async function appendShareRequestEntry(params: {
   sessionKey: string | null;
   data: Omit<ShareRequestEntryData, "source" | "cardOnly">;
   now?: number;
-}): Promise<boolean> {
+}): Promise<PassiveEntryOutcome> {
   if (!params.sessionKey) {
-    return false;
+    return "skipped";
   }
   const data: ShareRequestEntryData = { source: "share-request", ...params.data, cardOnly: true };
   const asker = data.asker;
@@ -129,8 +157,8 @@ export async function appendShareRequestEntry(params: {
     `${JSON.stringify(asker.displayName)} (${JSON.stringify(asker.installation)}) asks to join share ` +
     `${JSON.stringify(data.shareName)} with agent ${JSON.stringify(asker.agentName)} from ${JSON.stringify(asker.host)}: ` +
     `${data.event}. The operator answers on the card.`;
-  try {
-    const result = await appendSystemEntryInSessionLane({
+  return await deliverShareEntry(
+    {
       sessionKey: params.sessionKey,
       type: "share-request",
       text,
@@ -139,10 +167,7 @@ export async function appendShareRequestEntry(params: {
       modelContextLimit: 1,
       idempotencyKey: `share-request:${data.requestId}:${data.event}`,
       ...(params.now !== undefined ? { now: params.now } : {}),
-    });
-    return result.ok;
-  } catch (error) {
-    log.warn(`evt=share-request-entry-failed request=${data.requestId}: ${String(error)}`);
-    return false;
-  }
+    },
+    `evt=share-request-entry-failed request=${data.requestId}`,
+  );
 }
