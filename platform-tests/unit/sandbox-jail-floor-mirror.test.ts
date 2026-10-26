@@ -72,26 +72,32 @@ describe("the invoke gate enforces the floor as a ceiling", () => {
     }
   });
 
-  it("never gives a jailed agent the connections tool, so it cannot invite anybody into its visitors' chats", () => {
-    // The team room's `invite` lives on `a2a_connections`. A public chatbot
-    // opening the chat it holds with a stranger to other parties is what the
-    // jail exists to prevent, whatever its stored config names.
-    const asksForConnections = {
-      agents: {
-        list: [
-          {
-            id: "jailed",
-            workspace: "/tmp/jailed",
-            sandbox: { mode: "all" },
-            tools: { sandbox: { tools: { allow: ["read", "a2a_connections"] } } },
-          },
-        ],
-      },
-    } as never;
-    expect(SANDBOX_BUILTINS as readonly string[]).not.toContain("a2a_connections");
-    expect(isWithinJailCeiling("jailed", "a2a_connections")).toBe(false);
-    expect(isToolReachableBySandboxAgent(asksForConnections, "jailed", "a2a_connections")).toBe(false);
-  });
+  it.each(["a2a_connections", "share"])(
+    "never gives a jailed agent %s, so it cannot pair, share or invite anybody into its visitors' chats",
+    (tool) => {
+      // Pairing and publishing live on `a2a_connections`. Since the sharing
+      // fold (planning/shared-documents D29) a chat invite is no action of
+      // that tool: it is a share of kind chat, made with Share... and rotated
+      // or ended with the `share` tool. A public chatbot opening the chat it
+      // holds with a stranger to other parties is what the jail exists to
+      // prevent, whatever its stored config names.
+      const asksForTool = {
+        agents: {
+          list: [
+            {
+              id: "jailed",
+              workspace: "/tmp/jailed",
+              sandbox: { mode: "all" },
+              tools: { sandbox: { tools: { allow: ["read", tool] } } },
+            },
+          ],
+        },
+      } as never;
+      expect(SANDBOX_BUILTINS as readonly string[]).not.toContain(tool);
+      expect(isWithinJailCeiling("jailed", tool)).toBe(false);
+      expect(isToolReachableBySandboxAgent(asksForTool, "jailed", tool)).toBe(false);
+    },
+  );
 
   it("leaves a non-sandboxed agent alone", () => {
     const ordinary = {
