@@ -7,6 +7,7 @@ import { getShareRosterMember, listShareRoster } from "../store-roster.js";
 import type { ShareRosterMember } from "../store-rows.js";
 import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
+import { receivedSendBySet } from "./sends-queries.js";
 import {
   MEMBER_ID,
   MEMBER_KEY,
@@ -154,6 +155,20 @@ describe("an arrival", () => {
     expect(door.input.inputProvenance.remoteAuthor.peerId).toBe(`share:${world.share().shareId}:${MEMBER_ID}`);
     expect(door.input.text).toContain("foreign agent");
     expect(world.effects.turns).toEqual([]);
+  });
+});
+
+describe("a send is found by its set before the transfer can fetch it (the share-mesh e2e)", () => {
+  it("as the transfer component accepts the set, where its fetch starts, the send already answers to that set id", async () => {
+    world = await setupShareFilesWorld();
+    let found: string | null | undefined;
+    world.recorded.onAccept = (setId) => {
+      // The share-files authority signs the set's fetch only for the send it finds here.
+      found = receivedSendBySet(world.share().localId, setId)?.sendId ?? null;
+    };
+    const { announced, answer } = await arrive();
+    expect(answer).toEqual({ ok: true, verdict: "waiting" });
+    expect(found).toBe(announced.body.sendId);
   });
 });
 

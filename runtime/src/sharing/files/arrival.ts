@@ -244,6 +244,12 @@ export async function receiveShareSend(
     size: send.size,
     mediaType: send.mediaType ?? null,
     reason: send.reason,
+    // On the row before the transfer is accepted: the component starts its
+    // fetch inside `accept`, and the share-files authority signs that fetch
+    // only for a send it finds by this set id (`receivedSendBySet`). Written
+    // after, the first fetch was refused `unauthorized` and the set failed for
+    // good (the share-mesh e2e, the join send, after the second live journey).
+    setId: send.offer.setId,
     state: "announced",
     now,
   });

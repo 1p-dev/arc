@@ -35,7 +35,12 @@ export const T0 = 1_800_000_000_000;
 
 export const sha256 = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-type Recorded = { sets: Map<string, TransferStatus & { peerId: string; destination?: string }>; calls: string[] };
+type Recorded = {
+  sets: Map<string, TransferStatus & { peerId: string; destination?: string }>;
+  calls: string[];
+  /** Called as an inbound set is accepted, where the real component starts its fetch. */
+  onAccept?: (setId: string) => void;
+};
 
 /** A transfer component that records what the consumer asked and answers as the real one does. */
 export function fakeTransferComponent(): { shared: SharedInstanceTransfer; recorded: Recorded } {
@@ -95,6 +100,7 @@ export function fakeTransferComponent(): { shared: SharedInstanceTransfer; recor
         peerId: p.fromPeerId,
         destination: p.destination,
       });
+      recorded.onAccept?.(p.offer.setId);
       return { ok: true as const, setId: p.offer.setId };
     },
     status: (setId: string) => statusOf(setId),
