@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({ request: vi.fn(async () => ({ ok: true, payloa
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ request: mocks.request }) }));
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { readShareChange } from "@/components/sharing/share-permission-change-read";
+import { SHARE_PERMISSION_ACTIONS } from "@/lib/sharing-vocabulary";
 
 const LINK = "https://mai.example/__a2a__/join/AbCdEfGhIjKlMnOpQrSt"; // secret-scan-ok: a made-up token of the right shape
 
@@ -116,5 +118,18 @@ describe("the share kind of the approval card", () => {
     const { container } = card({ change: CREATE });
     expect(container.querySelector("[data-permission-request-prompted-by]")).toBeNull();
     expect(screen.queryByText("Foreign agent")).toBeNull();
+  });
+});
+
+// SHARE_PERMISSION_ACTIONS is pinned to the runtime canon's list by
+// runtime/src/sharing/sharing-vocabulary.ui-parity.test.ts; this pins the card
+// to it, so an action the canon gains is drawn as a share card, not dropped.
+describe("the card reads every widening action the canon can raise", () => {
+  it.each(SHARE_PERMISSION_ACTIONS)("a %s request reads as a share change", (action) => {
+    expect(readShareChange({ kind: "share", action })).not.toBeNull();
+  });
+
+  it("an action the canon never raises reads as none (control)", () => {
+    expect(readShareChange({ kind: "share", action: "drop" })).toBeNull();
   });
 });

@@ -12,10 +12,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { SHARE_PERMISSION_ACTIONS, SHARE_TOOL_NAME } from "../canon/permission-requests-share.js";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
+import { SHARE_SYNC_WORDS } from "./files/sync-check.js";
 import { parseShareLink, shareLinkUrl } from "./link.js";
 import { isSharePeerId, shareNameKey, sharePeerId } from "./paths.js";
-import { SHARE_SYNC_WORDS } from "./files/sync-check.js";
 import { SHARE_SEND_STATES } from "./sends.js";
 import {
   SHARE_DOCUMENT_STATES,
@@ -64,6 +65,8 @@ type UiVocabulary = {
   shareNameKey: (filename: string) => string;
   SHARE_SEND_STATES: readonly string[];
   SHARE_SYNC_STATES: readonly string[];
+  SHARE_TOOL_NAME: string;
+  SHARE_PERMISSION_ACTIONS: readonly string[];
 };
 
 type UiCopyBox = { a2aCopyBoxesFromToolResult: (toolName: string, result: unknown) => unknown[] };
@@ -127,6 +130,11 @@ describe("the sharing vocabulary and the UI copy agree", () => {
     expect(ui.SHARE_NOTE_MAX_BYTES).toBe(SHARE_NOTE_MAX_BYTES);
     expect(ui.SHARE_MAX_MEMBERS).toBe(SHARE_MAX_MEMBERS);
     expect(ui.SHARE_MAX_PENDING_REQUESTS).toBe(SHARE_MAX_PENDING_REQUESTS);
+  });
+
+  it("names the share tool and the widening actions its approval card carries as the canon does (D7)", () => {
+    expect(ui.SHARE_TOOL_NAME).toBe(SHARE_TOOL_NAME);
+    expect([...ui.SHARE_PERMISSION_ACTIONS]).toEqual([...SHARE_PERMISSION_ACTIONS]);
   });
 
   it("reads a share member's peer id as the runtime writes it", () => {
@@ -194,7 +202,9 @@ describe("the sharing vocabulary and the UI copy agree", () => {
 
   it("the copy-box reader answers nothing for the share tool, even with a marker line (finding 28)", () => {
     const line = `[[oc:a2a-copy]]${JSON.stringify({ kind: "share_link", value: shareLinkUrl("https://mai.example", "AbCdEfGhIjKlMnOpQrSt") })}`;
-    expect(copyBox.a2aCopyBoxesFromToolResult("share", line)).toEqual([]);
-    expect(copyBox.a2aCopyBoxesFromToolResult("share", { content: [{ type: "text", text: line }] })).toEqual([]);
+    expect(copyBox.a2aCopyBoxesFromToolResult(SHARE_TOOL_NAME, line)).toEqual([]);
+    expect(copyBox.a2aCopyBoxesFromToolResult(SHARE_TOOL_NAME, { content: [{ type: "text", text: line }] })).toEqual(
+      [],
+    );
   });
 });
