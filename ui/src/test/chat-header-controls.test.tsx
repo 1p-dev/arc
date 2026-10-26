@@ -738,7 +738,7 @@ describe("ChatHeaderControls live telephone call badge", () => {
   });
 });
 
-describe("Share…", () => {
+describe("Share", () => {
   const HOSTED_KEY = "agent:researcher:a2a:0123456789abcdef";
 
   function answerShares(rows: Array<Record<string, unknown>>) {
@@ -754,20 +754,29 @@ describe("Share…", () => {
     resetSharesStoreForTest();
   });
 
-  it("Share… opens the share dialog, which says the chat stays private", async () => {
+  function openShareFromPill() {
+    fireEvent.click(within(screen.getByTestId("chat-header-controls")).getByRole("button", { name: "Share" }));
+  }
+
+  it("the pill's Share button opens the share dialog, which says the chat stays private", async () => {
     renderControls();
     await waitForSessionMeta();
-    await openActions();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    openShareFromPill();
     const dialog = await screen.findByRole("dialog", { name: "Share" });
     expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
   });
 
-  it("Invite to this chat is gone, in any chat", async () => {
-    renderControls({ sessionKey: HOSTED_KEY });
+  // The pill's Share button is the one way in: the actions menu carries no
+  // Share… of its own, nor the old Invite to this chat, in any chat.
+  it.each([
+    ["a hosted chat", HOSTED_KEY],
+    ["an ordinary chat", SESSION_KEY],
+  ])("the actions menu has neither Share… nor Invite to this chat, in %s", async (_label, sessionKey) => {
+    renderControls({ sessionKey });
     await openActions();
+    expect(screen.getByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Share…" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Invite to this chat" })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Share…" })).toBeInTheDocument();
   });
 
   it("the Share button is always on the pill, the phone's box-and-arrow glyph, plain until the chat shares", async () => {
@@ -785,13 +794,6 @@ describe("Share…", () => {
     expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
     fireEvent.click(share);
     expect(await screen.findByRole("dialog", { name: "Share" })).toBeInTheDocument();
-  });
-
-  it("Share… in the actions menu wears the same glyph", async () => {
-    renderControls();
-    await waitForSessionMeta();
-    await openActions();
-    expect(screen.getByRole("menuitem", { name: "Share…" }).querySelector("svg")).toHaveClass("lucide-share");
   });
 
   it("the icon wears the waiting count, caps it at 99+, and names members and requests", async () => {
@@ -818,14 +820,12 @@ describe("Share…", () => {
 
   it("a hosted chat's Share dialog offers the chat kind and a chat elsewhere does not", async () => {
     renderControls({ sessionKey: HOSTED_KEY });
-    await openActions();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    openShareFromPill();
     const hosted = await screen.findByRole("dialog", { name: "Share" });
     expect(hosted.querySelector("[data-share-chat-invite]")).not.toBeNull();
     cleanup();
     renderControls();
-    await openActions();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Share…" }));
+    openShareFromPill();
     const ordinary = await screen.findByRole("dialog", { name: "Share" });
     expect(ordinary.querySelector("[data-share-chat-invite]")).toBeNull();
   });

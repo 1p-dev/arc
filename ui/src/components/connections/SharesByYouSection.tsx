@@ -107,7 +107,7 @@ export function SharesByYouSection({
 
       {owned.length === 0 ? (
         <ConnectionsEmpty icon={Share} title="You are not sharing anything yet">
-          Share files from a chat with Share…, invite another installation into a chat you host, or open a sandboxed
+          Share files from a chat with its Share button, invite another installation into a chat you host, or open a sandboxed
           agent to anyone above.
         </ConnectionsEmpty>
       ) : (

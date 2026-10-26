@@ -20,7 +20,6 @@ import {
   FolderOpen,
   Pencil,
   Pin,
-  Share,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -610,10 +609,6 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               {pinned ? "Unpin" : "Pin"}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => setShareOpen(true)}>
-            <Share className="mr-2 h-4 w-4" />
-            Share…
-          </DropdownMenuItem>
           <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>
             {archiveBusy
               ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />

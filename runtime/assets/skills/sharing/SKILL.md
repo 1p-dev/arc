@@ -96,7 +96,7 @@ Its name is a copy taken at the moment of pairing and kept, so it cannot change 
 
 ## Several connections in one chat
 
-A chat another installation started with one of our shared agents can hold more than one conversation. A **chat invite** is a share of kind chat: the operator makes one with Share… in that chat, and copies, renews or withdraws its link on Sharing > Shared by you. It works a week unless they choose otherwise, and admits any number of joins unless they set a limit. **It gives nobody access to the agent**: only an installation that already holds a live grant for that agent can use it, and whoever does lands in this chat, named in a line that says they joined.
+A chat another installation started with one of our shared agents can hold more than one conversation. A **chat invite** is a share of kind chat: the operator makes one with the Share button in that chat, and copies, renews or withdraws its link on Sharing > Shared by you. It works a week unless they choose otherwise, and admits any number of joins unless they set a limit. **It gives nobody access to the agent**: only an installation that already holds a live grant for that agent can use it, and whoever does lands in this chat, named in a line that says they joined.
 
 Making one is the operator's alone. In that chat, `list` shows its invites, and `rotate` and `end` take their ids.
 
