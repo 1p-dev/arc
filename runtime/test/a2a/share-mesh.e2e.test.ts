@@ -985,12 +985,18 @@ describe("three instances share a document by link", () => {
         (entry) => entry.data.sendId === send5,
       );
       expect.soft(sentEntries.map((entry) => entry.data.event)).toEqual(["sent"]);
+      // L14: the diff is computed where the built-on bytes are. A's send is built on its join copy (L7), whose
+      // snapshot went when the join sets settled, so A ships `no_base_bytes` and each member computes the
+      // diff from the join copy it holds.
+      expect.soft(JSON.parse(row.details_json ?? "null")).toEqual({ kind: "unmeasured", why: "no_base_bytes" });
       for (const member of [b, c]) {
         const received = need(
           sendRows(member.instance, formed.localId[member.name] ?? "").find((send) => send.send_id === send5),
           `${member.name}'s received row`,
         );
-        expect.soft(JSON.parse(received.details_json ?? "null")).toEqual(JSON.parse(row.details_json ?? "null"));
+        const computed = JSON.parse(received.details_json ?? "null") as { patch?: string } | null;
+        expect.soft(computed).toMatchObject({ kind: "text", computedBy: "receiver", added: 1, removed: 0 });
+        expect.soft(computed?.patch).toContain("+Clause 6: notices go to the addresses above.");
         expect.soft(received.incoming_path).toBe(expectedIncoming(formed, formed.ownerParticipantId, send5));
         expect
           .soft(workspaceFileSha(need(journey.workspaces?.[member.name], "workspace"), received.incoming_path ?? ""))
