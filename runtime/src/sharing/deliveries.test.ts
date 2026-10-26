@@ -245,6 +245,62 @@ describe("an answer to a join request returns before the asker's instance answer
     expect(bodies[0]).toMatchObject({ kind: "roster", welcome: { requestId } });
   });
 
+  it("two approvals in a row: the second newcomer joins with its welcome on the first try, with no sweep (the share-mesh e2e)", async () => {
+    const { share } = await ownedWithMembers(0);
+    const ask = async (address: string) => {
+      const keys = createA2aTestKeys();
+      const outcome = await receiveShareAsk({
+        token: deriveShareToken(share.shareId, 0) ?? "", // secret-scan-ok: derived in the test, not a literal
+        askerKeyId: keys.keyId,
+        body: {
+          v: 1,
+          publicKey: keys.publicKey,
+          address,
+          profile: { displayName: "Jake", installation: "Horizon" },
+          agent: { name: "Mai" },
+          claimedSender: null,
+        },
+        clientAddress: "203.0.113.9",
+        now: Date.now(),
+      });
+      if (outcome.kind !== "real") {
+        throw new Error("decoyed");
+      }
+      return outcome.requestId;
+    };
+    const first = await ask("https://joiner-b.example");
+    const second = await ask("https://joiner-c.example");
+    // Each joiner answers as an `asked` member does (verbs.ts): its first roster only with its welcome.
+    const joined = new Set<string>();
+    const refused: string[] = [];
+    let releaseFirst: () => void = () => {};
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    setShareTransportForTests(async ({ url, body }) => {
+      calls.push(url);
+      const host = new URL(url).host;
+      const welcome = (body as { welcome?: { requestId?: string } }).welcome?.requestId;
+      if (host === "joiner-b.example" && !joined.has(host)) {
+        await firstHeld;
+      }
+      if (!joined.has(host) && !welcome) {
+        refused.push(host);
+        return new Response(JSON.stringify({ error: "not_on_roster" }), { status: 401 });
+      }
+      joined.add(host);
+      return new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    });
+    await answerPendingShareRequest({ requestId: first, answer: "approve", now: Date.now() });
+    // The first newcomer's push is open while the second is approved.
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await answerPendingShareRequest({ requestId: second, answer: "approve", now: Date.now() });
+    releaseFirst();
+    await settleShareDeliveries();
+    expect(refused).toEqual([]);
+    expect(everyMemberHasTheRoster(share.localId)).toBe(true);
+  });
+
   it("refuses while the refusal's delivery is still open, and the sweep makes the last attempt", async () => {
     const { requestId } = await pendingRequest();
     await expect(

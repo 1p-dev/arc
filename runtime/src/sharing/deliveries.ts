@@ -29,7 +29,12 @@ import {
   listOwedShareRefusals,
   recordShareRefusalAttempt,
 } from "./store-requests.js";
-import { getShareRosterMember, listOwedRosterPushes, markRosterPushDueInTransaction } from "./store-roster.js";
+import {
+  getShareRosterMember,
+  listOwedRosterPushes,
+  listShareRoster,
+  markRosterPushDueInTransaction,
+} from "./store-roster.js";
 import type { ShareRecord, ShareRequestRecord, ShareRosterMember } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
 import { SHARE_LEAVE_GIVE_UP_MS, SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_WIRE_VERSION } from "./types.js";
@@ -155,10 +160,23 @@ async function pushOwedRoster(
  * hear of it (owed first, so a restart still tells them), its face is fetched
  * from its roster address (finding 14), files-and-wake offers it the
  * documents, and the owner's chat reads that it joined (O1).
+ *
+ * "The others" are the members that hold a roster already. Another newcomer
+ * still owed its first roster is left to the owed sender, which carries its
+ * welcome and finishes its approval when it acks; this push carries none, so
+ * an `asked` member refused it `not_on_roster` and waited out the backoff
+ * (the share-mesh e2e, two approvals in a row, after the second live
+ * journey's F3 fix). A run is queued behind this one for them.
  */
 export async function onNewMemberAcked(share: ShareRecord, participantId: string, now: number): Promise<void> {
   await runShareTransaction((database) => markRosterPushDueInTransaction(database, share.localId, null, now));
-  await pushRosterToMembers(share.localId, { now, except: new Set([participantId]) });
+  const newcomers = listShareRoster(share.localId)
+    .filter((member) => !member.isSelf && member.ackedRosterNumber === 0 && member.participantId !== participantId)
+    .map((member) => member.participantId);
+  await pushRosterToMembers(share.localId, { now, except: new Set([participantId, ...newcomers]) });
+  if (newcomers.length > 0) {
+    startShareDeliveries(share.localId, now);
+  }
   const member = getShareRosterMember(share.localId, participantId);
   if (member) {
     void fetchShareMemberFace(share, member);
