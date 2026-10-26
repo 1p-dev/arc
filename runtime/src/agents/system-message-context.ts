@@ -232,7 +232,12 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
  * pending result and is told the answer as a turn of its own.
  */
 function isCardOnlyApprovalEntry(meta: SystemEntryMeta): boolean {
-  return (meta.type === "exec-approval" || meta.type === "permission-request") && meta.data?.cardOnly === true;
+  // A share join request (planning/shared-documents D6) is the operator's card
+  // and never the agent's business: the bell and the card carry it.
+  return (
+    (meta.type === "exec-approval" || meta.type === "permission-request" || meta.type === "share-request") &&
+    meta.data?.cardOnly === true
+  );
 }
 
 function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {

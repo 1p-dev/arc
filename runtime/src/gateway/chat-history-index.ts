@@ -2668,6 +2668,7 @@ export const NOTHING_BELOW_MAX_BYTES = 32 * 1024;
  * passive phase written mid-turn (an approval `requested`, an operator request
  * `sent`) stops the walk on that visible card, which still heads what follows. */
 const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
+  "share-wake",
   "timer-callback",
   "job-completion",
   "job-cancelled",

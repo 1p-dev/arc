@@ -241,6 +241,20 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // with no turn (`agents/session-input/passive-entry.ts`). Hidden from the
   // chat; the agent reads it as information about the person's screen.
   "panel-event",
+  // Sharing (planning/shared-documents D5). A member's send arrived or was
+  // refused: model-only, silent, and never a turn on its own (files-and-wake
+  // writes it). Every member is labelled a foreign agent in its text.
+  "share-announcement",
+  // Wake now, and the one join wake: a typed turn with the chat's tools that
+  // the person (or their approval of the join) asked for. Drawn as nothing; an
+  // Always wake is a member's own `remote_peer` input, never this type.
+  "share-wake",
+  // A join request on a share this chat owns: a passive card the UI folds by
+  // its request id, answered only by a person (D6). Card-only for the model.
+  "share-request",
+  // A share's lifecycle in this chat (created, joined, a member left, ended,
+  // a link rotated): the one visible strip a person reads. Passive.
+  "share-notice",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
@@ -519,6 +533,10 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-transfer": "omit",
   "a2a-undelivered": "omit",
   "panel-event": "omit", // what was on screen then; the tabs themselves are stored state
+  "share-announcement": "omit", // a foreign agent's send; the copy itself is the state
+  "share-wake": "omit",
+  "share-request": "omit", // the request row is the record
+  "share-notice": "omit", // the share rows are the record
 } as const satisfies Record<SystemEntryType, SystemEntryMemoryPolicy>;
 
 /**
