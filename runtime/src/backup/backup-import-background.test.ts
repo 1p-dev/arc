@@ -36,6 +36,7 @@ import {
 import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   INSTANCE_ENTITY_KEY,
+  buildFinishChecklist,
   planImportV7,
   settledBackgroundWork,
   startApply,
@@ -1020,5 +1021,39 @@ describe("imports a restart cut short", () => {
     expect(getImport(applying.id)?.status).toBe("needs_attention");
     // Sanity: the store the reconcile wrote to is the test's own.
     expect(getOrchestrationDb()).toBeDefined();
+  });
+});
+
+describe("the Finish checklist after a backup made without secrets", () => {
+  const omittedWith = (secretStores: string[]) =>
+    buildFinishChecklist({
+      importId: "imp-1",
+      held: [],
+      includesSecrets: false,
+      omitted: { vaultItems: [], secretStores },
+    });
+
+  it("says once that the A2A identity and the share link secret stayed behind, and sends the operator to Sharing (sharing ruling 7)", () => {
+    for (const stores of [
+      ["path:state:a2a/identity.json"],
+      ["path:state:sharing/link-secret"],
+      ["path:state:a2a/identity.json", "path:state:sharing/link-secret"],
+    ]) {
+      const items = omittedWith(stores);
+      const sharing = items.filter((item) => item.kind === "rePairA2a");
+      expect(sharing, stores.join()).toHaveLength(1);
+      expect(sharing[0]).toMatchObject({ link: "/admin/agent-sharing", done: false });
+      expect(sharing[0]?.detail).toContain("without secrets");
+      // These are not provider accounts: the catch-all line stays away.
+      expect(
+        items.map((item) => item.kind),
+        stores.join(),
+      ).not.toContain("reconnectAccount");
+    }
+  });
+
+  it("says nothing about sharing when the identity travelled, and still asks to reconnect accounts that stayed behind", () => {
+    const items = omittedWith(["path:state:credentials"]);
+    expect(items.map((item) => item.kind)).toEqual(["reconnectAccount", "reindexing"]);
   });
 });

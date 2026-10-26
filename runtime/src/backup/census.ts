@@ -398,7 +398,22 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", "identity", "The gateway's device identity."),
   pathOwner("keepTarget", "state", "vault-installation.json", "The vault installation record of this machine."),
   pathOwner("keepTarget", "state", "vault-keys", "The vault key ring; it never travels."),
-  pathOwner("keepTarget", "state", "a2a", "This instance's A2A identity keys."),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "a2a",
+    "The A2A tree; the identity is owned below, and the peers' pictures (`shared-avatars`) stay the target's.",
+  ),
+  // Ruling 7 of the sharing round (2026-10-26): the identity travels, so a
+  // restore keeps every share's roster and every pairing on the key they name.
+  // Carried only with secrets, like every other private key: a secrets-off
+  // backup leaves it behind, and the Finish checklist says what that costs.
+  carry(
+    "state",
+    "a2a/identity.json",
+    "This instance's A2A identity key; shares and pairings name it (sharing ruling 7).",
+    { secret: true },
+  ),
   pathOwner("leave", "state", "sharing", "The sharing tree; its named entries are owned below."),
   pathOwner("leave", "state", "sharing/outbox", "Send snapshots, alive only for their transfer (D15)."),
   carry("state", "sharing/link-secret", "The secret every share link is derived from; travels with the identity.", {

@@ -28,6 +28,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { A2A_CONNECTIONS_PATHS } from "../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { VERSION } from "../version.js";
@@ -587,6 +588,16 @@ const WEBHOOK_STORES: ReadonlySet<string> = new Set([
 /** Census key of the hosted-site registry, whose site ids are access links: it stays behind without secrets. */
 const HOSTED_SITES_STORE = censusKey({ kind: "path", root: "state", path: "site-mounts.json" });
 
+/**
+ * Census keys of the A2A identity and the share link secret (sharing ruling 7):
+ * private keys, so a backup without secrets leaves them behind, and the target
+ * mints its own. One checklist line says what that costs.
+ */
+const SHARING_IDENTITY_STORES: ReadonlySet<string> = new Set([
+  censusKey({ kind: "path", root: "state", path: "a2a/identity.json" }),
+  censusKey({ kind: "path", root: "state", path: "sharing/link-secret" }),
+]);
+
 /** What the Finish setting up checklist starts with after a full restore. */
 export function buildFinishChecklist(params: {
   importId: string;
@@ -667,7 +678,25 @@ export function buildFinishChecklist(params: {
         detail: "A hosted site's link lets anyone in, so hosted sites travel only in a backup with secrets.",
       });
     }
-    if (omitted.some((key) => !API_KEY_STORES.has(key) && !WEBHOOK_STORES.has(key) && key !== HOSTED_SITES_STORE)) {
+    if (omitted.some((key) => SHARING_IDENTITY_STORES.has(key))) {
+      items.push({
+        kind: "rePairA2a",
+        label: "Rotate your share links, and ask members and paired instances to connect again",
+        link: A2A_CONNECTIONS_PATHS.sharedByYou,
+        done: false,
+        detail:
+          "This backup was made without secrets, so the A2A identity and the share link secret stayed behind: every share's link shows as unavailable until you rotate it, and its members and paired instances know a key this instance no longer holds.",
+      });
+    }
+    if (
+      omitted.some(
+        (key) =>
+          !API_KEY_STORES.has(key) &&
+          !WEBHOOK_STORES.has(key) &&
+          key !== HOSTED_SITES_STORE &&
+          !SHARING_IDENTITY_STORES.has(key),
+      )
+    ) {
       items.push({
         kind: "reconnectAccount",
         label: "Reconnect provider accounts",

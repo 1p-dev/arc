@@ -697,7 +697,7 @@ describe("a restore writes only what the census gives the instance part", () => 
   it.each([
     ["the device pairings", "state", "devices/paired.json"],
     ["the gateway's own CLI token", "state", "credentials/gateway-cli-token"],
-    ["the A2A identity", "state", "a2a/identity.json"],
+    ["the peers' pictures the target keeps", "state", "a2a/shared-avatars/peer.png"],
     ["the vault key ring", "state", "vault-keys/ring.json"],
     ["the vault store as a file", "state", "vault.db"],
     ["the live config", "state", "1p.json"],
@@ -713,6 +713,27 @@ describe("a restore writes only what the census gives the instance part", () => 
       k8s,
     );
     expect(problems.join("\n")).toContain(relPath);
+  });
+
+  it("the A2A identity and the share link secret restore only from a backup with secrets (sharing ruling 7)", () => {
+    const keys = [file("state", "a2a/identity.json", true), file("state", "sharing/link-secret", true)];
+    expect(keys.map((carried) => carried.censusKey)).toEqual([
+      "path:state:a2a/identity.json",
+      "path:state:sharing/link-secret",
+    ]);
+    const unticked = bundleCensusProblems(
+      bundle((value) => {
+        value.files.push(...keys);
+      }),
+      k8s,
+    );
+    expect(unticked).toHaveLength(2);
+    expect(unticked.join("\n")).toContain("secrets were not included");
+    const ticked = bundle((value) => {
+      value.includesSecrets = true;
+      value.files.push(...keys);
+    });
+    expect(bundleCensusProblems(ticked, k8s)).toEqual([]);
   });
 
   it("refuses a secret store, a secret table and vault items when the backup says secrets were not included", () => {
