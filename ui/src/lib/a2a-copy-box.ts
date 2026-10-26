@@ -59,6 +59,11 @@ function readBox(line: string): A2aToolCopyBox | null {
   } catch {
     return null;
   }
+  return readBoxObject(parsed);
+}
+
+/** The bounds every copy box obeys, wherever its value came from. */
+function readBoxObject(parsed: unknown): A2aToolCopyBox | null {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const row = parsed as Record<string, unknown>;
   const kind = (A2A_TOOL_COPY_KINDS as readonly string[]).includes(row.kind as string)
@@ -84,4 +89,15 @@ export function a2aCopyBoxesFromToolResult(toolName: string, result: unknown): A
     .filter((line) => line.startsWith(A2A_TOOL_COPY_MARKER))
     .map(readBox)
     .filter((box): box is A2aToolCopyBox => box !== null);
+}
+
+/**
+ * A copy box an entry's data carries, read under the same bounds as a tool
+ * result's line: the share kind's approved `create` puts `copy: { kind:
+ * "share_link", value }` on its outcome entry (D7). The result-text reader
+ * above stays narrow and has no share arm (finding 28): this is the only other
+ * way a share link reaches a copy box, and the caller still checks the link.
+ */
+export function copyBoxFromEntryData(value: unknown): A2aToolCopyBox | null {
+  return readBoxObject(value);
 }

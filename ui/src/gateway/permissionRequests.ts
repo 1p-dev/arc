@@ -27,6 +27,16 @@ export type PermissionRequestChange =
       effort?: string;
       /** The kind of account the job would run on, as the runtime's resolver found it. */
       accountKind?: AccountKind;
+    }
+  | {
+      /**
+       * A share the agent asks to widen (planning/shared-documents D7; the canon's
+       * `ShareRequestChange`, files-and-wake's). The card reads it through
+       * `components/sharing/share-permission-change.tsx`, never this type.
+       */
+      kind: "share";
+      action: string;
+      [field: string]: unknown;
     };
 
 /**

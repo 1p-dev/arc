@@ -2507,6 +2507,8 @@ const APPROVAL_LIFECYCLES = [
   { type: "exec-approval", idKey: "approvalId" },
   { type: "vault-approval", idKey: "requestId" },
   { type: "permission-request", idKey: "requestId" },
+  // A share join request's card (D6): requested, then approved, refused or expired.
+  { type: "share-request", idKey: "requestId" },
 ] as const;
 
 /** Namespaced so two families can never collide on a shared id value. */
@@ -2573,8 +2575,17 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * (planning/panels): told to the agent silently, never shown (ruling 12). It
  * can be steered into a running turn, where a row of its own would split the
  * reply the same way.
+ *
+ * `share-announcement` is what a share member sent or what happened to a send
+ * (planning/shared-documents D5): for the model only, and it too can be steered
+ * into a running turn. `share-wake` is NOT here: it starts a turn and is a row
+ * drawn as nothing, so the reply it starts never merges into the one before.
  */
-const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set(["agent-turn-context", "panel-event"]);
+const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
+  "agent-turn-context",
+  "panel-event",
+  "share-announcement",
+]);
 
 function isModelOnlySystemEntry(message: RawChatMessage): boolean {
   return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);

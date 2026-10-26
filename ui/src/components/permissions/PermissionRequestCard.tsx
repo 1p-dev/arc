@@ -15,7 +15,11 @@
  * on the gateway; when it cannot (a tool policy the Tools tab owns, say), the
  * card says why and stays open. A request to change one of the instance's
  * model defaults shows the provider's logo, the model and the setting, and no
- * Permissions link: it is about the instance, not an agent.
+ * Permissions link: it is about the instance, not an agent. Nor does a `share`
+ * request (planning/shared-documents D7), whose reading and drawing live in
+ * `components/sharing/share-permission-change.tsx`. Any card raised in a turn a
+ * share member's words started names that member under the Foreign agent label
+ * (finding 5).
  */
 
 import {
@@ -29,7 +33,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeBadge, PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { resolveProviderFamily } from "@/components/modelProviders";
@@ -45,6 +49,11 @@ import { useGateway } from "@/gateway/hooks";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
 import { noticeClassName } from "@/components/ui/notice";
+import { readPromptedBy, shareLinkFromEntryCopy } from "@/components/sharing/permission-entry-share";
+import { PromptedByLine } from "@/components/sharing/PromptedByLine";
+import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
+import { ShareChangeDetail, ShareChangeIcon } from "@/components/sharing/share-permission-change";
+import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -76,6 +85,7 @@ type Change =
       effort?: string;
       accountKind?: AccountKind;
     }
+  | { kind: "share"; share: ShareChange }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -117,13 +127,17 @@ function readChange(value: unknown): Change {
           }
         : { kind: "unknown" };
     }
+    case "share": {
+      const share = readShareChange(raw);
+      return share ? { kind: "share", share } : { kind: "unknown" };
+    }
     default:
       return { kind: "unknown" };
   }
 }
 
 /** Re-renders at the given instants and at no other time, and says what the time is. */
-function useNowAt(instants: ReadonlyArray<number | undefined>): number {
+export function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   const [now, setNow] = useState(() => Date.now());
   const next = instants
     .filter((at): at is number => at !== undefined && at > now)
@@ -139,6 +153,9 @@ function useNowAt(instants: ReadonlyArray<number | undefined>): number {
 function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "mode") {
     return <PermissionModeIcon mode={change.mode} />;
+  }
+  if (change.kind === "share") {
+    return <ShareChangeIcon />;
   }
   if (change.kind === "model-default") {
     return <ProviderLogo
@@ -170,6 +187,9 @@ function NameChips({ items, sign, attribute }: { items: string[]; sign: "+" | "â
 
 /** What the request changes, drawn: the mode's badge, or the names it adds and takes away. */
 function ChangeDetail({ change }: { change: Change }) {
+  if (change.kind === "share") {
+    return <ShareChangeDetail change={change.share} />;
+  }
   if (change.kind === "mode") {
     return (
       <div className="mt-1.5">
@@ -222,7 +242,7 @@ function ChangeDetail({ change }: { change: Change }) {
 }
 
 /** The approval card's button, in its size and colours. */
-function DecisionButton({
+export function DecisionButton({
   icon: Icon,
   label,
   title,
@@ -256,7 +276,16 @@ function DecisionButton({
   );
 }
 
-function AnsweredLine({ state, asked }: { state: "approved" | "denied" | "expired"; asked: string }) {
+/** One line once a request is answered; `stateAttribute` names the data attribute a card's tests read. */
+export function AnsweredLine({
+  state,
+  asked,
+  stateAttribute = "data-permission-request-state",
+}: {
+  state: "approved" | "denied" | "expired";
+  asked: ReactNode;
+  stateAttribute?: string;
+}) {
   const [Icon, label, tone] =
     state === "approved"
       ? ([Check, "Approved", "text-[hsl(var(--status-done))]"] as const)
@@ -266,7 +295,7 @@ function AnsweredLine({ state, asked }: { state: "approved" | "denied" | "expire
   return (
     <p
       role="status"
-      data-permission-request-state={state}
+      {...{ [stateAttribute]: state }}
       className="my-1.5 flex items-center gap-1.5 text-xs text-muted-foreground"
     >
       <Icon aria-hidden className={cn("h-3.5 w-3.5 shrink-0", tone)} />
@@ -289,6 +318,12 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const targetName = text(data, "targetName") ?? targetId ?? "this agent";
   const change = readChange(data?.change);
   const expiresAtMs = num(data, "expiresAtMs");
+  const promptedBy = readPromptedBy(data);
+  // The link an approved share `create` made, shown once under its answered line (D7).
+  const shareLink =
+    event === "approved" && change.kind === "share" && change.share.action === "create"
+      ? shareLinkFromEntryCopy(data?.copy)
+      : null;
 
   const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -312,6 +347,14 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     }
   };
 
+  if (shareLink) {
+    return (
+      <div>
+        <AnsweredLine state="approved" asked={asked} />
+        <ShareCopyBox link={shareLink} />
+      </div>
+    );
+  }
   if (answered) {
     return <AnsweredLine state={answered} asked={asked} />;
   }
@@ -337,6 +380,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">{question}</p>
+          {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
           {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -366,7 +410,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               {failure}
             </p>
           ) : null}
-          {targetId && change.kind !== "model-default" ? (
+          {targetId && change.kind !== "model-default" && change.kind !== "share" ? (
             <Link
               to={permissionTabPath(targetId)}
               data-permission-request-permissions-link
