@@ -9,6 +9,10 @@
  * does: the store entry, the transcript, the catalogue row and the title are
  * the production writers over this test's state root and databases.
  *
+ * F4: an asked member joined on an ended roster. A closing roster ends the ask
+ * instead: one line in the chat the ask was made from, and no share chat, no
+ * joined bell, no files hook, no faces.
+ *
  * Doubled: the operator bell registry (a spy, as the route's other tests do),
  * the face fetch (a spy: it would call the owner's address) and the files
  * hooks (core's seam, a spy).
@@ -20,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { A2aTestKeys } from "../../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import { askOperator } from "../../channels/operator/registry.js";
-import { getChat, recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { getChat, listChats, recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { clearConfigCache, loadConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -164,6 +168,13 @@ async function shareNoticesIn(sessionKey: string): Promise<string[]> {
     .filter((line) => line.includes('"share-notice"'));
 }
 
+function chatsOfAgent(): string[] {
+  return listChats({})
+    .filter((chat) => chat.agentId === AGENT)
+    .map((chat) => chat.sessionKey)
+    .toSorted();
+}
+
 describe("a member's first roster creates its share chat through the real chat path (the second live journey, F3)", () => {
   it("answers 200 and the share is active in a new chat of the agent, catalogued and titled with the share's name", async () => {
     const row = await askedShare();
@@ -191,4 +202,36 @@ describe("a member's first roster creates its share chat through the real chat p
     );
     expect(onShareJoined).toHaveBeenCalledWith({ shareLocalId: row.localId, sessionKey });
   });
+});
+
+describe("an asked member never joins on a closing roster (the second live journey, F4)", () => {
+  it.each([["ended"], ["expired"]] as const)(
+    "a roster whose state is %s ends the ask with one line in the asking chat, and makes no share chat, bell, hook or faces",
+    async (state) => {
+      const row = await askedShare();
+      const before = chatsOfAgent();
+      const reply = await pushRoster(row, 4, state);
+      expect(reply.status, reply.body).toBe(200);
+      expect(JSON.parse(reply.body)).toMatchObject({ ok: true, accepted: 4 });
+
+      const share = getShareByLocalId(row.localId);
+      expect(share).toMatchObject({ state, rosterNumber: 4, localSessionKey: null });
+      expect(share?.endedAt).toEqual(expect.any(Number));
+      const notices = await shareNoticesIn(askingChat);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain(state === "ended" ? "The share ended" : "The share expired");
+
+      expect(chatsOfAgent()).toEqual(before);
+      expect(vi.mocked(askOperator)).not.toHaveBeenCalled();
+      expect(onShareJoined).not.toHaveBeenCalled();
+      expect(vi.mocked(fetchShareMemberFace)).not.toHaveBeenCalled();
+
+      // The owner's next push of it is answered closed, so the owner stops owing it (S2), and changes nothing.
+      const again = await pushRoster(row, 4, state);
+      expect(again.status).toBe(403);
+      expect(JSON.parse(again.body)).toEqual({ error: state === "ended" ? "share_ended" : "share_expired" });
+      expect(getShareByLocalId(row.localId)).toMatchObject({ state, rosterNumber: 4, localSessionKey: null });
+      expect(chatsOfAgent()).toEqual(before);
+    },
+  );
 });

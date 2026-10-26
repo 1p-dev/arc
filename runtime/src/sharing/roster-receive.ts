@@ -159,6 +159,42 @@ async function endHere(
   return { ok: true, accepted: body.number };
 }
 
+/**
+ * An ask the owner approved but had not reached when the share closed (the
+ * second live journey, F4): the closing roster ends the ask, recorded on the
+ * asked row with its members, with one line in the chat the ask was made
+ * from. It is no join: no share chat, no joined line or bell, no files hook,
+ * no faces, for a share that no longer exists. The members are kept so the
+ * owner's next push of the same roster is answered `share_ended` (or
+ * `share_expired`), on which it stops owing it (security code review S2).
+ */
+async function endAsk(
+  share: ShareRecord,
+  body: ShareRosterBody,
+  signed: SignedShareRoster,
+  state: "ended" | "expired",
+  selfKeyId: string,
+  now: number,
+): Promise<RosterReceiveResult> {
+  await runShareTransaction((database) => {
+    updateShareInTransaction(database, share.localId, { state, endedAt: now, name: body.name }, now);
+    setReceivedRosterInTransaction(database, share.localId, { number: body.number, ...signed }, now);
+    replaceRosterRowsInTransaction(database, share.localId, rowsFrom(body, selfKeyId));
+  });
+  const event: ShareNoticeEvent = state === "ended" ? "share-ended" : "share-expired";
+  await appendShareNotice({
+    sessionKey: share.askedFromSessionKey,
+    event,
+    shareId: share.shareId,
+    shareName: body.name,
+    by: "owner",
+    idempotencyKey: `share-notice:${share.shareId}:${event}`,
+    now,
+  });
+  emitSharesChanged({ shareId: share.shareId, sessionKey: share.askedFromSessionKey });
+  return { ok: true, accepted: body.number };
+}
+
 async function update(
   share: ShareRecord,
   body: ShareRosterBody,
@@ -253,6 +289,9 @@ export async function receiveRosterOnMember(params: {
   }
   const self = body.members.find((member) => member.keyId === selfKeyId);
   if (share.state === "asked") {
+    if (body.state !== "active") {
+      return await endAsk(share, body, signed, body.state, selfKeyId, now);
+    }
     return self ? await join(share, body, signed, self, selfKeyId, now) : { ok: true, accepted: share.rosterNumber };
   }
   if (share.state !== "active") {
