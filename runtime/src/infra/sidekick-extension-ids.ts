@@ -28,9 +28,13 @@
 export const SIDEKICK_EXTENSION_IDS: readonly string[] = [
   // The pinned development and unpacked build, from `key` in the manifest.
   "mgbdfalmfeebcdbdkcjpjiekeebegdfb",
-  // The Chrome Web Store's own, issued when the item was created on
-  // 2026-09-20. It arrives here before the listing goes live, which is the
-  // whole reason this array exists.
+  // The Chrome Web Store item published by Generation One Malta Limited,
+  // created on 2026-10-26. It arrives here before the listing goes live,
+  // which is the whole reason this array exists.
+  "ecdpgfpopkcokiccodcgangjmopnppnp",
+  // The earlier publisher's store item, created on 2026-09-20. Kept only so
+  // a copy already installed from it keeps its panel until its people move to
+  // the Generation One item (rename ruling 47); remove it then.
   "flnabefpklgfgenlnjgkibgiieliholn",
 ];
 

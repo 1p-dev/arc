@@ -148,7 +148,7 @@ export function sidekickRequestFrameClose(
  * different set from the one `frame-ancestors` admits cannot sign in and says
  * nothing about why.
  */
-export const SIDEKICK_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "chrome-extension://flnabefpklgfgenlnjgkibgiieliholn"];
+export const SIDEKICK_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "chrome-extension://ecdpgfpopkcokiccodcgangjmopnppnp", "chrome-extension://flnabefpklgfgenlnjgkibgiieliholn"];
 
 /** One of the Sidekick extensions, and nothing else: not another extension, not
  *  a web origin, not the `null` origin an opaque document reports. */
