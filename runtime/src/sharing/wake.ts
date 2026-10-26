@@ -83,7 +83,9 @@ export async function noteShareChatArrival(params: {
     senderKey: sender.keyId,
     senderLabel: name,
     kind: params.kind,
-    bytes: params.bytes ?? 0,
+    // Only words count toward the 256 KiB a member may leave waiting (finding 8); a send's
+    // announcement is counted among the 50 waiting arrivals and its file by the arrival caps.
+    bytes: params.kind === "message" ? (params.bytes ?? 0) : 0,
     now,
   });
   if (card.cardAppeared) {
