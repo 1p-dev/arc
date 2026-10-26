@@ -111,6 +111,42 @@ function plainRelativePath(raw: string): string | null {
 }
 
 /**
+ * The rules above read the path as written. A folder link that stays inside
+ * the workspace (`docs/in` to `shared/<tag>/incoming/...`, `docs/e` to
+ * `engram`) passes them and the safe open, so each is asked again of the file
+ * actually opened, measured from the workspace's real root as hosting measures
+ * it (sharing security code review FB-A3). The lexical checks stay as the
+ * early answer.
+ */
+async function refuseByRealPath(
+  workspace: { localPath: string; protection: WorkspaceProtection },
+  realPath: string,
+): Promise<ShareRefusal | null> {
+  let real: string;
+  try {
+    real = path
+      .relative(await fs.realpath(workspace.localPath), realPath)
+      .split(path.sep)
+      .join("/");
+  } catch {
+    return refuse("outside_workspace", "That file is not a plain file inside its workspace.");
+  }
+  if (real === "" || real === ".." || real.startsWith("../") || path.isAbsolute(real)) {
+    return refuse("outside_workspace", "That file is not a plain file inside its workspace.");
+  }
+  if (isCrossedContentPath(real)) {
+    return refuse("unsafe_path", "A file another instance sent cannot be shared on.");
+  }
+  if (namesSecretBearingFile(real)) {
+    return refuse("secret_path", "That file can hold secrets and is never shared.");
+  }
+  if (isAgentWriteOnlyWorkspaceFile(real) || protectedEntryFor(workspace.protection, real) !== null) {
+    return refuse("protected_path", "That file is protected and is never shared.");
+  }
+  return null;
+}
+
+/**
  * Check one local file for a share. The caller is the share chat's agent (its
  * `agentId` and `sessionKey`); the access layer decides whether that agent may
  * read the workspace, so another agent's workspace answers `no_access`.
@@ -182,6 +218,10 @@ export async function admitShareDocument(
         return refuse("protected_path", "That file is one of the gateway's own stores.");
       }
       throw error;
+    }
+    const byRealPath = await refuseByRealPath(workspace, opened.realPath);
+    if (byRealPath) {
+      return byRealPath;
     }
     if (opened.stat.size > SHARE_DOCUMENT_MAX_BYTES) {
       return refuse("too_large", "A shared document is at most 64 MiB.");

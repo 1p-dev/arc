@@ -122,6 +122,20 @@ describe("links out are refused", () => {
     expect(await admit("linked.md")).toMatchObject({ ok: false, code: "hard_link" });
   });
 
+  it("refuses a folder link inside the workspace to the incoming tree as unsafe_path, on the real path", async () => {
+    write("shared/0123456789abcdef/incoming/aaaa/bbbb/agreement.md");
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.symlinkSync(path.join(root, "shared/0123456789abcdef/incoming/aaaa/bbbb"), path.join(root, "docs", "in"));
+    expect(await admit("docs/in/agreement.md")).toMatchObject({ ok: false, code: "unsafe_path" });
+  });
+
+  it("refuses a folder link inside the workspace to engram as protected_path, on the real path", async () => {
+    write("engram/concepts/decisions/ruling.md");
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.symlinkSync(path.join(root, "engram"), path.join(root, "docs", "e"));
+    expect(await admit("docs/e/concepts/decisions/ruling.md")).toMatchObject({ ok: false, code: "protected_path" });
+  });
+
   it("refuses another agent's workspace file", async () => {
     expect(await admit("agreement.md", "ws-other")).toMatchObject({ ok: false, code: "no_access" });
   });
