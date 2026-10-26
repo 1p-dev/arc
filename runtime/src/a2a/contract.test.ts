@@ -175,14 +175,10 @@ describe("the management tool", () => {
       "code",
       "forget",
       "inspect",
-      // MAKES a link for another connection to join the hosted chat the agent
-      // is in. It grants no access: only a live grant for the agent can use it.
-      "invite",
-      // JOINS a chat another installation hosts, over a grant this one holds.
-      "join",
       "list",
-      // No `open` or `open_*`: public links are shares of kind agent, managed
-      // with the `share` tool since the fold (D29).
+      // No `open`, `open_*`, `invite` or `join`: public links and chat invites
+      // are shares of kinds agent and chat, managed with the `share` tool and
+      // `shares.*` since the fold (D29).
       "publish",
       // NAMES a connection here. The name never leaves this instance.
       "rename",

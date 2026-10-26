@@ -270,8 +270,10 @@ describe("A7 -- an agent going takes its public link with it", () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "registry", "delete.ts"),
       "utf-8",
     );
-    expect(teardown).toContain("closeOpenPublicationsForAgent");
-    expect(teardown).toContain("a2a_open_publications");
+    expect(teardown).toContain("closeSharesForDeletedAgent");
+    expect(teardown).toContain('record("shares"');
+    const step = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "agent-deleted.ts"), "utf-8");
+    expect(step).toContain("await closeOpenPublicationsForAgent(agentId)");
   });
 
   it("leaves another agent's link alone", async () => {

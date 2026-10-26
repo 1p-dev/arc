@@ -197,7 +197,7 @@ export const SITE_CASES: NoticeCase[] = [
   {
     id: "site-refusal-line",
     group: "Inline errors",
-    where: "JoinChatSection, components/connections/JoinChatSection.tsx:78; RequestAccessSection, components/connections/RequestAccessSection.tsx:285; InviteToChatDialog, components/chat/InviteToChatDialog.tsx:84",
+    where: "JoinFromLinkSection, components/connections/JoinFromLinkSection.tsx:125; RequestAccessSection, components/connections/RequestAccessSection.tsx:285",
     node: <RefusalLineMarkup />,
   },
   { id: "site-server-refusal", group: "Inline errors", where: "PhoneLineEditor, components/phone-lines/PhoneLineEditor.tsx:215 (region at 213)", node: <ServerRefusalMarkup /> },

@@ -157,6 +157,28 @@ export function listA2aChatInvites(filter: { localSessionKey?: string } = {}): A
 }
 
 /**
+ * A new link for an invite: the share's generation moves and its digest is the
+ * new token's, so the old token stops matching (Q12). The use count is kept
+ * (Q21). Answers whether the row moved.
+ */
+export async function rotateA2aChatInviteDigest(params: {
+  inviteId: string;
+  tokenDigest: string;
+  linkGeneration: number;
+  now: number;
+}): Promise<boolean> {
+  const result = await runPlayerOneDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE shares SET link_digest = ?, link_generation = ?, link_rotated_at = ?, rev = rev + 1, updated_at = ?
+          WHERE local_id = ? AND kind = 'chat' AND state = 'active'`,
+      )
+      .run(params.tokenDigest, params.linkGeneration, params.now, params.now, params.inviteId),
+  );
+  return Number(result.changes ?? 0) === 1;
+}
+
+/**
  * End an invite: its share's state becomes `ended` and the row stays, so its
  * token keeps answering `join_revoked` (F6). Terminal and idempotent: a second
  * end keeps the first time.
@@ -171,6 +193,14 @@ export async function revokeA2aChatInvite(inviteId: string, now: number): Promis
       .run(now, now, inviteId),
   );
   return getA2aChatInvite(inviteId);
+}
+
+/** The live invites into chats of one hosted agent, by share id: what deleting that agent ends. */
+export function listLiveA2aChatInviteIdsForAgent(agentId: string): string[] {
+  const rows = db()
+    .prepare(`SELECT local_id FROM shares WHERE kind = 'chat' AND role = 'owner' AND state = 'active' AND agent_id = ?`)
+    .all(agentId) as Row[];
+  return rows.map((row) => String(row.local_id));
 }
 
 /**

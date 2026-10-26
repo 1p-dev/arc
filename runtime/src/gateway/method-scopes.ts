@@ -94,11 +94,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.imported.list",
     "a2a.imported.remove",
     "a2a.imported.refresh",
-    // Chat invites: the same page family and the same authority as publishing.
-    "a2a.chat.invite.create",
-    "a2a.chat.invite.list",
-    "a2a.chat.invite.revoke",
-    "a2a.chat.join",
   ],
   [READ_SCOPE]: [
     "health",

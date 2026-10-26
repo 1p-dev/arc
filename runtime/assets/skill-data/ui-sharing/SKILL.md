@@ -2,7 +2,7 @@
 name: ui-sharing
 parent: ui-admin
 description: "The Sharing page (/admin/agent-sharing): shared files, public links, chat invites, join requests, shares joined, and agents paired with other installations. Load when the operator asks what they share, who may join or has access, what a link or code does, or if sharing is safe."
-tags: [sharing, share, shares, shared-by-you, shared-with-you, requests, pairing, people, people-and-agents, files, shared-files, documents, members, roster, join, join-request, approve, refuse, ask-to-join, waiting, leave, end, end-share, rotate, new-link, copy-link, link, public, public-link, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, close, chat-invite, invite, join-a-chat, team-room, multiple-users, publish, pair, code, ask-for-access, check-if-they-approved, who-has-access, end-access, revoke, rename, rename-connection, stop-sharing, remove, refresh-card, imported, remote-agent, another-installation, shared-chat, received-files, contacts, visitors, who-talked, verified, security, safe, is-it-safe, trust, unexpected-request, flood-protection]
+tags: [sharing, share, shares, shared-by-you, shared-with-you, requests, pairing, people, people-and-agents, files, shared-files, documents, members, roster, join, join-request, approve, refuse, ask-to-join, waiting, leave, end, end-share, rotate, new-link, copy-link, link, public, public-link, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, close, chat-invite, invite, join-a-chat, join-from-a-link, team-room, multiple-users, publish, pair, code, ask-for-access, check-if-they-approved, who-has-access, end-access, revoke, rename, rename-connection, stop-sharing, remove, refresh-card, imported, remote-agent, another-installation, shared-chat, received-files, contacts, visitors, who-talked, verified, security, safe, is-it-safe, trust, unexpected-request, flood-protection]
 metadata:
   player-one:
     emoji: "\U0001F517"
@@ -23,7 +23,7 @@ Each tab is a route. Take the operator straight to the one that answers them:
 |---|---|---|
 | "what am I sharing", "make my support bot public", "copy that link again", "stop sharing it" | Shared by you | `/admin/agent-sharing` |
 | "someone asked to join", "where do I type the code" | Requests | `/admin/agent-sharing/requests` |
-| "what was shared with me", "leave that share", "someone sent me an invite" | Shared with you | `/admin/agent-sharing/shared-with-you` |
+| "what was shared with me", "leave that share", "someone sent me a link", "join their chat" | Shared with you | `/admin/agent-sharing/shared-with-you` |
 | "share an agent with another installation", "who has access to my agent", "what code do I send them" | Pairing | `/admin/agent-sharing/pairing` |
 | "who has talked to my agents", "rename that visitor", "which of them are verified" | People & agents | `/admin/agent-sharing/people` |
 
@@ -35,7 +35,7 @@ Every share this installation owns, newest first, each with **Copy link**, **New
 
 - **Files.** Made from a chat with **Share…**, which picks the chat's file tabs and the expiry (thirty days unless the operator chooses). A row names its documents by filename, shows how many members it has and opens its chat. Each installation that asks to join is approved or refused on Requests: holding the link only lets somebody ask. A document is known in the share by its filename, so two documents in one share never share a name. Sending a change is **Send changes** in the chat: the file as it is now, with a note, its hash, the hash it was built on and a diff of what changed. There are no versions and nothing to go back to: the chat's entries are the history, and the agent's own copy is the state.
 - **Public links.** For a sandboxed agent anyone may talk to: a website chat, a support bot. **Open to anyone** is offered for each sandboxed agent already published on Pairing; it asks three things, each optional and empty by default: turns a day, turns in one conversation, and days a visitor's chat is kept. Empty means no limit, and with no retention window visitors' chats are kept until somebody deletes them. These are the operator's decisions, so ask rather than choose for them. The form says "Anyone with the address can talk to this agent. Nobody asks you first, and you will not know who they are.", and **Open the link** opens it there and then, with the address shown below. Each link shows its conversations, turns and the visitors it turned away with the latest reason; **Suspend** stops it admitting anyone and keeps its conversations, **Resume** lets it admit again if the agent is still sandboxed, **Change limits** edits the three answers, **New address** gives it a new address and ends every conversation the old one carried, and **Close** ends it for good. Under the limits it says what no choice changes: flood protection is always on. The address is itself the agent card URL, so any client built for the A2A protocol talks to the agent there with nothing of ours on its side. A visitor who meets one of the operator's limits is told so in a plain message, in the operator's own words when they gave the agent a line for it.
-- **Chat invites.** Made with **Share…** in a chat another installation started with one of your shared agents: a link another installation already paired with that agent uses to join the chat, which then becomes a team room. It gives nobody access by itself, runs out when it says, and can be limited to a number of joins.
+- **Chat invites.** Made with **Share…** in a chat another installation started with one of your shared agents: a link another installation already paired with that agent uses to join the chat, which then becomes a team room. It gives nobody access by itself, runs out when it says (a week unless the operator chooses), and can be limited to a number of joins; its row says how many it has admitted. **New link** stops the link sent before and keeps the count; **End** withdraws it, and anyone already in the chat stays.
 
 ## Requests
 
@@ -47,7 +47,7 @@ Two kinds of waiting, both counted on the tab, with a notice and **Review reques
 ## Shared with you
 
 - **Shares you joined.** Each says "Shared by <installation>" and where it stands, with **Open** for its chat here and **Leave**. One still waiting for its owner says "Waiting for <their host>" and shows no name, because the owner has not answered.
-- **Join a chat** takes an invite link another installation sent and joins that chat, in a new chat here with their agent. It works only for an agent this installation is already paired with: an invite gives no access by itself.
+- **Join from a link** takes any link another installation sent. A share of files asks its owner, and the share shows above as waiting for their host; **Shared files go to** picks which agent here holds it. A chat invite joins that chat at once, in a new chat here with their agent, and opens it. A chat invite works only for an agent this installation is already paired with: an invite gives no access by itself. A link that does not work says why, and stays on screen.
 
 ## Pairing
 
@@ -82,7 +82,7 @@ Answer from these, in the operator's own words and as briefly as they asked.
 
 ## Your half
 
-- This skill says where things are. What you can do with shares (suggest one, ask to join, send changes, open a public link, rotate, leave, end) goes through the `share` tool, and the `sharing` skill holds how; anything that widens a share waits for the operator's card. Pairing (publish, ask from a link, show its code, finish it, end an approval, rename a connection, join a chat from an invite) goes through the `a2a_connections` tool.
+- This skill says where things are. What you can do with shares (suggest one, ask to join, send changes, open a public link, rotate, leave, end) goes through the `share` tool, and the `sharing` skill holds how; anything that widens a share waits for the operator's card. Pairing (publish, ask from a link, show its code, finish it, end an approval, rename a connection) goes through the `a2a_connections` tool. A chat invite is made and joined by the operator, here and with Share… in the chat.
 - No tool answers a join request or enters a pairing code: the operator does that on the Requests tab. Name the tab, and wait for the operator.
 
 ## Related places

@@ -129,3 +129,74 @@ describe("a files share on Shared by you", () => {
     expect(screen.queryByRole("button", { name: /Copy link/ })).toBeNull();
   });
 });
+
+describe("a chat invite on Shared by you", () => {
+  const INVITE = {
+    ...FILES,
+    shareId: "share_invite",
+    kind: "chat",
+    name: "Advisor",
+    sessionKey: "agent:advisor:a2a:0123456789abcdef",
+    members: [],
+    documents: [],
+    chat: {
+      inviteId: "share_invite",
+      sessionKey: "agent:advisor:a2a:0123456789abcdef",
+      publicationId: "pub-1",
+      hostAgentId: "advisor",
+      state: "live",
+      uses: 1,
+      maxUses: 3,
+      expiresAtMs: NOW + 5 * 24 * 60 * 60 * 1000,
+      createdAtMs: NOW,
+    },
+  };
+
+  function renderWith(share: Record<string, unknown>) {
+    h.request.mockImplementation(async (method: string) => ({
+      ok: true,
+      payload:
+        method === "shares.list"
+          ? { ok: true, shares: [share] }
+          : method === "shares.requests.list"
+            ? { ok: true, requests: [] }
+            : { publications: [], requests: [], peers: [], grants: [], imported: [] },
+    }));
+    render(
+      <MemoryRouter initialEntries={["/admin/agent-sharing"]}>
+        <Connections />
+      </MemoryRouter>,
+    );
+  }
+
+  it("says how many joins it has admitted of how many and how long it works, with Open chat, Copy link, New link and End", async () => {
+    renderWith(INVITE);
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
+    const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
+    expect(row).toHaveTextContent("Chat invite");
+    expect(row).toHaveTextContent("1 of 3 joins used");
+    expect(row).toHaveTextContent("Expires in 5 days");
+    expect(within(row).getByRole("link", { name: /Open chat/ })).toBeInTheDocument();
+    for (const name of [/Copy link/, /New link/, /^End$/]) {
+      expect(within(row).getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("reads a used-up invite as used up, with End and nothing that would hand the link on", async () => {
+    renderWith({ ...INVITE, chat: { ...INVITE.chat, state: "used_up", uses: 3 } });
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
+    const row = document.querySelector('[data-share-row="share_invite"]') as HTMLElement;
+    expect(row).toHaveTextContent("Used up");
+    expect(row).toHaveTextContent("3 of 3 joins used");
+    expect(within(row).queryByRole("button", { name: /Copy link/ })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /New link/ })).toBeNull();
+    expect(within(row).getByRole("button", { name: /^End$/ })).toBeInTheDocument();
+  });
+
+  it("says an invite with no limit has none", async () => {
+    const { maxUses: _limit, ...unlimited } = INVITE.chat;
+    renderWith({ ...INVITE, chat: { ...unlimited, uses: 2 } });
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_invite"]')).not.toBeNull());
+    expect(document.querySelector('[data-share-row="share_invite"]')).toHaveTextContent("2 joins, no limit");
+  });
+});

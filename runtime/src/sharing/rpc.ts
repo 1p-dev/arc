@@ -14,6 +14,7 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
+import { joinChatShare } from "../a2a/invites/share-arm.js";
 import { flushA2aOpenRefusalTally } from "../a2a/open/refusal-tally.js";
 import { foldedShareAddress } from "../a2a/open/share-address.js";
 import { personDrivenConnection, type PersonDrivenClient } from "../gateway/person-driven-connection.js";
@@ -21,7 +22,7 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
 import { shareFilesHooks } from "./files-hooks.js";
-import { deriveShareLink } from "./link.js";
+import { deriveShareLink, parseShareLink } from "./link.js";
 import { classifyOwnedShareUpdate } from "./owner-update.js";
 import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
 import * as service from "./service.js";
@@ -155,6 +156,7 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         ...(p.name !== undefined ? { name: p.name } : {}),
         documents: p.documents ?? [],
         ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
+        ...(p.maxUses !== undefined ? { maxUses: p.maxUses } : {}),
         ...(p.publicationId !== undefined ? { publicationId: p.publicationId } : {}),
         ...(p.agentId !== undefined ? { agentId: p.agentId } : {}),
         ...(p.terms !== undefined ? { terms: p.terms } : {}),
@@ -226,6 +228,16 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         : answered;
     }),
     [M.join]: handler(M.join, PARAMS.join, async (p, authority) => {
+      // A chat invite's link names its host agent (fold, F3): the fold's arm
+      // joins the hosted chat over a grant this installation already holds, in
+      // a new direct chat with that agent, and asks nobody's approval.
+      const parsed = parseShareLink(p.link);
+      if (parsed.ok && parsed.link.hostAgentId !== undefined) {
+        return await joinChatShare(authority, {
+          link: parsed.link,
+          provenance: { kind: "external_user", sourceChannel: "webchat" },
+        });
+      }
       const sessionKey = p.sessionKey ? sessionKeyOf(p.sessionKey) : null;
       const joined = await service.askToJoin(authority, {
         link: p.link,

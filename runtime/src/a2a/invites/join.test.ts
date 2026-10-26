@@ -14,10 +14,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { parseShareLink, type ParsedShareLink } from "../../sharing/link.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_OPERATOR_REFUSAL_REASONS } from "../contract.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
-import type { A2aPairingCaller } from "../pairing/authz.js";
 import { a2aProtocolUrl } from "../pairing/peer-client.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findA2aContext, listA2aContextsForSession, openA2aContext } from "../store/contexts.js";
@@ -28,15 +28,14 @@ import { setA2aTransport, type A2aOutboundMessage, type A2aSendResult, type A2aT
 import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope } from "../wire/envelope.js";
 import { A2A_CHAT_JOIN_HOST_REFUSALS, A2A_CHAT_JOIN_LOCAL_REFUSALS } from "./join-refusals.js";
 import { joinA2aChat, type A2aChatJoinFrom } from "./join.js";
-import { a2aChatJoinUrl } from "./link.js";
 
 const HOST_ORIGIN = "https://host.example";
 const HOST_AGENT = "advisor";
 const IMPORTED = "acme-advisor";
 const TOKEN = "t".repeat(43);
-const LINK = a2aChatJoinUrl({ origin: HOST_ORIGIN, hostAgentId: HOST_AGENT, token: TOKEN });
+/** The link as core's parser reads it: what `shares.join` hands the arm. */
+const LINK: ParsedShareLink = { origin: HOST_ORIGIN, hostAgentId: HOST_AGENT, token: TOKEN };
 const ACK: A2aSendResult = { status: "accepted", peerMessageId: "ack-1" };
-const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.pairing"] };
 
 let env: A2aTestEnvironment;
 let sent: A2aOutboundMessage[];
@@ -57,11 +56,10 @@ function transport(answer: A2aSendResult = ACK): A2aTransport {
   };
 }
 
-async function join(options: { answer?: A2aSendResult; link?: string; from?: A2aChatJoinFrom } = {}) {
+async function join(options: { answer?: A2aSendResult; link?: ParsedShareLink; from?: A2aChatJoinFrom } = {}) {
   setA2aTransport(transport(options.answer));
   return await joinA2aChat({
     link: options.link ?? LINK,
-    caller: OPERATOR,
     from: options.from ?? { kind: "new_direct_chat" },
     provenance: { kind: "external_user", sourceChannel: "webchat" },
   });
@@ -137,16 +135,23 @@ describe("joining a chat another installation hosts", () => {
   // THE ONE THAT BITES.
   it("sends nothing for a link naming anywhere else, or another agent, and makes nothing", async () => {
     for (const link of [
-      a2aChatJoinUrl({ origin: "https://evil.example", hostAgentId: HOST_AGENT, token: TOKEN }),
-      a2aChatJoinUrl({ origin: HOST_ORIGIN, hostAgentId: "someone-else", token: TOKEN }),
-      a2aChatJoinUrl({ origin: "http://host.example", hostAgentId: HOST_AGENT, token: TOKEN }),
+      { ...LINK, origin: "https://evil.example" },
+      { ...LINK, hostAgentId: "someone-else" },
+      { ...LINK, origin: "http://host.example" },
     ]) {
-      expect(await join({ link }), link).toMatchObject({ ok: false, reason: "join_no_grant" });
+      expect(await join({ link }), JSON.stringify(link)).toMatchObject({ ok: false, reason: "join_no_grant" });
     }
-    expect(await join({ link: "https://host.example/__a2a__/share/abc" })).toMatchObject({
-      ok: false,
-      reason: "bad_join_link",
-    });
+    // No agent to route by, or one that is not a plain id: not a chat invite's link.
+    for (const link of [
+      { origin: HOST_ORIGIN, token: TOKEN },
+      { ...LINK, hostAgentId: "a/b" },
+    ]) {
+      expect(await join({ link }), JSON.stringify(link)).toMatchObject({ ok: false, reason: "bad_join_link" });
+    }
+    // Core's parser refuses a plain-http link before any arm sees it (finding 22).
+    expect(
+      parseShareLink(`http://host.example/__a2a__/join/${TOKEN}?agent=${HOST_AGENT}`, { allowPlainHttp: false }).ok,
+    ).toBe(false);
     expect(sent).toHaveLength(0);
     expect(contextCount()).toBe(0);
   });
@@ -196,7 +201,6 @@ describe("joining a chat another installation hosts", () => {
     setA2aTransport(transport());
     const joined = await joinA2aChat({
       link: LINK,
-      caller: { kind: "agent", agentId: "wanda" },
       from,
       provenance: { kind: "inter_session", sourceSessionKey: chat, sourceTool: "a2a_connections" },
     });
@@ -208,16 +212,6 @@ describe("joining a chat another installation hosts", () => {
 
     expect(await join({ from })).toMatchObject({ ok: false, reason: "already_in_conversation" });
     expect(sent).toHaveLength(1);
-  });
-
-  it("refuses a person without the pairing scope before anything else", async () => {
-    const answer = await joinA2aChat({
-      link: LINK,
-      caller: { kind: "human", role: "operator", scopes: ["operator.read"] },
-      from: { kind: "new_direct_chat" },
-    });
-    expect(answer).toMatchObject({ ok: false, reason: "missing_scope" });
-    expect(sent).toHaveLength(0);
   });
 
   it("does not count an existing conversation on another chat against a new direct chat", async () => {

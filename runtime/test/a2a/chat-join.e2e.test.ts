@@ -1,7 +1,8 @@
 /**
- * Joining a hosted chat, between two real instances: the invite made by the
- * host's RPC, the join made by the importer's, the token crossing in the Player One
- * envelope over the real signed transport, and the host placing the new
+ * Joining a hosted chat, between two real instances: the invite made as a share
+ * of kind `chat` on the host's person connection (`shares.create`), the join
+ * made with `shares.join` on the importer's, the token crossing in the Player
+ * One envelope over the real signed transport, and the host placing the new
  * conversation in the invited chat.
  *
  * TWO INSTANCES, SO THE JOINER IS THE SAME INSTALLATION. The importer that
@@ -14,6 +15,14 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  CHAT_JOINER_TEST_MODE_ENV,
+  chatInviteUses,
+  endChatInvite,
+  joinChat,
+  joinChatLink,
+  makeChatInvite,
+} from "./chat-invite-shares.js";
 import {
   hostedChatKeys,
   hostedChatText,
@@ -38,17 +47,12 @@ async function eventually(label: string, check: () => Promise<boolean>, deadline
   throw new Error(`chat join step "${label}" did not happen within ${deadlineMs}ms`);
 }
 
-async function refusalOf(call: Promise<unknown>): Promise<string> {
-  try {
-    await call;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  return "(answered)";
-}
-
 beforeAll(async () => {
-  paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["room-host", "room-joiner"] });
+  paired = await startPairedConversation({
+    timeoutMs: SUITE_TIMEOUT_MS,
+    names: ["room-host", "room-joiner"],
+    requesterEnv: CHAT_JOINER_TEST_MODE_ENV,
+  });
 }, SUITE_TIMEOUT_MS);
 
 let anyCaseFailed = false;
@@ -66,29 +70,22 @@ describe("a connection joins a chat another installation hosts", () => {
   it(
     "lands the new conversation in the invited chat, says who joined, and carries its words there",
     async () => {
-      const made = await paired.owner.rpc<{ url: string; invite: { inviteId: string } }>("a2a.chat.invite.create", {
-        sessionKey: paired.hostedChatKey,
-      });
-      expect(made.url).toContain("/__a2a__/join/");
+      const made = await makeChatInvite(paired.owner, { sessionKey: paired.hostedChatKey });
+      expect(made.link).toContain("/__a2a__/join/");
+      expect(new URL(made.link).searchParams.get("agent")).toBeTruthy();
 
       // A link naming anywhere else is refused on the joining side, before anything leaves.
-      const elsewhere = made.url.replace(/^https?:\/\/[^/]+/, "https://nowhere.example");
-      expect(await refusalOf(paired.requester.rpc("a2a.chat.join", { link: elsewhere }))).toContain("join_no_grant");
+      const elsewhere = made.link.replace(/^https?:\/\/[^/]+/, "https://nowhere.example");
+      expect(await joinChatLink(paired.requester, elsewhere)).toEqual({ ok: false, code: "join_no_grant" });
 
-      const joined = await paired.requester.rpc<{ sessionKey: string; importedAgentId: string }>("a2a.chat.join", {
-        link: made.url,
-      });
+      const joined = await joinChat(paired.requester, made.link);
       expect(joined.importedAgentId).toBe(paired.paired.importedAgentId);
       expect(joined.sessionKey).not.toBe(paired.directChatKey);
 
       // No hosted chat of its own: the host still has the one room, and it says who joined.
       expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
       await eventually("joined line", async () => (await hostedChatText(paired)).includes(" joined"));
-      const listed = await paired.owner.rpc<{ invites: Array<{ inviteId: string; uses: number }> }>(
-        "a2a.chat.invite.list",
-        { sessionKey: paired.hostedChatKey },
-      );
-      expect(listed.invites.find((row) => row.inviteId === made.invite.inviteId)?.uses).toBe(1);
+      expect(await chatInviteUses(paired.owner, made.shareId)).toBe(1);
 
       // What the joined chat says reaches the ROOM, not a chat of its own.
       const word = `joined-ask-${randomUUID().slice(0, 8)}`;
@@ -102,8 +99,8 @@ describe("a connection joins a chat another installation hosts", () => {
       expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
 
       // Revoked, the same link is refused by the host with its reason, and nothing more is made.
-      await paired.owner.rpc("a2a.chat.invite.revoke", { inviteId: made.invite.inviteId });
-      expect(await refusalOf(paired.requester.rpc("a2a.chat.join", { link: made.url }))).toContain("join_revoked");
+      await endChatInvite(paired.owner, made.shareId);
+      expect(await joinChatLink(paired.requester, made.link)).toEqual({ ok: false, code: "join_revoked" });
       expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
     },
     CASE_TIMEOUT_MS,

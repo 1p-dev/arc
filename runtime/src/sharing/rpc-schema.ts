@@ -22,6 +22,8 @@ export const SHARES_RPC_PARAMS = {
     name: Type.Optional(Type.String({ maxLength: 200 })),
     documents: Type.Optional(Tabs),
     expiresInDays: Type.Optional(ExpiresInDays),
+    // The `chat` kind (fold): how many joins the invite admits, or null for no limit within its expiry.
+    maxUses: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
     // The `agent` kind (fold): the publication or its local agent, and the link's terms, read by its normaliser.
     publicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),

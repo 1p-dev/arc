@@ -20,7 +20,12 @@ import {
   type ShareRole,
   type ShareState,
 } from "@/lib/sharing-vocabulary";
-import { readAgentShareSlot, type A2aOpenPublicationRow } from "@/lib/a2a-connections";
+import {
+  readAgentShareSlot,
+  readChatShareSlot,
+  type A2aChatInviteRow,
+  type A2aOpenPublicationRow,
+} from "@/lib/a2a-connections";
 import {
   asRow,
   readBoolean,
@@ -87,6 +92,8 @@ export type ShareView = {
   createdAt?: number | null;
   /** A public link's terms and counters, when the share is one (fold, A16). */
   agent?: A2aOpenPublicationRow;
+  /** A chat invite's uses and expiry, when the share is one (fold, A16). */
+  chat?: A2aChatInviteRow;
 };
 
 export type ShareRequestView = {
@@ -168,14 +175,16 @@ export function readShareView(row: Row): ShareView | null {
     rev: readFinite(row.rev) ?? 0,
     agentId: readString(row.agentId),
     createdAt: readFinite(row.createdAt),
-    ...agentSlot(row, shareId),
+    ...foldedSlots(row, shareId),
   };
 }
 
-/** The fold's `agent` slot, read by its owner's reader; absent when the share is not a drawable public link. */
-function agentSlot(row: Row, shareId: string): Pick<ShareView, "agent"> {
+/** The fold's `agent` and `chat` slots, read by their owner's readers; absent when the share is not one of those kinds. */
+function foldedSlots(row: Row, shareId: string): Pick<ShareView, "agent" | "chat"> {
   const agent = readAgentShareSlot(row.agent, shareId);
-  return agent ? { agent } : {};
+  if (agent) return { agent };
+  const chat = readChatShareSlot(row.chat);
+  return chat ? { chat } : {};
 }
 
 export function readShareRequest(row: Row): ShareRequestView | null {

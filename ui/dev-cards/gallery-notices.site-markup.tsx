@@ -588,7 +588,7 @@ export function CallErrorMarkup() {
   );
 }
 
-/** components/connections/JoinChatSection.tsx:79 (main :78; RequestAccessSection.tsx:286 and chat/InviteToChatDialog.tsx:85 are the same box) */
+/** components/connections/JoinFromLinkSection.tsx:125 (RequestAccessSection.tsx:286 is the same box) */
 export function RefusalLineMarkup() {
   return (
     <Notice role="alert" tone="danger" accent>

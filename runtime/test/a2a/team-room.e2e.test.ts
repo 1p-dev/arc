@@ -21,6 +21,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { CHAT_JOINER_TEST_MODE_ENV, joinChat, makeChatInvite } from "./chat-invite-shares.js";
 import {
   putHarnessScenario,
   readHarnessRequests,
@@ -71,7 +72,7 @@ beforeAll(async () => {
     name: "team-b",
     boot: "full",
     startTimeoutMs: SUITE_TIMEOUT_MS,
-    env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...harness.env }),
+    env: ({ httpUrl }) => ({ PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl, ...CHAT_JOINER_TEST_MODE_ENV, ...harness.env }),
   });
   second = booted;
   await waitForProvisionedAgent(booted, { agentId: PROVISIONED_AGENT_ID });
@@ -118,8 +119,8 @@ describe("a team room with two other installations in it", () => {
       const room = paired.hostedChatKey;
 
       // ---- B JOINS THE ROOM THE FIRST IMPORTER OPENED -------------------------
-      const made = await paired.owner.rpc<{ url: string }>("a2a.chat.invite.create", { sessionKey: room });
-      const joined = await b.rpc<{ sessionKey: string }>("a2a.chat.join", { link: made.url });
+      const made = await makeChatInvite(paired.owner, { sessionKey: room });
+      const joined = await joinChat(b, made.link);
       await eventually("joined line", async () => (await hostedChatText(paired)).includes(" joined"));
       expect(await hostedChatKeys(paired.owner)).toEqual([room]);
 

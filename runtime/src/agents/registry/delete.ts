@@ -393,25 +393,23 @@ export async function teardownAgentRegistration(params: {
     }
   }
 
-  // 6b) Any PUBLIC A2A link pointed at this id, closed before the id can be
-  //     re-used. An open publication binds to an agent by NAME, so deleting the
-  //     agent fails closed (the resolver answers `local` and the link suspends
-  //     itself) while deleting it and re-creating a sandboxed agent under the
-  //     same id re-points a live public address at a different agent's role and
-  //     knowledge, under a consent the operator gave for the one that is gone.
-  //     Closed rather than suspended: re-opening must be a fresh decision with a
-  //     fresh address. Dynamically imported to match this file's deferred-db
-  //     idiom, and best-effort like every other step after the prune.
+  // 6b) Every share that names this id, before the id can be re-used
+  //     (planning/shared-documents, lanes/fold.md F13). A public link binds to
+  //     an agent by NAME, so deleting the agent fails closed (the resolver
+  //     answers `local` and the link suspends itself) while deleting it and
+  //     re-creating a sandboxed agent under the same id would re-point a live
+  //     public address at a different agent's role and knowledge, under a
+  //     consent the operator gave for the one that is gone. So the link is
+  //     closed rather than suspended (`closeOpenPublicationsForAgent`): re-opening
+  //     must be a fresh decision with a fresh address. The invites into its
+  //     hosted chats end, and its other shares go to core's entry point once.
+  //     Dynamically imported to match this file's deferred-db idiom, and
+  //     best-effort like every other step after the prune.
   try {
-    const { closeOpenPublicationsForAgent } = await import("../../a2a/open/manage.js");
-    const closed = await closeOpenPublicationsForAgent(agentId);
-    record(
-      "a2a_open_publications",
-      true,
-      closed.length === 0 ? "no public link pointed at this agent" : `${closed.length} public link(s) closed`,
-    );
+    const { closeSharesForDeletedAgent, describeDeletedAgentShares } = await import("../../a2a/open/agent-deleted.js");
+    record("shares", true, describeDeletedAgentShares(await closeSharesForDeletedAgent(agentId)));
   } catch (err) {
-    record("a2a_open_publications", false, String(err));
+    record("shares", false, String(err));
   }
 
   // 7) Persisted profile.json. Disk is the only source of truth now -- there

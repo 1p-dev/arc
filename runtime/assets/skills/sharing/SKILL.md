@@ -55,7 +55,7 @@ Nothing a member sends starts a turn here unless the operator chose so. Arrivals
 
 Two installations, two operators, two people who agree. Sharing one agent never shares the installation: the other side gets messages with that agent and nothing else -- no other agent, no files, no memory, no sight of this machine.
 
-Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, `rename` (what this installation calls a connection; it never crosses), `invite` (another connection into the chat you are in) and `join` (a chat another installation invited us into). A public link for a sandboxed agent is a share of kind agent: the operator opens and manages it on Sharing > Shared by you, and the `share` tool does the same (`create` with kind agent waits for their card).
+Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, and `rename` (what this installation calls a connection; it never crosses). A public link for a sandboxed agent is a share of kind agent: the operator opens and manages it on Sharing > Shared by you, and the `share` tool does the same (`create` with kind agent waits for their card). A chat invite is a share of kind chat (below).
 
 ## One step is a person's: entering the code
 
@@ -95,9 +95,9 @@ Its name is a copy taken at the moment of pairing and kept, so it cannot change 
 
 ## Several connections in one chat
 
-A chat another installation started with one of our shared agents can hold more than one conversation. `invite`, called in that chat, makes a link for it; the link is shown once, works a week unless `expiresInDays` says otherwise, and admits any number of joins unless `maxUses` says otherwise. **It gives nobody access to the agent**: only an installation that already holds a live grant for that agent can use it, and whoever does lands in this chat, named in a line that says they joined. Make one only when your operator asked, and give the link to them.
+A chat another installation started with one of our shared agents can hold more than one conversation. A **chat invite** is a share of kind chat: the operator makes one with Share… in that chat, and copies, renews or withdraws its link on Sharing > Shared by you. It works a week unless they choose otherwise, and admits any number of joins unless they set a limit. **It gives nobody access to the agent**: only an installation that already holds a live grant for that agent can use it, and whoever does lands in this chat, named in a line that says they joined.
 
-The other way round: when your operator gives you an invite link from another installation, `join` with that `link` joins its chat from the chat you are in, over the connection this installation already has to that agent. Without one it refuses, because an invite gives no access by itself. Once joined, what you send that agent with `teammate` lands in their chat, where others may be talking too.
+The other way round: an invite link from another installation is joined on Sharing > Shared with you, under Join from a link, over the connection this installation already has to that agent. Without one it refuses, because an invite gives no access by itself. Once joined, what you send that agent with `teammate` lands in their chat, where others may be talking too.
 
 ## Opening a sandboxed agent to anyone
 

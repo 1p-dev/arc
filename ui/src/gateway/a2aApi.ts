@@ -18,8 +18,6 @@ import type { GatewayClient } from "@/gateway/client";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   A2A_RPC,
-  type A2aChatInviteCreateResult,
-  type A2aChatJoinResult,
   type A2aGrantRevokeResult,
   type A2aImportedListResult,
   type A2aImportedRefreshResult,
@@ -223,22 +221,4 @@ export function a2aImportedRefresh(
   localAgentId: string,
 ): Promise<A2aImportedRefreshResult> {
   return call<A2aImportedRefreshResult>(gateway, A2A_RPC.importedRefresh, { localAgentId });
-}
-
-// ---------------------------------------------------------------------------
-// Chat invites: the team room's door. (Public links are shares of kind
-// `agent` since the sharing round: `gateway/sharesApi.ts`.)
-// ---------------------------------------------------------------------------
-
-/** Invite another connection into a hosted chat. The link comes back once. */
-export function a2aChatInviteCreate(
-  gateway: GatewayClient,
-  params: { sessionKey: string; expiresInDays?: number; maxUses?: number },
-): Promise<A2aChatInviteCreateResult> {
-  return call<A2aChatInviteCreateResult>(gateway, A2A_RPC.chatInviteCreate, params);
-}
-
-/** Join a chat another installation hosts, from the invite link it gave. */
-export function a2aChatJoin(gateway: GatewayClient, link: string): Promise<A2aChatJoinResult> {
-  return call<A2aChatJoinResult>(gateway, A2A_RPC.chatJoin, { link });
 }

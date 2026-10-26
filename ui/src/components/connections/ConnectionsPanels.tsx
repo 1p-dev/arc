@@ -1,6 +1,6 @@
 import { GrantsSection } from "@/components/connections/GrantsSection";
 import { ImportedAgentsSection } from "@/components/connections/ImportedAgentsSection";
-import { JoinChatSection } from "@/components/connections/JoinChatSection";
+import { JoinFromLinkSection } from "@/components/connections/JoinFromLinkSection";
 import { IncomingRequestsSection } from "@/components/connections/IncomingRequestsSection";
 import { PeopleSection } from "@/components/connections/PeopleSection";
 import { PublishSection } from "@/components/connections/PublishSection";
@@ -57,7 +57,7 @@ export function ConnectionsPanels({
       </TabsContent>
       <TabsContent value="sharedWithYou" className="mt-0 space-y-8">
         <SharesWithYouSection shares={data.shares} onChanged={onChanged} />
-        <JoinChatSection />
+        <JoinFromLinkSection onChanged={onChanged} />
       </TabsContent>
       <TabsContent value="pairing" className="mt-0 space-y-8">
         <PublishSection publications={data.publications} onChanged={onChanged} />

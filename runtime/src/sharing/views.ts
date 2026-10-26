@@ -4,6 +4,7 @@
  * before approval (finding 14) and names the asker's host (finding 20).
  */
 
+import { chatShareView } from "../a2a/invites/share-view.js";
 import { agentShareView } from "../a2a/open/share-view.js";
 import { shareStateAt } from "./decide.js";
 import { shareMemberAvatarUrl } from "./faces.js";
@@ -50,10 +51,14 @@ export function shareDocumentView(doc: ShareDocumentRecord): ShareDocumentView {
   };
 }
 
-/** Fold's kinds ride on the view (A16): a public link's terms and counters. Never a link or a digest. */
-function foldedKindSlots(share: ShareRecord): Pick<ShareView, "agent" | "chat"> {
+/** Fold's kinds ride on the view (A16): a public link's terms and counters, a chat invite's uses and expiry. Never a link or a digest. */
+function foldedKindSlots(share: ShareRecord, now: number): Pick<ShareView, "agent" | "chat"> {
   const agent = share.kind === "agent" ? agentShareView(share.shareId) : null;
-  return agent ? { agent } : {};
+  if (agent) {
+    return { agent };
+  }
+  const chat = share.kind === "chat" ? chatShareView(share.localId, now) : null;
+  return chat ? { chat } : {};
 }
 
 export function shareView(share: ShareRecord, now: number): ShareView {
@@ -79,7 +84,7 @@ export function shareView(share: ShareRecord, now: number): ShareView {
     members: roster.map((member) => shareMemberView(share, member)),
     documents: listShareDocuments(share.localId).map(shareDocumentView),
     pendingRequests: share.role === "owner" ? countPendingShareRequests(share.localId) : 0,
-    ...foldedKindSlots(share),
+    ...foldedKindSlots(share, now),
     rev: share.rev,
     createdAt: share.createdAt,
     updatedAt: share.updatedAt,

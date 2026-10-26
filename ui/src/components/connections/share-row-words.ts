@@ -1,4 +1,5 @@
 import type { ShareView } from "@/components/sharing/share-types";
+import type { A2aChatInviteRow } from "@/lib/a2a-connections";
 import type { ShareKind, ShareState } from "@/lib/sharing-vocabulary";
 
 /** What the Sharing page calls each kind of share. "Public link" is the `agent` kind's name everywhere. */
@@ -19,7 +20,11 @@ const STATE_WORDS: Record<ShareState, string> = {
 };
 
 /** A share's state in words; an asked share names the host it waits on and never a share name (Q3). */
-export function shareStateWords(share: Pick<ShareView, "state" | "ownerHost">): string {
+export function shareStateWords(share: Pick<ShareView, "state" | "ownerHost" | "chat">): string {
+  // A live invite that has admitted every join it was made for takes no more.
+  if (share.state === "active" && share.chat?.state === "used_up") {
+    return "Used up";
+  }
   if (share.state === "asked") {
     return share.ownerHost ? `Waiting for ${share.ownerHost}` : STATE_WORDS.asked;
   }
@@ -39,4 +44,12 @@ export function shareExpiryWords(expiresAt: number | null | undefined, now: numb
 /** Whether Copy link, Rotate and End still mean anything for an owned share. */
 export function isOwnedShareLive(share: Pick<ShareView, "state">): boolean {
   return share.state === "active";
+}
+
+/** How many joins a chat invite has admitted, and of how many when it has a limit. */
+export function chatInviteUseWords(chat: Pick<A2aChatInviteRow, "uses" | "maxUses">): string {
+  if (chat.maxUses === undefined) {
+    return `${chat.uses} ${chat.uses === 1 ? "join" : "joins"}, no limit`;
+  }
+  return `${chat.uses} of ${chat.maxUses} ${chat.maxUses === 1 ? "join" : "joins"} used`;
 }

@@ -20,6 +20,7 @@ import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcr
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { parseShareLink } from "../../sharing/link.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { findA2aContext, listA2aContextsForSession, openA2aContext } from "../store/contexts.js";
@@ -27,10 +28,8 @@ import { revokeA2aGrant } from "../store/grants.js";
 import { readPlayerOneWireEnvelope, writePlayerOneWireEnvelope, type A2aWireAuthor } from "../wire/envelope.js";
 import { createA2aChatInvite } from "./invites.js";
 import { admitA2aChatJoin, A2A_CHAT_JOINED_ENTRY_TYPE } from "./join-host.js";
-import { parseA2aChatJoinUrl } from "./link.js";
 import {
   ROOM_AGENT,
-  ROOM_OPERATOR,
   ROOM_TEST_ORIGIN,
   startRoomTestHarness,
   type RoomConnection,
@@ -80,13 +79,13 @@ async function invite(params: { maxUses?: number; expiresInDays?: number } = {})
     sessionKey: room.sessionKey,
     ...params,
     origin: ROOM_TEST_ORIGIN,
-    caller: ROOM_OPERATOR,
     now: () => NOW,
   });
   if (!made.ok) {
     throw new Error(made.reason);
   }
-  return { inviteId: made.invite.inviteId, token: parseA2aChatJoinUrl(made.url)?.token ?? "" };
+  const parsed = parseShareLink(made.url);
+  return { inviteId: made.invite.inviteId, token: parsed.ok ? parsed.link.token : "" };
 }
 
 async function join(

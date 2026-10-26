@@ -176,6 +176,10 @@ export function parseShareLink(
     return refused;
   }
   const hostAgentId = params[0]?.[1];
+  // An `agent` with no value routes nowhere and is no files link either (fold's hostile table).
+  if (params.length === 1 && !hostAgentId) {
+    return refused;
+  }
   return { ok: true, link: { origin, token, ...(hostAgentId ? { hostAgentId } : {}) } };
 }
 

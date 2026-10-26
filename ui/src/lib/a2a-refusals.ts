@@ -88,7 +88,6 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   not_hosted_chat:
     "Only a chat another installation started with one of your shared agents can have others invited into it, and never a public link's chat.",
   invalid_invite: "That expiry or number of uses is outside what an invite can be set to.",
-  unknown_invite: "There is no such invite here.",
   // Joining a chat another installation hosts. An invite gives no access by
   // itself, so the first one says what to do instead.
   bad_join_link: "That is not an invite to a chat. Ask them to send the invite link again.",

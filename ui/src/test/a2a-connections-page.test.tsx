@@ -88,7 +88,6 @@ vi.mock("@/components/ui/popover", () => ({
 import Connections from "@/pages/Connections";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
-import { chatPathForSessionKey } from "@/lib/chat-routes";
 
 const NOW = Date.now();
 
@@ -1545,52 +1544,5 @@ describe("who has access, named and drawn", () => {
     // One whose card already carries the roster's name says nothing more.
     const researcher = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
     expect(researcher?.querySelector("[data-a2a-publication-shared-as]")).toBeNull();
-  });
-});
-
-describe("Join a chat, on the Shared with you tab", () => {
-  const INVITE = "https://theirs.example/__a2a__/join/planner/tok_en";
-  const JOINED_CHAT = "agent:a2a:peer_1:planner:aa:0b9c";
-
-  it("sends the pasted invite to the runtime and opens the chat it joined", async () => {
-    answers["a2a.chat.join"] = {
-      ok: true,
-      payload: { sessionKey: JOINED_CHAT, importedAgentId: "a2a:peer_1:planner", agentName: "Planner" },
-    };
-    renderPage(TAB.sharedWithYou);
-    await settled();
-    const join = screen.getByRole("button", { name: "Join chat" });
-    expect(join).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Invite link"), { target: { value: `  ${INVITE} ` } });
-    fireEvent.click(join);
-    await waitFor(() => expect(paramsFor("a2a.chat.join")).toEqual({ link: INVITE }));
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(chatPathForSessionKey(JOINED_CHAT)));
-    expect(h.toastSuccess).toHaveBeenCalledWith("Joined Planner's chat.");
-  });
-
-  it("names the joined agent as this installation's roster does, over the other side's card", async () => {
-    answers["a2a.chat.join"] = {
-      ok: true,
-      payload: { sessionKey: JOINED_CHAT, importedAgentId: "a2a:peer_1:planner", agentName: "Planner" },
-    };
-    h.roster = h.roster.map((agent) => (agent.id === "a2a:peer_1:planner" ? { ...agent, name: "Their planner" } : agent));
-    renderPage(TAB.sharedWithYou);
-    await settled();
-    fireEvent.change(screen.getByLabelText("Invite link"), { target: { value: INVITE } });
-    fireEvent.click(screen.getByRole("button", { name: "Join chat" }));
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Joined Their planner's chat."));
-  });
-
-  it("keeps a refusal on screen in the page's words, and goes nowhere", async () => {
-    answers["a2a.chat.join"] = {
-      ok: false,
-      error: { code: "INVALID_REQUEST", message: "join_no_grant", details: { reason: "join_no_grant" } },
-    };
-    renderPage(TAB.sharedWithYou);
-    await settled();
-    fireEvent.change(screen.getByLabelText("Invite link"), { target: { value: INVITE } });
-    fireEvent.click(screen.getByRole("button", { name: "Join chat" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You are not connected to the agent that invite is for");
-    expect(screen.getByTestId("location").textContent).toBe(TAB.sharedWithYou);
   });
 });

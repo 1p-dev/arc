@@ -29,12 +29,6 @@ import {
 } from "../../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
-import {
-  createA2aChatInvite,
-  listA2aChatInvitesForCaller,
-  revokeA2aChatInviteForCaller,
-} from "../../a2a/invites/invites.js";
-import { joinA2aChat } from "../../a2a/invites/join.js";
 import { isA2aOpenGranteePeerId } from "../../a2a/open/types.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
@@ -716,86 +710,6 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     respond(true, { localAgentId, card: result.card }, undefined);
-  },
-
-  // THE TEAM ROOM'S DOOR. The link is in this answer and in no other: the row
-  // keeps the token's digest, so it is not stored, not logged and not
-  // recoverable. Management, like publishing: whoever uses the link must already
-  // hold a live grant for this agent, which a person approved with a code.
-  "a2a.chat.invite.create": async ({ params, respond, client }) => {
-    const sessionKey = stringParam(params, "sessionKey");
-    if (!sessionKey) {
-      invalid(respond, "invalid a2a.chat.invite.create params: sessionKey is required");
-      return;
-    }
-    const raw = params as { expiresInDays?: unknown; maxUses?: unknown } | undefined;
-    const result = await createA2aChatInvite({
-      sessionKey,
-      expiresInDays: raw?.expiresInDays,
-      maxUses: raw?.maxUses,
-      origin: resolveA2aExpectedOrigin(),
-      caller: callerFor(client),
-    });
-    if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
-      return;
-    }
-    respond(true, { invite: result.invite, url: result.url }, undefined);
-  },
-
-  "a2a.chat.invite.list": ({ params, respond, client }) => {
-    const sessionKey = stringParam(params, "sessionKey");
-    const result = listA2aChatInvitesForCaller({ ...(sessionKey ? { sessionKey } : {}), caller: callerFor(client) });
-    if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
-      return;
-    }
-    respond(true, { invites: result.invites }, undefined);
-  },
-
-  "a2a.chat.invite.revoke": async ({ params, respond, client }) => {
-    const inviteId = stringParam(params, "inviteId");
-    if (!inviteId) {
-      invalid(respond, "invalid a2a.chat.invite.revoke params: inviteId is required");
-      return;
-    }
-    const result = await revokeA2aChatInviteForCaller({ inviteId, caller: callerFor(client) });
-    if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
-      return;
-    }
-    respond(true, { invite: result.invite }, undefined);
-  },
-
-  // The other end of an invite. A person on the Connections page pastes the
-  // link; this opens a NEW direct chat with the imported agent the link names,
-  // placed in the host's chat, or says why not and makes nothing. The token
-  // travels only over the grant this installation already holds.
-  "a2a.chat.join": async ({ params, respond, client }) => {
-    const link = stringParam(params, "link");
-    if (!link) {
-      invalid(respond, "invalid a2a.chat.join params: link is required");
-      return;
-    }
-    const result = await joinA2aChat({
-      link,
-      caller: callerFor(client),
-      from: { kind: "new_direct_chat" },
-      provenance: { kind: "external_user", sourceChannel: "webchat" },
-    });
-    if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
-      return;
-    }
-    respond(
-      true,
-      {
-        sessionKey: result.sessionKey,
-        importedAgentId: result.importedAgentId,
-        ...(result.agentName ? { agentName: result.agentName } : {}),
-      },
-      undefined,
-    );
   },
 };
 

@@ -1,6 +1,7 @@
 /**
- * Chat invites, over the real store: who may make one, for which chat, and what
- * the row keeps.
+ * Chat invites, over the real store: for which chat one may be made, and what
+ * the row keeps. Who may make one is the share arm's question
+ * (`share-arm.test.ts`).
  *
  * THE CASE THAT BITES is `keeps the token's digest and never the token`. The
  * link is the only place the token exists, so the test reads every column of
@@ -11,27 +12,25 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { parseShareLink } from "../../sharing/link.js";
 import { isA2aHostedChat } from "../conversation/admission.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { listA2aContextsForSession, markA2aContextDeleted, openA2aContext } from "../store/contexts.js";
-import {
-  A2A_CHAT_INVITE_DEFAULT_DAYS,
-  createA2aChatInvite,
-  listA2aChatInvitesForCaller,
-  revokeA2aChatInviteForCaller,
-} from "./invites.js";
-import { a2aChatJoinUrl, parseA2aChatJoinUrl } from "./link.js";
+import { A2A_CHAT_INVITE_DEFAULT_DAYS, createA2aChatInvite } from "./invites.js";
 import {
   JAILED_AGENT,
   ROOM_AGENT,
-  ROOM_AGENT_CALLER,
-  ROOM_OPERATOR,
-  ROOM_READ_ONLY,
   ROOM_TEST_ORIGIN,
   startRoomTestHarness,
   type RoomTestHarness,
 } from "./room.test-helpers.js";
-import { findA2aChatInviteByDigest, getA2aChatInvite, takeA2aChatInviteUse } from "./store.js";
+import {
+  findA2aChatInviteByDigest,
+  getA2aChatInvite,
+  listA2aChatInvites,
+  revokeA2aChatInvite,
+  takeA2aChatInviteUse,
+} from "./store.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -52,28 +51,30 @@ async function invite(params: { sessionKey?: string; expiresInDays?: unknown; ma
     ...(params.expiresInDays === undefined ? {} : { expiresInDays: params.expiresInDays }),
     ...(params.maxUses === undefined ? {} : { maxUses: params.maxUses }),
     origin: ROOM_TEST_ORIGIN,
-    caller: ROOM_OPERATOR,
     now: () => NOW,
   });
 }
 
 function tokenOf(url: string): string {
-  const parsed = parseA2aChatJoinUrl(url);
-  if (!parsed) {
-    throw new Error(`not a join link: ${url}`);
+  const parsed = parseShareLink(url);
+  if (!parsed.ok) {
+    throw new Error(`not a share link: ${url}`);
   }
-  return parsed.token;
+  return parsed.link.token;
 }
 
 describe("making an invite", () => {
-  it("answers a join link on this instance's origin, naming the published agent, once", async () => {
+  it("answers a share link on this instance's origin, naming the published agent", async () => {
     const made = await invite();
     if (!made.ok) {
       throw new Error(made.reason);
     }
-    const parsed = parseA2aChatJoinUrl(made.url);
-    expect(parsed).toEqual({ origin: ROOM_TEST_ORIGIN, hostAgentId: ROOM_AGENT, token: expect.any(String) });
-    expect(parsed?.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const parsed = parseShareLink(made.url);
+    expect(parsed).toEqual({
+      ok: true,
+      link: { origin: ROOM_TEST_ORIGIN, hostAgentId: ROOM_AGENT, token: expect.any(String) }, // secret-scan-ok: read from a parsed link, not a literal
+    });
+    expect(tokenOf(made.url)).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(made.invite).toMatchObject({
       sessionKey: room.sessionKey,
       publicationId: room.publicationId,
@@ -108,7 +109,7 @@ describe("making an invite", () => {
     expect(row).toMatchObject({ max_uses: 3, uses: 0, expires_at: NOW + 2 * DAY_MS });
   });
 
-  it("mints a different token every time", async () => {
+  it("derives a different token for every invite, each its own share's", async () => {
     const one = await invite();
     const two = await invite();
     if (!one.ok || !two.ok) {
@@ -148,23 +149,8 @@ describe("making an invite", () => {
     for (const bad of [{ expiresInDays: 0 }, { expiresInDays: 91 }, { expiresInDays: 1.5 }, { maxUses: 0 }]) {
       expect(await invite(bad), JSON.stringify(bad)).toMatchObject({ ok: false, reason: "invalid_invite" });
     }
-    const noOrigin = await createA2aChatInvite({ sessionKey: room.sessionKey, origin: null, caller: ROOM_OPERATOR });
+    const noOrigin = await createA2aChatInvite({ sessionKey: room.sessionKey, origin: null });
     expect(noOrigin).toMatchObject({ ok: false, reason: "no_origin" });
-  });
-
-  it("takes the pairing scope from a person and nothing from an agent, like publishing", async () => {
-    const refused = await createA2aChatInvite({
-      sessionKey: room.sessionKey,
-      origin: ROOM_TEST_ORIGIN,
-      caller: ROOM_READ_ONLY,
-    });
-    expect(refused).toMatchObject({ ok: false, reason: "missing_scope" });
-    const byAgent = await createA2aChatInvite({
-      sessionKey: room.sessionKey,
-      origin: ROOM_TEST_ORIGIN,
-      caller: ROOM_AGENT_CALLER,
-    });
-    expect(byAgent.ok).toBe(true);
   });
 
   it("lets the operator open a jailed agent's hosted chat too: only the jailed agent itself is refused, by the tool", async () => {
@@ -219,60 +205,33 @@ describe("a room's facts are asked of every conversation in it, never the oldest
   });
 });
 
-describe("listing and revoking", () => {
+describe("listing and ending", () => {
   it("lists every invite, or one chat's, newest first, with its state", async () => {
     const other = await room.hostedChat(await room.connect());
     const first = await invite();
-    const second = await createA2aChatInvite({
-      sessionKey: other,
-      origin: ROOM_TEST_ORIGIN,
-      caller: ROOM_OPERATOR,
-      now: () => NOW + 1,
-    });
+    const second = await createA2aChatInvite({ sessionKey: other, origin: ROOM_TEST_ORIGIN, now: () => NOW + 1 });
     if (!first.ok || !second.ok) {
       throw new Error("refused");
     }
-    const all = listA2aChatInvitesForCaller({ caller: ROOM_OPERATOR, now: () => NOW });
-    expect(all.ok && all.invites.map((row) => row.inviteId)).toEqual([second.invite.inviteId, first.invite.inviteId]);
-    const one = listA2aChatInvitesForCaller({ sessionKey: room.sessionKey, caller: ROOM_OPERATOR });
-    expect(one.ok && one.invites.map((row) => row.inviteId)).toEqual([first.invite.inviteId]);
-    // Expired is derived from the clock at the moment of asking.
-    const later = listA2aChatInvitesForCaller({
-      sessionKey: room.sessionKey,
-      caller: ROOM_OPERATOR,
-      now: () => NOW + 8 * DAY_MS,
-    });
-    expect(later.ok && later.invites[0]?.state).toBe("expired");
-    expect(listA2aChatInvitesForCaller({ caller: ROOM_READ_ONLY })).toMatchObject({
-      ok: false,
-      reason: "missing_scope",
-    });
+    expect(listA2aChatInvites().map((row) => row.inviteId)).toEqual([second.invite.inviteId, first.invite.inviteId]);
+    expect(listA2aChatInvites({ localSessionKey: room.sessionKey }).map((row) => row.inviteId)).toEqual([
+      first.invite.inviteId,
+    ]);
   });
 
-  it("revokes for good, idempotently, and says so for an invite that does not exist", async () => {
+  it("ends for good and idempotently, keeping the first time, and the row stays", async () => {
     const made = await invite();
     if (!made.ok) {
       throw new Error(made.reason);
     }
-    const revoked = await revokeA2aChatInviteForCaller({
-      inviteId: made.invite.inviteId,
-      caller: ROOM_OPERATOR,
-      now: () => NOW + 5,
+    const ended = await revokeA2aChatInvite(made.invite.inviteId, NOW + 5);
+    expect(ended).toMatchObject({ revokedAtMs: NOW + 5 });
+    const again = await revokeA2aChatInvite(made.invite.inviteId, NOW + 9);
+    expect(again).toMatchObject({ revokedAtMs: NOW + 5 });
+    expect(getPlayerOneDb().prepare("SELECT state FROM shares WHERE local_id = ?").get(made.invite.inviteId)).toEqual({
+      state: "ended",
     });
-    expect(revoked).toMatchObject({ ok: true, invite: { state: "revoked", revokedAtMs: NOW + 5 } });
-    const again = await revokeA2aChatInviteForCaller({
-      inviteId: made.invite.inviteId,
-      caller: ROOM_OPERATOR,
-      now: () => NOW + 9,
-    });
-    expect(again).toMatchObject({ ok: true, invite: { revokedAtMs: NOW + 5 } });
-    expect(await revokeA2aChatInviteForCaller({ inviteId: "inv_nope", caller: ROOM_OPERATOR })).toMatchObject({
-      ok: false,
-      reason: "unknown_invite",
-    });
-    expect(
-      await revokeA2aChatInviteForCaller({ inviteId: made.invite.inviteId, caller: ROOM_READ_ONLY }),
-    ).toMatchObject({ ok: false, reason: "missing_scope" });
+    expect(await revokeA2aChatInvite("no-such-invite", NOW)).toBeNull();
   });
 });
 
@@ -293,34 +252,7 @@ describe("taking a use", () => {
       throw new Error(unlimited.reason);
     }
     expect(await takeA2aChatInviteUse(unlimited.invite.inviteId, NOW + 8 * DAY_MS)).toBe(false);
-    await revokeA2aChatInviteForCaller({ inviteId: unlimited.invite.inviteId, caller: ROOM_OPERATOR });
+    await revokeA2aChatInvite(unlimited.invite.inviteId, NOW);
     expect(await takeA2aChatInviteUse(unlimited.invite.inviteId, NOW + 1)).toBe(false);
-  });
-});
-
-describe("the join link", () => {
-  it("reads back what it was built from, tolerating what a person pastes", () => {
-    const url = a2aChatJoinUrl({ origin: ROOM_TEST_ORIGIN, hostAgentId: "ad visor", token: "tok_en-1" });
-    expect(url).toBe(`${ROOM_TEST_ORIGIN}/__a2a__/join/ad%20visor/tok_en-1`);
-    for (const pasted of [url, `  ${url}/ `, `${url}?utm=x`, url.replace("host.example", "HOST.example.")]) {
-      expect(parseA2aChatJoinUrl(pasted), pasted).toEqual({
-        origin: ROOM_TEST_ORIGIN,
-        hostAgentId: "ad visor",
-        token: "tok_en-1",
-      });
-    }
-  });
-
-  it("is not guessed at when a part is missing, extra or unreadable", () => {
-    for (const bad of [
-      "not a url",
-      "ftp://host.example/__a2a__/join/a/t",
-      `${ROOM_TEST_ORIGIN}/__a2a__/share/token`,
-      `${ROOM_TEST_ORIGIN}/__a2a__/join/advisor`,
-      `${ROOM_TEST_ORIGIN}/__a2a__/join/advisor/token/extra`,
-      `${ROOM_TEST_ORIGIN}/__a2a__/join/advisor/%zz`,
-    ]) {
-      expect(parseA2aChatJoinUrl(bad), bad).toBeNull();
-    }
   });
 });

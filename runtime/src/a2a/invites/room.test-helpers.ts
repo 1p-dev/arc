@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import type { ShareAuthority } from "../../sharing/types.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../conversation/admission.js";
 import { a2aContextKey } from "../conversation/correlation.js";
@@ -18,7 +19,6 @@ import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { readA2aShareOwner } from "../open/share-owner.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
-import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
@@ -30,9 +30,16 @@ export const ROOM_TEST_ORIGIN = "https://host.example";
 export const ROOM_AGENT = "advisor";
 export const JAILED_AGENT = "shopbot";
 
-export const ROOM_OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
-export const ROOM_READ_ONLY: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.read"] };
-export const ROOM_AGENT_CALLER: A2aPairingCaller = { kind: "agent", agentId: ROOM_AGENT };
+/** A person on their own page, and an approved card: the two authorities that may widen (D8). */
+export const ROOM_PERSON: ShareAuthority = { kind: "operator", connection: { personDriven: true } };
+export const ROOM_CARD: ShareAuthority = { kind: "decision", requestId: "req-room" };
+/** A connection that is not a person's: a CLI, a backend, an API key. */
+export const ROOM_CLI: ShareAuthority = { kind: "operator", connection: { personDriven: false } };
+
+/** The hosted chat's own agent, as the share tool would name it. */
+export function roomAgentAuthority(sessionKey: string): ShareAuthority {
+  return { kind: "agent", agentId: ROOM_AGENT, sessionKey };
+}
 
 export type RoomConnection = { peerId: string; grantId: string };
 

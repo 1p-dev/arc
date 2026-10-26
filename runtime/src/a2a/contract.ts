@@ -94,28 +94,6 @@ export const A2A_RPC_METHODS = {
    * than a failure: what is on the row stays, and the page says so.
    */
   importedRefresh: "a2a.imported.refresh",
-
-  /**
-   * THE TEAM ROOM'S DOOR. An invitation for another connection to join one
-   * hosted chat, so one chat holds several conversations.
-   *
-   * `create` answers the link ONCE: the row keeps the token's digest and never
-   * the token, so a lost link is replaced by a new invite. `list` carries no
-   * token. `revoke` is terminal. An invite grants nothing by itself: a join is
-   * admitted only on a live grant of the same publication
-   * (`invites/invites.ts`), so it places an already granted conversation in
-   * this chat and never gives anybody the agent.
-   */
-  chatInviteCreate: "a2a.chat.invite.create",
-  chatInviteList: "a2a.chat.invite.list",
-  chatInviteRevoke: "a2a.chat.invite.revoke",
-  /**
-   * The other end of an invite: join a chat another installation hosts, over a
-   * grant this installation already holds for its agent. Opens a NEW direct
-   * chat with that imported agent, placed in the host's chat, or refuses with
-   * the reason and makes nothing (`invites/join.ts`).
-   */
-  chatJoin: "a2a.chat.join",
 } as const;
 
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
@@ -224,19 +202,6 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
    * as `a2a.peer.rename`, and the name never leaves this instance.
    */
   "rename",
-  /**
-   * Invite another connection into THIS hosted chat, and get the link back once.
-   *
-   * Only in a chat another installation started with an agent
-   * published here. The link opens nothing by itself: whoever uses it must
-   * already hold a live grant for this agent.
-   */
-  "invite",
-  /**
-   * Join a chat another installation hosts, from a link it gave: the chat this
-   * call is made in joins it, over a grant this installation already holds.
-   */
-  "join",
 ] as const;
 
 export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
@@ -278,12 +243,6 @@ export type A2aManagementToolArgs = {
   localAgentId?: string;
   /** `inspect`, `code`, `claim`: a pending request this instance knows by its own id. */
   requestId?: string;
-  /** `invite`: days the link works, a week when left out. */
-  expiresInDays?: number;
-  /** `invite`: how many joins it admits, unlimited when left out. */
-  maxUses?: number;
-  /** `join`: the invite link the other installation gave. */
-  link?: string;
 };
 
 /**
@@ -615,8 +574,6 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "not_hosted_chat",
   /** An invite's expiry or use limit is not a whole number in range. */
   "invalid_invite",
-  /** No such invite here. */
-  "unknown_invite",
   // Joining a chat another installation hosts (`invites/join-refusals.ts` owns
   // what each one means; pinned against it by `invites/join.test.ts`).
   "bad_join_link",

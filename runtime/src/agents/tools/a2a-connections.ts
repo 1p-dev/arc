@@ -50,8 +50,6 @@ import {
 import { resolveA2aHostedProjectId } from "../../a2a/conversation/admission.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
-import { createA2aChatInvite } from "../../a2a/invites/invites.js";
-import { joinA2aChat } from "../../a2a/invites/join.js";
 import { isA2aOpenGranteePeerId } from "../../a2a/open/types.js";
 import { normalizeA2aOrigin } from "../../a2a/origin.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
@@ -80,8 +78,6 @@ import type { A2aPublishedAgent } from "../../a2a/store/types.js";
 import { isA2aTwoInstanceTestMode } from "../../a2a/two-instance-test-mode.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
-import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
-import { getAgentProfile } from "../registry/profiles.js";
 
 /**
  * The tool's name, as a literal, beside the contract that owns it.
@@ -105,33 +101,6 @@ const TOOL_NAME = "a2a_connections";
  */
 function agentCaller(agentId: string | undefined): A2aPairingCaller {
   return agentId ? { kind: "agent", agentId } : { kind: "agent" };
-}
-
-/** One sentence per join refusal, because a model reads it and acts on it. */
-function joinRefusalText(reason: string, detail?: string): string {
-  switch (reason) {
-    case "bad_join_link":
-      return "That is not an invite link. Ask for the link again; it looks like https://<their address>/__a2a__/join/...";
-    case "join_no_grant":
-      return (
-        "This installation has no live connection to the agent that link is for, so it cannot join: an invite gives no access by itself. " +
-        `If your operator wants it, they pair with that agent first, under ${a2aConnectionsTabPhrase("pairing")}.`
-      );
-    case "already_in_conversation":
-      return "This chat already talks to that agent, and a join is a new conversation. Join from a new chat.";
-    case "join_invalid":
-      return "Their installation does not recognise that link for this connection. Ask them for a new one.";
-    case "join_revoked":
-      return "Their operator took that invite back. Ask them for a new one if they still want you in.";
-    case "join_expired":
-      return "That invite has run out. Ask them for a new one.";
-    case "join_used_up":
-      return "That invite has already been used as many times as it allows. Ask them for a new one.";
-    case "join_chat_gone":
-      return "The chat that invite was for is not there any more. Nothing was joined.";
-    default:
-      return `Could not join, and nothing was joined: ${reason}${detail ? `. ${detail}` : ""}. Try again shortly.`;
-  }
 }
 
 type ToolAnswer = { content: Array<{ type: "text"; text: string }> };
@@ -213,8 +182,8 @@ export type A2aConnectionsToolDeps = {
   pairingTransport?: (identity: A2aInstanceIdentity) => A2aPeerPairingTransport;
   /**
    * The chat this call was made in, and the agent making it, from the runner's
-   * tool context. `invite` is about THIS chat and nothing else, so it reads the
-   * key from here and never from an argument a model could fill in.
+   * tool context, never from an argument a model could fill in: `claim` lands
+   * the import in this chat's project, and `publish` checks the agent's own.
    */
   sessionKey?: string;
   agentId?: string;
@@ -298,15 +267,13 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
     name: TOOL_NAME,
     label: "A2A Connections",
     description:
-      "Manage pairings with agents on other Player One instances. Public links (a sandboxed agent anyone may talk to) are shares of kind agent: open, change, rotate and end them with the `share` tool. " +
+      "Manage pairings with agents on other Player One instances. Public links (a sandboxed agent anyone may talk to) and chat invites (another installation joining a chat hosted here) are shares: make, rotate and end them, and join a chat from an invite link, with the `share` tool. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
       "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code. It answers not yet until they have, and it imports nothing unless their installation proves it holds that code, so a link that led to the wrong place cannot complete AS LONG AS THE CODE WENT ONLY TO YOUR OWN PERSON: start a pairing only when your own operator asked for it in this chat, and never send the code anywhere else. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
       "`rename` sets this instance's own name for a connection (a peerId from `list`), or clears it with an empty label; the name stays here and the other side never sees it. " +
-      "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation started with an agent published here (never a public link's chat); it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
-      "`join` takes such a link from another installation and joins its chat from THIS chat, over the grant this installation already holds for that agent; what you then send that agent with `teammate` lands in their chat. " +
       `ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own ${A2A_CONNECTIONS_PAGE_LABEL} page, and this tool has no action and no argument for it.`,
     parameters: {
       type: "object",
@@ -348,15 +315,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           type: "string",
           description: "inspect, code, claim: a pending pairing, by this instance's own id for it.",
         },
-        expiresInDays: {
-          type: "number",
-          description: "invite: days the link works. Omit for a week.",
-        },
-        maxUses: {
-          type: "number",
-          description: "invite: how many joins it admits. Omit for no limit.",
-        },
-        link: { type: "string", description: "join: the invite link the other installation gave." },
       },
       required: ["action"],
       additionalProperties: false,
@@ -669,85 +627,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           );
         }
 
-        case "invite": {
-          // NEVER FOR A SANDBOXED AGENT. The jail floor already keeps this
-          // whole tool from one (`agents/sandbox/jail-floor.ts`); this is the
-          // belt, because a public chatbot opening its visitor's chat to other
-          // parties is exactly what the jail exists to prevent.
-          if (resolveAgentLocalResourcePrincipal(deps.agentId) === "sandboxed") {
-            return text(
-              "A sandboxed agent cannot invite anybody into a chat. Your operator can, from the chat's menu.",
-            );
-          }
-          if (!deps.sessionKey) {
-            return text("invite works in the chat it is called from, and this call has no chat.");
-          }
-          const result = await createA2aChatInvite({
-            sessionKey: deps.sessionKey,
-            ...(args.expiresInDays === undefined ? {} : { expiresInDays: args.expiresInDays }),
-            ...(args.maxUses === undefined ? {} : { maxUses: args.maxUses }),
-            origin: resolveA2aExpectedOrigin(),
-            caller: AGENT_CALLER,
-          });
-          if (!result.ok) {
-            if (result.reason === "not_hosted_chat") {
-              return text(
-                "This chat cannot be joined: only a chat another installation started with an agent published here can hold more than one conversation, and a public link's chat never can. Nothing was made.",
-              );
-            }
-            if (result.reason === "no_origin") {
-              return text(
-                "Could not make an invite: this instance has no configured public URL, so there is no link anybody could use. Your operator sets that up.",
-              );
-            }
-            return text(`Could not make an invite: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`);
-          }
-          const limits =
-            `It works until ${new Date(result.invite.expiresAtMs).toISOString()}` +
-            (result.invite.maxUses === undefined
-              ? ", for any number of joins."
-              : ` for ${result.invite.maxUses} join(s).`);
-          return textWithCopyBox(
-            `Invite made. The link is:\n${result.url}\n${HOW_TO_SHOW_IT} ${limits} ` +
-              "It is not shown again. It gives nobody access to the agent: only an installation that already holds a live grant for it can join, and whoever joins lands in this chat. " +
-              `The person joining pastes it on their own Player One, under ${a2aConnectionsTabPhrase("sharedWithYou")}, or gives it to their agent.`,
-            { kind: "chat_invite", value: result.url },
-          );
-        }
-
-        case "join": {
-          if (!args.link) {
-            return text("join needs the invite link the other installation gave.");
-          }
-          // The same belt as `invite`: a jailed agent never holds this tool,
-          // and it never takes its visitor's chat into somebody else's room.
-          if (resolveAgentLocalResourcePrincipal(deps.agentId) === "sandboxed") {
-            return text("A sandboxed agent cannot join another installation's chat.");
-          }
-          if (!deps.sessionKey || !deps.agentId) {
-            return text("join works from the chat it is called in, and this call has no chat.");
-          }
-          const profileName = getAgentProfile(deps.agentId)?.name?.trim();
-          const result = await joinA2aChat({
-            link: args.link,
-            caller: AGENT_CALLER,
-            from: {
-              kind: "local_agent",
-              sessionKey: deps.sessionKey,
-              localAgentId: deps.agentId,
-              ...(profileName && profileName !== deps.agentId ? { agentDisplayName: profileName } : {}),
-            },
-            provenance: { kind: "inter_session", sourceSessionKey: deps.sessionKey, sourceTool: TOOL_NAME },
-          });
-          if (!result.ok) {
-            return text(joinRefusalText(result.reason, result.detail));
-          }
-          return text(
-            `Joined${result.agentName ? ` "${result.agentName}"'s chat` : " their chat"}. ` +
-              `Send to it with \`teammate\` action=send agentId="${result.importedAgentId}" from this chat: what you send lands in the chat you joined, where others may be talking too, and its answers come back here.`,
-          );
-        }
-
         default:
           // An action that does not exist is how "approve" and "enter the code"
           // arrive, so the answer carries the one rule as well as the list. The
@@ -755,7 +634,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           // where they went.
           return text(
             `Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}. ` +
-              "Public links are shares now: the `share` tool opens, changes, rotates and ends them. " +
+              "Public links and chat invites are shares now: the `share` tool makes, rotates and ends them, and joins a chat from an invite link. " +
               A2A_TOOL_HUMAN_ONLY_REFUSAL,
           );
       }

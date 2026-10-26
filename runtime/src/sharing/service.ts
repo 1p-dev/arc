@@ -14,6 +14,7 @@
  */
 
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
+import { createChatShare, endChatShare, rotateChatShare } from "../a2a/invites/share-arm.js";
 import { createAgentShare, endAgentShare, rotateAgentShare, updateAgentShare } from "../a2a/open/share-arm.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { answerPendingShareRequest } from "./answer.js";
@@ -21,7 +22,7 @@ import { requireNarrowing, requirePerson, requireWidening } from "./authority.js
 import type { ShareUpdatePatch } from "./decide.js";
 import { shareFilesHooks, type ShareFilesRpcAnswer } from "./files-hooks.js";
 import { askToJoinShare } from "./join.js";
-import { deriveShareLink } from "./link.js";
+import { deriveShareLink, parseShareLink } from "./link.js";
 import { closeOwnedShare, leaveMemberShare, removeOwnedShareMember, rotateOwnedShareLink } from "./membership.js";
 import { applyOwnedShareUpdate, classifyOwnedShareUpdate } from "./owner-update.js";
 import { addOwnedShareDocuments, createOwnedShare } from "./owner.js";
@@ -58,6 +59,8 @@ export type CreateShareParams = {
   name?: string;
   documents: ReadonlyArray<{ tabId: string }>;
   expiresInDays?: number | null;
+  /** The `chat` kind (fold): how many joins the invite admits; absent or null is no limit within its expiry. */
+  maxUses?: number | null;
   /** The `agent` kind (fold, D29): the publication to open, or the local agent whose publication it is, and its terms. */
   publicationId?: string;
   agentId?: string;
@@ -78,6 +81,20 @@ export async function createShare(
     return await createAgentShare(
       authority,
       { publicationId: params.publicationId, agentId: params.agentId, terms: params.terms },
+      now,
+    );
+  }
+  if (params.kind === "chat") {
+    if (!params.sessionKey) {
+      return { ok: false, code: "share_not_found", message: "No such chat." };
+    }
+    return await createChatShare(
+      authority,
+      {
+        sessionKey: params.sessionKey,
+        ...(params.expiresInDays !== undefined ? { expiresInDays: params.expiresInDays } : {}),
+        ...(params.maxUses !== undefined ? { maxUses: params.maxUses } : {}),
+      },
       now,
     );
   }
@@ -190,6 +207,9 @@ export async function rotateShareLink(
   if (kind.ok && kind.share.kind === "agent") {
     return await rotateAgentShare(authority, params, now);
   }
+  if (kind.ok && kind.share.kind === "chat") {
+    return await rotateChatShare(authority, params, now);
+  }
   const found = await narrowed(authority, params.shareId);
   if (!found.ok) {
     return found;
@@ -206,6 +226,9 @@ export async function endShare(
   const kind = lookupShare(params.shareId);
   if (kind.ok && kind.share.kind === "agent") {
     return await endAgentShare(authority, params, now);
+  }
+  if (kind.ok && kind.share.kind === "chat") {
+    return await endChatShare(authority, params, now);
   }
   const found = await narrowed(authority, params.shareId);
   return found.ok ? await closeOwnedShare(found.share, "ended", actor(authority), now) : found;
@@ -245,6 +268,13 @@ export async function askToJoin(
   const allowed = requireWidening(authority);
   if (!allowed.ok) {
     return allowed;
+  }
+  // A chat invite's link names its host agent and is joined by its own arm
+  // (fold, F3: `joinChatShare`), never asked as a files share: an ask would
+  // reach the owner's route, get its decoy and leave a share asked for ever.
+  const parsed = parseShareLink(params.link);
+  if (parsed.ok && parsed.link.hostAgentId !== undefined) {
+    return { ok: false, code: "kind_not_supported", message: "That is a chat invite's link: it is joined, not asked." };
   }
   const agentId = params.agentId ?? parseAgentSessionKey(params.sessionKey)?.agentId ?? null;
   return await askToJoinShare({

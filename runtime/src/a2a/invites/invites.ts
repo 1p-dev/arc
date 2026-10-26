@@ -7,7 +7,10 @@
  * grant for it. An invite never grants access to the agent itself; it only
  * places an already granted conversation in that chat. So creating one is
  * ordinary management, under the same authorisation as publishing: the people
- * it can reach have been approved already, by a person entering a code.
+ * it can reach have been approved already, by a person entering a code. Since
+ * the sharing round an invite is a share of kind `chat` (planning/shared-documents
+ * D13, D29), and who may make one is its share arm's question (`share-arm.ts`):
+ * a person's own connection or an approved card.
  *
  * ONLY A HOSTED CHAT OF A PUBLISHED AGENT, WITH PAIRED INSTALLATIONS IN IT. The
  * chat a paired installation started with an agent this instance published: a
@@ -17,32 +20,25 @@
  * link's chat holds a stranger (`a2aChatHoldsOnlyPairedConversations`); all are
  * refused.
  *
- * THE LINK IS SHOWN ONCE. The row keeps the token's digest, never the token
- * (`store.ts`), so a lost link is replaced by a new invite rather than read
- * back, the way an open link's address is replaced by a rotation.
+ * THE TOKEN IS DERIVED, NOT KEPT (Q12, lanes/fold.md F12): the share link's
+ * derivation over the invite's share id and its generation. The row keeps the
+ * digest (`store.ts`); the owner's person can have the link re-derived, and a
+ * rotation moves the generation, which kills the old token and keeps the uses.
  */
 
 import { randomUUID } from "node:crypto";
+import { deriveShareToken, shareLinkDigest } from "../../sharing/link.js";
 import { listA2aHostedConversations } from "../conversation/admission.js";
-import { mintA2aOpenServerSecret } from "../open/server-secret.js";
 import { readA2aShareOwner } from "../open/share-owner.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getSelfA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { a2aChatJoinUrl } from "./link.js";
-import {
-  a2aChatInviteState,
-  getA2aChatInvite,
-  insertA2aChatInvite,
-  listA2aChatInvites,
-  revokeA2aChatInvite,
-  type A2aChatInvite,
-  type A2aChatInviteState,
-} from "./store.js";
+import { a2aChatShareUrl } from "./link.js";
+import { a2aChatInviteView, type ChatShareView } from "./share-view.js";
+import { insertA2aChatInvite, type A2aChatInvite } from "./store.js";
 
 /** A week, unless the person asks for another length (operator brief, 2026-09-23). */
 export const A2A_CHAT_INVITE_DEFAULT_DAYS = 7;
@@ -54,51 +50,16 @@ export const A2A_CHAT_INVITE_MAX_USES = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type A2aChatInviteRefusal =
-  | "missing_scope"
   /** The chat is not one a paired installation started with an agent published here. */
   | "not_hosted_chat"
   /** An expiry or a use limit that is not a whole number in range. */
   | "invalid_invite"
   /** This instance has no public address, so there is no link a joiner could read. */
   | "no_origin"
-  | "unknown_invite";
+  /** This instance cannot read its own identity or its share link secret. */
+  | "identity_unavailable";
 
 type Failure = { ok: false; reason: A2aChatInviteRefusal; detail?: string };
-
-/** An invite as a page or a tool may see it: no token and no digest, ever. */
-export type A2aChatInviteView = {
-  inviteId: string;
-  sessionKey: string;
-  publicationId: string;
-  hostAgentId?: string;
-  state: A2aChatInviteState;
-  uses: number;
-  maxUses?: number;
-  expiresAtMs: number;
-  revokedAtMs?: number;
-  createdAtMs: number;
-};
-
-export function a2aChatInviteView(invite: A2aChatInvite, now: number): A2aChatInviteView {
-  const publication = getA2aPublishedAgent(invite.publicationId);
-  return {
-    inviteId: invite.inviteId,
-    sessionKey: invite.localSessionKey,
-    publicationId: invite.publicationId,
-    ...(publication ? { hostAgentId: publication.hostAgentId } : {}),
-    state: a2aChatInviteState(invite, now),
-    uses: invite.uses,
-    ...(invite.maxUses === undefined ? {} : { maxUses: invite.maxUses }),
-    expiresAtMs: invite.expiresAtMs,
-    ...(invite.revokedAtMs === undefined ? {} : { revokedAtMs: invite.revokedAtMs }),
-    createdAtMs: invite.createdAtMs,
-  };
-}
-
-function authorize(caller: A2aPairingCaller): Failure | null {
-  const authorized = authorizeA2aPairingManagement(caller);
-  return authorized.ok ? null : { ok: false, reason: "missing_scope" };
-}
 
 /**
  * The publication behind a hosted chat, or null when the chat is not one.
@@ -156,7 +117,7 @@ function wholeNumber(value: unknown, fallback: number | undefined, max: number):
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max ? value : null;
 }
 
-export type A2aChatInviteCreated = { ok: true; invite: A2aChatInviteView; url: string };
+export type A2aChatInviteCreated = { ok: true; invite: ChatShareView; url: string };
 
 export async function createA2aChatInvite(input: {
   sessionKey: string;
@@ -164,13 +125,8 @@ export async function createA2aChatInvite(input: {
   maxUses?: unknown;
   /** This instance's public origin, or null when it has none. */
   origin: string | null;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aChatInviteCreated | Failure> {
-  const refused = authorize(input.caller);
-  if (refused) {
-    return refused;
-  }
   const publication = resolveA2aHostedChatPublication(input.sessionKey);
   if (!publication) {
     return {
@@ -194,14 +150,20 @@ export async function createA2aChatInvite(input: {
   }
   const owner = readA2aShareOwner(input.origin);
   if (!owner.ok) {
-    return { ok: false, reason: "no_origin", detail: owner.detail };
+    return { ok: false, reason: "identity_unavailable", detail: owner.detail };
   }
   const now = (input.now ?? Date.now)();
-  const minted = mintA2aOpenServerSecret();
+  // A chat invite is a share of kind `chat` (D13): this is its share id, and
+  // its token is that share's derived link at generation 0 (Q12).
+  const inviteId = randomUUID();
+  const token = deriveShareToken(inviteId, 0); // secret-scan-ok: a derived value, not a literal
+  const tokenDigest = token ? shareLinkDigest(token) : null;
+  if (!token || !tokenDigest) {
+    return { ok: false, reason: "identity_unavailable", detail: "this instance's share link secret cannot be read" };
+  }
   const invite: A2aChatInvite = {
-    // A chat invite is a share of kind `chat` (D13): this is its share id.
-    inviteId: randomUUID(),
-    tokenDigest: minted.digest,
+    inviteId,
+    tokenDigest,
     localSessionKey: input.sessionKey,
     publicationId: publication.publicationId,
     ...(maxUses === undefined ? {} : { maxUses }),
@@ -218,42 +180,6 @@ export async function createA2aChatInvite(input: {
   return {
     ok: true,
     invite: a2aChatInviteView(invite, now),
-    // The one place the token exists after this function returns.
-    url: a2aChatJoinUrl({ origin: input.origin, hostAgentId: publication.hostAgentId, token: minted.secret }),
+    url: a2aChatShareUrl({ origin: input.origin, token, hostAgentId: publication.hostAgentId }),
   };
-}
-
-export function listA2aChatInvitesForCaller(input: {
-  sessionKey?: string;
-  caller: A2aPairingCaller;
-  now?: () => number;
-}): { ok: true; invites: A2aChatInviteView[] } | Failure {
-  const refused = authorize(input.caller);
-  if (refused) {
-    return refused;
-  }
-  const now = (input.now ?? Date.now)();
-  return {
-    ok: true,
-    invites: listA2aChatInvites(input.sessionKey ? { localSessionKey: input.sessionKey } : {}).map((invite) =>
-      a2aChatInviteView(invite, now),
-    ),
-  };
-}
-
-export async function revokeA2aChatInviteForCaller(input: {
-  inviteId: string;
-  caller: A2aPairingCaller;
-  now?: () => number;
-}): Promise<{ ok: true; invite: A2aChatInviteView } | Failure> {
-  const refused = authorize(input.caller);
-  if (refused) {
-    return refused;
-  }
-  if (!getA2aChatInvite(input.inviteId)) {
-    return { ok: false, reason: "unknown_invite" };
-  }
-  const now = (input.now ?? Date.now)();
-  const revoked = await revokeA2aChatInvite(input.inviteId, now);
-  return revoked ? { ok: true, invite: a2aChatInviteView(revoked, now) } : { ok: false, reason: "unknown_invite" };
 }

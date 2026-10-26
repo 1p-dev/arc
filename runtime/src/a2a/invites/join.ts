@@ -33,18 +33,18 @@
 import { randomUUID } from "node:crypto";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { ParsedShareLink } from "../../sharing/link.js";
 import { openA2aClientContext } from "../conversation/context-service.js";
 import { ensureA2aImportedChat } from "../conversation/local-chat.js";
 import { resolveA2aOutboundAuthor } from "../conversation/outbound.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { normalizeA2aOrigin } from "../origin.js";
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { listA2aImportedAgents } from "../store/grants.js";
 import { getA2aTransport } from "../transport/types.js";
 import { a2aChatJoinHostRefusalIn, type A2aChatJoinRefusal } from "./join-refusals.js";
-import { parseA2aChatJoinUrl, type A2aChatJoinLink } from "./link.js";
+import { isA2aChatHostAgentId } from "./link.js";
 
 const log = createSubsystemLogger("a2a-conversation");
 
@@ -65,7 +65,7 @@ export type A2aChatJoinResult =
       /** The name the host's share card gave that agent, when it gave one. */
       agentName?: string;
     }
-  | { ok: false; reason: A2aChatJoinRefusal | "missing_scope"; detail?: string };
+  | { ok: false; reason: A2aChatJoinRefusal; detail?: string };
 
 export type A2aChatJoinDeps = {
   now?: () => number;
@@ -78,7 +78,7 @@ export type A2aChatJoinDeps = {
  * of the address its person approved and on the host's agent id. Nothing the
  * link says is used for anything but this comparison.
  */
-function importNamedBy(link: A2aChatJoinLink): A2aImportedTarget | null {
+function importNamedBy(link: { origin: string; hostAgentId: string }): A2aImportedTarget | null {
   for (const row of listA2aImportedAgents()) {
     const resolved = resolveImportedA2aTarget(row.localAgentId);
     if (!resolved.ok) {
@@ -92,29 +92,29 @@ function importNamedBy(link: A2aChatJoinLink): A2aImportedTarget | null {
   return null;
 }
 
-function refused(reason: A2aChatJoinRefusal | "missing_scope", detail?: string): A2aChatJoinResult {
+function refused(reason: A2aChatJoinRefusal, detail?: string): A2aChatJoinResult {
   // No token and no link in this line, ever: the link carries the token.
   log.info(`evt=a2a_chat_join side=joiner outcome=refused reason=${reason}`);
   return { ok: false, reason, ...(detail ? { detail } : {}) };
 }
 
 export async function joinA2aChat(params: {
-  link: string;
-  /** Management, like publishing: a person needs the pairing scope, an agent its operator's authority. */
-  caller: A2aPairingCaller;
+  /**
+   * The link as core's one reader parsed it (`parseShareLink`): who may join is
+   * the share arm's question (`share-arm.ts`), and a link it could not read
+   * never reaches here.
+   */
+  link: ParsedShareLink;
   from: A2aChatJoinFrom;
   /** Who is joining, for the author the host names in its "joined" line. */
   provenance?: InputProvenance;
   deps?: A2aChatJoinDeps;
 }): Promise<A2aChatJoinResult> {
-  if (!authorizeA2aPairingManagement(params.caller).ok) {
-    return refused("missing_scope");
-  }
-  const link = parseA2aChatJoinUrl(params.link);
-  if (!link) {
+  const hostAgentId = params.link.hostAgentId;
+  if (!isA2aChatHostAgentId(hostAgentId)) {
     return refused("bad_join_link");
   }
-  const target = importNamedBy(link);
+  const target = importNamedBy({ origin: params.link.origin, hostAgentId });
   if (!target) {
     return refused(
       "join_no_grant",
@@ -157,7 +157,7 @@ export async function joinA2aChat(params: {
           }
         : {}),
     }),
-    join: link.token,
+    join: params.link.token,
   });
 
   if (sent.status === "refused") {

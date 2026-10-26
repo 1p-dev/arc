@@ -38,10 +38,6 @@ export const A2A_RPC = {
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
   importedRefresh: "a2a.imported.refresh",
-  chatInviteCreate: "a2a.chat.invite.create",
-  chatInviteList: "a2a.chat.invite.list",
-  chatInviteRevoke: "a2a.chat.invite.revoke",
-  chatJoin: "a2a.chat.join",
 } as const;
 
 /**
@@ -397,7 +393,10 @@ export function readAgentShareSlot(raw: unknown, shareId: string): A2aOpenPublic
   };
 }
 
-/** One chat invite, as the runtime lists it. No token: the link is in the create answer only. */
+/**
+ * One chat invite: the `chat` slot of a share view of kind `chat`. No token and
+ * no digest; the owner's person reads the link again with `shares.get`.
+ */
 export type A2aChatInviteRow = {
   inviteId: string;
   sessionKey: string;
@@ -410,10 +409,41 @@ export type A2aChatInviteRow = {
   revokedAtMs?: number;
   createdAtMs: number;
 };
-/** The link is here and nowhere else: it is not shown again. */
-export type A2aChatInviteCreateResult = { invite: A2aChatInviteRow; url: string };
-/** The new direct chat that holds the joined conversation. */
-export type A2aChatJoinResult = { sessionKey: string; importedAgentId: string; agentName?: string };
+
+const A2A_CHAT_INVITE_STATES = ["live", "revoked", "expired", "used_up"] as const;
+
+/** The `chat` slot of a share view, or null when the runtime sent none or something else. */
+export function readChatShareSlot(raw: unknown): A2aChatInviteRow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const state = A2A_CHAT_INVITE_STATES.find((value) => value === row.state);
+  const uses = finite(row.uses);
+  const expiresAtMs = finite(row.expiresAtMs);
+  if (
+    typeof row.inviteId !== "string" ||
+    typeof row.sessionKey !== "string" ||
+    typeof row.publicationId !== "string" ||
+    !state ||
+    uses === undefined ||
+    expiresAtMs === undefined
+  ) {
+    return null;
+  }
+  const maxUses = finite(row.maxUses);
+  const revokedAtMs = finite(row.revokedAtMs);
+  return {
+    inviteId: row.inviteId,
+    sessionKey: row.sessionKey,
+    publicationId: row.publicationId,
+    ...(typeof row.hostAgentId === "string" ? { hostAgentId: row.hostAgentId } : {}),
+    state,
+    uses,
+    ...(maxUses === undefined ? {} : { maxUses }),
+    expiresAtMs,
+    ...(revokedAtMs === undefined ? {} : { revokedAtMs }),
+    createdAtMs: finite(row.createdAtMs) ?? 0,
+  };
+}
 export type A2aGrantRevokeResult = { grant: A2aGrantRow };
 export type A2aImportedListResult = {
   imported: A2aImportedAgentRow[];
