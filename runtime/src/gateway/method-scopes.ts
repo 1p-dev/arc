@@ -229,6 +229,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Panels (planning/panels): a chat's tabs. A read, like the history; the
     // person's changes are the WRITE verbs below.
     "panels.get",
+    // Sharing (planning/shared-documents D12): what is shared, who asks, what
+    // was sent. The acts are WRITE below; the person-only ones are refused to
+    // any other connection in `sharing/rpc.ts`.
+    "shares.list",
+    "shares.get",
+    "shares.requests.list",
+    "shares.sends.list",
     "chat.reports.list",
     "config.get",
     "config.schema.lookup",
@@ -478,6 +485,20 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
+    // Sharing (planning/shared-documents D12). `shares.create`, `shares.join`,
+    // `shares.requests.answer` and `shares.wake` are a person's alone, and a
+    // widening `shares.update` or `shares.roster.always` too (finding 6).
+    "shares.create",
+    "shares.update",
+    "shares.rotate",
+    "shares.end",
+    "shares.requests.answer",
+    "shares.roster.remove",
+    "shares.roster.always",
+    "shares.join",
+    "shares.leave",
+    "shares.send",
+    "shares.wake",
     // The rest of the session index and the typed Trash (plugin-migration
     // chunk 09). WRITE for every one of them, reads included: that is the
     // scope an unclassified plugin method resolved to before they became

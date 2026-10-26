@@ -236,6 +236,7 @@ import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
+import { wireSharesChangedEvents } from "./server/shares-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
@@ -1780,6 +1781,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireContactsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // A share changed: its ids and a revision, to every operator page (see the module).
+  const sharesUnsub = minimalTestGateway
+    ? null
+    : wireSharesChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
     ? null
@@ -2719,6 +2725,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       skillsChangeUnsub();
       participantsUnsub?.();
       contactsUnsub?.();
+      sharesUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
       projectsChangeUnsub();

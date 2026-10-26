@@ -21,6 +21,7 @@ import { getSessionProjectId } from "../../projects/store.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
+import { buildShareContext } from "../../sharing/context.js";
 import { buildMainUpdateDirective } from "../../update-gate/gate.js";
 import { resolvePlayerOneShippedUpdatesDir } from "../../update-gate/shipped-updates-dir.js";
 import { buildConversationModeContext } from "../../voice/conversation-modes.js";
@@ -247,6 +248,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // The tabs beside the chat (planning/panels B15): what the person has on
     // screen now. State, so on the tail with the surfaces, never in the prefix.
     const openTabsContext = buildOpenTabsContext(sessionKey);
+
+    // What this chat shares with other instances, and with whom (planning/
+    // shared-documents, the `[Shared]` block): state, on the tail beside the
+    // tabs, byte-stable while nothing changes, every member a foreign agent.
+    const sharedContext = buildShareContext(sessionKey);
 
     // A sandboxed agent, and any agent in a chat somebody on another instance
     // started, gets the operator's name only: no notes and no zone
@@ -639,6 +645,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       conversationModeContext,
       hostedTurnContext,
       openTabsContext,
+      sharedContext,
     ]
       .filter(Boolean)
       .join("\n\n");

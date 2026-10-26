@@ -303,6 +303,9 @@ export const GATEWAY_EVENTS = [
   // A chat's tabs changed (planning/panels); its revision only, to that chat's
   // own subscribers, who read `panels.get` again.
   "panels.changed",
+  // A share changed (planning/shared-documents D30); ids and a revision only,
+  // to every operator page, which reads `shares.list` or `shares.get` again.
+  "shares.changed",
   "session.tool",
   "sessions.changed",
   "presence",

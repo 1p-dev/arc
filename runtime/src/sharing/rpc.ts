@@ -1,0 +1,261 @@
+/**
+ * The browser's half of sharing: the `shares.*` gateway methods (D12, A13 to
+ * A24, finding 6).
+ *
+ * A malformed param is an `INVALID_REQUEST` error frame; every other refusal
+ * is an answer `{ ok: false, code, message }`. The authority comes from the
+ * connection in one place (`shareAuthorityForConnection`): a person's own page
+ * is `personDriven`, anything else is not, and the human-only methods, and the
+ * widening calls of the two "when widening" methods, refuse a connection that
+ * is not a person's with `human_confirmation_required` before anything runs.
+ * A link is answered only to a person's connection on the owner's side.
+ */
+
+import type { Static, TSchema } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
+import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
+import { personDrivenConnection, type PersonDrivenClient } from "../gateway/person-driven-connection.js";
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
+import { shareFilesHooks } from "./files-hooks.js";
+import { deriveShareLink } from "./link.js";
+import { classifyOwnedShareUpdate } from "./owner-update.js";
+import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
+import * as service from "./service.js";
+import { listShareRequests } from "./store-requests.js";
+import type { ShareRecord } from "./store-rows.js";
+import { getShareByLocalId, listShares, listSharesForSession } from "./store.js";
+import {
+  SHARES_HUMAN_ONLY_RPC_METHODS,
+  SHARES_RPC_METHODS,
+  type ShareAuthority,
+  type ShareRefusal,
+  type SharesRpcMethod,
+} from "./types.js";
+import { shareRequestView, shareView } from "./views.js";
+
+/** The one place a connection becomes an authority (finding 6). */
+export function shareAuthorityForConnection(client: PersonDrivenClient): ShareAuthority {
+  return { kind: "operator", connection: { personDriven: personDrivenConnection(client) } };
+}
+
+const HUMAN_REQUIRED: ShareRefusal = {
+  ok: false,
+  code: "human_confirmation_required",
+  message: "Only a person, on their own page, can do that.",
+};
+
+function sessionKeyOf(raw: string): string | null {
+  const folded = normalizeSessionKey(raw);
+  return isWellFormedSessionKey(folded) ? folded : null;
+}
+
+type Respond = Parameters<GatewayRequestHandlers[string]>[0]["respond"];
+type Client = Parameters<GatewayRequestHandlers[string]>[0]["client"];
+
+function views(shares: readonly ShareRecord[], now: number) {
+  return shares.map((share) => shareView(share, now));
+}
+
+function shareAnswer(result: { ok: true; share: ShareRecord } | ShareRefusal, extra: Record<string, unknown> = {}) {
+  return result.ok ? { ok: true, share: shareView(result.share, Date.now()), ...extra } : result;
+}
+
+/**
+ * Build one handler: validate the params (an error frame when malformed), gate
+ * the person-only methods, then answer whatever the body returns.
+ */
+function handler<S extends TSchema>(
+  method: SharesRpcMethod,
+  schema: S,
+  body: (params: Static<S>, authority: ShareAuthority, client: Client) => unknown,
+): GatewayRequestHandlers[string] {
+  return async ({ params: raw, respond, client }: { params: unknown; respond: Respond; client: Client }) => {
+    if (!Value.Check(schema, raw ?? {})) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `invalid ${method} params`));
+      return;
+    }
+    const authority = shareAuthorityForConnection(client);
+    if (
+      SHARES_HUMAN_ONLY_RPC_METHODS.includes(method) &&
+      !(authority.kind === "operator" && authority.connection.personDriven)
+    ) {
+      respond(true, HUMAN_REQUIRED);
+      return;
+    }
+    try {
+      respond(true, await body((raw ?? {}) as Static<S>, authority, client));
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : String(error)),
+      );
+    }
+  };
+}
+
+function isPerson(authority: ShareAuthority): boolean {
+  return authority.kind === "operator" && authority.connection.personDriven;
+}
+
+export function createSharesHandlers(): GatewayRequestHandlers {
+  const M = SHARES_RPC_METHODS;
+  return {
+    [M.list]: handler(M.list, PARAMS.list, (p) => {
+      const now = Date.now();
+      if (p.sessionKey === undefined) {
+        return { ok: true, shares: views(listShares(), now) };
+      }
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      if (!sessionKey) {
+        return { ok: true, shares: [] };
+      }
+      const wake = shareFilesHooks().readShareChatWakeState(sessionKey);
+      return { ok: true, shares: views(listSharesForSession(sessionKey), now), ...(wake ? { wake } : {}) };
+    }),
+    [M.get]: handler(M.get, PARAMS.get, (p, authority) => {
+      const found = service.lookupShare(p.shareId);
+      if (!found.ok) {
+        return found;
+      }
+      const share = found.share;
+      const requests = share.role === "owner" ? listShareRequests({ shareLocalId: share.localId }) : [];
+      const answer: Record<string, unknown> = {
+        ok: true,
+        share: shareView(share, Date.now()),
+        requests: requests.map((request) => shareRequestView(share, request)),
+      };
+      if (share.role === "owner" && share.kind === "files" && isPerson(authority)) {
+        const derived = deriveShareLink(share, authority, resolveA2aExpectedOrigin());
+        if (derived.ok) {
+          answer.link = derived.link;
+        } else {
+          answer.linkUnavailable = true;
+        }
+      }
+      return answer;
+    }),
+    [M.create]: handler(M.create, PARAMS.create, async (p, authority) => {
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      if (!sessionKey) {
+        return { ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal;
+      }
+      const created = await service.createShare(authority, {
+        sessionKey,
+        kind: p.kind ?? "files",
+        ...(p.name !== undefined ? { name: p.name } : {}),
+        documents: p.documents ?? [],
+        ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
+      });
+      return created.ok ? { ok: true, share: shareView(created.share, Date.now()), link: created.link } : created;
+    }),
+    [M.update]: handler(M.update, PARAMS.update, async (p, authority) => {
+      if ("dailyWakeLimit" in p) {
+        const sessionKey = sessionKeyOf(p.sessionKey);
+        return sessionKey
+          ? await service.setChatBudgetLimit({ authority, sessionKey, dailyWakeLimit: p.dailyWakeLimit })
+          : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+      }
+      const found = service.lookupShare(p.shareId);
+      if (found.ok && found.share.role === "owner" && !isPerson(authority)) {
+        if (classifyOwnedShareUpdate(found.share, p, Date.now()) === "widening") {
+          return HUMAN_REQUIRED;
+        }
+      }
+      return shareAnswer(await service.updateShareSettings(authority, { shareId: p.shareId, patch: p }));
+    }),
+    [M.rotate]: handler(M.rotate, PARAMS.shareOnly, async (p, authority) => {
+      const rotated = await service.rotateShareLink(authority, p);
+      return rotated.ok
+        ? { ok: true, share: shareView(rotated.share, Date.now()), ...(rotated.link ? { link: rotated.link } : {}) }
+        : rotated;
+    }),
+    [M.end]: handler(M.end, PARAMS.shareOnly, async (p, authority) =>
+      shareAnswer(await service.endShare(authority, p)),
+    ),
+    [M.leave]: handler(M.leave, PARAMS.shareOnly, async (p, authority) =>
+      shareAnswer(await service.leaveShare(authority, p)),
+    ),
+    [M.rosterRemove]: handler(M.rosterRemove, PARAMS.remove, async (p, authority) =>
+      shareAnswer(await service.removeShareMember(authority, p)),
+    ),
+    [M.requestsList]: handler(M.requestsList, PARAMS.requestsList, (p) => {
+      const sessionKey = p.sessionKey ? sessionKeyOf(p.sessionKey) : null;
+      const owned = p.shareId ? service.lookupShare(p.shareId) : null;
+      if (owned && !owned.ok) {
+        return owned;
+      }
+      const requests = listShareRequests({
+        ...(owned?.ok ? { shareLocalId: owned.share.localId } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
+      });
+      return {
+        ok: true,
+        requests: requests.flatMap((request) => {
+          const share = getShareByLocalId(request.shareLocalId);
+          return share ? [shareRequestView(share, request)] : [];
+        }),
+      };
+    }),
+    [M.requestsAnswer]: handler(M.requestsAnswer, PARAMS.requestsAnswer, async (p, authority) => {
+      const answered = await service.answerShareRequest(authority, p);
+      return answered.ok
+        ? {
+            ok: true,
+            request: shareRequestView(answered.share, answered.request),
+            share: shareView(answered.share, Date.now()),
+          }
+        : answered;
+    }),
+    [M.join]: handler(M.join, PARAMS.join, async (p, authority) => {
+      const sessionKey = p.sessionKey ? sessionKeyOf(p.sessionKey) : null;
+      const joined = await service.askToJoin(authority, {
+        link: p.link,
+        ...(p.agentId ? { agentId: p.agentId } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
+        ...(p.claimedSender ? { claimedSender: p.claimedSender } : {}),
+      });
+      return joined.ok ? { ok: true, kind: "files", share: shareView(joined.share, Date.now()) } : joined;
+    }),
+    [M.rosterAlways]: handler(M.rosterAlways, PARAMS.always, async (p, authority) => {
+      if (p.on && !isPerson(authority)) {
+        return HUMAN_REQUIRED;
+      }
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      return sessionKey
+        ? await service.setChatAlways({ authority, sessionKey, shareId: p.shareId, senderKey: p.senderKey, on: p.on })
+        : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+    }),
+    [M.send]: handler(M.send, PARAMS.send, async (p, authority) => {
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      return sessionKey
+        ? await service.sendShare({
+            authority,
+            sessionKey,
+            shareId: p.shareId,
+            filename: p.filename,
+            note: p.note ?? "",
+            to: p.to,
+          })
+        : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+    }),
+    [M.wake]: handler(M.wake, PARAMS.wake, async (p, authority) => {
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      return sessionKey
+        ? await service.wakeChat({ authority, sessionKey })
+        : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+    }),
+    [M.sendsList]: handler(M.sendsList, PARAMS.sendsList, async (p) => {
+      const sessionKey = sessionKeyOf(p.sessionKey);
+      return sessionKey
+        ? await service.listShareSends({
+            sessionKey,
+            shareId: p.shareId,
+            ...(p.filename !== undefined ? { filename: p.filename } : {}),
+          })
+        : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+    }),
+  };
+}

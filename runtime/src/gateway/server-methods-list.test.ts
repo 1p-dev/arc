@@ -296,6 +296,22 @@ const ADVERTISED = [
   "panels.open",
   "panels.saveView",
   "panels.fileSaved",
+  // Sharing (planning/shared-documents D12): shares, their requests and sends.
+  "shares.create",
+  "shares.end",
+  "shares.get",
+  "shares.join",
+  "shares.leave",
+  "shares.list",
+  "shares.requests.answer",
+  "shares.requests.list",
+  "shares.rotate",
+  "shares.roster.always",
+  "shares.roster.remove",
+  "shares.send",
+  "shares.sends.list",
+  "shares.update",
+  "shares.wake",
   // An agent asks for more access and the operator answers on a card
   // (planning/exec-approvals/agent-permission-modes.md, section 9).
   "permission.request.list",

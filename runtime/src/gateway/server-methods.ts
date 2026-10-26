@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { createSharesHandlers } from "../sharing/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
@@ -185,6 +186,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...uiCardsHandlers,
   // Panels (planning/panels): a chat's tabs, read and changed by the person.
   ...createPanelsHandlers({ service: getPanelsService }),
+  // Sharing (planning/shared-documents D12): shares, their requests and sends.
+  ...createSharesHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

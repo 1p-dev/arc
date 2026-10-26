@@ -1,0 +1,76 @@
+/**
+ * The `shares.*` params, as TypeBox schemas checked once at the gateway
+ * boundary (`rpc.ts`): a frame that does not match is an `INVALID_REQUEST`
+ * error, never a refusal. Bounds are generous for a person and small for a
+ * flood.
+ */
+
+import { Type } from "@sinclair/typebox";
+
+const ShareId = Type.String({ minLength: 1, maxLength: 64 });
+const SessionKeyParam = Type.String({ minLength: 1, maxLength: 512 });
+const Tabs = Type.Array(Type.Object({ tabId: Type.String({ minLength: 1, maxLength: 64 }) }), { maxItems: 200 });
+const ExpiresInDays = Type.Union([Type.Number({ exclusiveMinimum: 0, maximum: 3650 }), Type.Null()]);
+
+export const SHARES_RPC_PARAMS = {
+  list: Type.Object({ sessionKey: Type.Optional(SessionKeyParam) }),
+  get: Type.Object({ shareId: ShareId }),
+  create: Type.Object({
+    sessionKey: SessionKeyParam,
+    kind: Type.Optional(Type.Union([Type.Literal("files"), Type.Literal("agent"), Type.Literal("chat")])),
+    name: Type.Optional(Type.String({ maxLength: 200 })),
+    documents: Type.Optional(Tabs),
+    expiresInDays: Type.Optional(ExpiresInDays),
+  }),
+  update: Type.Union([
+    Type.Object({
+      shareId: ShareId,
+      documents: Type.Optional(
+        Type.Array(
+          Type.Object({
+            filename: Type.String({ minLength: 1 }),
+            state: Type.Union([Type.Literal("on"), Type.Literal("off")]),
+          }),
+          { maxItems: 200 },
+        ),
+      ),
+      addTabs: Type.Optional(Tabs),
+      expiresInDays: Type.Optional(ExpiresInDays),
+      name: Type.Optional(Type.String({ maxLength: 200 })),
+      showPresence: Type.Optional(Type.Boolean()),
+      agent: Type.Optional(Type.Unknown()),
+    }),
+    Type.Object({
+      sessionKey: SessionKeyParam,
+      dailyWakeLimit: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+    }),
+  ]),
+  shareOnly: Type.Object({ shareId: ShareId }),
+  remove: Type.Object({ shareId: ShareId, participantId: Type.String({ minLength: 1, maxLength: 64 }) }),
+  requestsList: Type.Object({ shareId: Type.Optional(ShareId), sessionKey: Type.Optional(SessionKeyParam) }),
+  requestsAnswer: Type.Object({
+    requestId: Type.String({ minLength: 1, maxLength: 64 }),
+    answer: Type.Union([Type.Literal("approve"), Type.Literal("refuse")]),
+  }),
+  join: Type.Object({
+    link: Type.String({ minLength: 1, maxLength: 2048 }),
+    agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    sessionKey: Type.Optional(SessionKeyParam),
+    claimedSender: Type.Optional(Type.String({ maxLength: 120 })),
+  }),
+  always: Type.Object({
+    sessionKey: SessionKeyParam,
+    shareId: ShareId,
+    senderKey: Type.String({ minLength: 1, maxLength: 512 }),
+    on: Type.Boolean(),
+  }),
+  send: Type.Object({
+    sessionKey: SessionKeyParam,
+    shareId: ShareId,
+    filename: Type.String({ minLength: 1, maxLength: 1024 }),
+    note: Type.Optional(Type.String()),
+    to: Type.Union([Type.Literal("all"), Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 50 })]),
+  }),
+  wake: Type.Object({ sessionKey: SessionKeyParam }),
+  sendsList: Type.Object({ sessionKey: SessionKeyParam, shareId: ShareId, filename: Type.Optional(Type.String()) }),
+} as const;
