@@ -6,7 +6,7 @@ export const SHARE_EXPIRY_CHOICES: ReadonlyArray<{ days: number | null; label: s
   { days: null, label: "No expiry" },
 ];
 
-/** The radio value of a choice. */
+/** The select value of a choice. */
 export function expiryKey(days: number | null): string {
   return days === null ? "none" : String(days);
 }

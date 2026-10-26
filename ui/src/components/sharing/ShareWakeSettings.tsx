@@ -7,10 +7,11 @@
  * Under the switch, what it grants (finding 5).
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { SHARE_SMALL_BUTTON, ShareSettingRow } from "./ShareSection";
 import type { ShareChatWakeState } from "./share-sends-types";
 
 /** Per share: anyone in it may start turns in this chat (finding 11). */
@@ -26,22 +27,26 @@ export function ShareAnyoneWakes({
   onAnyone: (on: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">Anyone in this share wakes this chat</p>
-        <p className="text-[11px] text-muted-foreground">Their agents' words run your agent here with its tools.</p>
-      </div>
-      <Switch
-        aria-label="Anyone in this share wakes this chat"
-        checked={wake.alwaysAnyone.includes(shareId)}
-        disabled={busy}
-        onCheckedChange={onAnyone}
-      />
-    </div>
+    <ShareSettingRow
+      title="Anyone in this share wakes this chat"
+      description="Their agents' words run your agent here with its tools."
+      control={
+        <Switch
+          aria-label="Anyone in this share wakes this chat"
+          checked={wake.alwaysAnyone.includes(shareId)}
+          disabled={busy}
+          onCheckedChange={onAnyone}
+        />
+      }
+    />
   );
 }
 
-/** Per chat: how many turns a day members may start here (Q16), and how many they have. */
+/**
+ * Per chat: how many turns a day members may start here (Q16), and how many
+ * they have, as one compact settings row: the label with the count under it,
+ * the number and Save at the right.
+ */
 export function ChatWakeLimit({
   wake,
   busy,
@@ -52,29 +57,45 @@ export function ChatWakeLimit({
   onLimit: (limit: number | null) => void;
 }) {
   const { used, limit } = wake.budget;
+  const id = useId();
   const [draft, setDraft] = useState(limit === null ? "" : String(limit));
   const parsed = draft.trim() === "" ? null : Number(draft);
   const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 100_000);
   return (
-    <section aria-label="Woken turns a day" className="flex flex-wrap items-end gap-2">
-      <label className="space-y-1 text-xs">
-        <span className="block font-medium text-foreground">Woken turns a day</span>
-        <Input
-          aria-label="Woken turns a day"
-          inputMode="numeric"
-          className="h-8 w-28"
-          placeholder="No limit"
-          value={draft}
-          disabled={busy}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </label>
-      <Button type="button" size="sm" variant="outline" disabled={busy || !valid} onClick={() => onLimit(parsed)}>
-        Save limit
-      </Button>
-      <p data-share-wake-budget className="text-[11px] text-muted-foreground">
-        {limit === null ? `${used} today, no limit` : `${used} of ${limit} today`}
-      </p>
+    <section aria-label="Woken turns a day" className="min-w-0">
+      <ShareSettingRow
+        title={<label htmlFor={id}>Woken turns a day</label>}
+        description={
+          <span data-share-wake-budget className="tabular-nums">
+            {limit === null ? `${used} today, no limit` : `${used} of ${limit} today`}
+          </span>
+        }
+        control={
+          <>
+            <Input
+              id={id}
+              aria-label="Woken turns a day"
+              inputMode="numeric"
+              className="h-8 w-20 rounded-lg px-2.5 text-sm tabular-nums"
+              placeholder="No limit"
+              value={draft}
+              disabled={busy}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Save limit"
+              className={SHARE_SMALL_BUTTON}
+              disabled={busy || !valid}
+              onClick={() => onLimit(parsed)}
+            >
+              Save
+            </Button>
+          </>
+        }
+      />
     </section>
   );
 }

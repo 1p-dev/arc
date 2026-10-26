@@ -51,13 +51,17 @@ function Row({
   rowKey: string;
 }) {
   return (
-    <li data-share-document={rowKey} className="flex items-start justify-between gap-3 py-1">
-      <div className="min-w-0">
+    <li data-share-document={rowKey} className="flex min-w-0 items-center gap-3 py-2">
+      <div className="min-w-0 flex-1">
         <p className="min-w-0 text-sm">
-          <PeerText value={filename} className="font-semibold text-foreground" />
+          <PeerText value={filename} className="font-medium text-foreground" />
         </p>
-        {directory ? <p className="truncate font-mono text-[11px] text-muted-foreground">{directory}</p> : null}
-        {note ? <p className="text-[11px] text-muted-foreground">{note}</p> : null}
+        {directory ? (
+          <p className="truncate text-xs text-muted-foreground" title={directory} translate="no">
+            {directory}
+          </p>
+        ) : null}
+        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
       </div>
       <Switch aria-label={`Share ${filename}`} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </li>
@@ -89,11 +93,11 @@ export function ShareDocumentsList({
   const stagedKeys = new Set(candidates.filter((c) => staged.includes(c.tabId)).map((c) => c.nameKey));
 
   if (documents.length === 0 && candidates.length === 0) {
-    return <p className="text-xs text-muted-foreground">Open a file in a tab beside the chat to share it.</p>;
+    return <p className="py-2 text-xs text-muted-foreground">Open a file in a tab beside the chat to share it.</p>;
   }
 
   return (
-    <ul data-share-documents className="divide-y divide-border">
+    <ul data-share-documents className="min-w-0 divide-y divide-border">
       {documents.map((doc) => (
         <Row
           key={`doc:${doc.filename}`}

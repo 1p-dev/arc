@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { Share2 } from "lucide-react";
+import { Share } from "lucide-react";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import type { ShareView } from "@/components/sharing/share-types";
@@ -106,7 +106,7 @@ export function SharesByYouSection({
       </div>
 
       {owned.length === 0 ? (
-        <ConnectionsEmpty icon={Share2} title="You are not sharing anything yet">
+        <ConnectionsEmpty icon={Share} title="You are not sharing anything yet">
           Share files from a chat with Share…, invite another installation into a chat you host, or open a sandboxed
           agent to anyone above.
         </ConnectionsEmpty>

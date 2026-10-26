@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
-import { Share2 } from "lucide-react";
+import { Share } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { shareCountBadge } from "./share-counts";
 import { useChatShares } from "./useChatShares";
 
 /**
- * The share icon on the chat's pill, drawn only while a share bound to this
- * chat or asked from it is asked or active, so a chat with none keeps its one
- * or two buttons. It wears the count of join requests waiting on the chat's
- * owned shares, and its name says the members and the requests.
+ * The Share button on the chat's pill: the box with the arrow up, the glyph
+ * phones use for share, always there in a chat the person can write in, so
+ * Share is one press away. While a share bound to this chat or asked from it
+ * is asked or active it is drawn in the share colour, wears the count of join
+ * requests waiting on the chat's owned shares, and its name says the members
+ * and the requests.
  */
 export function SharePillButton({
   sessionKey,
@@ -24,14 +27,16 @@ export function SharePillButton({
   onOpen: () => void;
 }) {
   const chat = useChatShares(sessionKey);
-  if (!chat.active) return null;
-  const badge = shareCountBadge(chat.pendingRequests);
+  const sharing = chat.active;
+  const badge = sharing ? shareCountBadge(chat.pendingRequests) : null;
   const members = chat.members.length;
-  const name = [
-    "Sharing",
-    `${members} ${members === 1 ? "member" : "members"}`,
-    ...(badge ? [`${badge} ${chat.pendingRequests === 1 ? "request" : "requests"} waiting`] : []),
-  ].join(", ");
+  const name = sharing
+    ? [
+        "Sharing",
+        `${members} ${members === 1 ? "member" : "members"}`,
+        ...(badge ? [`${badge} ${chat.pendingRequests === 1 ? "request" : "requests"} waiting`] : []),
+      ].join(", ")
+    : "Share";
   return (
     <Button
       type="button"
@@ -39,11 +44,12 @@ export function SharePillButton({
       size="icon"
       className={triggerClass}
       aria-label={name}
-      title="Sharing"
+      title={sharing ? "Sharing" : "Share"}
       data-share-pill
+      data-share-pill-sharing={sharing ? "" : undefined}
       onClick={onOpen}
     >
-      <Share2 className="h-4 w-4 text-[hsl(var(--share))]" strokeWidth={iconStroke} />
+      <Share className={cn("h-4 w-4", sharing && "text-[hsl(var(--share))]")} strokeWidth={iconStroke} />
       {badge ? (
         <span
           aria-hidden

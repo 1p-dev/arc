@@ -20,7 +20,7 @@ import {
   FolderOpen,
   Pencil,
   Pin,
-  Share2,
+  Share,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -611,7 +611,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => setShareOpen(true)}>
-            <Share2 className="mr-2 h-4 w-4" />
+            <Share className="mr-2 h-4 w-4" />
             Share…
           </DropdownMenuItem>
           <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>

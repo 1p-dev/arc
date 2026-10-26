@@ -281,7 +281,7 @@ describe("ChatHeaderControls", () => {
     expect(screen.queryByRole("button", { name: "Rename chat" })).not.toBeInTheDocument();
   });
 
-  it("renders the two floating controls and shows the chat information", async () => {
+  it("renders the floating controls (Share, information, actions) and shows the chat information", async () => {
     state.group.members = [
       {
         key: "agent:writer:child-1",
@@ -296,7 +296,7 @@ describe("ChatHeaderControls", () => {
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button")).toHaveLength(2);
+    expect(within(controls).getAllByRole("button")).toHaveLength(3);
     const information = within(controls).getByRole("button", { name: "Chat information" });
     const actions = within(controls).getByRole("button", { name: "Chat actions" });
     expect(information).toHaveClass("rounded-full");
@@ -356,6 +356,7 @@ describe("ChatHeaderControls", () => {
     const buttons = within(controls).getAllByRole("button");
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Open files",
+      "Share",
       "Chat information",
       "Chat actions",
     ]);
@@ -769,14 +770,28 @@ describe("Share…", () => {
     expect(screen.getByRole("menuitem", { name: "Share…" })).toBeInTheDocument();
   });
 
-  it("the share icon shows only while the chat has an asked or active share", async () => {
+  it("the Share button is always on the pill, the phone's box-and-arrow glyph, plain until the chat shares", async () => {
     answerShares([shareRow({ sessionKey: SESSION_KEY, state: "ended" })]);
     renderControls();
     await waitForSessionMeta();
     await waitFor(() => expect(state.gateway.request.mock.calls.some(([m]) => m === "shares.list")).toBe(true));
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button")).toHaveLength(2);
-    expect(controls.querySelector("[data-share-pill]")).toBeNull();
+    expect(within(controls).getAllByRole("button")).toHaveLength(3);
+    const share = within(controls).getByRole("button", { name: "Share" });
+    expect(share).toHaveAttribute("data-share-pill");
+    expect(share).not.toHaveAttribute("data-share-pill-sharing");
+    expect(share.querySelector("svg")).toHaveClass("lucide-share");
+    expect(share.querySelector("svg")).not.toHaveClass("lucide-share-2");
+    expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
+    fireEvent.click(share);
+    expect(await screen.findByRole("dialog", { name: "Share" })).toBeInTheDocument();
+  });
+
+  it("Share… in the actions menu wears the same glyph", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+    expect(screen.getByRole("menuitem", { name: "Share…" }).querySelector("svg")).toHaveClass("lucide-share");
   });
 
   it("the icon wears the waiting count, caps it at 99+, and names members and requests", async () => {

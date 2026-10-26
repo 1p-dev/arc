@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,6 +11,21 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { SHARE_SMALL_BUTTON } from "./ShareSection";
+
+/**
+ * How the asking button looks: `outline` beside other buttons, `quiet` for a
+ * small text action in a row (Rotate link, Remove), `danger` for End and Leave
+ * at the foot of a share. All are the compact h-8 controls.
+ */
+export type ConfirmActionTone = "outline" | "quiet" | "danger";
+
+const TONE_CLASS: Record<ConfirmActionTone, string> = {
+  outline: "",
+  quiet: "text-muted-foreground",
+  danger: "text-destructive hover:bg-destructive/10 hover:text-destructive",
+};
 
 /**
  * A button that asks first: End, Leave, Remove, Rotate and Refuse all each
@@ -23,6 +39,8 @@ export function ConfirmAction({
   onConfirm,
   disabled = false,
   destructive = true,
+  tone = "outline",
+  icon: Icon,
 }: {
   label: ReactNode;
   title: ReactNode;
@@ -31,11 +49,21 @@ export function ConfirmAction({
   onConfirm: () => void;
   disabled?: boolean;
   destructive?: boolean;
+  tone?: ConfirmActionTone;
+  icon?: LucideIcon;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        size="sm"
+        variant={tone === "outline" ? "outline" : "ghost"}
+        className={cn(SHARE_SMALL_BUTTON, "gap-1.5", TONE_CLASS[tone])}
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        {Icon ? <Icon aria-hidden /> : null}
         {label}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>

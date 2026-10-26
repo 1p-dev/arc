@@ -9,13 +9,13 @@
  * `awake` names the share and says what Always grants (findings 5, 11).
  */
 
-import { Share2 } from "lucide-react";
+import { Share } from "lucide-react";
 import type { ReactNode } from "react";
 import { expiryWords, type ShareChange, type SharePick } from "./share-permission-change-read";
 import { PeerText } from "./PeerText";
 
 export function ShareChangeIcon() {
-  return <Share2 aria-hidden className="h-4 w-4 shrink-0 text-[hsl(var(--share))]" />;
+  return <Share aria-hidden className="h-4 w-4 shrink-0 text-[hsl(var(--share))]" />;
 }
 
 function directoryOf(path: string): string {

@@ -5,14 +5,20 @@
  * draw (`isShareJoinLink`), an answer without one, or a refusal reads "This
  * link cannot be shown. Rotate makes a new one." Rotate asks first and shows
  * the link it answers.
+ *
+ * The link is one line, cut short with an ellipsis, with Copy always in view;
+ * under it the expiry the entry passes in, with Rotate as a small text action
+ * beside it.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { ShareLink } from "@/components/connections/ShareLink";
 import { useGateway } from "@/gateway/hooks";
 import { getShare, rotateShareLink, shareErrorCode } from "@/gateway/sharesApi";
 import { isShareJoinLink, shareRefusalSentence } from "@/lib/sharing-vocabulary";
 import { ConfirmAction } from "./ConfirmAction";
+import { ShareFailure } from "./ShareSection";
 import type { ShareView } from "./share-types";
 
 type LinkState = { kind: "loading" } | { kind: "shown"; link: string } | { kind: "unavailable" };
@@ -21,7 +27,18 @@ function linkState(link: string | null): LinkState {
   return isShareJoinLink(link) ? { kind: "shown", link } : { kind: "unavailable" };
 }
 
-export function ShareLinkBlock({ share, madeLink, onChanged }: { share: ShareView; madeLink?: string | null; onChanged?: () => void }) {
+export function ShareLinkBlock({
+  share,
+  madeLink,
+  onChanged,
+  expiry,
+}: {
+  share: ShareView;
+  madeLink?: string | null;
+  onChanged?: () => void;
+  /** The expiry field, drawn beside Rotate. */
+  expiry?: ReactNode;
+}) {
   const gateway = useGateway();
   const [state, setState] = useState<LinkState>(() => (madeLink !== undefined && madeLink !== null ? linkState(madeLink) : { kind: "loading" }));
   const [failure, setFailure] = useState<string | null>(null);
@@ -55,9 +72,9 @@ export function ShareLinkBlock({ share, madeLink, onChanged }: { share: ShareVie
   };
 
   return (
-    <div data-share-link-block className="space-y-1.5">
+    <div data-share-link-block className="min-w-0 space-y-2 py-1">
       {state.kind === "shown" ? (
-        <ShareLink url={state.link} label="Link" className="rounded-md border border-border bg-muted/40 pl-2" />
+        <ShareLink url={state.link} label="Link" className="min-h-9 rounded-lg border border-input bg-background pl-3 pr-1" />
       ) : state.kind === "unavailable" ? (
         <p data-share-link-unavailable className="text-xs text-muted-foreground">
           This link cannot be shown. Rotate makes a new one.
@@ -65,22 +82,20 @@ export function ShareLinkBlock({ share, madeLink, onChanged }: { share: ShareVie
       ) : (
         <p className="text-xs text-muted-foreground">Reading the link…</p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {expiry}
         <ConfirmAction
           label="Rotate link"
           title="Make a new link?"
           description="The old link stops working at once. Members already in the share stay in it."
           confirmLabel="Rotate"
           destructive={false}
+          tone="quiet"
           disabled={busy}
           onConfirm={() => void rotate()}
         />
       </div>
-      {failure ? (
-        <p role="alert" className="text-[11px] text-destructive">
-          {failure}
-        </p>
-      ) : null}
+      <ShareFailure sentence={failure} />
     </div>
   );
 }

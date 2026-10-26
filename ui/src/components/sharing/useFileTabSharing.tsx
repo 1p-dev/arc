@@ -8,7 +8,7 @@
  * is what the runtime resolves.
  */
 
-import { Share2 } from "lucide-react";
+import { Share } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { PanelTab } from "@/components/panels/types";
 import type { RowAction } from "@/components/RowActionsMenu";
@@ -49,7 +49,7 @@ export function useFileTabSharing(sessionKey: string | undefined, tab: PanelTab,
     ? {
         key: "sharing",
         label: "Sharing",
-        icon: Share2,
+        icon: Share,
         submenu: (closeMenu) => (
           <FileSharingMenu
             shares={owned}

@@ -13,6 +13,7 @@ import { answerShareRequest, shareErrorCode } from "@/gateway/sharesApi";
 import { SHARE_MAX_MEMBERS, SHARE_MAX_PENDING_REQUESTS, shareRefusalSentence } from "@/lib/sharing-vocabulary";
 import { ConfirmAction } from "./ConfirmAction";
 import { ShareRequestCard } from "./ShareRequestCard";
+import { ShareFailure, ShareSection } from "./ShareSection";
 import { requestCardFromView } from "./share-request-data";
 import type { ShareView } from "./share-types";
 import { useShareJoinRequests } from "./useChatShares";
@@ -46,10 +47,9 @@ export function ShareRequestsList({ share, onAnswered }: { share: ShareView; onA
   };
 
   return (
-    <section data-share-requests aria-label="Join requests" className="space-y-1.5">
-      <h4 className="text-xs font-medium text-foreground">Join requests</h4>
+    <ShareSection data-share-requests title="Join requests" aria-label="Join requests">
       {atCap ? (
-        <p data-share-pending-cap className="text-[11px] text-muted-foreground">
+        <p data-share-pending-cap className="text-xs text-muted-foreground">
           Pending cap reached: nobody new can ask until you answer.
         </p>
       ) : null}
@@ -59,16 +59,13 @@ export function ShareRequestsList({ share, onAnswered }: { share: ShareView; onA
           title={`Refuse all ${waiting.length} requests?`}
           description="Each of them is told no. Anyone you still want can ask again with a new link."
           confirmLabel="Refuse all"
+          tone="danger"
           disabled={busy}
           onConfirm={() => void refuseAll()}
         />
       ) : null}
-      {failure ? (
-        <p role="alert" className="text-[11px] text-destructive">
-          {failure}
-        </p>
-      ) : null}
-      <div className="space-y-1.5">
+      <ShareFailure sentence={failure} />
+      <div className="min-w-0 space-y-2">
         {waiting.map((request) => (
           <ShareRequestCard
             key={request.requestId}
@@ -79,6 +76,6 @@ export function ShareRequestsList({ share, onAnswered }: { share: ShareView; onA
           />
         ))}
       </div>
-    </section>
+    </ShareSection>
   );
 }

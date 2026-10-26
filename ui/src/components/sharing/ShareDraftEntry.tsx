@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { createShare } from "@/gateway/sharesApi";
 import { ShareDocumentsList } from "./ShareDocumentsList";
 import { ShareExpiryField } from "./ShareExpiryField";
+import { SHARE_SMALL_BUTTON, ShareFailure, ShareSection } from "./ShareSection";
 import { useShareAction } from "./useShareAction";
 
 const DEFAULT_EXPIRY_DAYS = 30;
@@ -44,24 +45,38 @@ export function ShareDraftEntry({
   };
 
   return (
-    <article data-share-draft className="space-y-3 rounded-xl border border-dashed border-border p-3">
-      <h3 className="text-sm font-medium text-foreground">New share</h3>
-      <label className="block space-y-1 text-xs">
-        <span className="font-medium text-foreground">Name</span>
-        <Input value={name} maxLength={200} placeholder="Optional" onChange={(event) => setName(event.target.value)} />
-      </label>
-      <ShareDocumentsList sessionKey={sessionKey} share={null} staged={staged} busy={action.busy} onStage={setStaged} />
-      <ShareExpiryField value={expiry} onChange={setExpiry} disabled={action.busy} />
-      {action.failure ? (
-        <p role="alert" className="text-[11px] text-destructive">
-          {action.failure.sentence}
-        </p>
-      ) : null}
-      <div className="flex justify-end gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={action.busy} onClick={onCancel}>
+    <article data-share-draft aria-label="New share" className="min-w-0 py-4">
+      <h3 className="pb-3 text-sm font-semibold text-foreground">New share</h3>
+      <div className="min-w-0 divide-y divide-border">
+        <ShareSection title="Name">
+          <Input
+            aria-label="Name"
+            className="h-8 rounded-lg px-2.5 text-sm"
+            value={name}
+            maxLength={200}
+            placeholder="Optional"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </ShareSection>
+        <ShareSection title="Files">
+          <ShareDocumentsList sessionKey={sessionKey} share={null} staged={staged} busy={action.busy} onStage={setStaged} />
+        </ShareSection>
+        <ShareSection title="Link">
+          <ShareExpiryField value={expiry} onChange={setExpiry} disabled={action.busy} />
+        </ShareSection>
+      </div>
+      <ShareFailure sentence={action.failure?.sentence} />
+      <div className="flex justify-end gap-2 pt-3">
+        <Button type="button" size="sm" variant="ghost" className={SHARE_SMALL_BUTTON} disabled={action.busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="button" size="sm" disabled={action.busy || staged.length === 0} onClick={() => void make()}>
+        <Button
+          type="button"
+          size="sm"
+          className={SHARE_SMALL_BUTTON}
+          disabled={action.busy || staged.length === 0}
+          onClick={() => void make()}
+        >
           Make link
         </Button>
       </div>

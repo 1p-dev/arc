@@ -1,6 +1,19 @@
+import type React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeGateway, memberRow, requestRow, SESSION, shareRow, SHARE_ID, type FakeGateway } from "./helpers/sharing-fixtures";
+import {
+  fakeGateway,
+  JAKE_PID,
+  memberRow,
+  OTHER_SHARE_ID,
+  OWNER_PID,
+  requestRow,
+  selfOwnerRow,
+  SESSION,
+  shareRow,
+  SHARE_ID,
+  type FakeGateway,
+} from "./helpers/sharing-fixtures";
 
 // The Share dialog (planning/shared-documents, lanes/ui-chat.md): the files a
 // share holds and the chat's file tabs that could join it, the link read once
@@ -10,9 +23,26 @@ import { fakeGateway, memberRow, requestRow, SESSION, shareRow, SHARE_ID, type F
 const state = vi.hoisted(() => ({
   gateway: null as unknown as FakeGateway,
   tabs: [] as Array<Record<string, unknown>>,
+  operator: { displayName: "contributor", initials: "FW", cardPath: "/manage/contacts", ready: true } as Record<string, unknown>,
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+// The expiry is the house's Radix Select; jsdom cannot open its popup, so the
+// test drives the same props through a native select with the field's name.
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ value, onValueChange, disabled, children }: { value?: string; onValueChange: (value: string) => void; disabled?: boolean; children: React.ReactNode }) => (
+    <select aria-label="Link works for" value={value ?? ""} disabled={disabled} onChange={(event) => onValueChange(event.target.value)}>
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children: React.ReactNode }) => <option value={value}>{children}</option>,
+}));
+vi.mock("@/contexts/OperatorIdentityContext", () => ({
+  useOperatorIdentity: () => state.operator,
+}));
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({ state: { tabs: state.tabs, activeTabId: null, rev: 1 }, loaded: true }),
 }));
@@ -55,6 +85,7 @@ async function confirm(buttonName: RegExp | string, confirmName: string) {
 beforeEach(() => {
   resetSharesStoreForTest();
   state.tabs = [];
+  state.operator = { displayName: "contributor", initials: "FW", cardPath: "/manage/contacts", ready: true };
   vi.stubGlobal("PointerEvent", MouseEvent);
 });
 
@@ -81,7 +112,7 @@ describe("a new share", () => {
     const dialog = await openDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: /New share/ }));
     fireEvent.click(within(dialog).getByRole("switch", { name: "Share lease.md" }));
-    fireEvent.click(within(dialog).getByRole("radio", { name: "7 days" }));
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Link works for" }), { target: { value: "7" } });
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
     });
@@ -265,7 +296,7 @@ describe("the chat kind", () => {
     gatewayWith([], { "shares.create": () => ({ ok: true, share: null, link: LINK }) });
     const dialog = await openDialog({ hostedChat: true });
     const invite = dialog.querySelector("[data-share-chat-invite]") as HTMLElement;
-    fireEvent.click(within(invite).getByRole("radio", { name: "1 day" }));
+    fireEvent.change(within(invite).getByRole("combobox", { name: "Link works for" }), { target: { value: "1" } });
     fireEvent.change(within(invite).getByRole("textbox", { name: "Most uses" }), { target: { value: "3" } });
     await act(async () => {
       fireEvent.click(within(invite).getByRole("button", { name: "Make invite link" }));
@@ -282,5 +313,79 @@ describe("the chat kind", () => {
       fireEvent.click(within(invite).getByRole("button", { name: "Make invite link" }));
     });
     expect(within(invite).getByRole("alert")).toHaveTextContent("This kind of share is not available yet.");
+  });
+});
+
+describe("the dialog's layout (operator, 2026-10-26: no overflow, every control in view, the real faces)", () => {
+  it("the link is one truncated line with its Copy button beside it, under the Link heading", async () => {
+    gatewayWith([shareRow()]);
+    const dialog = await openDialog();
+    const code = await within(dialog).findByText(LINK);
+    expect(code).toHaveClass("truncate", "min-w-0", "flex-1");
+    const row = code.parentElement as HTMLElement;
+    expect(row).toHaveClass("min-w-0");
+    expect(within(row).getByRole("button", { name: /Copy link/ })).toHaveClass("shrink-0");
+    expect(row.closest("section")?.querySelector("h4")?.textContent).toBe("Link");
+  });
+
+  it("the body scrolls under a pinned header and never sideways", async () => {
+    gatewayWith([shareRow()]);
+    const dialog = await openDialog();
+    const body = dialog.querySelector("[data-share-dialog-body]") as HTMLElement;
+    expect(body).toHaveClass("min-w-0", "overflow-y-auto", "overflow-x-hidden");
+    expect(body.contains(within(dialog).getByRole("heading", { name: "Share" }))).toBe(false);
+  });
+
+  it("with one share, End share stands in the footer, outside the share's sections", async () => {
+    gatewayWith([shareRow()]);
+    const dialog = await openDialog();
+    const end = await within(dialog).findByRole("button", { name: "End share" });
+    expect(end.closest("[data-share-entry]")).toBeNull();
+    expect(end.closest("[data-share-dialog-body]")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "New share" }).closest("[data-share-dialog-body]")).toBeNull();
+  });
+
+  it("with two shares, each keeps its own End share", async () => {
+    gatewayWith([shareRow(), shareRow({ shareId: OTHER_SHARE_ID, name: "Board" })]);
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelectorAll("[data-share-entry]")).toHaveLength(2));
+    for (const entry of dialog.querySelectorAll<HTMLElement>("[data-share-entry]")) {
+      expect(within(entry).getByRole("button", { name: "End share" })).toBeTruthy();
+    }
+  });
+
+  it("this installation's row wears the operator's card picture, never a generated face", async () => {
+    state.operator = { ...state.operator, avatarUrl: "/__avatars__/operator.png" };
+    gatewayWith([shareRow({ members: [selfOwnerRow(), memberRow()] })]);
+    const dialog = await openDialog();
+    const self = await waitFor(() => {
+      const found = dialog.querySelector<HTMLElement>("[data-share-self-face]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(self.querySelector("img")?.getAttribute("src")).toBe("/__avatars__/operator.png");
+    expect(self.closest("[data-share-member]")?.getAttribute("data-share-member")).toBe(OWNER_PID);
+  });
+
+  it("without a card picture the operator's row is their initials, and a member without one is theirs", async () => {
+    gatewayWith([shareRow({ members: [selfOwnerRow(), memberRow({ avatarUrl: null })] })]);
+    const dialog = await openDialog();
+    const self = await waitFor(() => {
+      const found = dialog.querySelector<HTMLElement>("[data-share-self-face]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(self.querySelector("img")).toBeNull();
+    expect(self.textContent).toBe("FW");
+    const jake = dialog.querySelector<HTMLElement>(`[data-share-face="${JAKE_PID}"]`) as HTMLElement;
+    expect(jake.querySelector("img")).toBeNull();
+    expect(jake.textContent).toContain("J");
+  });
+
+  it("a member's served picture is drawn", async () => {
+    gatewayWith([shareRow({ members: [selfOwnerRow(), memberRow({ avatarUrl: "/__avatars__/share/jake.png" })] })]);
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector(`[data-share-face="${JAKE_PID}"] img`)).not.toBeNull());
+    expect(dialog.querySelector(`[data-share-face="${JAKE_PID}"] img`)?.getAttribute("src")).toContain("/__avatars__/share/jake.png");
   });
 });

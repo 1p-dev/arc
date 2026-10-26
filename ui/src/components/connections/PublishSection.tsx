@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { Link2, Share2, Trash2 } from "lucide-react";
+import { Link2, Share, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
@@ -357,7 +357,7 @@ export function PublishSection({
         ) : null}
 
         <div className="flex justify-end">
-          <RowAction primary icon={Share2} busy={publishing} disabled={!agentId || publishing} onClick={() => void publish()}>
+          <RowAction primary icon={Share} busy={publishing} disabled={!agentId || publishing} onClick={() => void publish()}>
             Publish
           </RowAction>
         </div>
@@ -375,7 +375,7 @@ export function PublishSection({
       </div>
 
       {ours.length === 0 ? (
-        <ConnectionsEmpty icon={Share2} title="You are not sharing any agents">
+        <ConnectionsEmpty icon={Share} title="You are not sharing any agents">
           Choose an agent above and publish it. You get a link to send to the person you want to share it with.
         </ConnectionsEmpty>
       ) : (

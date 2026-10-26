@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Link2, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Share } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
@@ -170,7 +170,7 @@ export default function Connections() {
       fullBleedHeader
       pageHeader={(
         <PageHeader
-          icon={Link2}
+          icon={Share}
           title={CONNECTIONS_TAB_LABELS[tab]}
           titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with sharing" />}
           description={TAB_HEADERS[tab].description}
