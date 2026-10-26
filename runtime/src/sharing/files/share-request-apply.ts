@@ -59,6 +59,19 @@ function tabsStillShowing(sessionKey: string, picks: readonly ShareDocumentPick[
   return picks.map((pick) => ({ tabId: pick.tabId }));
 }
 
+/**
+ * A card about a files share acts only on a share the asking chat owns (security
+ * code review, note 20): the change names a share by id, and an approval must
+ * never reach another chat's share, whatever the card's text said. An `agent`
+ * kind share has no chat and is decided by the service's own checks.
+ */
+function ownedByAskingChat(shareId: string, sessionKey: string): void {
+  const share = ensure(lookupShare(shareId)).share;
+  if (share.kind === "files" && (share.role !== "owner" || share.localSessionKey !== sessionKey)) {
+    throw new Error("That share is not one this chat owns, so nothing was changed.");
+  }
+}
+
 /** The service's answer, or its refusal's words thrown for the operator's card. */
 function ensure<T extends object>(result: ({ ok: true } & T) | ShareRefusal): { ok: true } & T {
   if (!result.ok) {
@@ -161,6 +174,7 @@ export async function applyShareRequest(
       };
     }
     case "add":
+      ownedByAskingChat(change.shareId, sessionKey);
       ensure(
         await addShareDocuments(authority, {
           shareId: change.shareId,
@@ -200,6 +214,7 @@ export async function applyShareRequest(
       );
       return;
     case "update":
+      ownedByAskingChat(change.shareId, sessionKey);
       ensure(await updateShareSettings(authority, { shareId: change.shareId, patch: change.patch }));
       return;
     case "wake-limit":
