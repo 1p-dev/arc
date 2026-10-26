@@ -71,6 +71,15 @@ const NOTICE_SENTENCES: Record<ShareNoticeEvent, string> = {
   "wake-limit": "The chat's daily limit on turns members start changed",
 };
 
+/**
+ * The share a notice is about: its quoted name and its id, or its id alone
+ * while the name is not known yet (a member's ask before the first roster, and
+ * a leave of that ask), so no line reads `share ""` (the second live journey, O2).
+ */
+function shareNamed(shareName: string, shareId: string): string {
+  return shareName.trim() ? `share ${JSON.stringify(shareName)} (id ${shareId})` : `share (id ${shareId})`;
+}
+
 /** The model's text for a notice: the sentence, then each fact as quoted data. */
 export function composeShareNoticeText(params: {
   event: ShareNoticeEvent;
@@ -81,7 +90,7 @@ export function composeShareNoticeText(params: {
   documents?: ReadonlyArray<{ filename: string }>;
   detail?: string;
 }): string {
-  const parts = [`${NOTICE_SENTENCES[params.event]}: share ${JSON.stringify(params.shareName)} (id ${params.shareId})`];
+  const parts = [`${NOTICE_SENTENCES[params.event]}: ${shareNamed(params.shareName, params.shareId)}`];
   if (params.member) {
     parts.push(`member ${shareMemberModelMarker(params.shareId, params.member)}`);
   }

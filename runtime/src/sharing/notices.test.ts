@@ -12,7 +12,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import type { PassiveEntryDeps } from "../agents/session-input/passive-entry.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
-import { appendShareNotice, appendShareRequestEntry, setShareNoticeDepsForTests } from "./notices.js";
+import {
+  appendShareNotice,
+  appendShareRequestEntry,
+  composeShareNoticeText,
+  setShareNoticeDepsForTests,
+} from "./notices.js";
 
 const SESSION_KEY = "agent:main:dashboard:share-notice-chat";
 const resolveSessionId: PassiveEntryDeps["resolveSessionId"] = () => ({
@@ -135,5 +140,34 @@ describe("a share notice never waits behind the chat's running turn", () => {
       }),
     ).resolves.toBe("skipped");
     expect(steer).not.toHaveBeenCalled();
+  });
+});
+
+describe("a notice before the share's name is known (the second live journey, O2)", () => {
+  const shareId = "00000000-0000-4000-8000-000000000001";
+
+  it("the ask names the share by its id alone, never as an empty quoted name", () => {
+    const text = composeShareNoticeText({
+      event: "asked",
+      shareId,
+      shareName: "",
+      by: "operator",
+      detail: 'waiting for "host.example.com"',
+    });
+    expect(text).toBe(
+      `Asked to join a share; waiting for the owner: share (id ${shareId}); waiting for "host.example.com"; by operator.`,
+    );
+  });
+
+  it("a leave of that ask does too", () => {
+    expect(composeShareNoticeText({ event: "left", shareId, shareName: "", by: "operator" })).toBe(
+      `Left the share: share (id ${shareId}); by operator.`,
+    );
+  });
+
+  it("a known name is still quoted as data", () => {
+    expect(composeShareNoticeText({ event: "left", shareId, shareName: 'Agree "ment"', by: "operator" })).toBe(
+      `Left the share: share "Agree \\"ment\\"" (id ${shareId}); by operator.`,
+    );
   });
 });
