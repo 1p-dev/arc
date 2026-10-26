@@ -3,7 +3,7 @@
 
 import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
-import { Check, Copy, ImageOff, MapPin, PanelRightOpen, type LucideIcon } from "lucide-react";
+import { Check, Copy, ImageIcon, ImageOff, MapPin, PanelRightOpen, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 import { usePresentation } from "@/contexts/PresentationContext";
 import ReactMarkdown from "react-markdown";
@@ -805,6 +805,32 @@ function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }
   );
 }
 
+/** A picture on this site: a bare path on the runtime, or a workspace file. */
+function isThisSitePicture(src: string): boolean {
+  return (src.startsWith("/") && !src.startsWith("//")) || src.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX);
+}
+
+/**
+ * A picture in words another instance wrote, drawn as a link chip that names
+ * it, so nothing is fetched until the reader opens it (sharing security review
+ * item 6). Drawn as an image it would load the moment the chat renders and
+ * tell its host the reader's address, browser and reading time.
+ */
+function ForeignPictureLink({ src, alt }: { src: string; alt?: string }) {
+  let host = "";
+  try {
+    host = new URL(src).host;
+  } catch {
+    host = "";
+  }
+  const label = alt?.trim() || host || "Picture";
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer" title={src} className={LINK_CHIP_CLASS} data-foreign-picture="true">
+      <LinkChipBody icon={ImageIcon} label={label} />
+    </a>
+  );
+}
+
 /**
  * A `workspace://` link: its icon says what it opens (a page, a PDF, a folder,
  * lib/workspace-link-kind). The thread's handler opens it beside the chat. It
@@ -891,6 +917,11 @@ interface MarkdownTextProps {
   /** Raw HTML is required for trusted assistant media tags. Disable it for
    *  operator-authored text so tags are displayed literally. */
   allowHtml?: boolean;
+  /** The words came from another instance (a share member, a paired peer, a
+   *  visitor): raw HTML stays literal whatever `allowHtml` says, and a picture
+   *  that is not on this site draws as a link chip, so the chat fetches
+   *  nothing a stranger named. */
+  untrustedMedia?: boolean;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
 }
@@ -944,7 +975,7 @@ function hideIncompleteHtml(text: string): string {
 
 /** Renders text content as markdown and supports workspace and preview link cards.
  *
- *  Memoised on `text` and `allowHtml` (see exported `MarkdownText` below).
+ *  Memoised on `text`, `allowHtml` and `untrustedMedia` (see exported `MarkdownText` below).
  *  Callback props are not part of the equality check because their behaviour is stable
  *  and including them would defeat memo, since most parents create fresh
  *  function references each render. Text and HTML trust are the only values
@@ -954,12 +985,15 @@ function hideIncompleteHtml(text: string): string {
 const MarkdownTextInner = ({
   text,
   allowHtml = true,
+  untrustedMedia = false,
   onWorkspaceOpen,
   onPreviewUrlOpen,
 }: MarkdownTextProps) => {
+  // Raw tags are media too (`<img>`, `<iframe>`, `<video>`), so untrusted words never parse them.
+  const rawHtml = allowHtml && !untrustedMedia;
   // Old transcripts carry raw `workspace://` paths; a space in one would drop
   // the link to plain text, so it is encoded before parsing (#871).
-  const cleanText = repairLegacyWorkspaceLinks(allowHtml ? hideIncompleteHtml(text) : text);
+  const cleanText = repairLegacyWorkspaceLinks(rawHtml ? hideIncompleteHtml(text) : text);
   // The Sidekick side panel's web view has exactly one allowed destination,
   // its own page, so every link the agent produces opens in the default
   // browser -- same-site ones included (planning/sidekick/SIDEBAR.md,
@@ -981,7 +1015,7 @@ const MarkdownTextInner = ({
         ...(hasChatLocationMarkers ? [remarkChatLocationMarkers] : []),
       ]}
       rehypePlugins={
-        allowHtml ? [rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]] : []
+        rawHtml ? [rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]] : []
       }
       urlTransform={transformMarkdownUrl}
       components={{
@@ -1096,13 +1130,14 @@ const MarkdownTextInner = ({
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
         audio: MarkdownAudio,
-        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => (
-          <InlineImage
-            src={typeof src === "string" ? src : undefined}
-            alt={typeof alt === "string" ? alt : undefined}
-            title={typeof title === "string" ? title : undefined}
-          />
-        ),
+        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => {
+          const source = typeof src === "string" ? src : undefined;
+          const words = typeof alt === "string" ? alt : undefined;
+          if (untrustedMedia && source && !isThisSitePicture(source)) {
+            return <ForeignPictureLink src={source} alt={words} />;
+          }
+          return <InlineImage src={source} alt={words} title={typeof title === "string" ? title : undefined} />;
+        },
         iframe: ({ node: _node, style, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
@@ -1132,5 +1167,6 @@ const MarkdownTextInner = ({
 
 export const MarkdownText = memo(
   MarkdownTextInner,
-  (prev, next) => prev.text === next.text && prev.allowHtml === next.allowHtml,
+  (prev, next) =>
+    prev.text === next.text && prev.allowHtml === next.allowHtml && prev.untrustedMedia === next.untrustedMedia,
 );

@@ -196,6 +196,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const remotePresentation = resolvedRemoteAuthor
     ? remoteAuthorPresentation(resolvedRemoteAuthor, speakerContactFor(resolvedRemoteAuthor))
     : null;
+  // Words another instance wrote (a share member, a paired peer, a visitor, a
+  // harness) parse no raw HTML and fetch no picture from elsewhere (sharing
+  // security review item 6): the label tells the reader who spoke, and the
+  // trusted renderer would load a stranger's image or page as the chat draws.
+  const wordsFromElsewhere = Boolean(remotePresentation) || Boolean(remotePeer);
   const rosterSender = agentsById.get(sourceAgentId ?? "");
   // A person on the other instance is theirs, not an agent's: their own name and
   // face. An agent is the imported one, so this instance's roster row -- the
@@ -484,7 +489,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           {/* A long message shows three lines with "Show more" at the end of
               the third; the copy button above still copies all of it. */}
           <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`} fillClassName={TEAM_CHAT_FILL} surfaceRef={bodyRef}>
-            <SmartText text={displayText} />
+            <SmartText text={displayText} allowHtml={!wordsFromElsewhere} untrustedMedia={wordsFromElsewhere} />
           </ShowMoreClamp>
         </div>
       </div>

@@ -70,9 +70,12 @@ function ChatOnlyText({ children }: { children: React.ReactNode }) {
 interface SmartTextProps {
   text: string;
   allowHtml?: boolean;
+  /** Words another instance wrote: no raw HTML and no picture fetched from
+   *  elsewhere (`MarkdownText`'s `untrustedMedia`). */
+  untrustedMedia?: boolean;
 }
 
-const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
+const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false }: SmartTextProps) => {
   const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   // A chat that has carried a telephone call marks spoken against chat-only
   // text (see VoiceQuote). Read before any early return: hooks are unconditional.
@@ -106,6 +109,7 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
             key={i}
             text={p.content}
             allowHtml={allowHtml}
+            untrustedMedia={untrustedMedia}
             onWorkspaceOpen={onWorkspaceOpen}
             onPreviewUrlOpen={onPreviewUrlOpen}
           />
@@ -117,6 +121,7 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
     <MarkdownText
       text={display}
       allowHtml={allowHtml}
+      untrustedMedia={untrustedMedia}
       onWorkspaceOpen={onWorkspaceOpen}
       onPreviewUrlOpen={onPreviewUrlOpen}
     />
@@ -139,7 +144,8 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
 // when settled messages re-render during streaming.
 export const SmartText = memo(
   SmartTextInner,
-  (prev, next) => prev.text === next.text && prev.allowHtml === next.allowHtml,
+  (prev, next) =>
+    prev.text === next.text && prev.allowHtml === next.allowHtml && prev.untrustedMedia === next.untrustedMedia,
 );
 
 /** Operator-authored markdown keeps formatting but displays raw HTML literally. */
