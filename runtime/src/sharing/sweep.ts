@@ -56,8 +56,8 @@ function owedLeaves(now: number): ShareRecord[] {
 
 export async function runShareSweep(
   now: number = Date.now(),
-): Promise<{ expired: number; pushed: number; refusals: number; leaves: number }> {
-  const counts = { expired: 0, pushed: 0, refusals: 0, leaves: 0 };
+): Promise<{ expired: number; reached: number; missed: number; refusals: number; leaves: number }> {
+  const counts = { expired: 0, reached: 0, missed: 0, refusals: 0, leaves: 0 };
   const decision = decideExpiry(liveRows(), now);
   for (const localId of decision.expireOwned) {
     const share = getShareByLocalId(localId);
@@ -83,13 +83,15 @@ export async function runShareSweep(
   ]);
   for (const shareLocalId of owing) {
     const delivered = await runShareDeliveries(shareLocalId, now, { sweep: true });
-    counts.pushed += delivered.pushed;
+    counts.reached += delivered.reached;
+    counts.missed += delivered.missed;
     counts.refusals += delivered.refusals;
     counts.leaves += delivered.leaves;
   }
-  if (counts.expired + counts.pushed + counts.refusals + counts.leaves > 0) {
+  if (counts.expired + counts.reached + counts.missed + counts.refusals + counts.leaves > 0) {
+    // A push that missed is not a member reached (the second live journey, O3).
     log.info(
-      `evt=share-sweep expired=${counts.expired} pushed=${counts.pushed} refusals=${counts.refusals} leaves=${counts.leaves}`,
+      `evt=share-sweep expired=${counts.expired} reached=${counts.reached} missed=${counts.missed} refusals=${counts.refusals} leaves=${counts.leaves}`,
     );
   }
   return counts;

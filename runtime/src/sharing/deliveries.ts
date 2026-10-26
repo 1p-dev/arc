@@ -37,7 +37,12 @@ import type { SignedShareRoster } from "./wire.js";
 
 const log = createSubsystemLogger("sharing");
 
-export type ShareDeliveryCounts = { pushed: number; refusals: number; leaves: number };
+/**
+ * What one run delivered. A roster push that reached its member and one that
+ * missed are counted apart (the second live journey, O3: one `pushed` count
+ * read a push answered 500 as a member reached).
+ */
+export type ShareDeliveryCounts = { reached: number; missed: number; refusals: number; leaves: number };
 
 /** The tail of each share's queue, so runs for one share never overlap. */
 const queues = new Map<string, Promise<unknown>>();
@@ -80,13 +85,15 @@ export async function runShareDeliveries(
   options: { sweep: boolean },
 ): Promise<ShareDeliveryCounts> {
   return await queued(shareLocalId, async () => {
-    const counts: ShareDeliveryCounts = { pushed: 0, refusals: 0, leaves: 0 };
+    const counts: ShareDeliveryCounts = { reached: 0, missed: 0, refusals: 0, leaves: 0 };
     const share = getShareByLocalId(shareLocalId);
     if (!share) {
       return counts;
     }
     if (share.role === "owner") {
-      counts.pushed = await pushOwedRosters(share, now);
+      const pushes = await pushOwedRosters(share, now);
+      counts.reached = pushes.reached;
+      counts.missed = pushes.missed;
       counts.refusals = await deliverOwedRefusals(share, now, options.sweep);
     } else if (isLeaveOwed(share, now)) {
       await deliverOwedLeave(share, now);
@@ -104,24 +111,31 @@ export async function settleShareDeliveries(): Promise<void> {
 }
 
 /** The roster pushes this share owes at `now`, four at a time; a newcomer's first ack finishes its approval. */
-async function pushOwedRosters(share: ShareRecord, now: number): Promise<number> {
+async function pushOwedRosters(share: ShareRecord, now: number): Promise<{ reached: number; missed: number }> {
+  const counts = { reached: 0, missed: 0 };
   if (share.state !== "active" && share.state !== "ended" && share.state !== "expired") {
-    return 0;
+    return counts;
   }
   const owed = listOwedRosterPushes(now).filter((member) => member.shareLocalId === share.localId);
-  let pushed = 0;
   for (let index = 0; index < owed.length; index += 4) {
-    const counted = await Promise.all(owed.slice(index, index + 4).map((member) => pushOwedRoster(share, member, now)));
-    pushed += counted.filter(Boolean).length;
+    const outcomes = await Promise.all(
+      owed.slice(index, index + 4).map((member) => pushOwedRoster(share, member, now)),
+    );
+    counts.reached += outcomes.filter((outcome) => outcome === "reached").length;
+    counts.missed += outcomes.filter((outcome) => outcome === "missed").length;
   }
-  return pushed;
+  return counts;
 }
 
-async function pushOwedRoster(share: ShareRecord, member: ShareRosterMember, now: number): Promise<boolean> {
+async function pushOwedRoster(
+  share: ShareRecord,
+  member: ShareRosterMember,
+  now: number,
+): Promise<"reached" | "missed" | "given_up"> {
   // A closed share's final roster is given up seven days after it closed (review item 16).
   if (share.state !== "active" && now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS) {
     await giveUpRosterPush(share, member.participantId);
-    return false;
+    return "given_up";
   }
   const firstAck = member.ackedRosterNumber === 0;
   // A newcomer still `asked` takes its first roster only with its welcome, on a retry as on the first try.
@@ -133,7 +147,7 @@ async function pushOwedRoster(share: ShareRecord, member: ShareRosterMember, now
   if (acked && firstAck && share.state === "active") {
     await onNewMemberAcked(share, member.participantId, now);
   }
-  return true;
+  return acked ? "reached" : "missed";
 }
 
 /**

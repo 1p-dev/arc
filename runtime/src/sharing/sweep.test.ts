@@ -105,6 +105,22 @@ describe("owed rosters are never given up while the share lives (finding 3)", ()
   });
 });
 
+describe("the sweep counts a push that missed apart from one that reached (the second live journey, O3)", () => {
+  it("a member answering 500 is counted missed, never pushed; the same member answering is counted reached", async () => {
+    await ownedWithOwedMember();
+    setShareTransportForTests(async ({ url }) => {
+      calls.push(url);
+      return reachable
+        ? new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 })
+        : new Response(JSON.stringify({ error: "internal" }), { status: 500 });
+    });
+    expect(await runShareSweep(1)).toMatchObject({ reached: 0, missed: 1 });
+    reachable = true;
+    expect(await runShareSweep(8 * DAY)).toMatchObject({ reached: 1, missed: 0 });
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe("expiry", () => {
   it("expires an owned files share past its expiry and pushes the final roster", async () => {
     const { row } = await ownedWithOwedMember("files", 5);
