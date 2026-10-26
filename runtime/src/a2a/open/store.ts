@@ -1,27 +1,32 @@
 /**
- * The open publication row: one owner of "is this open, and why is it not".
+ * A public link's row: one owner of "is this open, and why is it not".
  *
- * A table of its own beside `a2a_published_agents` rather than columns on it,
- * because the two have different lifecycles: a publication exists the moment an
- * operator offers an agent and outlives every grant on it, while an open
- * publication is created when the link is opened, by the operator or their
- * agent, and taken away the day they close it. Nothing here creates or alters a
- * table; `player-one-db/schema.ts` is the one migration owner, as it is for every
- * other A2A table.
+ * A public link is a share of kind `agent` (planning/shared-documents D13, the
+ * fold): the `shares` row holds what every share has (its id, its name, the
+ * agent, the owner, the link's digest and rotation), and `share_agent_links`
+ * holds the link's own state, grant, terms and counters, keyed by the share's
+ * local id and unique per publication. `share_agent_conversations` holds the
+ * per-conversation turn count. Ending a link deletes its share row and both
+ * cascade. Nothing here creates or alters a table: `player-one-db/schema.ts`
+ * (through `share-kinds-schema.ts`) is the one migration owner.
  *
- * THE TOKEN IS NEVER STORED, only its hash, and `token_hash` is UNIQUE so the
- * open route's lookup is one index probe rather than a scan over every open
- * publication. SQLite treats NULLs as distinct in a unique index, which is
- * exactly right here: every `pending` row has no hash yet and several of them
- * must be able to coexist.
+ * THE TOKEN IS NEVER STORED, only its hash, in the share row's UNIQUE
+ * `link_digest`, so the open route's lookup is one index probe. A `pending`
+ * link has no digest yet, and SQLite treats NULLs as distinct in a unique
+ * index, so several of them can coexist.
  *
  * THE CAPS ARE FLAT COLUMNS AND THE TYPE IS NESTED, with one mapping table
  * between them, because thirteen numbers read as `caps.dailyAllowance` at every
  * call site and as thirteen `cap_` columns in a schema an operator may one day
  * have to read with `sqlite3`. The mapping is the only place that knows both.
+ *
+ * One file past the usual size on purpose: the link row and its conversation
+ * counts are written together by the acceptance point's one transaction.
  */
 
+import type { DatabaseSync } from "node:sqlite";
 import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { insertShareRowInTransaction, runShareTransaction } from "../../sharing/store.js";
 import { db, optionalNumber, optionalText, type Row } from "../store/rows.js";
 import { a2aOpenLimitMet } from "./limits.js";
 import {
@@ -109,17 +114,18 @@ function capsFromRow(row: Row): A2aOpenCaps {
  * authorization-adjacent row must fail closed.
  */
 export function rowToA2aOpenPublication(row: Row): A2aOpenPublication | null {
-  const state = row.state;
+  const state = row.link_state;
   if (!isA2aOpenPublicationState(state)) {
     return null;
   }
   const suspensionReason = row.suspension_reason;
   return {
+    shareId: String(row.share_id),
     publicationId: String(row.publication_id),
     state,
     grantId: optionalText(row.grant_id),
-    tokenHash: optionalText(row.token_hash),
-    tokenRotatedAtMs: optionalNumber(row.token_rotated_at),
+    tokenHash: optionalText(row.link_digest),
+    tokenRotatedAtMs: optionalNumber(row.link_rotated_at),
     caps: capsFromRow(row),
     counters: {
       conversations: optionalNumber(row.counter_conversations) ?? 0,
@@ -141,11 +147,31 @@ export function rowToA2aOpenPublication(row: Row): A2aOpenPublication | null {
   };
 }
 
+/**
+ * The link row with the share columns it reads. The share's own `state`,
+ * `created_at` and `updated_at` are left out so the link's are the ones read.
+ */
+const SELECT_LINK = `SELECT l.*, s.share_id AS share_id, s.link_digest AS link_digest,
+                            s.link_rotated_at AS link_rotated_at, s.link_generation AS link_generation
+                       FROM share_agent_links l
+                       JOIN shares s ON s.local_id = l.share_local_id
+                      WHERE s.kind = 'agent'`;
+
 export function getA2aOpenPublication(publicationId: string): A2aOpenPublication | null {
-  const row = db().prepare("SELECT * FROM a2a_open_publications WHERE publication_id = ?").get(publicationId) as
-    | Row
-    | undefined;
+  const row = db().prepare(`${SELECT_LINK} AND l.publication_id = ?`).get(publicationId) as Row | undefined;
   return row ? rowToA2aOpenPublication(row) : null;
+}
+
+/** The public link a share id names, or null when that share is not one. */
+export function getA2aOpenPublicationByShareId(shareId: string): A2aOpenPublication | null {
+  const row = db().prepare(`${SELECT_LINK} AND s.share_id = ? AND s.role = 'owner'`).get(shareId) as Row | undefined;
+  return row ? rowToA2aOpenPublication(row) : null;
+}
+
+/** The share row's link generation for a link, for the derivation that mints its token. */
+export function getA2aOpenLinkGeneration(publicationId: string): number | null {
+  const row = db().prepare(`${SELECT_LINK} AND l.publication_id = ?`).get(publicationId) as Row | undefined;
+  return row ? Number(row.link_generation ?? 0) : null;
 }
 
 /**
@@ -159,14 +185,16 @@ export function findA2aOpenPublicationByTokenHash(tokenHash: string): A2aOpenPub
   if (!tokenHash) {
     return null;
   }
-  const row = db().prepare("SELECT * FROM a2a_open_publications WHERE token_hash = ?").get(tokenHash) as
+  // A live share only: an ended agent share is deleted, so the state is the
+  // second lock on a door the first already shut.
+  const row = db().prepare(`${SELECT_LINK} AND s.state = 'active' AND s.link_digest = ?`).get(tokenHash) as
     | Row
     | undefined;
   return row ? rowToA2aOpenPublication(row) : null;
 }
 
 export function listA2aOpenPublications(): A2aOpenPublication[] {
-  const rows = db().prepare("SELECT * FROM a2a_open_publications ORDER BY created_at ASC").all() as Row[];
+  const rows = db().prepare(`${SELECT_LINK} ORDER BY l.created_at ASC`).all() as Row[];
   return rows.flatMap((row) => {
     const open = rowToA2aOpenPublication(row);
     return open ? [open] : [];
@@ -181,8 +209,20 @@ export function listA2aOpenPublications(): A2aOpenPublication[] {
  * check, so the state is a label on a thing that is already inert rather than
  * the only thing standing between a stranger and an agent.
  */
+/** The share row a public link is, as the lifecycle mints it (this instance owns every one). */
+export type A2aOpenShareRow = {
+  shareId: string;
+  /** The publication's display name, or the agent id: what the page lists. */
+  name: string;
+  agentId: string;
+  ownerKeyId: string;
+  ownerPublicKey: string;
+  ownerAddress: string;
+};
+
 export async function createPendingA2aOpenPublication(params: {
   publicationId: string;
+  share: A2aOpenShareRow;
   caps: A2aOpenCaps;
   originAllowlist?: readonly string[];
   visitorNotice?: string;
@@ -193,15 +233,39 @@ export async function createPendingA2aOpenPublication(params: {
   // A null cap is written as SQL NULL, which is how "no limit" survives a
   // restart. Only the three business limits can be null; a guard is a number.
   const capValues = A2A_OPEN_CAP_KEYS.map((key) => params.caps[key]);
-  await runPlayerOneDbWrite(() =>
-    db()
+  // The share row and its link in one transaction: neither exists without the other.
+  await runShareTransaction((database) => {
+    insertShareRowInTransaction(database, {
+      localId: params.share.shareId,
+      shareId: params.share.shareId,
+      kind: "agent",
+      role: "owner",
+      state: "active",
+      name: params.share.name,
+      localSessionKey: null,
+      askedFromSessionKey: null,
+      agentId: params.share.agentId,
+      linkDigest: null,
+      // A public link does not expire (D14); its retention window is a term.
+      expiresAt: null,
+      selfParticipantId: null,
+      ownerParticipantId: null,
+      ownerKeyId: params.share.ownerKeyId,
+      ownerPublicKey: params.share.ownerPublicKey,
+      ownerAddress: params.share.ownerAddress,
+      claimedSender: null,
+      requestId: null,
+      now,
+    });
+    database
       .prepare(
-        `INSERT INTO a2a_open_publications
-           (publication_id, state, origin_allowlist_json, visitor_notice, restore_withheld_tools,
+        `INSERT INTO share_agent_links
+           (share_local_id, publication_id, link_state, origin_allowlist_json, visitor_notice, restore_withheld_tools,
             ${capColumns.join(", ")}, created_at, updated_at)
-         VALUES (?, 'pending', ?, ?, 0, ${capColumns.map(() => "?").join(", ")}, ?, ?)`,
+         VALUES (?, ?, 'pending', ?, ?, 0, ${capColumns.map(() => "?").join(", ")}, ?, ?)`,
       )
       .run(
+        params.share.shareId,
         params.publicationId,
         params.originAllowlist && params.originAllowlist.length > 0
           ? JSON.stringify([...params.originAllowlist])
@@ -210,13 +274,27 @@ export async function createPendingA2aOpenPublication(params: {
         ...capValues,
         now,
         now,
-      ),
-  );
+      );
+  });
   const created = getA2aOpenPublication(params.publicationId);
   if (!created) {
     throw new Error("a2a open publication was inserted and could not be read back");
   }
   return created;
+}
+
+/**
+ * Bump the share row's revision for a link, in the caller's transaction: every
+ * write the page shows moves it (the counters do not, which is why they are
+ * written without this).
+ */
+function bumpShareRev(database: DatabaseSync, publicationId: string, now: number): void {
+  database
+    .prepare(
+      `UPDATE shares SET rev = rev + 1, updated_at = ?
+        WHERE local_id = (SELECT share_local_id FROM share_agent_links WHERE publication_id = ?)`,
+    )
+    .run(now, publicationId);
 }
 
 /**
@@ -233,16 +311,25 @@ export async function markA2aOpenPublicationOpen(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runPlayerOneDbWrite(() =>
-    db()
+  await runShareTransaction((database) => {
+    const moved = database
       .prepare(
-        `UPDATE a2a_open_publications
-            SET state = 'open', grant_id = ?, token_hash = ?, opened_at = ?, updated_at = ?,
+        `UPDATE share_agent_links
+            SET link_state = 'open', grant_id = ?, opened_at = ?, updated_at = ?,
                 suspension_reason = NULL, suspended_at = NULL
-          WHERE publication_id = ? AND state = 'pending'`,
+          WHERE publication_id = ? AND link_state = 'pending'`,
       )
-      .run(params.grantId, params.tokenHash, now, now, params.publicationId),
-  );
+      .run(params.grantId, now, now, params.publicationId);
+    if (Number(moved.changes ?? 0) !== 1) {
+      return;
+    }
+    database
+      .prepare(
+        `UPDATE shares SET link_digest = ?, rev = rev + 1, updated_at = ?
+          WHERE local_id = (SELECT share_local_id FROM share_agent_links WHERE publication_id = ?)`,
+      )
+      .run(params.tokenHash, now, params.publicationId);
+  });
   const open = getA2aOpenPublication(params.publicationId);
   // CHECK THE WRITE LANDED, not that the row reads `open`. Two opens racing
   // each other both pass the `pending` check, so the loser's UPDATE matches
@@ -264,17 +351,21 @@ export async function markA2aOpenPublicationOpen(params: {
 export async function rotateA2aOpenPublicationTokenHash(params: {
   publicationId: string;
   tokenHash: string;
+  /** The share row's new link generation, when the token is derived from it. */
+  linkGeneration?: number;
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
   await runPlayerOneDbWrite(() =>
     db()
       .prepare(
-        `UPDATE a2a_open_publications
-            SET token_hash = ?, token_rotated_at = ?, updated_at = ?
-          WHERE publication_id = ? AND state IN ('open', 'suspended')`,
+        `UPDATE shares
+            SET link_digest = ?, link_rotated_at = ?, link_generation = COALESCE(?, link_generation),
+                rev = rev + 1, updated_at = ?
+          WHERE local_id = (SELECT share_local_id FROM share_agent_links
+                             WHERE publication_id = ? AND link_state IN ('open', 'suspended'))`,
       )
-      .run(params.tokenHash, now, now, params.publicationId),
+      .run(params.tokenHash, now, params.linkGeneration ?? null, now, params.publicationId),
   );
   return getA2aOpenPublication(params.publicationId);
 }
@@ -316,11 +407,10 @@ export async function updateA2aOpenPublicationSettings(params: {
   }
   assignments.push("updated_at = ?");
   values.push(now, params.publicationId);
-  await runPlayerOneDbWrite(() =>
-    db()
-      .prepare(`UPDATE a2a_open_publications SET ${assignments.join(", ")} WHERE publication_id = ?`)
-      .run(...values),
-  );
+  await runShareTransaction((database) => {
+    database.prepare(`UPDATE share_agent_links SET ${assignments.join(", ")} WHERE publication_id = ?`).run(...values);
+    bumpShareRev(database, params.publicationId, now);
+  });
   return getA2aOpenPublication(params.publicationId);
 }
 
@@ -337,15 +427,16 @@ export async function suspendA2aOpenPublication(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runPlayerOneDbWrite(() =>
-    db()
+  await runShareTransaction((database) => {
+    database
       .prepare(
-        `UPDATE a2a_open_publications
-            SET state = 'suspended', suspension_reason = ?, suspended_at = ?, updated_at = ?
-          WHERE publication_id = ? AND state = 'open'`,
+        `UPDATE share_agent_links
+            SET link_state = 'suspended', suspension_reason = ?, suspended_at = ?, updated_at = ?
+          WHERE publication_id = ? AND link_state = 'open'`,
       )
-      .run(params.reason, now, now, params.publicationId),
-  );
+      .run(params.reason, now, now, params.publicationId);
+    bumpShareRev(database, params.publicationId, now);
+  });
   return getA2aOpenPublication(params.publicationId);
 }
 
@@ -354,15 +445,16 @@ export async function resumeA2aOpenPublication(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runPlayerOneDbWrite(() =>
-    db()
+  await runShareTransaction((database) => {
+    database
       .prepare(
-        `UPDATE a2a_open_publications
-            SET state = 'open', suspension_reason = NULL, suspended_at = NULL, updated_at = ?
-          WHERE publication_id = ? AND state = 'suspended'`,
+        `UPDATE share_agent_links
+            SET link_state = 'open', suspension_reason = NULL, suspended_at = NULL, updated_at = ?
+          WHERE publication_id = ? AND link_state = 'suspended'`,
       )
-      .run(now, params.publicationId),
-  );
+      .run(now, params.publicationId);
+    bumpShareRev(database, params.publicationId, now);
+  });
   const open = getA2aOpenPublication(params.publicationId);
   return open?.state === "open" ? open : null;
 }
@@ -371,8 +463,14 @@ export async function deleteA2aOpenPublication(publicationId: string): Promise<b
   if (!getA2aOpenPublication(publicationId)) {
     return false;
   }
+  // The share row goes, and its link and conversations cascade with it.
   await runPlayerOneDbWrite(() =>
-    db().prepare("DELETE FROM a2a_open_publications WHERE publication_id = ?").run(publicationId),
+    db()
+      .prepare(
+        `DELETE FROM shares WHERE kind = 'agent'
+            AND local_id = (SELECT share_local_id FROM share_agent_links WHERE publication_id = ?)`,
+      )
+      .run(publicationId),
   );
   return true;
 }
@@ -400,7 +498,7 @@ export async function addA2aOpenPublicationRefusals(params: {
   await runPlayerOneDbWrite(() =>
     db()
       .prepare(
-        `UPDATE a2a_open_publications
+        `UPDATE share_agent_links
             SET counter_refusals = counter_refusals + ?, last_refusal_reason = ?, last_refusal_at = ?, updated_at = ?
           WHERE publication_id = ?`,
       )
@@ -446,7 +544,7 @@ function rowToA2aOpenConversation(row: Row): A2aOpenConversation {
 }
 
 export function getA2aOpenConversation(contextKey: string): A2aOpenConversation | null {
-  const row = db().prepare("SELECT * FROM a2a_open_conversations WHERE context_key = ?").get(contextKey) as
+  const row = db().prepare("SELECT * FROM share_agent_conversations WHERE context_key = ?").get(contextKey) as
     | Row
     | undefined;
   return row ? rowToA2aOpenConversation(row) : null;
@@ -546,7 +644,7 @@ function decideAndCountA2aOpenTurn(
   // The visitor key goes in with the row and nowhere else: the update arm leaves it.
   db()
     .prepare(
-      `INSERT INTO a2a_open_conversations
+      `INSERT INTO share_agent_conversations
          (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at, visitor_key)
        VALUES (?, ?, 1, ?, ?, ?, ?, ?)
        ON CONFLICT(context_key) DO UPDATE SET
@@ -559,7 +657,7 @@ function decideAndCountA2aOpenTurn(
   const newConversation = conversation ? 0 : 1;
   db()
     .prepare(
-      `UPDATE a2a_open_publications
+      `UPDATE share_agent_links
           SET counter_turns_used = ?, counter_conversations = ?, allowance_window_started_at = ?, updated_at = ?
         WHERE publication_id = ?`,
     )
@@ -586,7 +684,7 @@ function decideAndCountA2aOpenTurn(
  * declared visitor id is shared by that visitor's conversations, so it goes
  * only with the last of them (`conversation/contact-cleanup.ts`).
  *
- * One probe of `idx_a2a_open_conversations_visitor`, joined to each match's
+ * One probe of `idx_share_agent_conversations_visitor`, joined to each match's
  * conversation row by primary key.
  */
 export function hasOtherLiveA2aOpenVisitorConversation(params: {
@@ -597,7 +695,7 @@ export function hasOtherLiveA2aOpenVisitorConversation(params: {
   return (
     db()
       .prepare(
-        `SELECT 1 FROM a2a_open_conversations o
+        `SELECT 1 FROM share_agent_conversations o
            JOIN a2a_contexts c ON c.context_key = o.context_key
           WHERE o.publication_id = ? AND o.visitor_key = ?
             AND c.state = 'active' AND c.local_session_key != ?
@@ -616,7 +714,7 @@ export function hasOtherLiveA2aOpenVisitorConversation(params: {
  */
 export async function deleteA2aOpenConversations(publicationId: string): Promise<number> {
   const result = await runPlayerOneDbWrite(() =>
-    db().prepare("DELETE FROM a2a_open_conversations WHERE publication_id = ?").run(publicationId),
+    db().prepare("DELETE FROM share_agent_conversations WHERE publication_id = ?").run(publicationId),
   );
   return Number((result as { changes?: number } | undefined)?.changes ?? 0);
 }

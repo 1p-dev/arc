@@ -35,6 +35,7 @@ import {
   startRoomTestHarness,
   type RoomConnection,
   type RoomTestHarness,
+  testChatShareRow,
 } from "./room.test-helpers.js";
 import { getA2aChatInvite, insertA2aChatInvite, revokeA2aChatInvite } from "./store.js";
 
@@ -347,16 +348,19 @@ describe("a join that is refused", () => {
   it("refuses when the invited chat is gone, and does not make it again", async () => {
     const gone = `agent:${ROOM_AGENT}:a2a:00000000deadbeef`;
     const token = "g".repeat(43);
-    await insertA2aChatInvite({
-      inviteId: "inv_gone",
-      tokenDigest: createHash("sha256").update(token).digest("hex"),
-      localSessionKey: gone,
-      publicationId: room.publicationId,
-      uses: 0,
-      expiresAtMs: NOW + DAY_MS,
-      createdAtMs: NOW,
-      updatedAtMs: NOW,
-    });
+    await insertA2aChatInvite(
+      {
+        inviteId: "inv_gone",
+        tokenDigest: createHash("sha256").update(token).digest("hex"),
+        localSessionKey: gone,
+        publicationId: room.publicationId,
+        uses: 0,
+        expiresAtMs: NOW + DAY_MS,
+        createdAtMs: NOW,
+        updatedAtMs: NOW,
+      },
+      testChatShareRow(),
+    );
     const before = contextCount();
     expect(await join(await room.connect(), token)).toMatchObject({ ok: false, reason: "join_chat_gone" });
     expect(contextCount()).toBe(before);

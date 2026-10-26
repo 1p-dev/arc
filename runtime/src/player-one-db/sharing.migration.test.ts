@@ -11,10 +11,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
+import { SHARE_KIND_TABLE_NAMES } from "./share-kinds-schema.js";
 import { SHARE_TABLE_NAMES } from "./share-schema.js";
 
-// Children first, so a drop never trips a reference.
-const DROP_ORDER = SHARE_TABLE_NAMES.toReversed();
+// Children first, so a drop never trips a reference: the share kinds' tables
+// (schema 58) hang off `shares` and go before it.
+const DROP_ORDER = [...SHARE_KIND_TABLE_NAMES, ...SHARE_TABLE_NAMES.toReversed()];
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
@@ -31,9 +33,8 @@ function seedPreviousVersion(db: DatabaseSync): void {
     String(PLAYER_ONE_DB_SCHEMA_VERSION - 1),
   );
   db.prepare(
-    `INSERT INTO a2a_chat_invites
-       (invite_id, token_digest, local_session_key, publication_id, max_uses, uses, expires_at, created_at, updated_at)
-     VALUES ('inv-1', 'digest-1', 'agent:general:dashboard:one', 'pub-1', NULL, 0, 99, 1, 2)`,
+    `INSERT INTO a2a_published_agents (publication_id, host_peer_id, host_agent_id, created_at, updated_at)
+     VALUES ('pub-1', 'peer-1', 'general', 1, 2)`,
   ).run();
 }
 
@@ -80,11 +81,11 @@ describe("adding the sharing tables to a database that was already running", () 
       for (const table of SHARE_TABLE_NAMES) {
         expect(tableNames(db), table).not.toContain(table);
       }
-      const before = db.prepare("SELECT * FROM a2a_chat_invites WHERE invite_id = 'inv-1'").get();
+      const before = db.prepare("SELECT * FROM a2a_published_agents WHERE publication_id = 'pub-1'").get();
 
       migratePlayerOneDb(db);
 
-      expect(db.prepare("SELECT * FROM a2a_chat_invites WHERE invite_id = 'inv-1'").get()).toEqual(before);
+      expect(db.prepare("SELECT * FROM a2a_published_agents WHERE publication_id = 'pub-1'").get()).toEqual(before);
       for (const table of SHARE_TABLE_NAMES) {
         expect(tableNames(db), table).toContain(table);
       }

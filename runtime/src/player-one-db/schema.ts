@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { dropReappearedFoldedA2aTables } from "../a2a/open/fold-drop.js";
 import {
   LEGACY_META_TABLE,
   LEGACY_MIGRATION_MARKER_PREFIX,
@@ -18,6 +19,7 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
@@ -52,6 +54,10 @@ const A2A_TASK_DELIVERY_SCHEMA_VERSION = A2A_CONTENT_GRANTS_SCHEMA_VERSION + 1;
  * nullable, null means unlimited, and null is what a link opens with. The
  * previous version created all three `NOT NULL`, so a database that already ran
  * it refuses every open with a raw constraint error.
+ *
+ * This and A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION stay as links of the chain only:
+ * the open publication table they shaped was folded into the share store at
+ * SHARE_KINDS_FOLD_SCHEMA_VERSION, and its ensure functions went with it.
  */
 const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION + 1;
 /**
@@ -118,7 +124,17 @@ const A2A_LATE_SENDS_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION + 1;
  * existing row is touched. Chained after the late sends, never a literal.
  */
 const SHARING_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SHARING_SCHEMA_VERSION;
+/**
+ * Public links and chat invites fold into the share store (planning/shared-documents
+ * D13): the kinds' own tables (`ensureShareKindTables` in `share-kinds-schema.ts`)
+ * and the rollback check that drops the three retired tables again if an older
+ * image recreated them (`dropReappearedFoldedA2aTables`). The first drop is the
+ * migration runner's (`migrations/2026-10-26-share-kinds-fold.ts`), because only
+ * its marker tells a roll-forward from a first boot: this file stamps its version
+ * on every boot, older images included. Chained off core's 57, never a literal.
+ */
+const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -553,8 +569,8 @@ function ensureA2aPairingSasColumns(db: DatabaseSync): void {
  * none of it did, and a boot after a crash does the whole of it again. The
  * DELETE is first inside the transaction as well, which costs nothing and keeps
  * the order right for a reader who takes the transaction away. Not nested: the
- * runner calls this outside any transaction, as it calls
- * `ensureA2aOpenPublications`, whose shape this follows.
+ * runner calls this outside any transaction, as it called the retired open
+ * publication rebuild, whose shape this followed.
  *
  * Grants, peers, publications and imports are not touched by this migration or
  * by wire 4 at all.
@@ -723,192 +739,6 @@ function ensureA2aShareProfileColumns(db: DatabaseSync): void {
  * row, so re-opening mints a fresh grant and a fresh token rather than reviving
  * an approval a person ended.
  */
-/**
- * Drop NOT NULL from the three caps an operator chooses, on a database that
- * already has the older shape.
- *
- * SQLite cannot alter a column's nullability, so this is the rename-create-copy
- * rebuild, and it is written this way for one reason: **the table's shape has
- * exactly one definition**, the `CREATE TABLE` below. A rebuild that spelled
- * twenty-eight columns a second time would be a copy that goes stale the first
- * time a later migration adds one, and the copy is the one that would survive.
- * So the old table is renamed OUT of the way, the one definition creates the
- * new one, and the rows are copied back with `SELECT *` -- safe here precisely
- * because both tables were created by the same statement in the same build, so
- * their column order cannot differ.
- *
- * Runs only when a column that should be nullable is not, so it is a no-op on a
- * fresh database and on every boot after the first, and it leaves no temporary
- * table behind on the path that does nothing.
- */
-const A2A_OPEN_REBUILD_TABLE = "a2a_open_publications_pre_nullable_limits";
-
-function a2aOpenLimitsNeedRebuild(db: DatabaseSync): boolean {
-  const columns = db.prepare("PRAGMA table_info(a2a_open_publications)").all() as Array<{
-    name: string;
-    notnull: number;
-  }>;
-  if (columns.length === 0) {
-    // No table yet: the CREATE below makes it with the right shape.
-    return false;
-  }
-  const mustBeNullable = new Set(["cap_turns_per_conversation", "cap_daily_allowance", "cap_retention_days"]);
-  return columns.some((column) => mustBeNullable.has(column.name) && column.notnull === 1);
-}
-
-function ensureA2aOpenPublications(db: DatabaseSync): void {
-  // ALL FOUR STEPS IN ONE TRANSACTION, or a crash between them leaves an
-  // instance with its open publications in a table called
-  // `..._pre_nullable_limits` and nothing pointing at it -- which no later boot
-  // would repair, because the check above would find no table and do nothing.
-  // `BEGIN IMMEDIATE` is the spelling the rest of this file uses.
-  const rebuilding = a2aOpenLimitsNeedRebuild(db);
-  if (rebuilding) {
-    db.exec("BEGIN IMMEDIATE");
-  }
-  try {
-    if (rebuilding) {
-      // Rename the old-shaped table OUT of the way so the one definition below
-      // builds the new shape rather than finding the old one. The only index on
-      // this table is the implicit UNIQUE autoindex on `token_hash`, which
-      // travels with it under a generated name, so nothing collides with the
-      // index the new table makes for itself. An explicit index here would
-      // need dropping first, which is why this comment exists.
-      db.exec(`ALTER TABLE a2a_open_publications RENAME TO ${A2A_OPEN_REBUILD_TABLE}`);
-    }
-    ensureA2aOpenTables(db);
-    if (rebuilding) {
-      // `SELECT *` is safe here and nowhere else: both tables were created by
-      // the same statement in the same build, so their column order cannot
-      // differ. Naming twenty-eight columns would be the copy that goes stale.
-      db.exec(`
-        INSERT INTO a2a_open_publications SELECT * FROM ${A2A_OPEN_REBUILD_TABLE};
-        DROP TABLE ${A2A_OPEN_REBUILD_TABLE};
-      `);
-      db.exec("COMMIT");
-    }
-  } catch (error) {
-    if (rebuilding) {
-      db.exec("ROLLBACK");
-    }
-    throw error;
-  }
-}
-
-/** The ONE definition of both open tables and their indexes. */
-function ensureA2aOpenTables(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS a2a_open_publications (
-      publication_id                         TEXT PRIMARY KEY,
-      state                                  TEXT NOT NULL CHECK (state IN ('pending', 'open', 'suspended')),
-      -- The @open grant, once a person has confirmed. NULL while pending,
-      -- which is what makes a proposal admit nobody.
-      grant_id                               TEXT,
-      -- SHA-256 of the open token, hex. Never the token.
-      token_hash                             TEXT UNIQUE,
-      token_rotated_at                       INTEGER,
-      -- NULLABLE, AND NULL MEANS UNLIMITED. This and the two below are the
-      -- three the operator CHOOSES (ruling, 2026-09-20); the guards under them
-      -- are abuse protection and stay NOT NULL, because a public endpoint with
-      -- no flood guard at all is not a choice anybody should be able to make by
-      -- passing a null. a2a/open/limits.ts owns the question "is a limit set"
-      -- (no backticks in here: this comment lives inside a template literal).
-      cap_turns_per_conversation             INTEGER,
-      cap_turns_per_minute_conversation      INTEGER NOT NULL,
-      cap_new_conversations_per_hour_address INTEGER NOT NULL,
-      cap_concurrent_conversations           INTEGER NOT NULL,
-      cap_new_conversations_per_minute       INTEGER NOT NULL,
-      cap_turns_per_minute                   INTEGER NOT NULL,
-      cap_concurrent_streams                 INTEGER NOT NULL,
-      cap_concurrent_streams_per_address     INTEGER NOT NULL,
-      cap_round_trip_ceiling                 INTEGER NOT NULL,
-      cap_stream_deadline_ms                 INTEGER NOT NULL,
-      cap_daily_allowance                    INTEGER,
-      cap_retention_days                     INTEGER,
-      -- Web origins a browser request must arrive from, as a JSON array. NULL
-      -- or empty means any: it is a misconfiguration guard, not a cost control.
-      origin_allowlist_json                  TEXT,
-      -- One line of the operator's own words, carried to a refused visitor.
-      visitor_notice                         TEXT,
-      -- Whether the tools an open turn is denied by default are restored.
-      restore_withheld_tools                 INTEGER NOT NULL DEFAULT 0 CHECK (restore_withheld_tools IN (0, 1)),
-      suspension_reason                      TEXT,
-      suspended_at                           INTEGER,
-      -- The rolling twenty-four hours runs from FIRST USE, not from midnight:
-      -- a shared boundary invites everybody who was refused back at once.
-      allowance_window_started_at            INTEGER,
-      counter_conversations                  INTEGER NOT NULL DEFAULT 0 CHECK (counter_conversations >= 0),
-      counter_turns_used                     INTEGER NOT NULL DEFAULT 0 CHECK (counter_turns_used >= 0),
-      counter_refusals                       INTEGER NOT NULL DEFAULT 0 CHECK (counter_refusals >= 0),
-      last_refusal_reason                    TEXT,
-      last_refusal_at                        INTEGER,
-      opened_at                              INTEGER,
-      created_at                             INTEGER NOT NULL,
-      updated_at                             INTEGER NOT NULL
-    );
-
-    -- ONE OPEN CONVERSATION, AND THE ONE COUNT THAT MUST SURVIVE A RESTART.
-    --
-    -- The conversation is the PRIMARY cap bucket: it is the per-visitor token an
-    -- open publication already has, and keying on the address alone rate limits
-    -- addresses behind carrier-grade NAT three times as often as anything else
-    -- while their bot rate is identical.
-    --
-    -- turns_used is durable for the same reason a2a_contexts.chain_hop is. An
-    -- open conversation has no local human in it, so nothing ever resets its
-    -- causal chain: count the turns in memory and a visitor takes 20, survives a
-    -- gateway restart, takes 20 more, and crosses TEAM_CHAT_MAX_CAUSAL_HOPS --
-    -- which is the silent death the derived per-conversation ceiling exists to
-    -- prevent. A ceiling pinned against a counter that forgets is not a ceiling.
-    --
-    -- A TABLE OF ITS OWN rather than a column on a2a_contexts, because paired
-    -- conversations do not need it and that store has its own owner. The key is
-    -- the context key the correlation module already mints, <grantId>:<peerId>,
-    -- so nothing new has to agree about what identifies a conversation.
-    --
-    -- The per-MINUTE rate is deliberately not here: a window that resets when the
-    -- process does is honest for a rate and wrong for a lifetime count.
-    CREATE TABLE IF NOT EXISTS a2a_open_conversations (
-      context_key    TEXT PRIMARY KEY,
-      publication_id TEXT NOT NULL,
-      turns_used     INTEGER NOT NULL DEFAULT 0 CHECK (turns_used >= 0),
-      first_turn_at  INTEGER,
-      last_turn_at   INTEGER,
-      created_at     INTEGER NOT NULL,
-      updated_at     INTEGER NOT NULL,
-      -- See ensureA2aOpenConversationVisitorKey.
-      visitor_key    TEXT
-    );
-
-    -- For the per-publication concurrent-conversation cap, which counts rows.
-    CREATE INDEX IF NOT EXISTS idx_a2a_open_conversations_publication
-      ON a2a_open_conversations(publication_id, updated_at);
-  `);
-}
-
-/**
- * The key a public-link visitor's contact is filed under, when the caller
- * declared a visitor id (`a2a/open/visitor-declaration.ts`): the keyed digest
- * marked `v.`, never the id. Bound when the conversation is first counted and
- * never changed. Nullable, because a caller that declares nothing is keyed by
- * its conversation as before, and every row written before this column is one.
- *
- * Indexed for the contact cleanup's one question, whether the visitor has
- * another live conversation on the publication, and only over the rows that
- * have a key.
- */
-function ensureA2aOpenConversationVisitorKey(db: DatabaseSync): void {
-  const columns = db.prepare("PRAGMA table_info(a2a_open_conversations)").all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "visitor_key")) {
-    db.exec("ALTER TABLE a2a_open_conversations ADD COLUMN visitor_key TEXT");
-  }
-  db.exec(`
-    CREATE INDEX IF NOT EXISTS idx_a2a_open_conversations_visitor
-      ON a2a_open_conversations(publication_id, visitor_key)
-      WHERE visitor_key IS NOT NULL;
-  `);
-}
-
 function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "project_id")) {
@@ -1046,43 +876,6 @@ function ensureA2aLateSendColumns(db: DatabaseSync): void {
       ON a2a_contexts(late_mark_at) WHERE late_mark_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_a2a_contexts_pull_owed
       ON a2a_contexts(pull_owed_at) WHERE pull_owed_at IS NOT NULL;
-  `);
-}
-
-/**
- * An invitation to join one hosted chat, the team room's door.
- *
- * `token_digest` is the SHA-256 hex of the token and the token is NEVER stored,
- * for the reason `a2a/open/visitor-ids.ts` gives for a visitor's conversation
- * id: the token is a bearer value, so a backup, a support dump or 1p.db on the
- * PVC holding it in the clear would be a way into every room it opens. The
- * digest is what a join is looked up by, so it is UNIQUE.
- *
- * It opens nothing by itself. A join is admitted only on a live grant of the
- * SAME publication (`a2a/invites/join-host.ts`), so an invite places an already
- * granted conversation in this chat and never grants access to the agent.
- *
- * `max_uses` NULL is unlimited within the expiry; `uses` counts the joins it
- * admitted and is raised by one conditional UPDATE, so two joins racing for the
- * last use cannot both have it. `revoked_at` is terminal.
- */
-function ensureA2aChatInviteTable(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS a2a_chat_invites (
-      invite_id         TEXT PRIMARY KEY,
-      token_digest      TEXT NOT NULL UNIQUE,
-      local_session_key TEXT NOT NULL,
-      publication_id    TEXT NOT NULL,
-      max_uses          INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
-      uses              INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0),
-      revoked_at        INTEGER,
-      expires_at        INTEGER NOT NULL,
-      created_at        INTEGER NOT NULL,
-      updated_at        INTEGER NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_a2a_chat_invites_session
-      ON a2a_chat_invites(local_session_key, created_at);
   `);
 }
 
@@ -2709,10 +2502,9 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureA2aLateSendColumns(db);
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
-  ensureA2aOpenPublications(db);
-  ensureA2aOpenConversationVisitorKey(db);
-  ensureA2aChatInviteTable(db);
   ensureShareTables(db);
+  ensureShareKindTables(db);
+  dropReappearedFoldedA2aTables(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);

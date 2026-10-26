@@ -181,8 +181,10 @@ async function sendAsTask(request: SendMessageRequest, grantId = link.grantId): 
 function everythingStored(): string {
   const contexts = db().prepare("SELECT * FROM a2a_contexts").all();
   const tasks = db().prepare("SELECT * FROM a2a_tasks").all();
-  const counted = db().prepare("SELECT context_key, turns_used FROM a2a_open_conversations ORDER BY context_key").all();
-  const spent = db().prepare("SELECT counter_turns_used, counter_conversations FROM a2a_open_publications").all();
+  const counted = db()
+    .prepare("SELECT context_key, turns_used FROM share_agent_conversations ORDER BY context_key")
+    .all();
+  const spent = db().prepare("SELECT counter_turns_used, counter_conversations FROM share_agent_links").all();
   return JSON.stringify({ contexts, tasks, counted, spent });
 }
 
@@ -749,7 +751,7 @@ describe("a declared visitor id is a contact key, never authority", () => {
   it("never writes the id down, anywhere", async () => {
     await sendAsTask(send({ metadata: as(RETURNING) }));
     const playerOneDb = JSON.stringify(
-      ["a2a_contexts", "a2a_tasks", "a2a_open_conversations", "a2a_open_publications"].map((table) =>
+      ["a2a_contexts", "a2a_tasks", "share_agent_conversations", "share_agent_links", "shares"].map((table) =>
         db().prepare(`SELECT * FROM ${table}`).all(),
       ),
     );

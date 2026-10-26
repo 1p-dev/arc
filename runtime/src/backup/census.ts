@@ -572,11 +572,8 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "a2a_grants", { owner: "instance" }, "A2A grants; domain-bound."),
   table("1p.db", "a2a_content_grants", { owner: "instance" }, "A2A content grants; domain-bound."),
   table("1p.db", "a2a_contexts", { owner: "instance" }, "A2A conversation contexts; domain-bound."),
-  table("1p.db", "a2a_chat_invites", { owner: "instance" }, "A2A chat invites; domain-bound."),
   table("1p.db", "a2a_imported_agents", { owner: "instance" }, "Agents imported from peers; domain-bound."),
   table("1p.db", "a2a_published_agents", { owner: "instance" }, "Agents published to peers; domain-bound."),
-  table("1p.db", "a2a_open_conversations", { owner: "instance" }, "Open A2A conversations; domain-bound."),
-  table("1p.db", "a2a_open_publications", { owner: "instance" }, "Open A2A publications; domain-bound."),
   table("1p.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
   table("1p.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
   table("1p.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
@@ -600,6 +597,16 @@ export const CENSUS: readonly CensusEntry[] = [
     "Who may wake each share chat (Always) and what waits there.",
   ),
   table("1p.db", "share_chat_budget", { owner: "leave" }, "Per-chat remote wake counters, a running budget."),
+  // The share kinds' own tables (schema 58, the fold of public links and chat
+  // invites): domain-bound like the share rows they hang off.
+  table("1p.db", "share_agent_links", { owner: "instance" }, "Public links' terms and counters; domain-bound."),
+  table(
+    "1p.db",
+    "share_agent_conversations",
+    { owner: "instance" },
+    "Public-link conversations and their turn counts; domain-bound.",
+  ),
+  table("1p.db", "share_rooms", { owner: "instance" }, "Chat invites' rooms and use counts; domain-bound."),
   table("1p.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
   table("1p.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
   table("1p.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),

@@ -204,11 +204,11 @@ async function fireRefusals(own: Task, foreign?: Task): Promise<void> {
 
 /** Every conversation's durable turn count, smallest first, read off the table. */
 const turnsOf = (): number[] =>
-  (db().prepare("SELECT turns_used FROM a2a_open_conversations").all() as Array<{ turns_used: number }>)
+  (db().prepare("SELECT turns_used FROM share_agent_conversations").all() as Array<{ turns_used: number }>)
     .map((row) => row.turns_used)
     .toSorted((a, b) => a - b);
 
-const countOf = (table: "a2a_contexts" | "a2a_tasks" | "a2a_open_conversations"): number =>
+const countOf = (table: "a2a_contexts" | "a2a_tasks" | "share_agent_conversations"): number =>
   (db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
 async function firstFrame(frames: AsyncGenerator<StreamResponse, void, undefined>): Promise<Record<string, unknown>> {
@@ -312,14 +312,14 @@ describe("the operator's own daily allowance, across every visitor", () => {
     await fireRefusals(a);
     clock += 60_000;
     await accepted();
-    const before = { contexts: countOf("a2a_contexts"), counted: countOf("a2a_open_conversations") };
+    const before = { contexts: countOf("a2a_contexts"), counted: countOf("share_agent_conversations") };
 
     // A stranger's first message, with the allowance spent.
     const refused = await refusedPolitely();
     expect(refused.reason).toBe("daily_allowance");
     // NOTHING WAS OPENED FOR IT, so there is no conversation to name.
     expect(refused.contextId).toBe("");
-    expect({ contexts: countOf("a2a_contexts"), counted: countOf("a2a_open_conversations") }).toEqual(before);
+    expect({ contexts: countOf("a2a_contexts"), counted: countOf("share_agent_conversations") }).toEqual(before);
     expect(getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed).toBe(2);
 
     // ROLLING FROM FIRST USE, not from the last turn and not from the refusal.

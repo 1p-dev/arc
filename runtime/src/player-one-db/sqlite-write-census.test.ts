@@ -472,6 +472,22 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // refusal on a public endpoint is a denial-of-service surface and a timing
   // distinguisher that tells a stranger their token is real.
   "a2a/open/store.ts": { store: "1p.db", route: "slot" },
+  // The fold of public links and chat invites into the share store (schema
+  // 58): the one-time drop of the retired tables and its rollback check, run
+  // by the migration runner inside its own transaction and by
+  // migratePlayerOneDb at boot, before any handler exists; and the two revoke
+  // statements, run through the slot by the grant and context stores and
+  // inside that transaction by the drop.
+  "a2a/open/fold-drop.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "boot-time only: the migration runner's transaction and migratePlayerOneDb's rollback check drop the three retired tables and revoke the @open grants their rows name, before any handler or run exists.",
+  },
+  "a2a/store/revoke-statements.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "two statements on a connection the caller holds: grants.ts and contexts.ts run them through the write slot, and the fold's drop inside the migration runner's transaction.",
+  },
   // The sharing store (planning/shared-documents): every write on the slot, a
   // multi-row change in one BEGIN IMMEDIATE, as the A2A stores do.
   "sharing/store.ts": { store: "1p.db", route: "slot" },
@@ -482,6 +498,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
+  "player-one-db/share-kinds-schema.ts": { store: "1p.db", route: "sync" },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",

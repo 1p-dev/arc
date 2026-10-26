@@ -64,7 +64,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     // case stay green. The durable claim is that the count is IN THE TABLE, so
     // that is what is read.
     const stored = getPlayerOneDb()
-      .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
+      .prepare("SELECT turns_used FROM share_agent_conversations WHERE context_key = ?")
       .get(contextKey) as { turns_used?: number } | undefined;
     expect(stored?.turns_used).toBe(3);
 
@@ -77,7 +77,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
       conversationTurnsUsed: 4,
     });
     const afterRestart = getPlayerOneDb()
-      .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
+      .prepare("SELECT turns_used FROM share_agent_conversations WHERE context_key = ?")
       .get(contextKey) as { turns_used?: number } | undefined;
     expect(afterRestart?.turns_used).toBe(4);
   });
@@ -225,7 +225,7 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
     // makes the move match nothing, exactly as a concurrent close would, and
     // deterministically.
     getPlayerOneDb().exec(`CREATE TEMP TRIGGER a2a_open_move_matches_nothing
-      BEFORE UPDATE OF state ON a2a_open_publications WHEN NEW.state = 'open'
+      BEFORE UPDATE OF link_state ON share_agent_links WHEN NEW.link_state = 'open'
       BEGIN SELECT RAISE(IGNORE); END`);
     try {
       const refused = await createOpenPublication({
@@ -305,7 +305,7 @@ describe("A9 -- the open arm wears the belt the paired arm wears", () => {
     // did, admission would hand chunk B an `admitted` saying `@open` while its
     // grant belongs to an approval somebody gave a named peer.
     getPlayerOneDb()
-      .prepare("UPDATE a2a_open_publications SET grant_id = ? WHERE publication_id = ?")
+      .prepare("UPDATE share_agent_links SET grant_id = ? WHERE publication_id = ?")
       .run(paired.grantId, harness.publicationId);
 
     const result = await admitOpenA2aRequest({ token });
@@ -322,7 +322,7 @@ describe("A13 -- an allowlist that will not read admits nobody", () => {
     expect((await admitOpenA2aRequest({ token })).ok).toBe(true);
 
     getPlayerOneDb()
-      .prepare("UPDATE a2a_open_publications SET origin_allowlist_json = ? WHERE publication_id = ?")
+      .prepare("UPDATE share_agent_links SET origin_allowlist_json = ? WHERE publication_id = ?")
       .run("{not json at all", harness.publicationId);
 
     expect(getA2aOpenPublication(harness.publicationId)?.originAllowlistUnreadable).toBe(true);

@@ -13,12 +13,15 @@
  * connection supplies in production.
  */
 
+import { randomUUID } from "node:crypto";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { createOpenPublication } from "./lifecycle.js";
+import { readA2aShareOwner } from "./share-owner.js";
+import type { A2aOpenShareRow } from "./store.js";
 import type { A2aOpenProposal } from "./types.js";
 
 export const OPEN_TEST_ORIGIN = "https://acme.example";
@@ -107,4 +110,17 @@ export async function openTheLink(
     throw new Error(`open refused: ${created.reason}`);
   }
   return { token: created.token, url: created.url, grantId: created.grant.grantId };
+}
+
+/**
+ * The share row a test writes a link under with the store's own insert, as the
+ * lifecycle mints it: this instance as owner, at the test origin. Needs the
+ * harness, which creates the identity.
+ */
+export function testAgentShareRow(agentId: string, shareId: string = randomUUID()): A2aOpenShareRow {
+  const owner = readA2aShareOwner(OPEN_TEST_ORIGIN);
+  if (!owner.ok) {
+    throw new Error(`identity unavailable: ${owner.detail}`);
+  }
+  return { shareId, name: agentId, agentId, ...owner.owner };
 }

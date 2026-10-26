@@ -25,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 import { listA2aHostedConversations } from "../conversation/admission.js";
 import { mintA2aOpenServerSecret } from "../open/server-secret.js";
+import { readA2aShareOwner } from "../open/share-owner.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -191,10 +192,15 @@ export async function createA2aChatInvite(input: {
   if (!input.origin) {
     return { ok: false, reason: "no_origin" };
   }
+  const owner = readA2aShareOwner(input.origin);
+  if (!owner.ok) {
+    return { ok: false, reason: "no_origin", detail: owner.detail };
+  }
   const now = (input.now ?? Date.now)();
   const minted = mintA2aOpenServerSecret();
   const invite: A2aChatInvite = {
-    inviteId: `inv_${randomUUID()}`,
+    // A chat invite is a share of kind `chat` (D13): this is its share id.
+    inviteId: randomUUID(),
     tokenDigest: minted.digest,
     localSessionKey: input.sessionKey,
     publicationId: publication.publicationId,
@@ -204,7 +210,11 @@ export async function createA2aChatInvite(input: {
     createdAtMs: now,
     updatedAtMs: now,
   };
-  await insertA2aChatInvite(invite);
+  await insertA2aChatInvite(invite, {
+    name: publication.displayName ?? publication.hostAgentId,
+    agentId: publication.hostAgentId,
+    ...owner.owner,
+  });
   return {
     ok: true,
     invite: a2aChatInviteView(invite, now),

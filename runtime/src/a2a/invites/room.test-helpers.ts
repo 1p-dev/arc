@@ -16,6 +16,7 @@ import { a2aHostedSessionKey } from "../conversation/admission.js";
 import { a2aContextKey } from "../conversation/correlation.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { readA2aShareOwner } from "../open/share-owner.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -23,6 +24,7 @@ import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aChatInviteShareRow } from "./store.js";
 
 export const ROOM_TEST_ORIGIN = "https://host.example";
 export const ROOM_AGENT = "advisor";
@@ -116,4 +118,13 @@ export async function startRoomTestHarness(prefix = "a2a-room-"): Promise<RoomTe
       invalidateAgentLocalResourcePrincipalCache();
     },
   };
+}
+
+/** The share row a test writes an invite under with the store's own insert: this instance as owner. */
+export function testChatShareRow(agentId: string = ROOM_AGENT): A2aChatInviteShareRow {
+  const owner = readA2aShareOwner(ROOM_TEST_ORIGIN);
+  if (!owner.ok) {
+    throw new Error(`identity unavailable: ${owner.detail}`);
+  }
+  return { name: agentId, agentId, ...owner.owner };
 }

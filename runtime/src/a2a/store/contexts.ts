@@ -24,6 +24,7 @@ import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { a2aContextKey, type A2aConversationRole } from "../conversation/correlation.js";
 import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
 import { type A2aReturnRoute, serializeA2aReturnRoute } from "../conversation/return-route.js";
+import { LATE_SEND_MARKS_CLEARED, markA2aContextsRevokedRows } from "./revoke-statements.js";
 import { db, type Row, rowToContext } from "./rows.js";
 import type { A2aContext, A2aContextState } from "./types.js";
 
@@ -143,14 +144,6 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
   };
 }
 
-/**
- * A late send's marks, emptied. Spliced into every statement that ends a
- * conversation, so an ended one carries none of them from that moment and the
- * maintenance pass only ever meets the ones that went quiet.
- */
-const LATE_SEND_MARKS_CLEARED =
-  "carried_up_to = NULL, received_reply_ids = NULL, pull_owed_at = NULL, late_mark_at = NULL";
-
 async function setState(contextKey: string, state: A2aContextState, now: () => number): Promise<A2aContext | null> {
   const at = now();
   await runPlayerOneDbWrite(() =>
@@ -184,15 +177,7 @@ export async function markA2aContextDeleted(
  */
 export async function markA2aContextsRevoked(grantId: string, now: () => number = Date.now): Promise<number> {
   const at = now();
-  const result = await runPlayerOneDbWrite(() =>
-    db()
-      .prepare(
-        `UPDATE a2a_contexts SET state = 'revoked', updated_at = ?, ${LATE_SEND_MARKS_CLEARED}
-          WHERE grant_id = ? AND state = 'active'`,
-      )
-      .run(at, grantId),
-  );
-  return Number(result.changes ?? 0);
+  return await runPlayerOneDbWrite(() => markA2aContextsRevokedRows(db(), grantId, at));
 }
 
 /**

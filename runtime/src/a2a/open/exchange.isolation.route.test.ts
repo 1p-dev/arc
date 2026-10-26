@@ -110,7 +110,7 @@ const ledger = (): string =>
   JSON.stringify({
     contexts: db().prepare("SELECT * FROM a2a_contexts").all(),
     tasks: db().prepare("SELECT * FROM a2a_tasks").all(),
-    links: db().prepare("SELECT * FROM a2a_open_publications").all(),
+    links: db().prepare("SELECT * FROM share_agent_links").all(),
   });
 
 /**

@@ -44,6 +44,7 @@ import {
   openTheLink,
   startOpenTestHarness,
   type OpenTestHarness,
+  testAgentShareRow,
 } from "./open.test-helpers.js";
 import { createPendingA2aOpenPublication, getA2aOpenPublication, listA2aOpenPublications } from "./store.js";
 import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
@@ -273,6 +274,7 @@ describe("a link left pending", () => {
   async function leftPending(caps = A2A_OPEN_DEFAULT_CAPS) {
     return await createPendingA2aOpenPublication({
       publicationId: harness.publicationId,
+      share: testAgentShareRow(harness.agentId),
       caps,
       originAllowlist: ["https://old-shop.example"],
       visitorNotice: "An old notice nobody chose again.",

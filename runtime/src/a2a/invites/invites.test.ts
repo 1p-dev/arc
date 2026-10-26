@@ -95,13 +95,15 @@ describe("making an invite", () => {
       throw new Error(made.reason);
     }
     const token = tokenOf(made.url);
-    const row = getPlayerOneDb().prepare("SELECT * FROM a2a_chat_invites").get() as Record<string, unknown>;
+    const row = getPlayerOneDb()
+      .prepare("SELECT s.*, r.* FROM shares s JOIN share_rooms r ON r.share_local_id = s.local_id")
+      .get() as Record<string, unknown>;
     for (const [column, value] of Object.entries(row)) {
       expect(String(value), `${column} holds the token`).not.toContain(token);
     }
     // Positive control: the digest IS the token's, so a join can find it.
     const digest = createHash("sha256").update(token).digest("hex");
-    expect(row.token_digest).toBe(digest);
+    expect(row.link_digest).toBe(digest);
     expect(findA2aChatInviteByDigest(digest)?.inviteId).toBe(made.invite.inviteId);
     expect(row).toMatchObject({ max_uses: 3, uses: 0, expires_at: NOW + 2 * DAY_MS });
   });
@@ -120,7 +122,7 @@ describe("making an invite", () => {
       const made = await invite({ sessionKey });
       expect(made).toMatchObject({ ok: false, reason: "not_hosted_chat" });
     }
-    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM share_rooms").get()).toEqual({ n: 0 });
   });
 
   it("refuses a public link's chat, and a chat holding a public link's conversation", async () => {
@@ -139,7 +141,7 @@ describe("making an invite", () => {
       returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
     });
     expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
-    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM share_rooms").get()).toEqual({ n: 0 });
   });
 
   it("refuses an expiry or a use limit out of range, and a missing origin", async () => {
@@ -213,7 +215,7 @@ describe("a room's facts are asked of every conversation in it, never the oldest
     const otherPublication = await room.publishOther(JAILED_AGENT);
     await joinRoom(await room.connect({ publicationId: otherPublication }), "other-publication-in-room");
     expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
-    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM share_rooms").get()).toEqual({ n: 0 });
   });
 });
 

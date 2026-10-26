@@ -18,6 +18,7 @@ import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { ensureEntityLinked } from "../../projects/store.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { markA2aContextsRevoked } from "./contexts.js";
+import { revokeA2aGrantRow } from "./revoke-statements.js";
 import { db, type Row, rowToGrant } from "./rows.js";
 import type { A2aGrant, A2aImportedAgent } from "./types.js";
 
@@ -196,13 +197,7 @@ export async function activateA2aGrant(grantId: string, now: () => number = Date
  */
 export async function revokeA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
   const at = now();
-  await runPlayerOneDbWrite(() =>
-    db()
-      .prepare(
-        "UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'",
-      )
-      .run(at, at, grantId),
-  );
+  await runPlayerOneDbWrite(() => revokeA2aGrantRow(db(), grantId, at));
   await markA2aContextsRevoked(grantId, now);
   return getA2aGrant(grantId);
 }

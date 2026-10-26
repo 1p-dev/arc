@@ -18,6 +18,7 @@ import { migration as catalogueLastTextMarkers } from "./2026-10-20-catalogue-la
 import { migration as sandboxSuggestionsFromFiles } from "./2026-10-20-sandbox-suggestions-from-files.js";
 import { migration as sandboxSuggestions } from "./2026-10-20-sandbox-suggestions.js";
 import { migration as publicChatMarks } from "./2026-10-21-public-chat-marks.js";
+import { migration as shareKindsFold } from "./2026-10-26-share-kinds-fold.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -51,4 +52,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   sandboxSuggestionsFromFiles,
   catalogueLastTextMarkers,
   publicChatMarks,
+  shareKindsFold,
 ];

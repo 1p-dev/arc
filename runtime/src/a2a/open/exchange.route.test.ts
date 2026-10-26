@@ -19,7 +19,13 @@ import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests 
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { db } from "../store/rows.js";
 import { writePlayerOneWireEnvelope } from "../wire/envelope.js";
-import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
+import {
+  openTheLink,
+  startOpenTestHarness,
+  testAgentShareRow,
+  type OpenedLink,
+  type OpenTestHarness,
+} from "./open.test-helpers.js";
 import { A2A_OPEN_UNKNOWN_MESSAGE } from "./request-handler.js";
 import {
   call,
@@ -184,7 +190,11 @@ describe("a link opened in one step answers, and so does one finished from a lef
       { id: "helpdesk", sandbox: { mode: "all" } },
     ]);
     const helpdesk = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: "helpdesk" });
-    await createPendingA2aOpenPublication({ publicationId: helpdesk.publicationId, caps: A2A_OPEN_DEFAULT_CAPS });
+    await createPendingA2aOpenPublication({
+      publicationId: helpdesk.publicationId,
+      share: testAgentShareRow("helpdesk"),
+      caps: A2A_OPEN_DEFAULT_CAPS,
+    });
     const finished = await openTheLink({ ...harness, publicationId: helpdesk.publicationId });
 
     expect(taskOf(await rpc("SendMessage", message(), finished.token)).id).toBeTruthy();

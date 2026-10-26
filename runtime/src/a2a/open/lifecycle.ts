@@ -30,6 +30,7 @@
  * credential that is strictly stronger.
  */
 
+import { randomUUID } from "node:crypto";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant, revokeA2aGrant } from "../store/grants.js";
@@ -38,6 +39,7 @@ import type { A2aGrant, A2aPublishedAgent } from "../store/types.js";
 import { a2aOpenIneligibilityDetail, resolveA2aOpenEligibility } from "./eligibility.js";
 import { appendA2aOpenedNotice } from "./notices.js";
 import { a2aOpenCapsFromProposal, type A2aOpenSettingsRejection } from "./settings.js";
+import { readA2aShareOwner } from "./share-owner.js";
 import {
   createPendingA2aOpenPublication,
   getA2aOpenPublication,
@@ -289,8 +291,19 @@ export async function createOpenPublication(input: {
       return refuse("not_open", { detail: "the link went away while it was being opened" });
     }
   } else {
+    const owner = readA2aShareOwner(origin);
+    if (!owner.ok) {
+      return refuse("identity_unavailable", { detail: owner.detail });
+    }
     await createPendingA2aOpenPublication({
       publicationId: input.publicationId,
+      // A public link is a share of kind `agent` (D13): its row, minted here.
+      share: {
+        shareId: randomUUID(),
+        name: resolved.publication.displayName ?? resolved.publication.hostAgentId,
+        agentId: resolved.publication.hostAgentId,
+        ...owner.owner,
+      },
       caps: proposed.caps,
       ...(proposed.patch.originAllowlist ? { originAllowlist: proposed.patch.originAllowlist } : {}),
       ...(typeof proposed.patch.visitorNotice === "string" ? { visitorNotice: proposed.patch.visitorNotice } : {}),

@@ -407,12 +407,15 @@ export type A2aOpenCounters = {
  * for a pairing code that is far weaker and lives for minutes.
  */
 export type A2aOpenPublication = {
-  /** The `a2a_published_agents` row this opens. One open row per publication. */
+  /** The share of kind `agent` this link is (planning/shared-documents D13): `shares.share_id`. */
+  shareId: string;
+  /** The `a2a_published_agents` row this opens. One link per publication. */
   publicationId: string;
+  /** The link's own state (`share_agent_links.link_state`); the share row stays `active` while it exists. */
   state: A2aOpenPublicationState;
   /** The `@open` grant, once the link is minted. Absent while pending. */
   grantId?: string;
-  /** SHA-256 of the open token, hex. Absent while pending. */
+  /** SHA-256 of the open token, hex: the share row's `link_digest`. Absent while pending. */
   tokenHash?: string;
   tokenRotatedAtMs?: number;
   caps: A2aOpenCaps;
