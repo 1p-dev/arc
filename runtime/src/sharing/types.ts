@@ -8,6 +8,10 @@
  * readers can load it without dragging the service in. The UI mirrors these
  * names exactly in `ui/src/lib/sharing-vocabulary.ts`, pinned by
  * `sharing/sharing-vocabulary.ui-parity.test.ts`; a name changes here first.
+ *
+ * It stays one file past the usual size on purpose: it is the one vocabulary
+ * five lanes and the UI copy read, and a split would give the parity test and
+ * every reader two homes to look in.
  */
 
 export const SHARE_KINDS = ["files", "agent", "chat"] as const;
