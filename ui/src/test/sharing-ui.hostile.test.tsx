@@ -130,6 +130,8 @@ describe("a share copy box comes only from an approved entry's copy, and only fo
     ["a path outside the join prefix", `https://mai.example/__a2a__/share/${TOKEN}`],
     ["two path segments", `https://mai.example/__a2a__/join/${TOKEN}/ask`],
     ["a query other than one agent", `${LINK}?agent=mai&x=1`],
+    ["an agent with no value", `${LINK}?agent=`],
+    ["a bare agent", `${LINK}?agent`],
     ["credentials", `https://u:p@mai.example/__a2a__/join/${TOKEN}`], // pii-ok: credentials in a test link
     ["a fragment", `${LINK}#x`],
     ["a pairing link", `https://mai.example/__a2a__/share/${TOKEN}`],

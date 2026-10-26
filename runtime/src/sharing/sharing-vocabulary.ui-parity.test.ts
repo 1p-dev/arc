@@ -163,6 +163,8 @@ describe("the sharing vocabulary and the UI copy agree", () => {
       shareLinkUrl("https://mai.example", token),
       `${shareLinkUrl("https://mai.example", token)}?agent=mai`,
       `${shareLinkUrl("https://mai.example", token)}?agent=mai&x=1`,
+      `${shareLinkUrl("https://mai.example", token)}?agent=`,
+      `${shareLinkUrl("https://mai.example", token)}?agent`,
       `${shareLinkUrl("https://mai.example", token)}?x=1`,
       `${shareLinkUrl("https://mai.example", token)}#frag`,
       `${shareLinkUrl("https://mai.example", token)}/ask`,

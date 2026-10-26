@@ -238,7 +238,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * Whether a value is a share link the page may draw and copy: one line, at
  * most 2048 characters, `https:` (`http:` only to a loopback host, finding 22),
  * no credentials and no fragment, the join prefix and one token segment, and
- * at most one query parameter, `agent` (the chat kind). The runtime's
+ * at most one query parameter, `agent` with a value (the chat kind). The runtime's
  * `parseShareLink` is the authority; this is the page's guard on what it shows.
  */
 export function isShareJoinLink(value: unknown): value is string {
@@ -254,8 +254,9 @@ export function isShareJoinLink(value: unknown): value is string {
   if (url.username || url.password || url.hash || value.includes("#")) return false;
   if (!url.pathname.startsWith(SHARE_JOIN_PATH_PREFIX)) return false;
   if (!TOKEN_SHAPE.test(url.pathname.slice(SHARE_JOIN_PATH_PREFIX.length))) return false;
-  const params = [...url.searchParams.keys()];
-  return params.length === 0 || (params.length === 1 && params[0] === "agent");
+  const params = [...url.searchParams.entries()];
+  // A chat invite names its host agent; an `agent` with no value is no link the runtime reads.
+  return params.length === 0 || (params.length === 1 && params[0][0] === "agent" && params[0][1] !== "");
 }
 
 /** UTF-8 length, for the note cap (A42). */
