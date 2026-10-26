@@ -17,8 +17,17 @@
  * - the chat a request is about is the record's own session key, never a field
  *   the agent fills.
  *
- * A leaf: it imports nothing, so the canon stays importable from anywhere.
+ * It imports only the public link's pure terms reader (`a2a/open/share-terms.ts`,
+ * fold's, D29), so a public link's terms are refused here as the page refuses
+ * them, with the same field name.
  */
+
+import {
+  normalizeAgentShareTerms,
+  normalizeAgentShareUpdate,
+  type AgentShareTerms,
+  type AgentShareUpdate,
+} from "../a2a/open/share-terms.js";
 
 export const SHARE_TOOL_NAME = "share";
 
@@ -36,6 +45,8 @@ export type ShareRequestUpdatePatch = {
   documents?: Array<{ filename: string; state: "on" | "off" }>;
   name?: string;
   showPresence?: boolean;
+  /** A public link's settings (the `agent` kind, D29), in fold's shape. */
+  agent?: AgentShareUpdate;
 };
 
 export type ShareRequestChange =
@@ -46,6 +57,15 @@ export type ShareRequestChange =
       name: string;
       documents: ShareDocumentPick[];
       expiresInDays: number | null;
+    }
+  | {
+      kind: "share";
+      action: "create";
+      shareKind: "agent";
+      /** The card's name for the link: the sandboxed agent opened to anyone with its address. */
+      name: string;
+      agentId: string;
+      terms: AgentShareTerms;
     }
   | { kind: "share"; action: "add"; shareId: string; shareName: string; documents: ShareDocumentPick[] }
   | { kind: "share"; action: "invite"; shareId: string; shareName: string; to: ShareInviteTarget }
@@ -215,6 +235,13 @@ function updatePatch(value: unknown): ShareRequestUpdatePatch | null {
     }
     patch.showPresence = raw.showPresence;
   }
+  if (raw.agent !== undefined) {
+    const update = normalizeAgentShareUpdate(raw.agent);
+    if (!update.ok) {
+      return null;
+    }
+    patch.agent = update.update;
+  }
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
@@ -225,6 +252,27 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
   }
   switch (raw.action) {
     case "create": {
+      if (raw.shareKind === "agent") {
+        const name = line(raw.name, 200);
+        const terms = normalizeAgentShareTerms(raw.terms);
+        if (!name || typeof raw.agentId !== "string" || !IDENT.test(raw.agentId)) {
+          return refuse("a public link names the sandboxed agent it opens");
+        }
+        if (!terms.ok) {
+          return refuse(`${terms.field} ${terms.message}`);
+        }
+        return {
+          ok: true,
+          change: {
+            kind: "share",
+            action: "create",
+            shareKind: "agent",
+            name,
+            agentId: raw.agentId,
+            terms: terms.terms,
+          },
+        };
+      }
       if (raw.shareKind !== "files") {
         return refuse("only a files share is asked for this way");
       }
@@ -376,10 +424,27 @@ function q(text: string): string {
   return JSON.stringify(text);
 }
 
+function limitPhrase(label: string, value: number | null | undefined): string | null {
+  return value === undefined ? null : value === null ? `no ${label}` : `${label} ${value}`;
+}
+
+/** A public link's terms in words the card shows: each limit the operator chose, and none they did not. */
+function termsPhrase(terms: AgentShareTerms | AgentShareUpdate): string {
+  const parts = [
+    limitPhrase("daily limit", terms.dailyAllowance),
+    limitPhrase("turns per conversation", terms.turnsPerConversation),
+    limitPhrase("days a visitor's chat is kept", terms.retentionDays),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? ` (${parts.join(", ")})` : "";
+}
+
 /** What a share change does, as the end of "<agent> asks to ...". */
 export function describeShareChangeAsked(change: ShareRequestChange): string {
   switch (change.action) {
     case "create":
+      if (change.shareKind === "agent") {
+        return `open the sandboxed agent ${q(change.agentId)} to anyone with its address, as ${q(change.name)}${termsPhrase(change.terms)}`;
+      }
       return `share ${listed(
         change.documents.map((doc) => doc.path),
         "file",
@@ -417,6 +482,14 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
       if (change.patch.showPresence !== undefined) {
         parts.push(
           change.patch.showPresence ? "show members when you are working" : "stop showing when you are working",
+        );
+      }
+      if (change.patch.agent !== undefined) {
+        const agent = change.patch.agent;
+        parts.push(
+          agent.suspended === false
+            ? "resume its public link"
+            : `change its public link's settings${termsPhrase(agent)}`,
         );
       }
       return `change the share ${q(change.shareName)}: ${parts.join(", ")}`;

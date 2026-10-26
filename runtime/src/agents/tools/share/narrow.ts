@@ -15,6 +15,7 @@ import { noteShareTouched } from "../../../sharing/presence.js";
 import {
   endShare,
   leaveShare,
+  lookupShare,
   removeShareMember,
   rotateShareLink,
   setChatAlways,
@@ -71,6 +72,19 @@ export async function shareUpdate(ctx: ShareToolContext, sessionKey: string, arg
       dailyWakeLimit: limit,
     });
     return result.ok ? shareDone({ dailyWakeLimit: limit }) : shareServiceRefused(result);
+  }
+  if (args.terms !== undefined && typeof args.share === "string") {
+    const agentShare = lookupShare(args.share.trim());
+    if (agentShare.ok && agentShare.share.kind === "agent" && agentShare.share.role === "owner") {
+      // A public link has no chat to bind it, so its settings change through the operator's card (D29).
+      return await shareUpdateWidening(
+        ctx,
+        sessionKey,
+        { shareId: agentShare.share.shareId, name: agentShare.share.name },
+        { agent: args.terms },
+        args,
+      );
+    }
   }
   const share = findChatShare(sessionKey, args.share);
   if (!share || share.role !== "owner") {

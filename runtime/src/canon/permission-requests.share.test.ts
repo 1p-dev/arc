@@ -182,3 +182,32 @@ describe("the share permission kind", () => {
     expect(describePermissionRequestOutcome(PARTIES, normalized.change, "denied")).toContain("Nothing changed");
   });
 });
+
+describe("the share kind's public link arm (D29)", () => {
+  it("a public link of a sandboxed agent is asked with its terms read by the link's own reader", () => {
+    const opened = normalizePermissionRequestChange({
+      kind: "share",
+      action: "create",
+      shareKind: "agent",
+      name: "Front desk",
+      agentId: "front-desk",
+      terms: { dailyAllowance: 200, turnsPerConversation: null },
+    });
+    if (!opened.ok) {
+      throw new Error(opened.reason);
+    }
+    expect(describePermissionRequest(PARTIES, opened.change)).toBe(
+      'Mai asks to open the sandboxed agent "front-desk" to anyone with its address, as "Front desk" (daily limit 200, no turns per conversation)',
+    );
+    expect(
+      normalizePermissionRequestChange({
+        kind: "share",
+        action: "create",
+        shareKind: "agent",
+        name: "Front desk",
+        agentId: "front-desk",
+        terms: { everything: true },
+      }).ok,
+    ).toBe(false);
+  });
+});

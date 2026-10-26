@@ -11,7 +11,6 @@
  * names only its host.
  */
 
-import type { ShareRequestChange } from "../../../canon/permission-requests-share.js";
 import { holdShareAskLink, shareAskLinkDigest } from "../../../permission-requests/share-ask-links.js";
 import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
@@ -40,8 +39,11 @@ function expiryOf(args: Args): number | null {
   return typeof args.expiresInDays === "number" ? args.expiresInDays : SHARE_DEFAULT_EXPIRY_DAYS;
 }
 
-/** Raise the card. The reason is the agent's one sentence for the operator. */
-async function ask(ctx: ShareToolContext, sessionKey: string, change: ShareRequestChange, args: Args) {
+/**
+ * Raise the card; the reason is the agent's one sentence for the operator. The change is checked once, where it enters the registry
+ * (`normalizePermissionRequestChange`), so what is built here is unknown to it.
+ */
+async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, args: Args) {
   const agentId = ctx.agentId?.trim();
   if (!agentId) {
     return shareRefused("share_no_agent", "This chat has no agent to ask for.");
@@ -69,6 +71,9 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: ShareReque
 }
 
 export async function shareCreate(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  if (args.kind === "agent") {
+    return await shareCreateAgentLink(ctx, sessionKey, args);
+  }
   const picks = picksFromTabs(sessionKey, args.documents, Date.now());
   if (!picks.ok) {
     return shareRefused(
@@ -87,6 +92,28 @@ export async function shareCreate(ctx: ShareToolContext, sessionKey: string, arg
       name,
       documents: picks.picks,
       expiresInDays: expiryOf(args),
+    },
+    args,
+  );
+  return "asked" in raised ? shareWaiting({ ...raised.asked, message: raised.asked.message }) : raised;
+}
+
+/** A public link of a sandboxed agent (D29): the operator's card, then the address in its copy box. */
+async function shareCreateAgentLink(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const agentId = text(args.agent);
+  if (!agentId) {
+    return shareRefused("share_refused", "Name the sandboxed agent to open in agent (its id).");
+  }
+  const raised = await ask(
+    ctx,
+    sessionKey,
+    {
+      kind: "share",
+      action: "create",
+      shareKind: "agent",
+      name: text(args.name) ?? shareAgentName(agentId),
+      agentId,
+      terms: args.terms ?? {},
     },
     args,
   );
@@ -206,7 +233,8 @@ export async function shareUpdateWidening(
   ctx: ShareToolContext,
   sessionKey: string,
   share: { shareId: string; name: string },
-  patch: Extract<ShareRequestChange, { action: "update" }>["patch"],
+  /** Checked by the registry's normaliser, like every change (a public link's settings by fold's reader). */
+  patch: Record<string, unknown>,
   args: Args,
 ) {
   const raised = await ask(

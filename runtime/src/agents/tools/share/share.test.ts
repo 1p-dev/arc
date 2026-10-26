@@ -134,7 +134,7 @@ describe("the share tool", () => {
     const approved = delivered.find((entry) => (entry.input as { data: { event: string } }).data.event === "approved");
     const data = (approved?.input as { data: Record<string, unknown>; text: string } | undefined)?.data;
     expect(data?.copy).toMatchObject({ kind: "share_link" });
-    expect(String((approved?.input as { text: string }).text)).not.toContain("/__a2a__/join/");
+    expect(String((approved?.input as { text: string } | undefined)?.text)).not.toContain("/__a2a__/join/");
   });
 
   it("No and expiry create nothing", async () => {

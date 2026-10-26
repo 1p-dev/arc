@@ -95,6 +95,18 @@ export async function applyShareRequest(
   const sessionKey = sessionOf(record);
   switch (change.action) {
     case "create": {
+      if (change.shareKind === "agent") {
+        // A public link of a sandboxed agent (fold's arm, D29): its address is the copy box's value.
+        const opened = ensure(
+          await createShare(authority, { kind: "agent", agentId: change.agentId, terms: change.terms, documents: [] }),
+        );
+        return {
+          outcomeData: {
+            shareId: opened.share.shareId,
+            ...(opened.link ? { copy: { kind: "open_address", value: opened.link } } : {}),
+          },
+        };
+      }
       const created = ensure(
         await createShare(authority, {
           sessionKey,

@@ -1194,6 +1194,18 @@ export const ShareInput = {
       description: "create and update: end the share this many days from now (30 when create names none).",
     },
     noExpiry: { type: "boolean", description: "create and update: true for a share with no end date." },
+    kind: {
+      type: "string",
+      enum: ["files", "agent"],
+      description:
+        "create: files (the default) shares this chat's file tabs; agent opens a sandboxed agent to anyone with its address.",
+    },
+    agent: { type: "string", description: "create with kind agent: the id of the sandboxed agent to open." },
+    terms: {
+      type: "object",
+      description:
+        "create with kind agent: dailyAllowance, turnsPerConversation, retentionDays (each a number or null), originAllowlist, visitorNotice; ask the operator for each, no limit is a real answer. update of an agent share: the same caps, originAllowlist, visitorNotice, restoreWithheldTools or suspended.",
+    },
     link: { type: "string", description: "ask: the share link the operator gave you in this chat." },
     from: {
       type: "string",
