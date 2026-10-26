@@ -131,7 +131,7 @@ async function memberSends(label: string): Promise<{ sendId: string; sha256: str
   if (answer.ok !== true || !answer.send?.sendId || !answer.send.sha256) {
     throw new Error(`the member's send "${label}" was refused: ${answer.code ?? JSON.stringify(answer)}`);
   }
-  expect(answer.send.sha256).toBe(sha256(Buffer.from(text)));
+  expect.soft(answer.send.sha256).toBe(sha256(Buffer.from(text)));
   return { sendId: answer.send.sendId, sha256: answer.send.sha256 };
 }
 
@@ -147,19 +147,21 @@ function ownerInbound(sendId: string) {
 /** The owner's end state for a send that must have landed exactly once, silently, from its snapshot. */
 async function expectLandedOnce(label: string, sent: { sendId: string; sha256: string }, setId: string): Promise<void> {
   const rows = sendRows(owner.instance, formed.shareId).filter((send) => send.send_id === sent.sendId);
-  expect(rows, `${label}: one received row`).toHaveLength(1);
+  expect.soft(rows, `${label}: one received row`).toHaveLength(1);
   const incoming = expectedIncoming(formed, formed.participant[MEMBER] ?? "", sent.sendId);
-  expect(rows[0]?.incoming_path).toBe(incoming);
-  expect(workspaceFileSha(ownerWorkspace, incoming), `${label}: the announced bytes, never the later edit`).toBe(
-    sent.sha256,
-  );
+  expect.soft(rows[0]?.incoming_path).toBe(incoming);
+  expect
+    .soft(workspaceFileSha(ownerWorkspace, incoming), `${label}: the announced bytes, never the later edit`)
+    .toBe(sent.sha256);
   const entries = entriesOfType(await chatRows(owner, formed.ownerChat), "share-announcement").filter(
     (entry) => entry.data.sendId === sent.sendId,
   );
-  expect(
-    entries.map((entry) => entry.data.event),
-    `${label}: one arrival, no failure`,
-  ).toEqual(["arrived"]);
+  expect
+    .soft(
+      entries.map((entry) => entry.data.event),
+      `${label}: one arrival, no failure`,
+    )
+    .toEqual(["arrived"]);
   await until({
     what: `${label}: the owner confirmed the receipt and the member's set reads arrived`,
     deadlineMs: WIRE_MS,
@@ -231,7 +233,7 @@ describe("a share's set survives an instance dying in the middle of it", () => {
       });
       const setId = inbound.set.set_id;
       const snapshot = outboxSnapshotPath(member.instance, formed, formed.participant[MEMBER] ?? "", sent.sendId);
-      expect(fileShaAt(snapshot), `${label}: the member's snapshot is the announced bytes`).toBe(sent.sha256);
+      expect.soft(fileShaAt(snapshot), `${label}: the member's snapshot is the announced bytes`).toBe(sent.sha256);
 
       await stopPersonClient(owner.instance);
       timeline(`${label}: SIGKILL the owner (pid ${String(owner.instance.child.pid)}), set ${setId} held`);
@@ -244,19 +246,21 @@ describe("a share's set survives an instance dying in the middle of it", () => {
         "SELECT state FROM instance_transfer_sets WHERE set_id = ?",
         setId,
       )[0];
-      expect(deadSet?.state, `${label}: the dead owner's set`).not.toBe("arrived");
-      expect(transferFilesOfStopped(owner.instance, setId).every((file) => file.bytes_done === 0)).toBe(true);
+      expect.soft(deadSet?.state, `${label}: the dead owner's set`).not.toBe("arrived");
+      expect.soft(transferFilesOfStopped(owner.instance, setId).every((file) => file.bytes_done === 0)).toBe(true);
       const deadRow = readStoppedInstanceRows<{ state: string }>(
         owner.instance,
         "SELECT state FROM share_sends WHERE share_local_id = ? AND send_id = ?",
         formed.shareId,
         sent.sendId,
       )[0];
-      expect([undefined, "announced", "fetching"]).toContain(deadRow?.state);
-      expect(
-        workspaceFileSha(ownerWorkspace, expectedIncoming(formed, formed.participant[MEMBER] ?? "", sent.sendId)),
-      ).toBeNull();
-      expect(fileShaAt(snapshot), `${label}: the living member still holds the announced snapshot`).toBe(sent.sha256);
+      expect.soft([undefined, "announced", "fetching"]).toContain(deadRow?.state);
+      expect
+        .soft(workspaceFileSha(ownerWorkspace, expectedIncoming(formed, formed.participant[MEMBER] ?? "", sent.sendId)))
+        .toBeNull();
+      expect
+        .soft(fileShaAt(snapshot), `${label}: the living member still holds the announced snapshot`)
+        .toBe(sent.sha256);
 
       const bootedAt = Date.now();
       held.release();
@@ -272,12 +276,12 @@ describe("a share's set survives an instance dying in the middle of it", () => {
         read: () => ownerInbound(sent.sendId)?.row.state === "arrived",
       });
       await expectLandedOnce(label, sent, setId);
-      expect(fileRequests(bootedAt, setId).some((request) => request.path.endsWith("/f/0"))).toBe(true);
-      expect(await capturesOf(owner, formed.ownerChat), `${label}: nothing ran on the owner`).toEqual([]);
+      expect.soft(fileRequests(bootedAt, setId).some((request) => request.path.endsWith("/f/0"))).toBe(true);
+      expect.soft(await capturesOf(owner, formed.ownerChat), `${label}: nothing ran on the owner`).toEqual([]);
       const card = (await chatShares(owner, formed.ownerChat)).wake?.cards.find(
         (entry) => entry.senderInstanceKey === formed.senderKey[MEMBER],
       );
-      expect(card?.sends).toEqual([expect.objectContaining({ filename: FILENAME, count: 1 })]);
+      expect.soft(card?.sends).toEqual([expect.objectContaining({ filename: FILENAME, count: 1 })]);
       timeline(`${label}: the owner's boot after the kill:\n${newestBootSummary(owner.instance) || "(none written)"}`);
     },
     CASE_TIMEOUT_MS,
@@ -308,13 +312,13 @@ describe("a share's set survives an instance dying in the middle of it", () => {
 
       // THE PRECONDITION: the LIVING owner has not got it; the DEAD member made one send and one set.
       const living = ownerInbound(sent.sendId);
-      expect(living?.set.state, `${label}: the owner's set`).not.toBe("arrived");
+      expect.soft(living?.set.state, `${label}: the owner's set`).not.toBe("arrived");
       const memberLocalId = formed.localId[MEMBER] ?? "";
-      expect(
-        sendRowsOfStopped(member.instance, memberLocalId).filter((send) => send.send_id === sent.sendId),
-      ).toHaveLength(1);
-      expect(shareSetsOfStopped(member.instance).filter((set) => set.ref === sent.sendId)).toHaveLength(1);
-      expect(fileShaAt(snapshot), `${label}: the dead member's snapshot is on its disk`).toBe(sent.sha256);
+      expect
+        .soft(sendRowsOfStopped(member.instance, memberLocalId).filter((send) => send.send_id === sent.sendId))
+        .toHaveLength(1);
+      expect.soft(shareSetsOfStopped(member.instance).filter((set) => set.ref === sent.sendId)).toHaveLength(1);
+      expect.soft(fileShaAt(snapshot), `${label}: the dead member's snapshot is on its disk`).toBe(sent.sha256);
 
       // The held requests meet a dead upstream; the member comes back.
       held.release();
@@ -331,8 +335,10 @@ describe("a share's set survives an instance dying in the middle of it", () => {
       });
       await expectLandedOnce(label, sent, setId);
       // Offered once: one sent row and one outbound set after the member's boot (L3).
-      expect(sendRows(member.instance, memberLocalId).filter((send) => send.send_id === sent.sendId)).toHaveLength(1);
-      expect(shareSets(member.instance).filter((set) => set.ref === sent.sendId)).toHaveLength(1);
+      expect
+        .soft(sendRows(member.instance, memberLocalId).filter((send) => send.send_id === sent.sendId))
+        .toHaveLength(1);
+      expect.soft(shareSets(member.instance).filter((set) => set.ref === sent.sendId)).toHaveLength(1);
       timeline(
         `${label}: the member's boot after the kill:\n${newestBootSummary(member.instance) || "(none written)"}`,
       );

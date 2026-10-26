@@ -339,19 +339,27 @@ export type FormedShare = OwnedShare & {
   joinSha256: string;
 };
 
+/**
+ * A web chat the person has talked in. A chat that `sessions.create` made and
+ * nobody wrote in has no chat row yet, and a file tab needs one (`panels.open`
+ * answers `no_chat`, measured on the first local run of the journey); the
+ * person's first message and the agent's scripted answer make it.
+ */
+export async function openWebChat(member: MeshMember): Promise<string> {
+  const chat = (await member.instance.rpc<{ key: string }>("sessions.create", { agentId: PROVISIONED_AGENT_ID })).key;
+  const nonce = `chat-open-${randomUUID().slice(0, 8)}`;
+  await scriptTurn(member, chat, [{ type: "text", text: `ready ${nonce}` }]);
+  await personTypes(member, chat, "Here is the agreement we are working on.", nonce);
+  return chat;
+}
+
 /** The owner's person makes a files share from one file tab of a chat. */
 export async function makeFilesShare(
   owner: MeshMember,
   params: { folder: string; filename: string; text: string; chat?: string },
 ): Promise<OwnedShare> {
   const workspace = await agentWorkspace(owner.instance, PROVISIONED_AGENT_ID);
-  const chat =
-    params.chat ??
-    (
-      await owner.instance.rpc<{ key: string }>("sessions.create", {
-        agentId: PROVISIONED_AGENT_ID,
-      })
-    ).key;
+  const chat = params.chat ?? (await openWebChat(owner));
   const ownerPath = `${params.folder}/${params.filename}`;
   await writeAsPerson(owner, workspace, ownerPath, params.text);
   const opened = okOrThrow(
@@ -670,14 +678,22 @@ export function entriesOfType(
 export function shareToolAnswers(rows: ChatRow[]): Array<Record<string, unknown>> {
   return rows
     .filter((row) => row.role === "toolResult" && (row.toolName === "share" || row.toolName === "tools_load"))
-    .flatMap((row) => {
-      try {
-        const parsed: unknown = JSON.parse(rowText(row));
-        return parsed && typeof parsed === "object" ? [parsed as Record<string, unknown>] : [];
-      } catch {
-        return [{ text: rowText(row) }];
+    .map((row) => parseToolAnswer(rowText(row)));
+}
+
+/** A tool answer's JSON, from its whole text or from its outermost braces; the raw text when neither parses. */
+function parseToolAnswer(text: string): Record<string, unknown> {
+  for (const candidate of [text, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)]) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
       }
-    });
+    } catch {
+      // Not JSON as a whole; the next candidate is the braces inside it.
+    }
+  }
+  return { text };
 }
 
 /** Script the next provider requests under one chat on this member's own harness. */
