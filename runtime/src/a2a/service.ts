@@ -38,7 +38,8 @@ import {
 } from "./contract.js";
 import { type A2aIdentityUnavailableReason, loadA2aInstanceIdentity } from "./identity.js";
 import { isA2aOpenGranteePeerId } from "./open/types.js";
-import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
+import type { A2aSignatureDenialReason } from "./request-auth.js";
+import { authenticateA2aSignedRequest, denyA2aRequest } from "./signed-request-auth.js";
 import {
   findLatestA2aGrant,
   findLiveA2aGrant,
@@ -46,7 +47,6 @@ import {
   getA2aImportedAgent,
   revokeA2aGrant,
 } from "./store/grants.js";
-import { consumeA2aNonce } from "./store/nonces.js";
 import { getA2aPeer, getA2aPeerByKeyId, getSelfA2aPeer, moveA2aPeerToKey, upsertA2aPeer } from "./store/peers.js";
 import { findA2aPublishedAgent, getA2aPublishedAgent } from "./store/publications.js";
 import type { A2aGrant, A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "./store/types.js";
@@ -141,24 +141,9 @@ export type A2aAuthorizeInput = {
  * every caller reaches it through here.
  */
 export { normalizeA2aOrigin } from "./origin.js";
-import { normalizeA2aOrigin } from "./origin.js";
-
-/** Signature failures we cannot attribute to a caller are 401; the rest are 403. */
-const UNAUTHENTICATED_REASONS = new Set<A2aAuthorizationDenialReason>([
-  "wrong_origin",
-  "missing_signature",
-  "malformed_signature",
-  "unknown_peer",
-  "bad_signature",
-  "stale_signature",
-  "wrong_tag",
-  "digest_mismatch",
-  "replayed_nonce",
-]);
 
 function deny(reason: A2aAuthorizationDenialReason, detail?: string): Extract<A2aAuthorizationResult, { ok: false }> {
-  const status = reason === "identity_unavailable" ? 503 : UNAUTHENTICATED_REASONS.has(reason) ? 401 : 403;
-  return { ok: false, reason, status, ...(detail ? { detail } : {}) };
+  return denyA2aRequest(reason, detail);
 }
 
 /**
@@ -220,44 +205,15 @@ export type A2aAuthenticationResult =
 export async function authenticateA2aPeerRequest(
   input: Omit<A2aAuthorizeInput, "targetAgentId">,
 ): Promise<A2aAuthenticationResult> {
-  const now = input.now ?? Date.now;
-
-  // Before anything else: can this instance still read its own key? If not it
-  // cannot tell its own signature from a peer's, cannot sign a reply, and must
-  // not guess. Denying here keeps a damaged key file from being answered as an
-  // ordinary authorization failure, which is what would send an operator
-  // hunting for a revoked grant that is not revoked.
-  const identity = loadA2aInstanceIdentity();
-  if (!identity.ok) {
-    return deny("identity_unavailable", identity.detail);
-  }
-
-  // Before the crypto: is this request even addressed to us? The signature
-  // covers the authority the VERIFIER reconstructed, so on its own it proves
-  // the peer and the reconstruction agree, not that either is this instance.
-  const expected = normalizeA2aOrigin(input.expectedOrigin);
-  const arrived = normalizeA2aOrigin(input.url);
-  if (!expected || !arrived || expected !== arrived) {
-    return deny(
-      "wrong_origin",
-      `this instance answers for ${expected ?? "no configured origin"}; the request was reconstructed at ${arrived ?? "an unreadable origin"}`,
-    );
-  }
-
-  const verification = await verifyA2aRequestSignature({
-    method: input.method,
-    url: input.url,
-    headers: input.headers,
-    body: input.body,
-    now,
-    lookupPeerPublicKey: (keyId) => getA2aPeerByKeyId(keyId)?.publicKey ?? null,
-    consumeNonce: (params) => consumeA2aNonce({ ...params, now }),
+  const verification = await authenticateA2aSignedRequest({
+    ...input,
+    lookupPublicKey: (keyId) => getA2aPeerByKeyId(keyId)?.publicKey ?? null,
   });
   if (!verification.ok) {
-    return deny(verification.reason);
+    return verification;
   }
 
-  const peer = getA2aPeerByKeyId(verification.keyId);
+  const peer = getA2aPeerByKeyId(verification.signature.keyId);
   if (!peer) {
     // The key verified a moment ago and the row is gone: a concurrent removal.
     // Treat it as an unknown peer rather than continuing on a stale read.
@@ -274,11 +230,7 @@ export async function authenticateA2aPeerRequest(
     ok: true,
     authenticated: {
       peer,
-      signature: {
-        keyId: verification.keyId,
-        nonce: verification.nonce,
-        createdAtMs: verification.createdAtMs,
-      },
+      signature: verification.signature,
     },
   };
 }
