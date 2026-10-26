@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GATEWAY_CLIENT_MODES } from "../../gateway/protocol/client-info.js";
+import { ErrorCodes } from "../../gateway/protocol/index.js";
 import { createSharesHandlers } from "../rpc.js";
 import { SHARES_RPC_METHODS } from "../types.js";
 import { readShareChatBudget } from "./budget-store.js";
@@ -37,8 +38,8 @@ async function call(method: string, params: Record<string, unknown>, mode?: stri
     respond,
     client: { connect: { role: "operator", scopes: ["operator.write"], ...(mode ? { client: { mode } } : {}) } },
   } as never);
-  const [ok, result] = respond.mock.calls[0] ?? [];
-  return { ok: ok === true, result: result as Record<string, unknown> };
+  const [ok, result, error] = respond.mock.calls[0] ?? [];
+  return { ok: ok === true, result: result as Record<string, unknown>, error: error as { code?: string } | undefined };
 }
 
 const PERSON = GATEWAY_CLIENT_MODES.WEBCHAT;
@@ -67,6 +68,26 @@ describe("this lane's shares.* methods", () => {
       expect(readShareAlways(world.sessionKey, world.share().localId, MEMBER_KEY)).toBe(false);
       expect(readShareChatBudget(world.sessionKey).dayLimit).toBe(100);
       expect(world.effects.turns).toEqual([]);
+    },
+  );
+
+  it.each(NOT_A_PERSON)(
+    "a shares.update from %s carrying shareId and a string dailyWakeLimit is INVALID_REQUEST and the limit stays 5",
+    async (_label, mode) => {
+      await setup();
+      expect(
+        (await call(SHARES_RPC_METHODS.update, { sessionKey: world.sessionKey, dailyWakeLimit: 5 }, PERSON)).result,
+      ).toMatchObject({ ok: true });
+      for (const params of [
+        { shareId: world.share().shareId, sessionKey: world.sessionKey, dailyWakeLimit: "x" },
+        { shareId: "no-such-share", sessionKey: world.sessionKey, dailyWakeLimit: "x" },
+        { sessionKey: world.sessionKey, dailyWakeLimit: 50, shareId: world.share().shareId },
+      ]) {
+        const answer = await call(SHARES_RPC_METHODS.update, params, mode);
+        expect(answer.ok).toBe(false);
+        expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      }
+      expect(readShareChatBudget(world.sessionKey).dayLimit).toBe(5);
     },
   );
 

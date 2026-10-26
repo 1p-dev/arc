@@ -24,7 +24,7 @@ import {
   extractTeamChatMessageDescriptors,
   isTeamChatOutgoingMirror,
 } from "../../../sessions/team-chat.js";
-import { writeShareChatChain } from "../../../sharing/files/budget-store.js";
+import { readShareChatBudget, writeShareChatChain } from "../../../sharing/files/budget-store.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "../../../sharing/files/consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "../../../sharing/files/install.js";
 import {
@@ -191,6 +191,24 @@ describe("the share tool", () => {
       status: "waiting_for_operator",
     });
   });
+
+  it.each([
+    ["a word", "abc"],
+    ["a fraction", 0.5],
+    ["a negative number", -1],
+    ["an object", {}],
+    ["a numeric string", "1000"],
+    ["NaN", Number.NaN],
+  ])(
+    "update with a dailyWakeLimit that is %s, not a positive integer or null, is refused, raises no card and leaves the limit untouched",
+    async (_label, dailyWakeLimit) => {
+      await setup();
+      expect(await run({ action: "update", dailyWakeLimit: 5 })).toMatchObject({ status: "done", dailyWakeLimit: 5 });
+      expect(await run({ action: "update", dailyWakeLimit, reason: "r" })).toMatchObject({ error: "share_refused" });
+      expect(listPermissionRequests({ status: "pending" })).toEqual([]);
+      expect(readShareChatBudget(world.sessionKey).dayLimit).toBe(5);
+    },
+  );
 
   it("a widening card raised in a turn a member's words started carries promptedBy, and one in the operator's turn does not (finding 5)", async () => {
     await setup();

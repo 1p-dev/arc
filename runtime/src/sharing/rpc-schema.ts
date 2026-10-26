@@ -30,27 +30,36 @@ export const SHARES_RPC_PARAMS = {
     terms: Type.Optional(Type.Unknown()),
   }),
   update: Type.Union([
-    Type.Object({
-      shareId: ShareId,
-      documents: Type.Optional(
-        Type.Array(
-          Type.Object({
-            filename: Type.String({ minLength: 1 }),
-            state: Type.Union([Type.Literal("on"), Type.Literal("off")]),
-          }),
-          { maxItems: 200 },
+    Type.Object(
+      {
+        shareId: ShareId,
+        documents: Type.Optional(
+          Type.Array(
+            Type.Object({
+              filename: Type.String({ minLength: 1 }),
+              state: Type.Union([Type.Literal("on"), Type.Literal("off")]),
+            }),
+            { maxItems: 200 },
+          ),
         ),
-      ),
-      addTabs: Type.Optional(Tabs),
-      expiresInDays: Type.Optional(ExpiresInDays),
-      name: Type.Optional(Type.String({ maxLength: 200 })),
-      showPresence: Type.Optional(Type.Boolean()),
-      agent: Type.Optional(Type.Unknown()),
-    }),
-    Type.Object({
-      sessionKey: SessionKeyParam,
-      dailyWakeLimit: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
-    }),
+        addTabs: Type.Optional(Tabs),
+        expiresInDays: Type.Optional(ExpiresInDays),
+        name: Type.Optional(Type.String({ maxLength: 200 })),
+        showPresence: Type.Optional(Type.Boolean()),
+        agent: Type.Optional(Type.Unknown()),
+      },
+      // Closed, both arms (code review AG-1): an open object let a frame
+      // carrying shareId and a string dailyWakeLimit match this arm and reach
+      // the chat arm's branch with no check on the limit.
+      { additionalProperties: false },
+    ),
+    Type.Object(
+      {
+        sessionKey: SessionKeyParam,
+        dailyWakeLimit: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
   ]),
   shareOnly: Type.Object({ shareId: ShareId }),
   remove: Type.Object({ shareId: ShareId, participantId: Type.String({ minLength: 1, maxLength: 64 }) }),

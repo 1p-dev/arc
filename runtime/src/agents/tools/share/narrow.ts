@@ -10,11 +10,13 @@
  * `rotate` and `end` also take, by id, a share with no files: an invite into
  * this chat (the chat kind) or a public link (the agent kind, D29), which has
  * no chat at all. The service's narrowing check decides who may (core's
- * `requireNarrowing`): the invite's chat's own agent, and the public link's
- * own agent; any other agent is refused there, never here.
+ * `requireNarrowing`): the invite's chat's own agent, and for a public link
+ * the main agent or the agent it publishes; any other agent is refused there,
+ * never here.
  */
 
 import type { ShareRequestChange } from "../../../canon/permission-requests-share.js";
+import { SHARE_DAILY_WAKE_LIMIT_RULE, isShareDailyWakeLimit } from "../../../sharing/budget.js";
 import { readShareChatBudget } from "../../../sharing/files/budget-store.js";
 import { classifyOwnedShareUpdate } from "../../../sharing/owner-update.js";
 import { noteShareTouched } from "../../../sharing/presence.js";
@@ -67,7 +69,14 @@ export async function shareAwakeOff(ctx: ShareToolContext, sessionKey: string, a
 /** `update`: a share's settings, or this chat's daily wake limit when no share is named and a limit is. */
 export async function shareUpdate(ctx: ShareToolContext, sessionKey: string, args: Args) {
   if (args.dailyWakeLimit !== undefined && args.share === undefined) {
-    const limit = args.dailyWakeLimit === null ? null : Number(args.dailyWakeLimit);
+    // Read once, before the budget or a card is touched (code review AG-3): a
+    // caller that reaches execute past the argument check (`/tools/invoke`)
+    // once turned "abc" into NaN, which classed as narrowing and stored NULL,
+    // no limit at all.
+    const limit = args.dailyWakeLimit;
+    if (!isShareDailyWakeLimit(limit)) {
+      return shareRefused("share_refused", SHARE_DAILY_WAKE_LIMIT_RULE);
+    }
     const current = readShareChatBudget(sessionKey).dayLimit;
     const raising = limit === null ? current !== null : current !== null && limit > current;
     if (raising) {

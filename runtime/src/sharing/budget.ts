@@ -25,6 +25,18 @@ export const SHARE_DEFAULT_DAILY_WAKE_LIMIT = 100;
 export const SHARE_INJECTION_MIN_GAP_MS = MINUTE_MS;
 export const SHARE_INJECTIONS_PER_RUN_PER_SENDER = 5;
 
+/** What a chat's daily wake limit may be, said to whoever asked for something else. */
+export const SHARE_DAILY_WAKE_LIMIT_RULE = "The daily wake limit is a whole number of at least 1, or none.";
+
+/**
+ * A chat's daily wake limit: null for none, or a positive safe integer. Read
+ * by every caller before a limit is classified or stored (code review AG-1,
+ * AG-3): SQLite binds NaN as NULL, which is no limit, and a fraction as REAL.
+ */
+export function isShareDailyWakeLimit(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 1);
+}
+
 /** The budget row's counters, as `files/budget-store.ts` reads them. */
 export type ShareChatBudget = {
   lastRemoteStartAt: number | null;

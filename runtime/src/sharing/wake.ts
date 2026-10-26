@@ -15,6 +15,7 @@
 
 import { requireNarrowing, requirePerson, requireWidening } from "./authority.js";
 import { shareChatAppPath } from "./bell.js";
+import { SHARE_DAILY_WAKE_LIMIT_RULE, isShareDailyWakeLimit } from "./budget.js";
 import type { ShareArrivalVerdict, ShareFilesRpcAnswer } from "./files-hooks.js";
 import {
   readShareChatBudget,
@@ -234,6 +235,13 @@ export async function setShareChatBudgetLimit(params: {
   sessionKey: string;
   dailyWakeLimit: number | null;
 }): Promise<ShareFilesRpcAnswer> {
+  // Every caller's rule, before anything is classified or written (code review
+  // AG-1, AG-3): a string compares false against the current limit and read as
+  // narrowing, NaN binds as NULL (no limit) and a fraction as REAL, each a
+  // widening with no person and no card, and the value lands in the notice.
+  if (!isShareDailyWakeLimit(params.dailyWakeLimit)) {
+    return refuse("invalid_settings", SHARE_DAILY_WAKE_LIMIT_RULE);
+  }
   const shares = liveSharesOfChat(params.sessionKey);
   const first = shares[0];
   if (!first) {

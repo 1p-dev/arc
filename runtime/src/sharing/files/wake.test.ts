@@ -193,6 +193,32 @@ describe("Always and the budget", () => {
   });
 });
 
+describe("the daily wake limit (code review AG-1, AG-3)", () => {
+  it.each([
+    ["a word", "x"],
+    ["a numeric string", "1000"],
+    ["a fraction", 0.5],
+    ["zero", 0],
+    ["a negative number", -1],
+    ["NaN", Number.NaN],
+    ["an object", {}],
+  ])(
+    "setShareChatBudgetLimit refuses %s, which is not null or a positive integer, before any write, even from a person",
+    async (_label, limit) => {
+      world = await setupShareFilesWorld();
+      await setShareChatBudgetLimit({ authority: person, sessionKey: world.sessionKey, dailyWakeLimit: 5 });
+      const entries = world.effects.entries.length;
+      for (const authority of [person, cli]) {
+        expect(
+          await setShareChatBudgetLimit({ authority, sessionKey: world.sessionKey, dailyWakeLimit: limit as never }),
+        ).toMatchObject({ ok: false, code: "invalid_settings" });
+      }
+      expect(readShareChatBudget(world.sessionKey).dayLimit).toBe(5);
+      expect(world.effects.entries).toHaveLength(entries);
+    },
+  );
+});
+
 describe("Wake now (Q2, Q11)", () => {
   it("starts a tool-capable share-wake turn in an idle chat, counting against no budget", async () => {
     world = await setupShareFilesWorld();
