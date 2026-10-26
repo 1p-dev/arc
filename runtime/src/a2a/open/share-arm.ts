@@ -16,7 +16,7 @@
  * a person's connection or an approved card, as core's `linkFor` does.
  */
 
-import { requireNarrowing, requireWidening, type AuthorityCheck } from "../../sharing/authority.js";
+import { requireNarrowing, requireWidening } from "../../sharing/authority.js";
 import { emitSharesChanged } from "../../sharing/events.js";
 import type { ShareRecord } from "../../sharing/store-rows.js";
 import { getShareByLocalId } from "../../sharing/store.js";
@@ -62,14 +62,6 @@ function fromLink(refusal: A2aOpenRefusal): AgentShareRefusal {
 
 function notFound(): AgentShareRefusal {
   return { ok: false, code: "share_not_found", message: "No public link with that share id here." };
-}
-
-/** The link's own agent may narrow it, as the share chat's agent narrows a files share (D8). */
-function mayNarrow(authority: ShareAuthority, share: ShareRecord): AuthorityCheck {
-  if (authority.kind === "agent" && authority.agentId === share.agentId) {
-    return { ok: true };
-  }
-  return requireNarrowing(authority, share);
 }
 
 /** Whether this authority may be handed the link: a person's connection or an approved card. */
@@ -142,7 +134,7 @@ export async function updateAgentShare(
   }
   const update = normalized.update;
   const direction = classifyAgentShareUpdate(found.open, update);
-  const allowed = direction === "widening" ? requireWidening(authority) : mayNarrow(authority, found.share);
+  const allowed = direction === "widening" ? requireWidening(authority) : requireNarrowing(authority, found.share);
   if (!allowed.ok) {
     return allowed;
   }
@@ -177,7 +169,7 @@ export async function rotateAgentShare(
   if (!found) {
     return notFound();
   }
-  const allowed = mayNarrow(authority, found.share);
+  const allowed = requireNarrowing(authority, found.share);
   if (!allowed.ok) {
     return allowed;
   }
@@ -212,7 +204,7 @@ export async function endAgentShare(
   if (!found) {
     return notFound();
   }
-  const allowed = mayNarrow(authority, found.share);
+  const allowed = requireNarrowing(authority, found.share);
   if (!allowed.ok) {
     return allowed;
   }

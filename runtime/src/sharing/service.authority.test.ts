@@ -93,7 +93,7 @@ describe("an agent narrows only its own chat's share", () => {
   });
 });
 
-describe("an agent narrows the agent-kind share it publishes, which has no chat", () => {
+describe("the main agent, or the agent that published it, may narrow an agent-kind share", () => {
   const writerElsewhere: ShareAuthority = {
     kind: "agent",
     agentId: "writer",
@@ -103,6 +103,11 @@ describe("an agent narrows the agent-kind share it publishes, which has no chat"
 
   it("admits the published agent from any of its chats", () => {
     expect(requireNarrowing(writerElsewhere, publicLink)).toEqual({ ok: true });
+  });
+
+  it("admits the main agent, which holds the share tool the sandboxed published agent does not", () => {
+    const main: ShareAuthority = { kind: "agent", agentId: "main", sessionKey: "agent:main:dashboard:any-chat" };
+    expect(requireNarrowing(main, publicLink)).toEqual({ ok: true });
   });
 
   it.each([
@@ -117,7 +122,9 @@ describe("an agent narrows the agent-kind share it publishes, which has no chat"
     "never admits a %s share's agent by id alone, from a chat that is not its own",
     (kind) => {
       const bound = { kind, agentId: "writer", localSessionKey: "agent:writer:dashboard:share-chat" };
+      const main: ShareAuthority = { kind: "agent", agentId: "main", sessionKey: "agent:main:dashboard:any-chat" };
       expect(requireNarrowing(writerElsewhere, bound)).toMatchObject({ ok: false, code: "authority_refused" });
+      expect(requireNarrowing(main, bound)).toMatchObject({ ok: false, code: "authority_refused" });
     },
   );
 });

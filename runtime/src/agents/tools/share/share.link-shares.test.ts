@@ -83,7 +83,10 @@ describe("a public link, which has no chat", () => {
   let harness: OpenTestHarness;
 
   beforeEach(async () => {
-    harness = await startOpenTestHarness({ prefix: "share-tool-public-link-", extraAgents: [{ id: "main" }] });
+    harness = await startOpenTestHarness({
+      prefix: "share-tool-public-link-",
+      extraAgents: [{ id: "main" }, { id: "general" }],
+    });
     vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", OPEN_TEST_ORIGIN);
   });
 
@@ -100,13 +103,27 @@ describe("a public link, which has no chat", () => {
     return made.share;
   }
 
-  it("another agent's rotate and end are refused by the service's narrowing check, and the link is unchanged", async () => {
+  it("an agent that is neither main nor the published one is refused by the service's narrowing check, and the link is unchanged", async () => {
     const share = await opened();
     for (const action of ["rotate", "end"]) {
-      const refused = await run("main", "agent:main:dashboard:any", { action, share: share.shareId });
+      const refused = await run("general", "agent:general:dashboard:any", { action, share: share.shareId });
       expect(refused).toMatchObject({ error: "share_refused", code: "authority_refused" });
     }
     expect(getShareByLocalId(share.localId)).toMatchObject({ state: "active" });
+  });
+
+  it("the main agent, which holds the share tool the sandboxed published agent does not, rotates and ends it", async () => {
+    const share = await opened();
+    const main = "agent:main:dashboard:any";
+    expect(await run("main", main, { action: "rotate", share: share.shareId })).toMatchObject({
+      status: "done",
+      rotated: share.shareId,
+    });
+    expect(await run("main", main, { action: "end", share: share.shareId })).toMatchObject({
+      status: "done",
+      ended: share.shareId,
+    });
+    expect(getShareByLocalId(share.localId)).toBeNull();
   });
 
   it("its own agent rotates it, every conversation it carried ending, then ends it", async () => {
