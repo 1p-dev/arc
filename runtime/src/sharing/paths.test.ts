@@ -49,6 +49,18 @@ describe("a filename is a plain name", () => {
     expect(readShareFilename(name).ok).toBe(false);
   });
 
+  it.each(["incoming", "INCOMING", "Incoming", "iNcOmInG"])(
+    "refuses %s in any case as reserved_name, since a copy beside the incoming folder would be it",
+    (name) => {
+      expect(readShareFilename(name)).toEqual({ ok: false, reason: "reserved_name" });
+    },
+  );
+
+  it("accepts a name that only starts with incoming", () => {
+    expect(readShareFilename("incoming.md")).toMatchObject({ ok: true, nameKey: "incoming.md" });
+    expect(readShareFilename("incoming notes")).toMatchObject({ ok: true });
+  });
+
   it("refuses a name that is not text", () => {
     expect(readShareFilename(42)).toEqual({ ok: false, reason: "not_text" });
   });

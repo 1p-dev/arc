@@ -126,6 +126,18 @@ describe("tags never collide and names are plain", () => {
     });
   });
 
+  it.each(["incoming", "Incoming", "INCOMING"])(
+    "answers bad_roster for a roster listing a document named %s, the share folder's incoming",
+    (filename) => {
+      const reserved = body({ documents: [{ filename, state: "on" }] });
+      expect(checkRosterBody(signRoster(reserved, owner.privateKeyPem), CONTEXT)).toEqual({
+        ok: false,
+        reason: "bad_roster",
+        detail: "document_name",
+      });
+    },
+  );
+
   it("refuses two documents whose names fold alike", () => {
     const pair = body({
       documents: [

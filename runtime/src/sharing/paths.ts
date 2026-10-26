@@ -69,7 +69,8 @@ export type ShareFilenameRefusal =
   | "not_nfc"
   | "too_long"
   | "secret_name"
-  | "protected_name";
+  | "protected_name"
+  | "reserved_name";
 
 export type ShareFilenameReading =
   | { ok: true; filename: string; nameKey: string }
@@ -89,11 +90,14 @@ export function shareNameKey(filename: string): string {
   return filename.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
+/** The share folder's own entry, which no document may be named (in any case). */
+const RESERVED_NAME_KEY = shareNameKey(SHARE_INCOMING_FOLDER);
+
 /**
  * Read a filename under the one rule: a basename only (no separator, not `.`
  * or `..`), already NFC, no control, format or bidi characters, no leading dot
- * and no surrounding space, at most 256 UTF-8 bytes, and not a secret-bearing
- * or protected instruction name.
+ * and no surrounding space, at most 256 UTF-8 bytes, not a secret-bearing or
+ * protected instruction name, and not the share folder's `incoming`.
  */
 export function readShareFilename(raw: unknown): ShareFilenameReading {
   if (typeof raw !== "string") {
@@ -129,6 +133,12 @@ export function readShareFilename(raw: unknown): ShareFilenameReading {
   const nameKey = shareNameKey(raw);
   if (PROTECTED_NAME_KEYS.has(nameKey)) {
     return { ok: false, reason: "protected_name" };
+  }
+  // A copy lives at `shared/<tag>/<filename>` beside the share's incoming
+  // folder, so a document by that name, in any case, would be that folder on a
+  // case-insensitive volume and on every member that holds a copy.
+  if (nameKey === RESERVED_NAME_KEY) {
+    return { ok: false, reason: "reserved_name" };
   }
   return { ok: true, filename: raw, nameKey };
 }

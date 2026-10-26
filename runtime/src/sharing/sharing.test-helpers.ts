@@ -30,6 +30,8 @@ export const HOSTILE_SHARE_FILENAMES: ReadonlyArray<[string, string]> = [
   ["a trailing space", "agreement.md "],
   ["an empty name", ""],
   ["a git config", ".git"],
+  ["the share folder's incoming", "incoming"],
+  ["the share folder's incoming in other case", "InComing"],
 ];
 
 export function shareUuid(): string {
