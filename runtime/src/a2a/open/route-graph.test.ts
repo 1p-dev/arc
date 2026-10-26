@@ -74,9 +74,12 @@
  * is built by the server even when the strip is mutated away
  * (`open/visitor-author.test.ts`, `open/route.test.ts`).
  *
- * ## The bound, which has not changed
+ * ## The bound
  *
- * The closure is bounded to `a2a/`. Measured, the unrestricted transitive
+ * The closure is bounded to `a2a/` and `sharing/`: a public link is a share of
+ * kind `agent` since the sharing round (planning/shared-documents D13), so its
+ * store reads the share row through `sharing/store.ts`, and the walk follows
+ * it there. Measured, the unrestricted transitive
  * source graph of this route is 2,366 modules: the admission asks the canon
  * resolver whether an agent is sandboxed, that reaches the agent policy
  * surface, and from there essentially the whole runtime. Every module in the
@@ -93,6 +96,7 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "../..");
 const A2A = path.join(SRC, "a2a");
+const SHARING = path.join(SRC, "sharing");
 
 const rel = (file: string): string => path.relative(SRC, file).split(path.sep).join("/");
 const abs = (spec: string): string => path.join(SRC, spec);
@@ -187,9 +191,10 @@ function importedFiles(file: string, walk: Walk): string[] {
     .map((entry) => path.resolve(path.dirname(file), entry.specifier.replace(/\.js$/, ".ts")));
 }
 
-const inA2a = (file: string): boolean => file.startsWith(`${A2A}${path.sep}`);
+const inA2a = (file: string): boolean =>
+  file.startsWith(`${A2A}${path.sep}`) || file.startsWith(`${SHARING}${path.sep}`);
 
-/** The transitive closure within `a2a/`, minus any edge the caller has cut. */
+/** The transitive closure within `a2a/` and `sharing/`, minus any edge the caller has cut. */
 function a2aModuleGraph(entry: string, walk: Walk, cut: ReadonlyArray<Edge> = []): Set<string> {
   const isCut = (from: string, to: string): boolean =>
     cut.some((edge) => abs(edge.from) === from && abs(edge.to) === to);
@@ -328,6 +333,19 @@ describe("the open route's module graph", () => {
     // nothing imports would satisfy all of them by not being there.
     expect(graph.has(OPEN_HANDLER)).toBe(true);
     expect(openOwnedModules()).toContain(OPEN_HANDLER);
+  });
+
+  it("reads the share row through the share store, and reaches no other part of sharing", () => {
+    // The positive control first: the bound was widened for this edge, and a
+    // walk that never followed it would pass the negative half vacuously.
+    const closure = a2aModuleGraph(OPEN_ROUTE, "every-import");
+    expect(closure.has(abs("sharing/store.ts"))).toBe(true);
+    const reached = [...closure].map(rel).filter((file) => file.startsWith("sharing/"));
+    for (const file of reached) {
+      expect(file, `${file} is on a stranger's request path`).not.toMatch(
+        /^sharing\/(service|member-auth|rpc|link|join|requests|answer|http\/)/,
+      );
+    }
   });
 
   it("owns the REQUEST PATH, and the management side is provably not on it", () => {

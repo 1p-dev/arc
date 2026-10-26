@@ -38,13 +38,6 @@ export const A2A_RPC = {
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
   importedRefresh: "a2a.imported.refresh",
-  openCreate: "a2a.open.create",
-  openUpdate: "a2a.open.update",
-  openList: "a2a.open.list",
-  openSuspend: "a2a.open.suspend",
-  openResume: "a2a.open.resume",
-  openRotate: "a2a.open.rotate",
-  openClose: "a2a.open.close",
   chatInviteCreate: "a2a.chat.invite.create",
   chatInviteList: "a2a.chat.invite.list",
   chatInviteRevoke: "a2a.chat.invite.revoke",
@@ -63,13 +56,10 @@ export const A2A_RPC = {
  * calling `pairCode` and `pairClaim` for the person who prefers to do it here.
  */
 /**
- * No open method is here.
- *
- * `openUpdate`, `openResume` and `openRotate` left on the operator's ruling of
- * 2026-09-20: opening a sandboxed agent to the public needs no approval, and a
- * limit is now something an operator chose rather than something the platform
- * imposed, so changing one is not a lever that has to be a person's. The
- * confirm click, `openConfirm`, went with the click itself on 2026-09-26.
+ * No public-link method is here: a public link is a share of kind `agent`
+ * since the sharing round (planning/shared-documents D29), managed through
+ * `shares.*` (`gateway/sharesApi.ts`), whose own list of person-only methods
+ * is `SHARES_HUMAN_ONLY_RPC_METHODS`.
  */
 export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairApprove];
 
@@ -284,12 +274,15 @@ export type A2aPeerListResult = { peers: A2aPeerRow[]; grants: A2aGrantRow[] };
 export type A2aPeerRenameResult = { peer: A2aPeerRow };
 
 /**
- * An open publication: a sandboxed agent anybody may talk to.
+ * A public link: a sandboxed agent anybody may talk to, a share of kind
+ * `agent` (planning/shared-documents D29), drawn from the `agent` slot of its
+ * share view (`runtime/src/a2a/open/share-view.ts`).
  *
  * THERE IS NO TOKEN FIELD AND THERE NEVER WILL BE. `hasLink` says whether an
- * address exists; the address itself arrives once, in the result of
- * `a2a.open.create` or `a2a.open.rotate`, and an operator who loses it rotates.
- * If you find yourself reading a token off a row shape here, the row is wrong.
+ * address exists; the address arrives in the answer of `shares.create` and
+ * `shares.rotate`, and the owner's own page can ask for it again with
+ * `shares.get`. If you find yourself reading a token off a row shape here, the
+ * row is wrong.
  */
 export type A2aOpenCaps = {
   /**
@@ -328,18 +321,19 @@ export type A2aOpenCounters = {
  * What a link the page is shown can be doing.
  *
  * Never `pending`: the runtime keeps that state for a link being opened, and a
- * row left in it is no link at all, so `a2a.open.list` leaves it out and the
+ * row left in it is no link at all, so the reader below leaves it out and the
  * page shows its agent as not open, with Open to anyone, which finishes it.
  */
 export const A2A_OPEN_STATES = ["open", "suspended"] as const;
 export type A2aOpenState = (typeof A2A_OPEN_STATES)[number];
 
 export type A2aOpenPublicationRow = {
+  /** The share this link is: what `shares.update`, `shares.rotate`, `shares.end` and `shares.get` take. */
+  shareId: string;
   publicationId: string;
   hostAgentId: string;
   state: A2aOpenState;
   hasLink: boolean;
-  grantId?: string;
   caps: A2aOpenCaps;
   counters: A2aOpenCounters;
   originAllowlist: string[];
@@ -357,11 +351,51 @@ export type A2aOpenPublicationRow = {
   updatedAtMs: number;
 };
 
-export type A2aOpenListResult = { open: A2aOpenPublicationRow[] };
-/** Opening one: the link, and its address once. Show it; it is not recoverable. */
-export type A2aOpenCreateResult = { open: A2aOpenPublicationRow; url: string };
-export type A2aOpenRotateResult = { open: A2aOpenPublicationRow; url: string; endedConversations: number };
-export type A2aOpenCloseResult = { publicationId: string; revokedGrant: boolean };
+function finite(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * A share view's `agent` slot as a row, or null when it is not one the page can
+ * draw: no publication, a state it does not know, or `pending` (a link that
+ * never finished opening, shown as not open). Read once, at the boundary.
+ */
+export function readAgentShareSlot(raw: unknown, shareId: string): A2aOpenPublicationRow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const state = A2A_OPEN_STATES.find((value) => value === row.state);
+  const caps = row.caps && typeof row.caps === "object" ? (row.caps as A2aOpenCaps) : null;
+  const counters = row.counters && typeof row.counters === "object" ? (row.counters as A2aOpenCounters) : null;
+  if (typeof row.publicationId !== "string" || typeof row.hostAgentId !== "string" || !state || !caps || !counters) {
+    return null;
+  }
+  return {
+    shareId,
+    publicationId: row.publicationId,
+    hostAgentId: row.hostAgentId,
+    state,
+    hasLink: row.hasLink === true,
+    caps,
+    counters,
+    originAllowlist: Array.isArray(row.originAllowlist)
+      ? row.originAllowlist.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    originAllowlistUnreadable: row.originAllowlistUnreadable === true,
+    ...(typeof row.visitorNotice === "string" ? { visitorNotice: row.visitorNotice } : {}),
+    restoreWithheldTools: row.restoreWithheldTools === true,
+    ...(row.suspensionReason === "operator" || row.suspensionReason === "not_sandboxed"
+      ? { suspensionReason: row.suspensionReason }
+      : {}),
+    ...(finite(row.suspendedAtMs) === undefined ? {} : { suspendedAtMs: finite(row.suspendedAtMs) }),
+    ...(finite(row.allowanceWindowStartedAtMs) === undefined
+      ? {}
+      : { allowanceWindowStartedAtMs: finite(row.allowanceWindowStartedAtMs) }),
+    ...(finite(row.openedAtMs) === undefined ? {} : { openedAtMs: finite(row.openedAtMs) }),
+    eligible: row.eligible === true,
+    createdAtMs: finite(row.createdAtMs) ?? 0,
+    updatedAtMs: finite(row.updatedAtMs) ?? 0,
+  };
+}
 
 /** One chat invite, as the runtime lists it. No token: the link is in the create answer only. */
 export type A2aChatInviteRow = {

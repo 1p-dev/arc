@@ -8,17 +8,28 @@
  * on its own. So the bound, the shape and the compare each get a case here.
  */
 
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { A2A_OPEN_TOKEN_MAX_LENGTH, a2aOpenTokenHashMatches, hashA2aOpenToken, mintA2aOpenToken } from "./token.js";
+import { deriveShareToken } from "../../sharing/link.js";
+import { A2A_OPEN_TOKEN_MAX_LENGTH, a2aOpenTokenHashMatches, hashA2aOpenToken } from "./token.js";
 
-describe("minting", () => {
-  it("gives a fresh 256-bit token and only its hash to store", () => {
-    const first = mintA2aOpenToken();
-    const second = mintA2aOpenToken();
-    expect(first.token).not.toBe(second.token);
+/** A link secret of the shape the instance keeps, for a test's derivations. */
+const SECRET = randomBytes(32); // secret-scan-ok: a derived or random test value, not a literal
+
+/** A public link's token, as the share derivation mints it (F12). */
+function derived(shareId: string, generation = 0): { token: string; tokenHash: string } {
+  const token = deriveShareToken(shareId, generation, SECRET) ?? ""; // secret-scan-ok: a derived or random test value, not a literal
+  return { token, tokenHash: hashA2aOpenToken(token) ?? "" };
+}
+
+describe("a derived token", () => {
+  it("is the shape this endpoint hashes, different per share and per generation, and only its hash is stored", () => {
+    const first = derived("share-a");
     expect(first.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(first.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(first.tokenHash).toBe(hashA2aOpenToken(first.token));
+    expect(derived("share-b").token).not.toBe(first.token);
+    // Rotation moves the generation, so the old token stops matching.
+    expect(derived("share-a", 1).token).not.toBe(first.token);
     // The hash is not the token, which is the only property that makes storing
     // it instead of the token worth anything.
     expect(first.tokenHash).not.toContain(first.token);
@@ -42,7 +53,7 @@ describe("hashing what a stranger sent", () => {
     // Without this the case above would pass against a function that refuses
     // everything, which would make every open link unreachable.
     expect(hashA2aOpenToken("x".repeat(A2A_OPEN_TOKEN_MAX_LENGTH))).toMatch(/^[0-9a-f]{64}$/);
-    expect(hashA2aOpenToken(mintA2aOpenToken().token)).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashA2aOpenToken(derived("share-a").token)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashA2aOpenToken("a-b_C9")).toMatch(/^[0-9a-f]{64}$/);
   });
 });
@@ -52,14 +63,14 @@ describe("the compare", () => {
   // lookup finds the row by hash, so a compare that answered true for anything
   // would be invisible until the day somebody changed the lookup to a scan.
   it("refuses a hash that is not the one on the row", () => {
-    const a = mintA2aOpenToken();
-    const b = mintA2aOpenToken();
+    const a = derived("share-a");
+    const b = derived("share-b");
     expect(a2aOpenTokenHashMatches(a.tokenHash, b.tokenHash)).toBe(false);
     expect(a2aOpenTokenHashMatches(a.tokenHash, a.tokenHash)).toBe(true);
   });
 
   it("refuses when either side is absent", () => {
-    const minted = mintA2aOpenToken();
+    const minted = derived("share-a");
     expect(a2aOpenTokenHashMatches(null, minted.tokenHash)).toBe(false);
     expect(a2aOpenTokenHashMatches(minted.tokenHash, undefined)).toBe(false);
     expect(a2aOpenTokenHashMatches("", "")).toBe(false);

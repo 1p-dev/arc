@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
 
 /**
  * "Are you sure", asked the way the rest of Admin asks it.
@@ -64,7 +65,7 @@ export function useConfirmDialog(): {
         if (!open) settle(false);
       }}
     >
-      <AlertDialogContent data-assist-surface="Admin › Agent Sharing › Confirm">
+      <AlertDialogContent data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › Confirm`}>
         <AlertDialogHeader>
           <AlertDialogTitle>{question?.title}</AlertDialogTitle>
           <AlertDialogDescription>{question?.description}</AlertDialogDescription>

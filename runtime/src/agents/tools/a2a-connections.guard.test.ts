@@ -59,8 +59,8 @@ describe("what `request` tells a model about an address", () => {
     }
     // It still routes the model: the one thing it may usefully do is ask the
     // person, which is a refusal doing its job rather than a dead end.
-    // ...at the tab where a person pastes a link, by its real address.
-    expect(refused).toContain(A2A_CONNECTIONS_PATHS.sharedWithYou);
+    // ...at the tab where a person pastes a pairing link, by its real address.
+    expect(refused).toContain(A2A_CONNECTIONS_PATHS.pairing);
   }, 30_000);
 
   it("keeps an answer that is about the ARGUMENT rather than the network", async () => {

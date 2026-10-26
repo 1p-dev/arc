@@ -14,6 +14,8 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
+import { flushA2aOpenRefusalTally } from "../a2a/open/refusal-tally.js";
+import { foldedShareAddress } from "../a2a/open/share-address.js";
 import { personDrivenConnection, type PersonDrivenClient } from "../gateway/person-driven-connection.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
@@ -103,9 +105,12 @@ function isPerson(authority: ShareAuthority): boolean {
 export function createSharesHandlers(): GatewayRequestHandlers {
   const M = SHARES_RPC_METHODS;
   return {
-    [M.list]: handler(M.list, PARAMS.list, (p) => {
+    [M.list]: handler(M.list, PARAMS.list, async (p) => {
       const now = Date.now();
       if (p.sessionKey === undefined) {
+        // A public link's refused-caller count is kept in memory so a refusal
+        // never costs a write; it is written when somebody looks (fold).
+        await flushA2aOpenRefusalTally();
         return { ok: true, shares: views(listShares(), now) };
       }
       const sessionKey = sessionKeyOf(p.sessionKey);
@@ -127,8 +132,9 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         share: shareView(share, Date.now()),
         requests: requests.map((request) => shareRequestView(share, request)),
       };
-      if (share.role === "owner" && share.kind === "files" && isPerson(authority)) {
-        const derived = deriveShareLink(share, authority, resolveA2aExpectedOrigin());
+      if (share.role === "owner" && isPerson(authority)) {
+        // Every kind's link is derived (Q12, fold F12); a public link keeps its own address.
+        const derived = deriveShareLink(share, authority, resolveA2aExpectedOrigin(), foldedShareAddress(share));
         if (derived.ok) {
           answer.link = derived.link;
         } else {
@@ -138,16 +144,20 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       return answer;
     }),
     [M.create]: handler(M.create, PARAMS.create, async (p, authority) => {
-      const sessionKey = sessionKeyOf(p.sessionKey);
-      if (!sessionKey) {
+      const kind = p.kind ?? "files";
+      const sessionKey = p.sessionKey === undefined ? null : sessionKeyOf(p.sessionKey);
+      if (kind !== "agent" && !sessionKey) {
         return { ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal;
       }
       const created = await service.createShare(authority, {
-        sessionKey,
-        kind: p.kind ?? "files",
+        kind,
+        ...(sessionKey ? { sessionKey } : {}),
         ...(p.name !== undefined ? { name: p.name } : {}),
         documents: p.documents ?? [],
         ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
+        ...(p.publicationId !== undefined ? { publicationId: p.publicationId } : {}),
+        ...(p.agentId !== undefined ? { agentId: p.agentId } : {}),
+        ...(p.terms !== undefined ? { terms: p.terms } : {}),
       });
       return created.ok ? { ok: true, share: shareView(created.share, Date.now()), link: created.link } : created;
     }),
@@ -169,7 +179,13 @@ export function createSharesHandlers(): GatewayRequestHandlers {
     [M.rotate]: handler(M.rotate, PARAMS.shareOnly, async (p, authority) => {
       const rotated = await service.rotateShareLink(authority, p);
       return rotated.ok
-        ? { ok: true, share: shareView(rotated.share, Date.now()), ...(rotated.link ? { link: rotated.link } : {}) }
+        ? {
+            ok: true,
+            share: shareView(rotated.share, Date.now()),
+            ...(rotated.link ? { link: rotated.link } : {}),
+            // A public link's rotation ends the conversations the old address carried (fold).
+            ...(rotated.endedConversations !== undefined ? { endedConversations: rotated.endedConversations } : {}),
+          }
         : rotated;
     }),
     [M.end]: handler(M.end, PARAMS.shareOnly, async (p, authority) =>

@@ -147,6 +147,8 @@ const LISTS: Record<string, unknown> = {
   "a2a.pair.list": { requests: REQUESTS, peers: PEERS, publications: PUBLICATIONS },
   "a2a.peer.list": { peers: PEERS, grants: GRANTS },
   "a2a.imported.list": { imported: IMPORTED, peers: PEERS, publications: PUBLICATIONS },
+  "shares.list": { ok: true, shares: [] },
+  "shares.requests.list": { ok: true, requests: [] },
 };
 
 let consoleError: ReturnType<typeof vi.spyOn>;
@@ -163,16 +165,16 @@ afterEach(() => {
 });
 
 /**
- * The page is tabbed, so the lists are spread over four routes and each has to
- * be drawn to be checked. Every tab is visited, including the two this fixture
- * leaves empty: a tab added later with a list of its own is then covered by the
- * warning check the moment somebody gives this fixture a row for it.
+ * The page is tabbed, so the lists are spread over the routes and each has to
+ * be drawn to be checked. Every tab with a list is visited, including the two
+ * this fixture leaves empty: a tab added later with a list of its own is then
+ * covered by the warning check the moment somebody gives this fixture a row.
  */
 const TABS: ReadonlyArray<readonly [name: string, path: string, rows: Record<string, number>]> = [
   ["Shared by you", "/admin/agent-sharing", {}],
-  ["Shared with you", "/admin/agent-sharing/shared-with-you", { "[data-a2a-imported]": 2, "[data-a2a-grant]": 2 }],
+  ["Shared with you", "/admin/agent-sharing/shared-with-you", {}],
   ["Requests", "/admin/agent-sharing/requests", { "[data-a2a-request]": 2 }],
-  ["Public links", "/admin/agent-sharing/public-links", {}],
+  ["Pairing", "/admin/agent-sharing/pairing", { "[data-a2a-imported]": 2, "[data-a2a-grant]": 2 }],
 ];
 
 describe("the Connections page's list keys", () => {

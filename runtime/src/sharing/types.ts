@@ -141,6 +141,27 @@ export const SHARE_RPC_REFUSALS = [
   "cannot_remove_owner",
   "member_not_found",
   "share_chat_paused",
+  // The fold's kinds keep today's tokens (A24): a public link's ...
+  "not_sandboxed",
+  "already_open",
+  "not_open",
+  "invalid_settings",
+  "no_origin",
+  "unknown_publication",
+  "not_local",
+  "identity_unavailable",
+  // ... and a chat invite's, the host's join refusals among them.
+  "not_hosted_chat",
+  "invalid_invite",
+  "bad_join_link",
+  "join_no_grant",
+  "join_unconfirmed",
+  "already_in_conversation",
+  "join_invalid",
+  "join_revoked",
+  "join_expired",
+  "join_used_up",
+  "join_chat_gone",
 ] as const;
 export type ShareRpcRefusal = (typeof SHARE_RPC_REFUSALS)[number];
 

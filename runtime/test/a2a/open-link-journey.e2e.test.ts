@@ -62,6 +62,7 @@ import {
 } from "./harness-provider.js";
 import { sessionKeysOf } from "./paired-conversation.js";
 import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
+import { changePublicLink, endPublicLink, openPublicLink, rotatePublicLink } from "./public-link-shares.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);
 const SETUP_TIMEOUT_MS = scaleTestTimeout(1_200_000);
@@ -149,6 +150,7 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
   let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let publicationId: string;
+  let shareId: string;
   let address: string;
 
   beforeAll(async () => {
@@ -173,14 +175,15 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
     publicationId = published.publication?.publicationId ?? "";
     expect(publicationId).toBeTruthy();
 
-    // OPENED THE WAY AN AGENT OR A PERSON DOES, in one call, with one limit the
-    // operator chose so the journey can meet it, and their own line for it.
-    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", {
+    // OPENED THE WAY A PERSON DOES ON THE PAGE, in one call, as a share of kind
+    // agent (D29), with one limit the operator chose so the journey can meet
+    // it, and their own line for it.
+    const opened = await openPublicLink(instance, {
       publicationId,
-      turnsPerConversation: 4,
-      visitorNotice: VISITOR_NOTICE,
+      terms: { turnsPerConversation: 4, visitorNotice: VISITOR_NOTICE },
     });
-    address = opened.url ?? "";
+    shareId = opened.shareId;
+    address = opened.link;
     expect(address).toContain(`${instance.httpUrl}${A2A_OPEN_ROUTE_PREFIX}/`);
   }, SETUP_TIMEOUT_MS);
 
@@ -427,23 +430,22 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       const neverMinted = await knock(`${instance.httpUrl}${A2A_OPEN_ROUTE_PREFIX}/${"z".repeat(43)}`);
       expect(neverMinted.status).toBe(404);
 
-      await instance.rpc("a2a.open.suspend", { publicationId });
+      await changePublicLink(instance, shareId, { suspended: true });
       expect(await knock(address)).toEqual(neverMinted);
 
-      await instance.rpc("a2a.open.resume", { publicationId });
-      const rotated = await instance.rpc<{ url?: string }>("a2a.open.rotate", { publicationId });
-      expect(rotated.url).toBeTruthy();
-      expect(rotated.url).not.toBe(address);
+      await changePublicLink(instance, shareId, { suspended: false });
+      const rotated = await rotatePublicLink(instance, shareId);
+      expect(rotated).not.toBe(address);
       // The OLD address is dead the moment the new one exists.
       expect(await knock(address)).toEqual(neverMinted);
       // THE CONTROL: the new one answers, so the three refusals above are not a
       // gateway that refuses everybody.
-      const live = await knock(rotated.url ?? "");
+      const live = await knock(rotated);
       expect(live.status).toBe(200);
       expect(live.body).toContain('"result"');
 
-      await instance.rpc("a2a.open.close", { publicationId });
-      expect(await knock(rotated.url ?? "")).toEqual(neverMinted);
+      await endPublicLink(instance, shareId);
+      expect(await knock(rotated)).toEqual(neverMinted);
     },
     TURN_TIMEOUT_MS,
   );

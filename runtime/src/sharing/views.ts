@@ -4,6 +4,7 @@
  * before approval (finding 14) and names the asker's host (finding 20).
  */
 
+import { agentShareView } from "../a2a/open/share-view.js";
 import { shareStateAt } from "./decide.js";
 import { shareMemberAvatarUrl } from "./faces.js";
 import { requestEntryAsker } from "./requests.js";
@@ -49,6 +50,12 @@ export function shareDocumentView(doc: ShareDocumentRecord): ShareDocumentView {
   };
 }
 
+/** Fold's kinds ride on the view (A16): a public link's terms and counters. Never a link or a digest. */
+function foldedKindSlots(share: ShareRecord): Pick<ShareView, "agent" | "chat"> {
+  const agent = share.kind === "agent" ? agentShareView(share.shareId) : null;
+  return agent ? { agent } : {};
+}
+
 export function shareView(share: ShareRecord, now: number): ShareView {
   const roster = listShareRoster(share.localId);
   const owner = roster.find((member) => member.isOwner);
@@ -72,6 +79,7 @@ export function shareView(share: ShareRecord, now: number): ShareView {
     members: roster.map((member) => shareMemberView(share, member)),
     documents: listShareDocuments(share.localId).map(shareDocumentView),
     pendingRequests: share.role === "owner" ? countPendingShareRequests(share.localId) : 0,
+    ...foldedKindSlots(share),
     rev: share.rev,
     createdAt: share.createdAt,
     updatedAt: share.updatedAt,

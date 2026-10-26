@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Agent Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
+description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
 tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models, background-tasks, maintenance]
 parent: ui-assistant
 metadata:
@@ -36,7 +36,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Voice Models (`/admin/voice`) | the `ui-voice` skill | the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), and on Health and agents (`/admin/voice/health`) the voice checks and each agent's voice; an agent's own voice is set on its page |
 | Judgement Models (`/admin/judgement-models`) | the `ui-judgement-models` skill | the model the judge tool answers typed questions with when a call names none |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |
-| Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Player One installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
+| Sharing (`/admin/agent-sharing`) | the `ui-sharing` skill | everything this installation shares (files, public links, chat invites) and agents paired with other installations, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Pairing (`/admin/agent-sharing/pairing`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
 | MCP (`/admin/mcp`) | the `ui-mcp` skill | connecting a coding harness (Claude Code, Codex, Cursor, VS Code, any MCP client) to Player One in three steps: a key (create, paste or reissue), the harness with one prompt or the lines by hand, and the watch line; what a harness can do |
 | Messaging (`/admin/channels`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
 | Phone lines (`/admin/phone-lines`) | the `ui-phone-lines` skill | the telephone lines agents answer and call from: numbers, the URLs for the provider, test, edit, remove, and the recent calls with a link into each call's chat |
@@ -54,7 +54,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Image Models, Voice Models, Usage, Backups, Alerts, Chat Index, Vault, Agent Sharing, API keys, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Image Models, Voice Models, Usage, Backups, Alerts, Chat Index, Vault, Sharing, API keys, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

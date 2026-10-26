@@ -1,7 +1,7 @@
 import { Copy } from "lucide-react";
 
 import { ShareLink } from "@/components/connections/ShareLink";
-import { CONNECTIONS_REQUESTS_PATH, CONNECTIONS_TAB_LABELS } from "@/components/connections/tabs";
+import { CONNECTIONS_PAGE_LABEL, CONNECTIONS_REQUESTS_PATH, CONNECTIONS_TAB_LABELS } from "@/components/connections/tabs";
 import { copyText } from "@/lib/copy-text";
 
 /**
@@ -46,7 +46,7 @@ export function PairingCodeHandover({ code }: { code: string }) {
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">
         Send this code, whole, to the person who owns the agent, in a message only they will read. Whoever enters it is
-        who gets connected, so it goes to them and nowhere else. They paste it on their own Player One, under Agent Sharing,{" "}
+        who gets connected, so it goes to them and nowhere else. They paste it on their own Player One, under {CONNECTIONS_PAGE_LABEL},{" "}
         {CONNECTIONS_TAB_LABELS.requests}. This is the path to send them; it opens on their address, not yours.
       </p>
       <ShareLink

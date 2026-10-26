@@ -4,11 +4,14 @@
  * THE RULING THIS IMPLEMENTS (operator, 2026-09-20): a sandboxed public share needs no approval, as it serves website chats and third-party systems. This module used to work another way: an agent PREPARED an open publication and a person
  * CONFIRMED it with one click.
  *
- * So `createOpenPublication` is the whole of it. A sandboxed agent's operator
- * gets a working address out of one call, the agent hands it to them or puts it
- * on the website, and the operator is TOLD through the notice rather than asked
- * through a card. Eligibility is unchanged and is still the thing that decides:
- * `=== "sandboxed"`, asked here and again on every request.
+ * So a VISITOR is never asked for: the link admits anyone holding it, and
+ * `createOpenPublication` is the whole of opening one. Since the sharing round
+ * (planning/shared-documents D8, D13, Q23) a public link is a share of kind
+ * `agent`, and opening one is the operator's act or an approved card's: an
+ * agent's own `share create { kind: "agent" }` waits for the operator's card.
+ * The operator is also TOLD through the notice. Eligibility is unchanged and is
+ * still the thing that decides: `=== "sandboxed"`, asked here and again on
+ * every request.
  *
  * THERE IS NO CONFIRM CLICK (operator, 2026-09-26). It survived for a while
  * behind an instance setting, `a2a.open.requireConfirmation`, which the root
@@ -23,15 +26,21 @@
  * admits nobody, the page shows the agent as not open, and the next open finds
  * the row and finishes it. No migration is needed for a state that heals itself.
  *
- * THE TOKEN LEAVES THIS MODULE EXACTLY ONCE PER LINK, from the open that minted
- * it, and once more from `rotateOpenPublicationToken` next door. Only its hash
- * is stored, so an operator who loses the address rotates rather than reads it
- * back. That is the same trade section 01 makes for a pairing code, taken for a
- * credential that is strictly stronger.
+ * THE TOKEN IS DERIVED, NOT MINTED (planning/shared-documents Q12, lanes/fold.md
+ * F12): a public link is a share of kind `agent`, and its token is the share
+ * link's derivation over the share id and its generation, the instance link
+ * secret keyed. Only its hash is stored. It leaves this module from the open
+ * and from `rotateOpenPublicationToken`, and the share's owner, on a person's
+ * own connection, can have it re-derived (`sharing/link.ts`); nothing else
+ * ever carries it.
+ *
+ * WHO MAY OPEN IS THE SHARE ARM'S QUESTION (`share-arm.ts`, D8): a person's own
+ * connection or an approved card. These functions take an already-authorised
+ * call and own only the link: eligibility, the row, the grant and the token.
  */
 
 import { randomUUID } from "node:crypto";
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
+import { deriveShareToken, shareLinkDigest } from "../../sharing/link.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
@@ -42,17 +51,15 @@ import { a2aOpenCapsFromProposal, type A2aOpenSettingsRejection } from "./settin
 import { readA2aShareOwner } from "./share-owner.js";
 import {
   createPendingA2aOpenPublication,
+  getA2aOpenLinkGeneration,
   getA2aOpenPublication,
   markA2aOpenPublicationOpen,
   updateA2aOpenPublicationSettings,
 } from "./store.js";
-import { mintA2aOpenToken } from "./token.js";
 import { A2A_OPEN_GRANT_DIRECTION, type A2aOpenPublication } from "./types.js";
 import { A2A_OPEN_GRANTEE_PEER_ID, a2aOpenUrl, type A2aOpenProposal } from "./types.js";
 
 export type A2aOpenFailure =
-  /** A person without the pairing scope. */
-  | "missing_scope"
   /** No such publication on this instance. */
   | "unknown_publication"
   /** A peer's publication. We do not host it, so we cannot open it. */
@@ -72,7 +79,6 @@ export type A2aOpenFailure =
 export type A2aOpenRefusal = {
   ok: false;
   reason: A2aOpenFailure;
-  scope?: string;
   detail?: string;
   /** `invalid_settings` only: which setting, so a page can point at it. */
   field?: string;
@@ -126,11 +132,8 @@ export type A2aOpenLink = {
   open: A2aOpenPublication;
   grant: A2aGrant;
   /**
-   * THE CREDENTIAL, RETURNED ONCE AND NEVER AGAIN.
-   *
-   * Only its hash is stored. A caller that does not show this to the person in
-   * front of it, or put it where it was going, has lost the link, and the
-   * answer to that is `rotate`.
+   * THE CREDENTIAL. Only its hash is stored; the share's owner can have it
+   * re-derived on a person's own connection, and nothing else carries it.
    */
   token: string;
   /** The address to send somebody. It contains the token. */
@@ -180,11 +183,22 @@ async function mintOpenLink(input: {
       returnOrigin: null,
       now: input.now,
     }));
-  const minted = mintA2aOpenToken();
+  // THE TOKEN, DERIVED from the share and its generation (Q12, F12): the same
+  // value the owner's page re-derives later, so it is never kept anywhere.
+  const pending = getA2aOpenPublication(input.publicationId);
+  const generation = getA2aOpenLinkGeneration(input.publicationId);
+  const token = pending && generation !== null ? deriveShareToken(pending.shareId, generation) : null;
+  const tokenHash = token ? shareLinkDigest(token) : null;
+  if (!token || !tokenHash) {
+    if (!existingGrant) {
+      await revokeA2aGrant(grant.grantId, input.now ?? Date.now);
+    }
+    return refuse("identity_unavailable", { detail: "this instance's share link secret cannot be read" });
+  }
   const open = await markA2aOpenPublicationOpen({
     publicationId: input.publicationId,
     grantId: grant.grantId,
-    tokenHash: minted.tokenHash,
+    tokenHash,
     now: input.now,
   });
   if (!open) {
@@ -206,7 +220,7 @@ async function mintOpenLink(input: {
   // fails between the two must not leave a live public link nobody was told
   // about. The notice never throws and never carries the address.
   await appendA2aOpenedNotice({ open, grantId: grant.grantId });
-  return { open, grant, token: minted.token, url: a2aOpenUrl({ origin: input.origin, token: minted.token }) };
+  return { open, grant, token, url: a2aOpenUrl({ origin: input.origin, token }) };
 }
 
 export type A2aOpenCreateResult = ({ ok: true; publication: A2aPublishedAgent } & A2aOpenLink) | A2aOpenRefusal;
@@ -214,11 +228,12 @@ export type A2aOpenCreateResult = ({ ok: true; publication: A2aPublishedAgent } 
 /**
  * Open a sandboxed agent to anyone, in one call.
  *
- * MANAGEMENT AUTHORITY, which is the ruling: an agent may do this on its
- * operator's behalf. What bounds it is not a person's click but the eligibility
- * question -- only an agent whose local resource principal is exactly
- * `sandboxed` can be opened at all, and it is asked here, again on every
- * request, and again at the turn.
+ * The caller has already checked who is asking (the share arm, D8: a person's
+ * own connection or an approved card; the 2026-09-20 ruling still governs the
+ * visitor, who is admitted with no approval). What bounds the link itself is
+ * the eligibility question -- only an agent whose local resource principal is
+ * exactly `sandboxed` can be opened at all, and it is asked here, again on
+ * every request, and again at the turn.
  *
  * Running it against a link that is already live or suspended is refused rather
  * than silently re-terming it: an agent quietly changing the terms of a public
@@ -236,13 +251,8 @@ export async function createOpenPublication(input: {
    * moment there would have been an address rather than after the link exists.
    */
   origin: string | null;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenCreateResult> {
-  const authorized = authorizeA2aPairingManagement(input.caller);
-  if (!authorized.ok) {
-    return refuse("missing_scope", { scope: "scope" in authorized ? authorized.scope : undefined });
-  }
   const resolved = await resolveLocalPublicationForOpen(input.publicationId, input.now);
   if (!resolved.ok) {
     return resolved;

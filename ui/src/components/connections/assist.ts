@@ -2,32 +2,39 @@ import { CONNECTIONS_PAGE_LABEL, type ConnectionsTab } from "@/components/connec
 import { defineAssist } from "@/site-assist/schema";
 
 /**
- * What the side-panel assistant is told about each tab of the Connections page.
+ * What the side-panel assistant is told about each tab of the Sharing page.
  *
  * ONE PER TAB, because a tab shows one surface and the assistant should be
  * answering about the one the person is looking at. The depth is in the
- * `ui-agent-sharing` skill; these carry the paragraph the agent always gets and
- * the honest edge of its help.
+ * `ui-sharing` skill; these carry the paragraph the agent always gets and the
+ * honest edge of its help.
  *
- * THE EDGE IS THE SAME ON EVERY TAB and is the point of pairing: ENTERING a
- * code is what admits another installation to an agent here, so it is the
- * owner's person who does it and no tool has an action for it (operator ruling,
- * 2026-09-21: an agent runs the rest, showing the code of a request this
- * installation made and finishing the import included). Each definition says
- * what that means for its own tab rather than repeating one paragraph on
- * each. People & agents has no code in it: its edge is the contacts tool's.
+ * TWO EDGES, and each tab says the one that is its own. A share widens only
+ * with the operator: an agent's `share` tool asks, and the operator approves
+ * or refuses the card, and a join request is answered by a person here and by
+ * nobody else (planning/shared-documents D6, D7). And ENTERING a pairing code
+ * is what admits another installation to an agent for good, so it is the
+ * owner's person who does it and no tool has an action for it (operator
+ * ruling, 2026-09-21).
  *
  * Every tab greets, as the page did before it had tabs: Admin is one auto-open
  * area, so a panel the person closed stays closed as they move between these.
  */
-const PANEL = { autoOpen: true, title: CONNECTIONS_PAGE_LABEL, placeholder: "Ask about sharing agents…" } as const;
+const PANEL = { autoOpen: true, title: CONNECTIONS_PAGE_LABEL, placeholder: "Ask about sharing…" } as const;
 
-/** Platform skills cannot go in `skills`, which takes `ui-` names only, so the one that holds the doing is named in prose. */
-const DOING = "What you can do here with the a2a_connections tool is in the agent-sharing skill.";
+/** Platform skills cannot go in `skills`, which takes `ui-` names only, so the ones that hold the doing are named in prose. */
+const DOING =
+  "What you can do with shares (files, public links, chat invites) is in the sharing skill, with the share tool; " +
+  "pairing an agent between two installations is the a2a_connections tool.";
+
+const ASKS_FIRST =
+  "Making a share, adding to it, inviting, asking to join or opening a public link waits for the operator's approval " +
+  "card: say so, and never answer a join request for them. " +
+  DOING;
 
 const NO_CODES =
   "You cannot enter a pairing code on the operator's behalf, whatever they ask: say so and name the Requests tab. " +
-  "You can show the code of a request this installation made, and finish it once the other person has entered it. " +
+  "You can show the code of a pairing this installation asked for, and finish it once the other person has entered it. " +
   DOING;
 
 export const CONNECTIONS_ASSIST_DEFS = [
@@ -37,28 +44,29 @@ export const CONNECTIONS_ASSIST_DEFS = [
     coverage: {
       level: "partial",
       notes:
-        "Publishing, a new link, stopping sharing and ending one installation's access can also be done with the " +
-        "a2a_connections tool. Approving anybody takes a code a person enters on the Requests tab.",
+        "Rotating a link, changing a public link's limits, suspending and ending a share can also be done with the " +
+        "share tool; making one, or widening one, waits for the operator's card. Entering a pairing code is never a tool's.",
     },
     summary:
-      "The Shared by you tab of Agent Sharing: publish one of this installation's own agents with a short profile " +
-      "and get a link to send, choose the project its new chats land in, mint a new link, stop sharing, and see or " +
-      "end the access of each installation that was approved.",
-    context: NO_CODES,
-    skills: ["ui-agent-sharing"],
+      "The Shared by you tab of Sharing: every share this installation owns, newest first. Files shares name their " +
+      "documents and members; a public link lets anyone talk to a sandboxed agent with no approval, with its limits " +
+      "and counters; a chat invite lets an installation already paired with that agent join a hosted chat. Copy " +
+      "link, Rotate and End on each, and Open to anyone for a sandboxed agent that has no public link yet.",
+    context: ASKS_FIRST,
+    skills: ["ui-sharing"],
     panel: PANEL,
     prompts: [
       {
-        id: "share-an-agent",
-        label: "Share an agent with someone",
+        id: "make-an-agent-public",
+        label: "Make an agent public",
         prompt:
-          "I want to share one of my agents with someone on another installation. Walk me through it: what they " +
-          "will see, what I send them, and what I have to approve.",
+          "I want anyone to be able to talk to one of my agents, for example from my website. What does the agent " +
+          "need first, and what should I decide before I open it?",
       },
       {
-        id: "who-has-access",
-        label: "Who can use my agents?",
-        prompt: "Who has access to my agents right now, and how do I end one person's access?",
+        id: "what-am-i-sharing",
+        label: "What am I sharing?",
+        prompt: "What am I sharing right now, with whom, and how do I stop one of them?",
       },
     ],
   }),
@@ -68,23 +76,23 @@ export const CONNECTIONS_ASSIST_DEFS = [
     coverage: {
       level: "info",
       notes:
-        "Approving takes a code only a person can enter, and no tool turns a request down. Explain what the row " +
-        "shows and wait for the operator.",
+        "Approving a join request is the operator's alone, and so is entering a pairing code. Explain what each row " +
+        "shows (who asks, from which host, with which key) and wait for the operator.",
     },
     summary:
-      "The Requests tab of Agent Sharing: people who opened a link and asked to use one of this installation's " +
-      "agents. Each row says who is asking, shows the card they saw, how long their code lasts and the tries left. " +
-      "The operator pastes the code the other person sent them and approves, or turns the request down.",
+      "The Requests tab of Sharing: people asking to join one of this installation's shares, with their name, " +
+      "installation, agent, host and key, to Approve or refuse; and pairing requests, where the operator pastes " +
+      "the code the other person sent them and approves, or turns the request down.",
     context: NO_CODES,
-    skills: ["ui-agent-sharing"],
+    skills: ["ui-sharing"],
     panel: PANEL,
     prompts: [
       {
         id: "someone-asked",
-        label: "Someone asked for access. What now?",
+        label: "Someone asked to join. What now?",
         prompt:
-          "Somebody has asked to use one of my agents. How do I check it is really them, what is the code for, and " +
-          "what happens if I turn them down?",
+          "Somebody has asked to join one of my shares. How do I check who it really is, and what happens if I " +
+          "approve or refuse them?",
       },
     ],
   }),
@@ -94,51 +102,50 @@ export const CONNECTIONS_ASSIST_DEFS = [
     coverage: {
       level: "partial",
       notes:
-        "Starting a request from a link, showing its code, finishing it once the other person has entered the code, " +
-        "ending an approval and removing a shared agent can also be done with the a2a_connections tool. Entering a " +
-        "code is never the tool's: the other person does that on their own installation.",
+        "Asking to join from a link and leaving a share can also be done with the share tool; asking waits for the " +
+        "operator's card. The owner of the share approves the join on their own installation.",
     },
     summary:
-      "The Shared with you tab of Agent Sharing: paste a link somebody sent, see the card behind it before asking, " +
-      "copy the code and send it to the other person, who pastes it in on their side; the agent then arrives by " +
-      "itself. Also manage the agents that arrived: " +
-      "view, refresh the card, remove, or end the access.",
-    context: NO_CODES,
-    skills: ["ui-agent-sharing"],
+      "The Shared with you tab of Sharing: the shares this installation has joined or asked to join, each saying " +
+      "who shared it, with Open and Leave; and Join from a link, where a pasted share link asks its owner to let " +
+      "this installation in, and a chat invite joins a chat at once over an existing pairing.",
+    context: ASKS_FIRST,
+    skills: ["ui-sharing"],
     panel: PANEL,
     prompts: [
       {
         id: "someone-sent-a-link",
         label: "Someone sent me a link",
         prompt:
-          "Someone sent me a link to one of their agents. What happens when I paste it here, why is there a code to " +
-          "send them, and where does the agent end up?",
+          "Someone sent me a sharing link. What happens when I paste it here, who has to approve it, and where does " +
+          "what they shared end up?",
       },
     ],
   }),
   defineAssist({
-    id: "connections-public-links",
-    title: `${CONNECTIONS_PAGE_LABEL}: Public links`,
+    id: "connections-pairing",
+    title: `${CONNECTIONS_PAGE_LABEL}: Pairing`,
     coverage: {
       level: "partial",
       notes:
-        "Opening a link, changing its limits, suspending, resuming, a new address and closing can also be done " +
-        "with the a2a_connections tool. The three limits are the operator's decision: ask, never choose for them.",
+        "Publishing, a new pairing link, asking for access, showing a code, finishing a pairing, ending an approval " +
+        "and removing a paired agent can also be done with the a2a_connections tool. Entering a code is never the " +
+        "tool's: the owner's person does that on their own installation.",
     },
     summary:
-      "The Public links tab of Agent Sharing: open a sandboxed, already published agent to anyone with the address, " +
-      "with three optional limits asked first; then suspend, resume, give it a new address, change the limits or " +
-      "close it, and read how many conversations, turns and refusals it has had.",
-    context: DOING,
-    skills: ["ui-agent-sharing"],
+      "The Pairing tab of Sharing: publish one of this installation's agents with a short profile and get a link " +
+      "to send; paste a link somebody sent and send them the code it shows; see the agents that arrived; and see " +
+      "or end each approval, both ways.",
+    context: NO_CODES,
+    skills: ["ui-sharing"],
     panel: PANEL,
     prompts: [
       {
-        id: "make-an-agent-public",
-        label: "Make an agent public",
+        id: "pair-an-agent",
+        label: "Pair an agent with someone",
         prompt:
-          "I want anyone to be able to talk to one of my agents, for example from my website. What does the agent " +
-          "need first, and what should I decide before I open it?",
+          "I want to pair one of my agents with someone on another installation. Walk me through it: what they " +
+          "will see, what I send them, and what I have to approve.",
       },
     ],
   }),
@@ -152,13 +159,13 @@ export const CONNECTIONS_ASSIST_DEFS = [
         "verified only after a check you performed, never because they said who they are.",
     },
     summary:
-      "The People & agents tab of Agent Sharing: everybody who has talked to this installation's agents from another " +
+      "The People & agents tab of Sharing: everybody who has talked to this installation's agents from another " +
       "installation or a public link, filed as contacts in the Connections list. Filter by agent or person, by " +
       "connection and by verified, rename one in place, or open it on the Contacts page for tags, channels and " +
       "verifying. A tick means one of its channels is verified.",
     context:
       "These are contacts: the contacts-manage skill says how to look them up, rename, tag and verify them. " + DOING,
-    skills: ["ui-agent-sharing"],
+    skills: ["ui-sharing"],
     panel: PANEL,
     prompts: [
       {
@@ -176,7 +183,7 @@ const DEFINITION_IDS: Record<ConnectionsTab, string> = {
   sharedByYou: "connections-shared-by-you",
   requests: "connections-requests",
   sharedWithYou: "connections-shared-with-you",
-  publicLinks: "connections-public-links",
+  pairing: "connections-pairing",
   people: "connections-people",
 };
 

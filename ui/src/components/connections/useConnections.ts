@@ -1,32 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import {
-  a2aImportedList,
-  a2aOpenList,
-  a2aPairList,
-  a2aPeerList,
-  a2aPublicationList,
-  A2aRpcError,
-} from "@/gateway/a2aApi";
+import type { ShareRequestView, ShareView } from "@/components/sharing/share-types";
+import { a2aImportedList, a2aPairList, a2aPeerList, a2aPublicationList, A2aRpcError } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
+import { listShareRequests, listShares } from "@/gateway/sharesApi";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import {
   peerHosts,
   type A2aGrantRow,
   type A2aImportedAgentRow,
-  type A2aOpenPublicationRow,
   type A2aPairingRequestRow,
   type A2aPeerRow,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
+import { SHARES_CHANGED_EVENT } from "@/lib/sharing-vocabulary";
 
 /**
- * Everything the Connections page shows, read in one pass.
+ * Everything the Sharing page shows, read in one pass.
  *
- * Five list calls rather than one, because the runtime's surface is five lists
- * and inventing a sixth combined call to save a round trip would put a shape in
- * the gateway that only this page wants. They are read together and folded here
- * so the sections below take rows and lookups, not a client.
+ * Six list calls rather than one, because the runtime's surface is six lists
+ * (four for pairing, and the shares with their join requests) and inventing a
+ * combined call to save a round trip would put a shape in the gateway that only
+ * this page wants. They are read together and folded here so the sections
+ * below take rows and lookups, not a client. A `shares.changed` event reads
+ * them again quietly, so a share made in a chat or a request that arrives
+ * shows without waiting for the poll.
  *
  * Peers and publications arrive from three of the four calls, each answering
  * about its own rows. They are merged into one map apiece: a peer is the same
@@ -43,8 +41,13 @@ export type ConnectionsData = {
   peers: A2aPeerRow[];
   grants: A2aGrantRow[];
   imported: A2aImportedAgentRow[];
-  /** Publications anybody may talk to. Never carries an address, only `hasLink`. */
-  open: A2aOpenPublicationRow[];
+  /**
+   * Every share here, owned and joined, newest first: files, public links (the
+   * `agent` slot) and chat invites. Never carries a link or a digest.
+   */
+  shares: ShareView[];
+  /** Join requests waiting on this installation's shares. */
+  shareRequests: ShareRequestView[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
   /** Where each installation answers, for a name better than the start of its key. */
@@ -71,7 +74,8 @@ const EMPTY: ConnectionsData = {
   peers: [],
   grants: [],
   imported: [],
-  open: [],
+  shares: [],
+  shareRequests: [],
   peerById: new Map(),
   publicationById: new Map(),
   peerHostById: new Map(),
@@ -93,12 +97,13 @@ export function useConnections(): ConnectionsState {
     async (options?: { quiet?: boolean }) => {
       if (!options?.quiet) setLoading(true);
       try {
-        const [publications, pairs, peers, imported, open] = await Promise.all([
+        const [publications, pairs, peers, imported, shares, shareRequests] = await Promise.all([
           a2aPublicationList(gateway),
           a2aPairList(gateway),
           a2aPeerList(gateway),
           a2aImportedList(gateway),
-          a2aOpenList(gateway),
+          listShares(gateway),
+          listShareRequests(gateway),
         ]);
         setRaw({
           publications: publications.publications ?? [],
@@ -106,7 +111,8 @@ export function useConnections(): ConnectionsState {
           peers: peers.peers ?? [],
           grants: peers.grants ?? [],
           imported: imported.imported ?? [],
-          open: open.open ?? [],
+          shares: shares.shares,
+          shareRequests,
         });
         setPeerRows([...(peers.peers ?? []), ...(pairs.peers ?? []), ...(imported.peers ?? [])]);
         setPublicationRows([
@@ -130,6 +136,13 @@ export function useConnections(): ConnectionsState {
   }, [reload]);
 
   useVisiblePolling(() => void reload({ quiet: true }), true, REFRESH_INTERVAL_MS);
+
+  // A share made, answered or ended anywhere (a chat, a card, another tab)
+  // is said at once; the event carries ids and numbers only (D30).
+  useEffect(() => {
+    if (typeof gateway.on !== "function") return;
+    return gateway.on(SHARES_CHANGED_EVENT, () => void reload({ quiet: true }));
+  }, [gateway, reload]);
 
   const data = useMemo<ConnectionsData>(
     () => ({

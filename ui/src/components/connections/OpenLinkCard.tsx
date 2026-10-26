@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
+import { Copy, PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
 
 import { RowAction } from "@/components/connections/RowAction";
 import type { A2aOpenPublicationRow } from "@/lib/a2a-connections";
@@ -16,12 +16,13 @@ import { cn } from "@/lib/utils";
 import { OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
 
 /**
- * One public link, with everything an operator needs to judge it.
+ * One public link, with everything an operator needs to judge it: a share of
+ * kind `agent` (planning/shared-documents D29), drawn on Shared by you.
  *
- * WHAT IT DELIBERATELY DOES NOT SHOW is the address. It is handed back once, by
- * the call that minted it, and only its hash is kept; a row carries `hasLink`
- * and nothing else. An operator who lost the address rotates, which is why that
- * control is here and says what it costs.
+ * WHAT IT DELIBERATELY DOES NOT SHOW is the address. A row carries `hasLink`
+ * and nothing else; Copy link asks the runtime to re-derive it for this
+ * person's own connection (`shares.get`), and an address that cannot be shown
+ * any more is replaced by New address, which says what it costs.
  *
  * The counters are the honest half of the page. A refusal count with no reason
  * reads as an attack and is just as often one suspended link answering the same
@@ -42,6 +43,7 @@ export function OpenLinkCard({
   onRotate,
   onClose,
   onUpdateLimits,
+  onCopyLink,
 }: {
   row: A2aOpenPublicationRow;
   /** What the publication is called, resolved by the section. */
@@ -54,6 +56,8 @@ export function OpenLinkCard({
   onRotate: () => void;
   onClose: () => void;
   onUpdateLimits: (limits: OpenLinkLimits) => Promise<void>;
+  /** Copy the address, re-derived for this person by the runtime; absent where nothing can copy. */
+  onCopyLink?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [limits, setLimits] = useState<OpenLinkLimits>({
@@ -103,6 +107,11 @@ export function OpenLinkCard({
             // control is unreachable by keyboard and absent on a phone.
             <RowAction icon={PlayCircle} disabled={busy || !row.eligible} onClick={onResume}>
               Resume
+            </RowAction>
+          ) : null}
+          {row.hasLink && onCopyLink ? (
+            <RowAction icon={Copy} disabled={busy} onClick={onCopyLink}>
+              Copy link
             </RowAction>
           ) : null}
           {row.hasLink ? (

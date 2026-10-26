@@ -14,6 +14,7 @@
  */
 
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
+import { createAgentShare, endAgentShare, rotateAgentShare, updateAgentShare } from "../a2a/open/share-arm.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { answerPendingShareRequest } from "./answer.js";
 import { requireNarrowing, requirePerson, requireWidening } from "./authority.js";
@@ -51,11 +52,16 @@ function linkFor(share: ShareRecord, authority: ShareAuthority): string | null {
 }
 
 export type CreateShareParams = {
-  sessionKey: string;
+  /** The chat a `files` share is made in (and, with the chat kind, the hosted chat); the `agent` kind has none. */
+  sessionKey?: string;
   kind: ShareKind;
   name?: string;
   documents: ReadonlyArray<{ tabId: string }>;
   expiresInDays?: number | null;
+  /** The `agent` kind (fold, D29): the publication to open, or the local agent whose publication it is, and its terms. */
+  publicationId?: string;
+  agentId?: string;
+  terms?: unknown;
 };
 
 /** `shares.create` and an approved `share create` card: widening. */
@@ -68,8 +74,18 @@ export async function createShare(
   if (!allowed.ok) {
     return allowed;
   }
+  if (params.kind === "agent") {
+    return await createAgentShare(
+      authority,
+      { publicationId: params.publicationId, agentId: params.agentId, terms: params.terms },
+      now,
+    );
+  }
   if (params.kind !== "files") {
     return { ok: false, code: "kind_not_supported", message: "That kind of share is not built here yet." };
+  }
+  if (!params.sessionKey) {
+    return { ok: false, code: "share_not_found", message: "No such chat." };
   }
   const created = await createOwnedShare({
     sessionKey: params.sessionKey,
@@ -115,6 +131,9 @@ export async function updateShareSettings(
     return found;
   }
   const share = found.share;
+  if (share.kind !== "files") {
+    return await updateFoldedKindShare(authority, share, params.patch, now);
+  }
   const kind = classifyOwnedShareUpdate(share, params.patch, now);
   const allowed = kind === "widening" ? requireWidening(authority) : requireNarrowing(authority, share);
   if (!allowed.ok) {
@@ -134,6 +153,24 @@ export async function updateShareSettings(
   return await applyOwnedShareUpdate(current, params.patch, actor(authority), now);
 }
 
+/**
+ * A public link's settings are its terms, changed through the `agent` arm,
+ * which classifies and checks the authority per call; a chat invite has
+ * nothing to change after it is made (fold, F14).
+ */
+async function updateFoldedKindShare(
+  authority: ShareAuthority,
+  share: ShareRecord,
+  patch: ShareUpdatePatch,
+  now: number,
+): Promise<ShareResult<{ share: ShareRecord }>> {
+  const filesOnly = [patch.documents, patch.addTabs, patch.expiresInDays, patch.name, patch.showPresence];
+  if (share.kind !== "agent" || filesOnly.some((value) => value !== undefined) || patch.agent === undefined) {
+    return { ok: false, code: "kind_not_supported", message: "That share's settings cannot be changed that way." };
+  }
+  return await updateAgentShare(authority, { shareId: share.shareId, update: patch.agent }, now);
+}
+
 async function narrowed(authority: ShareAuthority, shareId: string): Promise<ShareResult<{ share: ShareRecord }>> {
   const found = lookupShare(shareId);
   if (!found.ok) {
@@ -148,7 +185,11 @@ export async function rotateShareLink(
   authority: ShareAuthority,
   params: { shareId: string },
   now: number = Date.now(),
-): Promise<ShareResult<{ share: ShareRecord; link: string | null }>> {
+): Promise<ShareResult<{ share: ShareRecord; link: string | null; endedConversations?: number }>> {
+  const kind = lookupShare(params.shareId);
+  if (kind.ok && kind.share.kind === "agent") {
+    return await rotateAgentShare(authority, params, now);
+  }
   const found = await narrowed(authority, params.shareId);
   if (!found.ok) {
     return found;
@@ -162,6 +203,10 @@ export async function endShare(
   params: { shareId: string },
   now: number = Date.now(),
 ): Promise<ShareResult<{ share: ShareRecord }>> {
+  const kind = lookupShare(params.shareId);
+  if (kind.ok && kind.share.kind === "agent") {
+    return await endAgentShare(authority, params, now);
+  }
   const found = await narrowed(authority, params.shareId);
   return found.ok ? await closeOwnedShare(found.share, "ended", actor(authority), now) : found;
 }

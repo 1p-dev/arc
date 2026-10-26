@@ -109,11 +109,21 @@ export async function getShare(
   };
 }
 
+/** A public link's opening terms (fold): the three limits an operator chooses and the two browser-facing settings. */
+export type AgentShareTerms = {
+  dailyAllowance?: number | null;
+  turnsPerConversation?: number | null;
+  retentionDays?: number | null;
+  originAllowlist?: string[];
+  visitorNotice?: string;
+};
+
 export async function createShare(
   gateway: SharesGateway,
   params:
     | { sessionKey: string; kind: "files"; name?: string; documents: Array<{ tabId: string }>; expiresInDays: number | null }
-    | { sessionKey: string; kind: "chat"; expiresInDays: number | null; maxUses: number | null },
+    | { sessionKey: string; kind: "chat"; expiresInDays: number | null; maxUses: number | null }
+    | { kind: "agent"; publicationId?: string; agentId?: string; terms?: AgentShareTerms },
 ): Promise<{ share: ShareView | null; link: string | null }> {
   const answer = await call(gateway, M.create, params);
   return { share: readShareFrom(answer), link: linkOf(answer) };
@@ -125,6 +135,8 @@ export type ShareUpdatePatch = {
   expiresInDays?: number | null;
   name?: string;
   showPresence?: boolean;
+  /** A public link's change (fold): any cap, the allowlist, the notice, the tool switch, suspend or resume. */
+  agent?: Record<string, unknown>;
 };
 
 export async function updateShare(gateway: SharesGateway, shareId: string, patch: ShareUpdatePatch): Promise<ShareView> {
@@ -140,9 +152,18 @@ export async function setShareChatWakeLimit(
   await call(gateway, M.update, { sessionKey, dailyWakeLimit });
 }
 
-export async function rotateShareLink(gateway: SharesGateway, shareId: string): Promise<{ share: ShareView; link: string | null }> {
+export async function rotateShareLink(
+  gateway: SharesGateway,
+  shareId: string,
+): Promise<{ share: ShareView; link: string | null; endedConversations?: number }> {
   const answer = await call(gateway, M.rotate, { shareId });
-  return { share: shareOrThrow(answer), link: linkOf(answer) };
+  const ended = answer.endedConversations;
+  return {
+    share: shareOrThrow(answer),
+    link: linkOf(answer),
+    // A public link's rotation ends the conversations the old address carried (fold).
+    ...(typeof ended === "number" && Number.isFinite(ended) ? { endedConversations: ended } : {}),
+  };
 }
 
 export async function endShare(gateway: SharesGateway, shareId: string): Promise<ShareView> {

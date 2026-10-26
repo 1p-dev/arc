@@ -166,14 +166,14 @@ function noticeText(notice: A2aPairingNotice, cfg?: PlayerOneConfig): string {
   if (notice.kind === "requested") {
     return notice.direction === "export"
       ? `${notice.peerLabel} asked to use ${agentLabel}. Open ${a2aConnectionsTabName("requests")} to review it and enter the code they give you. If you were not expecting it, enter nothing.`
-      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("sharedWithYou")}, and your agent can show it. They enter it on their own Player One, under ${a2aConnectionsTabName("requests")}.`;
+      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("pairing")}, and your agent can show it. They enter it on their own Player One, under ${a2aConnectionsTabName("requests")}.`;
   }
   if (notice.kind === "approved") {
     if (notice.grantee === "open") {
       return (
         `${agentLabel} is now open to anyone who has its address, with no pairing and no approval. ` +
         `${notice.openedDetail ?? ""} ` +
-        `Open ${a2aConnectionsTabName("publicLinks")} to see the link, suspend it, change it or close it.`
+        `Open ${a2aConnectionsTabName("sharedByYou")} to see the link, suspend it, change it or close it.`
       ).replace(/\s+/g, " ");
     }
     return notice.direction === "export"

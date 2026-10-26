@@ -2,33 +2,36 @@ import type { A2aGrantRow, A2aPairingRequestRow } from "@/lib/a2a-connections";
 import { tabRoutePath } from "@/lib/tab-routes";
 
 /**
- * The Connections page's tabs, and which tab a given row lives on.
+ * The Sharing page's tabs, and which tab a given row lives on.
  *
- * The split follows the two questions a person arrives with: "what have I let
- * out" and "what have I been given". Requests get a tab of their own because
- * they are the one thing on the page that waits on a person and runs out, so
- * the strip can say there is one from wherever the person is. Public links are
- * apart because they are the other kind of sharing: no pairing, no code, and a
- * different list of controls.
+ * Everything an installation shares is a share now (planning/shared-documents):
+ * files with a roster, a public link (kind `agent`) and a chat invite (kind
+ * `chat`). So the strip follows the two questions a person arrives with, "what
+ * have I shared" and "what have I been given", for shares; Requests holds the
+ * one thing that waits on a person and runs out (a join request, a pairing
+ * code to enter); and Pairing holds the older, standing kind of sharing, an
+ * agent paired between two installations for good, which has its own publish,
+ * code and roster and is not a share.
  *
  * Here rather than in the page so the page, its tests and anything that has to
  * answer "where is this row" read one list.
  */
-export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "publicLinks" | "people";
+export type ConnectionsTab = "sharedByYou" | "requests" | "sharedWithYou" | "pairing" | "people";
 
 export const CONNECTIONS_BASE_PATH = "/admin/agent-sharing";
 
 /**
  * What the page is called wherever a person or an agent reads it: the Admin
- * sidebar, the page header, the assist panel, the chat card's button. Renamed
- * from "Connections", with its address, on 2026-09-23 (operator; nothing had
- * shipped, so no redirect). The code keeps the old word. The runtime's pinned
- * copy is `A2A_CONNECTIONS_PAGE_LABEL` in `a2a/contract.ts`.
+ * sidebar, the page header, the assist panel, the chat card's button. "Sharing"
+ * since the sharing round (planning/shared-documents); it was "Agent Sharing"
+ * from 2026-09-23 and "Connections" before that. The address stays. The code
+ * keeps the old word. The runtime's pinned copy is `A2A_CONNECTIONS_PAGE_LABEL`
+ * in `a2a/contract.ts`.
  */
-export const CONNECTIONS_PAGE_LABEL = "Agent Sharing";
+export const CONNECTIONS_PAGE_LABEL = "Sharing";
 
 /**
- * In strip order. Requests is second, straight after the tab whose agents the
+ * In strip order. Requests is second, straight after the tab whose shares the
  * requests are for, and not last: the shared strip folds whatever does not fit
  * into a "more" popover from the right, and this page is narrow in the ordinary
  * case because it opens the assist panel by itself. At 1280 pixels that leaves
@@ -40,7 +43,7 @@ export const CONNECTIONS_TABS: readonly ConnectionsTab[] = [
   "sharedByYou",
   "requests",
   "sharedWithYou",
-  "publicLinks",
+  "pairing",
   "people",
 ];
 
@@ -51,7 +54,7 @@ export const CONNECTIONS_DEFAULT_TAB: ConnectionsTab = "sharedByYou";
 export const CONNECTIONS_TAB_SLUGS: Partial<Record<ConnectionsTab, string>> = {
   sharedByYou: "shared-by-you",
   sharedWithYou: "shared-with-you",
-  publicLinks: "public-links",
+  pairing: "pairing",
   people: "people",
 };
 
@@ -59,7 +62,7 @@ export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
   sharedByYou: "Shared by you",
   sharedWithYou: "Shared with you",
   requests: "Requests",
-  publicLinks: "Public links",
+  pairing: "Pairing",
   people: "People & agents",
 };
 
@@ -96,12 +99,11 @@ export function tabForHighlight(
   if (highlight.request) {
     const row = rows.requests.find((entry) => entry.requestId === highlight.request);
     if (!row) return null;
-    return isIncomingRequest(row) ? "requests" : "sharedWithYou";
+    return isIncomingRequest(row) ? "requests" : "pairing";
   }
   if (highlight.grant) {
-    const row = rows.grants.find((entry) => entry.grantId === highlight.grant);
-    if (!row) return null;
-    return row.direction === "export" ? "sharedByYou" : "sharedWithYou";
+    // Every grant is a pairing's, both directions, since the sharing round.
+    return rows.grants.some((entry) => entry.grantId === highlight.grant) ? "pairing" : null;
   }
   return null;
 }

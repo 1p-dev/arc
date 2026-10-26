@@ -173,7 +173,7 @@ afterEach(() => {
 });
 
 describe("where the MCP page sits", () => {
-  it("is in Admin > Communications, right after Agent Sharing", () => {
+  it("is in Admin > Communications, right after Sharing", () => {
     const group = ADMIN_NAV.find((node) => node.key === "admin-connections");
     const routes = (group?.children ?? []).map((child) => child.to);
     expect(routes.indexOf(MCP_PAGE_PATH)).toBe(routes.indexOf("/admin/agent-sharing") + 1);

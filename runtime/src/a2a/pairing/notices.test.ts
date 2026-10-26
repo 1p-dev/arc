@@ -19,7 +19,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
+import { A2A_CONNECTIONS_PAGE_LABEL, A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { a2aPairingNoticeAgentLabel, a2aPairingNoticeTextForTests, type A2aPairingNotice } from "./notices.js";
@@ -145,17 +145,19 @@ describe("where a pairing notice sends a person", () => {
     // The owner enters the code under Requests. The card beside the sentence
     // carries the real link, so the words a person reads carry no bare path and
     // no origin of this instance.
-    expect(asked).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
+    expect(asked).toContain(`${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
     const made = a2aPairingNoticeTextForTests(
       notice({ kind: "requested", requestId: "req-1", direction: "import" } as never),
     );
-    expect(made).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
+    // The code a request this instance made is under Pairing since the fold.
+    expect(made).toContain(`${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS.pairing}`);
     // And the other person's step is said to be on THEIR Player One.
     expect(made).toMatch(/on their own Player One/);
     const opened = a2aPairingNoticeTextForTests(
       notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
     );
-    expect(opened).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.publicLinks}`);
+    // A public link is a share of kind agent, listed under Shared by you.
+    expect(opened).toContain(`${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS.sharedByYou}`);
     for (const said of [asked, made, opened]) {
       expect(said).not.toMatch(/\/admin\//);
       expect(said).not.toMatch(/https?:\/\//);

@@ -52,16 +52,7 @@ import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
 import { createA2aChatInvite } from "../../a2a/invites/invites.js";
 import { joinA2aChat } from "../../a2a/invites/join.js";
-import { createOpenPublication } from "../../a2a/open/lifecycle.js";
-import { describeA2aOpenProtections } from "../../a2a/open/limits.js";
-import {
-  closeOpenPublication,
-  resumeOpenPublication,
-  rotateOpenPublicationToken,
-  suspendOpenPublication,
-  updateOpenPublicationSettings,
-} from "../../a2a/open/manage.js";
-import { isA2aOpenGranteePeerId, type A2aOpenProposal } from "../../a2a/open/types.js";
+import { isA2aOpenGranteePeerId } from "../../a2a/open/types.js";
 import { normalizeA2aOrigin } from "../../a2a/origin.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
 import {
@@ -116,40 +107,6 @@ function agentCaller(agentId: string | undefined): A2aPairingCaller {
   return agentId ? { kind: "agent", agentId } : { kind: "agent" };
 }
 
-/**
- * The open terms out of the tool's arguments, for `open` and `open_update`.
- *
- * `null` SURVIVES AND `undefined` DOES NOT, which is the whole reason this is a
- * function. The three business limits are the operator's choice, so "they said
- * no" and "nobody asked" are different answers: a null is written and turns the
- * limit off, an absent argument leaves it alone. A `typeof x === "number"` test
- * would collapse both into the second and silently ignore an operator who said
- * they did not want a limit.
- */
-function openProposalFrom(args: A2aManagementToolArgs): A2aOpenProposal {
-  return {
-    ...(args.dailyAllowance !== undefined ? { dailyAllowance: args.dailyAllowance } : {}),
-    ...(args.turnsPerConversation !== undefined ? { turnsPerConversation: args.turnsPerConversation } : {}),
-    ...(args.retentionDays !== undefined ? { retentionDays: args.retentionDays } : {}),
-    ...(args.originAllowlist ? { originAllowlist: args.originAllowlist } : {}),
-    ...(args.visitorNotice ? { visitorNotice: args.visitorNotice } : {}),
-  };
-}
-
-/** One refusal sentence for the open verbs, because a model reads it. */
-function openFailureText(what: string, reason: string, detail?: string): string {
-  if (reason === "not_open") {
-    return `There is no public link on that publication to ${what}. \`list\` shows which of this instance's agents have one.`;
-  }
-  if (reason === "no_origin") {
-    return `Could not ${what}: this instance has no configured public URL, so there is no address a visitor could reach. Your operator sets that up.`;
-  }
-  if (reason === "invalid_settings") {
-    return `Could not ${what}: ${detail ?? "one of the settings was not something a person could have typed"}.`;
-  }
-  return `Could not ${what}: ${reason}${detail ? `. ${detail}` : ""}`;
-}
-
 /** One sentence per join refusal, because a model reads it and acts on it. */
 function joinRefusalText(reason: string, detail?: string): string {
   switch (reason) {
@@ -158,7 +115,7 @@ function joinRefusalText(reason: string, detail?: string): string {
     case "join_no_grant":
       return (
         "This installation has no live connection to the agent that link is for, so it cannot join: an invite gives no access by itself. " +
-        `If your operator wants it, they pair with that agent first, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
+        `If your operator wants it, they pair with that agent first, under ${a2aConnectionsTabPhrase("pairing")}.`
       );
     case "already_in_conversation":
       return "This chat already talks to that agent, and a join is a new conversation. Join from a new chat.";
@@ -341,16 +298,13 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
     name: TOOL_NAME,
     label: "A2A Connections",
     description:
-      "Manage connections to agents on other Player One instances. " +
+      "Manage pairings with agents on other Player One instances. Public links (a sandboxed agent anyone may talk to) are shares of kind agent: open, change, rotate and end them with the `share` tool. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
       "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code. It answers not yet until they have, and it imports nothing unless their installation proves it holds that code, so a link that led to the wrong place cannot complete AS LONG AS THE CODE WENT ONLY TO YOUR OWN PERSON: start a pairing only when your own operator asked for it in this chat, and never send the code anywhere else. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
       "`rename` sets this instance's own name for a connection (a peerId from `list`), or clears it with an empty label; the name stays here and the other side never sees it. " +
-      "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
-      "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
-      "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
       "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation started with an agent published here (never a public link's chat); it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
       "`join` takes such a link from another installation and joins its chat from THIS chat, over the grant this installation already holds for that agent; what you then send that agent with `teammate` lands in their chat. " +
       `ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own ${A2A_CONNECTIONS_PAGE_LABEL} page, and this tool has no action and no argument for it.`,
@@ -365,7 +319,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
         agentId: { type: "string", description: "publish: a local agent id." },
         publicationId: {
           type: "string",
-          description: "unpublish, inspect, open and every open_* action: a published agent.",
+          description: "unpublish, inspect: a published agent.",
         },
         url: { type: "string", description: "request: the URL the other person sent." },
         label: {
@@ -393,31 +347,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
         requestId: {
           type: "string",
           description: "inspect, code, claim: a pending pairing, by this instance's own id for it.",
-        },
-        dailyAllowance: {
-          type: ["number", "null"],
-          description:
-            "open, open_update: turns a day this link may spend. Omit or null for no daily limit, which is the default. Ask your operator before setting one.",
-        },
-        turnsPerConversation: {
-          type: ["number", "null"],
-          description:
-            "open, open_update: turns one visitor's conversation may take. Omit or null for no limit, which is the default and is what keeps a long sales call from being cut off.",
-        },
-        retentionDays: {
-          type: ["number", "null"],
-          description:
-            "open, open_update: days a visitor's chat is kept before it is deleted. Omit or null to keep them until your operator deletes them, which is the default.",
-        },
-        originAllowlist: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "open, open_update: web origins a browser may reach it from, e.g. https://example.com. Empty means any.",
-        },
-        visitorNotice: {
-          type: "string",
-          description: "open, open_update: one line your operator's visitors see when a guard refuses them.",
         },
         expiresInDays: {
           type: "number",
@@ -579,7 +508,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           const opaque = result.reason === "destination_not_allowed" || result.reason === "peer_refused";
           return text(
             opaque
-              ? `This instance would not make that call. If it is genuinely another Player One instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
+              ? `This instance would not make that call. If it is genuinely another Player One instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("pairing")}.`
               : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }
@@ -623,7 +552,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             if (result.reason === "unknown_project") {
               return text(
                 "Nothing was imported: you are not a member of this chat's project, so you cannot bring an agent into it. " +
-                  `Ask your person to finish it themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}, from the project they want it in.`,
+                  `Ask your person to finish it themselves, under ${a2aConnectionsTabPhrase("pairing")}, from the project they want it in.`,
               );
             }
             if (result.reason === "peer_key_changed") {
@@ -657,7 +586,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             }
             // The same opaque sentence as `request`, for the same reason.
             return text(
-              `This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it under ${a2aConnectionsTabPhrase("sharedWithYou")}.`,
+              `This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it under ${a2aConnectionsTabPhrase("pairing")}.`,
             );
           }
           if (result.state === "pending") {
@@ -737,124 +666,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             result.peer.label
               ? `Renamed. This instance now calls that connection "${result.peer.label}". The other side does not see this name.`
               : "Cleared. The connection is named by its address again.",
-          );
-        }
-
-        case "open": {
-          if (!args.publicationId) {
-            return text(
-              "open needs the publicationId of one of this instance's own published agents. `list` shows them.",
-            );
-          }
-          const result = await createOpenPublication({
-            publicationId: args.publicationId,
-            proposal: openProposalFrom(args),
-            origin: resolveA2aExpectedOrigin(),
-            caller: AGENT_CALLER,
-          });
-          if (!result.ok) {
-            // A refusal is a routing decision, so each of these says what to do
-            // next rather than only that the answer is no.
-            if (result.reason === "not_sandboxed") {
-              return text(
-                `Cannot open that one: ${result.detail ?? "only a sandboxed agent can be opened to anyone"}. ` +
-                  "Everything an open link admits is a stranger, so the agent behind it has to be in the jail first.",
-              );
-            }
-            if (result.reason === "already_open") {
-              return text(
-                "That publication already has a public link. Use open_update to change its limits, open_rotate for a new address, or open_close to end it.",
-              );
-            }
-            return text(openFailureText("open it", result.reason, result.detail));
-          }
-          return textWithCopyBox(
-            `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +
-              `if it is lost, open_rotate mints a new one and ends the conversations on the old one. ` +
-              `${describeA2aOpenProtections(result.open.caps)} ` +
-              (result.open.originAllowlist.length > 0
-                ? `Browsers may reach it only from ${result.open.originAllowlist.join(", ")}. `
-                : "") +
-              "Your operator has been told in their own chat. Implementers talk to it with an ordinary A2A client, no pairing and no key.",
-            { kind: "open_address", value: result.url },
-          );
-        }
-
-        case "open_update": {
-          if (!args.publicationId) {
-            return text("open_update needs the publicationId of the link to change. `list` shows them.");
-          }
-          const result = await updateOpenPublicationSettings({
-            publicationId: args.publicationId,
-            settings: openProposalFrom(args),
-            caller: AGENT_CALLER,
-          });
-          if (!result.ok) {
-            return text(openFailureText("change it", result.reason, result.detail));
-          }
-          return text(`Changed. ${describeA2aOpenProtections(result.open.caps)}`);
-        }
-
-        case "open_suspend": {
-          if (!args.publicationId) {
-            return text("open_suspend needs the publicationId of the link to stop. `list` shows them.");
-          }
-          const result = await suspendOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
-          if (!result.ok) {
-            return text(openFailureText("suspend it", result.reason, result.detail));
-          }
-          return text(
-            "Suspended. Nobody is admitted at that address from the next request, the conversations it was holding are kept, " +
-              "and open_resume puts it back if the agent is still sandboxed.",
-          );
-        }
-
-        case "open_resume": {
-          if (!args.publicationId) {
-            return text("open_resume needs the publicationId of the link to start again. `list` shows them.");
-          }
-          const result = await resumeOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
-          if (!result.ok) {
-            if (result.reason === "not_sandboxed") {
-              return text(
-                `Not resumed: ${result.detail ?? "the agent behind it is no longer sandboxed"}. ` +
-                  "Put the agent back in the jail and try again; a link that admits strangers to an unjailed agent is the one thing this refuses.",
-              );
-            }
-            return text(openFailureText("resume it", result.reason, result.detail));
-          }
-          return text("Open again, at the same address. Nothing about the conversations it was holding changed.");
-        }
-
-        case "open_rotate": {
-          if (!args.publicationId) {
-            return text("open_rotate needs the publicationId of the link to re-address. `list` shows them.");
-          }
-          const result = await rotateOpenPublicationToken({
-            publicationId: args.publicationId,
-            origin: resolveA2aExpectedOrigin(),
-            caller: AGENT_CALLER,
-          });
-          if (!result.ok) {
-            return text(openFailureText("rotate it", result.reason, result.detail));
-          }
-          return textWithCopyBox(
-            `New address: ${result.url} -- the old one stopped working and ${result.endedConversations} conversation(s) on it ended. ` +
-              "It is not shown again, so put it wherever the old one was.",
-            { kind: "open_address", value: result.url },
-          );
-        }
-
-        case "open_close": {
-          if (!args.publicationId) {
-            return text("open_close needs the publicationId of the link to end. `list` shows them.");
-          }
-          const result = await closeOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
-          if (!result.ok) {
-            return text(openFailureText("close it", result.reason, result.detail));
-          }
-          return text(
-            "Closed for good. The address answers nobody, its conversations have ended, and opening it again mints a fresh link with a different address.",
           );
         }
 
@@ -939,9 +750,13 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
 
         default:
           // An action that does not exist is how "approve" and "enter the code"
-          // arrive, so the answer carries the one rule as well as the list.
+          // arrive, so the answer carries the one rule as well as the list. The
+          // public-link actions left this tool with the fold (D29), so it names
+          // where they went.
           return text(
-            `Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}. ${A2A_TOOL_HUMAN_ONLY_REFUSAL}`,
+            `Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}. ` +
+              "Public links are shares now: the `share` tool opens, changes, rotates and ends them. " +
+              A2A_TOOL_HUMAN_ONLY_REFUSAL,
           );
       }
     },

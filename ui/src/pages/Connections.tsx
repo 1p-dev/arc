@@ -28,54 +28,55 @@ import { Notice, NoticeText, noticeClassName } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 
 /**
- * Agent Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
- * "connections"): the page where a person pairs this installation with another.
+ * Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
+ * "connections"): every way this installation shares with others, at
+ * `/admin/agent-sharing` (planning/shared-documents; it was "Agent Sharing").
  *
- * It sits first in Admin > Communications, with the other ways
- * somebody outside reaches an agent here (operator, 2026-09-23; it was under
- * Security before). It is also the page the runtime already names: the refusal
- * an agent gets for touching a code, and all three pairing cards, tell the
- * operator to open it.
+ * It sits first in Admin > Communications, with the other ways somebody outside
+ * reaches an agent here. It is also the page the runtime names: the refusal an
+ * agent gets for touching a pairing code, the pairing cards and the share
+ * notices tell the operator to open it.
  *
- * The page owns the two calls a model may never make. Reading a code and
- * entering one are the whole point of pairing: they prove a person on each side
- * agreed, so they happen here, in an authenticated browser, and no tool has an
- * action for either (`runtime/src/a2a/contract.ts`).
+ * The page owns the calls a model may never make: entering a pairing code, and
+ * answering a join request (D6). Making or widening a share from here is this
+ * person's own act on their own connection, which is what the share gate asks
+ * for (finding 6).
  *
  * Instance-wide, so it takes no notice of the project scope: a pairing is
- * between two installations and outlives any project a shared agent is later
- * organised into.
+ * between two installations, and a share outlives any project its chat is
+ * later organised into.
  *
  * FIVE TABS, EACH A ROUTE (`components/connections/tabs.ts` says why these
- * five; `assist.ts` holds what the side-panel assistant is told on each). The lists are read once, here, and handed down, so moving between tabs
- * costs no round trip and the count on Requests is true whichever tab is open.
+ * five; `assist.ts` holds what the side-panel assistant is told on each). The
+ * lists are read once, here, and handed down, so moving between tabs costs no
+ * round trip and the count on Requests is true whichever tab is open.
  */
 /** What the header says on each tab: one line, so the blocks below need not repeat it. */
 const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string }> = {
   sharedByYou: {
-    description: "Agents of yours that other installations can ask to use, and who you have approved.",
+    description: "Everything you share: files, public links and chat invites, with their links.",
     prompt:
-      "Explain sharing an agent from the Agent Sharing page: what publishing does, what somebody holding the link can see, and how I end one person's access or stop sharing altogether.",
-  },
-  sharedWithYou: {
-    description: "Agents other people have shared with this installation, and the links you have asked about.",
-    prompt:
-      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Agent Sharing page, why there is a code to send them, and where the agent ends up.",
+      "Explain what I am sharing on the Sharing page: the kinds of share, who can use each, and how I copy a link, give it a new one or end a share.",
   },
   requests: {
-    description: "People who have asked to use one of your agents and are waiting for you.",
+    description: "People asking to join your shares, and pairing requests waiting for your code.",
     prompt:
-      "Explain the requests on the Agent Sharing page: how I check who is asking, why I have to enter a code they send me, and what turning one down does.",
+      "Explain the requests on the Sharing page: how I check who is asking to join, why a pairing needs a code, and what refusing does.",
   },
-  publicLinks: {
-    description: "A sandboxed agent anyone can talk to, with no pairing and no approval.",
+  sharedWithYou: {
+    description: "Shares you joined or asked to join, and joining from a link someone sent you.",
     prompt:
-      "Explain public links on the Agent Sharing page: which agents can have one, what the three limits do, and what suspending, a new address and closing each cost.",
+      "Someone sent me a sharing link. Explain what happens when I paste it on the Sharing page, who approves it, and where the shared files end up.",
+  },
+  pairing: {
+    description: "Agents paired between installations for good: publishing, codes, and who has access.",
+    prompt:
+      "Explain pairing on the Sharing page: what publishing an agent does, why there is a code to send, and how I end one installation's access.",
   },
   people: {
     description: "Everybody who has talked to your agents from another installation or a public link.",
     prompt:
-      "Explain the People & agents tab on the Agent Sharing page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
+      "Explain the People & agents tab on the Sharing page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
   },
 };
 
@@ -121,7 +122,13 @@ export default function Connections() {
     row?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [loading, tab, highlightTab, highlightRequest, highlightGrant]);
 
-  const incomingCount = useMemo(() => data.requests.filter(isIncomingRequest).length, [data.requests]);
+  // Both kinds of waiting: a pairing code to enter and a join request to answer.
+  const incomingCount = useMemo(
+    () =>
+      data.requests.filter(isIncomingRequest).length +
+      data.shareRequests.filter((request) => request.state === "pending").length,
+    [data.requests, data.shareRequests],
+  );
 
   if (highlightTab !== null && highlightTab !== tab) {
     return <Navigate to={`${routeFor(highlightTab)}${location.search}`} replace />;
@@ -165,7 +172,7 @@ export default function Connections() {
         <PageHeader
           icon={Link2}
           title={CONNECTIONS_TAB_LABELS[tab]}
-          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with agent sharing" />}
+          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with sharing" />}
           description={TAB_HEADERS[tab].description}
           actions={(
             <Button variant="outline" size="sm" className="h-8 text-xs" disabled={loading} onClick={() => void reload()}>

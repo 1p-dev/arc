@@ -6,13 +6,15 @@
  * after two people compared it, and this one admits ANYBODY to the publication
  * for as long as it lives.
  *
- *   MINTED by `generatePairingToken()`, which is 256 bits of `randomBytes`
- *          rendered base64url. A second scheme would be a second thing to get
- *          wrong, and this one is already the instance's answer to "an
- *          unguessable string a person may carry".
- *   STORED as its SHA-256 only. A row read by the page, the tool or a future
- *          projection cannot leak it, and an operator who loses the link rotates
- *          rather than reads it back.
+ *   MINTED by the share link's derivation (`sharing/link.ts`; planning/
+ *          shared-documents Q12, lanes/fold.md F12): a public link is a share
+ *          of kind `agent`, and its token is HMAC-SHA256 over the share id and
+ *          its generation under the instance link secret, 43 base64url
+ *          characters, the shape this module hashes. Rotation moves the
+ *          generation, so the old token stops matching the row.
+ *   STORED as its SHA-256 only, on the share row. A row read by the page, the
+ *          tool or a future projection cannot leak it; the owner's own page can
+ *          have it re-derived, and nothing else ever reads it back.
  *   COMPARED in constant time, on the hashes, after the point lookup that found
  *          the row. The lookup is an index probe and the compare is what
  *          actually decides, so a near-miss cannot be timed out of the endpoint.
@@ -33,7 +35,6 @@ import {
   a2aOpenServerSecretDigestMatches,
   a2aOpenServerSecretHandle,
   hashA2aOpenServerSecret,
-  mintA2aOpenServerSecret,
 } from "./server-secret.js";
 
 /**
@@ -46,14 +47,6 @@ import {
  * so a caller reading about the token is not sent somewhere else to find it.
  */
 export const A2A_OPEN_TOKEN_MAX_LENGTH = A2A_OPEN_SECRET_MAX_LENGTH;
-
-export type A2aOpenTokenMint = { token: string; tokenHash: string };
-
-/** A fresh credential and the only part of it that is ever written down. */
-export function mintA2aOpenToken(): A2aOpenTokenMint {
-  const minted = mintA2aOpenServerSecret();
-  return { token: minted.secret, tokenHash: minted.digest };
-}
 
 /**
  * The stored form of a token, or null when it is not one this endpoint mints.

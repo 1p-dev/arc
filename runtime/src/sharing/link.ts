@@ -121,6 +121,13 @@ export function shareAllowsPlainHttp(): boolean {
   return isA2aTwoInstanceTestMode();
 }
 
+/**
+ * The one query parameter a share link may carry: the host agent's id on a
+ * chat invite (`?agent=<hostAgentId>`, A34), a routing hint the joiner picks
+ * its imported agent by and the owner never reads. Built and read by name.
+ */
+export const SHARE_LINK_AGENT_PARAM = "agent";
+
 export type ParsedShareLink = { origin: string; token: string; hostAgentId?: string };
 
 /**
@@ -161,7 +168,7 @@ export function parseShareLink(
     return refused;
   }
   const params = [...url.searchParams.entries()];
-  if (params.length > 1 || (params.length === 1 && params[0]?.[0] !== "agent")) {
+  if (params.length > 1 || (params.length === 1 && params[0]?.[0] !== SHARE_LINK_AGENT_PARAM)) {
     return refused;
   }
   const origin = normalizeA2aOrigin(url.origin);
@@ -191,6 +198,8 @@ export function deriveShareLink(
   share: Pick<ShareRecord, "shareId" | "role" | "linkDigest" | "linkGeneration">,
   authority: ShareAuthority,
   origin: string | null,
+  /** The kind's address for a token: a public link's is the open route, a chat invite's carries its agent. */
+  urlFor: (origin: string, token: string) => string = shareLinkUrl,
 ): { ok: true; link: string } | ShareRefusal {
   const allowed = requireWidening(authority);
   if (!allowed.ok) {
@@ -208,5 +217,5 @@ export function deriveShareLink(
   if (!token || shareLinkDigest(token) !== share.linkDigest) {
     return unavailable;
   }
-  return { ok: true, link: shareLinkUrl(origin, token) };
+  return { ok: true, link: urlFor(origin, token) };
 }

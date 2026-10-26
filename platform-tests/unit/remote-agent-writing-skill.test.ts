@@ -50,7 +50,7 @@ const skill = read(skillPath);
 const router = read("runtime/assets/skill-data/nano-common-router/SKILL.md");
 const delegate = read("runtime/assets/skills/delegate/SKILL.md");
 const sharing = read("runtime/assets/skills/agent-sharing/SKILL.md");
-const connections = read("runtime/assets/skill-data/ui-agent-sharing/SKILL.md");
+const connections = read("runtime/assets/skill-data/ui-sharing/SKILL.md");
 
 describe("the remote-agent-writing skill", () => {
   it("exists where the bundled index will find it, under the name the runtime force-loads", () => {
@@ -199,7 +199,7 @@ describe("what an agent answers when somebody asks whether sharing is safe", () 
 
   it("has one owner, on the page's skill, and the platform skill points at it", () => {
     expect(section.length).toBeGreaterThan(200);
-    expect(sharing).toContain("the `ui-agent-sharing` skill");
+    expect(sharing).toContain("the `ui-sharing` skill");
     expect(sharing).toContain('"Is this safe?"');
     expect(sharing).not.toMatch(/The link is an address, not a key/);
   });

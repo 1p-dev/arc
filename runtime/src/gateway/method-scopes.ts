@@ -94,15 +94,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.imported.list",
     "a2a.imported.remove",
     "a2a.imported.refresh",
-    // Open publications. The same scope: it is the same operator page, and an
-    // agent may manage a link under its operator's authority.
-    "a2a.open.create",
-    "a2a.open.update",
-    "a2a.open.list",
-    "a2a.open.suspend",
-    "a2a.open.resume",
-    "a2a.open.rotate",
-    "a2a.open.close",
     // Chat invites: the same page family and the same authority as publishing.
     "a2a.chat.invite.create",
     "a2a.chat.invite.list",

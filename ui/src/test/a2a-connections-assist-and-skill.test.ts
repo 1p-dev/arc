@@ -14,11 +14,11 @@ import { tabRoutePath } from "@/lib/tab-routes";
 import { siteAssistDefinitionSchema } from "@/site-assist/schema";
 
 /**
- * What the platform's assistant is told about the Connections page, held to the
+ * What the platform's assistant is told about the Sharing page, held to the
  * page itself.
  *
  * Two copies of one fact with no import path between them: the tabs and their
- * addresses live in `components/connections/tabs.ts`, and the `ui-agent-sharing`
+ * addresses live in `components/connections/tabs.ts`, and the `ui-sharing`
  * skill, the sitemap and the two Admin directories say them again in prose for
  * an agent that cannot read the source. A tab renamed or re-addressed on the
  * page would otherwise leave every assistant sending people to an address that
@@ -27,7 +27,7 @@ import { siteAssistDefinitionSchema } from "@/site-assist/schema";
  * The files are read from the repository, relative to `ui/`, which is where
  * vitest runs.
  */
-const SKILL = "../runtime/assets/skill-data/ui-agent-sharing/SKILL.md";
+const SKILL = "../runtime/assets/skill-data/ui-sharing/SKILL.md";
 const SITEMAP = "../runtime/assets/skills/ui-assistant-sitemap/SKILL.md";
 const ADMIN_ROUTER = "../runtime/assets/skill-data/ui-admin/SKILL.md";
 const ADMIN_PAGES = "../runtime/assets/skills/admin-ui-pages/SKILL.md";
@@ -49,7 +49,7 @@ describe("the Connections page's assist definitions", () => {
       const definition = CONNECTIONS_ASSIST_DEFS.find((entry) => entry.id === id);
       expect(definition, id).toBeDefined();
       expect(siteAssistDefinitionSchema.safeParse(definition).success, id).toBe(true);
-      expect(definition?.skills).toEqual(["ui-agent-sharing"]);
+      expect(definition?.skills).toEqual(["ui-sharing"]);
       // The page greeted before it had tabs, and each tab still does.
       expect(definition?.panel?.autoOpen).toBe(true);
     }
@@ -58,15 +58,23 @@ describe("the Connections page's assist definitions", () => {
   });
 
   it("never claims the assistant can do more than explain where a code is involved", () => {
-    for (const tab of ["requests", "sharedWithYou", "sharedByYou"] as const) {
+    for (const tab of ["requests", "pairing", "sharedByYou"] as const) {
       const definition = CONNECTIONS_ASSIST_DEFS.find((entry) => entry.id === connectionsAssistDefinitionId(tab));
       expect(definition?.coverage.level).not.toBe("full");
       expect(`${definition?.coverage.notes} ${definition?.context}`).toMatch(/code/);
     }
   });
+
+  it("says that widening a share waits for the operator, wherever a share is made or asked for", () => {
+    for (const tab of ["sharedByYou", "sharedWithYou"] as const) {
+      const definition = CONNECTIONS_ASSIST_DEFS.find((entry) => entry.id === connectionsAssistDefinitionId(tab));
+      expect(definition?.coverage.level).not.toBe("full");
+      expect(`${definition?.coverage.notes} ${definition?.context}`).toMatch(/operator's (approval )?card/);
+    }
+  });
 });
 
-describe("the ui-agent-sharing skill and the directories that lead to it", () => {
+describe("the ui-sharing skill and the directories that lead to it", () => {
   const skill = readFileSync(SKILL, "utf8");
 
   it("names the page, every tab by its label and its real address, and no address that is not one", () => {
@@ -79,7 +87,7 @@ describe("the ui-agent-sharing skill and the directories that lead to it", () =>
   });
 
   it("is a child of the Admin router, under three hundred characters of description", () => {
-    expect(skill).toMatch(/^name: ui-agent-sharing$/m);
+    expect(skill).toMatch(/^name: ui-sharing$/m);
     expect(skill).toMatch(/^parent: ui-admin$/m);
     const description = /^description: "(.*)"$/m.exec(skill)?.[1] ?? "";
     expect(description).toContain(CONNECTIONS_BASE_PATH);
@@ -87,12 +95,16 @@ describe("the ui-agent-sharing skill and the directories that lead to it", () =>
   });
 
   it("says where things are, and names the platform skill that holds what an agent can do", () => {
-    // Lane 04's `agent-sharing` sends an agent here for the page, and this skill
-    // sends it back for the doing. Either half alone leaves an agent that knows
-    // the tool and not the tab, or the tab and not the tool.
-    expect(skill).toContain("the `agent-sharing` skill");
-    expect(readFileSync("../runtime/assets/skills/agent-sharing/SKILL.md", "utf8")).toContain("ui-assistant-sitemap");
-    for (const definition of CONNECTIONS_ASSIST_DEFS) expect(definition.context).toContain("agent-sharing");
+    // The `sharing` skill holds the doing (the `share` tool), and pairing is
+    // the `a2a_connections` tool. An agent that knows the tab and not the tool,
+    // or the tool and not the tab, is half an answer.
+    expect(skill).toContain("the `sharing` skill");
+    expect(skill).toContain("`share` tool");
+    expect(skill).toContain("`a2a_connections` tool");
+    for (const definition of CONNECTIONS_ASSIST_DEFS) {
+      expect(definition.context).toContain("sharing skill");
+      expect(definition.context).toContain("share tool");
+    }
   });
 
   it.each([
@@ -110,7 +122,7 @@ describe("the ui-agent-sharing skill and the directories that lead to it", () =>
     ["the sitemap", SITEMAP],
     ["the Admin router", ADMIN_ROUTER],
   ])("%s names the skill for the page", (_name, file) => {
-    expect(readFileSync(file, "utf8")).toContain("`ui-agent-sharing`");
+    expect(readFileSync(file, "utf8")).toContain("`ui-sharing`");
   });
 });
 
@@ -143,8 +155,8 @@ describe("the runtime's copy of the page's addresses", () => {
   });
 
   it("calls the page what the page calls itself", () => {
-    // Every "go to Agent Sharing > Requests" the runtime says is built from this
-    // copy. The page was renamed from Connections once (2026-09-23); a second
+    // Every "go to Sharing > Requests" the runtime says is built from this copy.
+    // The page has been renamed twice (Connections, then Agent Sharing); a
     // rename on one side only would send people to a page that is not there.
     expect(/export const A2A_CONNECTIONS_PAGE_LABEL = "([^"]*)";/.exec(contract)?.[1]).toBe(CONNECTIONS_PAGE_LABEL);
   });

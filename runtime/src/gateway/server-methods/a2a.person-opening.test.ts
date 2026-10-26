@@ -20,6 +20,7 @@
 
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { A2A_CONNECTIONS_PAGE_LABEL } from "../../a2a/contract.js";
 import { startOpenTestHarness, type OpenTestHarness } from "../../a2a/open/open.test-helpers.js";
 import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { a2aHandlers } from "./a2a.js";
@@ -113,7 +114,7 @@ describe("a2a.pair.request and the private-network opening", () => {
     expect(answer.ok).toBe(false);
     expect(answer.reason).toBe("destination_not_allowed");
     // And the operator is told where to go rather than handed a token.
-    expect(answer.detail).toContain("Agent Sharing page");
+    expect(answer.detail).toContain(`${A2A_CONNECTIONS_PAGE_LABEL} page`);
     expect(connections).toBe(0);
   });
 

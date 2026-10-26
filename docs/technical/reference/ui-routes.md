@@ -85,7 +85,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/agent-sharing` | Admin > Communications > Agent Sharing | none | Agents shared between Player One installations: publish one and send its link, approve a request with a code, paste a link somebody sent, manage the agents that arrived, join a chat another installation invited you to, open a sandboxed agent to the public, and see everybody who has talked to your agents from outside. |
+| `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: shared files, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
 | `/admin/mcp` | Admin > Communications > MCP | none | Connect a coding harness to this installation over MCP in three steps: a key (create one, or paste or reissue an existing one, held in the page's memory only), the harness (Claude Code first; one prompt that has it set itself up, or the lines by hand), and the line that has it watch. What a harness can do, the Player One skill and stdio-only clients sit in closed panels. |
@@ -128,7 +128,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 |---|---|---|
 | `*` | Any path that matches nothing above. | The not-found page. |
 | `/activity` | The Dashboard messages card, and Open source on a bell entry that came from neither a chat nor a job. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
-| `/admin/agent-sharing/:tab` | A tab on Admin > Communications > Agent Sharing. | One Agent Sharing tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `public-links` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
+| `/admin/agent-sharing/:tab` | A tab on Admin > Communications > Sharing. | One Sharing tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `pairing` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
 | `/admin/api-keys/mcp` | A tab on Admin > Security > API keys, and the MCP page's Manage keys link. | Harness access (MCP): the keys coding harnesses connect with, and the MCP page's key picker to create or reissue one. |
 | `/admin/alerts/:tab` | A tab on Admin > Communications > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
 | `/admin/backups/:tab` | The Restore tab, or a row of the "..." menu on Admin > Installation > Backups. | `restore` (pull a backup by code or drop its files; `?import=<id>` opens that import where it is), or one section: `projects` (Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats` or `audit`. |

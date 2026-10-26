@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Admin > Communications > Agent Sharing, against a gateway double answering the
+ * Admin > Communications > Sharing, against a gateway double answering the
  * contract's fifteen methods from fixtures. The runtime handlers do not exist
  * yet, so the double IS the contract: every shape here is read off
  * `runtime/src/gateway/protocol/schema/a2a.ts`.
@@ -200,6 +200,9 @@ const LISTS: Record<string, unknown> = {
   "a2a.pair.list": { requests: [INCOMING, OUTGOING], peers: [PEER], publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
   "a2a.peer.list": { peers: [SELF, PEER], grants: [GRANT] },
   "a2a.imported.list": { imported: [IMPORTED], peers: [PEER], publications: [THEIR_PUBLICATION] },
+  // The shares (files, public links, chat invites) and their join requests: the page reads them in the same pass.
+  "shares.list": { ok: true, shares: [] },
+  "shares.requests.list": { ok: true, requests: [] },
 };
 
 let answers: Record<string, Answer>;
@@ -232,7 +235,7 @@ const TAB = {
   sharedByYou: "/admin/agent-sharing",
   sharedWithYou: "/admin/agent-sharing/shared-with-you",
   requests: "/admin/agent-sharing/requests",
-  publicLinks: "/admin/agent-sharing/public-links",
+  pairing: "/admin/agent-sharing/pairing",
 } as const;
 
 /** The router's own idea of where the page is, for the cases that move it. */
@@ -303,13 +306,14 @@ afterEach(() => {
 });
 
 describe("Connections page", () => {
-  it("is reachable from the Admin menu as Agent Sharing, first under Communications", () => {
+  it("is reachable from the Admin menu as Sharing, first under Communications", () => {
     // Operator, 2026-09-23: renamed from Connections (and its address from
-    // /admin/connections), moved out of Security, and put first in its group.
+    // /admin/connections), moved out of Security, and put first in its group;
+    // "Sharing" since the sharing round, at the same address.
     const communications = ADMIN_NAV.find((node) => node.label === "Communications");
     const rows = communications?.children?.map((child) => child.to) ?? [];
     const row = communications?.children?.find((child) => child.to === "/admin/agent-sharing");
-    expect(row?.label).toBe("Agent Sharing");
+    expect(row?.label).toBe("Sharing");
     expect(rows[0]).toBe("/admin/agent-sharing");
     const security = ADMIN_NAV.find((node) => node.key === "admin-security");
     expect(security?.children?.some((child) => child.to === "/admin/agent-sharing")).toBe(false);
@@ -433,7 +437,7 @@ describe("Connections page", () => {
         details: { reason: "peer_refused", detail: "HTTP 409" },
       },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
@@ -451,7 +455,7 @@ describe("Connections page", () => {
       ok: true,
       payload: { requestId: "req_out", code: "QF7T2-9XWLD", expiresAtMs: NOW + 240_000 },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     expect(methodsCalled()).not.toContain("a2a.pair.code");
 
@@ -464,7 +468,7 @@ describe("Connections page", () => {
   it("hands the code over whole in a copy box, with the PATH of the other person's Requests tab", async () => {
     const code = "K7M2Q-9XWLD-AB3KF-7QMZP-HJ4TN-C8R5V";
     answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_out", code, expiresAtMs: NOW + 240_000 } };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     fireEvent.click(screen.getByRole("button", { name: "Show the code" }));
 
@@ -494,7 +498,7 @@ describe("Connections page", () => {
       ok: true,
       payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
@@ -507,13 +511,14 @@ describe("Connections page", () => {
   it("files what it imports in the project the person is in", async () => {
     // The operator's report of 2026-09-23: imported from inside their own
     // project, the agent turned up in the default one.
-    h.project = { enabled: true, requireProjectId: () => "proj_acme" };
+    // Pairing also holds the publish form, which lists the projects.
+    h.project = { enabled: true, requireProjectId: () => "proj_acme", projects: [{ id: "proj_acme", name: "Acme" }] };
     answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
     answers["a2a.pair.claim"] = {
       ok: true,
       payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
@@ -523,13 +528,13 @@ describe("Connections page", () => {
   });
 
   it("names no project when the person is looking at all of them, so the default project takes it", async () => {
-    h.project = { enabled: true, requireProjectId: () => null };
+    h.project = { enabled: true, requireProjectId: () => null, projects: [] };
     answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
     answers["a2a.pair.claim"] = {
       ok: true,
       payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
@@ -540,7 +545,7 @@ describe("Connections page", () => {
 
   it("imports nothing while they have not entered it, and claims nothing either", async () => {
     answers["a2a.pair.poll"] = { ok: true, payload: { state: "pending" } };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
@@ -557,7 +562,7 @@ describe("Connections page", () => {
       ok: false,
       error: { code: "INVALID_REQUEST", message: "peer_unproven", details: { reason: "peer_unproven" } },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
@@ -575,7 +580,7 @@ describe("Connections page", () => {
       ok: false,
       error: { code: "INVALID_REQUEST", message: "peer_unproven_ended", details: { reason: "peer_unproven_ended" } },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     const listsBefore = methodsCalled().filter((method) => method === "a2a.pair.list").length;
 
@@ -598,7 +603,7 @@ describe("Connections page", () => {
       ok: true,
       payload: { request: OUTGOING, cardUrl: "https://theirs.example" },
     };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
@@ -618,7 +623,7 @@ describe("Connections page", () => {
       ok: true,
       payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl },
     };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     // The picker offers local agents only: a shared agent runs elsewhere and
@@ -655,7 +660,7 @@ describe("Connections page", () => {
     it("shows the default project on a card whose publication names none, and moves it on a pick", async () => {
       h.project = inProjects();
       answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
 
       const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
@@ -674,7 +679,7 @@ describe("Connections page", () => {
       const filed = { ...OUR_PUBLICATION, projectId: "proj_acme" };
       answers["a2a.publication.list"] = { ok: true, payload: { publications: [filed, THEIR_PUBLICATION] } };
       answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
 
       const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
@@ -688,7 +693,7 @@ describe("Connections page", () => {
       h.project = inProjects();
       const filed = { ...OUR_PUBLICATION, projectId: "proj_deleted" };
       answers["a2a.publication.list"] = { ok: true, payload: { publications: [filed, THEIR_PUBLICATION] } };
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
 
       expect((within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement).value).toBe(DEFAULT);
@@ -698,7 +703,7 @@ describe("Connections page", () => {
       h.project = inProjects("proj_acme");
       answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
       answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
 
       fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
@@ -718,7 +723,7 @@ describe("Connections page", () => {
       h.project = inProjects("proj_acme");
       answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
       answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
 
       fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
@@ -730,7 +735,7 @@ describe("Connections page", () => {
     });
 
     it("offers no choice where projects are off", async () => {
-      renderPage(TAB.sharedByYou);
+      renderPage(TAB.pairing);
       await settled();
       expect(screen.queryByLabelText("New chats go to:")).toBeNull();
     });
@@ -740,7 +745,7 @@ describe("Connections page", () => {
     // The operator's ruling in one step: the sentence, then the card as the
     // other person will see it, both before anything is published.
     answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     // Nothing to preview until an agent is chosen.
@@ -776,7 +781,7 @@ describe("Connections page", () => {
     // above" would be a promise nobody keeps.
     h.roster = h.roster.map((agent) => (agent.id === "researcher" ? { ...agent, identity: undefined } : agent));
     answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
@@ -794,7 +799,7 @@ describe("Connections page", () => {
     // The operator's report of 2026-09-21. One of OURS wore a face generated
     // from the share's name on the page that shares it, because no picture is
     // ever sent for a local publication and the card had nobody else to ask.
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const ours = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
     expect(ours?.querySelector("img")).toHaveAttribute("src", RESEARCHER_FACE);
@@ -808,7 +813,7 @@ describe("Connections page", () => {
     // An import wears the roster's copy of its imported picture, stamp and all,
     // although the publication row in this fixture carries no path of its own.
     cleanup();
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     const imported = document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`);
     expect(imported?.querySelector("[data-a2a-share-card] img")).toHaveAttribute("src", PLANNER_FACE);
@@ -834,7 +839,7 @@ describe("Connections page", () => {
       payload: { request: { ...OUTGOING, requestId: "req_new" }, cardUrl: "https://theirs.example" },
     };
     answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_new", code: "ABC12-34DEF", expiresAtMs: NOW + 600_000 } };
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
@@ -859,7 +864,7 @@ describe("Connections page", () => {
 
   it("stops sharing a publication, and says how many connections that ended", async () => {
     answers["a2a.unpublish"] = { ok: true, payload: { publicationId: "pub_1", revokedGrants: 2 } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
@@ -894,7 +899,7 @@ describe("Connections page", () => {
       ok: true,
       payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl },
     };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     // Nothing offers its link or its sharing controls any more.
@@ -910,7 +915,7 @@ describe("Connections page", () => {
 
   it("ends one grant through a2a.grant.revoke", async () => {
     answers["a2a.grant.revoke"] = { ok: true, payload: { grant: { ...GRANT, state: "revoked" } } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "End access" }));
@@ -930,7 +935,7 @@ describe("Connections page", () => {
    */
   it("renames a connection in place through a2a.peer.rename, and reads the lists again", async () => {
     answers["a2a.peer.rename"] = { ok: true, payload: { peer: { ...PEER, label: "Nordvik office" } } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]');
     expect(row).not.toBeNull();
@@ -953,7 +958,7 @@ describe("Connections page", () => {
 
   it("clears a connection's name with null", async () => {
     answers["a2a.peer.rename"] = { ok: true, payload: { peer: { ...PEER, label: undefined } } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]')!;
 
@@ -968,7 +973,7 @@ describe("Connections page", () => {
       ok: false,
       error: { code: "INVALID_REQUEST", message: "invalid_label", details: { reason: "invalid_label" } },
     };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]')!;
 
@@ -981,7 +986,7 @@ describe("Connections page", () => {
   });
 
   it("ends nothing when the person cancels", async () => {
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "End access" }));
@@ -1015,7 +1020,7 @@ describe("Connections page", () => {
     // own row: a request we made names no publication and no peer, because
     // nothing the other side said about itself is written until it is proved.
     listsWithCardUrl();
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     const where = document.querySelector(`[data-a2a-request-origin="${OUTGOING.requestId}"]`);
@@ -1029,7 +1034,7 @@ describe("Connections page", () => {
   });
 
   it("offers the way to a shared agent's own page, and the roster's refresh, on its row", async () => {
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     const row = document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`) as HTMLElement;
@@ -1082,7 +1087,7 @@ describe("Connections page", () => {
   it("shows only the runtime's words when the first read fails", async () => {
     const refusal = "Tilkoblingen ble brutt.";
     h.request.mockImplementation(async () => ({ ok: false, error: { code: "UNAVAILABLE", message: refusal } }));
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
     expect(screen.queryByText("You are not sharing any agents")).toBeNull();
@@ -1090,8 +1095,10 @@ describe("Connections page", () => {
   });
 
   it("says what to do next where a list is empty", async () => {
-    for (const method of Object.keys(LISTS)) answers[method] = { ok: true, payload: {} };
-    renderPage(TAB.sharedByYou);
+    for (const method of Object.keys(LISTS)) {
+      answers[method] = { ok: true, payload: method.startsWith("shares.") ? { ok: true } : {} };
+    }
+    renderPage(TAB.pairing);
     await settled();
     expect(screen.getByText("You are not sharing any agents")).toBeVisible();
     expect(screen.getByText(/Choose an agent above and publish it/)).toBeVisible();
@@ -1104,7 +1111,7 @@ describe("Connections page", () => {
   });
 
   it("says plainly why a shared agent cannot be reached from this installation", async () => {
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     const imported = await screen.findByText("Agents shared with you");
     const section = imported.closest("section");
     expect(section).not.toBeNull();
@@ -1130,26 +1137,26 @@ describe("Connections page tabs", () => {
     renderPage(TAB.sharedByYou);
     await settled();
 
-    expect(screen.getByRole("heading", { name: "Agents you share" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Shared by you" })).toBeInTheDocument();
     // What is on another tab is not on this one: a tab that still drew the
     // whole page underneath would pass every other case in this file.
     expect(screen.queryByText(/Nordvik wants this agent/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agents you share" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Agents shared with you" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Public links" })).toBeNull();
 
     // In a landmark with a name, so a screen reader can reach the strip and
     // knows what it is a strip of.
-    const strip = screen.getByRole("navigation", { name: "Agent Sharing sections" });
-    for (const name of ["Shared by you", "Shared with you", /^Requests/, "Public links"]) {
+    const strip = screen.getByRole("navigation", { name: "Sharing sections" });
+    for (const name of ["Shared by you", "Shared with you", /^Requests/, "Pairing"]) {
       expect(within(strip).getByRole("button", { name })).toBeVisible();
     }
     expect(screen.getByRole("button", { name: "Shared by you" })).toHaveAttribute("aria-current", "page");
   });
 
   it.each([
-    ["shared-with-you", TAB.sharedWithYou, "Agents shared with you", "Shared with you"],
+    ["shared-with-you", TAB.sharedWithYou, "Shares you joined", "Shared with you"],
     ["requests", TAB.requests, "Waiting for you", /^Requests/],
-    ["public-links", TAB.publicLinks, "Public links", "Public links"],
+    ["pairing", TAB.pairing, "Agents you share", "Pairing"],
   ] as const)("a link straight to %s lands on that tab", async (_slug, path, heading, tabName) => {
     // The same render a reload performs: nothing but the address says which tab.
     renderPage(path);
@@ -1157,21 +1164,27 @@ describe("Connections page tabs", () => {
 
     expect(screen.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
     expect(screen.getByRole("button", { name: tabName })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("heading", { name: "Agents you share" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Shared by you" })).toBeNull();
+  });
+
+  it("lands the retired public-links address on the default tab", async () => {
+    renderPage("/admin/agent-sharing/public-links");
+    await settled();
+    expect(screen.getByRole("button", { name: "Shared by you" })).toHaveAttribute("aria-current", "page");
   });
 
   it("moves to a tab by its address, so Back and a reload both work", async () => {
     renderPage(TAB.sharedByYou);
     await settled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Shared with you" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pairing" }));
 
-    expect(await screen.findByRole("heading", { name: "Agents shared with you" })).toBeVisible();
-    expect(screen.getByTestId("location")).toHaveTextContent(TAB.sharedWithYou);
+    expect(await screen.findByRole("heading", { name: "Agents you share" })).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(TAB.pairing);
   });
 
   it("says on the strip that somebody is waiting, from whichever tab is open", async () => {
-    renderPage(TAB.publicLinks);
+    renderPage(TAB.pairing);
     await settled();
 
     // One incoming request in the fixture. The outgoing one is this side's own
@@ -1181,6 +1194,22 @@ describe("Connections page tabs", () => {
 
     fireEvent.click(requests);
     expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
+  });
+
+  it("counts a join request on a share with the pairing requests", async () => {
+    answers["shares.requests.list"] = {
+      ok: true,
+      payload: {
+        ok: true,
+        requests: [
+          { requestId: "sreq_1", shareId: "share_1", shareName: "Contract", displayName: "Jake", state: "pending" },
+          { requestId: "sreq_2", shareId: "share_1", shareName: "Contract", displayName: "Old", state: "refused" },
+        ],
+      },
+    };
+    renderPage(TAB.pairing);
+    await settled();
+    expect(screen.getByRole("button", { name: /^Requests/ })).toHaveAccessibleName("Requests waiting: 2");
   });
 
   it("shows no count when nobody is waiting", async () => {
@@ -1222,7 +1251,7 @@ describe("Connections page tabs", () => {
   });
 
   it("never marks an agent this installation shares as shared with it", async () => {
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const ours = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
     expect(ours).toHaveTextContent("Researcher");
@@ -1236,7 +1265,7 @@ describe("Connections page tabs", () => {
 
     // The positive control: the same card on an agent that WAS shared with us.
     cleanup();
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     expect(document.querySelector("[data-a2a-imported] [data-remote-agent-badge]")).not.toBeNull();
   });
@@ -1253,37 +1282,37 @@ describe("Connections page tabs", () => {
     expect(h.scrollIntoView.mock.contexts[0]).toBe(document.querySelector(`[data-a2a-request="${INCOMING.requestId}"]`));
   });
 
-  it("takes a request this side started to Shared with you, where its code is", async () => {
+  it("takes a pairing this side started to Pairing, where its code is", async () => {
     renderPage(`/admin/agent-sharing?request=${OUTGOING.requestId}`);
 
     expect(await screen.findByRole("button", { name: "Show the code" })).toBeVisible();
-    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedWithYou}?request=${OUTGOING.requestId}`);
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.pairing}?request=${OUTGOING.requestId}`);
   });
 
-  it("takes a grant link to the tab for the way that grant runs", async () => {
+  it("takes a grant link to Pairing, where both directions of approval are", async () => {
     renderPage(`${TAB.requests}?grant=${GRANT.grantId}`);
 
     expect(await screen.findByRole("button", { name: "End access" })).toBeVisible();
-    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedByYou}?grant=${GRANT.grantId}`);
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.pairing}?grant=${GRANT.grantId}`);
   });
 
   it("stays put for an id that matches nothing, and lets the person leave a highlighted tab", async () => {
-    renderPage(`${TAB.publicLinks}?request=req_gone`);
+    renderPage(`${TAB.sharedWithYou}?request=req_gone`);
     await settled();
-    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.publicLinks}?request=req_gone`);
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedWithYou}?request=req_gone`);
 
     cleanup();
     renderPage(`${TAB.requests}?request=${INCOMING.requestId}`);
     await screen.findByText(/Nordvik wants this agent/);
-    fireEvent.click(screen.getByRole("button", { name: "Public links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pairing" }));
 
     // The highlight is dropped with the move. Carried along, it would send the
     // person straight back to Requests and the strip would be unusable.
-    expect(await screen.findByRole("heading", { name: "Public links", level: 2 })).toBeVisible();
-    expect(screen.getByTestId("location").textContent).toBe(TAB.publicLinks);
+    expect(await screen.findByRole("heading", { name: "Agents you share", level: 2 })).toBeVisible();
+    expect(screen.getByTestId("location").textContent).toBe(TAB.pairing);
   });
 
-  it("puts each direction's approvals on its own tab", async () => {
+  it("puts both directions' approvals on Pairing, each in its own block", async () => {
     const IMPORT_GRANT = {
       ...GRANT,
       grantId: "grant_2",
@@ -1293,16 +1322,18 @@ describe("Connections page tabs", () => {
     };
     answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, PEER], grants: [GRANT, IMPORT_GRANT] } };
 
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
-    expect(document.querySelectorAll("[data-a2a-grant]")).toHaveLength(1);
-    expect(document.querySelector(`[data-a2a-grant="${GRANT.grantId}"]`)).not.toBeNull();
+    const ours = document.querySelector(`[data-a2a-grant="${GRANT.grantId}"]`)?.closest("section");
+    const theirs = document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)?.closest("section");
+    expect(ours).not.toBeNull();
+    expect(theirs).not.toBeNull();
+    expect(ours).not.toBe(theirs);
 
     cleanup();
     renderPage(TAB.sharedWithYou);
     await settled();
-    expect(document.querySelectorAll("[data-a2a-grant]")).toHaveLength(1);
-    expect(document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)).not.toBeNull();
+    expect(document.querySelectorAll("[data-a2a-grant]")).toHaveLength(0);
   });
 });
 
@@ -1344,7 +1375,7 @@ describe("what another installation is called", () => {
   // THE ONE THAT BITES.
   it("names the agent's host under access we were given, never this installation itself", async () => {
     listsWith(UNNAMED);
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
 
     const grant = document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`);
@@ -1360,7 +1391,7 @@ describe("what another installation is called", () => {
 
   it("prefers the name somebody gave it", async () => {
     listsWith(PEER);
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     expect(document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)).toHaveTextContent("Nordvik");
   });
@@ -1383,7 +1414,7 @@ describe("what another installation is called", () => {
     const approved = { ...UNNAMED, peerId: "peer_2", keyId: "key_9f8e7d6c5b4a3210" };
     const theirGrant = { ...GRANT, grantId: "grant_3", granteePeerId: approved.peerId };
     answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, UNNAMED, approved], grants: [theirGrant] } };
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = document.querySelector(`[data-a2a-grant="${theirGrant.grantId}"]`);
     expect(row?.querySelector("[data-a2a-grant-holder]")).toHaveTextContent("Another installation");
@@ -1452,7 +1483,7 @@ describe("who has access, named and drawn", () => {
   }
 
   it("names our agent as the roster does, over the agent's id, with its face", async () => {
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = grantRow(EIRA_GRANT.grantId);
     expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Eira Lund");
@@ -1466,7 +1497,7 @@ describe("who has access, named and drawn", () => {
   });
 
   it("calls a public link's approval a public link, never its reserved grantee", async () => {
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = grantRow(OPEN_GRANT.grantId);
     expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Researcher");
@@ -1491,7 +1522,7 @@ describe("who has access, named and drawn", () => {
     answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, PEER], grants: [IMPORT_GRANT] } };
     // The operator renamed the import; the card still says "Planner".
     h.roster = h.roster.map((agent) => (agent.id === IMPORTED.localAgentId ? { ...agent, name: "Their planner" } : agent));
-    renderPage(TAB.sharedWithYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = grantRow(IMPORT_GRANT.grantId);
     expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Their planner");
@@ -1505,7 +1536,7 @@ describe("who has access, named and drawn", () => {
   });
 
   it("names a shared agent of ours as the roster does, and says what the other side sees", async () => {
-    renderPage(TAB.sharedByYou);
+    renderPage(TAB.pairing);
     await settled();
     const row = document.querySelector(`[data-a2a-publication="${EIRA_PUBLICATION.publicationId}"]`);
     expect(row).toHaveTextContent("Eira Lund");

@@ -162,7 +162,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 | `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
 | `signInDevices` | Paired browsers and Sidekick computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
 | `reissueApiKey` | API keys did not come across, or came across revoked ("Issue a new key in place of ...") | New keys on Admin > API keys (`/admin/api-keys`), then update the apps and coding harnesses that use them |
-| `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
+| `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Sharing, under Pairing (`/admin/agent-sharing/pairing`) |
 | `installedTools` | Programs installed on the old instance are listed, not copied | Install again what is still needed; you may help with that |
 | `restartForPlugins` | Restored plugins load after one more restart | **Restart Runtime** on Admin > Runtime (`/admin/gateway`) |
 | `reindexing` | Search is being rebuilt, with progress in the detail | Nothing; see below |

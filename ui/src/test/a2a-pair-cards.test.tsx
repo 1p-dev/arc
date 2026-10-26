@@ -39,7 +39,7 @@ function renderCard(type: string, text: string, data?: Record<string, unknown>) 
 
 describe("a2a pairing cards", () => {
   it("shows a request with the runtime's words and a way to the page", () => {
-    const text = "Nordvik asked to use Researcher. Open Agent Sharing to review it and enter the code they send you.";
+    const text = "Nordvik asked to use Researcher. Open Sharing to review it and enter the code they send you.";
     renderCard("a2a-pair-requested", text, { requestId: "req_in", direction: "export" });
 
     const card = screen.getByRole("status");
@@ -54,14 +54,14 @@ describe("a2a pairing cards", () => {
     expect(routeFor("requests")).toBe("/admin/agent-sharing/requests");
   });
 
-  it("sends a request THIS installation made to Shared with you, where its row is", () => {
+  it("sends a request THIS installation made to Pairing, where its row is", () => {
     renderCard("a2a-pair-requested", "Access to Researcher on Nordvik has been requested.", {
       requestId: "req_out",
       direction: "import",
     });
-    expect(screen.getByRole("link", { name: "Open Shared with you" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open Pairing" })).toHaveAttribute(
       "href",
-      `${routeFor("sharedWithYou")}?request=req_out`,
+      `${routeFor("pairing")}?request=req_out`,
     );
   });
 
@@ -96,9 +96,10 @@ describe("a2a pairing cards", () => {
       grantId: "grant_1",
       direction: "export",
     });
-    expect(screen.getByRole("link", { name: "Open Shared by you" })).toHaveAttribute(
+    // Both directions of approval are on Pairing since the sharing round.
+    expect(screen.getByRole("link", { name: "Open Pairing" })).toHaveAttribute(
       "href",
-      `${routeFor("sharedByYou")}?grant=grant_1`,
+      `${routeFor("pairing")}?grant=grant_1`,
     );
     cleanup();
 
@@ -122,6 +123,6 @@ describe("a2a pairing cards", () => {
     // Wire data: a card written by an older build, or one whose data was lost,
     // must not render a dead button or throw.
     renderCard("a2a-pair-approved", "A connection was approved.", {});
-    expect(screen.getByRole("link", { name: "Open Agent Sharing" })).toHaveAttribute("href", CONNECTIONS_BASE_PATH);
+    expect(screen.getByRole("link", { name: "Open Sharing" })).toHaveAttribute("href", CONNECTIONS_BASE_PATH);
   });
 });

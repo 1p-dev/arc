@@ -311,7 +311,7 @@ export async function markA2aOpenPublicationOpen(params: {
   now?: () => number;
 }): Promise<A2aOpenPublication | null> {
   const now = (params.now ?? Date.now)();
-  await runShareTransaction((database) => {
+  const landed = await runShareTransaction((database) => {
     const moved = database
       .prepare(
         `UPDATE share_agent_links
@@ -321,7 +321,7 @@ export async function markA2aOpenPublicationOpen(params: {
       )
       .run(params.grantId, now, now, params.publicationId);
     if (Number(moved.changes ?? 0) !== 1) {
-      return;
+      return false;
     }
     database
       .prepare(
@@ -329,14 +329,15 @@ export async function markA2aOpenPublicationOpen(params: {
           WHERE local_id = (SELECT share_local_id FROM share_agent_links WHERE publication_id = ?)`,
       )
       .run(params.tokenHash, now, params.publicationId);
+    return true;
   });
-  const open = getA2aOpenPublication(params.publicationId);
   // CHECK THE WRITE LANDED, not that the row reads `open`. Two opens racing
   // each other both pass the `pending` check, so the loser's UPDATE matches
-  // nothing -- and then read the row the WINNER just opened and reported
-  // success, handing its caller a token that was never stored and never works.
-  // The same shape as the rotate guard: compare what came back against what
-  // this call wrote.
+  // nothing -- and then reads the row the WINNER just opened. Comparing the
+  // digest no longer tells them apart, because a derived token is the same for
+  // both (Q12): the answer is whether THIS call's move matched the row, so the
+  // loser is told the link changed under it and the operator one notice.
+  const open = landed ? getA2aOpenPublication(params.publicationId) : null;
   return open?.state === "open" && open.tokenHash === params.tokenHash ? open : null;
 }
 

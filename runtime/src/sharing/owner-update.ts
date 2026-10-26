@@ -5,6 +5,7 @@
  * move the roster; presence is this side's alone.
  */
 
+import { getA2aOpenPublicationByShareId } from "../a2a/open/store.js";
 import { classifyShareUpdate, expiryFromDays, type ShareUpdatePatch } from "./decide.js";
 import { emitSharesChanged } from "./events.js";
 import { appendShareNotice } from "./notices.js";
@@ -74,7 +75,7 @@ export async function applyOwnedShareUpdate(
   return { ok: true, share: updated };
 }
 
-/** The class of a patch for this share, by the one classifier. */
+/** The class of a patch for this share, by the one classifier; a public link's arm reads the link as it stands. */
 export function classifyOwnedShareUpdate(share: ShareRecord, patch: ShareUpdatePatch, now: number) {
   return classifyShareUpdate(
     {
@@ -82,6 +83,7 @@ export function classifyOwnedShareUpdate(share: ShareRecord, patch: ShareUpdateP
       name: share.name,
       showPresence: share.showPresence,
       documents: listShareDocuments(share.localId),
+      agent: share.kind === "agent" ? getA2aOpenPublicationByShareId(share.shareId) : null,
     },
     patch,
     now,

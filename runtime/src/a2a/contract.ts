@@ -96,34 +96,6 @@ export const A2A_RPC_METHODS = {
   importedRefresh: "a2a.imported.refresh",
 
   /**
-   * THE SECOND ADMISSION CLASS. A sandboxed agent open to anyone, with no
-   * pairing, no signature and no caller identity.
-   *
-   * `create` opens it and hands back the address once. `update` changes the
-   * terms; `suspend` stops it admitting and keeps its conversations; `resume`
-   * puts it back after asking the eligibility question afresh; `rotate` gives it
-   * a new address and ends every conversation the old one carried; `close`
-   * revokes the grant terminally and takes the row away. `list` is what the page
-   * reads, and it carries no token.
-   *
-   * THERE IS NO `confirm` (operator, 2026-09-26). It was the person's click
-   * behind an instance setting nothing could set, and it went with the setting.
-   * A row still `pending` is a link that never finished opening: `list` leaves
-   * it out, so the page shows the agent as not open, and `create` finishes it.
-   *
-   * IT WAS CALLED `a2a.open.prepare`. The name described a call that could not
-   * open anything, and it now opens a link to the whole internet; a method name
-   * that lies about that is the expensive kind of lie.
-   */
-  openCreate: "a2a.open.create",
-  openUpdate: "a2a.open.update",
-  openList: "a2a.open.list",
-  openSuspend: "a2a.open.suspend",
-  openResume: "a2a.open.resume",
-  openRotate: "a2a.open.rotate",
-  openClose: "a2a.open.close",
-
-  /**
    * THE TEAM ROOM'S DOOR. An invitation for another connection to join one
    * hosted chat, so one chat holds several conversations.
    *
@@ -187,22 +159,10 @@ export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [A2A_RPC_METHODS.pairApprove];
 
 /**
- * NO OPEN METHOD IS ON THIS LIST.
- *
- * THREE OPEN METHODS LEFT IT on the operator's ruling of 2026-09-20.
- * `openUpdate`, `openResume` and `openRotate` were here under a rule -- anything
- * that admits the public or raises what it may spend is a person's -- and the
- * ruling overruled the rule in both halves: "the sandboxed public share must not
- * need approval", and a limit is now something an operator chose rather than
- * something the platform imposed, so raising one is not the lever it was. An
- * agent that can open a link can change its terms, stop it, start it again,
- * rotate its address and close it.
- *
- * `openConfirm`, the click behind the `a2a.open.requireConfirmation` setting,
- * left with the method itself on the operator's ruling of 2026-09-26: nothing
- * could set that setting, so the click was unreachable.
- *
- * `openCreate`, `openList`, `openSuspend` and `openClose` were never here.
+ * Public links are not on this list because they are not A2A methods any more:
+ * a public link is a share of kind `agent`, managed through `shares.*`
+ * (planning/shared-documents D29), whose own gate keeps opening one, widening
+ * it and resuming it for a person's connection or an approved card.
  */
 export function isHumanOnlyA2aRpcMethod(method: string): boolean {
   return (A2A_HUMAN_ONLY_RPC_METHODS as readonly string[]).includes(method);
@@ -215,18 +175,15 @@ export function isHumanOnlyA2aRpcMethod(method: string): boolean {
 /**
  * One tool, unprefixed per the tool-naming rule, with an action argument.
  *
- * It opens, lists, inspects, manages and revokes, asks for access, shows the
- * code for a request this instance made, and finishes the import. It has no
- * action that ENTERS a code and no argument that carries one, and that is a
- * property of the ARGUMENT UNION rather than a check inside the handler: an
- * action that does not exist cannot be called by a model that has been argued
- * into trying.
+ * It lists, inspects, publishes and revokes, asks for access, shows the code
+ * for a request this instance made, and finishes the import. It has no action
+ * that ENTERS a code and no argument that carries one, and that is a property
+ * of the ARGUMENT UNION rather than a check inside the handler: an action that
+ * does not exist cannot be called by a model that has been argued into trying.
  *
- * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHERS ARE NOT. An open
- * link and a paired grant are two different things that end in similar words --
- * `close` a link, `revoke` a grant, `unpublish` a publication -- and a model
- * choosing the wrong one ends the wrong access. The prefix is the cheapest way
- * to make that impossible to confuse, and it is worth the asymmetry.
+ * PAIRING ONLY (planning/shared-documents D29). Public links and chat invites
+ * are shares of kind `agent` and `chat` and are managed through the `share`
+ * tool; the `open_*` actions went with the fold of public links.
  */
 export const A2A_MANAGEMENT_TOOL_NAME = "a2a_connections";
 
@@ -267,30 +224,6 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
    * as `a2a.peer.rename`, and the name never leaves this instance.
    */
   "rename",
-  /**
-   * Open a sandboxed agent to anyone, and get the address back once.
-   *
-   * The second admission class, in one step and with no approval: the operator's
-   * ruling of 2026-09-20 is that "the sandboxed public share must not need
-   * approval ... it's for things like website chats, or 3rd party systems that
-   * need a chat bot". The answer carries the address exactly once, for the agent
-   * to hand to its operator or put where it was going, and the operator is told
-   * separately in their own chat.
-   *
-   * What still refuses is an agent that is not sandboxed, which is the
-   * eligibility question and not an authority one.
-   */
-  "open",
-  /** Change an open link's limits, its origin allowlist or its visitor notice. */
-  "open_update",
-  /** Stop an open link admitting anybody, keeping its conversations. */
-  "open_suspend",
-  /** Let it admit again, if its agent is still sandboxed. */
-  "open_resume",
-  /** Give it a new address and end every conversation the old one carried. */
-  "open_rotate",
-  /** End it for good: the grant is revoked and the row is taken away. */
-  "open_close",
   /**
    * Invite another connection into THIS hosted chat, and get the link back once.
    *
@@ -345,24 +278,6 @@ export type A2aManagementToolArgs = {
   localAgentId?: string;
   /** `inspect`, `code`, `claim`: a pending request this instance knows by its own id. */
   requestId?: string;
-  /**
-   * `open`, `open_update`: turns a day this link may spend, or null for none.
-   *
-   * ASK THE OPERATOR BEFORE SETTING ANY OF THESE THREE. They are the limits the
-   * operator's ruling makes a choice rather than a default -- "imagine a
-   * customer gets cut off because of an arbitrrary limit during a sales call!"
-   * -- and omitting one leaves it off, which is what an operator who has not
-   * been asked has not agreed to either way.
-   */
-  dailyAllowance?: number | null;
-  /** `open`, `open_update`: turns one conversation may take, or null for none. */
-  turnsPerConversation?: number | null;
-  /** `open`, `open_update`: days a visitor's chat is kept, or null to keep it. */
-  retentionDays?: number | null;
-  /** `open`, `open_update`: web origins a browser may reach it from. Empty means any. */
-  originAllowlist?: string[];
-  /** `open`, `open_update`: one line the operator's visitors see when a guard refuses them. */
-  visitorNotice?: string;
   /** `invite`: days the link works, a week when left out. */
   expiresInDays?: number;
   /** `invite`: how many joins it admits, unlimited when left out. */
@@ -388,14 +303,14 @@ export type A2aManagementToolArgs = {
  * sign in to.
  */
 export const A2A_CONNECTIONS_PATHS = {
-  /** Shared by you: publish, the link, who has access. */
+  /** Shared by you: every share this instance owns, public links and chat invites among them. */
   sharedByYou: "/admin/agent-sharing",
-  /** Requests: where the OWNER of an agent enters the code. */
+  /** Requests: join requests to answer, and where the OWNER of an agent enters a pairing code. */
   requests: "/admin/agent-sharing/requests",
-  /** Shared with you: requests this instance made, and the agents that arrived. */
+  /** Shared with you: the shares this instance joined, and joining from a link. */
   sharedWithYou: "/admin/agent-sharing/shared-with-you",
-  /** Public links: a sandboxed agent anyone may talk to. */
-  publicLinks: "/admin/agent-sharing/public-links",
+  /** Pairing: publishing an agent, who has access, requests this instance made, the agents that arrived. */
+  pairing: "/admin/agent-sharing/pairing",
   /** People & agents: everybody who reached an agent here, as contacts. */
   people: "/admin/agent-sharing/people",
 } as const;
@@ -406,18 +321,20 @@ export const A2A_CONNECTIONS_TAB_LABELS: Record<A2aConnectionsTab, string> = {
   sharedByYou: "Shared by you",
   requests: "Requests",
   sharedWithYou: "Shared with you",
-  publicLinks: "Public links",
+  pairing: "Pairing",
   people: "People & agents",
 };
 
 /**
- * The page's name, the way a person and a model read it: "Agent Sharing"
- * (operator, 2026-09-23; it was "Connections", at `/admin/connections`).
- * Pinned to the page's `CONNECTIONS_PAGE_LABEL` by the same test as the tabs.
+ * The page's name, the way a person and a model read it: "Sharing" (the
+ * sharing round, planning/shared-documents; it was "Agent Sharing" from
+ * 2026-09-23, and "Connections" at `/admin/connections` before that). The
+ * route stays `/admin/agent-sharing`. Pinned to the page's
+ * `CONNECTIONS_PAGE_LABEL` by the same test as the tabs.
  */
-export const A2A_CONNECTIONS_PAGE_LABEL = "Agent Sharing";
+export const A2A_CONNECTIONS_PAGE_LABEL = "Sharing";
 
-/** "Agent Sharing > Requests", the way a person finds the tab by eye. */
+/** "Sharing > Requests", the way a person finds the tab by eye. */
 export function a2aConnectionsTabName(tab: A2aConnectionsTab): string {
   return `${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS[tab]}`;
 }
@@ -457,6 +374,11 @@ export function a2aConnectionsTabPhrase(tab: A2aConnectionsTab): string {
  */
 export const A2A_TOOL_COPY_MARKER = "[[oc:a2a-copy]]";
 
+/**
+ * `open_address` and `chat_invite` are emitted by nothing since public links
+ * and chat invites became shares (D29), but transcripts written before the fold
+ * carry those lines and the chat must still draw them: a stored format, kept.
+ */
 export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address", "chat_invite"] as const;
 
 export type A2aToolCopyKind = (typeof A2A_TOOL_COPY_KINDS)[number];

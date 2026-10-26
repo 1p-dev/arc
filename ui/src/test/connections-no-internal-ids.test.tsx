@@ -214,12 +214,12 @@ const IMPORTED = {
   createdAtMs: NOW - 1_000_000,
 };
 
+/** A public link: the `agent` slot of a share of kind `agent`, as `shares.list` answers it. */
 const OPEN = {
   publicationId: EIRA_PUB,
   hostAgentId: "eira",
   state: "open",
   hasLink: true,
-  grantId: "a3c4d5e6-f708-4192-acbd-2e3f4a5b6c7d",
   caps: {
     turnsPerMinutePerConversation: 30,
     newConversationsPerHourPerAddress: 120,
@@ -271,7 +271,28 @@ const LISTS: Record<string, unknown> = {
   "a2a.pair.list": { requests: REQUESTS, peers: PEERS, publications: [...OURS, THEIRS] },
   "a2a.peer.list": { peers: PEERS, grants: GRANTS },
   "a2a.imported.list": { imported: [IMPORTED], peers: PEERS, publications: [THEIRS] },
-  "a2a.open.list": { open: [OPEN] },
+  "shares.list": {
+    ok: true,
+    shares: [
+      {
+        shareId: "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+        kind: "agent",
+        role: "owner",
+        state: "active",
+        name: "Eira",
+        agentId: "eira",
+        ownerHost: "ours.example",
+        expiresAt: null,
+        hasLink: true,
+        members: [],
+        documents: [],
+        pendingRequests: 0,
+        rev: 1,
+        agent: OPEN,
+      },
+    ],
+  },
+  "shares.requests.list": { ok: true, requests: [] },
   "contacts.list": { contacts: CONTACTS, total: CONTACTS.length },
 };
 
@@ -284,10 +305,9 @@ afterEach(cleanup);
 
 const TABS: Array<[string, string, string]> = [
   // [tab, path, a row the tab must have drawn before its text is read]
-  ["Shared by you", "/admin/agent-sharing", "[data-a2a-grant]"],
+  ["Shared by you", "/admin/agent-sharing", "[data-a2a-open]"],
   ["Requests", "/admin/agent-sharing/requests", "[data-a2a-request]"],
-  ["Shared with you", "/admin/agent-sharing/shared-with-you", "[data-a2a-imported]"],
-  ["Public links", "/admin/agent-sharing/public-links", "[data-a2a-open]"],
+  ["Pairing", "/admin/agent-sharing/pairing", "[data-a2a-imported]"],
   ["People & agents", "/admin/agent-sharing/people", "[data-people-contact]"],
 ];
 

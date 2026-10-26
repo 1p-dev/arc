@@ -46,6 +46,7 @@ import {
 } from "./harness-provider.js";
 import { sessionKeysOf } from "./paired-conversation.js";
 import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
+import { endPublicLink, openPublicLink } from "./public-link-shares.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);
 const SETUP_TIMEOUT_MS = scaleTestTimeout(1_200_000);
@@ -65,6 +66,7 @@ describe("a public link, used through Player One's web SDK", () => {
   let instance: PlayerOneInstance;
   let harness: HarnessProvider;
   let publicationId: string;
+  let shareId: string;
   let address: string;
 
   beforeAll(async () => {
@@ -85,8 +87,10 @@ describe("a public link, used through Player One's web SDK", () => {
     });
     publicationId = published.publication?.publicationId ?? "";
     expect(publicationId).toBeTruthy();
-    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", { publicationId });
-    address = opened.url ?? "";
+    // A public link is a share of kind agent, opened on a person's connection (D29).
+    const opened = await openPublicLink(instance, { publicationId });
+    shareId = opened.shareId;
+    address = opened.link;
     expect(address).toContain(`${instance.httpUrl}${A2A_OPEN_ROUTE_PREFIX}/`);
   }, SETUP_TIMEOUT_MS);
 
@@ -203,7 +207,7 @@ describe("a public link, used through Player One's web SDK", () => {
     "answers a closed link with LinkUnavailableError",
     async () => {
       const agent = await connectAgent(address, { storage: memoryStorage() });
-      await instance.rpc("a2a.open.close", { publicationId });
+      await endPublicLink(instance, shareId);
       const error = await agent.send("Anyone there?").then(
         () => undefined,
         (caught: unknown) => caught,

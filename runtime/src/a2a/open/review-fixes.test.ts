@@ -19,14 +19,7 @@ import { upsertA2aPeer } from "../store/peers.js";
 import { a2aOpenAdmissionWireRefusal, admitOpenA2aRequest } from "./admission.js";
 import { createOpenPublication } from "./lifecycle.js";
 import { closeOpenPublicationsForAgent, rotateOpenPublicationToken } from "./manage.js";
-import {
-  AGENT_CALLER,
-  OPEN_TEST_ORIGIN,
-  OPERATOR,
-  openTheLink,
-  startOpenTestHarness,
-  type OpenTestHarness,
-} from "./open.test-helpers.js";
+import { OPEN_TEST_ORIGIN, openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { flushA2aOpenRefusalTally, pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
 import { acceptA2aOpenTurn, getA2aOpenConversation, getA2aOpenPublication } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
@@ -139,7 +132,7 @@ describe("A3 -- a refusal costs the same whatever the token named", () => {
 
     // Suspend through the store so the row settles, then refuse repeatedly.
     const { suspendOpenPublication } = await import("./manage.js");
-    await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
+    await suspendOpenPublication({ publicationId: harness.publicationId });
     const suspended = getA2aOpenPublication(harness.publicationId);
 
     for (let i = 0; i < 5; i += 1) {
@@ -170,7 +163,7 @@ describe("A3 -- a refusal costs the same whatever the token named", () => {
   it("reaches the row only when the tally is flushed", async () => {
     const { token } = await openTheLink(harness);
     const { suspendOpenPublication } = await import("./manage.js");
-    await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
+    await suspendOpenPublication({ publicationId: harness.publicationId });
     await admitOpenA2aRequest({ token });
     await admitOpenA2aRequest({ token });
 
@@ -196,8 +189,7 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
   // loser used to throw SQLITE_CONSTRAINT_UNIQUE out of the handler and the
   // operator saw the raw error.
   it("admits one and refuses the other cleanly, with exactly one live grant", async () => {
-    const open = () =>
-      createOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER, origin: OPEN_TEST_ORIGIN });
+    const open = () => createOpenPublication({ publicationId: harness.publicationId, origin: OPEN_TEST_ORIGIN });
     const both = await Promise.all([open(), open()]);
     const opened = both.filter((result) => result.ok);
     expect(opened).toHaveLength(1);
@@ -230,7 +222,6 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
     try {
       const refused = await createOpenPublication({
         publicationId: harness.publicationId,
-        caller: AGENT_CALLER,
         origin: OPEN_TEST_ORIGIN,
       });
       expect(refused).toMatchObject({ ok: false, reason: "not_open" });
@@ -245,7 +236,6 @@ describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", ()
     expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
     const again = await createOpenPublication({
       publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
       origin: OPEN_TEST_ORIGIN,
     });
     expect(again.ok).toBe(true);
@@ -348,7 +338,6 @@ describe("A8 -- rotate checks its write landed", () => {
     const rotated = await rotateOpenPublicationToken({
       publicationId: harness.publicationId,
       origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
     });
     expect(rotated.ok).toBe(true);
     if (!rotated.ok) {

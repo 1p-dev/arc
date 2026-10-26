@@ -128,8 +128,9 @@ export function a2aPairCardTab(
   direction: A2aGrantDirection | undefined,
 ): ConnectionsTab | null {
   if (!direction) return null;
-  if (direction === "import") return "sharedWithYou";
-  return kind === "requested" ? "requests" : "sharedByYou";
+  // A request somebody made of us is answered on Requests; everything else a
+  // pairing card is about lives on Pairing since the sharing round.
+  return direction === "export" && kind === "requested" ? "requests" : "pairing";
 }
 
 /**

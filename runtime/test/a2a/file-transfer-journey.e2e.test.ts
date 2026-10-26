@@ -99,6 +99,7 @@ import {
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import { personRpc } from "./person-client.js";
 import { type PlayerOneInstance, startPlayerOneInstance, waitForProvisionedAgent } from "./player-one-instance.js";
+import { openPublicLink } from "./public-link-shares.js";
 
 const SUITE_TIMEOUT_MS = 45 * 60 * 1000;
 const CASE_TIMEOUT_MS = 20 * 60 * 1000;
@@ -539,13 +540,9 @@ describe("files and a public link", () => {
       agentId: AGENT_ID,
       displayName: "Shop assistant",
     });
-    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", {
-      publicationId: published.publication?.publicationId,
-    });
-    if (!opened.url) {
-      throw new Error(`the link did not open: ${JSON.stringify(opened)}`);
-    }
-    address = opened.url;
+    // A public link is a share of kind agent, opened on a person's connection (D29).
+    const opened = await openPublicLink(instance, { publicationId: published.publication?.publicationId ?? "" });
+    address = opened.link;
   }, SUITE_TIMEOUT_MS);
 
   afterAll(async () => {

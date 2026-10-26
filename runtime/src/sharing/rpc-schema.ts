@@ -16,11 +16,16 @@ export const SHARES_RPC_PARAMS = {
   list: Type.Object({ sessionKey: Type.Optional(SessionKeyParam) }),
   get: Type.Object({ shareId: ShareId }),
   create: Type.Object({
-    sessionKey: SessionKeyParam,
+    // Required for `files` and `chat`, which are made in a chat; the `agent` kind names a publication instead.
+    sessionKey: Type.Optional(SessionKeyParam),
     kind: Type.Optional(Type.Union([Type.Literal("files"), Type.Literal("agent"), Type.Literal("chat")])),
     name: Type.Optional(Type.String({ maxLength: 200 })),
     documents: Type.Optional(Tabs),
     expiresInDays: Type.Optional(ExpiresInDays),
+    // The `agent` kind (fold): the publication or its local agent, and the link's terms, read by its normaliser.
+    publicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    terms: Type.Optional(Type.Unknown()),
   }),
   update: Type.Union([
     Type.Object({

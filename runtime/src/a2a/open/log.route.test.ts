@@ -30,7 +30,6 @@ import { resetA2aOpenRouteForTests } from "../http/open-route.js";
 import { closeOpenPublication, rotateOpenPublicationToken, suspendOpenPublication } from "./manage.js";
 import {
   OPEN_TEST_ORIGIN,
-  OPERATOR,
   openTheLink,
   startOpenTestHarness,
   type OpenedLink,
@@ -159,18 +158,17 @@ describe("what the journal holds after a stranger has tried everything", () => {
     // EVERY WAY A LINK STOPS ANSWERING, each knocked on with its real token.
     const neverMinted = `${link.token.slice(0, -4)}AAAA`;
     await rpc("SendMessage", message(), neverMinted);
-    await suspendOpenPublication({ publicationId: harness.publicationId, caller: OPERATOR });
+    await suspendOpenPublication({ publicationId: harness.publicationId });
     await rpc("SendMessage", message({ contextId: first.contextId }));
     const rotated = await rotateOpenPublicationToken({
       publicationId: harness.publicationId,
       origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
     });
     if (!rotated.ok) {
       throw new Error(`rotate refused: ${rotated.reason}`);
     }
     await rpc("SendMessage", message());
-    await closeOpenPublication({ publicationId: harness.publicationId, caller: OPERATOR });
+    await closeOpenPublication({ publicationId: harness.publicationId });
     await rpc("SendMessage", message(), rotated.token);
 
     const journal = captured();
@@ -222,7 +220,7 @@ describe("how many lines a refused admission costs (public endpoint review, N4)"
     for (const token of madeUp) {
       await rpc("SendMessage", message(), token);
     }
-    await suspendOpenPublication({ publicationId: harness.publicationId, caller: OPERATOR });
+    await suspendOpenPublication({ publicationId: harness.publicationId });
     await rpc("SendMessage", message());
 
     const lines = records.filter((record) => record.includes("evt=a2a_refused stage=open_admission"));

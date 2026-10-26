@@ -35,7 +35,6 @@ import { db } from "../store/rows.js";
 import { createOpenPublication } from "./lifecycle.js";
 import { closeOpenPublication, rotateOpenPublicationToken, suspendOpenPublication } from "./manage.js";
 import {
-  AGENT_CALLER,
   OPEN_TEST_ORIGIN,
   openTheLink,
   startOpenTestHarness,
@@ -133,7 +132,6 @@ async function openAnotherLink(agentId: string): Promise<OpenedLink> {
   const created = await createOpenPublication({
     publicationId: publication.publicationId,
     origin: OPEN_TEST_ORIGIN,
-    caller: AGENT_CALLER,
   });
   if (!created.ok) {
     throw new Error("the second link did not open");
@@ -216,7 +214,6 @@ describe("somebody else's id and an id that never existed are one answer", () =>
       const rotated = await rotateOpenPublicationToken({
         publicationId: harness.publicationId,
         origin: OPEN_TEST_ORIGIN,
-        caller: AGENT_CALLER,
       });
       if (!rotated.ok) {
         throw new Error(`rotate refused: ${rotated.reason}`);
@@ -254,14 +251,13 @@ describe("a link that was rotated away, suspended or closed answers like one tha
         rotateOpenPublicationToken({
           publicationId: harness.publicationId,
           origin: OPEN_TEST_ORIGIN,
-          caller: AGENT_CALLER,
         }),
     },
     {
       name: "suspended",
-      end: () => suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER }),
+      end: () => suspendOpenPublication({ publicationId: harness.publicationId }),
     },
-    { name: "closed", end: () => closeOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER }) },
+    { name: "closed", end: () => closeOpenPublication({ publicationId: harness.publicationId }) },
   ];
 
   for (const ending of ENDINGS) {

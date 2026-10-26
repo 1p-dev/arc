@@ -3,6 +3,8 @@
  * is a parameter), so each tests with no mocks.
  */
 
+import { normalizeAgentShareUpdate } from "../a2a/open/share-terms.js";
+import { classifyAgentShareUpdate, type AgentShareCurrent } from "../a2a/open/update-direction.js";
 import type { ShareRecord } from "./store-rows.js";
 import {
   SHARE_ASK_LOCAL_EXPIRY_MS,
@@ -44,7 +46,7 @@ export type ShareUpdatePatch = {
   expiresInDays?: number | null;
   name?: string;
   showPresence?: boolean;
-  /** Fold's agent-kind arm; classified by fold's `classifyAgentShareUpdate` once it lands. */
+  /** Fold's agent-kind arm, read by `normalizeAgentShareUpdate` and classified by `classifyAgentShareUpdate`. */
   agent?: unknown;
 };
 
@@ -55,8 +57,10 @@ export type ShareUpdateClass = "widening" | "narrowing" | "none";
  * document turned on or added, an expiry extended or cleared, a rename (the
  * name is what members see) and presence turned on all widen; a document
  * turned off, an expiry brought forward and presence turned off narrow. A
- * patch with any widening part is widening. An agent-kind arm is widening
- * until fold's classifier is wired here, which fails safe.
+ * patch with any widening part is widening. An agent-kind arm is classified by
+ * fold's `classifyAgentShareUpdate` against the link as it stands
+ * (`current.agent`); without it, or when the arm will not read, it is
+ * widening, which fails safe.
  */
 export function classifyShareUpdate(
   current: {
@@ -64,6 +68,8 @@ export function classifyShareUpdate(
     name: string;
     showPresence: boolean;
     documents: ReadonlyArray<{ filename: string; state: ShareDocumentState }>;
+    /** A public link's current terms, for its arm (fold); absent for every other kind. */
+    agent?: AgentShareCurrent | null;
   },
   patch: ShareUpdatePatch,
   now: number,
@@ -106,7 +112,10 @@ export function classifyShareUpdate(
     }
   }
   if (patch.agent !== undefined) {
-    widening = true;
+    const read = current.agent ? normalizeAgentShareUpdate(patch.agent) : null;
+    const agentClass = current.agent && read?.ok ? classifyAgentShareUpdate(current.agent, read.update) : "widening";
+    widening ||= agentClass === "widening";
+    narrowing ||= agentClass === "narrowing";
   }
   return widening ? "widening" : narrowing ? "narrowing" : "none";
 }

@@ -24,7 +24,7 @@ import { createA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { admitOpenA2aRequest } from "./admission.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
-import { mintA2aOpenToken } from "./token.js";
+import { mintA2aOpenServerSecret } from "./server-secret.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 
 const REMOTE = createA2aTestKeys();
@@ -128,8 +128,8 @@ describe("an open admission can never succeed against a paired grant", () => {
     // no open row for it to find, and the open path reaches a publication ONLY
     // through its open row, so there is no branch that could serve the paired
     // grant above.
-    const minted = mintA2aOpenToken();
-    const result = await admitOpenA2aRequest({ token: minted.token });
+    const minted = mintA2aOpenServerSecret();
+    const result = await admitOpenA2aRequest({ token: minted.secret }); // secret-scan-ok: a derived or random test value, not a literal
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe("unknown_open_token");
@@ -144,8 +144,8 @@ describe("an open admission can never succeed against a paired grant", () => {
     // And a token from another minting does not, in the same environment, which
     // is what tells a real lookup apart from one that admits anything of the
     // right shape.
-    const stranger = mintA2aOpenToken();
-    expect(stranger.token).not.toBe(opened.token);
-    expect((await admitOpenA2aRequest({ token: stranger.token })).ok).toBe(false);
+    const stranger = mintA2aOpenServerSecret().secret;
+    expect(stranger).not.toBe(opened.token);
+    expect((await admitOpenA2aRequest({ token: stranger })).ok).toBe(false);
   });
 });

@@ -7,16 +7,14 @@
  * this fixture would drift, and the copy that drifts is the one where a test
  * quietly stops exercising the path it names.
  *
- * NOTHING HERE IS A STUB OF THE THING UNDER TEST. The store, the resolver, the
- * authorization and the token are all the production ones; the only thing the
- * helper supplies is an operator caller and an origin, which is what a gateway
- * connection supplies in production.
+ * NOTHING HERE IS A STUB OF THE THING UNDER TEST. The store, the resolver and
+ * the token are all the production ones; the only thing the helper supplies is
+ * an origin, which is what a gateway connection supplies in production.
  */
 
 import { randomUUID } from "node:crypto";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
-import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { createOpenPublication } from "./lifecycle.js";
@@ -25,12 +23,6 @@ import type { A2aOpenShareRow } from "./store.js";
 import type { A2aOpenProposal } from "./types.js";
 
 export const OPEN_TEST_ORIGIN = "https://acme.example";
-
-/** A person at the Connections page, with the scope the family is classified under. */
-export const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
-
-/** A model-driven tool call. Management authority and nothing more. */
-export const AGENT_CALLER: A2aPairingCaller = { kind: "agent", agentId: "main" };
 
 export type OpenTestHarness = {
   env: A2aTestEnvironment;
@@ -89,12 +81,9 @@ export async function startOpenTestHarness(options?: {
 export type OpenedLink = { token: string; url: string; grantId: string };
 
 /**
- * Open one the way an agent does: one call, no person, an address back.
- *
- * The caller is `AGENT_CALLER` deliberately, because that is the path the
- * operator's ruling created and the one every test downstream of it should be
- * exercising. A helper that opened as an operator would pass against a build
- * that had quietly put the human-only gate back.
+ * Open one through the link's own lifecycle: one call, an address back. Who
+ * may open is the share arm's question (`share-arm.test.ts`); everything
+ * downstream of an open link is exercised from here.
  */
 export async function openTheLink(
   harness: OpenTestHarness,
@@ -104,7 +93,6 @@ export async function openTheLink(
     publicationId: harness.publicationId,
     ...(options?.proposal ? { proposal: options.proposal } : {}),
     origin: OPEN_TEST_ORIGIN,
-    caller: AGENT_CALLER,
   });
   if (!created.ok) {
     throw new Error(`open refused: ${created.reason}`);

@@ -41,7 +41,7 @@ The left navigation, grouped:
 - **Top row** -- New chat.
 - **Dashboard** -- a row that is also a section: a click on the row opens Dashboard (`/dashboard`) and opens the section, as Manage opens, holding Flows (`/manage/flows`), Jobs (`/jobs`), Scheduled (`/cron`) and Active Agents (`/manage/active-agents/by-project`); its chevron folds the section away. The section stays open on any of those pages, and the row carries the count of flow runs in progress.
 - **Manage** -- Agents, Project, Memories, Files (the workspace list, `/workspaces`) and Contacts.
-- **Admin** is a separate menu (`/admin`), reached from the account menu on the person's card at the foot of the sidebar, with an Overview row and then its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints), Communications (Agent Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs, Observe, Development Testing and Voice Harness: System Logs and Voice Harness behind Advanced, the other two behind Development). There is no Everyday, System or Advanced sidebar group.
+- **Admin** is a separate menu (`/admin`), reached from the account menu on the person's card at the foot of the sidebar, with an Overview row and then its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints), Communications (Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs, Observe, Development Testing and Voice Harness: System Logs and Voice Harness behind Advanced, the other two behind Development). There is no Everyday, System or Advanced sidebar group.
 
 Only one section opens at a time -- opening one collapses the rest.
 
@@ -54,7 +54,7 @@ Below the nav sits the chat list -- **Folders** first, then **Pinned**, then the
 
 **Helper chats** also show around the chat they belong to, whatever the Chats filter. With a chat open that has helpers, its row slides open and its helpers sit below it, each with the agent's own face. Nothing is ever drawn above a chat's row. The list holds at least ten helpers, old ones included, and **More helpers (N)** at its foot reveals that chat's whole helper list in place. Clicking the open chat's own row folds the helper list away, leaving a chevron with the number of chats behind it, and the next click brings it back; the fold is forgotten when another chat is opened. Open a helper and the list stays anchored on the root chat's row, the open helper highlighted beneath it; when the root has no row in the list (the list follows the open chat's agent), a stand-in row for the root sits at the top with the helpers under it, and goes when the helper is left. A helper that has a row of its own while its root has none (it is pinned, or the Helpers filter is on) keeps its team on that row instead: an **Opened by** line under the row names the chat that opened it and opens that chat when clicked, and the helper's own helpers follow. Only that immediate parent is named; its own row leads further up. A pinned chat shows its team rows the same way. A helper opens like any other chat, from its row here, from the face row above the composer or from the helpers map (the `player-one-ui` skill has those two), and the name shown is the one the agent that started it gave it.
 
-A chat that more than one other installation has joined, a team room, wears a people icon on its row ("Team room"). The `ui-agent-sharing` skill has how such a chat works.
+A chat that more than one other installation has joined, a team room, wears a people icon on its row ("Team room"). The `ui-sharing` skill has how such a chat works.
 
 The scope switcher:
 
@@ -71,7 +71,7 @@ The scope switcher:
 
 ## The search box on a list page
 
-A page that keeps a list (Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Agent Sharing's People & agents tab, Scheduled, Active and Flows) carries a search box in its header row that filters that list as the operator types, and says which page it searches ("Search Memories...", "Search Flows..."). The `ui-header` skill has it with the rest of search.
+A page that keeps a list (Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Sharing's People & agents tab, Scheduled, Active and Flows) carries a search box in its header row that filters that list as the operator types, and says which page it searches ("Search Memories...", "Search Flows..."). The `ui-header` skill has it with the rest of search.
 
 ## Ask about the page you are on
 

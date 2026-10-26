@@ -9,15 +9,15 @@ import { ADMIN_NAV } from "@/components/nav/nav-tree";
  * from its label), so the old Manage redirect still lands on /admin/channels.
  */
 describe("the Communications group and the Messaging page", () => {
-  it("names the group Communications and its pages Agent Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts", () => {
+  it("names the group Communications and its pages Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts", () => {
     const group = ADMIN_NAV.find((node) => node.key === "admin-connections");
     expect(group?.label).toBe("Communications");
     expect((group?.children ?? []).map((child) => [child.label, child.to])).toEqual([
       // Operator, 2026-09-23: moved here from Security, renamed from
-      // Connections, and put first.
-      ["Agent Sharing", "/admin/agent-sharing"],
+      // Connections, and put first; "Sharing" since the sharing round.
+      ["Sharing", "/admin/agent-sharing"],
       // Operator, 2026-09-23: how a coding harness connects, right after
-      // Agent Sharing.
+      // Sharing.
       ["MCP", "/admin/mcp"],
       ["Messaging", "/admin/channels"],
       ["Phone lines", "/admin/phone-lines"],

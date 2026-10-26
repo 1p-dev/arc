@@ -129,16 +129,13 @@ describe("the A2A operator surface", () => {
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairCode)).toBe(false);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairClaim)).toBe(false);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
-    // OPENING A PUBLIC LINK IS NOT A PERSON'S ANY MORE (operator ruling,
-    // 2026-09-20): "the sandboxed public share must not need approval".
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openCreate)).toBe(false);
-    // Nor is changing its limits, resuming it or rotating its address; a limit
-    // is the operator's choice now, not a lever the platform holds.
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openUpdate)).toBe(false);
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openResume)).toBe(false);
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openRotate)).toBe(false);
-    // And stopping one must never wait for a person.
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openSuspend)).toBe(false);
+  });
+
+  // PUBLIC LINKS ARE SHARES (planning/shared-documents D29): their methods are
+  // `shares.*`, whose own gate keeps widening for a person or an approved card.
+  it("has no public-link methods left: they went to the share store with the fold", () => {
+    const methods: readonly string[] = Object.values(A2A_RPC_METHODS);
+    expect(methods.filter((method) => method.startsWith("a2a.open."))).toEqual([]);
   });
 
   // The pair of them, stated together, because the whole defect was that ONE
@@ -184,17 +181,8 @@ describe("the management tool", () => {
       // JOINS a chat another installation hosts, over a grant this one holds.
       "join",
       "list",
-      // OPENS an open publication, in one step and with no approval (operator
-      // ruling, 2026-09-20).
-      "open",
-      // The five open verbs, prefixed so a model cannot `close` a public link
-      // meaning to `revoke` a grant or `unpublish` a publication: three
-      // different things that end in similar words.
-      "open_close",
-      "open_resume",
-      "open_rotate",
-      "open_suspend",
-      "open_update",
+      // No `open` or `open_*`: public links are shares of kind agent, managed
+      // with the `share` tool since the fold (D29).
       "publish",
       // NAMES a connection here. The name never leaves this instance.
       "rename",

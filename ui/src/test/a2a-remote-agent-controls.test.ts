@@ -152,8 +152,9 @@ describe("the wire vocabulary the UI copies", () => {
     // And the poll is deliberately NOT one: it reports the peer's answer and
     // imports nothing, which is why the page may run it on a beat.
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.pairPoll);
-    // Nor is opening a link, which is the ruling itself: an agent may do it.
-    expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.openCreate);
+    // And no public-link method is an A2A one any more: a public link is a
+    // share of kind agent, behind the share RPCs' own gate.
+    expect(Object.values(A2A_RPC).some((method) => method.startsWith("a2a.open."))).toBe(false);
   });
 
   it("names an installation by the best name it truthfully has, and never by an id", () => {

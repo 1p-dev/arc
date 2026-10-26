@@ -1,33 +1,27 @@
 /**
- * What an operator does to a link after it exists: edit the terms, suspend it,
- * resume it, give it a new address, or end it.
+ * What happens to a link after it exists: edit the terms, suspend it, resume
+ * it, give it a new address, or end it.
  *
- * EVERY ONE OF THEM IS MANAGEMENT AUTHORITY, and that is the operator's ruling
- * of 2026-09-20 rather than a judgement taken here. The rule used to be that
- * anything which ADMITS the public or RAISES what it may spend was a person's,
- * so `update`, `resume` and `rotate` were human-only. Both halves of that were
- * overruled: opening needs no approval, and "nothing about limits is human-only
- * any more" now that a limit is something the operator chose rather than
- * something the platform imposed. An agent that can open a link can also change
- * its terms, stop it, start it again, give it a new address and end it.
+ * WHO MAY ASK IS THE SHARE ARM'S QUESTION (`share-arm.ts`; planning/shared-documents
+ * D8): a public link is a share of kind `agent`, and a change that widens it
+ * (a cap raised, an allowlist widened, the notice changed, resume) takes a
+ * person's own connection or an approved card, while one that narrows it
+ * (suspend, rotate, a cap lowered, end) also takes any operator connection and
+ * the link's own agent. These functions take an already-authorised call and
+ * own only the link.
  *
- * RESUME STILL ASKS THE ELIGIBILITY QUESTION AFRESH, which is the part of the
- * old caution worth keeping: a link that suspended itself because its agent left
- * the jail does not come back merely because somebody pressed resume, whoever
- * pressed it.
- *
- * WHAT THE AUTHORISER HERE IS WORTH. `requireManagement` is a scope check on
- * the gateway path and a real boundary for any caller without the pairing
- * scope; it does not refuse an agent, deliberately.
+ * RESUME STILL ASKS THE ELIGIBILITY QUESTION AFRESH: a link that suspended
+ * itself because its agent left the jail does not come back merely because
+ * somebody pressed resume, whoever pressed it.
  *
  * SUSPENDING IS NOT REVOKING. `revoked` is terminal in the grant vocabulary and
  * takes every conversation with it, which is exactly what an operator flipping a
  * switch because something looks odd does not want. So suspension is a state on
- * the open row, it takes effect on the next request, and resuming puts the
+ * the link, it takes effect on the next request, and resuming puts the
  * conversations back in reach untouched.
  */
 
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
+import { deriveShareToken, shareLinkDigest } from "../../sharing/link.js";
 import { appendA2aPairingNotice } from "../pairing/notices.js";
 import { revokeA2aGrantById } from "../service.js";
 import { markA2aContextsRevoked } from "../store/contexts.js";
@@ -38,6 +32,7 @@ import { validateA2aOpenSettings } from "./settings.js";
 import {
   deleteA2aOpenConversations,
   deleteA2aOpenPublication,
+  getA2aOpenLinkGeneration,
   getA2aOpenPublication,
   listA2aOpenPublications,
   resumeA2aOpenPublication as markA2aOpenPublicationResumed,
@@ -45,20 +40,12 @@ import {
   suspendA2aOpenPublication,
   updateA2aOpenPublicationSettings,
 } from "./store.js";
-import { mintA2aOpenToken } from "./token.js";
 import { a2aOpenUrl, type A2aOpenPublication, type A2aOpenSettingsPatch } from "./types.js";
 
 export type A2aOpenManageResult = { ok: true; open: A2aOpenPublication } | A2aOpenRefusal;
 
 function refuse(reason: A2aOpenRefusal["reason"], extra?: Omit<A2aOpenRefusal, "ok" | "reason">): A2aOpenRefusal {
   return { ok: false, reason, ...extra };
-}
-
-function requireManagement(caller: A2aPairingCaller): A2aOpenRefusal | null {
-  const authorized = authorizeA2aPairingManagement(caller);
-  return authorized.ok
-    ? null
-    : refuse("missing_scope", { scope: "scope" in authorized ? authorized.scope : undefined });
 }
 
 /**
@@ -71,13 +58,8 @@ function requireManagement(caller: A2aPairingCaller): A2aOpenRefusal | null {
 export async function updateOpenPublicationSettings(input: {
   publicationId: string;
   settings: A2aOpenSettingsPatch;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenManageResult> {
-  const denied = requireManagement(input.caller);
-  if (denied) {
-    return denied;
-  }
   const existing = getA2aOpenPublication(input.publicationId);
   if (!existing || existing.state === "pending") {
     return refuse("not_open");
@@ -97,18 +79,13 @@ export async function updateOpenPublicationSettings(input: {
 /**
  * Stop admitting, on the next request, keeping every conversation.
  *
- * Management authority on purpose: stopping a public link is the one thing
- * nobody should have to wait for a person to do.
+ * Narrowing (D8): stopping a public link is the one thing nobody should have
+ * to wait for a person to do.
  */
 export async function suspendOpenPublication(input: {
   publicationId: string;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenManageResult> {
-  const denied = requireManagement(input.caller);
-  if (denied) {
-    return denied;
-  }
   const open = getA2aOpenPublication(input.publicationId);
   if (!open) {
     return refuse("not_open");
@@ -137,13 +114,8 @@ export async function suspendOpenPublication(input: {
  */
 export async function resumeOpenPublication(input: {
   publicationId: string;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenManageResult> {
-  const denied = requireManagement(input.caller);
-  if (denied) {
-    return denied;
-  }
   const open = getA2aOpenPublication(input.publicationId);
   if (!open) {
     return refuse("not_open");
@@ -198,13 +170,8 @@ export type A2aOpenRotateResult =
 export async function rotateOpenPublicationToken(input: {
   publicationId: string;
   origin: string | null;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenRotateResult> {
-  const denied = requireManagement(input.caller);
-  if (denied) {
-    return denied;
-  }
   if (!input.origin) {
     return refuse("no_origin", {
       detail: "this instance has no configured public URL, so there is no address a visitor could reach",
@@ -214,10 +181,18 @@ export async function rotateOpenPublicationToken(input: {
   if (!open || open.state === "pending" || !open.grantId) {
     return refuse("not_open", { detail: "this publication has no public link to rotate" });
   }
-  const minted = mintA2aOpenToken();
+  // A NEW GENERATION, A NEW DERIVED TOKEN (Q12, F12): the old token stops
+  // matching the row in the same write, with no list of dead tokens kept.
+  const generation = (getA2aOpenLinkGeneration(input.publicationId) ?? 0) + 1;
+  const token = deriveShareToken(open.shareId, generation); // secret-scan-ok: a derived value, not a literal
+  const tokenHash = token ? shareLinkDigest(token) : null;
+  if (!token || !tokenHash) {
+    return refuse("identity_unavailable", { detail: "this instance's share link secret cannot be read" });
+  }
   const rotated = await rotateA2aOpenPublicationTokenHash({
     publicationId: input.publicationId,
-    tokenHash: minted.tokenHash,
+    tokenHash,
+    linkGeneration: generation,
     now: input.now,
   });
   // CHECK THE WRITE LANDED, not that the row still reads. The UPDATE names the
@@ -226,7 +201,7 @@ export async function rotateOpenPublicationToken(input: {
   // the address rotated, the new token would name nothing, and the OLD token
   // would still admit the whole internet. Unreachable with three states and
   // fail-open the day a fourth is added.
-  if (!rotated || rotated.tokenHash !== minted.tokenHash) {
+  if (!rotated || rotated.tokenHash !== tokenHash) {
     return refuse("not_open", { detail: "the link changed state while it was being rotated" });
   }
   const endedConversations = await markA2aContextsRevoked(open.grantId, input.now ?? Date.now);
@@ -236,8 +211,8 @@ export async function rotateOpenPublicationToken(input: {
   return {
     ok: true,
     open: rotated,
-    token: minted.token,
-    url: a2aOpenUrl({ origin: input.origin, token: minted.token }),
+    token,
+    url: a2aOpenUrl({ origin: input.origin, token }),
     endedConversations,
   };
 }
@@ -248,22 +223,18 @@ export type A2aOpenCloseResult = { ok: true; publicationId: string; revokedGrant
  * End the link for good.
  *
  * The grant is revoked terminally, which ends its conversations in the same
- * write, and the row is taken away. There is deliberately no `closed` state: a
- * later re-open mints a fresh grant and a fresh token rather than reviving an
- * approval a person ended, which is what keeps `revoked` meaning revoked.
+ * write, and the share row is taken away with its link and conversations.
+ * There is deliberately no `closed` state: a later re-open is a new share with
+ * a fresh grant and a fresh token rather than reviving an approval a person
+ * ended, which is what keeps `revoked` meaning revoked.
  *
- * Management authority, because ending access is the direction that cannot hurt
- * anybody, and it is the same authority `a2a.grant.revoke` already takes.
+ * Narrowing (D8), because ending access is the direction that cannot hurt
+ * anybody.
  */
 export async function closeOpenPublication(input: {
   publicationId: string;
-  caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenCloseResult> {
-  const denied = requireManagement(input.caller);
-  if (denied) {
-    return denied;
-  }
   const open = getA2aOpenPublication(input.publicationId);
   if (!open) {
     return refuse("not_open");
@@ -331,8 +302,8 @@ async function appendA2aOpenClosedNotice(publicationId: string, grantId: string)
  * re-opening is a fresh decision with a fresh address.
  *
  * System authority: the caller is the teardown path, which is already the
- * operator's act. There is no `A2aPairingCaller` to pass, and inventing one
- * would be a second spelling of an authorisation that already happened.
+ * operator's act, so there is no authority to pass and inventing one would be
+ * a second spelling of an authorisation that already happened.
  */
 export async function closeOpenPublicationsForAgent(agentId: string): Promise<string[]> {
   const closed: string[] = [];

@@ -42,6 +42,6 @@ Common destinations from here, with the routes to build links from. The route is
 
 - Harness keys (API keys → MCP), to see and revoke them -- `/admin/api-keys/mcp`
 - Contacts, where each harness appears as an agent -- `/manage/contacts`
-- Agent Sharing, for another Player One installation rather than a harness -- `/admin/agent-sharing`
+- Sharing, for another Player One installation rather than a harness -- `/admin/agent-sharing`
 
 The `web-ui-pages` skill is the authority for any route not listed here.

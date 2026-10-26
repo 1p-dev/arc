@@ -88,7 +88,7 @@ async function capture(page: Page, name: string): Promise<void> {
   });
 }
 
-type TabLabel = "Shared by you" | "Requests" | "Shared with you" | "Public links";
+type TabLabel = "Shared by you" | "Requests" | "Shared with you" | "Pairing" | "People & agents";
 
 /**
  * The page is tabbed, and each tab is a route. Move the way a person does, by
@@ -138,9 +138,10 @@ async function capturePhone(page: Page, name: string): Promise<void> {
 /** Where each tab lives, for the steps that arrive by address rather than by the strip. */
 const TAB_PATHS = {
   "shared-by-you": "/admin/agent-sharing",
-  "shared-with-you": "/admin/agent-sharing/shared-with-you",
   requests: "/admin/agent-sharing/requests",
-  "public-links": "/admin/agent-sharing/public-links",
+  "shared-with-you": "/admin/agent-sharing/shared-with-you",
+  pairing: "/admin/agent-sharing/pairing",
+  people: "/admin/agent-sharing/people",
 } as const;
 
 /**
@@ -252,15 +253,15 @@ async function openInstance(
   );
 
   const page = await context.newPage();
-  await page.goto("/admin/agent-sharing");
+  await page.goto(TAB_PATHS.pairing);
   await expect(
     page.getByRole("heading", { name: "Agents you share" }),
-    `${instance.name} never reached the Agent Sharing page -- check it is not sitting on the sign-in screen`,
+    `${instance.name} never reached the Sharing page -- check it is not sitting on the sign-in screen`,
   ).toBeVisible({ timeout: 90_000 });
   return page;
 }
 
-test.describe("two instances pair through the Agent Sharing page", () => {
+test.describe("two instances pair through the Sharing page", () => {
   test.skip(!ENABLED, "set PLAYWRIGHT_A2A=1; this boots two full runtimes");
   test.describe.configure({ mode: "serial" });
 
@@ -345,7 +346,7 @@ test.describe("two instances pair through the Agent Sharing page", () => {
     });
 
     await test.step("beta sees the card behind the link before asking for anything", async () => {
-      await openTab(beta, "Shared with you");
+      await openTab(beta, "Pairing");
       await beta.getByLabel("Link they sent you").fill(shareUrl);
       await beta.getByRole("button", { name: "Look at the link" }).click();
       // THE SAME CARD, ON THE OTHER SIDE. Fetched by beta's RUNTIME through the
@@ -379,8 +380,8 @@ test.describe("two instances pair through the Agent Sharing page", () => {
 
     await test.step("alpha sees the request with the facts it needs", async () => {
       await alpha.getByRole("button", { name: "Refresh" }).click();
-      // ALPHA IS TOLD WHERE IT IS. It is still on Shared by you, where the
-      // request is not drawn. The notice is the affordance that cannot be folded
+      // ALPHA IS TOLD WHERE IT IS. It is still on Pairing, where the request
+      // is not drawn. The notice is the affordance that cannot be folded
       // away; the count on the strip is the quick one, and Requests is second in
       // the strip so that it is still there at this width.
       await expect(alpha.locator("[data-connections-waiting]")).toContainText("1 request is waiting", {
@@ -413,9 +414,9 @@ test.describe("two instances pair through the Agent Sharing page", () => {
       await alpha.getByLabel("Code they read out").fill(code);
       await alpha.getByRole("button", { name: "Approve" }).click();
       await expect(alpha.getByText("Nothing is waiting for you")).toBeVisible({ timeout: 60_000 });
-      // The approval is a row under Who has access, which is on the tab for
-      // what alpha shares.
-      await openTab(alpha, "Shared by you");
+      // The approval is a row under Who has access, on the Pairing tab with
+      // both directions of approval.
+      await openTab(alpha, "Pairing");
       await expect(alpha.getByRole("button", { name: "End access" })).toBeVisible();
       await capture(alpha, "alpha-approved");
     });
@@ -498,7 +499,7 @@ test.describe("two instances pair through the Agent Sharing page", () => {
       // rendered.
       // BY ADDRESS, which is also the reload case: nothing but the path says
       // which tab this is.
-      await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
+      await beta.goto(TAB_PATHS.pairing, { waitUntil: "domcontentloaded" });
       const importedCard = beta.locator("[data-a2a-imported] [data-a2a-share-card]").first();
       await expect(importedCard).toBeVisible({ timeout: 60_000 });
       await expect(importedCard).toContainText(SHARE_NAME);
@@ -532,9 +533,10 @@ test.describe("two instances pair through the Agent Sharing page", () => {
     await test.step("every tab has an address that survives a reload, at desktop and phone width", async () => {
       const labels: Record<keyof typeof TAB_PATHS, TabLabel> = {
         "shared-by-you": "Shared by you",
-        "shared-with-you": "Shared with you",
         requests: "Requests",
-        "public-links": "Public links",
+        "shared-with-you": "Shared with you",
+        pairing: "Pairing",
+        people: "People & agents",
       };
       for (const [slug, tabPath] of Object.entries(TAB_PATHS) as Array<[keyof typeof TAB_PATHS, string]>) {
         await alpha.goto(tabPath, { waitUntil: "domcontentloaded" });
@@ -545,14 +547,14 @@ test.describe("two instances pair through the Agent Sharing page", () => {
         await capturePhone(alpha, `alpha-tab-${slug}-phone`);
       }
       // Beta's side of the same page has the rows alpha's lacks.
-      await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
+      await beta.goto(TAB_PATHS.pairing, { waitUntil: "domcontentloaded" });
       await expect(beta.locator("[data-a2a-imported]").first()).toBeVisible({ timeout: 60_000 });
-      await capture(beta, "beta-tab-shared-with-you-desktop");
-      await capturePhone(beta, "beta-tab-shared-with-you-phone");
+      await capture(beta, "beta-tab-pairing-desktop");
+      await capturePhone(beta, "beta-tab-pairing-phone");
     });
 
     await test.step("alpha ends the access", async () => {
-      await alpha.goto("/admin/agent-sharing");
+      await alpha.goto(TAB_PATHS.pairing);
       await alpha.getByRole("button", { name: "End access" }).click();
       // ASKED FIRST, in Player One's own dialog, which says what ending costs. The
       // same verb is on the button that goes ahead, so it is looked for inside

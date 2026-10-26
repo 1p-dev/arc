@@ -17,14 +17,15 @@
  * is the mechanism underneath it.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { deriveShareToken } from "../../sharing/link.js";
 import { A2A_MAX_KEY_SEGMENT_CHARS, a2aContextKey, a2aTaskKey, isKeyableSegment } from "../conversation/correlation.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { findA2aContext, openA2aContext } from "../store/contexts.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_SECRET_MAX_LENGTH, A2A_OPEN_UNHASHABLE_HANDLE } from "./server-secret.js";
-import { hashA2aOpenToken, mintA2aOpenToken } from "./token.js";
+import { hashA2aOpenToken } from "./token.js";
 import { a2aOpenVisitorIdHandle, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
 let harness: OpenTestHarness;
@@ -127,11 +128,10 @@ describe("a server-issued visitor id", () => {
 });
 
 describe("the publication token, after moving onto the shared mechanism", () => {
-  it("still mints and hashes exactly as it did", () => {
-    const minted = mintA2aOpenToken();
-    expect(minted.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(minted.tokenHash).toBe(createHash("sha256").update(minted.token).digest("hex"));
-    expect(hashA2aOpenToken(minted.token)).toBe(minted.tokenHash);
+  it("is derived as a share's link and hashes exactly as it did", () => {
+    const token = deriveShareToken("share-a", 0, randomBytes(32)) ?? ""; // secret-scan-ok: a derived or random test value, not a literal
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(hashA2aOpenToken(token)).toBe(createHash("sha256").update(token).digest("hex"));
     expect(hashA2aOpenToken("not base64url!")).toBeNull();
   });
 
@@ -140,8 +140,8 @@ describe("the publication token, after moving onto the shared mechanism", () => 
     // review counted four spellings of this in the runtime already, and a fifth
     // inside this directory would have been that finding repeated. If these
     // ever disagree, two callers have drifted apart and one of them is weaker.
-    const token = mintA2aOpenToken();
-    expect(storedA2aOpenVisitorId(token.token)).toBe(token.tokenHash);
+    const token = deriveShareToken("share-a", 0, randomBytes(32)) ?? ""; // secret-scan-ok: a derived or random test value, not a literal
+    expect(storedA2aOpenVisitorId(token)).toBe(hashA2aOpenToken(token));
     const id = mintA2aOpenVisitorId();
     expect(hashA2aOpenToken(id.id)).toBe(id.storedId);
   });
