@@ -1163,10 +1163,15 @@ export async function readWorkspaceFileBounded(
 /**
  * Resolve a workspace file to its validated absolute path, without reading it.
  *
- * Same containment and symlink guarantees as the guarded read path -- this is
- * that path with the `readFileSync` removed. Callers that only need to hand the
- * file to something else (stage it, copy it, stream it) should use this rather
- * than materialising the bytes just to write them out again.
+ * Same containment, symlink and hard-link guarantees as the guarded read path
+ * -- this is that path with the `readFileSync` removed. Callers that only need
+ * to hand the file to something else (stage it, copy it, stream it) should use
+ * this rather than materialising the bytes just to write them out again.
+ *
+ * Every caller hands the bytes on (PDF assets, workspace media references), so
+ * a name another path shares is refused like the guarded download refuses it:
+ * a hard link reads a file outside the root through a path inside it (sharing
+ * security code review FB-A1, the transfer reader left by 3c19fd4edf).
  */
 export async function resolveWorkspaceFileForTransfer(
   ref: WorkspaceRef,
@@ -1174,7 +1179,7 @@ export async function resolveWorkspaceFileForTransfer(
 ): Promise<{ root: string; path: string; absolutePath: string; fileName: string; mimeType: string; size: number }> {
   const { root } = resolveWorkspacePath(ref, relativePath);
   const expectedRoot = workspacePhysicalRootIdentity(root);
-  const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+  const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot, { rejectHardlinks: true });
   const stat = await fs.stat(safe.abs);
   if (!stat.isFile()) {
     throw new Error("workspace_path_not_file");
