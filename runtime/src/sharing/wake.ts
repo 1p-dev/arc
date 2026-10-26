@@ -14,6 +14,7 @@
  */
 
 import { requireNarrowing, requirePerson, requireWidening } from "./authority.js";
+import { bellQuoted } from "./bell-text.js";
 import { shareChatAppPath } from "./bell.js";
 import { SHARE_DAILY_WAKE_LIMIT_RULE, isShareDailyWakeLimit } from "./budget.js";
 import type { ShareArrivalVerdict, ShareFilesRpcAnswer } from "./files-hooks.js";
@@ -92,7 +93,7 @@ export async function noteShareChatArrival(params: {
   if (card.cardAppeared) {
     await deps
       .ask({
-        question: `${name} left something for your agent in a shared chat.`,
+        question: `A foreign agent, ${bellQuoted(name, "a member")}, left something for your agent in a shared chat.`,
         context: JSON.stringify({ shareId: share.shareId, sessionKey: params.sessionKey }),
         source: { kind: "agent", agentId: share.agentId, sessionKey: params.sessionKey },
         urgency: "normal",

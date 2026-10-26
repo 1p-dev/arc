@@ -8,6 +8,7 @@
 
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { bellQuoted } from "./bell-text.js";
 
 const log = createSubsystemLogger("sharing");
 
@@ -36,8 +37,8 @@ export async function ringShareRequestBell(
     await deps.ask({
       question:
         params.pending === 1
-          ? `Someone asks to join the share ${JSON.stringify(params.shareName)}.`
-          : `${params.pending} requests wait to join the share ${JSON.stringify(params.shareName)}.`,
+          ? `Someone asks to join the share ${bellQuoted(params.shareName, "a share")}.`
+          : `${params.pending} requests wait to join the share ${bellQuoted(params.shareName, "a share")}.`,
       context: JSON.stringify({ shareId: params.shareId, sessionKey: params.sessionKey, pending: params.pending }),
       source: {
         kind: "agent",
@@ -74,7 +75,7 @@ export async function ringShareJoinedBell(
 ): Promise<void> {
   try {
     await deps.ask({
-      question: `You joined the share ${JSON.stringify(params.shareName)}.`,
+      question: `You joined the share ${bellQuoted(params.shareName, "a share")}.`,
       context: JSON.stringify({ shareId: params.shareId, sessionKey: params.sessionKey }),
       source: { kind: "agent", agentId: params.agentId, sessionKey: params.sessionKey },
       urgency: "normal",
