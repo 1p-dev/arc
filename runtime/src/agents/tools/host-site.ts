@@ -50,6 +50,7 @@ import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
+import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
@@ -494,6 +495,22 @@ async function resolveMountRoot(workspaceRoot: string, dirPath: unknown): Promis
  * as they do for serve_file. Hardlinked files are served as before. A page
  * load asks once per asset, so the check uses the kept policy.
  */
+/**
+ * Whether a real path sits in content that crossed from another instance (a
+ * share member's incoming send, the A2A transfer inbox), measured from the
+ * workspace's real root: hosting never serves it and never mounts inside it,
+ * so a member's `index.html` cannot run on the gateway origin (finding 17).
+ */
+async function crossedContentInWorkspace(workspaceRoot: string, realPath: string): Promise<boolean> {
+  try {
+    const workspaceReal = await fs.realpath(workspaceRoot);
+    const relative = path.relative(workspaceReal, realPath);
+    return relative !== "" && !relative.startsWith("..") && isCrossedContentPath(relative.split(path.sep).join("/"));
+  } catch {
+    return true;
+  }
+}
+
 async function protectedFromServing(realPath: string): Promise<string | undefined> {
   try {
     await keptAgentProtectedPathPolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
@@ -617,6 +634,9 @@ export async function tryServeMountedSite(
     try {
       if (namesSecretBearingFile(path.relative(root, opened.realPath))) {
         throw new Error("secret-bearing file");
+      }
+      if (await crossedContentInWorkspace(ws.localPath, opened.realPath)) {
+        throw new Error("crossed content");
       }
       if (await protectedFromServing(opened.realPath)) {
         throw new Error("protected path");
@@ -1266,6 +1286,12 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const mountRoot = await resolveMountRoot(ws.localPath, dirPath);
             if (!mountRoot) {
               return fail("bad_dir_path", "dirPath leads outside the workspace through a link");
+            }
+            if (await crossedContentInWorkspace(ws.localPath, mountRoot)) {
+              return fail(
+                "protected_path",
+                "Files another Player One sent (a share's incoming folder, the transfer inbox) are never hosted.",
+              );
             }
             const protectedReason = await protectedFromServing(mountRoot);
             if (protectedReason) {

@@ -12,6 +12,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
 import {
   AGENT_PROTECTED_PATHS,
   STRUCTURAL_PROTECTED_PATHS,
@@ -188,4 +189,18 @@ export function parseSharePeerId(peerId: unknown): { shareId: string; participan
 
 export function isSharePeerId(peerId: unknown): boolean {
   return parseSharePeerId(peerId) !== null;
+}
+
+/**
+ * A workspace-relative path inside content that crossed from another
+ * instance: a share's incoming tree (`shared/<tag>/incoming/**`) or the A2A
+ * transfer inbox (`inbox/**`). Never shared on, and never served by hosting
+ * (finding 17).
+ */
+export function isCrossedContentPath(relativePath: string): boolean {
+  const segments = relativePath.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== ".");
+  if (segments[0] === A2A_TRANSFER_INBOX_FOLDER) {
+    return true;
+  }
+  return segments[0] === SHARE_FOLDER && segments[2] === SHARE_INCOMING_FOLDER;
 }

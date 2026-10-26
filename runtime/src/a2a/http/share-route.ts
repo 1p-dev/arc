@@ -84,41 +84,10 @@ import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-p
 import { getA2aPeerByKeyId } from "../store/peers.js";
 import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
+import { holdUntilFloor } from "./answer-floor.js";
 import { A2A_PEER_RATE_LIMIT_SCOPES, chargeA2aPeerRateLimit, checkA2aPeerRateLimit } from "./peer-rate-limit.js";
 
 const log = createSubsystemLogger("a2a-share");
-
-/**
- * The earliest this route answers anything, in milliseconds.
- *
- * Above the p99 of both paths as measured (11.117 ms known, 7.192 ms unknown),
- * so the ordinary case is flat. A card is fetched once when somebody pastes a
- * link; nothing here is on a hot path, and a prober pays it too.
- */
-const ANSWER_FLOOR_MS = 15;
-
-/**
- * Wait until the floor has passed since `startedAt`, then let the answer go.
- *
- * A DEADLINE AND NOT A DURATION. `setTimeout(15 - elapsed)` truncates its
- * argument to whole milliseconds, so the path that did more work asks for a
- * shorter sleep, loses less to truncation and lands LATER -- which reintroduces
- * exactly the signal the floor removes. Measured: 0.872 ms of it at p50 before
- * this loop, consistent across percentiles, which is systematic rather than
- * noise. Waiting on a deadline and rounding up takes it to the timer's own
- * granularity.
- */
-async function holdUntilFloor(startedAt: bigint): Promise<void> {
-  const deadline = startedAt + BigInt(Math.round(ANSWER_FLOOR_MS * 1e6));
-  for (;;) {
-    const remainingNs = deadline - process.hrtime.bigint();
-    if (remainingNs <= 0n) {
-      return;
-    }
-    const remainingMs = Math.max(1, Math.ceil(Number(remainingNs) / 1e6));
-    await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
-  }
-}
 
 /** The path this route owns, under the prefix the pairing endpoints already hold. */
 export const A2A_SHARE_ROUTE_PREFIX = `${A2A_HTTP_ROUTE_PREFIX}/${A2A_SHARE_ROUTE_SEGMENT}`;

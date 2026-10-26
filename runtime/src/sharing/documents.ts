@@ -16,7 +16,6 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../canon/agent-write-only-workspace-files.js";
 import {
   AgentProtectedPathError,
@@ -28,7 +27,7 @@ import type { PanelsState } from "../panels/types.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { getWorkspaceProtection, protectedEntryFor, type WorkspaceProtection } from "../workspaces/files.js";
 import { namesSecretBearingFile } from "../workspaces/protected-names.js";
-import { SHARE_FOLDER, SHARE_INCOMING_FOLDER, readShareFilename } from "./paths.js";
+import { isCrossedContentPath, readShareFilename } from "./paths.js";
 import { SHARE_DOCUMENT_MAX_BYTES, type ShareRefusal, type ShareRpcRefusal } from "./types.js";
 
 /** The basename of a workspace path under the filename rule, normalised to NFC first. */
@@ -109,15 +108,6 @@ function plainRelativePath(raw: string): string | null {
     return null;
   }
   return raw;
-}
-
-/** A path inside content that crossed from elsewhere: a share's incoming tree or the transfer inbox. */
-export function isCrossedContentPath(relativePath: string): boolean {
-  const segments = relativePath.split("/");
-  if (segments[0] === A2A_TRANSFER_INBOX_FOLDER) {
-    return true;
-  }
-  return segments[0] === SHARE_FOLDER && segments[2] === SHARE_INCOMING_FOLDER;
 }
 
 /**

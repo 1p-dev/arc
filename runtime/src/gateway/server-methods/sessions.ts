@@ -41,6 +41,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import { buildDashboardSessionKey } from "../../sessions/dashboard-session-key.js";
 import {
   listModelCopyCaptures,
   modelCopyCaptureEnabled,
@@ -453,10 +454,6 @@ function rejectWebchatSessionMutation(params: {
     ),
   );
   return true;
-}
-
-function buildDashboardSessionKey(agentId: string): string {
-  return `agent:${agentId}:dashboard:${randomUUID()}`;
 }
 
 function readTranscriptPlayerOneSessionVersion(transcriptPath: string | undefined): number | undefined {
