@@ -13,17 +13,27 @@
  *
  * Only an approved `create` hands its link back, and only as the approved
  * entry's data (`copy`), never in the agent's text (L12).
+ *
+ * A chat joined from an invite's link (the chat kind, Q19) runs fold's arm: it
+ * is joined FROM the chat that asked, with its agent, the way a `teammate`
+ * consult works, and the agent is told which imported agent to send to, from
+ * the apply's `joined`.
  */
 
 import { randomUUID } from "node:crypto";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
-import type { ShareDocumentPick, ShareRequestChange } from "../../canon/permission-requests-share.js";
+import { joinChatShare } from "../../a2a/invites/share-arm.js";
+import {
+  SHARE_TOOL_NAME,
+  type ShareDocumentPick,
+  type ShareRequestChange,
+} from "../../canon/permission-requests-share.js";
 import { readPanels } from "../../panels/store.js";
 import type { PermissionRequestApplied, PermissionRequestRecord } from "../../permission-requests/registry.js";
 import { shareAskLinkDigest, takeShareAskLink } from "../../permission-requests/share-ask-links.js";
 import { postShareVerb } from "../client.js";
 import { fileTabSource } from "../documents.js";
-import { deriveShareLink } from "../link.js";
+import { deriveShareLink, parseShareLink } from "../link.js";
 import { addShareDocuments, askToJoin, createShare, lookupShare, updateShareSettings } from "../service.js";
 import { getShareRosterMember } from "../store-roster.js";
 import { SHARE_WIRE_VERSION, type ShareAuthority, type ShareRefusal } from "../types.js";
@@ -86,6 +96,33 @@ async function invite(
   return { outcomeData: { invited: { shareId: change.to.shareId, participantId: change.to.participantId } } };
 }
 
+/** Join another installation's chat from the chat that asked, with the link held for this card. */
+async function joinChat(
+  authority: ShareAuthority,
+  change: Extract<ShareRequestChange, { action: "ask" }>,
+  link: string,
+  sessionKey: string,
+): Promise<PermissionRequestApplied> {
+  const parsed = parseShareLink(link);
+  if (!parsed.ok || parsed.link.hostAgentId === undefined) {
+    throw new Error("The link this request was about is not a chat invite's link, so nothing was joined. Ask again.");
+  }
+  const joined = ensure(
+    await joinChatShare(authority, {
+      link: parsed.link,
+      sessionKey,
+      agentId: change.agentId,
+      agentDisplayName: change.agentName,
+      provenance: { kind: "inter_session", sourceSessionKey: sessionKey, sourceTool: SHARE_TOOL_NAME },
+    }),
+  );
+  return {
+    outcomeData: {
+      joined: { importedAgentId: joined.importedAgentId, ...(joined.agentName ? { agentName: joined.agentName } : {}) },
+    },
+  };
+}
+
 /** The `share` arm of `host.apply`. */
 export async function applyShareRequest(
   record: PermissionRequestRecord,
@@ -137,6 +174,9 @@ export async function applyShareRequest(
       const link = takeShareAskLink(record.id);
       if (!link || shareAskLinkDigest(link) !== change.linkDigest) {
         throw new Error("The link this request was about is no longer held, so nothing was asked. Ask again.");
+      }
+      if (change.linkKind === "chat") {
+        return await joinChat(authority, change, link, sessionKey);
       }
       const asked = ensure(
         await askToJoin(authority, {

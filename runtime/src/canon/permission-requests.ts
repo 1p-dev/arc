@@ -352,14 +352,19 @@ export function describePermissionRequest(parties: PermissionRequestParties, cha
 /**
  * What the asking agent is told once the request is settled: one line, then
  * what to do next, in the quiet style of the approval follow-up.
+ *
+ * `outcomeData` is what an approved apply answered; only the share kind reads
+ * it, by field (the id of a share it made, the agent a joined chat is spoken
+ * to through), never its `copy`.
  */
 export function describePermissionRequestOutcome(
   parties: PermissionRequestParties,
   change: PermissionRequestChange,
   status: Exclude<PermissionRequestStatus, "pending">,
+  outcomeData?: Record<string, unknown>,
 ): string {
   if (change.kind === "share") {
-    return describeShareRequestOutcome(change, status);
+    return describeShareRequestOutcome(change, status, outcomeData);
   }
   if (change.kind === "model-default") {
     // About the instance, not an agent: "X is now the default speech model", never "you can now make".

@@ -8,13 +8,20 @@
  *
  * A link to join is held beside the request (`share-ask-links.ts`), never in
  * the change, the record, the card or this result (finding 29), and the result
- * names only its host.
+ * names only its host. A chat invite's link (it names the host's agent, Q19)
+ * asks to join that chat from this one; the card's apply runs fold's arm.
+ *
+ * An invite INTO a chat is the operator's alone, with Share… in that chat: the
+ * only chat that takes one is a chat another installation started, and no
+ * card can be raised from such a chat (`resolveOperatorDeviceDenial`,
+ * `hosted-chat`), so this tool has no `create` of kind chat.
  */
 
 import { holdShareAskLink, shareAskLinkDigest } from "../../../permission-requests/share-ask-links.js";
 import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
 import { SHARE_DEFAULT_EXPIRY_DAYS } from "../../../sharing/types.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { askForAccess } from "../permission-request-tool.js";
 import {
   findChatShare,
@@ -169,7 +176,10 @@ export async function shareInvite(ctx: ShareToolContext, sessionKey: string, arg
   return shareRefused("share_member_unknown", "Name a member of one of this chat's shares to hand the link to.");
 }
 
-/** Ask to join a share by its link. Only when the operator asked in this chat (the sharing skill). */
+/**
+ * Ask to join a share by its link, or (a chat invite's link) to join that chat
+ * from this one. Only when the operator asked in this chat (the sharing skill).
+ */
 export async function shareAsk(ctx: ShareToolContext, sessionKey: string, args: Args) {
   const link = text(args.link);
   const parsed = link ? parseShareLink(link) : null;
@@ -177,13 +187,20 @@ export async function shareAsk(ctx: ShareToolContext, sessionKey: string, args: 
     return shareRefused("share_invalid_link", "That is not a share link. A share link ends in /__a2a__/join/<token>.");
   }
   const agentId = ctx.agentId?.trim() ?? "";
+  const chat = parsed.link.hostAgentId !== undefined;
+  // The belt the retired `a2a_connections` join wore: a jailed agent never
+  // takes its chat into another installation's room. It does not hold this
+  // tool, so this is the backstop.
+  if (chat && isAgentJailed(agentId)) {
+    return shareRefused("share_refused", "A sandboxed agent cannot join another installation's chat.");
+  }
   const raised = await ask(
     ctx,
     sessionKey,
     {
       kind: "share",
       action: "ask",
-      linkKind: "files",
+      linkKind: chat ? "chat" : "files",
       linkHost: new URL(parsed.link.origin).host,
       linkDigest: shareAskLinkDigest(link),
       agentId,
@@ -196,9 +213,12 @@ export async function shareAsk(ctx: ShareToolContext, sessionKey: string, args: 
     return raised;
   }
   holdShareAskLink(raised.asked.requestId, link);
+  const host = new URL(parsed.link.origin).host;
   return shareWaiting({
     ...raised.asked,
-    message: `${raised.asked.message} The card names ${new URL(parsed.link.origin).host}.`,
+    message: chat
+      ? `${raised.asked.message} The card names ${host}; once it is approved, this chat is in theirs.`
+      : `${raised.asked.message} The card names ${host}.`,
   });
 }
 

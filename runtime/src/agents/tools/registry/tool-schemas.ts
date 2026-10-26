@@ -1178,7 +1178,7 @@ export const ShareInput = {
     share: {
       type: "string",
       description:
-        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share.",
+        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it) or of a public link.",
     },
     documents: {
       type: "array",
@@ -1206,7 +1206,11 @@ export const ShareInput = {
       description:
         "create with kind agent: dailyAllowance, turnsPerConversation, retentionDays (each a number or null), originAllowlist, visitorNotice; ask the operator for each, no limit is a real answer. update of an agent share: the same caps, originAllowlist, visitorNotice, restoreWithheldTools or suspended.",
     },
-    link: { type: "string", description: "ask: the share link the operator gave you in this chat." },
+    link: {
+      type: "string",
+      description:
+        "ask: the share link the operator gave you in this chat. A chat invite's link (it carries ?agent=...) joins their chat from this one.",
+    },
     from: {
       type: "string",
       maxLength: 120,

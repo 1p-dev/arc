@@ -15,7 +15,7 @@
  * - a link to join is never in the change (finding 29): the tool keeps it in a
  *   side map by request id, and the change carries only its host and digest;
  * - the chat a request is about is the record's own session key, never a field
- *   the agent fills.
+ *   the agent fills: a chat joined from an invite's link is joined from it.
  *
  * It imports only the public link's pure terms reader (`a2a/open/share-terms.ts`,
  * fold's, D29), so a public link's terms are refused here as the page refuses
@@ -73,7 +73,8 @@ export type ShareRequestChange =
   | {
       kind: "share";
       action: "ask";
-      linkKind: "files";
+      /** `chat` for a chat invite's link (it names the host's agent), joined from this chat by fold's arm. */
+      linkKind: "files" | "chat";
       linkHost: string;
       /** SHA-256 of the link, which `host.apply` checks the held link against. */
       linkDigest: string;
@@ -338,7 +339,7 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
       const agentName = line(raw.agentName, 200);
       const from = raw.from === undefined ? undefined : line(raw.from, 120);
       if (
-        raw.linkKind !== "files" ||
+        (raw.linkKind !== "files" && raw.linkKind !== "chat") ||
         typeof raw.linkHost !== "string" ||
         !HOST.test(raw.linkHost) ||
         typeof raw.linkDigest !== "string" ||
@@ -355,7 +356,7 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         change: {
           kind: "share",
           action: "ask",
-          linkKind: "files",
+          linkKind: raw.linkKind,
           linkHost: raw.linkHost,
           linkDigest: raw.linkDigest,
           agentId: raw.agentId,
@@ -465,8 +466,12 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
       )} to the share ${q(change.shareName)}`;
     case "invite":
       return `give the link to the share ${q(change.shareName)} to ${q(change.to.name)}'s agent`;
-    case "ask":
-      return `join a share at ${change.linkHost} with ${q(change.agentName)} taking it${change.from ? `, a link ${q(change.from)} sent` : ""}`;
+    case "ask": {
+      const sent = change.from ? `, a link ${q(change.from)} sent` : "";
+      return change.linkKind === "chat"
+        ? `join a chat at ${change.linkHost} from this chat, with ${q(change.agentName)} talking there${sent}`
+        : `join a share at ${change.linkHost} with ${q(change.agentName)} taking it${sent}`;
+    }
     case "awake":
       return change.sender === "anyone"
         ? `be woken in this chat by anyone in the share ${q(change.shareName)}`
@@ -506,15 +511,39 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
   }
 }
 
+/**
+ * What an approved card's apply made, as the agent may be told it: the id of a
+ * share it made, which `rotate` and `end` take, and the imported agent a chat
+ * joined from a link is spoken to through. Read from the apply's own
+ * `outcomeData` by field, so its `copy` (a link) is never read here (L12).
+ */
+function madeNote(change: ShareRequestChange, outcomeData: Record<string, unknown> | undefined): string {
+  const notes: string[] = [];
+  const shareId = outcomeData?.shareId;
+  if (change.action === "create" && uuid(shareId)) {
+    notes.push(`Its share id is ${shareId}.`);
+  }
+  const joined = outcomeData?.joined;
+  const agentId =
+    joined && typeof joined === "object" && "importedAgentId" in joined ? joined.importedAgentId : undefined;
+  if (change.action === "ask" && change.linkKind === "chat" && typeof agentId === "string" && IDENT.test(agentId)) {
+    notes.push(
+      `This chat is in theirs now: send to it with teammate to agentId ${q(agentId)} from this chat. What you send lands in their chat, where others may be talking too, and its answers come back here.`,
+    );
+  }
+  return notes.length > 0 ? ` ${notes.join(" ")}` : "";
+}
+
 /** What the asking agent is told once a share request is settled. Never carries a link (L12). */
 export function describeShareRequestOutcome(
   change: ShareRequestChange,
   status: "approved" | "denied" | "expired",
+  outcomeData?: Record<string, unknown>,
 ): string {
   const asked = describeShareChangeAsked(change);
   switch (status) {
     case "approved":
-      return `The operator approved your request to ${asked}, and it is done. Continue the task.`;
+      return `The operator approved your request to ${asked}, and it is done.${madeNote(change, outcomeData)} Continue the task.`;
     case "denied":
       return `The operator said no to your request to ${asked}. Nothing changed. Continue the task without it.`;
     case "expired":

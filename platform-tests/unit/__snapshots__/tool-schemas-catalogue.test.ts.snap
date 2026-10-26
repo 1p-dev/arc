@@ -1788,7 +1788,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "share": {
         "type": "string",
-        "description": "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share."
+        "description": "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it) or of a public link."
       },
       "documents": {
         "type": "array",
@@ -1829,7 +1829,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "link": {
         "type": "string",
-        "description": "ask: the share link the operator gave you in this chat."
+        "description": "ask: the share link the operator gave you in this chat. A chat invite's link (it carries ?agent=...) joins their chat from this one."
       },
       "from": {
         "type": "string",

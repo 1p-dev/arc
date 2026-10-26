@@ -350,7 +350,7 @@ async function settle(
       input: {
         kind: "system",
         type: PERMISSION_REQUEST_ENTRY_TYPE,
-        text: describePermissionRequestOutcome(parties(record), record.change, status),
+        text: describePermissionRequestOutcome(parties(record), record.change, status, outcomeData),
         severity: status === "approved" ? "info" : "warn",
         rollupKey: rollupKey(record.id),
         modelContextLimit: 1,

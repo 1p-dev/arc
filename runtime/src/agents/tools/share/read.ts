@@ -4,7 +4,9 @@
  * where this side's copy stands: its hash, the hash it was last in step with,
  * and the newest send each member made of it with whether the copy equals it.
  * Asking moves a document's base when the copy now equals a received send.
- * Every member is a foreign agent; their names are data.
+ * Every member is a foreign agent; their names are data. A chat another
+ * installation started also lists its invites (the chat kind), whose ids
+ * `rotate` and `end` take; never a link.
  */
 
 import { settleDocumentBase } from "../../../sharing/files/copy-hash.js";
@@ -13,6 +15,7 @@ import { readShareChatWakeState } from "../../../sharing/files/wake-state.js";
 import { shareMemberAuthorName } from "../../../sharing/labels.js";
 import { listShareDocuments } from "../../../sharing/store-documents.js";
 import { listShareRoster } from "../../../sharing/store-roster.js";
+import { listShares } from "../../../sharing/store.js";
 import { shareView } from "../../../sharing/views.js";
 import { sharesOfChat } from "./context.js";
 import { shareDone } from "./results.js";
@@ -53,5 +56,12 @@ export async function shareList(sessionKey: string) {
     }
     shares.push({ ...shareView(share, now), documents });
   }
-  return shareDone({ shares, wake: readShareChatWakeState(sessionKey, now) });
+  const invites = listShares({ kind: "chat" })
+    .filter((share) => share.role === "owner" && share.localSessionKey === sessionKey)
+    .map((share) => shareView(share, now));
+  return shareDone({
+    shares,
+    ...(invites.length > 0 ? { invites } : {}),
+    wake: readShareChatWakeState(sessionKey, now),
+  });
 }

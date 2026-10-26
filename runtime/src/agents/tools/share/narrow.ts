@@ -6,6 +6,12 @@
  * agent's authority, and each writes its `share-notice` in the chat. An
  * `update` with any widening part waits for a card instead (the classifier is
  * core's one, `classifyOwnedShareUpdate`).
+ *
+ * `rotate` and `end` also take, by id, a share with no files: an invite into
+ * this chat (the chat kind) or a public link (the agent kind, D29), which has
+ * no chat at all. The service's narrowing check decides who may (core's
+ * `requireNarrowing`): the invite's chat's own agent, and the public link's
+ * own agent; any other agent is refused there, never here.
  */
 
 import type { ShareRequestChange } from "../../../canon/permission-requests-share.js";
@@ -22,6 +28,7 @@ import {
   setChatBudgetLimit,
   updateShareSettings,
 } from "../../../sharing/service.js";
+import type { ShareRecord } from "../../../sharing/store-rows.js";
 import type { ShareAuthority } from "../../../sharing/types.js";
 import { findChatShare, findMember, type ShareToolContext } from "./context.js";
 import { shareDone, shareRefused, shareServiceRefused } from "./results.js";
@@ -122,19 +129,50 @@ export async function shareDrop(ctx: ShareToolContext, sessionKey: string, args:
   return await shareUpdate(ctx, sessionKey, { share: args.share, document: args.document, on: false });
 }
 
+/**
+ * A share with no files that `rotate` and `end` may name by id: this chat's
+ * own invite, or a public link this instance owns. Null for anything else,
+ * another chat's invite included, so its existence is not told.
+ */
+function linkShareNamed(sessionKey: string, ref: unknown): ShareRecord | null {
+  if (typeof ref !== "string" || !ref.trim()) {
+    return null;
+  }
+  const found = lookupShare(ref.trim());
+  if (!found.ok || found.share.role !== "owner") {
+    return null;
+  }
+  const { share } = found;
+  return share.kind === "agent" || (share.kind === "chat" && share.localSessionKey === sessionKey) ? share : null;
+}
+
+/** A files share of this chat, or a share with no files named by id. */
+function ownedShareNamed(sessionKey: string, ref: unknown): ShareRecord | null {
+  const share = findChatShare(sessionKey, ref) ?? linkShareNamed(sessionKey, ref);
+  return share?.role === "owner" ? share : null;
+}
+
 export async function shareRotate(ctx: ShareToolContext, sessionKey: string, args: Args) {
-  const share = findChatShare(sessionKey, args.share);
-  if (!share || share.role !== "owner") {
-    return shareRefused("share_not_found", "Only a share this chat owns has a link to rotate.");
+  const share = ownedShareNamed(sessionKey, args.share);
+  if (!share) {
+    return shareRefused(
+      "share_not_found",
+      "Only a share this chat owns, or a public link by its id, has a link to rotate.",
+    );
   }
   const result = await rotateShareLink(agentAuthority(ctx, sessionKey), { shareId: share.shareId });
+  if (!result.ok) {
+    return shareServiceRefused(result);
+  }
   // The new link is the operator's to read in the share's dialog, never this result (Q12).
-  return result.ok
-    ? shareDone({
-        rotated: share.shareId,
-        note: "The old link no longer works. The operator reads the new one in the share's dialog.",
-      })
-    : shareServiceRefused(result);
+  return shareDone({
+    rotated: share.shareId,
+    ...(result.endedConversations !== undefined ? { endedConversations: result.endedConversations } : {}),
+    note:
+      share.kind === "agent"
+        ? "The old address no longer works, and every conversation it carried has ended. The operator reads the new one on Sharing."
+        : "The old link no longer works. The operator reads the new one in the share's dialog.",
+  });
 }
 
 export async function shareRemove(ctx: ShareToolContext, sessionKey: string, args: Args) {
@@ -163,9 +201,12 @@ export async function shareLeave(ctx: ShareToolContext, sessionKey: string, args
 }
 
 export async function shareEnd(ctx: ShareToolContext, sessionKey: string, args: Args) {
-  const share = findChatShare(sessionKey, args.share);
-  if (!share || share.role !== "owner") {
-    return shareRefused("share_not_found", "Only a share this chat owns can be ended from here.");
+  const share = ownedShareNamed(sessionKey, args.share);
+  if (!share) {
+    return shareRefused(
+      "share_not_found",
+      "Only a share this chat owns, or a public link by its id, can be ended from here.",
+    );
   }
   const result = await endShare(agentAuthority(ctx, sessionKey), { shareId: share.shareId });
   return result.ok ? shareDone({ ended: share.shareId }) : shareServiceRefused(result);
