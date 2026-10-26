@@ -59,6 +59,13 @@ describe("the join request card", () => {
     expect(container.querySelector("[data-share-request-host]")?.textContent).toContain("sam.example");
   });
 
+  it("draws the asker's host with its port whole, never clipped (Fable review, LAN-2)", () => {
+    const { container } = card({ asker: { ...entry().asker, host: "sam.example:5001" } });
+    const host = container.querySelector("[data-share-request-host] bdi");
+    expect(host?.textContent).toBe("sam.example:5001");
+    expect(host?.className).not.toContain("truncate");
+  });
+
   it("draws no picture before approval", () => {
     const { container } = card({ asker: { ...entry().asker, avatarUrl: "/avatars/sam.png" } });
     expect(container.querySelector("img")).toBeNull();

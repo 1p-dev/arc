@@ -162,7 +162,8 @@ async function handleAsk(req: IncomingMessage, res: ServerResponse, token: strin
   if (!body.ok) {
     return refuse(res, 400, body.reason);
   }
-  // From here every outcome is `waiting`, with the same shape, behind the same floor.
+  // From here every outcome is `waiting`, with the same shape, behind the same
+  // floor, except an address naming this instance, refused before the token is read.
   const startedAt = process.hrtime.bigint();
   const client = resolveA2aClientAddress(req);
   const outcome = await receiveShareAsk({
@@ -172,6 +173,9 @@ async function handleAsk(req: IncomingMessage, res: ServerResponse, token: strin
     clientAddress: typeof client === "string" ? client : null,
     now: Date.now(),
   });
+  if (outcome.kind === "refused") {
+    return refuse(res, 400, outcome.reason);
+  }
   const ids =
     outcome.kind === "real"
       ? { requestId: outcome.requestId, shareId: outcome.shareId }

@@ -121,6 +121,51 @@ describe("join requests ring once per share", () => {
     }
     expect(shareRequestView(owned, request)).toMatchObject({ host: "victim.example", avatarUrl: null });
   });
+
+  it("names the asker's port beside the host, so another port on a known host is visible (Fable review, LAN-2)", async () => {
+    const { share, token } = await ownedShare();
+    await askAs(token, "https://victim.example:5001");
+    const owned = getShareByLocalId(share.localId);
+    const [request] = listShareRequests({ shareLocalId: share.localId });
+    if (!owned || !request) {
+      throw new Error("missing");
+    }
+    expect(shareRequestView(owned, request)).toMatchObject({ host: "victim.example:5001" });
+  });
+});
+
+describe("a member is another instance, never this one (Fable review of the LAN reach, LAN-2)", () => {
+  it("an ask naming this instance's own host is refused before a row", async () => {
+    const { share, token } = await ownedShare();
+    const ask = (askToken: string, address: string) => {
+      const keys = createA2aTestKeys();
+      return receiveShareAsk({
+        token: askToken,
+        askerKeyId: keys.keyId,
+        body: {
+          v: 1,
+          publicKey: keys.publicKey,
+          address,
+          profile: { displayName: "Jake", installation: "Horizon" },
+          agent: { name: "Mai" },
+          claimedSender: null,
+        },
+        clientAddress: "203.0.113.9",
+        now: Date.now(),
+      });
+    };
+    // This instance is https://owner.example (beforeEach): its host on any port, and the origin itself.
+    for (const address of ["https://owner.example:5001", "https://owner.example", "https://OWNER.example.:8443"]) {
+      await expect(ask(token, address), address).resolves.toEqual({ kind: "refused", reason: "bad_address" });
+      // The same answer for a token that names nothing: the refusal says nothing about the link.
+      await expect(ask("x".repeat(43), address), address).resolves.toEqual({ kind: "refused", reason: "bad_address" });
+    }
+    expect(listShareRequests({ shareLocalId: share.localId })).toEqual([]);
+    expect(vi.mocked(askOperator)).not.toHaveBeenCalled();
+    // A host that merely starts with this one's name is another instance.
+    await expect(ask(token, "https://owner.example.net:5001")).resolves.toMatchObject({ kind: "real" });
+    expect(listShareRequests({ shareLocalId: share.localId })).toHaveLength(1);
+  });
 });
 
 describe("approval", () => {

@@ -19,6 +19,7 @@ import { fetchShareMemberFace } from "./faces.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { shareAllowsPlainHttp } from "./link.js";
 import { appendShareNotice } from "./notices.js";
+import { namesThisInstance } from "./own-host.js";
 import { shareCopyPath, shareTag } from "./paths.js";
 import { checkRosterBody, type ShareRosterBody, type ShareRosterBodyMember } from "./roster.js";
 import { replaceOwnerDocumentsInTransaction } from "./store-documents.js";
@@ -243,6 +244,13 @@ export async function receiveRosterOnMember(params: {
     return { ok: false, reason: "bad_roster" };
   }
   const selfKeyId = identity.identity.keyId;
+  // Every other member, the owner among them, is another instance (the Fable
+  // review of the LAN reach, LAN-2): one at this instance's own host would carry
+  // the share calls to another service on this box. Refused before a row moves.
+  if (body.members.some((member) => member.keyId !== selfKeyId && namesThisInstance(member.address))) {
+    log.warn(`evt=share-roster-refused share=${share.shareId} detail=own_host`);
+    return { ok: false, reason: "bad_roster" };
+  }
   const self = body.members.find((member) => member.keyId === selfKeyId);
   if (share.state === "asked") {
     return self ? await join(share, body, signed, self, selfKeyId, now) : { ok: true, accepted: share.rosterNumber };

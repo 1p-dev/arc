@@ -4,8 +4,9 @@
  * the bell. Approve and No answer through `shares.requests.answer`, a person's
  * call (finding 6), from a click and from nowhere else.
  *
- * The card names the host of the address the asker gave (finding 20), so a
- * stranger who claims someone else's address is visible, and draws no picture:
+ * The card names the host and port of the address the asker gave, unclipped
+ * (finding 20; the Fable review of the LAN reach, LAN-2), so a stranger who
+ * claims someone else's address, or another port on it, is visible, and draws no picture:
  * the asker's picture is fetched only once they are approved (finding 14).
  * Every string in it is the asker's and is drawn through `PeerText`.
  */
@@ -100,7 +101,7 @@ export function ShareRequestCard({
           </p>
           <div className="mt-0.5 space-y-0.5 text-[11px] text-muted-foreground">
             <p data-share-request-host>
-              From <PeerText value={card.host} className="font-medium text-foreground" />
+              From <PeerText value={card.host} clip={false} className="break-all font-medium text-foreground" />
               {card.agentName ? (
                 <>
                   , taken by <PeerText value={card.agentName} />

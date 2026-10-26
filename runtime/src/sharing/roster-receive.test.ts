@@ -246,3 +246,49 @@ describe("the share name is read before it titles anything (security code review
     },
   );
 });
+
+describe("a member is another instance, never this one (Fable review of the LAN reach, LAN-2)", () => {
+  afterEach(() => {
+    delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  });
+
+  it("a roster naming this instance's own host as a member address is refused", async () => {
+    process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://self.example";
+    vi.mocked(createMemberShareChat).mockClear();
+    const onShareJoined = vi.fn(async () => {});
+    setShareFilesHooks({ onShareJoined });
+    const row = await askedShare();
+    const other = createA2aTestKeys();
+    const otherPid = shareUuid();
+    // This instance's own row carries its own address and is fine; every other row is another instance.
+    const selfRow = { ...member(self, SELF_PID), address: "https://self.example" };
+    const ownerAt = (address: string) => ({ ...member(owner, OWNER_PID, true), address });
+    const memberAt = (address: string) => ({ ...member(other, otherPid), address });
+    for (const members of [
+      [ownerAt("https://self.example:5001"), selfRow],
+      [ownerAt("https://self.example"), selfRow],
+      [member(owner, OWNER_PID, true), selfRow, memberAt("https://self.example:8443")],
+    ]) {
+      const result = await receiveRosterOnMember({
+        share: getShareByLocalId(row.localId)!,
+        signed: signed(row.shareId, 1, { members }),
+        now: 5,
+      });
+      expect(result, JSON.stringify(members.map((m) => m.address))).toEqual({ ok: false, reason: "bad_roster" });
+    }
+    expect(getShareByLocalId(row.localId)).toMatchObject({ state: "asked", rosterNumber: 0 });
+    expect(listShareRoster(row.localId)).toEqual([]);
+    expect(onShareJoined).not.toHaveBeenCalled();
+    expect(vi.mocked(createMemberShareChat)).not.toHaveBeenCalled();
+
+    // The control: the same roster with the other rows elsewhere joins.
+    const joined = await receiveRosterOnMember({
+      share: getShareByLocalId(row.localId)!,
+      signed: signed(row.shareId, 1, {
+        members: [member(owner, OWNER_PID, true), selfRow, memberAt("https://other.example")],
+      }),
+      now: 5,
+    });
+    expect(joined).toEqual({ ok: true, accepted: 1 });
+  });
+});

@@ -23,8 +23,10 @@
  * `personApprovedOrigin` (`sharing/client.ts`, the ask and the member verbs,
  * `shares.join` included), the `http:` link, address and roster address the
  * share wire otherwise refuses (`sharing/link.ts` `shareAllowsPlainHttp`, read
- * by `sharing/wire.ts` and `sharing/roster.ts`), and the share files consumer's
- * transfer calls (files-and-wake's `sharing/files/`).
+ * by `sharing/wire.ts` and `sharing/roster.ts`), the share files consumer's
+ * transfer calls (files-and-wake's `sharing/files/`), and the refusal of an
+ * address naming this instance (`sharing/own-host.ts`), which compares whole
+ * origins there because every instance listens on 127.0.0.1.
  */
 
 import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";

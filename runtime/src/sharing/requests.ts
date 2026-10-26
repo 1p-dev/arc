@@ -18,6 +18,7 @@ import { shareStateAt } from "./decide.js";
 import { emitSharesChanged } from "./events.js";
 import { findShareByToken } from "./link.js";
 import { appendShareRequestEntry } from "./notices.js";
+import { namesThisInstance } from "./own-host.js";
 import {
   countPendingShareRequests,
   findShareRequestByKey,
@@ -38,11 +39,19 @@ import type { ShareAskBody } from "./wire.js";
 
 const log = createSubsystemLogger("sharing");
 
-/** What the ask route answers: a real request or the decoy, indistinguishable on the wire. */
-export type ShareAskOutcome = { kind: "real"; requestId: string; shareId: string } | { kind: "decoy" };
+/**
+ * What the ask route answers: a real request or the decoy, indistinguishable on
+ * the wire, or a refused address, which is decided before the token is read
+ * and so says nothing about the link.
+ */
+export type ShareAskOutcome =
+  | { kind: "real"; requestId: string; shareId: string }
+  | { kind: "decoy" }
+  | { kind: "refused"; reason: "bad_address" };
 
 function hostOf(address: string): string {
   try {
+    // `host`, never `hostname`: the port is part of what a person approves (the Fable review, LAN-2).
     return new URL(address).host;
   } catch {
     return address;
@@ -74,6 +83,14 @@ export async function receiveShareAsk(params: {
   clientAddress: string | null;
   now: number;
 }): Promise<ShareAskOutcome> {
+  // A member is another instance, never this one (the Fable review of the LAN
+  // reach, LAN-2): this instance's own host on another port would carry the
+  // share calls to another service on this box. Before the token is read, so
+  // the refusal is the same for every link, and before any row is written.
+  if (namesThisInstance(params.body.address)) {
+    log.info("evt=share-ask-refused reason=own_host");
+    return { kind: "refused", reason: "bad_address" };
+  }
   const share = findShareByToken(params.token);
   if (!share || shareStateAt(share, params.now) !== "active") {
     return { kind: "decoy" };

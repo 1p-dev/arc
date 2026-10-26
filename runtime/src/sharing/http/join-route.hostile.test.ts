@@ -209,6 +209,17 @@ describe("the ask proves its key", () => {
     expect(reply.status).toBe(400);
     expect(JSON.parse(reply.body)).toEqual({ error: "bad_address" });
   });
+
+  it("refuses an address on this instance's own host, any port, with no row and whatever the token (Fable review, LAN-2)", async () => {
+    const { token } = await ownedShare();
+    // The harness listens on 127.0.0.1 and names itself so.
+    for (const askToken of [token, "D".repeat(43)]) {
+      const reply = await ask(askToken, harness.newKeys(), { address: "https://127.0.0.1:5001" });
+      expect(reply.status).toBe(400);
+      expect(JSON.parse(reply.body)).toEqual({ error: "bad_address" });
+    }
+    expect(requestRows()).toBe(0);
+  });
 });
 
 describe("odd paths do not route", () => {
