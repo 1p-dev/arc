@@ -269,10 +269,6 @@ export async function setupShareFilesWorld(
     });
   });
   const deps: Partial<ShareFilesDeps> = {
-    appendEntry: async (params) => {
-      world.effects.entries.push(params as unknown as Record<string, unknown>);
-      return { ok: true };
-    },
     deliverPassive: async (params, mayInject) => {
       world.effects.entries.push(params as unknown as Record<string, unknown>);
       return world.runActive.value && (await mayInject()) ? "steered" : "appended";

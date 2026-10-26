@@ -13,14 +13,17 @@ import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../..
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../../channels/operator/registry.js";
 import { deliverAttributedPeerSessionInput } from "../../gateway/session-input-runtime.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "../../gateway/system-entry.js";
+import type { AppendSystemEntryParams } from "../../gateway/system-entry.js";
 import { isShareChatPaused } from "../chat-paused.js";
 import { emitSharesChanged } from "../events.js";
 
 export type ShareFilesDeps = {
-  /** A passive entry in the session lane: never a turn. */
-  appendEntry: (params: AppendSystemEntryParams & { idempotencyKey: string }) => Promise<{ ok: boolean }>;
-  /** Steered into a running turn when `mayInject` agrees, else appended. */
+  /**
+   * Every entry into a chat, never a turn: steered into a running turn when
+   * `mayInject` agrees, else appended. There is no plain lane append here: an
+   * entry written from a tool's own turn or from a member's route would wait
+   * behind the running turn.
+   */
   deliverPassive: (
     params: AppendSystemEntryParams & { idempotencyKey: string },
     mayInject: () => Promise<boolean>,
@@ -52,10 +55,6 @@ function runActive(sessionKey: string): boolean {
 }
 
 const REAL: ShareFilesDeps = {
-  appendEntry: async (params) => {
-    const result = await appendSystemEntryInSessionLane(params);
-    return { ok: result.ok };
-  },
   deliverPassive: async (params, mayInject) => {
     // The injection budget is asked only when a turn is running to steer into (finding 9); a "no" appends.
     const allowed = runActive(params.sessionKey) ? await mayInject() : false;

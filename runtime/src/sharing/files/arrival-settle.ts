@@ -231,7 +231,10 @@ async function settleFailed(
     return;
   }
   const entry = composeShareAnnouncementEntry(facts(share, sender, row, { event: "failed", reason }));
-  await deps.appendEntry({ sessionKey: share.localSessionKey, ...entry }).catch(() => ({ ok: false }));
+  // As the refusal: steered or recorded, never queued behind a running turn.
+  await deps
+    .deliverPassive({ sessionKey: share.localSessionKey, ...entry }, async () => true)
+    .catch(() => "skipped" as const);
 }
 
 /** The consumer's inbound handler: read the set's status and settle its row once. */

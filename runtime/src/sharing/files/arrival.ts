@@ -164,9 +164,13 @@ async function writeRefusalEntry(
     workspaceId: null,
     reason: capNote,
   });
+  // Steered into the chat's running turn, or recorded when it is idle; never
+  // the lane append, where the member route's answer waited behind that turn
+  // (planning/shared-documents/LOG.md, "### live-fixes", Left). The member
+  // route's per-key limit bounds how often this can land.
   await shareFilesDeps()
-    .appendEntry({ sessionKey: share.localSessionKey, ...entry })
-    .catch(() => ({ ok: false }));
+    .deliverPassive({ sessionKey: share.localSessionKey, ...entry }, async () => true)
+    .catch(() => "skipped" as const);
 }
 
 /** The verdict a sender hears: taken up when a turn will take it in. */

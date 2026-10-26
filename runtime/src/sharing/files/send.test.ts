@@ -82,9 +82,6 @@ describe("a send", () => {
     const asked: boolean[] = [];
     setShareFilesDepsForTests({
       ...fakes,
-      appendEntry: async () => {
-        throw new Error("a lane append from inside the sender's own turn waits for that turn");
-      },
       deliverPassive: async (params, mayInject) => {
         asked.push(await mayInject());
         return await fakes.deliverPassive(params, mayInject);
