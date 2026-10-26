@@ -88,9 +88,19 @@ export async function postSignedShareJson(params: {
   if (response.ok && body) {
     return { ok: true, status: response.status, body };
   }
-  const header = response.headers.get(A2A_REFUSAL_HEADER);
-  const reason = typeof body?.error === "string" ? body.error : (header ?? `http_${response.status}`);
-  return { ok: false, status: response.status, reason, ...(body ? { body } : {}) };
+  const reason = readWireRefusalToken(body?.error) ?? readWireRefusalToken(response.headers.get(A2A_REFUSAL_HEADER));
+  return { ok: false, status: response.status, reason: reason ?? `http_${response.status}`, ...(body ? { body } : {}) };
+}
+
+/**
+ * A wire refusal is a token (security code review W-4): the other instance
+ * chooses this text, and it reaches log lines and tool results, so free text,
+ * a line break or a 60 KiB string reads as no reason at all.
+ */
+const WIRE_REFUSAL_SHAPE = /^[a-z_]{1,40}$/;
+
+function readWireRefusalToken(value: unknown): string | null {
+  return typeof value === "string" && WIRE_REFUSAL_SHAPE.test(value) ? value : null;
 }
 
 /** The ask to the link's origin (D1): the only call made before a share exists here. */
