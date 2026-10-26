@@ -88,3 +88,32 @@ describe("share-files destination", () => {
     expect(resolveShareFilesLanding(share, "../x", SEND_ID, landingDeps)).toBeNull();
   });
 });
+
+describe("removing a seen incoming folder (L9), hostile", () => {
+  it("never follows a link out of the workspace, and removes only a folder of the derived shape", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { removeIncomingFolder } = await import("./incoming-cleanup.js");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "share-incoming-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "share-incoming-out-"));
+    try {
+      const folder = "shared/0123456789abcdef/incoming/aaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbb";
+      fs.mkdirSync(path.join(root, "shared/0123456789abcdef/incoming/aaaaaaaaaaaaaaaa"), { recursive: true });
+      fs.writeFileSync(path.join(outside, "keep.md"), "keep");
+      fs.symlinkSync(outside, path.join(root, folder));
+      expect(await removeIncomingFolder({ workspaceId: "w", incomingPath: `${folder}/keep.md`, root })).toBe(false);
+      expect(fs.readFileSync(path.join(outside, "keep.md"), "utf8")).toBe("keep");
+      expect(await removeIncomingFolder({ workspaceId: "w", incomingPath: "docs/agreement.md", root })).toBe(false);
+      expect(await removeIncomingFolder({ workspaceId: "w", incomingPath: "shared/../../etc/x", root })).toBe(false);
+      fs.rmSync(path.join(root, folder));
+      fs.mkdirSync(path.join(root, folder));
+      fs.writeFileSync(path.join(root, folder, "agreement.md"), "seen");
+      expect(await removeIncomingFolder({ workspaceId: "w", incomingPath: `${folder}/agreement.md`, root })).toBe(true);
+      expect(fs.existsSync(path.join(root, folder))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

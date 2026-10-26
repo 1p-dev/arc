@@ -139,3 +139,14 @@ describe("arrival, hostile (findings 10 and 26, L8)", () => {
     },
   );
 });
+
+describe("a document named incoming (the share's incoming folder)", () => {
+  it.each(["incoming", "Incoming", "INCOMING"])("%j is refused before any row or accept", async (filename) => {
+    world = await setupShareFilesWorld();
+    expect(await announce({ filename, newDocument: true, builtOnSha256: null })).toEqual({
+      ok: false,
+      reason: "unsafe_path",
+    });
+    expect(accepts()).toEqual([]);
+  });
+});

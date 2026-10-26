@@ -14,7 +14,7 @@
 
 import { parseOffer, type TransferOffer } from "../../instance-transfer/index.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import { isShareUuid, readShareFilename } from "../paths.js";
+import { SHARE_INCOMING_FOLDER, isShareUuid, readShareFilename } from "../paths.js";
 import { parseSendDetails, type ShareSendDetails } from "../send-details.js";
 import { SHARE_DOCUMENT_MAX_BYTES, SHARE_NOTE_MAX_BYTES, SHARE_WIRE_VERSION, type ShareWireRefusal } from "../types.js";
 
@@ -65,7 +65,8 @@ export function parseShareSendAnnouncement(
     return BAD_BODY;
   }
   const filename = readShareFilename(body.filename);
-  if (!filename.ok) {
+  // A document named `incoming` would be the share's incoming folder on every member that holds a copy.
+  if (!filename.ok || filename.nameKey === SHARE_INCOMING_FOLDER) {
     return { ok: false, reason: "unsafe_path" };
   }
   if (!safeCount(body.size)) {

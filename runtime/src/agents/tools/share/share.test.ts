@@ -166,6 +166,17 @@ describe("the share tool", () => {
     ).toMatchObject({
       status: "waiting_for_operator",
     });
+    // Lowering one field and raising another: the whole update waits.
+    expect(
+      await run({
+        action: "update",
+        share: shareId,
+        document: "agreement.md",
+        on: false,
+        name: "Lease v2",
+        reason: "r",
+      }),
+    ).toMatchObject({ status: "waiting_for_operator" });
     expect(await run({ action: "update", share: shareId, document: "agreement.md", on: false })).toMatchObject({
       status: "done",
     });

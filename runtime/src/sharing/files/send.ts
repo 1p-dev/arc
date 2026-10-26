@@ -19,7 +19,7 @@ import { requireNarrowing } from "../authority.js";
 import { isShareLive } from "../decide.js";
 import type { ShareFilesRpcAnswer } from "../files-hooks.js";
 import { readOutboxSnapshot, releaseOutboxSnapshot } from "../outbox.js";
-import { readShareFilename, shareCopyPath } from "../paths.js";
+import { SHARE_INCOMING_FOLDER, readShareFilename, shareCopyPath } from "../paths.js";
 import { noteShareTouched } from "../presence.js";
 import { SHARE_DIFF_MAX_SIDE_BYTES, buildSendDetails, type ShareSendDetails } from "../send-details.js";
 import {
@@ -88,7 +88,8 @@ function resolveDocument(
   rawFilename: string,
 ): { ok: true; value: ResolvedDocument } | ShareRefusal {
   const reading = readShareFilename(rawFilename.normalize("NFC"));
-  if (!reading.ok) {
+  // `incoming` is the share's incoming folder on every member's side; no document may take its name.
+  if (!reading.ok || reading.nameKey === SHARE_INCOMING_FOLDER) {
     return refuse("unsafe_path", "That is not a document name this share can hold.");
   }
   const doc = findShareDocumentByName(share.localId, reading.filename);

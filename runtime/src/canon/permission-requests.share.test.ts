@@ -211,3 +211,18 @@ describe("the share kind's public link arm (D29)", () => {
     ).toBe(false);
   });
 });
+
+describe("a document named incoming", () => {
+  it("is refused at the card, since it would be the share's incoming folder on every member", () => {
+    expect(
+      normalizePermissionRequestChange({
+        kind: "share",
+        action: "create",
+        shareKind: "files",
+        name: "Lease",
+        documents: [{ tabId: "t1", workspaceId: "ws", path: "notes/Incoming" }],
+        expiresInDays: 30,
+      }).ok,
+    ).toBe(false);
+  });
+});

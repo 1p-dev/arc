@@ -28,6 +28,7 @@ import {
   type AgentShareTerms,
   type AgentShareUpdate,
 } from "../a2a/open/share-terms.js";
+import { SHARE_INCOMING_FOLDER } from "../sharing/paths.js";
 
 export const SHARE_TOOL_NAME = "share";
 
@@ -162,6 +163,10 @@ function picks(value: unknown): { ok: true; documents: ShareDocumentPick[] } | {
       !filePath
     ) {
       return { ok: false, reason: "each document is a tab with its workspace and path" };
+    }
+    // `incoming` is a share's incoming folder on every member's side, so no document takes that name.
+    if (nameKey(basename(filePath)) === SHARE_INCOMING_FOLDER) {
+      return { ok: false, reason: "a document cannot be named incoming; rename the file" };
     }
     // The card shows the path; a title the agent chose is never what the operator approves (finding 13).
     if (pick.title !== undefined && pick.title !== basename(filePath)) {
