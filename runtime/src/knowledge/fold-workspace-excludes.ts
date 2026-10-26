@@ -49,10 +49,22 @@ import * as path from "node:path";
 import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { INBOUND_MEDIA_RELATIVE_DIR, WEB_CHAT_UPLOADS_DIR } from "../sessions/inbound-media-dir.js";
+import { SHARE_FOLDER, SHARE_INCOMING_FOLDER } from "../sharing/paths.js";
 import { getFoldClient, isFoldConfigured } from "./fold-client.js";
 
-/** Default excludes for an attachment rooted at a workspace ROOT. */
-export const FOLD_WORKSPACE_ROOT_EXCLUDES: readonly string[] = ["captures/**", ".prompt-capture.json"];
+/**
+ * Default excludes for an attachment rooted at a workspace ROOT: the legacy
+ * prompt captures, and every share's incoming folder (planning/shared-documents,
+ * finding 27). A member's send is another instance's bytes, landed for the
+ * share chat's agent to read and judge; an index of it would hand those bytes
+ * to everyone who searches the workspace. The copies beside it stay indexed:
+ * they are this instance's own work.
+ */
+export const FOLD_WORKSPACE_ROOT_EXCLUDES: readonly string[] = [
+  "captures/**",
+  ".prompt-capture.json",
+  `${SHARE_FOLDER}/*/${SHARE_INCOMING_FOLDER}/**`,
+];
 
 /**
  * What a ROOT attachment of a JAILED agent's own workspace also leaves out:
@@ -108,8 +120,12 @@ export function workspaceRootExcludesMissing(existing?: readonly string[] | null
 // One-time migration for attachments that predate the default
 // ---------------------------------------------------------------------------
 
-/** Bump to ship a fresh one-time pass to every instance on the next roll. */
-export const FOLD_CAPTURE_EXCLUDE_VERSION = 1;
+/**
+ * Bump to ship a fresh one-time pass to every instance on the next roll. 2:
+ * the share incoming folders joined the defaults (finding 27), so attachments
+ * the version-1 pass already patched are patched again.
+ */
+export const FOLD_CAPTURE_EXCLUDE_VERSION = 2;
 
 const MARKER_FILENAME = "capture-exclude-db.json";
 

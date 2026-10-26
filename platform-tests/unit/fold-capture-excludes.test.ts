@@ -287,6 +287,32 @@ describe("runFoldCaptureExcludeSweep", () => {
     expect(foldMock.updateProject).not.toHaveBeenCalled();
   });
 
+  it("a marker at version 1 and an attachment without the incoming pattern is patched and written at version 2 (finding 27)", async () => {
+    const { FOLD_CAPTURE_EXCLUDE_VERSION, captureExcludeMarkerPath, runFoldCaptureExcludeSweep } =
+      await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    const { SHARE_FOLDER, SHARE_INCOMING_FOLDER } = await import("../../runtime/src/sharing/paths.js");
+    const incoming = `${SHARE_FOLDER}/*/${SHARE_INCOMING_FOLDER}/**`;
+    await seedWorkspace("root-a", "proj-a");
+    const markerFile = captureExcludeMarkerPath(mainWorkspace);
+    fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+    fs.writeFileSync(markerFile, JSON.stringify({ captureExcludeVersion: 1, updatedAt: "2026-09-14T00:00:00Z" }));
+    // What the version-1 pass left: the capture patterns, and no share incoming folder.
+    foldMock.getProject.mockResolvedValue(
+      project("proj-a", { exclude: [`${LEGACY_CAPTURES_DIRNAME}/**`, LEGACY_CAPTURE_FILENAME] }),
+    );
+    foldMock.updateProject.mockImplementation(async (id: string) => project(id));
+
+    const result = await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    expect(result.updated).toBe(1);
+    const body = foldMock.updateProject.mock.calls[0][1] as { exclude?: string[] };
+    expect(body.exclude).toContain(incoming);
+    expect(body.exclude).toContain(`${LEGACY_CAPTURES_DIRNAME}/**`);
+    const marker = JSON.parse(fs.readFileSync(markerFile, "utf-8")) as { captureExcludeVersion: number };
+    expect(FOLD_CAPTURE_EXCLUDE_VERSION).toBe(2);
+    expect(marker.captureExcludeVersion).toBe(2);
+  });
+
   it("never reads index state and never queues indexing itself (#681)", async () => {
     const { runFoldCaptureExcludeSweep } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
     await seedWorkspace("root-a", "proj-a");

@@ -137,6 +137,9 @@ describe("agent protected path policy", () => {
     ],
     // The PowerPoint preview cache (#14 S3): an agent must not plant a PDF under a deck's key, nor read one to attach.
     ["PowerPoint preview cache", () => path.join(stateDir, "cache", "pptx-preview", "deadbeef.pdf")],
+    // Sharing's state (D15, finding 15): a send's snapshot and the link secret.
+    ["share outbox snapshot", () => path.join(stateDir, "sharing", "outbox", "0123456789abcdef", "snapshot")],
+    ["share link secret", () => path.join(stateDir, "sharing", "link-secret")],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();
@@ -145,6 +148,23 @@ describe("agent protected path policy", () => {
       policy.writeFile({ path: target, operation: "write", data: "blocked", mkdir: true }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each([
+    ["the share outbox snapshot", ["sharing", "outbox", "0123456789abcdef", "snapshot"]],
+    ["the share link secret", ["sharing", "link-secret"]],
+  ])("an agent's file tools can neither read nor write %s (D15, finding 15)", async (_label, segments) => {
+    const target = path.join(stateDir, ...segments);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, "gateway only");
+    const policy = createPolicy();
+    await expect(policy.assertPath({ path: target, operation: "read" })).rejects.toBeInstanceOf(
+      AgentProtectedPathError,
+    );
+    await expect(policy.writeFile({ path: target, operation: "write", data: "swapped" })).rejects.toBeInstanceOf(
+      AgentProtectedPathError,
+    );
+    await expect(fs.readFile(target, "utf8")).resolves.toBe("gateway only");
   });
 
   it("protects tool config under a host-set XDG_CONFIG_HOME, and leaves other home files writable (#14 round 4)", async () => {

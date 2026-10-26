@@ -385,6 +385,10 @@ function buildDefaultProtectedPathSpecs(params: {
     // PDF under a deck's known key for an operator to preview, nor read one to
     // attach. The rest of `state/cache` stays writable.
     treePathSpec(path.join(stateDir, "cache", "pptx-preview"), "PowerPoint preview cache"),
+    // Sharing's own state (planning/shared-documents D15, finding 15): a send's
+    // snapshot while its transfer lives, which an agent must not swap for other
+    // bytes, and the share link secret, from which every live link is derived.
+    treePathSpec(path.join(stateDir, "sharing"), "sharing state: send snapshots and the link secret"),
     treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
