@@ -15,6 +15,7 @@ import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider"
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { ForeignAgentLabel } from "@/components/sharing/ForeignAgentLabel";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import {
   remoteAuthorPresentation,
@@ -241,6 +242,9 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // of the truth. A coding harness was never shared either: its presentation
   // is not a remote agent (`remoteAuthorPresentation`). Everywhere else it stays.
   const showRemoteAgentBadge = senderIsRemoteAgent && !hosted;
+  // A share member's words wear the Foreign agent label (finding 5), from the
+  // peer id the runtime stored; a name never decides it.
+  const foreignAgentMark = remotePresentation?.foreignShareAgent ? <ForeignAgentLabel className="ml-1.5" /> : null;
   // THE AGENT'S SEND TO THE OTHER SIDE OF A SHARED CHAT. The record names this
   // chat's agent at both ends (`isA2aPeerSendRecord`), so drawn as any other
   // outgoing card it would read "Wanda to Wanda" over a link back into this very
@@ -455,12 +459,14 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             </button>
             {connectionLabelMark}
             {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
+            {foreignAgentMark}
           </>
         ) : (
           <>
             {renderRemoteName(remotePresentation, senderDisplayName, "truncate")}
             {connectionLabelMark}
             {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
+            {foreignAgentMark}
           </>
         )}
       </div>

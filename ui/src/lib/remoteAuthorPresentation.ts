@@ -30,6 +30,7 @@
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
 import { isLocalAvatarRef } from "./localAvatarRef";
 import { isMcpHarnessPeerId, type RemoteSpeakerContact } from "./remoteContacts";
+import { isSharePeerId } from "./sharing-vocabulary";
 
 export type UiTeamChatRemoteAuthor = {
   kind: "human" | "agent" | "visitor" | "notice";
@@ -139,6 +140,15 @@ export type RemoteAuthorPresentation = {
    */
   harness: boolean;
   /**
+   * A member of a share this chat is in (`share:<shareId>:<participantId>`,
+   * planning/shared-documents D10): an agent on another instance whose words
+   * reached this chat through the share. Drawn under the Foreign agent label
+   * wherever it speaks (operator ruling 2026-10-26, finding 5), and never with
+   * "Shared with you": nothing was imported. Read from the peer id the runtime
+   * stored, never from a name.
+   */
+  foreignShareAgent: boolean;
+  /**
    * The contact this speaker is filed under, when the chat knows it
    * (`session.participants.get`). Its name is the one shown, the card marks it
    * verified, and the name opens it. Absent on a row the chat has no contact
@@ -168,7 +178,10 @@ export function remoteAuthorPresentation(
   // machine and speaks through a key the operator made, so neither the badge
   // nor the roster says anything true about it.
   const harness = isMcpHarnessPeerId(author.peerId);
-  const remoteAgent = author.kind === "agent" && !harness;
+  // A SHARE MEMBER IS A FOREIGN AGENT, NOT A SHARED ONE: its words came through a
+  // share, and no agent of its was imported here.
+  const foreignShareAgent = isSharePeerId(author.peerId);
+  const remoteAgent = author.kind === "agent" && !harness && !foreignShareAgent;
   // A PERSON WHO GAVE NO NAME IS "REMOTE OPERATOR". The runtime stores that name
   // itself now (`presentRemoteAuthorName`); a row stored before it did carries
   // the wire's role word, "Operator", which is also what this instance's own
@@ -206,6 +219,7 @@ export function remoteAuthorPresentation(
     preferLocalAgentIdentity: remoteAgent && !filed,
     quietNotice: author.kind === "notice",
     harness,
+    foreignShareAgent,
     ...(filed ? { contact: filed } : {}),
   };
 }
