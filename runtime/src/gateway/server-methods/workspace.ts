@@ -86,6 +86,7 @@ import {
   workspaceSync,
   workspaceSyncStatus,
 } from "../../workspaces/sync.js";
+import { revalidateWorkspaceCommit } from "../../workspaces/tools/shared.js";
 import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -535,7 +536,10 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
-      const result = await readWorkspaceFileForDownload(ref, path);
+      // Physical containment: a symlinked component or leaf is refused, so a
+      // link an agent planted (or a share's note talked it into planting)
+      // never reads a file outside the root (sharing security review, finding 18).
+      const result = await readWorkspaceFileForDownload(ref, path, { enforcePhysicalContainment: true });
       // The agent page shows an agent's AGENTS.md and ROLE.md through here; a
       // file the prompt cuts says so where the operator reads it (#859, #865).
       const warning = workspaceFilePromptWarning(path, () =>
@@ -640,7 +644,17 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
-      const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
+      // The guarded commit: physical containment is re-checked and any linked
+      // component refused immediately before the write, so a save never lands
+      // on whatever a symlink points at. Send changes rides this save (sharing
+      // security review, finding 18).
+      const result = await writeWorkspaceFileFromBase64(
+        ref,
+        path,
+        contentBase64,
+        overwrite !== false,
+        revalidateWorkspaceCommit,
+      );
       emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
       // Flag oversized / archive uploads so the prompt builder can warn the
       // agent and force-load the attachment skill on its next turn.

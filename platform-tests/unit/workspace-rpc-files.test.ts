@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 
@@ -585,5 +585,63 @@ describe("a destructive call is guarded on the entry it touches, not on the stri
       });
     }
     expectIntact(ws);
+  });
+});
+
+describe("a save and a read never follow a symlink (sharing security review, finding 18)", () => {
+  // Send changes is the ordinary save then `shares.send`. A note in a received
+  // send can talk the agent into relinking its copy to `engram/memory.md` or the
+  // live config; the save used to check the path lexically and follow a link at
+  // the leaf or in a parent, so the operator's bytes landed on whatever it named.
+  // Both ends now take the guarded path: the commit re-checks physical
+  // containment and refuses any linked component; the read does the same.
+  const refused = { error: "workspace_error", message: "Invalid workspace path." };
+
+  async function linked(): Promise<{ id: string; localPath: string; outside: string }> {
+    const ws = await makeWorkspace("Linked");
+    writeFileSync(join(ws.localPath, "real.md"), "inside\n");
+    symlinkSync(join(ws.localPath, "real.md"), join(ws.localPath, "link.md"));
+    const outside = join(directory, "outside");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "target.md"), "outside\n");
+    symlinkSync(outside, join(ws.localPath, "out"));
+    return { ...ws, outside };
+  }
+
+  it("an upload whose leaf is a symlink inside the root and one whose parent links out both refuse invalid_workspace_path and leave the target unchanged", async () => {
+    const ws = await linked();
+    const bytes = Buffer.from("operator's edit\n").toString("base64");
+
+    for (const path of ["link.md", "out/target.md", "out/new.md"]) {
+      const [success, payload] = await call("workspace.files.upload", { workspaceId: ws.id, path, contentBase64: bytes });
+      expect(success, path).toBe(false);
+      expect(payload, path).toEqual(refused);
+    }
+    expect(readFileSync(join(ws.localPath, "real.md"), "utf8")).toBe("inside\n");
+    expect(lstatSync(join(ws.localPath, "link.md")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(ws.outside, "target.md"), "utf8")).toBe("outside\n");
+    expect(existsSync(join(ws.outside, "new.md"))).toBe(false);
+  });
+
+  it("an upload into a folder that does not exist yet still creates it on the guarded path", async () => {
+    const ws = await linked();
+    await ok("workspace.files.upload", {
+      workspaceId: ws.id,
+      path: "fresh/deeper/note.md",
+      contentBase64: Buffer.from("written\n").toString("base64"),
+    });
+    expect(readFileSync(join(ws.localPath, "fresh", "deeper", "note.md"), "utf8")).toBe("written\n");
+  });
+
+  it("a download whose leaf is a symlink or whose parent links out of the root refuses and returns no bytes", async () => {
+    const ws = await linked();
+
+    for (const path of ["link.md", "out/target.md"]) {
+      const [success, payload] = await call("workspace.files.download", { workspaceId: ws.id, path });
+      expect(success, path).toBe(false);
+      expect(payload, path).toEqual(refused);
+    }
+    const plain = await ok<{ contentBase64: string }>("workspace.files.download", { workspaceId: ws.id, path: "real.md" });
+    expect(Buffer.from(plain.contentBase64, "base64").toString("utf8")).toBe("inside\n");
   });
 });
