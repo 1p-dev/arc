@@ -18,6 +18,7 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureShareTables } from "./share-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
@@ -110,7 +111,14 @@ const INSTANCE_TRANSFER_REF_SCHEMA_VERSION = A2A_PAIRING_PROOF_SCHEMA_VERSION + 
  * table and no new row. Chained after the transfer ref, which landed first.
  */
 const A2A_LATE_SENDS_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION;
+/**
+ * The sharing round's seven tables (`ensureShareTables` in `share-schema.ts`,
+ * planning/shared-documents D13): shares, their join requests, signed rosters,
+ * documents, sends and the per-chat wake and budget rows. New tables only; no
+ * existing row is touched. Chained after the late sends, never a literal.
+ */
+const SHARING_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SHARING_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2704,6 +2712,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureA2aOpenPublications(db);
   ensureA2aOpenConversationVisitorKey(db);
   ensureA2aChatInviteTable(db);
+  ensureShareTables(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);

@@ -440,7 +440,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "1p.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "1p.db+orchestration.db", route: "sync" },
 
-  // ---- 1p.db (32) ----
+  // ---- 1p.db (37) ----
   "agents/session-input/store.ts": { store: "1p.db", route: "sync" },
   "chat-catalog/store.ts": { store: "1p.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "1p.db", route: "sync" },
@@ -472,9 +472,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // refusal on a public endpoint is a denial-of-service surface and a timing
   // distinguisher that tells a stranger their token is real.
   "a2a/open/store.ts": { store: "1p.db", route: "slot" },
+  // The sharing store (planning/shared-documents): every write on the slot, a
+  // multi-row change in one BEGIN IMMEDIATE, as the A2A stores do.
+  "sharing/store.ts": { store: "1p.db", route: "slot" },
+  "sharing/store-documents.ts": { store: "1p.db", route: "slot" },
+  "sharing/store-requests.ts": { store: "1p.db", route: "slot" },
+  "sharing/store-roster.ts": { store: "1p.db", route: "slot" },
   "instance-transfer/store.ts": { store: "1p.db", route: "slot" },
   "player-one-db/database.ts": { store: "1p.db", route: "slot" },
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
+  "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
     store: "1p.db",

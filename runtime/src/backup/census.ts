@@ -399,6 +399,11 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", "vault-installation.json", "The vault installation record of this machine."),
   pathOwner("keepTarget", "state", "vault-keys", "The vault key ring; it never travels."),
   pathOwner("keepTarget", "state", "a2a", "This instance's A2A identity keys."),
+  pathOwner("leave", "state", "sharing", "The sharing tree; its named entries are owned below."),
+  pathOwner("leave", "state", "sharing/outbox", "Send snapshots, alive only for their transfer (D15)."),
+  carry("state", "sharing/link-secret", "The secret every share link is derived from; travels with the identity.", {
+    secret: true,
+  }),
   pathOwner(
     "keepTarget",
     "state",
@@ -575,6 +580,26 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
   table("1p.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
   table("1p.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
+  // Sharing (planning/shared-documents, schema 57): the share rows, their
+  // rosters and documents are domain-bound like the A2A grants; the per-chat
+  // wake counters are a budget, not the customer's data.
+  table("1p.db", "shares", { owner: "instance" }, "Shares this instance owns or is a member of; domain-bound."),
+  table("1p.db", "share_requests", { owner: "instance" }, "Join requests on shares this instance owns; domain-bound."),
+  table("1p.db", "share_roster", { owner: "instance" }, "Signed share rosters; domain-bound."),
+  table("1p.db", "share_documents", { owner: "instance" }, "The documents of each share and this instance's copies."),
+  table(
+    "1p.db",
+    "share_sends",
+    { owner: "instance" },
+    "Sends made and received on shares: the history the chats show.",
+  ),
+  table(
+    "1p.db",
+    "share_chat_wake",
+    { owner: "instance" },
+    "Who may wake each share chat (Always) and what waits there.",
+  ),
+  table("1p.db", "share_chat_budget", { owner: "leave" }, "Per-chat remote wake counters, a running budget."),
   table("1p.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
   table("1p.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
   table("1p.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),

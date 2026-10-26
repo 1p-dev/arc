@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
+import { AGENT_PROTECTED_PATHS, STRUCTURAL_PROTECTED_PATHS } from "./protected-names.js";
 
 /** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
 export function resolveWorkspaceBase(): string {
@@ -2235,24 +2236,6 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
 // Workspace protection -- prevent deletion/rename/move of structural files
 // ---------------------------------------------------------------------------
 
-/**
- * Structural entries EVERY Workspace has, whatever its kind, protected
- * including all children.
- *
- * These used to be listed only for agent workspaces, so a project default and a
- * named standalone were left with an empty protection list. The 0.3.198
- * shakedown of tenant-1a2b3c4e found that the hard way (finding N9): a boundary
- * probe overwrote the Testing workspace's real `AGENTS.md` with 40 bytes and
- * then deleted it, and the runtime logged nothing. `AGENTS.md` is loaded into
- * an agent's prompt on every turn, so rewriting it rewrites the standing orders
- * of every agent in that scope; `engram/` is the durable memory tree. Neither
- * is recoverable inside the instance, and neither is agent-workspace-specific.
- */
-const STRUCTURAL_PROTECTED_PATHS = ["AGENTS.md", "engram"];
-
-/** Paths protected including all children (recursive), agent workspaces only. */
-const AGENT_PROTECTED_PATHS = ["ROLE.md", "USER.md", "SENTRY.md", "HEARTBEAT.md", "MEMORY.md", "ENGRAM.md", "AUDIO.md"];
-
 /** Paths protected as exact entries only -- children are NOT protected. */
 const DEFAULT_PROTECTED_EXACT = ["jobs"];
 
@@ -2277,7 +2260,7 @@ export type WorkspaceProtection = {
 
 /** Return the list of protected relative paths for a workspace. */
 export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
-  const immutablePaths = STRUCTURAL_PROTECTED_PATHS;
+  const immutablePaths = [...STRUCTURAL_PROTECTED_PATHS];
   if (ws.agentId) {
     return {
       protectedPaths: [...STRUCTURAL_PROTECTED_PATHS, ...AGENT_PROTECTED_PATHS],
@@ -2286,9 +2269,9 @@ export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
     };
   }
   if (ws.isDefault) {
-    return { protectedPaths: STRUCTURAL_PROTECTED_PATHS, protectedExact: DEFAULT_PROTECTED_EXACT, immutablePaths };
+    return { protectedPaths: [...STRUCTURAL_PROTECTED_PATHS], protectedExact: DEFAULT_PROTECTED_EXACT, immutablePaths };
   }
-  return { protectedPaths: STRUCTURAL_PROTECTED_PATHS, protectedExact: [], immutablePaths };
+  return { protectedPaths: [...STRUCTURAL_PROTECTED_PATHS], protectedExact: [], immutablePaths };
 }
 
 /**

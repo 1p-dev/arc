@@ -52,6 +52,7 @@ import { isPathInside } from "../../infra/path-guards.js";
 import { createPlayerOneAdminClientFromEnv } from "../../platform/player-one-admin/client.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
+import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
 import { ensureStableBinding, releasePublicAllocation } from "./host-app/player-one-admin-binding.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
 import {
@@ -493,28 +494,6 @@ async function resolveMountRoot(workspaceRoot: string, dirPath: unknown): Promis
  * as they do for serve_file. Hardlinked files are served as before. A page
  * load asks once per asset, so the check uses the kept policy.
  */
-/**
- * Files a site folder can hold that are never part of the site: environment
- * files (`.env`, `.env.local`, `.env.production`, but not the `.env.example`
- * template a project ships on purpose), a Git repository, npm's credentials
- * file and SSH keys. A project published straight from its working folder
- * carries them, and the site address needs no session, so they answer as
- * missing. Every other dotfile is served as before: sites ship `.well-known/`,
- * `.nojekyll`, `.htaccess` and build folders like `.vite/` on purpose.
- */
-function namesSecretBearingFile(relativePath: string): boolean {
-  return relativePath
-    .split(/[\\/]+/)
-    .map((segment) => segment.toLowerCase())
-    .some(
-      (segment) =>
-        segment === ".git" ||
-        segment === ".ssh" ||
-        segment === ".npmrc" ||
-        ((segment === ".env" || segment.startsWith(".env.")) && segment !== ".env.example"),
-    );
-}
-
 async function protectedFromServing(realPath: string): Promise<string | undefined> {
   try {
     await keptAgentProtectedPathPolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
