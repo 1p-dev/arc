@@ -305,6 +305,74 @@ describe("runPlayerOneMigrations: a deferral", () => {
   });
 });
 
+describe("runPlayerOneMigrations: a marked migration an older image undid", () => {
+  it("runs again under the standing marker when undone says so, and not when it says no", () => {
+    claimGatewayProcessOwnership();
+    let runs = 0;
+    let undone = false;
+    const migrations = [testMigration("2026-09-01-redo", { onRun: () => (runs += 1), undone: () => undone })];
+    expect(runPlayerOneMigrations({ migrations, log: silentLog }).results[0]?.outcome).toBe("ran");
+    const marker = readMarker("2026-09-01-redo");
+
+    expect(runPlayerOneMigrations({ migrations, log: silentLog }).results[0]?.outcome).toBe("already-marked");
+    expect(runs).toBe(1);
+
+    undone = true;
+    const again = runPlayerOneMigrations({ migrations, log: silentLog });
+
+    expect(again.results[0]?.outcome).toBe("reapplied");
+    expect(runs).toBe(2);
+    expect(readMarker("2026-09-01-redo")).toBe(marker);
+  });
+
+  it("is never asked before the marker exists, and a check that throws runs nothing and keeps the marker", () => {
+    claimGatewayProcessOwnership();
+    let runs = 0;
+    let asked = 0;
+    const migrations = [
+      testMigration("2026-09-01-undone-throws", {
+        onRun: () => (runs += 1),
+        undone: () => {
+          asked += 1;
+          throw new Error("cannot tell");
+        },
+      }),
+    ];
+
+    expect(runPlayerOneMigrations({ migrations, log: silentLog }).results[0]?.outcome).toBe("ran");
+    expect(asked).toBe(0);
+    const second = runPlayerOneMigrations({ migrations, log: silentLog });
+
+    expect(second.results[0]).toMatchObject({ outcome: "failed", error: expect.stringContaining("cannot tell") });
+    expect(runs).toBe(1);
+    expect(readMarker("2026-09-01-undone-throws")).toBeDefined();
+  });
+
+  it("rolls a failed second run back and keeps the marker", () => {
+    claimGatewayProcessOwnership();
+    let fail = false;
+    const migrations = [
+      testMigration("2026-09-01-redo-fails", {
+        onRun: () => {
+          getPlayerOneDb().exec(`INSERT INTO r2_probe (id) VALUES ('${fail ? "second" : "first"}')`);
+          if (fail) {
+            throw new Error("later step");
+          }
+        },
+        undone: () => fail,
+      }),
+    ];
+    runPlayerOneMigrations({ migrations, log: silentLog });
+
+    fail = true;
+    const again = runPlayerOneMigrations({ migrations, log: silentLog });
+
+    expect(again.results[0]).toMatchObject({ outcome: "failed", error: "later step" });
+    expect(probeRows()).toEqual(["first"]);
+    expect(readMarker("2026-09-01-redo-fails")).toBeDefined();
+  });
+});
+
 describe("the retirement rule", () => {
   it("retires two releases after the one that introduced it", () => {
     expect(playerOneMigrationRetireAfter("0.3.174")).toBe("0.3.176");

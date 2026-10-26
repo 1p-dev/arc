@@ -1,19 +1,17 @@
 /**
- * Schema 58: the share kinds' tables, and the rollback check that keeps the
- * fold's drop to what it drops (planning/shared-documents D13, security review
- * finding 16).
+ * Schema 58: the share kinds' tables (planning/shared-documents D13).
  *
- * The fold's first drop is the migration runner's; these cases start where it
- * left off, with its marker standing, and boot an older image's leftovers into
- * `migratePlayerOneDb` the way a roll-forward after a rollback does. The 57
- * shape of the retired tables is frozen in the fixture.
+ * The three retired tables are the migration runner's, the first drop and the
+ * one after a rollback (`migrations/2026-10-26-share-kinds-fold.test.ts`);
+ * these cases boot an older image's leftovers into `migratePlayerOneDb` and
+ * pin that it leaves them alone, so `player-one-db` needs nothing from `a2a`.
+ * The 57 shape of the retired tables is frozen in the fixture.
  */
 
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { FOLDED_A2A_TABLES, SHARE_KINDS_FOLD_MIGRATION_ID } from "../a2a/open/fold-drop.js";
+import { SHARE_KINDS_FOLD_MIGRATION_ID } from "../a2a/open/fold-drop.js";
 import {
-  contextRow,
   grantState,
   migratedFoldDb,
   recreateFoldedTables,
@@ -53,52 +51,17 @@ afterEach(() => {
 });
 
 describe("schema 58 after a rollback", () => {
-  it("drops the reappeared old tables without revoking an agent share's grant, and leaves a grant no dropped row names", () => {
-    const db = folded();
-    seedGrant(db, "g-share", { publicationId: "pub-shop" });
-    seedAgentShare(db, "share-1", "pub-shop", "g-share");
-    seedContext(db, "g-share:visitor", "g-share");
-    seedGrant(db, "g-orphan", { publicationId: "pub-other" });
-    // The older image boots and recreates its tables, empty.
-    recreateFoldedTables(db);
+  it("leaves the reappeared old tables and their rows to the migration runner, marker or not", () => {
+    for (const db of [migrated(), folded()]) {
+      recreateFoldedTables(db);
+      seedGrant(db, "g-open");
+      seedOldOpenRow(db, "pub-shop", "g-open");
 
-    migratePlayerOneDb(db);
+      migratePlayerOneDb(db);
 
-    for (const table of FOLDED_A2A_TABLES) {
-      expect(tableNames(db)).not.toContain(table);
+      expect(tableNames(db)).toContain("a2a_open_publications");
+      expect(grantState(db, "g-open")).toBe("active");
     }
-    expect(grantState(db, "g-share")).toBe("active");
-    expect(contextRow(db, "g-share:visitor").state).toBe("active");
-    expect(grantState(db, "g-orphan")).toBe("active");
-  });
-
-  it("revokes, on the roll-forward, a link the old image opened during the rollback", () => {
-    const db = folded();
-    seedGrant(db, "g-share", { publicationId: "pub-shop" });
-    seedAgentShare(db, "share-1", "pub-shop", "g-share");
-    recreateFoldedTables(db);
-    // The older image opened a link: its own row, its own @open grant, a visitor.
-    seedGrant(db, "g-rollback", { publicationId: "pub-helpdesk" });
-    seedOldOpenRow(db, "pub-helpdesk", "g-rollback");
-    seedContext(db, "g-rollback:visitor", "g-rollback");
-
-    migratePlayerOneDb(db);
-
-    expect(grantState(db, "g-rollback")).toBe("revoked");
-    expect(contextRow(db, "g-rollback:visitor")).toEqual({ state: "revoked", late_mark_at: null });
-    expect(grantState(db, "g-share")).toBe("active");
-  });
-
-  it("leaves the old tables to the migration runner before the fold has run here", () => {
-    const db = migrated();
-    recreateFoldedTables(db);
-    seedGrant(db, "g-open");
-    seedOldOpenRow(db, "pub-shop", "g-open");
-
-    migratePlayerOneDb(db);
-
-    expect(tableNames(db)).toContain("a2a_open_publications");
-    expect(grantState(db, "g-open")).toBe("active");
   });
 
   it("keeps unrelated rows byte for byte and stamps the exported version", () => {

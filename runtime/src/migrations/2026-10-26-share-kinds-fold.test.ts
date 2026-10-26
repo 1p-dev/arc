@@ -6,9 +6,16 @@
  * Pinned: the tables go, the `@open` grants their rows name are revoked with
  * their live conversations, a paired grant and a grant an agent share holds
  * are untouched, `verify` answers from the data, a second run changes nothing,
- * and a fresh database is already in the target shape.
+ * and a fresh database is already in the target shape. After a rollback, whose
+ * older image recreated the tables, the runner finds the marker standing and
+ * `undone` answering yes, and drops them again under the same rule (security
+ * review finding 16).
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { FOLDED_A2A_TABLES } from "../a2a/open/fold-drop.js";
 import {
@@ -23,7 +30,10 @@ import {
   seedOldOpenRow,
   tableNames,
 } from "../a2a/open/fold-drop.test-helpers.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migration } from "./2026-10-26-share-kinds-fold.js";
+import { runPlayerOneMigrations } from "./index.js";
 import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 import type { PlayerOneMigrationContext } from "./types.js";
 
@@ -132,5 +142,69 @@ describe("2026-10-26-share-kinds-fold", () => {
     open.push(db);
     expect(tableNames(db)).not.toContain("a2a_open_publications");
     expect(migration.verify(context(db))).toBe(true);
+  });
+});
+
+describe("2026-10-26-share-kinds-fold after a rollback", () => {
+  // The runner drives these: the fold's marker stands, an older image booted
+  // and recreated the tables, and the roll-forward is the runner finding
+  // `undone` true.
+  const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
+  let dir: string | null = null;
+
+  /** The gateway's own database, folded, after an older image put the tables back. */
+  function rolledBack(): DatabaseSync {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "share-kinds-fold-rollback-"));
+    setPlayerOneDbPathForTests(path.join(dir, "1p.db"));
+    claimGatewayProcessOwnership();
+    const db = getPlayerOneDb();
+    expect(runPlayerOneMigrations({ migrations: [migration], log: quiet }).results[0]?.outcome).toBe("adopted");
+    recreateFoldedTables(db);
+    return db;
+  }
+
+  afterEach(() => {
+    delete (globalThis as Record<PropertyKey, unknown>)[ownershipKey];
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      dir = null;
+    }
+  });
+
+  it("drops the reappeared tables again without revoking an agent share's grant, and leaves a grant no dropped row names", () => {
+    const db = rolledBack();
+    seedGrant(db, "g-share", { publicationId: "pub-shop" });
+    seedAgentShare(db, "share-1", "pub-shop", "g-share");
+    seedContext(db, "g-share:visitor", "g-share");
+    seedGrant(db, "g-orphan", { publicationId: "pub-other" });
+
+    const summary = runPlayerOneMigrations({ migrations: [migration], log: quiet });
+
+    expect(summary.results[0]).toMatchObject({ outcome: "reapplied", verified: true });
+    for (const table of FOLDED_A2A_TABLES) {
+      expect(tableNames(db)).not.toContain(table);
+    }
+    expect(grantState(db, "g-share")).toBe("active");
+    expect(contextRow(db, "g-share:visitor").state).toBe("active");
+    expect(grantState(db, "g-orphan")).toBe("active");
+    expect(runPlayerOneMigrations({ migrations: [migration], log: quiet }).results[0]?.outcome).toBe("already-marked");
+  });
+
+  it("revokes, on the roll-forward, a link the old image opened during the rollback", () => {
+    const db = rolledBack();
+    seedGrant(db, "g-share", { publicationId: "pub-shop" });
+    seedAgentShare(db, "share-1", "pub-shop", "g-share");
+    // The older image opened a link: its own row, its own @open grant, a visitor.
+    seedGrant(db, "g-rollback", { publicationId: "pub-helpdesk" });
+    seedOldOpenRow(db, "pub-helpdesk", "g-rollback");
+    seedContext(db, "g-rollback:visitor", "g-rollback");
+
+    runPlayerOneMigrations({ migrations: [migration], log: quiet });
+
+    expect(grantState(db, "g-rollback")).toBe("revoked");
+    expect(contextRow(db, "g-rollback:visitor")).toEqual({ state: "revoked", late_mark_at: null });
+    expect(grantState(db, "g-share")).toBe("active");
   });
 });

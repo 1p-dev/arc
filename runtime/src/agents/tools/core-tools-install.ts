@@ -98,7 +98,6 @@ import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js"
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
-import { createShareTool } from "../../agents/tools/share/index.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
 import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
@@ -117,6 +116,7 @@ import {
 } from "../../agents/tools/search-index-tools.js";
 import { createServeFileTool } from "../../agents/tools/serve-file.js";
 import { createSessionDigestTool } from "../../agents/tools/sessions/session-digest.js";
+import { createShareTool } from "../../agents/tools/share/index.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";

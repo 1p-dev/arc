@@ -83,6 +83,18 @@ function safeVerify(
   }
 }
 
+/** `undone`'s answer, or the error it threw; false for a migration without one. */
+function safeUndone(migration: PlayerOneMigration, context: PlayerOneMigrationContext): boolean | Error {
+  if (!migration.undone) {
+    return false;
+  }
+  try {
+    return migration.undone(context) === true;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
 function runOne(
   migration: PlayerOneMigration,
   db: DatabaseSync,
@@ -103,7 +115,35 @@ function runOne(
   };
 
   if (readMarker(db, key) !== undefined) {
-    return { ...base, outcome: "already-marked", verified: null };
+    const undone = safeUndone(migration, context);
+    if (undone instanceof Error) {
+      logger.warn(
+        `${migration.id}: its undone check threw, so it stays as marked and is asked again on the next boot: ${undone.message}`,
+      );
+      return { ...base, outcome: "failed", verified: null, error: undone.message };
+    }
+    if (!undone) {
+      return { ...base, outcome: "already-marked", verified: null };
+    }
+    // An older image undid the work after the marker was written (a rollback
+    // recreated what a schema migration dropped). The run is the first one over
+    // again, in its own transaction; the marker stands, because it still says
+    // the truth: this tenant has had the migration.
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      migration.run(context);
+      db.exec("COMMIT");
+    } catch (error) {
+      rollbackQuietly(db);
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn(
+        `${migration.id}: an older image had undone it, and running it again failed and rolled back; it retries on the next boot: ${message}`,
+      );
+      return { ...base, outcome: "failed", verified: null, error: message };
+    }
+    const verified = safeVerify(migration, context, "after");
+    logger.info(`${migration.id}: an older image had undone it; ran again under its standing marker`);
+    return { ...base, outcome: "reapplied", verified };
   }
 
   // No marker. A fresh install can already be in the target shape (the schema was
@@ -249,7 +289,7 @@ export function runPlayerOneMigrations(
   }
 
   const results = migrations.map((migration) => runOne(migration, db, logger, options.prepared));
-  const ran = results.filter((result) => result.outcome === "ran").length;
+  const ran = results.filter((result) => result.outcome === "ran" || result.outcome === "reapplied").length;
   if (ran > 0) {
     logger.info(`${ran} of ${results.length} registered migration(s) ran on this boot`);
   }
@@ -289,7 +329,10 @@ export async function preparePlayerOneMigrations(
     return prepared;
   }
   for (const migration of candidates) {
-    if (readMarker(db, playerOneMigrationMarkerKey(migration.id)) !== undefined) {
+    if (
+      readMarker(db, playerOneMigrationMarkerKey(migration.id)) !== undefined &&
+      safeUndone(migration, { db, log: logger }) !== true
+    ) {
       continue;
     }
     try {

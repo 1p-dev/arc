@@ -17,14 +17,14 @@
  * `@open` grant no dropped row names is left alone, so the links made after the
  * fold keep working through any number of rollbacks (finding 16).
  *
- * A LEAF on purpose: `player-one-db/schema.ts` (the rollback check) and the
- * migration both import it, and it imports only the reserved grantee literal,
- * the revoke statements and the marker key. It opens no transaction of its own
- * except in the rollback check, which runs outside any.
+ * A LEAF on purpose: the migration imports it
+ * (`migrations/2026-10-26-share-kinds-fold.ts`, whose `undone` is the rollback
+ * check), and it imports only the reserved grantee literal and the revoke
+ * statements. It opens no transaction of its own: every drop, the first and
+ * the ones after a rollback, runs inside the runner's.
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { playerOneMigrationMarkerKey } from "../../migrations/marker-key.js";
 import { markA2aContextsRevokedRows, revokeA2aGrantRow } from "../store/revoke-statements.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 
@@ -70,8 +70,8 @@ export type FoldedA2aDrop = { droppedTables: string[]; revokedGrants: number; en
 
 /**
  * Revoke what the old rows name, then drop the tables. Runs on the caller's
- * connection inside the caller's transaction (the migration runner's, or the
- * rollback check's below); every statement is safe to run again.
+ * connection inside the caller's transaction (the migration runner's, on the
+ * first boot and again after a rollback); every statement is safe to run again.
  */
 export function dropFoldedA2aShareTables(db: DatabaseSync, now: number): FoldedA2aDrop {
   const grants = grantsOnlyTheDroppedRowsName(db);
@@ -85,32 +85,4 @@ export function dropFoldedA2aShareTables(db: DatabaseSync, now: number): FoldedA
     db.exec(`DROP TABLE IF EXISTS ${table}`);
   }
   return { droppedTables, revokedGrants: grants.length, endedConversations };
-}
-
-/**
- * The rollback check `migratePlayerOneDb` runs on every boot: when the fold has
- * run here (its marker stands) and an older image has since recreated any of
- * the retired tables, drop them again under the same rule, in one
- * `BEGIN IMMEDIATE`. Before the fold has run the runner does the first drop, so
- * this does nothing; on a fresh database there is nothing to find.
- */
-export function dropReappearedFoldedA2aTables(db: DatabaseSync, now: number = Date.now()): FoldedA2aDrop | null {
-  if (presentFoldedA2aTables(db).length === 0 || !tableExists(db, "player_one_meta")) {
-    return null;
-  }
-  const marked = db
-    .prepare("SELECT 1 FROM player_one_meta WHERE key = ?")
-    .get(playerOneMigrationMarkerKey(SHARE_KINDS_FOLD_MIGRATION_ID));
-  if (marked === undefined) {
-    return null;
-  }
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const dropped = dropFoldedA2aShareTables(db, now);
-    db.exec("COMMIT");
-    return dropped;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
 }

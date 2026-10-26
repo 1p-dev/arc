@@ -79,6 +79,18 @@ export type PlayerOneMigration = {
    * while a rollback is still likely. Synchronous; reads through `context.db`.
    */
   deferral?: (context: PlayerOneMigrationContext) => string | undefined;
+  /**
+   * Optional: has an older image undone this migration's work since its marker
+   * was written? Asked on every boot, only while the marker stands, so it must
+   * be one cheap read (a table's presence). A true answer runs `run` again
+   * inside its own `BEGIN IMMEDIATE`, under the marker as it is: a rollback
+   * boots the previous release, whose schema recreates what a `schema`
+   * migration dropped, and the roll-forward has to drop it again under the
+   * same rule, which a marker-less check could not tell from a first boot.
+   * `prepare` runs again for it too. A migration with no rollback shape
+   * leaves this out.
+   */
+  undone?: (context: PlayerOneMigrationContext) => boolean;
 };
 
 export type PlayerOneMigrationOutcome =
@@ -88,8 +100,10 @@ export type PlayerOneMigrationOutcome =
   | "already-marked"
   /** No marker, but `verify` reported the data already in the target shape. */
   | "adopted"
-  /** Threw; the transaction rolled back and no marker was written. */
+  /** Threw; the transaction rolled back, and a marker it did not already have was not written. */
   | "failed"
+  /** Marked, but `undone` found an older image had undone its work; ran again under the standing marker. */
+  | "reapplied"
   /** Its `deferral` said not yet: nothing ran, no marker, asked again next boot. */
   | "deferred";
 

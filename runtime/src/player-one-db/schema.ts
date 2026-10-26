@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { dropReappearedFoldedA2aTables } from "../a2a/open/fold-drop.js";
 import {
   LEGACY_META_TABLE,
   LEGACY_MIGRATION_MARKER_PREFIX,
@@ -126,12 +125,13 @@ const A2A_LATE_SENDS_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION + 1;
 const SHARING_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION + 1;
 /**
  * Public links and chat invites fold into the share store (planning/shared-documents
- * D13): the kinds' own tables (`ensureShareKindTables` in `share-kinds-schema.ts`)
- * and the rollback check that drops the three retired tables again if an older
- * image recreated them (`dropReappearedFoldedA2aTables`). The first drop is the
- * migration runner's (`migrations/2026-10-26-share-kinds-fold.ts`), because only
- * its marker tells a roll-forward from a first boot: this file stamps its version
- * on every boot, older images included. Chained off core's 57, never a literal.
+ * D13): the kinds' own tables (`ensureShareKindTables` in `share-kinds-schema.ts`).
+ * The three retired tables are the migration runner's alone, the first drop and
+ * the one after a rollback (`migrations/2026-10-26-share-kinds-fold.ts`, its
+ * `undone`): only its marker tells a roll-forward from a first boot, because this
+ * file stamps its version on every boot, older images included, and this file
+ * imports nothing from `a2a` (instance-transfer/graph.test.ts). Chained off
+ * core's 57, never a literal.
  */
 const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
 export const PLAYER_ONE_DB_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION;
@@ -2504,7 +2504,6 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureA2aShareProfileColumns(db);
   ensureShareTables(db);
   ensureShareKindTables(db);
-  dropReappearedFoldedA2aTables(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
