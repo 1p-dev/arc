@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { parseShareLink, shareLinkUrl } from "./link.js";
 import { isSharePeerId, shareNameKey, sharePeerId } from "./paths.js";
+import { SHARE_SEND_STATES } from "./sends.js";
 import {
   SHARE_DOCUMENT_STATES,
   SHARE_JOIN_PATH_PREFIX,
@@ -60,6 +61,7 @@ type UiVocabulary = {
   isShareJoinLink: (value: unknown) => boolean;
   hasShareRefusalSentence: (code: string) => boolean;
   shareNameKey: (filename: string) => string;
+  SHARE_SEND_STATES: readonly string[];
 };
 
 type UiCopyBox = { a2aCopyBoxesFromToolResult: (toolName: string, result: unknown) => unknown[] };
@@ -109,6 +111,10 @@ describe("the sharing vocabulary and the UI copy agree", () => {
     expect([...ui.SHARE_REQUEST_STATES]).toEqual([...SHARE_REQUEST_STATES]);
     expect([...ui.SHARE_DOCUMENT_STATES]).toEqual([...SHARE_DOCUMENT_STATES]);
     expect([...ui.SHARE_REQUEST_ENTRY_EVENTS]).toEqual([...SHARE_REQUEST_ENTRY_EVENTS]);
+  });
+
+  it("agrees on the states a send row can be in", () => {
+    expect([...ui.SHARE_SEND_STATES]).toEqual([...SHARE_SEND_STATES]);
   });
 
   it("agrees on the caps the page checks before it asks", () => {

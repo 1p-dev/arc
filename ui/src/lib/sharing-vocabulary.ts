@@ -108,12 +108,12 @@ export const SHARE_MAX_PENDING_REQUESTS = 100;
 /** The agent's tool (files-and-wake's canon). */
 export const SHARE_TOOL_NAME = "share";
 /** The widening actions the agent's approval card names (D7). */
-export const SHARE_PERMISSION_ACTIONS = ["create", "add", "invite", "ask", "awake", "update"] as const;
+export const SHARE_PERMISSION_ACTIONS = ["create", "add", "invite", "ask", "awake", "update", "wake-limit"] as const;
 /** This copy against a received send, as the runtime compares hashes (D17). */
 export const SHARE_SYNC_STATES = ["in_sync", "behind", "diverged", "missing"] as const;
 export type ShareSyncState = (typeof SHARE_SYNC_STATES)[number];
 /** One `share_sends` row's state. */
-export const SHARE_SEND_STATES = ["sent", "fetched", "announced", "fetching", "arrived", "failed", "expired"] as const;
+export const SHARE_SEND_STATES = ["sent", "fetched", "announced", "fetching", "arrived", "failed", "expired", "refused"] as const;
 export type ShareSendState = (typeof SHARE_SEND_STATES)[number];
 
 /**

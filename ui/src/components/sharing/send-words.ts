@@ -44,6 +44,8 @@ export function sendStateWords(send: ShareSendView): string | null {
       return "Did not arrive";
     case "expired":
       return "Expired before it arrived";
+    case "refused":
+      return "Refused";
     default:
       return null;
   }

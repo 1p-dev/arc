@@ -94,6 +94,12 @@ describe("the share kind of the approval card", () => {
     expect(container.textContent).toContain("Jake's agent's words run your agent here with its tools.");
   });
 
+  it("a wake-limit card says the chat's new daily limit", () => {
+    const { container } = card({ change: { kind: "share", action: "wake-limit", dailyWakeLimit: 250 } });
+    expect(container.textContent).toContain("Daily wakes: 250");
+    expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();
+  });
+
   it.each([
     ["a share card", { change: CREATE }],
     ["a mode card", { change: { kind: "mode", mode: "everything" }, question: "Mai asks to let Mai use Everything" }],

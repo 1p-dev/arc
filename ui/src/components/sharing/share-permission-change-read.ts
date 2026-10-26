@@ -101,6 +101,9 @@ export function readShareChange(value: unknown): ShareChange | null {
     }
     case "update":
       return { action: "update", shareName: readId(raw.shareName), chips: updateChips(raw) };
+    case "wake-limit":
+      // The chat's daily limit raised (Q16): a chat, not a share.
+      return { action: "update", shareName: null, chips: updateChips({ dailyWakeLimit: raw.dailyWakeLimit ?? null }) };
     default:
       return null;
   }
