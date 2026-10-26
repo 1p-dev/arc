@@ -1,6 +1,13 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SHARE_FOLDER, SHARE_INCOMING_FOLDER, shareCopyPath, shareIncomingFolder } from "../sharing/paths.js";
+import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
+import {
+  SHARE_FOLDER,
+  SHARE_INCOMING_FOLDER,
+  isCrossedContentPath,
+  shareCopyPath,
+  shareIncomingFolder,
+} from "../sharing/paths.js";
 import {
   FOLD_CAPTURE_EXCLUDE_VERSION,
   FOLD_WORKSPACE_ROOT_EXCLUDES,
@@ -26,11 +33,28 @@ describe("Fold root excludes and shares (finding 27)", () => {
     expect(excluded("notes/shared/incoming.md")).toBe(false);
   });
 
-  it("an attachment patched by the version-1 pass is missing the incoming pattern, so the version-2 pass patches it again", () => {
-    expect(FOLD_CAPTURE_EXCLUDE_VERSION).toBe(2);
+  it("an attachment patched by the version-1 pass is missing the incoming pattern, so a later pass patches it again", () => {
+    expect(FOLD_CAPTURE_EXCLUDE_VERSION).toBeGreaterThanOrEqual(2);
     expect(workspaceRootExcludesMissing(["captures/**", ".prompt-capture.json"])).toBe(true);
     expect(workspaceRootExcludesMissing(mergeWorkspaceRootExcludes(["captures/**", ".prompt-capture.json"]))).toBe(
       false,
     );
+  });
+});
+
+describe("Fold root excludes and the A2A transfer inbox (FB-A6)", () => {
+  it("every root attachment, jailed or not, leaves out the transfer inbox, which is crossed content everywhere else", () => {
+    const received = `${A2A_TRANSFER_INBOX_FOLDER}/ab12cd34/notes.md`;
+    expect(isCrossedContentPath(received)).toBe(true);
+    expect(excluded(received)).toBe(true);
+    expect(mergeWorkspaceRootExcludes([])).toContain(`${A2A_TRANSFER_INBOX_FOLDER}/**`);
+    expect(excluded("notes/inbox/x.md")).toBe(false);
+  });
+
+  it("an attachment patched by the version-2 pass is missing the inbox pattern, so the version-3 pass patches it again", () => {
+    expect(FOLD_CAPTURE_EXCLUDE_VERSION).toBe(3);
+    const version2 = ["captures/**", ".prompt-capture.json", `${SHARE_FOLDER}/*/${SHARE_INCOMING_FOLDER}/**`];
+    expect(workspaceRootExcludesMissing(version2)).toBe(true);
+    expect(workspaceRootExcludesMissing(mergeWorkspaceRootExcludes(version2))).toBe(false);
   });
 });

@@ -54,16 +54,19 @@ import { getFoldClient, isFoldConfigured } from "./fold-client.js";
 
 /**
  * Default excludes for an attachment rooted at a workspace ROOT: the legacy
- * prompt captures, and every share's incoming folder (planning/shared-documents,
- * finding 27). A member's send is another instance's bytes, landed for the
- * share chat's agent to read and judge; an index of it would hand those bytes
- * to everyone who searches the workspace. The copies beside it stay indexed:
- * they are this instance's own work.
+ * prompt captures, every share's incoming folder (planning/shared-documents,
+ * finding 27) and the A2A transfer inbox (sharing security code review
+ * FB-A6). Both are another instance's bytes, landed for an agent to read and
+ * judge, and crossed content everywhere else (hosting, serve, shares); an index
+ * of them would hand those bytes to everyone who searches the workspace. The
+ * share copies beside the incoming folders stay indexed: they are this
+ * instance's own work.
  */
 export const FOLD_WORKSPACE_ROOT_EXCLUDES: readonly string[] = [
   "captures/**",
   ".prompt-capture.json",
   `${SHARE_FOLDER}/*/${SHARE_INCOMING_FOLDER}/**`,
+  `${A2A_TRANSFER_INBOX_FOLDER}/**`,
 ];
 
 /**
@@ -71,15 +74,15 @@ export const FOLD_WORKSPACE_ROOT_EXCLUDES: readonly string[] = [
  * the folders its chats' files sit in (A4 review, note 4). Each chat sees only
  * its own through the jail's bridge (`agents/sandbox/chat-uploads.ts`); an index
  * of the workspace would hand every chat's files to whoever searches it, the
- * operator's agents included, past that rule. Visitors' uploads, the file sets
- * paired instances sent, and the operator's web uploads, which no visitor's
- * chat may read. An agent's workspace attaches at `fold/` by default, which
- * indexes none of these; this is for a root attachment the operator chose.
- * The names are imported from leaves, so this module stays one.
+ * operator's agents included, past that rule. Visitors' uploads and the
+ * operator's web uploads, which no visitor's chat may read; the file sets
+ * paired instances sent are left out of every root attachment (above). An
+ * agent's workspace attaches at `fold/` by default, which indexes none of
+ * these; this is for a root attachment the operator chose. The names are
+ * imported from leaves, so this module stays one.
  */
 export const JAILED_WORKSPACE_ROOT_EXCLUDES: readonly string[] = [
   `${INBOUND_MEDIA_RELATIVE_DIR}/**`,
-  `${A2A_TRANSFER_INBOX_FOLDER}/**`,
   `${WEB_CHAT_UPLOADS_DIR}/**`,
 ];
 
@@ -123,9 +126,11 @@ export function workspaceRootExcludesMissing(existing?: readonly string[] | null
 /**
  * Bump to ship a fresh one-time pass to every instance on the next roll. 2:
  * the share incoming folders joined the defaults (finding 27), so attachments
- * the version-1 pass already patched are patched again.
+ * the version-1 pass already patched are patched again. 3: the A2A transfer
+ * inbox joined them (FB-A6), which also patches the jailed root attachments
+ * made before the 2026-10-20 note, since the check reads the root list only.
  */
-export const FOLD_CAPTURE_EXCLUDE_VERSION = 2;
+export const FOLD_CAPTURE_EXCLUDE_VERSION = 3;
 
 const MARKER_FILENAME = "capture-exclude-db.json";
 
