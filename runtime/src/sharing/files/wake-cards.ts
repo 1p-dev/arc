@@ -153,6 +153,47 @@ export async function clearShareWakeCards(sessionKey: string, before: number, no
   return Number(result.changes ?? 0);
 }
 
+export type HeldShareWakeBell = { sessionKey: string; senderKey: string; bellSince: number };
+
+/**
+ * A member is gone from a share, or the share closed: what waited from that
+ * member (or from anyone, when no sender is named) in that share clears in
+ * every chat, and the bells those cards held are answered so the caller takes
+ * them down (the second live journey, F5). Always and the join wake are not
+ * touched here; Always has its own clear.
+ */
+export async function clearShareWakeRowsOf(params: {
+  shareLocalId: string;
+  senderKey?: string;
+  now: number;
+}): Promise<HeldShareWakeBell[]> {
+  const scope =
+    params.senderKey === undefined ? "share_local_id = ?" : "share_local_id = ? AND sender_instance_key = ?";
+  const args = params.senderKey === undefined ? [params.shareLocalId] : [params.shareLocalId, params.senderKey];
+  return await runPlayerOneDbWrite(() => {
+    const held = (
+      db()
+        .prepare(
+          `SELECT local_session_key, sender_instance_key, bell_since FROM share_chat_wake
+            WHERE ${scope} AND bell_since IS NOT NULL`,
+        )
+        .all(...args) as Row[]
+    ).map((row) => ({
+      sessionKey: String(row.local_session_key),
+      senderKey: String(row.sender_instance_key),
+      bellSince: Number(row.bell_since),
+    }));
+    db()
+      .prepare(
+        `UPDATE share_chat_wake
+            SET waiting_messages = 0, waiting_bytes = 0, waiting_since = NULL, bell_since = NULL, updated_at = ?
+          WHERE ${scope} AND (waiting_since IS NOT NULL OR bell_since IS NOT NULL)`,
+      )
+      .run(params.now, ...args);
+    return held;
+  });
+}
+
 /** Always on for one sender (or anyone) in one share of one chat. */
 export async function setShareAlwaysRow(params: {
   sessionKey: string;

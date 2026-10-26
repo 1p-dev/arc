@@ -12,10 +12,23 @@ import { markShareSendsSeen } from "../sends.js";
 import { listShareDocuments } from "../store-documents.js";
 import { settleDocumentBase } from "./copy-hash.js";
 import { shareFilesDeps } from "./deps.js";
-import { clearShareWakeCards, listShareWakeRows, shareWakeBellKey } from "./wake-cards.js";
+import {
+  clearShareWakeCards,
+  clearShareWakeRowsOf,
+  listShareWakeRows,
+  shareWakeBellKey,
+  type HeldShareWakeBell,
+} from "./wake-cards.js";
 import { liveSharesOfChat } from "./wake-state.js";
 
 const log = createSubsystemLogger("sharing/files");
+
+/** Take one card's bell down; a bell already answered or gone is no failure. */
+async function cancelShareWakeBell(bell: HeldShareWakeBell, reason: string): Promise<void> {
+  await shareFilesDeps()
+    .cancelBell({ dedupeKey: shareWakeBellKey(bell.sessionKey, bell.senderKey, bell.bellSince), reason })
+    .catch(() => undefined);
+}
 
 /** A turn started in this chat at `at`: clear what it takes in. */
 export async function clearShareChatOnTurnStart(sessionKey: string, at: number): Promise<void> {
@@ -26,12 +39,10 @@ export async function clearShareChatOnTurnStart(sessionKey: string, at: number):
   const deps = shareFilesDeps();
   for (const row of listShareWakeRows(sessionKey)) {
     if (row.bellSince !== null && (row.lastArrivalAt ?? 0) <= at) {
-      await deps
-        .cancelBell({
-          dedupeKey: shareWakeBellKey(sessionKey, row.senderKey, row.bellSince),
-          reason: "the agent took it in",
-        })
-        .catch(() => undefined);
+      await cancelShareWakeBell(
+        { sessionKey, senderKey: row.senderKey, bellSince: row.bellSince },
+        "the agent took it in",
+      );
     }
   }
   const cleared = await clearShareWakeCards(sessionKey, at, deps.now());
@@ -42,6 +53,21 @@ export async function clearShareChatOnTurnStart(sessionKey: string, at: number):
   );
   if (cleared + seen > 0) {
     deps.emitChanged({ sessionKey });
+  }
+}
+
+/**
+ * A member is gone from a share (removed, or it left), or the share closed:
+ * its cards there clear and their bells come down with them, in every chat
+ * (the second live journey, F5). The turn-start clear above never gets the
+ * chance, because a chat whose share closed holds no live share and returns
+ * before it looks, and a gone member's card is no longer drawn.
+ */
+export async function clearShareWakeOfGone(params: { shareLocalId: string; senderKey?: string }): Promise<void> {
+  const held = await clearShareWakeRowsOf({ ...params, now: shareFilesDeps().now() });
+  const reason = params.senderKey === undefined ? "the share closed" : "the member is no longer in the share";
+  for (const bell of held) {
+    await cancelShareWakeBell(bell, reason);
   }
 }
 

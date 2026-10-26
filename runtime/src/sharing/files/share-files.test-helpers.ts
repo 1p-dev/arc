@@ -154,6 +154,8 @@ export type ShareFilesWorld = {
     turns: Array<Record<string, unknown>>;
     doors: Array<Record<string, unknown>>;
     bells: Array<Record<string, unknown>>;
+    /** The bells taken down, by dedupe key and reason. */
+    cancelled: Array<{ dedupeKey: string; reason: string }>;
   };
   runActive: { value: boolean };
   paused: { value: boolean };
@@ -247,7 +249,7 @@ export async function setupShareFilesWorld(
     recorded,
     wire,
     answer: { status: 200, body: { v: 1, ok: true, verdict: "waiting" } },
-    effects: { entries: [], turns: [], doors: [], bells: [] },
+    effects: { entries: [], turns: [], doors: [], bells: [], cancelled: [] },
     runActive: { value: false },
     paused: { value: false },
     now: { value: T0 },
@@ -285,7 +287,10 @@ export async function setupShareFilesWorld(
       world.effects.bells.push(params);
       return { ok: true } as never;
     }) as never,
-    cancelBell: (async () => ({ ok: true }) as never) as never,
+    cancelBell: (async (params: { dedupeKey: string; reason: string }) => {
+      world.effects.cancelled.push({ dedupeKey: params.dedupeKey, reason: params.reason });
+      return { ok: true } as never;
+    }) as never,
     emitChanged: () => {},
     isRunActive: () => world.runActive.value,
     isChatPaused: () => world.paused.value,

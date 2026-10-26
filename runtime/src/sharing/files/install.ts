@@ -21,7 +21,7 @@ import { offerCurrentDocuments, sendShareFile } from "./send.js";
 import { describeShareSendsForContext, listShareSendsView } from "./sends-view.js";
 import { createShareFilesConsumer, type ShareFilesConsumer } from "./transfer-consumer.js";
 import { armShareJoinWakeRow, clearShareAlwaysForSender, clearShareAlwaysForShare } from "./wake-cards.js";
-import { startShareWakeLifecycle } from "./wake-lifecycle.js";
+import { clearShareWakeOfGone, startShareWakeLifecycle } from "./wake-lifecycle.js";
 import { readShareChatWakeState } from "./wake-state.js";
 import { stopShareWakeTimer, sweepShareWakes } from "./wake-timer.js";
 
@@ -83,6 +83,7 @@ export function installShareFiles(): void {
         await consumer.revokeMember(share, params.participantId).catch(() => undefined);
       }
       await clearShareAlwaysForSender(params.shareLocalId, params.senderKey, Date.now());
+      await clearShareWakeOfGone({ shareLocalId: params.shareLocalId, senderKey: params.senderKey });
     },
     onShareEnded: async (params) => {
       const share = getShareByLocalId(params.shareLocalId);
@@ -90,6 +91,7 @@ export function installShareFiles(): void {
         await consumer.revokeShare(share).catch(() => undefined);
       }
       await clearShareAlwaysForShare(params.shareLocalId, Date.now());
+      await clearShareWakeOfGone({ shareLocalId: params.shareLocalId });
     },
   });
   installed = { consumer, stops };
