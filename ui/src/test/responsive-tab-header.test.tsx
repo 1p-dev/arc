@@ -15,6 +15,15 @@ let observerCallbacks: ResizeObserverCallback[] = [];
 const notifyResize: ResizeObserverCallback = (entries, observer) => {
   for (const callback of [...observerCallbacks]) callback(entries, observer);
 };
+// What each live observer watches, so a test can resize one element and see
+// only the observers a browser would call: an element nobody observes stays
+// silent, as it does in a browser.
+const observedTargets = new Map<ResizeObserverCallback, Set<Element>>();
+const resizeOf = (target: Element) => {
+  for (const [callback, targets] of [...observedTargets]) {
+    if (targets.has(target)) callback([], {} as ResizeObserver);
+  }
+};
 
 class ResizeObserverMock {
   private readonly callback: ResizeObserverCallback;
@@ -22,18 +31,25 @@ class ResizeObserverMock {
   constructor(callback: ResizeObserverCallback) {
     this.callback = callback;
     observerCallbacks.push(callback);
+    observedTargets.set(callback, new Set());
   }
 
-  observe() {}
-  unobserve() {}
+  observe(target: Element) {
+    observedTargets.get(this.callback)?.add(target);
+  }
+  unobserve(target: Element) {
+    observedTargets.get(this.callback)?.delete(target);
+  }
   disconnect() {
     observerCallbacks = observerCallbacks.filter((entry) => entry !== this.callback);
+    observedTargets.delete(this.callback);
   }
 }
 
 describe("ResponsiveTabHeader", () => {
   beforeEach(() => {
     observerCallbacks = [];
+    observedTargets.clear();
     vi.useFakeTimers();
     vi.stubGlobal("ResizeObserver", ResizeObserverMock);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => (
@@ -225,6 +241,55 @@ describe("ResponsiveTabHeader", () => {
     // No tab overflowed here, so the trigger exists only because the actions
     // did: the button is reachable in the menu rather than dropped on the floor.
     expect(root).toHaveAttribute("data-actions-collapsed", "true");
+    expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
+  });
+
+  // Paging a file tab beside the chat renames the tab and remounts its controls, and the strip itself never changes
+  // size: the titles spilled under the icons until the window moved (operator, 2026-10-26).
+  it("refolds when a tab's title or the controls' width changes, without a resize of the strip", () => {
+    const header = (title: string) => (
+      <ResponsiveTabHeader
+        data-testid="tab-header"
+        overflowLabel="More tabs"
+        persistentActions={<button type="button">Full screen</button>}
+      >
+        <ResponsiveTab key="a" active>{title}</ResponsiveTab>
+        <ResponsiveTab key="b">notes.md</ResponsiveTab>
+        <ResponsiveTab key="c">budget.xlsx</ResponsiveTab>
+      </ResponsiveTabHeader>
+    );
+    const { rerender } = render(header("a.pdf"));
+    const root = screen.getByTestId("tab-header");
+    const measureRow = root.querySelector<HTMLElement>("[aria-hidden='true']")!;
+    const controls = root.querySelector<HTMLElement>("[data-tab-header-persistent-actions]")!;
+    const strip = () => root.querySelector<HTMLElement>("[data-tab-header-tabs]")!.textContent;
+    const widthOf = (element: Element, width: number) =>
+      Object.defineProperty(element, "offsetWidth", { configurable: true, get: () => width });
+
+    // 400px of strip, 80px of controls: three 100px tabs fit in the 320px left.
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 400 });
+    for (const tab of Array.from(measureRow.children)) widthOf(tab, 100);
+    widthOf(controls, 80);
+    act(() => resizeOf(root));
+    expect(strip()).toContain("budget.xlsx");
+    expect(screen.queryByRole("button", { name: "More tabs" })).not.toBeInTheDocument();
+
+    // The controls come back wider after a step (160px): 240px is left, so the last two tabs fold into the menu.
+    widthOf(controls, 160);
+    act(() => resizeOf(controls));
+    expect(strip()).toContain("a.pdf");
+    expect(strip()).not.toContain("notes.md");
+    expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
+
+    // The controls narrow again, and the step renames the first tab to a wider title: 220px of tabs against 320px.
+    widthOf(controls, 80);
+    act(() => resizeOf(controls));
+    expect(strip()).toContain("budget.xlsx");
+    rerender(header("invoice-2026-quarterly-summary.pdf"));
+    widthOf(measureRow.children[0], 220);
+    act(() => resizeOf(measureRow));
+    expect(strip()).toContain("invoice-2026-quarterly-summary.pdf");
+    expect(strip()).not.toContain("budget.xlsx");
     expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
   });
 });

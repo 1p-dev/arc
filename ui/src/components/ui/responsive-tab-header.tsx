@@ -11,6 +11,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { Slot } from "@radix-ui/react-slot";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -92,6 +93,7 @@ function ResponsiveTabHeader({
   const [overflowOpen, setOverflowOpen] = useState(false);
   const hasActions = Boolean(actions);
   const hasPersistentActions = Boolean(persistentActions);
+  const hasLeading = Boolean(leading);
   collapseChangeRef.current = onActionsCollapsedChange;
 
   useLayoutEffect(() => {
@@ -203,6 +205,17 @@ function ResponsiveTabHeader({
    * How many tabs still fit. Widths come from a hidden row holding EVERY tab,
    * not from the live row: once a tab has been moved into the popover the live
    * row can no longer tell us how wide it was, and the count would latch.
+   *
+   * It refolds whenever anything it measures changes size, not only the strip:
+   * the hidden row (a tab's title changed, a tab opened), the leading control
+   * and both action containers (a control appeared or went). Paging a file
+   * tab beside the chat renames the tab and remounts its controls without any
+   * resize of the strip, and watching only the strip left the titles spilling
+   * under the icons until the window moved (operator, 2026-10-26). One
+   * observer delivers every change of a frame in one callback, after layout
+   * and before paint: it reads every width first, then writes the count once,
+   * inside `flushSync` so the refold paints in that same frame
+   * (dev-skills/router-design, ResizeObserver state).
    */
   useLayoutEffect(() => {
     if (!canOverflow) {
@@ -244,11 +257,12 @@ function ResponsiveTabHeader({
     };
 
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    observer.observe(measureRow);
+    const observer = new ResizeObserver(() => flushSync(measure));
+    for (const target of [root, measureRow, leadingRef.current, actionsRef.current, persistentActionsRef.current]) {
+      if (target) observer.observe(target);
+    }
     return () => observer.disconnect();
-  }, [canOverflow, tabItems.length, actionsCollapsed]);
+  }, [canOverflow, tabItems.length, actionsCollapsed, hasLeading, hasActions, hasPersistentActions]);
 
   const visibleTabs = canOverflow ? tabItems.slice(0, visibleTabCount) : tabItems;
   const overflowedTabs = canOverflow ? tabItems.slice(visibleTabCount) : [];
@@ -274,7 +288,9 @@ function ResponsiveTabHeader({
           {visibleTabs}
         </div>
         {showOverflow ? (
-          <div className="flex shrink-0 items-center">
+          // Pinned to the strip's right edge: when even the one tab that always stays is wider than the room, the
+          // trigger covers its end rather than sliding under the controls beside the strip, out of reach.
+          <div className="sticky right-0 flex shrink-0 items-center bg-card">
             <TabHeaderOverflow
               label={overflowLabel}
               open={overflowOpen}
