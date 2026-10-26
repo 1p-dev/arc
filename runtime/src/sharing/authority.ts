@@ -9,7 +9,7 @@
  * else fails closed with `authority_refused` before a row is read for writing.
  */
 
-import type { ShareAuthority, ShareRefusal } from "./types.js";
+import type { ShareAuthority, ShareKind, ShareRefusal } from "./types.js";
 
 export type AuthorityCheck = { ok: true } | ShareRefusal;
 
@@ -37,10 +37,13 @@ export function requireWidening(authority: ShareAuthority): AuthorityCheck {
 /**
  * Any operator connection, an approved decision, or the agent of the chat the
  * share is bound to (its own `local_session_key`), never another chat's agent.
+ * An `agent`-kind share (a public link) has no chat, so its own agent, the one
+ * it publishes, narrows it from any of its chats; a share of another kind is
+ * never narrowed by agent id alone.
  */
 export function requireNarrowing(
   authority: ShareAuthority,
-  share: { localSessionKey: string | null; askedFromSessionKey?: string | null },
+  share: { localSessionKey: string | null; askedFromSessionKey?: string | null; kind?: ShareKind; agentId?: string },
 ): AuthorityCheck {
   if (authority.kind === "operator") {
     return ALLOWED;
@@ -52,6 +55,14 @@ export function requireNarrowing(
     authority.kind === "agent" &&
     authority.sessionKey.length > 0 &&
     (authority.sessionKey === share.localSessionKey || authority.sessionKey === share.askedFromSessionKey)
+  ) {
+    return ALLOWED;
+  }
+  if (
+    authority.kind === "agent" &&
+    share.kind === "agent" &&
+    authority.agentId.length > 0 &&
+    authority.agentId === share.agentId
   ) {
     return ALLOWED;
   }

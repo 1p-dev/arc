@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { requireNarrowing } from "./authority.js";
 import {
   addShareDocuments,
   answerShareRequest,
@@ -90,4 +91,33 @@ describe("an agent narrows only its own chat's share", () => {
     expect(await call(AGENT, row.shareId)).not.toMatchObject({ code: "authority_refused" });
     expect(await call(NON_PERSON, row.shareId)).not.toMatchObject({ code: "authority_refused" });
   });
+});
+
+describe("an agent narrows the agent-kind share it publishes, which has no chat", () => {
+  const writerElsewhere: ShareAuthority = {
+    kind: "agent",
+    agentId: "writer",
+    sessionKey: "agent:writer:dashboard:any-chat",
+  };
+  const publicLink = { kind: "agent" as const, agentId: "writer", localSessionKey: null, askedFromSessionKey: null };
+
+  it("admits the published agent from any of its chats", () => {
+    expect(requireNarrowing(writerElsewhere, publicLink)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["another agent", { kind: "agent", agentId: "general", sessionKey: "agent:general:dashboard:x" }],
+    ["an agent with no id", { kind: "agent", agentId: "", sessionKey: "agent::dashboard:x" }],
+  ] as const)("refuses %s", (_label, authority) => {
+    expect(requireNarrowing(authority, publicLink)).toMatchObject({ ok: false, code: "authority_refused" });
+    expect(requireNarrowing(authority, { ...publicLink, agentId: "" })).toMatchObject({ ok: false });
+  });
+
+  it.each(["files", "chat"] as const)(
+    "never admits a %s share's agent by id alone, from a chat that is not its own",
+    (kind) => {
+      const bound = { kind, agentId: "writer", localSessionKey: "agent:writer:dashboard:share-chat" };
+      expect(requireNarrowing(writerElsewhere, bound)).toMatchObject({ ok: false, code: "authority_refused" });
+    },
+  );
 });
