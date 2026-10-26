@@ -148,10 +148,10 @@ export type A2aOutboundDestination = {
    *
    * `"lan"` is sharing's (planning/shared-documents/LOG.md, the ruling of
    * 2026-10-26 22:50: a person pasted the link, a person approved the join).
-   * It opens the LOCAL NETWORK, private and unique-local, by a literal OR by a
-   * name whose every answer is public or on it, and it never opens loopback
-   * (`localhost` included), link-local, carrier-grade NAT or a metadata
-   * address. The name case is the one that matters: two instances behind one
+   * It opens the LOCAL NETWORK, the private IPv4 ranges and nothing else, by
+   * a literal OR by a name whose every answer is public or on it, and it never
+   * opens loopback (`localhost` included), link-local, carrier-grade NAT,
+   * unique-local IPv6 or a metadata address. The name case is the one that matters: two instances behind one
    * router is the ordinary home and office case, and there the second one's
    * public name resolves inward (split-horizon DNS on a NAS), which the literal
    * rule refuses whoever vouched. The answers are checked in the guard's own
@@ -329,11 +329,15 @@ function isOpenableLiteral(hostname: string, reach: PersonApprovedReach): boolea
 }
 
 /**
- * The local network `"lan"` opens: `PERSON_OPENABLE_RANGES` without loopback.
- * A share's member is another instance, never this one, so no share call has a
- * reason to reach this machine's own loopback services.
+ * The local network `"lan"` opens: the private IPv4 ranges (10/8, 172.16/12,
+ * 192.168/16) alone. Not loopback: a share's member is another instance, never
+ * this one, so no share call has a reason to reach this machine's own
+ * services. Not unique-local IPv6 (fd00::/8): the IPv6 cloud metadata endpoint
+ * `fd00:ec2::254` lives there, and a range a hostile name can point into is
+ * refused whole rather than minus one address (the design review's finding,
+ * the coordinator's correction of 2026-10-26 23:55, LOG.md).
  */
-const LAN_RANGES = new Set(["private", "uniqueLocal"]);
+const LAN_RANGES = new Set(["private"]);
 
 /**
  * The name `"lan"` opens by resolution, or null. Only a NAME: a literal is

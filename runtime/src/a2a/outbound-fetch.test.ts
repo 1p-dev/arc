@@ -523,14 +523,20 @@ describe("the local network's reach, which sharing alone asks for (LOG.md 2026-1
     await expect(resolveThrough(lan("https://1p.example"), "192.168.1.20")).resolves.toMatchObject({
       addresses: ["192.168.1.20"],
     });
-    await expect(resolveThrough(lan("https://1p.example"), "fd12:3456::20")).resolves.toMatchObject({
-      addresses: ["fd12:3456::20"],
-    });
     await expect(resolveThrough(lan("https://1p.example"), "93.184.216.34", "10.0.0.7")).resolves.toBeTruthy();
   });
 
-  it("still refuses a name that resolves to loopback, link-local, carrier-grade NAT or a metadata address", async () => {
-    for (const inward of ["127.0.0.1", "::1", "169.254.169.254", "fe80::1", "100.100.100.200", "fd00:ec2::254"]) {
+  it("still refuses a name that resolves to loopback, link-local, carrier-grade NAT, unique-local IPv6 or a metadata address", async () => {
+    for (const inward of [
+      "127.0.0.1",
+      "::1",
+      "169.254.169.254",
+      "fe80::1",
+      "100.100.100.200",
+      "fd00:ec2::254",
+      "fd12:3456::20",
+      "::ffff:127.0.0.1",
+    ]) {
       await expect(resolveThrough(lan("https://1p.example"), inward), inward).rejects.toBeInstanceOf(SsrFBlockedError);
       // One bad answer among good ones refuses the call: every answer is one the socket may take.
       await expect(resolveThrough(lan("https://1p.example"), "192.168.1.20", inward), inward).rejects.toBeInstanceOf(
@@ -539,8 +545,8 @@ describe("the local network's reach, which sharing alone asks for (LOG.md 2026-1
     }
   });
 
-  it("opens a LAN literal and never loopback, link-local or a metadata literal, which the literal rule opens or not", () => {
-    for (const host of ["https://192.168.1.20", "https://10.0.0.7:8443", "https://[fd00::1]"]) {
+  it("opens a private IPv4 literal and never loopback, link-local, unique-local or a metadata literal", () => {
+    for (const host of ["https://192.168.1.20", "https://10.0.0.7:8443", "https://172.16.0.9"]) {
       expect(a2aOutboundFetchPolicy(lan(host)).allowedHostnames, host).toHaveLength(1);
     }
     for (const host of [
@@ -551,6 +557,7 @@ describe("the local network's reach, which sharing alone asks for (LOG.md 2026-1
       "https://[fe80::1]",
       "https://100.100.100.200",
       "https://[fd00:ec2::254]",
+      "https://[fd00::1]",
       "https://0x7f.0.0.1",
     ]) {
       expect(a2aOutboundFetchPolicy(lan(host)).allowedHostnames, host).toBeUndefined();
