@@ -101,6 +101,23 @@ export function readRows<T>(file: string, sql: string, ...params: unknown[]): T[
 
 export const playerOneDb = (instance: PlayerOneInstance): string => path.join(instance.stateDir, "1p.db");
 
+/**
+ * A STOPPED instance's database, read with an ordinary connection: nobody is
+ * writing it, and a read-only connection cannot recover the write-ahead log a
+ * SIGKILL leaves behind. Reading changes nothing a boot would see. Moved, not
+ * rewritten, out of `file-transfer-restart.e2e.test.ts` (`readDead`), so the
+ * share restart proof reads a dead instance the same way.
+ */
+export function readStoppedInstanceRows<T>(instance: PlayerOneInstance, sql: string, ...params: unknown[]): T[] {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(playerOneDb(instance));
+  try {
+    return db.prepare(sql).all(...(params as never[])) as T[];
+  } finally {
+    db.close();
+  }
+}
+
 export type SetRow = { set_id: string; direction: string; state: string; receipt_state: string; file_count: number };
 /** The component's own rows for every set one instance holds, oldest first. */
 export function transferSets(instance: PlayerOneInstance): SetRow[] {

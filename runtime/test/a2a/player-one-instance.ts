@@ -207,6 +207,43 @@ export async function startPlayerOneInstance(options: PlayerOneInstanceOptions):
   return instance;
 }
 
+export type PlayerOneInstances = {
+  instances: PlayerOneInstance[];
+  /** Stops every instance even when one throws, then rethrows the first rejection. */
+  stop: (options?: { keepHome?: boolean }) => Promise<void>;
+};
+
+/**
+ * Any number of instances, booted at the same time because each spends most of
+ * its start transpiling and they do not contend. Each takes its own full
+ * options, so a mesh can give every member its own harness port and public URL.
+ *
+ * allSettled, not all: `Promise.all` rejects on the first failure and abandons
+ * the other starts, so a set that half-boots leaves gateways and temp homes
+ * behind. Whichever came up is stopped before the first failure is reported.
+ */
+export async function startPlayerOneInstances(options: PlayerOneInstanceOptions[]): Promise<PlayerOneInstances> {
+  const started = await Promise.allSettled(options.map(async (one) => await startPlayerOneInstance(one)));
+  const failed = started.find((result) => result.status === "rejected");
+  if (failed?.status === "rejected") {
+    await Promise.allSettled(
+      started.map(async (result) => (result.status === "fulfilled" ? await result.value.stop() : undefined)),
+    );
+    throw failed.reason;
+  }
+  const instances = started.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+  return {
+    instances,
+    stop: async (stopOptions) => {
+      const results = await Promise.allSettled(instances.map(async (instance) => await instance.stop(stopOptions)));
+      const rejected = results.find((result) => result.status === "rejected");
+      if (rejected?.status === "rejected") {
+        throw rejected.reason;
+      }
+    },
+  };
+}
+
 export type PlayerOneInstancePair = {
   alpha: PlayerOneInstance;
   beta: PlayerOneInstance;
@@ -214,8 +251,8 @@ export type PlayerOneInstancePair = {
 };
 
 /**
- * Two instances, booted at the same time because each spends most of its start
- * transpiling and they do not contend.
+ * Two instances, booted at the same time: `startPlayerOneInstances` with two
+ * entries, so there is one implementation of the boot-them-all rule.
  *
  * `stop` stops both even if one throws, so a failed assertion cannot leave a
  * gateway running.
@@ -227,36 +264,18 @@ export async function startPlayerOneInstancePair(options?: {
   startTimeoutMs?: number;
 }): Promise<PlayerOneInstancePair> {
   const [alphaName, betaName] = options?.names ?? ["alpha", "beta"];
-  // allSettled, not all: `Promise.all` rejects on the first failure and abandons
-  // the other start, so a pair that half-boots leaves a gateway and a temp home
-  // behind. Stop whichever one came up before reporting the one that did not.
-  const started = await Promise.allSettled(
-    [alphaName, betaName].map(async (name) =>
-      startPlayerOneInstance({
-        name,
-        boot: options?.boot,
-        env: options?.env,
-        startTimeoutMs: options?.startTimeoutMs,
-      }),
-    ),
+  const pair = await startPlayerOneInstances(
+    [alphaName, betaName].map((name) => ({
+      name,
+      boot: options?.boot,
+      env: options?.env,
+      startTimeoutMs: options?.startTimeoutMs,
+    })),
   );
-  const failed = started.find((result) => result.status === "rejected");
-  if (failed?.status === "rejected") {
-    await Promise.allSettled(
-      started.map(async (result) => (result.status === "fulfilled" ? await result.value.stop() : undefined)),
-    );
-    throw failed.reason;
+  const [alpha, beta] = pair.instances;
+  if (!alpha || !beta) {
+    await pair.stop();
+    throw new Error("startPlayerOneInstancePair: two instances were asked for and fewer came back");
   }
-  const [alpha, beta] = started.map((result) => (result as PromiseFulfilledResult<PlayerOneInstance>).value);
-  return {
-    alpha,
-    beta,
-    stop: async () => {
-      const results = await Promise.allSettled([alpha.stop(), beta.stop()]);
-      const rejected = results.find((result) => result.status === "rejected");
-      if (rejected?.status === "rejected") {
-        throw rejected.reason;
-      }
-    },
-  };
+  return { alpha, beta, stop: async () => await pair.stop() };
 }

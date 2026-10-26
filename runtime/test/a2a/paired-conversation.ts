@@ -271,19 +271,25 @@ export function sessionKeysOf(list: SessionsList): string[] {
     .filter((key): key is string => Boolean(key));
 }
 
+/** Today's lines: A2A, pairing, and anything logged as an error or a warning. */
+const A2A_LOG_LINES = /a2a|pair|"logLevelName":"(ERROR|WARN)"/i;
+
 /**
  * The last lines of an instance's own log that name A2A or say something went
  * wrong, for a setup failure's message. In CI the kept homes go with the
  * runner, so a path to a log is no evidence at all there: the lines are. The
  * paired setup's "hosted chat" step fails now and then in CI on main with
  * nothing else to go on (battery runs 36194571024 and 36197008203).
+ *
+ * `pattern` picks other lines, for a fixture whose story is told by another
+ * subsystem (the share mesh prints its share and transfer lines this way).
  */
-function a2aLogTail(instance: PlayerOneInstance, lines = 30): string {
+export function a2aLogTail(instance: PlayerOneInstance, lines = 30, pattern: RegExp = A2A_LOG_LINES): string {
   try {
     return fs
       .readFileSync(instance.logPath, "utf8")
       .split("\n")
-      .filter((line) => /a2a|pair|"logLevelName":"(ERROR|WARN)"/i.test(line))
+      .filter((line) => pattern.test(line))
       .slice(-lines)
       .map((line) => line.slice(0, 400))
       .join("\n");

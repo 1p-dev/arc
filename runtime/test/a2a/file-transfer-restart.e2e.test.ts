@@ -44,7 +44,6 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { a2aTransferSetTag } from "../../src/a2a/files/transfer-destination.js";
 import { resolveManagedPlayerOneTmpDir } from "../../src/infra/managed-temp.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { appendAttachmentManifestToText } from "../../src/sessions/chat-attachment-manifest-codec.js";
 import {
   Settled,
@@ -58,6 +57,7 @@ import {
   history,
   personRpcWhenConnected,
   readRows,
+  readStoppedInstanceRows,
   sha256OfFile,
   until,
   upload,
@@ -104,21 +104,6 @@ function setsOn(instance: PlayerOneInstance, direction: "inbound" | "outbound"):
 
 const FILES_SQL =
   "SELECT file_index, relative_path, state, bytes_done, length FROM instance_transfer_files WHERE set_id = ? ORDER BY file_index";
-
-/**
- * A DEAD instance's database, read with an ordinary connection: nobody is
- * writing it, and a read-only connection cannot recover the write-ahead log a
- * SIGKILL leaves behind. Reading changes nothing a boot would see.
- */
-function readDead<T>(instance: PlayerOneInstance, sql: string, ...params: unknown[]): T[] {
-  const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(playerOneDb(instance));
-  try {
-    return db.prepare(sql).all(...(params as never[])) as T[];
-  } finally {
-    db.close();
-  }
-}
 
 /**
  * The large file's partial, where the receiving instance stages it: its
@@ -403,12 +388,12 @@ describe("a set of files survives an instance dying in the middle of it", () => 
       timeline(`${label}: the host is dead`);
 
       assertTheMiddle(label, sent, {
-        set: readDead<SetOnDisk>(
+        set: readStoppedInstanceRows<SetOnDisk>(
           paired.owner,
           "SELECT set_id, state, receipt_state, total_bytes, file_count FROM instance_transfer_sets WHERE set_id = ?",
           sent.setId,
         ),
-        files: readDead<FileOnDisk>(paired.owner, FILES_SQL, sent.setId),
+        files: readStoppedInstanceRows<FileOnDisk>(paired.owner, FILES_SQL, sent.setId),
       });
       const partialOnDisk = partialSize(paired.owner, sent.setId, sent.largeIndex);
       expect(partialOnDisk, "the dead host's partial is short of the file").toBeLessThan(LARGE_BYTES);
