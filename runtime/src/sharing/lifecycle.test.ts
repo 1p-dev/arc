@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { createMemberShareChat } from "./chat.js";
 import { setShareTransportForTests } from "./client.js";
+import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
 import { endSharesForDeletedChat, onShareAgentDeleted } from "./lifecycle.js";
+import { receiveRosterOnMember } from "./roster-receive.js";
+import { buildRosterBody, signRoster } from "./roster.js";
 import { memberShareRow, ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
 import { getShareByLocalId, insertShare } from "./store.js";
 
@@ -16,6 +20,7 @@ vi.mock("../channels/operator/registry.js", () => ({
   })),
   cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
 }));
+vi.mock("./chat.js", () => ({ createMemberShareChat: vi.fn(async () => "agent:general:dashboard:share-chat") }));
 
 let env: A2aTestEnvironment;
 let calls: string[];
@@ -31,6 +36,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setShareTransportForTests(undefined);
+  resetShareFilesHooksForTests();
+  vi.mocked(createMemberShareChat).mockClear();
   env.dispose();
 });
 
@@ -65,5 +72,54 @@ describe("shares end with the things they live in (finding 25)", () => {
     expect(await endSharesForDeletedChat("agent:general:dashboard:gone")).toBe(1);
     expect(getShareByLocalId(owned.localId)?.state).toBe("ended");
     expect(getShareByLocalId(other.localId)?.state).toBe("active");
+  });
+});
+
+describe("an ask goes with the chat it was made from (security code review S4)", () => {
+  it("deleting the chat an ask was made from leaves the ask, and the owner's later welcome roster builds no chat and arms no join wake", async () => {
+    const identity = loadA2aInstanceIdentity();
+    if (!identity.ok) {
+      throw new Error("no identity");
+    }
+    const owner = createA2aTestKeys();
+    const ask = memberShareRow({ ownerKeyId: owner.keyId, ownerPublicKey: owner.publicKey });
+    const otherAsk = memberShareRow({ askedFromSessionKey: "agent:general:dashboard:kept" });
+    await insertShare(ask);
+    await insertShare(otherAsk);
+    expect(await endSharesForDeletedChat("agent:general:dashboard:asked-from")).toBe(1);
+    expect(getShareByLocalId(ask.localId)?.state).toBe("left");
+    expect(getShareByLocalId(otherAsk.localId)?.state).toBe("asked");
+    // An ask the owner never answered is left with nothing sent.
+    expect(calls).toEqual([]);
+
+    const onShareJoined = vi.fn(async () => {});
+    setShareFilesHooks({ onShareJoined });
+    const ownerPid = shareUuid();
+    const welcome = signRoster(
+      buildRosterBody({
+        shareId: ask.shareId,
+        number: 1,
+        state: "active",
+        name: "Agreement",
+        issuedAt: 1,
+        expiresAt: null,
+        ownerParticipantId: ownerPid,
+        ownerKeyId: owner.keyId,
+        members: [
+          { ...rosterRow({ participantId: ownerPid, keyId: owner.keyId, publicKey: owner.publicKey }), isOwner: true },
+          rosterRow({ keyId: identity.identity.keyId, publicKey: identity.identity.publicKey }),
+        ],
+        documents: [],
+      }),
+      owner.privateKeyPem,
+    );
+    const left = getShareByLocalId(ask.localId);
+    if (!left) {
+      throw new Error("no share");
+    }
+    await receiveRosterOnMember({ share: left, signed: welcome, now: 5 });
+    expect(getShareByLocalId(ask.localId)?.state).toBe("left");
+    expect(vi.mocked(createMemberShareChat)).not.toHaveBeenCalled();
+    expect(onShareJoined).not.toHaveBeenCalled();
   });
 });

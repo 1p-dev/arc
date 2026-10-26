@@ -43,7 +43,18 @@ export async function onShareAgentDeleted(params: { agentId: string }, now: numb
   return await endOrLeave(liveShares("agent_id", params.agentId), now);
 }
 
-/** A chat was deleted for good (`sessions.delete`, beside the A2A contact release). */
+/**
+ * A chat was deleted for good (`sessions.delete`, beside the A2A contact
+ * release). An ask made from that chat goes with it (security code review S4):
+ * it has no bound chat until approval, so a later welcome would otherwise build
+ * a new chat and arm the join wake for an ask the person abandoned. Only asks
+ * whose `asked_from_session_key` is this chat: asks from the Sharing page carry none.
+ */
 export async function endSharesForDeletedChat(sessionKey: string, now: number = Date.now()): Promise<number> {
-  return await endOrLeave(liveShares("local_session_key", sessionKey), now);
+  const bound = liveShares("local_session_key", sessionKey);
+  const boundIds = new Set(bound.map((share) => share.localId));
+  const asked = liveShares("asked_from_session_key", sessionKey).filter(
+    (share) => share.state === "asked" && !boundIds.has(share.localId),
+  );
+  return await endOrLeave([...bound, ...asked], now);
 }
