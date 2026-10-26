@@ -5,10 +5,21 @@ import { setShareTransportForTests } from "../client.js";
 import { resolveShareOutboxRoot } from "../outbox.js";
 import { sharePeerId, shareCopyPath } from "../paths.js";
 import { listShareSendRows } from "../sends.js";
-import { findShareDocumentByName } from "../store-documents.js";
+import { findShareDocumentByName, setShareDocumentBase } from "../store-documents.js";
+import { getShareRosterMember } from "../store-roster.js";
+import { settleInboundShareSet } from "./arrival-settle.js";
+import { receiveShareSend } from "./arrival.js";
 import { setShareFilesDepsForTests, shareFilesDeps } from "./deps.js";
 import { offerCurrentDocuments, sendShareFile } from "./send.js";
-import { MEMBER_ID, setupShareFilesWorld, sha256, type ShareFilesWorld } from "./share-files.test-helpers.js";
+import {
+  landAcceptedSet,
+  MEMBER_ID,
+  memberAnnouncement,
+  setupShareFilesWorld,
+  sha256,
+  T0,
+  type ShareFilesWorld,
+} from "./share-files.test-helpers.js";
 
 let world: ShareFilesWorld;
 
@@ -91,6 +102,25 @@ describe("a send", () => {
     const second = await send({ note: "added clause two" });
     expect(second).toMatchObject({ ok: true, send: { builtOnSha256: sha256("clause one\n") } });
     expect(world.wire[1]?.body.details).toMatchObject({ kind: "text", added: 1, removed: 0, computedBy: "sender" });
+  });
+
+  it("an incoming base edited in place yields details unmeasured no_base_bytes, never a patch against the edited bytes (code review FB-A4)", async () => {
+    world = await setupShareFilesWorld();
+    const sender = getShareRosterMember(world.share().localId, MEMBER_ID);
+    if (!sender) {
+      throw new Error("no member");
+    }
+    const base = "clause one\nfrom jake\n";
+    const announced = memberAnnouncement(world, { content: base });
+    expect((await receiveShareSend({ share: world.share(), sender, body: announced.body })).ok).toBe(true);
+    const landed = landAcceptedSet(world, announced.setId, announced.content);
+    await settleInboundShareSet(announced.setId);
+    // The agent took Jake's send in, then edited the landed file in place.
+    world.writeFile(landed, "EDITED BASE\n");
+    await setShareDocumentBase(world.share().localId, "agreement.md", sha256(base), T0);
+    world.writeFile("docs/agreement.md", `${base}and mine\n`);
+    expect(await send()).toMatchObject({ ok: true, send: { builtOnSha256: sha256(base) } });
+    expect(world.wire.at(-1)?.body.details).toMatchObject({ kind: "unmeasured", why: "no_base_bytes" });
   });
 
   it("reads the copy through the safe open, never through a symlink, and nothing crosses", async () => {

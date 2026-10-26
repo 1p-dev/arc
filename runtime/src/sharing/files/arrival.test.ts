@@ -86,6 +86,15 @@ describe("an arrival", () => {
     expect(row?.details).toMatchObject({ kind: "text", added: 1, removed: 0, computedBy: "receiver" });
   });
 
+  it("an incoming base edited in place yields no receiver patch: the send stays unmeasured no_base_bytes (code review FB-A4)", async () => {
+    world = await setupShareFilesWorld();
+    const first = await arriveAndLand({ content: "base one\n" });
+    fs.writeFileSync(path.join(world.root, first.landed), "EDITED BASE\n");
+    const { announced } = await arriveAndLand({ content: "base one\nbase two\n", builtOnSha256: sha256("base one\n") });
+    const row = getShareSend(world.share().localId, MEMBER_ID, announced.body.sendId as string);
+    expect(row?.details).toMatchObject({ kind: "unmeasured", why: "no_base_bytes" });
+  });
+
   it("a failed set writes a silent line naming share fetch, and wakes nothing", async () => {
     world = await setupShareFilesWorld();
     const { announced } = await arrive();

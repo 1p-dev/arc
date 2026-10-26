@@ -83,8 +83,8 @@ async function receiverDetails(
     return null;
   }
   const [base, next] = await Promise.all([
-    readPlaceForDiff({ share, sessionKey, place: basePlace }),
-    readPlaceForDiff({ share, sessionKey, place: incoming }),
+    readPlaceForDiff({ share, sessionKey, place: basePlace, sha256: row.builtOnSha256 }),
+    readPlaceForDiff({ share, sessionKey, place: incoming, sha256: row.sha256 }),
   ]);
   if (!base || !next) {
     return null;

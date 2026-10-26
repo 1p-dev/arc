@@ -11,6 +11,7 @@
  * reads goes straight into the outbox; a live copy is never offered.
  */
 
+import { createHash } from "node:crypto";
 import { encodeA2aTransferSourceRef, openA2aTransferSource } from "../../a2a/files/transfer-storage.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
@@ -119,11 +120,14 @@ export async function builtOnBytes(params: {
   // Sends land in the share chat's own agent's workspace, whatever workspace the copy is in.
   const landingWorkspaceId = getAgentWorkspaceIdSync(params.share.agentId);
   if (landed?.incomingPath && landingWorkspaceId) {
-    const bytes = await readWorkspaceBytes({
-      share: params.share,
-      sessionKey: params.sessionKey,
-      place: { workspaceId: landingWorkspaceId, path: landed.incomingPath },
-    });
+    const bytes = withHash(
+      await readWorkspaceBytes({
+        share: params.share,
+        sessionKey: params.sessionKey,
+        place: { workspaceId: landingWorkspaceId, path: landed.incomingPath },
+      }),
+      params.builtOnSha256,
+    );
     if (bytes) {
       return bytes;
     }
@@ -132,7 +136,10 @@ export async function builtOnBytes(params: {
   if (own && own.direction === "sent" && params.share.selfParticipantId) {
     const sent = getShareSend(params.share.localId, params.share.selfParticipantId, own.sendId);
     if (sent) {
-      const bytes = await readOutboxSnapshot(ownSendTag(params.share, sent.sendId), SHARE_DIFF_MAX_SIDE_BYTES);
+      const bytes = withHash(
+        await readOutboxSnapshot(ownSendTag(params.share, sent.sendId), SHARE_DIFF_MAX_SIDE_BYTES),
+        params.builtOnSha256,
+      );
       if (bytes) {
         return bytes;
       }
@@ -141,11 +148,22 @@ export async function builtOnBytes(params: {
   return "unavailable";
 }
 
-/** A workspace file this side derived the place of, for a diff the receiver computes (L14). */
+/**
+ * The bytes only while they are still the hash they are named by (code review
+ * FB-A4): a landed file is an ordinary workspace file the agent can edit in
+ * place, and a patch shipped or shown against edited bytes would not be the
+ * change between the two hashes it names.
+ */
+function withHash(bytes: Buffer | null, sha256: string): Buffer | null {
+  return bytes && createHash("sha256").update(bytes).digest("hex") === sha256 ? bytes : null;
+}
+
+/** A workspace file this side derived the place of, for a diff the receiver computes (L14), only while it has `sha256`. */
 export async function readPlaceForDiff(params: {
   share: ShareRecord;
   sessionKey: string;
   place: ShareCopyPlace;
+  sha256: string;
 }): Promise<Buffer | null> {
-  return await readWorkspaceBytes(params);
+  return withHash(await readWorkspaceBytes(params), params.sha256);
 }
