@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
+import { useFileTabSharing } from "@/components/sharing/useFileTabSharing";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
 import FlowdownPane from "@/components/right-panel/FlowdownPane";
 import ForgePane from "@/components/right-panel/ForgePane";
@@ -357,6 +358,8 @@ function PanelTabContent({
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
   const { workspaceId, path, url } = tab.source;
+  // A file tab beside a chat: Sharing, Send changes, Sends and Shared by (planning/shared-documents). Null otherwise.
+  const fileSharing = useFileTabSharing(sessionKey, tab, shownFilePath(tab));
 
   const openFileInTab = useCallback(
     (filePath: string) => {
@@ -373,6 +376,7 @@ function PanelTabContent({
       return workspaceId && path && shown ? (
         <FileTabSteps tab={tab} workspaceId={workspaceId} path={shown} panels={panels}>
           {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: shown })} /> : null}
+          {fileSharing?.surface}
           <ScrollMemory
             // Another file in the tab starts at its own top, not where the last one was left.
             key={shown}
@@ -390,6 +394,7 @@ function PanelTabContent({
                 panels.close(tab.id);
               }}
               onSaved={(saved) => panels.fileSaved(tab.id, saved)}
+              sharing={fileSharing?.pane}
               // The agent's highlighted lines belong to the file it opened, not to one stepped to.
               line={shown === path && typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
             />

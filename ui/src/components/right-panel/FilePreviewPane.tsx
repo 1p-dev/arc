@@ -80,6 +80,13 @@ interface FilePreviewPaneProps {
   onSaved?: (path: string) => void;
   /** Lines to highlight and scroll to: a search hit, or a line the agent opened the file at. */
   line?: { start: number; end?: number } | null;
+  /**
+   * The file tab's sharing (planning/shared-documents): `menuItem` is the More
+   * menu's Sharing submenu; `onSendChanges` adds Send changes before Save while
+   * editing, which saves first and opens the send only once the write succeeded
+   * (D19). Absent beside no chat.
+   */
+  sharing?: { menuItem?: RowAction; onSendChanges?: () => void };
 }
 
 const EVENT_DEBOUNCE_MS = 250;
@@ -102,6 +109,7 @@ export default function FilePreviewPane({
   onOpenPath,
   onRenamed,
   onSaved,
+  sharing,
   line = null,
 }: FilePreviewPaneProps) {
   // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
@@ -405,15 +413,15 @@ export default function FilePreviewPane({
    * Save the draft. Ctrl or Cmd + S keeps the editor open with its scroll and caret where they are, as a keyboard save
    * does in any editor; Save on the band saves and returns to the reading view at the same place.
    */
-  const saveEditing = useCallback(async (close: boolean) => {
-    if (saving) return;
+  const saveEditing = useCallback(async (close: boolean): Promise<boolean> => {
+    if (saving) return false;
     if (
       changedOnDisk &&
       !window.confirm("This file changed while you were editing it, perhaps by the agent. Save your version over it?")
     ) {
-      return;
+      return false;
     }
-    if (!textFormat) return;
+    if (!textFormat) return false;
     const savedKey = targetKey;
     // The save's own echo from disk must read as unchanged, and it can arrive before the write's reply does.
     const previousBase = editBaseRef.current;
@@ -424,7 +432,7 @@ export default function FilePreviewPane({
       toast.success(`Saved ${fileName}`);
       onSaved?.(target.path);
       // The pane moved on to another file while this one saved: nothing of this draft belongs on it.
-      if (targetKeyRef.current !== savedKey) return;
+      if (targetKeyRef.current !== savedKey) return true;
       setContent(draft);
       setChangedOnDisk(false);
       if (close) {
@@ -432,9 +440,11 @@ export default function FilePreviewPane({
         setEditing(false);
         setHtmlView("view");
       }
+      return true;
     } catch (err) {
       editBaseRef.current = previousBase;
       toast.error(err instanceof Error ? err.message : "The file could not be saved.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -610,6 +620,7 @@ export default function FilePreviewPane({
     },
     { key: "cut", label: "Cut", icon: Scissors, onSelect: handleCut },
     { key: "copy", label: "Copy", icon: Copy, onSelect: handleCopy },
+    ...(sharing?.menuItem ? [{ ...sharing.menuItem, separatorBefore: true }] : []),
     {
       key: "delete",
       label: "Delete",
@@ -734,6 +745,23 @@ export default function FilePreviewPane({
             <span className="px-1 text-xs text-muted-foreground" role="status">
               Changed on disk
             </span>
+          ) : null}
+          {sharing?.onSendChanges ? (
+            <button
+              type="button"
+              onClick={() => {
+                const send = sharing.onSendChanges;
+                // Nothing is sent before the local write succeeded (D19).
+                void saveEditing(true).then((saved) => {
+                  if (saved) send?.();
+                });
+              }}
+              disabled={saving}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 [corner-shape:round]"
+              title="Save, then send this file to the share"
+            >
+              Send changes
+            </button>
           ) : null}
           <button
             type="button"
