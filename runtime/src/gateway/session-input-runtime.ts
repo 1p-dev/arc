@@ -14,6 +14,9 @@ import {
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { isMcpHarnessPeerId, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
+import { isShareChatPaused } from "../sharing/chat-paused.js";
+import { isSharePeerId } from "../sharing/paths.js";
+import { SHARE_INPUT_CHANNEL, SHARE_PEER_ID_PREFIX } from "../sharing/types.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
@@ -96,7 +99,7 @@ const REMOTE_PEER_NOT_AUTHORIZED = "remote peer attribution is not authorized fo
  * two together. An A2A delivery that names no channel is still taken, as it
  * was before the harness door existed; one that names another channel is not.
  */
-export type AttributedPeerPrincipal = "a2a" | "mcp";
+export type AttributedPeerPrincipal = "a2a" | "mcp" | "share";
 
 const ATTRIBUTED_PEER_PRINCIPALS: Record<
   AttributedPeerPrincipal,
@@ -105,8 +108,18 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
   a2a: {
     sourceChannel: "a2a",
     channelRequired: false,
-    ownsPeerId: (peerId) => !isMcpHarnessPeerId(peerId),
+    // A share member's peer id is the share door's alone, as a harness's is the MCP door's.
+    ownsPeerId: (peerId) => !isMcpHarnessPeerId(peerId) && !peerId.startsWith(SHARE_PEER_ID_PREFIX),
     refusal: "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.",
+  },
+  // A member of a share (planning/shared-documents D10): its words and its
+  // Always wakes, attributed to `share:<shareId>:<participantId>` on the
+  // `share` channel, and an agent, since a share member is always one.
+  share: {
+    sourceChannel: SHARE_INPUT_CHANNEL,
+    channelRequired: true,
+    ownsPeerId: isSharePeerId,
+    refusal: "the share door takes a remote_peer delivery attributed to a share member, and nothing else.",
   },
   mcp: {
     sourceChannel: MCP_HARNESS_CHANNEL,
@@ -143,9 +156,12 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
  * namespace are the principal's own (`ATTRIBUTED_PEER_PRINCIPALS`), and a
  * harness is always an agent.
  */
-function assertAttributedPeerDelivery(params: DeliverSessionInputParams, principal: AttributedPeerPrincipal): void {
+export function assertAttributedPeerInput(
+  input: DeliverSessionInputParams["input"],
+  principal: AttributedPeerPrincipal,
+): void {
   const spec = ATTRIBUTED_PEER_PRINCIPALS[principal];
-  const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
+  const provenance = input.kind === "user" ? input.inputProvenance : undefined;
   const author = provenance?.remoteAuthor;
   const channel = provenance?.sourceChannel;
   const channelMatches = channel === undefined ? !spec.channelRequired : channel === spec.sourceChannel;
@@ -154,11 +170,18 @@ function assertAttributedPeerDelivery(params: DeliverSessionInputParams, princip
     !author?.peerId ||
     !channelMatches ||
     !spec.ownsPeerId(author.peerId) ||
-    (principal === "mcp" && author.kind !== "agent")
+    ((principal === "mcp" || principal === "share") && author.kind !== "agent")
   ) {
     throw new Error(spec.refusal);
   }
 }
+
+function assertAttributedPeerDelivery(params: DeliverSessionInputParams, principal: AttributedPeerPrincipal): void {
+  assertAttributedPeerInput(params.input, principal);
+}
+
+/** The share door's refusal of a turn into a trashed share chat (finding 25); passive rows still land. */
+export const SHARE_CHAT_PAUSED = "share_chat_paused";
 
 /**
  * The A2A ingress's own door onto the durable queue.
@@ -294,6 +317,9 @@ export async function deliverAttributedPeerSessionInput(
     throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
   }
   assertAttributedPeerDelivery(params, principal);
+  if (principal === "share" && isShareChatPaused(params.sessionKey)) {
+    throw new Error(SHARE_CHAT_PAUSED);
+  }
   return await attributedPeerTarget.deliver(params);
 }
 

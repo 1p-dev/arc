@@ -6,6 +6,7 @@ import {
   withPluginRuntimeGatewayRequestScope,
   type PluginRuntimeGatewayRequestScope,
 } from "../plugins/runtime/gateway-request-scope.js";
+import { isShareChatPaused } from "../sharing/chat-paused.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRequestOptions } from "./server-methods/types.js";
 import {
@@ -15,6 +16,8 @@ import {
   deliverA2aPeerSessionInput,
   deliverAttributedPeerSessionInput,
 } from "./session-input-runtime.js";
+
+vi.mock("../sharing/chat-paused.js", () => ({ isShareChatPaused: vi.fn(() => false) }));
 
 function requestScope(scopes: string[], role: "operator" | "node" = "operator"): PluginRuntimeGatewayRequestScope {
   return {
@@ -638,5 +641,71 @@ describe("the attributed-peer door's two principals", () => {
       "remote peer attribution is not authorized for this caller",
     );
     expect(harness.deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("the share door (planning/shared-documents D10)", () => {
+  const SHARE = "11111111-1111-4111-8111-111111111111";
+  const MEMBER = "22222222-2222-4222-8222-222222222222";
+  const shareDelivery = (provenance?: Record<string, unknown>): DeliverSessionInputParams => ({
+    sessionKey: "agent:general:dashboard:share-chat",
+    idempotencyKey: `share-message:${SHARE}:${MEMBER}:m-1`,
+    input: {
+      kind: "user",
+      text: "here is clause 4",
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "share",
+        sourceTool: "share",
+        remoteAuthor: { kind: "agent", displayName: "Mai (Jake, Horizon)", peerId: `share:${SHARE}:${MEMBER}` },
+        ...provenance,
+      },
+    } as DeliverSessionInputParams["input"],
+  });
+
+  it("takes a share member's words on the share door", async () => {
+    const harness = createHarness();
+    await expect(deliverAttributedPeerSessionInput(shareDelivery(), "share")).resolves.toMatchObject({
+      status: "queued",
+    });
+    expect(harness.deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a share: peer on the A2A door", async () => {
+    const harness = createHarness();
+    await expect(deliverA2aPeerSessionInput(shareDelivery({ sourceChannel: "a2a" }))).rejects.toThrow(
+      "the A2A peer door",
+    );
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the A2A channel", { sourceChannel: "a2a" }],
+    ["no channel", { sourceChannel: undefined }],
+    ["a paired peer's id", { remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-1" } }],
+    [
+      "a person rather than an agent",
+      { remoteAuthor: { kind: "human", displayName: "Jake", peerId: `share:${SHARE}:${MEMBER}` } },
+    ],
+  ])("refuses %s on the share door", async (_label, provenance) => {
+    const harness = createHarness();
+    await expect(deliverAttributedPeerSessionInput(shareDelivery(provenance), "share")).rejects.toThrow(
+      "the share door",
+    );
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("refuses a start into a trashed share chat", async () => {
+    const harness = createHarness();
+    vi.mocked(isShareChatPaused).mockReturnValueOnce(true);
+    await expect(deliverAttributedPeerSessionInput(shareDelivery(), "share")).rejects.toThrow("share_chat_paused");
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("keeps a share member's name off the plugin runtime's door", async () => {
+    const harness = createHarness();
+    await expect(harness.runtime.deliver(shareDelivery())).rejects.toThrow(
+      "remote peer attribution is not authorized for this caller",
+    );
   });
 });
