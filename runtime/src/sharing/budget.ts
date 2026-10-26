@@ -2,7 +2,7 @@
  * What a share chat lets its members cost (planning/shared-documents D9, Q11;
  * security review finding 9). Two pure deciders over the chat's one
  * `share_chat_budget` row; the reservations that read and write it in one
- * `BEGIN IMMEDIATE` are `files/budget-store.ts`.
+ * immediate transaction are `files/budget-store.ts`.
  *
  * A remote-started turn (an Always wake) is at most one a minute per chat and
  * at most the chat's daily limit (100 unless the operator set another; null is
