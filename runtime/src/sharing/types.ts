@@ -373,6 +373,9 @@ export const SHARE_NOTICE_EVENTS = [
   "joined",
   "refused",
   "member-joined",
+  // O1 (LOG.md 2026-10-26 23:20): the approval, with whether the member's instance was reached;
+  // `member-joined` waits for its first roster ack.
+  "member-approved",
   "member-left",
   "member-removed",
   "removed",

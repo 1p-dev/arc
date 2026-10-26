@@ -5,6 +5,7 @@ import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/opera
 import { answerPendingShareRequest } from "./answer.js";
 import { setShareTransportForTests } from "./client.js";
 import { mintShareLinkDigest, deriveShareToken } from "./link.js";
+import { setShareNoticeDepsForTests } from "./notices.js";
 import { receiveShareAsk } from "./requests.js";
 import { ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
 import { listShareRequests } from "./store-requests.js";
@@ -44,6 +45,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setShareTransportForTests(undefined);
+  setShareNoticeDepsForTests(null);
   delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
   env.dispose();
 });
@@ -167,6 +169,28 @@ describe("approval", () => {
     answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
     await runShareSweep(Date.now() + 60 * 60 * 1000);
     expect(calls.filter((url) => url.startsWith("https://old-member.example"))).toHaveLength(1);
+  });
+
+  it("says at approval whether the member was reached, and writes the joined line only at its first ack (O1)", async () => {
+    const notices: Array<{ event: unknown; reason?: unknown }> = [];
+    setShareNoticeDepsForTests({
+      resolveSessionId: (sessionKey) => ({ sessionId: "owner-session", canonicalKey: sessionKey }),
+      steer: (_sessionId, input) => {
+        if (input.type === "share-notice") {
+          notices.push({ event: input.data?.event, reason: input.data?.reason });
+        }
+        return true;
+      },
+    });
+    const { token } = await ownedShare();
+    const { requestId } = await askAs(token);
+    answerFor = () => new Response(JSON.stringify({ error: "unreachable" }), { status: 503 });
+    await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    expect(notices).toEqual([{ event: "member-approved", reason: expect.stringContaining("not been reached") }]);
+
+    answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    await runShareSweep(Date.now() + 60 * 60 * 1000);
+    expect(notices.map((notice) => notice.event)).toEqual(["member-approved", "member-joined"]);
   });
 
   it("refuses an answer to a request already answered", async () => {

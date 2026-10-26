@@ -155,26 +155,32 @@ async function approve(share: ShareRecord, request: ShareRequestRecord, now: num
   await signCurrentRoster(current, now);
   const signedShare = getShareByLocalId(share.localId) ?? current;
   const member = getShareRosterMember(share.localId, participantId);
-  if (member) {
-    const acked = await pushRosterTo(signedShare, member, { now, welcome: { requestId: request.requestId } });
-    if (acked) {
-      await onNewMemberAcked(signedShare, participantId, now);
-    }
-  }
+  const reached = member
+    ? await pushRosterTo(signedShare, member, { now, welcome: { requestId: request.requestId } })
+    : false;
   const answered = getShareRequest(request.requestId) ?? request;
   await lifecycleEntry(signedShare, answered, "approved", now);
   await settleShareRequestBell(signedShare);
   if (member) {
+    // O1: the approval says whether the member's instance was reached; the
+    // joined line waits for its first roster ack (`onNewMemberAcked`), which a
+    // missed push leaves to the sweep.
     await appendShareNotice({
       sessionKey: signedShare.localSessionKey,
-      event: "member-joined",
+      event: "member-approved",
       shareId: signedShare.shareId,
       shareName: signedShare.name,
       by: "operator",
       member,
-      idempotencyKey: `share-notice:${signedShare.shareId}:member-joined:${participantId}`,
+      detail: reached
+        ? "their instance has the roster"
+        : "their instance has not been reached yet; a joined line follows when it confirms",
+      idempotencyKey: `share-notice:${signedShare.shareId}:member-approved:${participantId}`,
       now,
     });
+  }
+  if (reached) {
+    await onNewMemberAcked(signedShare, participantId, now);
   }
   emitSharesChanged({ shareId: signedShare.shareId, sessionKey: signedShare.localSessionKey });
   return { ok: true, request: answered, share: signedShare };
@@ -183,13 +189,24 @@ async function approve(share: ShareRecord, request: ShareRequestRecord, now: num
 /**
  * The newcomer acked its first roster (finding 20): only now do the others
  * hear of it, its face is fetched from its roster address (finding 14), and
- * files-and-wake offers it the documents.
+ * files-and-wake offers it the documents, and the owner's chat reads that it
+ * joined (O1).
  */
 export async function onNewMemberAcked(share: ShareRecord, participantId: string, now: number): Promise<void> {
   await pushRosterToMembers(share.localId, { now, except: new Set([participantId]) });
   const member = getShareRosterMember(share.localId, participantId);
   if (member) {
     void fetchShareMemberFace(share, member);
+    await appendShareNotice({
+      sessionKey: share.localSessionKey,
+      event: "member-joined",
+      shareId: share.shareId,
+      shareName: share.name,
+      by: "operator",
+      member,
+      idempotencyKey: `share-notice:${share.shareId}:member-joined:${participantId}`,
+      now,
+    });
   }
   await shareFilesHooks().onShareMemberApproved({ shareLocalId: share.localId, participantId });
 }

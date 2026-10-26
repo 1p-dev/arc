@@ -52,6 +52,7 @@ const NOTICE_SENTENCES: Record<ShareNoticeEvent, string> = {
   joined: "Joined a share",
   refused: "The owner said no to joining a share",
   "member-joined": "A member joined the share",
+  "member-approved": "A request to join the share was approved",
   "member-left": "A member left the share",
   "member-removed": "A member was removed from the share",
   removed: "This instance was removed from the share",
