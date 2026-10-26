@@ -172,7 +172,7 @@ async function dispatch(
   }
   if (verb === "announce") {
     const body = readShareAnnounce(parsed);
-    return body.ok ? await handleAnnounceVerb(share, sender, body.value, bytes) : badBody(body.reason);
+    return body.ok ? await handleAnnounceVerb(share, sender, body.value, bytes, now) : badBody(body.reason);
   }
   if (verb === "message") {
     const body = readShareMessage(parsed);

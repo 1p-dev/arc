@@ -58,13 +58,17 @@ export async function handleAnnounceVerb(
   sender: ShareRosterMember,
   announce: ShareAnnounceBody,
   bytes: number,
+  now: number,
 ): Promise<VerbAnswer> {
   if (announce.kind === "presence") {
+    // The receiver's clock, never the sender's `at` (security code review W-5):
+    // a note dated in 2100 would otherwise hold last_active_at there for good,
+    // as the leave verb already ignores its body's `at`.
     receiveSharePresence({
       shareLocalId: share.localId,
       participantId: sender.participantId,
       turn: announce.body.turn,
-      at: announce.body.at,
+      at: now,
     });
     return { ok: true, body: { v: SHARE_WIRE_VERSION, ok: true } };
   }

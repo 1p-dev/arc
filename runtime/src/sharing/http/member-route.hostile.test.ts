@@ -365,3 +365,36 @@ describe("a member's roster number claim is believed once a minute (security cod
     expect(findShareRosterMemberByKey(row.localId, sam.keyId)).toBeTruthy();
   });
 });
+
+describe("presence is the receiver's clock (security code review W-5)", () => {
+  it("a presence note dated in the future is recorded at the receiver's clock and a later honest note moves last_active_at", async () => {
+    const jake = harness.newKeys();
+    const row = await ownedShareWith([jake]);
+    const timers: Array<() => void> = [];
+    setPresenceDepsForTests({
+      setTimer: (run) => {
+        timers.push(run);
+        return { cancel: () => {} };
+      },
+    });
+    const path = `/__a2a__/shares/${row.shareId}/announce`;
+    const note = (at: number, turn: "running" | "idle") =>
+      JSON.stringify({ v: 1, kind: "presence", turn, at, rosterNumber: 1 });
+    const settle = async () => {
+      timers.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    const year2100 = 4_102_444_800_000;
+    expect((await harness.post({ path, body: note(year2100, "running"), signer: jake })).status).toBe(200);
+    await settle();
+    const first = findShareRosterMemberByKey(row.localId, jake.keyId)?.lastActiveAt ?? null;
+    expect(first).not.toBeNull();
+    expect(first ?? year2100).toBeLessThanOrEqual(Date.now());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await harness.post({ path, body: note(Date.now(), "idle"), signer: jake })).status).toBe(200);
+    await settle();
+    const second = findShareRosterMemberByKey(row.localId, jake.keyId);
+    expect(second?.lastActiveAt ?? 0).toBeGreaterThan(first ?? year2100);
+    expect(second?.presenceTurn).toBe("idle");
+  });
+});

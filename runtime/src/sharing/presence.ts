@@ -152,7 +152,11 @@ export function startSharePresence(): () => void {
 
 const pendingIn = new Map<string, { turn: "running" | "idle"; at: number; timer: { cancel: () => void } }>();
 
-/** A member's presence note, coalesced to the newest per sender over five seconds. */
+/**
+ * A member's presence note, coalesced to the latest arrival per sender over
+ * five seconds. `at` is the receiver's clock (the member route's), so the
+ * latest arrival is the newest note and no sender-chosen instant wins the window.
+ */
 export function receiveSharePresence(params: {
   shareLocalId: string;
   participantId: string;
@@ -162,10 +166,8 @@ export function receiveSharePresence(params: {
   const key = `${params.shareLocalId}\u0000${params.participantId}`;
   const held = pendingIn.get(key);
   if (held) {
-    if (params.at >= held.at) {
-      held.turn = params.turn;
-      held.at = params.at;
-    }
+    held.turn = params.turn;
+    held.at = params.at;
     return;
   }
   const entry = {
