@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 
@@ -643,5 +643,62 @@ describe("a save and a read never follow a symlink (sharing security review, fin
     }
     const plain = await ok<{ contentBase64: string }>("workspace.files.download", { workspaceId: ws.id, path: "real.md" });
     expect(Buffer.from(plain.contentBase64, "base64").toString("utf8")).toBe("inside\n");
+  });
+});
+
+describe("a save and a read never go through a hard link (sharing security code review, FB-A1)", () => {
+  // The symlink fix above walked the components for links only, then wrote
+  // through the target's own path. A shell `ln engram/memory.md shared/<tag>/x.md`
+  // (or `ln /data/state/1p.json ...`) makes that path name the other file's
+  // inode, so Send changes truncated memory or the live config. The guarded
+  // save now refuses a name another path shares and lands its bytes by a
+  // staged rename; the guarded read refuses the same shape.
+  const refused = { error: "workspace_error", message: "Invalid workspace path." };
+
+  async function hardLinked(): Promise<{ id: string; localPath: string; outside: string }> {
+    const ws = await makeWorkspace("Hard linked");
+    writeFileSync(join(ws.localPath, "secret.md"), "inside secret\n");
+    linkSync(join(ws.localPath, "secret.md"), join(ws.localPath, "copy.md"));
+    const outside = join(directory, "state");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "1p.json"), '{"live":true}\n');
+    linkSync(join(outside, "1p.json"), join(ws.localPath, "config-copy.md"));
+    return { ...ws, outside };
+  }
+
+  it("an upload onto a hard link inside the root and one linked to a file outside the root both refuse invalid_workspace_path and leave both inodes unchanged; a download of either returns no bytes", async () => {
+    const ws = await hardLinked();
+    const bytes = Buffer.from("operator's edit\n").toString("base64");
+
+    for (const path of ["copy.md", "config-copy.md"]) {
+      const [uploaded, uploadPayload] = await call("workspace.files.upload", { workspaceId: ws.id, path, contentBase64: bytes });
+      expect(uploaded, path).toBe(false);
+      expect(uploadPayload, path).toEqual(refused);
+      const [downloaded, downloadPayload] = await call("workspace.files.download", { workspaceId: ws.id, path });
+      expect(downloaded, path).toBe(false);
+      expect(downloadPayload, path).toEqual(refused);
+    }
+    expect(readFileSync(join(ws.localPath, "secret.md"), "utf8")).toBe("inside secret\n");
+    expect(readFileSync(join(ws.localPath, "copy.md"), "utf8")).toBe("inside secret\n");
+    expect(statSync(join(ws.localPath, "copy.md")).ino).toBe(statSync(join(ws.localPath, "secret.md")).ino);
+    expect(readFileSync(join(ws.outside, "1p.json"), "utf8")).toBe('{"live":true}\n');
+    expect(statSync(join(ws.localPath, "config-copy.md")).ino).toBe(statSync(join(ws.outside, "1p.json")).ino);
+    expect(readdirSync(ws.localPath).filter((name) => name.endsWith(".writing"))).toEqual([]);
+  });
+
+  it("an upload over an ordinary file still lands, keeps the file's mode and leaves no staged file behind", async () => {
+    const ws = await makeWorkspace("Plain");
+    const file = join(ws.localPath, "notes.md");
+    writeFileSync(file, "before\n");
+    chmodSync(file, 0o640);
+    await ok("workspace.files.upload", {
+      workspaceId: ws.id,
+      path: "notes.md",
+      contentBase64: Buffer.from("after\n").toString("base64"),
+    });
+    expect(readFileSync(file, "utf8")).toBe("after\n");
+    expect(statSync(file).mode & 0o777).toBe(0o640);
+    expect(statSync(file).nlink).toBe(1);
+    expect(readdirSync(ws.localPath).filter((name) => name.startsWith("."))).toEqual([]);
   });
 });

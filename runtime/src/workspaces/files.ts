@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -1027,7 +1027,7 @@ export async function readWorkspaceFileForDownload(
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
   if (options.enforcePhysicalContainment) {
     const expectedRoot = workspacePhysicalRootIdentity(root);
-    const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+    const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot, { rejectHardlinks: true });
     const guardedStat = fsSync.statSync(safe.abs);
     if (guardedStat.size > MAX_DOWNLOAD_FILE_SIZE) {
       throw new Error("workspace_file_too_large");
@@ -1222,23 +1222,100 @@ function writeSourceByteLength(source: WorkspaceWriteSource): number {
   }
 }
 
-/**
- * Commit a write source to `abs`. Kept synchronous so it can sit inside the
- * assert-then-write window the beforeCommit path relies on.
- */
-function commitWriteSourceSync(abs: string, source: WorkspaceWriteSource, overwrite: boolean): void {
-  if (source.kind === "file") {
-    // copyFileSync streams kernel-side: O(1) memory in this process regardless
-    // of file size. The excl mode maps onto the same EEXIST contract below.
-    fsSync.copyFileSync(source.sourcePath, abs, overwrite ? 0 : fsSync.constants.COPYFILE_EXCL);
-    return;
+function lstatIfPresentSync(abs: string): fsSync.Stats | null {
+  try {
+    return fsSync.lstatSync(abs);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return null;
+    }
+    throw error;
   }
-  const payload = source.kind === "text" ? source.text : source.buffer;
-  const options = source.kind === "text" ? { encoding: "utf-8" as const } : undefined;
-  if (overwrite) {
-    fsSync.writeFileSync(abs, payload, options);
-  } else {
-    fsSync.writeFileSync(abs, payload, { ...options, flag: "wx" });
+}
+
+/** A guarded write lands only on a regular file that no other name shares. */
+function assertGuardedWriteTargetSync(existing: fsSync.Stats | null): void {
+  if (existing && (!existing.isFile() || existing.nlink > 1)) {
+    throw new Error("invalid_workspace_path");
+  }
+}
+
+/**
+ * Commit a write source for the guarded (beforeCommit) path. Kept synchronous
+ * so it sits inside the assert-then-write window that path relies on.
+ *
+ * The bytes are staged beside the target in the parent's pinned real directory
+ * and renamed into place (linked, when the target must not exist yet), and the
+ * landed inode must be the staged one. Writing through the target's own path
+ * would truncate whatever inode the name points at: a hard link to engram or
+ * the live config (sharing security code review FB-A1), or a link a racing
+ * `ln -s` swapped in after the containment check. An existing file's mode is
+ * kept.
+ */
+function commitGuardedWriteSourceSync(
+  ref: WorkspaceRef,
+  relativePath: string,
+  source: WorkspaceWriteSource,
+  overwrite: boolean,
+  expectedRoot: WorkspacePhysicalRootIdentity,
+): void {
+  const { relative } = resolveWorkspacePath(ref, relativePath);
+  if (!relative) {
+    throw new Error("invalid_workspace_path");
+  }
+  const parentRelative = path.dirname(relative);
+  const expectedParent = resolveSafeExistingWorkspaceDirectorySync(
+    ref,
+    parentRelative === "." ? undefined : parentRelative,
+    expectedRoot,
+  ).identity;
+  const basename = path.basename(relative);
+  const existing = lstatIfPresentSync(path.join(expectedParent.realPath, basename));
+  assertGuardedWriteTargetSync(existing);
+  if (existing && !overwrite) {
+    throw new Error("workspace_file_exists");
+  }
+  const staged = path.join(expectedParent.realPath, `.${basename}.${process.pid}.${randomUUID()}.writing`);
+  try {
+    if (source.kind === "file") {
+      // copyFileSync streams kernel-side: O(1) memory in this process
+      // regardless of file size.
+      fsSync.copyFileSync(source.sourcePath, staged, fsSync.constants.COPYFILE_EXCL);
+    } else if (source.kind === "text") {
+      fsSync.writeFileSync(staged, source.text, { encoding: "utf-8", flag: "wx" });
+    } else {
+      fsSync.writeFileSync(staged, source.buffer, { flag: "wx" });
+    }
+    if (existing) {
+      fsSync.chmodSync(staged, existing.mode & 0o7777);
+    }
+    const stagedStat = fsSync.lstatSync(staged);
+    const commitTarget = resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
+    assertGuardedWriteTargetSync(lstatIfPresentSync(commitTarget));
+    if (overwrite) {
+      fsSync.renameSync(staged, commitTarget);
+    } else {
+      try {
+        fsSync.linkSync(staged, commitTarget);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          throw new Error("workspace_file_exists", { cause: error });
+        }
+        throw error;
+      }
+    }
+    const landed = fsSync.lstatSync(commitTarget);
+    if (!landed.isFile() || landed.dev !== stagedStat.dev || landed.ino !== stagedStat.ino) {
+      throw new Error("workspace_upload_commit_mismatch");
+    }
+  } finally {
+    // Gone after a rename; still there after a link or a failure. Unlinking
+    // never follows a link, so a name swapped in here is all it removes.
+    try {
+      fsSync.unlinkSync(staged);
+    } catch {
+      // Already moved into place, or never created.
+    }
   }
 }
 
@@ -1286,14 +1363,7 @@ async function writeWorkspaceFileFromRaw(
       rejectSymlinks: true,
       expectedRoot,
     });
-    try {
-      commitWriteSourceSync(abs, source, overwrite);
-    } catch (error) {
-      if (!overwrite && (error as NodeJS.ErrnoException).code === "EEXIST") {
-        throw new Error("workspace_file_exists", { cause: error });
-      }
-      throw error;
-    }
+    commitGuardedWriteSourceSync(ref, relativePath, source, overwrite, expectedRoot);
     const stat = fsSync.statSync(abs);
     return {
       root,
@@ -1746,6 +1816,7 @@ function resolveSafeExistingWorkspaceFileSync(
   ref: WorkspaceRef,
   relativePath: string,
   expectedRoot?: WorkspacePhysicalRootIdentity,
+  options: { rejectHardlinks?: boolean } = {},
 ): { root: string; rootReal: string; abs: string; relative: string } {
   const resolved = resolveWorkspacePath(ref, relativePath);
   assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
@@ -1759,6 +1830,12 @@ function resolveSafeExistingWorkspaceFileSync(
   }
   if (!stat.isFile()) {
     throw new Error("workspace_path_not_file");
+  }
+  // A reader of the bytes refuses a name another path shares: a hard link
+  // reads a file outside the root through a path inside it (FB-A1). Delete
+  // and move change only the name, so they do not ask.
+  if (options.rejectHardlinks && stat.nlink > 1) {
+    throw new Error("invalid_workspace_path");
   }
   const fileReal = fsSync.realpathSync(resolved.abs);
   if (!resolvedPathIsWithin(rootReal, fileReal)) {
