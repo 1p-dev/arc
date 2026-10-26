@@ -269,6 +269,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
   "user-prompt", // -> removed 2026-10-08: the tool is retired; cards replace it (ui-cards DECISIONS 48)
   "claw-code", // -> removed 2026-10-16 with the `claw` CLI (unmaintained upstream); coding-router covers coding work
+  "agent-sharing", // -> sharing, which also covers shares of files (planning/shared-documents, 2026-10-26)
 ];
 
 /**

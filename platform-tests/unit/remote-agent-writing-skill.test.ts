@@ -49,7 +49,7 @@ const skillPath = "runtime/assets/skills/remote-agent-writing/SKILL.md";
 const skill = read(skillPath);
 const router = read("runtime/assets/skill-data/nano-common-router/SKILL.md");
 const delegate = read("runtime/assets/skills/delegate/SKILL.md");
-const sharing = read("runtime/assets/skills/agent-sharing/SKILL.md");
+const sharing = read("runtime/assets/skills/sharing/SKILL.md");
 const connections = read("runtime/assets/skill-data/ui-sharing/SKILL.md");
 
 describe("the remote-agent-writing skill", () => {
@@ -174,7 +174,7 @@ describe("the remote-agent-writing skill", () => {
 
   it("names no skill, because a jailed agent carries it and can load none", () => {
     const body = skill.slice(skill.indexOf("\n---", 4));
-    expect(body).not.toMatch(/skills_load|`agent-sharing`|`delegate`/);
+    expect(body).not.toMatch(/skills_load|`sharing`|`agent-sharing`|`delegate`/);
   });
 
   it("stays short enough to sit in every turn of a hosted chat", () => {

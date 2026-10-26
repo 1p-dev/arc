@@ -171,8 +171,8 @@ describe("the runtime's copy of the page's addresses", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/["'`(]\/admin\/agent-sharing/);
   });
 
-  it("the agent-sharing skill names only addresses that are tabs", () => {
-    const named = namedRoutes(readFileSync("../runtime/assets/skills/agent-sharing/SKILL.md", "utf8"));
+  it("the sharing skill names only addresses that are tabs", () => {
+    const named = namedRoutes(readFileSync("../runtime/assets/skills/sharing/SKILL.md", "utf8"));
     expect(named).toContain("/admin/agent-sharing/requests");
     expect(named.filter((route) => !routes.includes(route))).toEqual([]);
   });
