@@ -4,6 +4,7 @@ import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { answerPendingShareRequest } from "./answer.js";
 import { setShareTransportForTests } from "./client.js";
+import { settleShareDeliveries } from "./deliveries.js";
 import { mintShareLinkDigest, deriveShareToken } from "./link.js";
 import { setShareNoticeDepsForTests } from "./notices.js";
 import { receiveShareAsk } from "./requests.js";
@@ -129,6 +130,7 @@ describe("approval", () => {
     expect(calls).toEqual([]);
     const answered = await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
     expect(answered.ok).toBe(true);
+    await settleShareDeliveries();
     const roster = listShareRoster(share.localId);
     expect(roster.filter((member) => member.keyId === keys.keyId)).toHaveLength(1);
     expect(calls).toEqual([`https://joiner.example/__a2a__/shares/${share.shareId}/roster`]);
@@ -164,6 +166,7 @@ describe("approval", () => {
         ? new Response(JSON.stringify({ error: "unreachable" }), { status: 503 })
         : new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
     await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    await settleShareDeliveries();
     expect(calls.filter((url) => url.startsWith("https://old-member.example"))).toEqual([]);
 
     answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
@@ -186,6 +189,7 @@ describe("approval", () => {
     const { requestId } = await askAs(token);
     answerFor = () => new Response(JSON.stringify({ error: "unreachable" }), { status: 503 });
     await answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() });
+    await settleShareDeliveries();
     expect(notices).toEqual([{ event: "member-approved", reason: expect.stringContaining("not been reached") }]);
 
     answerFor = () => new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
@@ -216,6 +220,7 @@ describe("a refusal is best effort", () => {
     const { requestId } = await askAs(token);
     answerFor = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
     await answerPendingShareRequest({ requestId, answer: "refuse", now: Date.now() });
+    await settleShareDeliveries();
     expect(calls).toHaveLength(1);
     await runShareSweep(Date.now());
     expect(calls).toHaveLength(2);

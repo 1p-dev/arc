@@ -3,21 +3,27 @@
  * signed verb to a roster member, each through the A2A signed fetch over the
  * outbound guard with this instance's one identity.
  *
- * `personApprovedOrigin` is the two-instance test mode and nothing else (Q27,
- * S1): every share call, `shares.join` included, goes to a public origin, and
- * a pasted link is a person's paste of a STRANGER's address, which is not the
- * same as a person vouching for a private one. A verb goes only to a member on
- * the roster this side holds, of a share that is live here, at the roster's
+ * Every share call is person-approved with the local network's reach
+ * (`shareOutboundDestination`; LOG.md, the rulings of 2026-10-26 22:50 and
+ * 23:20, amending Q27): a person pasted the link, a person approved the join,
+ * and two instances behind one router reach each other by a public name that
+ * resolves inward. Loopback, link-local and the special-use ranges stay
+ * refused outside the two-instance test. A verb goes only to a member on the
+ * roster this side holds, of a share that is live here, at the roster's
  * address: "the share is live here and the recipient is on the roster" is the
  * check that stands where `assertGrantUsable` does for a paired peer.
+ *
+ * A roster, a refusal and a leave are the detached sender's calls
+ * (`deliveries.ts`) and take the pairing call's ten seconds.
  */
 
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps } from "../a2a/outbound-fetch.js";
 import { createA2aSignedFetch } from "../a2a/signed-fetch.js";
-import { isA2aTwoInstanceTestMode } from "../a2a/two-instance-test-mode.js";
 import { A2A_REFUSAL_HEADER } from "../canon/wire-headers.js";
+import type { LookupFn } from "../infra/net/ssrf.js";
 import { shareAskUrl } from "./link.js";
+import { shareOutboundDestination, shareStrangerDestination } from "./outbound-destination.js";
 import { getShareRosterMember } from "./store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "./store-rows.js";
 import { getShareByLocalId } from "./store.js";
@@ -39,6 +45,17 @@ export function setShareTransportForTests(
   transportForTests = transport;
 }
 
+/**
+ * For tests: DNS and the socket underneath the REAL guard, so a test can prove
+ * which addresses a share call may reach. Both go into the guard, which still
+ * checks every answer and pins the connection. Never set in production.
+ */
+let guardStubsForTests: { lookupFn: LookupFn; fetchImpl: typeof fetch } | undefined;
+
+export function setShareGuardStubsForTests(stubs: { lookupFn: LookupFn; fetchImpl: typeof fetch } | undefined): void {
+  guardStubsForTests = stubs;
+}
+
 export function shareMemberUrl(address: string, shareId: string, verb: ShareMemberVerb): string {
   return `${address}${SHARE_MEMBER_PATH_PREFIX}${shareId}/${verb}`;
 }
@@ -54,12 +71,17 @@ async function readBody(response: Response): Promise<Record<string, unknown> | u
   }
 }
 
-/** One signed POST of a JSON body to `url`, which must sit under `origin`. */
+/**
+ * One signed POST of a JSON body to `url`, which must sit under `origin`.
+ * `personApproved` false is an address no person vouched for (a refused
+ * asker's): it stays outside the LAN reach.
+ */
 export async function postSignedShareJson(params: {
   origin: string;
   url: string;
   body: unknown;
   caps: A2aOutboundCaps;
+  personApproved?: boolean;
 }): Promise<ShareWireResult> {
   const identity = loadA2aInstanceIdentity();
   if (!identity.ok) {
@@ -72,8 +94,12 @@ export async function postSignedShareJson(params: {
     } else {
       const signedFetch = createA2aSignedFetch({
         identity: identity.identity,
-        destination: { origin: params.origin, personApprovedOrigin: isA2aTwoInstanceTestMode() },
+        destination:
+          params.personApproved === false
+            ? shareStrangerDestination(params.origin)
+            : shareOutboundDestination(params.origin),
         caps: params.caps,
+        ...guardStubsForTests,
       });
       response = await signedFetch(params.url, {
         method: "POST",
@@ -114,21 +140,28 @@ export async function postShareAsk(params: { origin: string; token: string; body
 }
 
 function capsFor(verb: ShareMemberVerb): A2aOutboundCaps {
-  return verb === "roster" ? A2A_OUTBOUND_CAPS.pairing : A2A_OUTBOUND_CAPS.unary;
+  // The detached sender's calls (a roster, a refusal, a leave) are bounded by the pairing call's ten seconds.
+  return verb === "roster" || verb === "leave" ? A2A_OUTBOUND_CAPS.pairing : A2A_OUTBOUND_CAPS.unary;
 }
 
-/** A verb to an address this side chose from its own rows (the owner's address, a refused asker's). */
+/**
+ * A verb to an address this side chose from its own rows: the owner's address
+ * or a removed member's, which a person vouched for, or a refused asker's,
+ * which no person did (`personApproved: false`, outside the LAN reach).
+ */
 export async function postShareVerbToAddress(params: {
   address: string;
   shareId: string;
   verb: ShareMemberVerb;
   body: unknown;
+  personApproved?: boolean;
 }): Promise<ShareWireResult> {
   return await postSignedShareJson({
     origin: params.address,
     url: shareMemberUrl(params.address, params.shareId, params.verb),
     body: params.body,
     caps: capsFor(params.verb),
+    ...(params.personApproved === false ? { personApproved: false } : {}),
   });
 }
 

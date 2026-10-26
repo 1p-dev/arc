@@ -51,6 +51,25 @@ export function findShareRequestByKey(params: {
   return row ? rowToShareRequest(row) : null;
 }
 
+/**
+ * The approved request that put this participant on the roster: its id is the
+ * welcome the newcomer's first roster carries, without which a member still
+ * `asked` refuses that roster (`verbs.ts`), whoever sends it, the approval's
+ * own push or the sweep's retry.
+ */
+export function findApprovedShareRequestForParticipant(
+  shareLocalId: string,
+  participantId: string,
+): ShareRequestRecord | null {
+  const row = db()
+    .prepare(
+      `SELECT * FROM share_requests WHERE share_local_id = ? AND participant_id = ? AND state = 'approved'
+        ORDER BY answered_at DESC LIMIT 1`,
+    )
+    .get(shareLocalId, participantId) as Row | undefined;
+  return row ? rowToShareRequest(row) : null;
+}
+
 export function countPendingShareRequests(shareLocalId: string, clientAddress?: string): number {
   const row = (
     clientAddress === undefined

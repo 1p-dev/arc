@@ -7,11 +7,12 @@
 
 import { getA2aOpenPublicationByShareId } from "../a2a/open/store.js";
 import { classifyShareUpdate, expiryFromDays, type ShareUpdatePatch } from "./decide.js";
+import { startShareDeliveries } from "./deliveries.js";
 import { emitSharesChanged } from "./events.js";
 import { appendShareNotice } from "./notices.js";
 import { publishShareRoster } from "./roster-push.js";
 import { listShareDocuments, setShareDocumentStateInTransaction } from "./store-documents.js";
-import { bumpRosterNumberInTransaction } from "./store-roster.js";
+import { bumpRosterNumberInTransaction, markRosterPushDueInTransaction } from "./store-roster.js";
 import type { ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
 import type { ShareRefusal } from "./types.js";
@@ -61,6 +62,7 @@ export async function applyOwnedShareUpdate(
     rosterMoves = changed.length > 0 || expiresAt !== undefined || (name !== undefined && name !== share.name);
     if (rosterMoves) {
       bumpRosterNumberInTransaction(database, share.localId, now);
+      markRosterPushDueInTransaction(database, share.localId, null, now);
     }
   });
   const updated =
@@ -76,6 +78,10 @@ export async function applyOwnedShareUpdate(
       idempotencyKey: `share-notice:${share.shareId}:${updated.rosterNumber}:${doc.filename}:${doc.state}`,
       now,
     });
+  }
+  if (rosterMoves) {
+    // The members hear through the detached sender; this returns first (LOG.md 2026-10-26 22:50, rule three).
+    startShareDeliveries(share.localId, now);
   }
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey });
   return { ok: true, share: updated };

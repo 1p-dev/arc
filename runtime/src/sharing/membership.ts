@@ -2,25 +2,36 @@
  * The narrowing acts: rotate the link, end or expire a share, remove a member,
  * leave, and the owner taking a member's leave (lanes/core.md "Flows"; findings
  * 3, 19, 21, 25). Each writes in one transaction, moves the roster when the
- * roster changed, pushes it (to the removed member too, so its side ends),
- * writes its notice with who acted, calls the files-and-wake hook and emits.
+ * roster changed and records the push owed to every member, writes its notice
+ * with who acted, calls the files-and-wake hook, emits, and starts the
+ * detached sender (`deliveries.ts`), which makes the calls (the removed member
+ * is told too, so its side ends). None of them waits for another instance
+ * (LOG.md, the ruling of 2026-10-26 22:50, rule three): the share tool calls
+ * them from inside a turn.
  */
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { cancelShareRequestBell } from "./bell.js";
-import { postShareVerbToAddress } from "./client.js";
-import { nextPushAt } from "./decide.js";
+import { startShareDeliveries, tellRemovedShareMember } from "./deliveries.js";
 import { emitSharesChanged } from "./events.js";
 import { shareFilesHooks } from "./files-hooks.js";
 import { mintShareLinkDigest } from "./link.js";
 import { appendShareNotice, appendShareRequestEntry } from "./notices.js";
 import { requestEntryAsker } from "./requests.js";
-import { pushRosterToMembers, signCurrentRoster } from "./roster-push.js";
+import { signCurrentRoster } from "./roster-push.js";
 import { expirePendingShareRequestsInTransaction, getShareRequest } from "./store-requests.js";
-import { bumpRosterNumberInTransaction, deleteRosterRowInTransaction, getShareRosterMember } from "./store-roster.js";
+import {
+  bumpRosterNumberInTransaction,
+  deleteRosterRowInTransaction,
+  getShareRosterMember,
+  markRosterPushDueInTransaction,
+} from "./store-roster.js";
 import type { ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
-import { SHARE_LEAVE_GIVE_UP_MS, SHARE_WIRE_VERSION, type ShareNoticeBy, type ShareRefusal } from "./types.js";
+import type { ShareNoticeBy, ShareRefusal } from "./types.js";
+
+// Named in LOG.md's core surface as membership.ts's; it lives with the sender now.
+export { deliverOwedLeave } from "./deliveries.js";
 
 const log = createSubsystemLogger("sharing");
 
@@ -108,13 +119,16 @@ export async function closeOwnedShare(
   const expired = await runShareTransaction((database) => {
     updateShareInTransaction(database, share.localId, { state, endedAt: now }, now);
     bumpRosterNumberInTransaction(database, share.localId, now);
+    if (share.kind === "files") {
+      // The final roster is owed to everyone; the `chat` kind has none (U9).
+      markRosterPushDueInTransaction(database, share.localId, null, now);
+    }
     return expirePendingShareRequestsInTransaction(database, share.localId, now);
   });
   await closeExpiredRequests(share, expired, now);
   const closed = getShareByLocalId(share.localId) ?? share;
   if (closed.kind === "files") {
     await signCurrentRoster(closed, now);
-    await pushRosterToMembers(closed.localId, { now });
   }
   await appendShareNotice({
     sessionKey: share.localSessionKey,
@@ -126,6 +140,9 @@ export async function closeOwnedShare(
     now,
   });
   await shareFilesHooks().onShareEnded({ shareLocalId: share.localId });
+  if (closed.kind === "files") {
+    startShareDeliveries(share.localId, now);
+  }
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey });
   return { ok: true, share: getShareByLocalId(share.localId) ?? closed };
 }
@@ -148,18 +165,13 @@ async function dropMember(
   await runShareTransaction((database) => {
     deleteRosterRowInTransaction(database, share.localId, participantId);
     bumpRosterNumberInTransaction(database, share.localId, now);
+    markRosterPushDueInTransaction(database, share.localId, null, now);
   });
   const updated = getShareByLocalId(share.localId) ?? share;
   const signed = await signCurrentRoster(updated, now);
-  await pushRosterToMembers(updated.localId, { now });
   if (event === "member-removed" && signed) {
     // The removed member is off the roster, so it is told at the address it had, once.
-    await postShareVerbToAddress({
-      address: member.address,
-      shareId: share.shareId,
-      verb: "roster",
-      body: { v: SHARE_WIRE_VERSION, kind: "roster", roster: signed },
-    });
+    tellRemovedShareMember({ address: member.address, shareId: share.shareId, signed });
   }
   await appendShareNotice({
     sessionKey: share.localSessionKey,
@@ -172,6 +184,7 @@ async function dropMember(
     now,
   });
   await shareFilesHooks().onShareMemberGone({ shareLocalId: share.localId, participantId, senderKey: member.keyId });
+  startShareDeliveries(share.localId, now);
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey });
   return { ok: true, share: getShareByLocalId(share.localId) ?? updated };
 }
@@ -196,31 +209,6 @@ export async function receiveShareLeave(share: ShareRecord, participantId: strin
   }
 }
 
-/** Try the owed leave once more; settled on an answer or after seven days. */
-export async function deliverOwedLeave(share: ShareRecord, now: number): Promise<void> {
-  const result = await postShareVerbToAddress({
-    address: share.ownerAddress,
-    shareId: share.shareId,
-    verb: "leave",
-    body: { v: SHARE_WIRE_VERSION, at: now },
-  });
-  const settled =
-    result.ok || result.reason === "not_on_roster" || now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS;
-  await runShareTransaction((database) =>
-    updateShareInTransaction(
-      database,
-      share.localId,
-      settled
-        ? { leaveSettledAt: now, leaveNextAt: null, leaveAttempts: share.leaveAttempts + 1 }
-        : { leaveAttempts: share.leaveAttempts + 1, leaveNextAt: nextPushAt(share.leaveAttempts, now) },
-      now,
-    ),
-  );
-  if (!result.ok && settled) {
-    log.info(`evt=share-leave-given-up share=${share.shareId}`);
-  }
-}
-
 /** Leave a share this instance is a member of; the owner is told, and the tell is owed until it lands. */
 export async function leaveMemberShare(
   share: ShareRecord,
@@ -238,9 +226,6 @@ export async function leaveMemberShare(
     updateShareInTransaction(database, share.localId, { state: "left", endedAt: now, leaveNextAt: now }, now),
   );
   const left = getShareByLocalId(share.localId) ?? share;
-  if (!wasAsked) {
-    await deliverOwedLeave(left, now);
-  }
   await appendShareNotice({
     sessionKey: share.localSessionKey ?? share.askedFromSessionKey,
     event: "left",
@@ -251,6 +236,10 @@ export async function leaveMemberShare(
     now,
   });
   await shareFilesHooks().onShareEnded({ shareLocalId: share.localId });
+  if (!wasAsked) {
+    // The owner is told by the sender; an ask nobody answered has no owner to tell yet.
+    startShareDeliveries(share.localId, now);
+  }
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey ?? share.askedFromSessionKey });
   return { ok: true, share: getShareByLocalId(share.localId) ?? left };
 }

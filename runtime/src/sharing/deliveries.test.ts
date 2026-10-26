@@ -1,0 +1,258 @@
+/**
+ * No tool call or RPC awaits a push to another instance (planning/shared-
+ * documents/LOG.md, the ruling of 2026-10-26 22:50, rule three).
+ *
+ * Every case plays the other instance with a transport that never answers on
+ * its own, which is what a slow or hung peer is. Each act must come back while
+ * that call is still open, with what it owes recorded; the sweep then delivers
+ * it once the peer answers.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
+import { loadA2aInstanceIdentity } from "../a2a/identity.js";
+import { answerPendingShareRequest } from "./answer.js";
+import { setShareTransportForTests } from "./client.js";
+import { settleShareDeliveries } from "./deliveries.js";
+import { deriveShareToken, mintShareLinkDigest } from "./link.js";
+import { closeOwnedShare, leaveMemberShare, removeOwnedShareMember, rotateOwnedShareLink } from "./membership.js";
+import { setShareNoticeDepsForTests } from "./notices.js";
+import { applyOwnedShareUpdate } from "./owner-update.js";
+import { receiveShareAsk } from "./requests.js";
+import { memberShareRow, ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
+import { getShareRequest } from "./store-requests.js";
+import { listShareRoster } from "./store-roster.js";
+import { getShareByLocalId, insertShare } from "./store.js";
+import { runShareSweep } from "./sweep.js";
+
+vi.mock("../channels/operator/registry.js", () => ({
+  askOperator: vi.fn(async () => ({
+    requestId: "bell",
+    token: "t",
+    notifiedChannels: [],
+    failedChannels: [],
+    deduplicated: false,
+  })),
+  cancelOperatorRequestByDedupeKey: vi.fn(async () => ({ ok: true })),
+}));
+
+const HOUR = 60 * 60 * 1000;
+let env: A2aTestEnvironment;
+/** Calls the peer has not answered yet, released by the case. */
+let held: Array<{ url: string; answer: (response: Response) => void }>;
+let reachable: boolean;
+let calls: string[];
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("sharing-deliveries-");
+  process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL = "https://owner.example";
+  held = [];
+  calls = [];
+  reachable = false;
+  setShareTransportForTests(async ({ url }) => {
+    calls.push(url);
+    if (reachable) {
+      return new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    }
+    return await new Promise<Response>((answer) => held.push({ url, answer }));
+  });
+  setShareNoticeDepsForTests({
+    resolveSessionId: (sessionKey) => ({ sessionId: "owner-session", canonicalKey: sessionKey }),
+    steer: () => true,
+  });
+});
+
+afterEach(async () => {
+  releaseHeld();
+  await settleShareDeliveries();
+  setShareTransportForTests(undefined);
+  setShareNoticeDepsForTests(null);
+  delete process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL;
+  env.dispose();
+});
+
+function releaseHeld(): void {
+  for (const call of held.splice(0)) {
+    call.answer(new Response(JSON.stringify({ error: "unreachable" }), { status: 503 }));
+  }
+}
+
+/** Rejects instead of hanging, so a regression fails with a reason. */
+function within<T>(work: Promise<T>, ms = 2_000): Promise<T> {
+  return Promise.race([
+    work,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms)),
+  ]);
+}
+
+async function ownedWithMembers(count: number) {
+  const identity = loadA2aInstanceIdentity();
+  if (!identity.ok) {
+    throw new Error("no identity");
+  }
+  const ownerPid = shareUuid();
+  const row = ownerShareRow({
+    ownerKeyId: identity.identity.keyId,
+    ownerPublicKey: identity.identity.publicKey,
+    ownerParticipantId: ownerPid,
+    selfParticipantId: ownerPid,
+  });
+  const members = Array.from({ length: count }, (_, index) =>
+    rosterRow({ address: `https://member-${index}.example` }),
+  );
+  await insertShare({ ...row, linkDigest: mintShareLinkDigest(row.shareId, 0) }, [
+    rosterRow({
+      participantId: ownerPid,
+      keyId: identity.identity.keyId,
+      publicKey: identity.identity.publicKey,
+      isOwner: true,
+      isSelf: true,
+    }),
+    ...members,
+  ]);
+  const share = getShareByLocalId(row.localId);
+  if (!share) {
+    throw new Error("no share");
+  }
+  return { share, members };
+}
+
+/** Every member but the owner has acked the share's current roster number. */
+function everyMemberHasTheRoster(shareLocalId: string): boolean {
+  const number = getShareByLocalId(shareLocalId)?.rosterNumber ?? -1;
+  return listShareRoster(shareLocalId)
+    .filter((member) => !member.isSelf)
+    .every((member) => member.ackedRosterNumber >= number);
+}
+
+/** The peer comes back an hour later and the sweep runs. */
+async function peerReturnsAndSweepRuns(): Promise<void> {
+  releaseHeld();
+  await settleShareDeliveries();
+  reachable = true;
+  await runShareSweep(Date.now() + HOUR);
+}
+
+describe("a narrowing act returns before the other instance answers, and the sweep delivers what it owes", () => {
+  it("ends a share while the final roster's push is still open", async () => {
+    const { share } = await ownedWithMembers(2);
+    const ended = await within(closeOwnedShare(share, "ended", "agent", Date.now()));
+    expect(ended).toMatchObject({ ok: true, share: { state: "ended" } });
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    expect(everyMemberHasTheRoster(share.localId)).toBe(false);
+    await peerReturnsAndSweepRuns();
+    expect(everyMemberHasTheRoster(share.localId)).toBe(true);
+  });
+
+  it("removes a member while the remaining member's push and the removed one's tell are still open", async () => {
+    const { share, members } = await ownedWithMembers(2);
+    const [gone, stays] = members;
+    if (!gone || !stays) {
+      throw new Error("no members");
+    }
+    const removed = await within(removeOwnedShareMember(share, gone.participantId, "agent", Date.now()));
+    expect(removed).toMatchObject({ ok: true });
+    await vi.waitFor(() =>
+      expect(held.map((call) => new URL(call.url).host).toSorted()).toEqual(["member-0.example", "member-1.example"]),
+    );
+    await peerReturnsAndSweepRuns();
+    expect(listShareRoster(share.localId).map((member) => member.participantId)).not.toContain(gone.participantId);
+    expect(everyMemberHasTheRoster(share.localId)).toBe(true);
+  });
+
+  it("changes a share's name while the members' pushes are still open", async () => {
+    const { share } = await ownedWithMembers(1);
+    const updated = await within(applyOwnedShareUpdate(share, { name: "Contract" }, "agent", Date.now()));
+    expect(updated).toMatchObject({ ok: true, share: { name: "Contract" } });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await peerReturnsAndSweepRuns();
+    expect(everyMemberHasTheRoster(share.localId)).toBe(true);
+  });
+
+  it("rotates the link with no call to another instance at all", async () => {
+    const { share } = await ownedWithMembers(1);
+    await expect(within(rotateOwnedShareLink(share, "agent", Date.now()))).resolves.toMatchObject({ ok: true });
+    await settleShareDeliveries();
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves a share while the owner's tell is still open, and the sweep settles the leave", async () => {
+    const ownerPid = shareUuid();
+    const row = memberShareRow({
+      state: "active",
+      ownerParticipantId: ownerPid,
+      localSessionKey: "agent:general:dashboard:share-chat",
+    });
+    await insertShare(row, [rosterRow({ participantId: ownerPid, isOwner: true, address: "https://owner.example" })]);
+    const share = getShareByLocalId(row.localId);
+    if (!share) {
+      throw new Error("no share");
+    }
+    await expect(within(leaveMemberShare(share, "agent", Date.now()))).resolves.toMatchObject({
+      ok: true,
+      share: { state: "left" },
+    });
+    await vi.waitFor(() =>
+      expect(held.map((call) => call.url)).toEqual([`https://owner.example/__a2a__/shares/${share.shareId}/leave`]),
+    );
+    expect(getShareByLocalId(row.localId)?.leaveSettledAt).toBeNull();
+    await peerReturnsAndSweepRuns();
+    expect(getShareByLocalId(row.localId)?.leaveSettledAt).not.toBeNull();
+  });
+});
+
+describe("an answer to a join request returns before the asker's instance answers", () => {
+  async function pendingRequest() {
+    const { share } = await ownedWithMembers(0);
+    const keys = createA2aTestKeys();
+    const outcome = await receiveShareAsk({
+      token: deriveShareToken(share.shareId, 0) ?? "", // secret-scan-ok: derived in the test, not a literal
+      askerKeyId: keys.keyId,
+      body: {
+        v: 1,
+        publicKey: keys.publicKey,
+        address: "https://joiner.example",
+        profile: { displayName: "Jake", installation: "Horizon" },
+        agent: { name: "Mai" },
+        claimedSender: null,
+      },
+      clientAddress: "203.0.113.9",
+      now: Date.now(),
+    });
+    if (outcome.kind !== "real") {
+      throw new Error("decoyed");
+    }
+    return { share, requestId: outcome.requestId };
+  }
+
+  it("approves while the newcomer's first roster is still open, and the sweep's retry carries the welcome", async () => {
+    const { share, requestId } = await pendingRequest();
+    await expect(
+      within(answerPendingShareRequest({ requestId, answer: "approve", now: Date.now() })),
+    ).resolves.toMatchObject({ ok: true, request: { state: "approved" } });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    const bodies: unknown[] = [];
+    setShareTransportForTests(async ({ url, body }) => {
+      calls.push(url);
+      bodies.push(body);
+      return new Response(JSON.stringify({ v: 1, ok: true, accepted: 1_000 }), { status: 200 });
+    });
+    releaseHeld();
+    await settleShareDeliveries();
+    await runShareSweep(Date.now() + HOUR);
+    expect(everyMemberHasTheRoster(share.localId)).toBe(true);
+    // A newcomer still `asked` takes its first roster only with its welcome (verbs.ts).
+    expect(bodies[0]).toMatchObject({ kind: "roster", welcome: { requestId } });
+  });
+
+  it("refuses while the refusal's delivery is still open, and the sweep makes the last attempt", async () => {
+    const { requestId } = await pendingRequest();
+    await expect(
+      within(answerPendingShareRequest({ requestId, answer: "refuse", now: Date.now() })),
+    ).resolves.toMatchObject({ ok: true, request: { state: "refused" } });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await peerReturnsAndSweepRuns();
+    expect(getShareRequest(requestId)).toMatchObject({ refusalAttempts: 2 });
+    expect(getShareRequest(requestId)?.refusalSettledAt).not.toBeNull();
+  });
+});

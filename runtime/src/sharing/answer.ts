@@ -3,25 +3,26 @@
  *
  * Approve: one write takes the request, puts the asker on the roster under a
  * fresh participant id no row of the share has held, and moves the roster
- * number; then the roster goes to the newcomer alone with its welcome, and
- * only once it acks do the others hear of it, its face get fetched and
+ * number; then the roster is owed to the newcomer alone, with its welcome,
+ * and only once it acks do the others hear of it, its face get fetched and
  * files-and-wake offer it the documents. Refuse: the request stays as the
- * sticky record for that key and link generation, and one refusal goes to the
- * asker's address now and one more at the next sweep, then nothing.
+ * sticky record for that key and link generation, and one refusal is owed to
+ * the asker's address now and one more at the next sweep, then nothing.
+ *
+ * Neither answer waits for the other instance (LOG.md, the ruling of
+ * 2026-10-26 22:50, rule three): the answer writes its state and starts the
+ * detached sender (`deliveries.ts`), which makes the calls.
  */
 
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { createSubsystemLogger } from "../logging/subsystem.js";
-import { postShareVerbToAddress } from "./client.js";
 import { isShareLive } from "./decide.js";
+import { startShareDeliveries } from "./deliveries.js";
 import { emitSharesChanged } from "./events.js";
-import { fetchShareMemberFace } from "./faces.js";
-import { shareFilesHooks } from "./files-hooks.js";
 import { appendShareNotice, appendShareRequestEntry } from "./notices.js";
 import { requestEntryAsker, settleShareRequestBell } from "./requests.js";
-import { pushRosterTo, pushRosterToMembers, signCurrentRoster } from "./roster-push.js";
-import { answerShareRequestInTransaction, getShareRequest, recordShareRefusalAttempt } from "./store-requests.js";
+import { signCurrentRoster } from "./roster-push.js";
+import { answerShareRequestInTransaction, getShareRequest } from "./store-requests.js";
 import {
   bumpRosterNumberInTransaction,
   getShareRosterMember,
@@ -31,9 +32,10 @@ import {
 } from "./store-roster.js";
 import type { ShareRecord, ShareRequestRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction } from "./store.js";
-import { SHARE_MAX_MEMBERS, SHARE_WIRE_VERSION, type ShareRefusal, type ShareRequestEntryEvent } from "./types.js";
+import { SHARE_MAX_MEMBERS, type ShareRefusal, type ShareRequestEntryEvent } from "./types.js";
 
-const log = createSubsystemLogger("sharing");
+// Named in LOG.md's core surface as answer.ts's; they live with the sender now.
+export { deliverShareRefusal, onNewMemberAcked } from "./deliveries.js";
 
 export type ShareAnswerResult = { ok: true; request: ShareRequestRecord; share: ShareRecord } | ShareRefusal;
 
@@ -78,25 +80,6 @@ async function lifecycleEntry(
     },
     now,
   });
-}
-
-/** Send one refusal to the asker's address; settled on success or on the last attempt. */
-export async function deliverShareRefusal(
-  share: ShareRecord,
-  request: ShareRequestRecord,
-  now: number,
-  lastAttempt: boolean,
-) {
-  const result = await postShareVerbToAddress({
-    address: request.askerAddress,
-    shareId: share.shareId,
-    verb: "roster",
-    body: { v: SHARE_WIRE_VERSION, kind: "refused", requestId: request.requestId },
-  });
-  await recordShareRefusalAttempt(request.requestId, { settled: result.ok || lastAttempt, now });
-  if (!result.ok && lastAttempt) {
-    log.info(`evt=share-refusal-given-up share=${share.shareId}`);
-  }
 }
 
 /** Approve or refuse a pending request. The caller has checked the person (`requirePerson`). */
@@ -155,16 +138,13 @@ async function approve(share: ShareRecord, request: ShareRequestRecord, now: num
   await signCurrentRoster(current, now);
   const signedShare = getShareByLocalId(share.localId) ?? current;
   const member = getShareRosterMember(share.localId, participantId);
-  const reached = member
-    ? await pushRosterTo(signedShare, member, { now, welcome: { requestId: request.requestId } })
-    : false;
   const answered = getShareRequest(request.requestId) ?? request;
   await lifecycleEntry(signedShare, answered, "approved", now);
   await settleShareRequestBell(signedShare);
   if (member) {
-    // O1: the approval says whether the member's instance was reached; the
-    // joined line waits for its first roster ack (`onNewMemberAcked`), which a
-    // missed push leaves to the sweep.
+    // O1: the approval says the member's instance has not been reached yet,
+    // since its roster is owed, not sent; the joined line waits for its first
+    // roster ack (`onNewMemberAcked`), from the sender or the sweep.
     await appendShareNotice({
       sessionKey: signedShare.localSessionKey,
       event: "member-approved",
@@ -172,43 +152,15 @@ async function approve(share: ShareRecord, request: ShareRequestRecord, now: num
       shareName: signedShare.name,
       by: "operator",
       member,
-      detail: reached
-        ? "their instance has the roster"
-        : "their instance has not been reached yet; a joined line follows when it confirms",
+      detail: "their instance has not been reached yet; a joined line follows when it confirms",
       idempotencyKey: `share-notice:${signedShare.shareId}:member-approved:${participantId}`,
       now,
     });
   }
-  if (reached) {
-    await onNewMemberAcked(signedShare, participantId, now);
-  }
+  // After the approval's notice, so the joined line an early ack writes follows it.
+  startShareDeliveries(share.localId, now);
   emitSharesChanged({ shareId: signedShare.shareId, sessionKey: signedShare.localSessionKey });
   return { ok: true, request: answered, share: signedShare };
-}
-
-/**
- * The newcomer acked its first roster (finding 20): only now do the others
- * hear of it, its face is fetched from its roster address (finding 14), and
- * files-and-wake offers it the documents, and the owner's chat reads that it
- * joined (O1).
- */
-export async function onNewMemberAcked(share: ShareRecord, participantId: string, now: number): Promise<void> {
-  await pushRosterToMembers(share.localId, { now, except: new Set([participantId]) });
-  const member = getShareRosterMember(share.localId, participantId);
-  if (member) {
-    void fetchShareMemberFace(share, member);
-    await appendShareNotice({
-      sessionKey: share.localSessionKey,
-      event: "member-joined",
-      shareId: share.shareId,
-      shareName: share.name,
-      by: "operator",
-      member,
-      idempotencyKey: `share-notice:${share.shareId}:member-joined:${participantId}`,
-      now,
-    });
-  }
-  await shareFilesHooks().onShareMemberApproved({ shareLocalId: share.localId, participantId });
 }
 
 async function refuseRequest(share: ShareRecord, request: ShareRequestRecord, now: number): Promise<ShareAnswerResult> {
@@ -219,9 +171,9 @@ async function refuseRequest(share: ShareRecord, request: ShareRequestRecord, no
     return refuse("request_answered", "That request was already answered.");
   }
   const refused = getShareRequest(request.requestId) ?? request;
-  await deliverShareRefusal(share, refused, now, false);
   await lifecycleEntry(share, refused, "refused", now);
   await settleShareRequestBell(share);
+  startShareDeliveries(share.localId, now);
   emitSharesChanged({ shareId: share.shareId, sessionKey: share.localSessionKey });
   return { ok: true, request: getShareRequest(request.requestId) ?? refused, share };
 }

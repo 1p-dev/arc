@@ -3,6 +3,7 @@ import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } 
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { createMemberShareChat } from "./chat.js";
 import { setShareTransportForTests } from "./client.js";
+import { settleShareDeliveries } from "./deliveries.js";
 import { resetShareFilesHooksForTests, setShareFilesHooks } from "./files-hooks.js";
 import { endSharesForDeletedChat, onShareAgentDeleted } from "./lifecycle.js";
 import { receiveRosterOnMember } from "./roster-receive.js";
@@ -52,6 +53,7 @@ describe("shares end with the things they live in (finding 25)", () => {
     });
     await insertShare(row, [rosterRow({ participantId: ownerPid, isOwner: true, address: "https://owner.example" })]);
     expect(await onShareAgentDeleted({ agentId: "mai" })).toBe(1);
+    await settleShareDeliveries();
     expect(getShareByLocalId(row.localId)?.state).toBe("left");
     expect(calls).toEqual([`https://owner.example/__a2a__/shares/${row.shareId}/leave`]);
   });

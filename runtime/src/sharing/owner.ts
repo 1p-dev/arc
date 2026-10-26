@@ -13,6 +13,7 @@ import { readPanels } from "../panels/store.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveShareAgent } from "./agent.js";
 import { expiryFromDays } from "./decide.js";
+import { startShareDeliveries } from "./deliveries.js";
 import { admitShareDocuments, fileTabSource, type AdmittedShareDocument } from "./documents.js";
 import { emitSharesChanged } from "./events.js";
 import { mintShareLinkDigest } from "./link.js";
@@ -204,6 +205,7 @@ export async function addOwnedShareDocuments(
     bumpRosterNumberInTransaction(database, share.localId, now);
   });
   const updated = (await publishShareRoster(share.localId, now)) ?? share;
+  startShareDeliveries(share.localId, now);
   await appendShareNotice({
     sessionKey: share.localSessionKey,
     event: "document-added",

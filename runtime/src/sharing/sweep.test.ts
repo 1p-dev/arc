@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { setShareTransportForTests } from "./client.js";
+import { settleShareDeliveries } from "./deliveries.js";
 import { closeOwnedShare } from "./membership.js";
 import { ownerShareRow, rosterRow, shareUuid } from "./sharing.test-helpers.js";
 import { bumpRosterNumberInTransaction, listShareRoster, markRosterPushDueInTransaction } from "./store-roster.js";
@@ -130,6 +131,8 @@ describe("a closed share's final roster is not owed for ever (security code revi
       throw new Error("no share");
     }
     await closeOwnedShare(share, state, "operator", 1);
+    // The final roster goes out on the detached sender (LOG.md 2026-10-26 22:50, rule three).
+    await settleShareDeliveries();
     return { row, memberPid };
   }
 

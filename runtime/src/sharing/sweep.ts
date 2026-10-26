@@ -11,8 +11,11 @@
  *   finishes its approval; the final roster of an ended or expired share is
  *   given up seven days after it closed, as an owed leave is (S2);
  * - each refusal owed one more attempt gets it, and is then settled whatever
- *   the outcome (finding 21);
+ *   the outcome (finding 21); a first attempt a restart lost is made;
  * - an owed leave is tried again, given up after seven days.
+ *
+ * The owed calls go through the same detached sender the acts start
+ * (`deliveries.ts`), one run per share, queued behind a run already going.
  *
  * The `chat` kind expires by state alone, with no roster (U9). A failed pass
  * throws, so Background Tasks counts it.
@@ -21,16 +24,15 @@
 import { db, type Row } from "../a2a/store/rows.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { deliverShareRefusal, onNewMemberAcked } from "./answer.js";
 import { decideExpiry } from "./decide.js";
+import { runShareDeliveries } from "./deliveries.js";
 import { emitSharesChanged } from "./events.js";
-import { closeOwnedShare, deliverOwedLeave } from "./membership.js";
-import { giveUpRosterPush, pushRosterTo } from "./roster-push.js";
+import { closeOwnedShare } from "./membership.js";
 import { listOwedShareRefusals } from "./store-requests.js";
 import { listOwedRosterPushes } from "./store-roster.js";
 import { rowToShare, type ShareRecord } from "./store-rows.js";
 import { getShareByLocalId, runShareTransaction, updateShareInTransaction } from "./store.js";
-import { SHARE_LEAVE_GIVE_UP_MS, SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_SWEEP_INTERVAL_MS } from "./types.js";
+import { SHARE_REFUSAL_MAX_ATTEMPTS, SHARE_SWEEP_INTERVAL_MS } from "./types.js";
 
 const log = createSubsystemLogger("sharing");
 
@@ -72,31 +74,18 @@ export async function runShareSweep(
     emitSharesChanged({ shareId: share?.shareId, sessionKey: share?.localSessionKey ?? share?.askedFromSessionKey });
     counts.expired += 1;
   }
-  for (const member of listOwedRosterPushes(now)) {
-    const share = getShareByLocalId(member.shareLocalId);
-    if (!share || (share.state !== "active" && share.state !== "ended" && share.state !== "expired")) {
-      continue;
-    }
-    if (share.state !== "active" && now - (share.endedAt ?? now) >= SHARE_LEAVE_GIVE_UP_MS) {
-      await giveUpRosterPush(share, member.participantId);
-      continue;
-    }
-    const firstAck = member.ackedRosterNumber === 0;
-    if ((await pushRosterTo(share, member, { now })) && firstAck && share.state === "active") {
-      await onNewMemberAcked(share, member.participantId, now);
-    }
-    counts.pushed += 1;
-  }
-  for (const request of listOwedShareRefusals(SHARE_REFUSAL_MAX_ATTEMPTS)) {
-    const share = getShareByLocalId(request.shareLocalId);
-    if (share && request.refusalAttempts >= 1) {
-      await deliverShareRefusal(share, request, now, true);
-      counts.refusals += 1;
-    }
-  }
-  for (const share of owedLeaves(now)) {
-    await deliverOwedLeave(share, now);
-    counts.leaves += 1;
+  // Every share that owes something, delivered by the same sender the acts
+  // start, queued behind any run of theirs still going (deliveries.ts).
+  const owing = new Set<string>([
+    ...listOwedRosterPushes(now).map((member) => member.shareLocalId),
+    ...listOwedShareRefusals(SHARE_REFUSAL_MAX_ATTEMPTS).map((request) => request.shareLocalId),
+    ...owedLeaves(now).map((share) => share.localId),
+  ]);
+  for (const shareLocalId of owing) {
+    const delivered = await runShareDeliveries(shareLocalId, now, { sweep: true });
+    counts.pushed += delivered.pushed;
+    counts.refusals += delivered.refusals;
+    counts.leaves += delivered.leaves;
   }
   if (counts.expired + counts.pushed + counts.refusals + counts.leaves > 0) {
     log.info(

@@ -2,6 +2,8 @@
  * The owner side of the roster: sign the current roster, push it, and answer
  * a member's pull (lanes/core.md "Flows").
  *
+ * Pushes are made by the detached sender (`deliveries.ts`) and the sweep, never
+ * by a tool call or an RPC (LOG.md, the ruling of 2026-10-26 22:50, rule three).
  * A push that misses is owed: the row's next push backs off from ten minutes
  * to once a day and is re-pushed by the sweep for as long as the share lives,
  * never given up while it is live (findings 3 and 20). A push that is answered
@@ -20,11 +22,12 @@ import {
   clearRosterPushOwed,
   listShareRoster,
   markRosterAcked,
+  markRosterPushDueInTransaction,
   markRosterPushMissed,
   storeSignedRoster,
 } from "./store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "./store-rows.js";
-import { getShareByLocalId } from "./store.js";
+import { getShareByLocalId, runShareTransaction } from "./store.js";
 import { SHARE_WIRE_VERSION } from "./types.js";
 import type { SignedShareRoster } from "./wire.js";
 
@@ -146,13 +149,18 @@ export async function answerRosterPull(share: ShareRecord, now: number): Promise
   return await currentSignedRoster(share, now);
 }
 
-/** The roster changed: sign the new number and push it to everyone. */
+/**
+ * The roster changed: sign the new number and record its push as owed to
+ * everyone. The caller starts the sender (`startShareDeliveries`), which makes
+ * the calls; nothing here waits for another instance (LOG.md, the ruling of
+ * 2026-10-26 22:50, rule three).
+ */
 export async function publishShareRoster(shareLocalId: string, now: number): Promise<ShareRecord | null> {
   const share = getShareByLocalId(shareLocalId);
   if (!share) {
     return null;
   }
-  await signCurrentRoster(share, now);
-  await pushRosterToMembers(shareLocalId, { now });
+  await runShareTransaction((database) => markRosterPushDueInTransaction(database, shareLocalId, null, now));
+  await signCurrentRoster(getShareByLocalId(shareLocalId) ?? share, now);
   return getShareByLocalId(shareLocalId);
 }
