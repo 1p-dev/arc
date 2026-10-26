@@ -24,6 +24,7 @@
  * that sounds safe.
  */
 
+import type { LookupFn } from "../infra/net/ssrf.js";
 import { type A2aInstanceIdentity } from "./identity.js";
 import { createA2aGuardedFetch, type A2aOutboundCaps, type A2aOutboundDestination } from "./outbound-fetch.js";
 import { signA2aRequest } from "./request-auth.js";
@@ -53,6 +54,8 @@ export type A2aSignedFetchParams = {
    * address check, cap and deadline.
    */
   fetchImpl?: typeof fetch;
+  /** Only for a test that plays DNS. It goes INTO the guard, which checks every answer it gives. */
+  lookupFn?: LookupFn;
   now?: () => number;
 };
 
@@ -69,6 +72,7 @@ export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch
     destination: params.destination,
     caps: params.caps,
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+    ...(params.lookupFn ? { lookupFn: params.lookupFn } : {}),
   });
   const signedFetch = async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (params.assertGrantUsable && !(await params.assertGrantUsable())) {

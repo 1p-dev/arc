@@ -52,10 +52,20 @@
  * real verifier to keep that true.
  */
 
+import { lookup as dnsLookup } from "node:dns/promises";
 import { fetchWithSsrFGuard, GUARDED_FETCH_MODE, type GuardedFetchMode } from "../infra/net/fetch-guard.js";
 import { hasProxyEnvConfigured } from "../infra/net/proxy-env.js";
-import { SsrFBlockedError, type SsrFPolicy } from "../infra/net/ssrf.js";
+import {
+  isBlockedHostnameOrIp,
+  isPrivateIpAddress,
+  SsrFBlockedError,
+  type LookupFn,
+  type SsrFPolicy,
+} from "../infra/net/ssrf.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeIpAddress, parseCanonicalIpAddress } from "../shared/net/ip.js";
+
+const log = createSubsystemLogger("a2a");
 
 /**
  * The destination is not one this instance will call, and that is all a caller
@@ -112,7 +122,8 @@ export type A2aOutboundDestination = {
    * how a person tries this out at home, and there is no way to pair them that
    * does not go through 127.0.0.1. A public NAME that merely resolves to a
    * private address is refused either way, which is the case that matters,
-   * because that is DNS rebinding and nobody typed it.
+   * because that is DNS rebinding and nobody typed it -- unless the caller
+   * also asks for the local network's reach, `personApprovedReach` below.
    *
    * TWO THINGS A FUTURE CALLER MUST READ BEFORE IT PASSES `true`.
    *
@@ -130,7 +141,31 @@ export type A2aOutboundDestination = {
    * a peer's pairing body would otherwise be a literal this instance opens.
    */
   personApprovedOrigin: boolean;
+  /**
+   * HOW FAR THAT VOUCHING REACHES. Read only when `personApprovedOrigin` is
+   * true; omitted, it is `"literal"`, the rule above, and every caller but one
+   * leaves it out.
+   *
+   * `"lan"` is sharing's (planning/shared-documents/LOG.md, the ruling of
+   * 2026-10-26 22:50: a person pasted the link, a person approved the join).
+   * It opens the LOCAL NETWORK, private and unique-local, by a literal OR by a
+   * name whose every answer is public or on it, and it never opens loopback
+   * (`localhost` included), link-local, carrier-grade NAT or a metadata
+   * address. The name case is the one that matters: two instances behind one
+   * router is the ordinary home and office case, and there the second one's
+   * public name resolves inward (split-horizon DNS on a NAS), which the literal
+   * rule refuses whoever vouched. The answers are checked in the guard's own
+   * resolver and the connection is pinned to them, so a name cannot move
+   * between the check and the socket. What keeps this from being the DNS
+   * rebinding the literal rule exists to refuse: the share wire is `https:`
+   * outside the two-instance test (`sharing/link.ts`, `shareAllowsPlainHttp`),
+   * so a name rebound to a device on the LAN reaches a TLS handshake that
+   * device cannot complete for that name, and nothing is sent.
+   */
+  personApprovedReach?: PersonApprovedReach;
 };
+
+export type PersonApprovedReach = "literal" | "lan";
 
 export type A2aOutboundCaps = {
   /** The whole exchange, headers and body together. */
@@ -273,11 +308,12 @@ const NEVER_OPENABLE_ADDRESSES = new Set(["fd00:ec2::254"]);
  * to its IPv4 form first, so `::ffff:127.0.0.1` is judged as 127.0.0.1 rather
  * than as an unclassified v6 address.
  */
-function isOpenableLiteral(hostname: string): boolean {
+function isOpenableLiteral(hostname: string, reach: PersonApprovedReach): boolean {
   if (hostname === "localhost") {
     // The one NAME that is opened, because it is what a person types and it
     // cannot resolve anywhere but the loopback interface on a sane machine.
-    return true;
+    // The local network's reach never includes loopback.
+    return reach === "literal";
   }
   const canonical = normalizeIpAddress(hostname);
   if (!canonical) {
@@ -289,7 +325,34 @@ function isOpenableLiteral(hostname: string): boolean {
     return false;
   }
   const parsed = parseCanonicalIpAddress(canonical);
-  return parsed ? PERSON_OPENABLE_RANGES.has(parsed.range()) : false;
+  return parsed ? (reach === "lan" ? LAN_RANGES : PERSON_OPENABLE_RANGES).has(parsed.range()) : false;
+}
+
+/**
+ * The local network `"lan"` opens: `PERSON_OPENABLE_RANGES` without loopback.
+ * A share's member is another instance, never this one, so no share call has a
+ * reason to reach this machine's own loopback services.
+ */
+const LAN_RANGES = new Set(["private", "uniqueLocal"]);
+
+/**
+ * The name `"lan"` opens by resolution, or null. Only a NAME: a literal is
+ * judged as itself by `isOpenableLiteral`, and a name the guard refuses on
+ * sight (`localhost`, `*.local`, `*.internal`, the metadata names, a legacy
+ * spelling of an address) keeps that refusal.
+ */
+function lanName(destination: A2aOutboundDestination): string | null {
+  if (!destination.personApprovedOrigin || destination.personApprovedReach !== "lan") {
+    return null;
+  }
+  let hostname: string;
+  try {
+    hostname = new URL(destination.origin).hostname;
+  } catch {
+    return null;
+  }
+  const bare = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return normalizeIpAddress(bare) || isBlockedHostnameOrIp(bare) ? null : hostname;
 }
 
 /**
@@ -316,11 +379,61 @@ export function a2aOutboundFetchPolicy(destination: A2aOutboundDestination): Ssr
     return { hostnameAllowlist: [UNMATCHABLE_HOSTNAME] };
   }
   const literal = hostname.replace(/^\[|\]$/g, "");
-  const opened = destination.personApprovedOrigin && isOpenableLiteral(literal.toLowerCase());
+  const opened =
+    destination.personApprovedOrigin &&
+    isOpenableLiteral(literal.toLowerCase(), destination.personApprovedReach ?? "literal");
   return {
     hostnameAllowlist: [hostname],
     ...(opened ? { allowedHostnames: [hostname] } : {}),
   };
+}
+
+/**
+ * The policy AND the resolver for one destination, which only travel together.
+ *
+ * For every destination but a `"lan"` name this is `a2aOutboundFetchPolicy`
+ * and the guard's own resolver. For a `"lan"` name the guard's private-address
+ * checks are skipped for that one host, and THE RESOLVER BELOW IS THE CHECK:
+ * every answer must be public or on the local network, or the call is refused
+ * with the guard's own error before a socket exists. The guard pins the
+ * connection to exactly the answers checked here. Handing the policy alone to
+ * a guard would open the host to any address, which is why
+ * `a2aOutboundFetchPolicy` never returns it.
+ *
+ * `resolve` is the lookup underneath, for a test that plays DNS; it is wrapped,
+ * never trusted.
+ */
+export function a2aOutboundRoute(
+  destination: A2aOutboundDestination,
+  resolve: LookupFn = dnsLookup,
+): { policy: SsrFPolicy; lookupFn?: LookupFn } {
+  const policy = a2aOutboundFetchPolicy(destination);
+  const name = lanName(destination);
+  if (!name) {
+    return { policy };
+  }
+  const checked = async (hostname: string) => {
+    const answers = await resolve(hostname, { all: true });
+    let inward = false;
+    for (const answer of answers) {
+      if (!isPrivateIpAddress(answer.address)) {
+        continue;
+      }
+      if (!isOpenableLiteral(answer.address.toLowerCase(), "lan")) {
+        throw new SsrFBlockedError("Blocked: resolves to an address the local network's opening does not cover");
+      }
+      inward = true;
+    }
+    if (inward) {
+      // One line per call that the opening carried, by host and never by address
+      // (the guard's audit line is the one place an address is written down).
+      log.info(`evt=a2a-outbound-lan-name host=${hostname}`);
+    }
+    return answers;
+  };
+  // The guard calls its resolver one way only, `lookup(name, { all: true })`
+  // (`resolvePinnedHostnameWithPolicy`), which is the overload `checked` is.
+  return { policy: { ...policy, allowedHostnames: [name] }, lookupFn: checked as unknown as LookupFn };
 }
 
 /** The approved origin in the one spelling `URL.origin` produces, or null. */
@@ -524,10 +637,16 @@ export function createA2aGuardedFetch(params: {
    * GUARD, never used in its place, so an injected fetch cannot skip a check.
    */
   fetchImpl?: typeof fetch;
+  /**
+   * Only for a test that plays DNS: the resolver underneath. The guard still
+   * checks every answer it gives, and pins the connection to them.
+   */
+  lookupFn?: LookupFn;
   auditContext?: string;
 }): typeof fetch {
   const pinned = pinnedOrigin(params.destination.origin);
-  const policy = a2aOutboundFetchPolicy(params.destination);
+  const route = a2aOutboundRoute(params.destination, params.lookupFn);
+  const lookupFn = route.lookupFn ?? params.lookupFn;
   const mode = outboundFetchMode();
 
   const guardedFetch = async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -553,7 +672,8 @@ export function createA2aGuardedFetch(params: {
     try {
       fetched = await fetchWithSsrFGuard({
         url,
-        policy,
+        policy: route.policy,
+        ...(lookupFn ? { lookupFn } : {}),
         mode,
         timeoutMs: params.caps.totalMs,
         // A peer answers where it was asked. A redirect is an instance saying

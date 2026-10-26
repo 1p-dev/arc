@@ -35,6 +35,7 @@ import { TransferFetchRefusal, type TransferPurpose } from "../../instance-trans
 import type { TransferFetchInit } from "../../instance-transfer/index.js";
 import { isShareLive } from "../decide.js";
 import { verifyShareMemberSignature } from "../member-auth.js";
+import { shareOutboundDestination } from "../outbound-destination.js";
 import { parseSharePeerId, sharePeerId } from "../paths.js";
 import { getShareSend } from "../sends.js";
 import { getShareDocument } from "../store-documents.js";
@@ -184,7 +185,7 @@ export function createShareTransferAuthority(deps: ShareTransferAuthorityDeps) {
     }
     const signed = createA2aSignedFetch({
       identity: identity.identity,
-      destination: { origin, personApprovedOrigin: isA2aTwoInstanceTestMode() },
+      destination: shareOutboundDestination(origin),
       caps: a2aTransferFetchCaps(init),
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     });

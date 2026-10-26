@@ -32,7 +32,9 @@ import {
   A2aOutboundBlockedError,
   A2aOutboundCapError,
   a2aOutboundFetchPolicy,
+  a2aOutboundRoute,
   createA2aGuardedFetch,
+  type A2aOutboundDestination,
 } from "./outbound-fetch.js";
 
 let server: http.Server;
@@ -496,5 +498,103 @@ describe("the caps this instance ships", () => {
       expect(caps.totalMs, name).toBeGreaterThan(0);
       expect(caps.maxBytes, name).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("the local network's reach, which sharing alone asks for (LOG.md 2026-10-26, F1)", () => {
+  const lan = (target: string, personApprovedOrigin = true): A2aOutboundDestination => ({
+    origin: target,
+    personApprovedOrigin,
+    personApprovedReach: "lan",
+  });
+  const answering =
+    (...addresses: string[]) =>
+    async () =>
+      addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+  const resolveThrough = (destination: A2aOutboundDestination, ...addresses: string[]) => {
+    const route = a2aOutboundRoute(destination, answering(...addresses) as never);
+    return resolvePinnedHostnameWithPolicy(new URL(destination.origin).hostname, {
+      lookupFn: route.lookupFn ?? (answering(...addresses) as never),
+      policy: route.policy,
+    });
+  };
+
+  it("follows a person-approved name to a LAN address and pins the connection to it", async () => {
+    await expect(resolveThrough(lan("https://1p.example"), "192.168.1.20")).resolves.toMatchObject({
+      addresses: ["192.168.1.20"],
+    });
+    await expect(resolveThrough(lan("https://1p.example"), "fd12:3456::20")).resolves.toMatchObject({
+      addresses: ["fd12:3456::20"],
+    });
+    await expect(resolveThrough(lan("https://1p.example"), "93.184.216.34", "10.0.0.7")).resolves.toBeTruthy();
+  });
+
+  it("still refuses a name that resolves to loopback, link-local, carrier-grade NAT or a metadata address", async () => {
+    for (const inward of ["127.0.0.1", "::1", "169.254.169.254", "fe80::1", "100.100.100.200", "fd00:ec2::254"]) {
+      await expect(resolveThrough(lan("https://1p.example"), inward), inward).rejects.toBeInstanceOf(SsrFBlockedError);
+      // One bad answer among good ones refuses the call: every answer is one the socket may take.
+      await expect(resolveThrough(lan("https://1p.example"), "192.168.1.20", inward), inward).rejects.toBeInstanceOf(
+        SsrFBlockedError,
+      );
+    }
+  });
+
+  it("opens a LAN literal and never loopback, link-local or a metadata literal, which the literal rule opens or not", () => {
+    for (const host of ["https://192.168.1.20", "https://10.0.0.7:8443", "https://[fd00::1]"]) {
+      expect(a2aOutboundFetchPolicy(lan(host)).allowedHostnames, host).toHaveLength(1);
+    }
+    for (const host of [
+      "https://127.0.0.1",
+      "https://localhost",
+      "https://[::1]",
+      "https://169.254.169.254",
+      "https://[fe80::1]",
+      "https://100.100.100.200",
+      "https://[fd00:ec2::254]",
+      "https://0x7f.0.0.1",
+    ]) {
+      expect(a2aOutboundFetchPolicy(lan(host)).allowedHostnames, host).toBeUndefined();
+      expect(a2aOutboundRoute(lan(host)).lookupFn, host).toBeUndefined();
+    }
+  });
+
+  it("never hands out the name's opening without the resolver that checks it", () => {
+    expect(a2aOutboundFetchPolicy(lan("https://1p.example")).allowedHostnames).toBeUndefined();
+    const route = a2aOutboundRoute(lan("https://1p.example"));
+    expect(route.policy.allowedHostnames).toEqual(["1p.example"]);
+    expect(route.lookupFn).toBeTypeOf("function");
+  });
+
+  it("opens nothing without a person, nothing by name without the reach, and nothing for a blocked name", async () => {
+    await expect(resolveThrough(lan("https://1p.example", false), "192.168.1.20")).rejects.toBeInstanceOf(
+      SsrFBlockedError,
+    );
+    await expect(
+      resolveThrough({ origin: "https://1p.example", personApprovedOrigin: true }, "192.168.1.20"),
+    ).rejects.toBeInstanceOf(SsrFBlockedError);
+    for (const blocked of ["https://nas.local", "https://metadata.google.internal", "https://box.localhost"]) {
+      expect(a2aOutboundRoute(lan(blocked)).lookupFn, blocked).toBeUndefined();
+      await expect(resolveThrough(lan(blocked), "192.168.1.20"), blocked).rejects.toBeInstanceOf(SsrFBlockedError);
+    }
+  });
+
+  it("reaches the LAN peer through the whole guarded fetch, and refuses loopback before the transport is touched", async () => {
+    const seen: string[] = [];
+    const transport = (async (url: string | URL | Request) => {
+      seen.push(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const call = (...addresses: string[]) =>
+      createA2aGuardedFetch({
+        destination: lan("https://1p.example"),
+        caps: A2A_OUTBOUND_CAPS.pairing,
+        lookupFn: answering(...addresses) as never,
+        fetchImpl: transport,
+      })("https://1p.example/__a2a__/shares/x/roster", { method: "POST", body: "{}" });
+    await expect(call("192.168.1.20")).resolves.toMatchObject({ status: 200 });
+    expect(seen).toEqual(["https://1p.example/__a2a__/shares/x/roster"]);
+    await expect(call("127.0.0.1")).rejects.toBeInstanceOf(A2aOutboundBlockedError);
+    await expect(call("169.254.169.254")).rejects.toBeInstanceOf(A2aOutboundBlockedError);
+    expect(seen).toHaveLength(1);
   });
 });
