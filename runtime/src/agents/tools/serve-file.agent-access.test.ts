@@ -132,6 +132,26 @@ describe("serve for an agent", () => {
     expect((await serve("reports/q3.pdf")).error).toBe("path_not_absolute");
   });
 
+  it.each([
+    ["a share member's incoming send", "shared/0123456789abcdef/incoming/fedcba9876543210/00112233aabbccdd/index.html"],
+    ["the A2A transfer inbox", "inbox/ab12cd34/x.html"],
+  ])("refuses %s as protected_path, whatever the path it is named by (FB-A2)", async (_label, relative) => {
+    const file = write(path.join(roots.own, relative), "<script>steal()</script>");
+    fs.symlinkSync(path.dirname(file), path.join(roots.own, "preview"));
+
+    expect((await serve(file)).error).toBe("protected_path");
+    expect((await serve(path.join(roots.own, "preview", path.basename(file)))).error).toBe("protected_path");
+  });
+
+  it("serves a share's own copy, which this side wrote, beside the incoming tree it refuses", async () => {
+    const copy = write(path.join(roots.own, "shared", "0123456789abcdef", "x.html"), "<p>ours</p>");
+
+    const served = await serve(copy);
+
+    expect(served.error).toBeUndefined();
+    expect(getServedFile(String(served.token))?.filePath).toBe(copy);
+  });
+
   it("does not let an agent reach the runtime's own files through serve", async () => {
     const written = await createServeFileTool({ agentId: "writer" }).execute("call", {
       action: "write_and_serve",

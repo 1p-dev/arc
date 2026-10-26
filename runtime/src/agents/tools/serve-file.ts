@@ -29,6 +29,7 @@ import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspacePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
@@ -382,8 +383,10 @@ export async function serveAgentFile(
     throw error;
   }
   let workspaceRoot: string;
+  let workspaceTop: string;
   try {
     const access = await requireWorkspacePathAccess(lexical, context, "use");
+    workspaceTop = access.workspace.localPath;
     workspaceRoot = path.resolve(access.workspace.localPath, access.basePath ?? "");
   } catch {
     throw new ServeFileRefusal(
@@ -398,6 +401,19 @@ export async function serveAgentFile(
     throw new ServeFileRefusal(
       "outside_workspace",
       `'${requestedPath}' leads outside its workspace. serve publishes workspace files only.`,
+    );
+  }
+  // Bytes another Player One sent are never served: an `index.html` from a
+  // share member's incoming send or the A2A transfer inbox, opened signed in,
+  // would run on the gateway origin, the door hosting closed in finding 17
+  // (sharing security code review FB-A2). Measured on the real path from the
+  // workspace's own real root, as hosting measures it.
+  const workspaceReal = await fs.realpath(workspaceTop).catch(() => workspaceTop);
+  const fromWorkspace = path.relative(workspaceReal, realPath).split(path.sep).join("/");
+  if (isCrossedContentPath(fromWorkspace)) {
+    throw new ServeFileRefusal(
+      "protected_path",
+      "Files another Player One sent (a share's incoming folder, the transfer inbox) are never served.",
     );
   }
   return serveFilePath(realPath, {
