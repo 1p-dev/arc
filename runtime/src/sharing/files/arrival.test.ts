@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { getShareSend, listShareSendRows, markShareSendsSeen } from "../sends.js";
-import { getShareRosterMember } from "../store-roster.js";
+import { getShareRosterMember, listShareRoster } from "../store-roster.js";
 import type { ShareRosterMember } from "../store-rows.js";
 import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
@@ -16,7 +17,7 @@ import {
   T0,
   type ShareFilesWorld,
 } from "./share-files.test-helpers.js";
-import { setShareAlwaysRow } from "./wake-cards.js";
+import { armShareJoinWakeRow, setShareAlwaysRow, takeShareJoinWake } from "./wake-cards.js";
 
 let world: ShareFilesWorld;
 
@@ -144,5 +145,43 @@ describe("an arrival", () => {
     expect(door.input.inputProvenance.remoteAuthor.peerId).toBe(`share:${world.share().shareId}:${MEMBER_ID}`);
     expect(door.input.text).toContain("foreign agent");
     expect(world.effects.turns).toEqual([]);
+  });
+});
+
+describe("the join wake is the owner's to fire (code review AG-2)", () => {
+  function coMember(): ShareRosterMember {
+    const found = listShareRoster(world.share().localId).find((row) => !row.isSelf && !row.isOwner);
+    if (!found) {
+      throw new Error("no co-member");
+    }
+    return found;
+  }
+
+  it("a send a non-owner member announces with reason join is refused bad_body before any row, and a stored join row from a non-owner never fires the join wake: no share-wake turn, the arrival stands on the card", async () => {
+    world = await setupShareFilesWorld({ role: "member", memberCount: 2 });
+    await armShareJoinWakeRow(world.sessionKey, world.share().localId, T0);
+    const forged = memberAnnouncement(world, { reason: "join" });
+    expect(await receiveShareSend({ share: world.share(), sender: coMember(), body: forged.body })).toEqual({
+      ok: false,
+      reason: "bad_body",
+    });
+    expect(listShareSendRows(world.share().localId)).toEqual([]);
+    expect(world.recorded.calls.filter((call) => call.startsWith("accept"))).toEqual([]);
+
+    // A join row from a co-member that reached the store anyway (an older
+    // build, a row written before this rule) lands as an ordinary arrival.
+    const announced = memberAnnouncement(world);
+    const answer = await receiveShareSend({ share: world.share(), sender: coMember(), body: announced.body });
+    expect(answer.ok).toBe(true);
+    getPlayerOneDb()
+      .prepare("UPDATE share_sends SET reason = 'join' WHERE send_id = ?")
+      .run(announced.body.sendId as string);
+    landAcceptedSet(world, announced.setId, announced.content);
+    await settleInboundShareSet(announced.setId);
+    expect(world.effects.turns).toEqual([]);
+    expect(entryEvents()).toEqual(["arrived"]);
+    expect(world.effects.bells).toHaveLength(1);
+    // Still armed for the owner's real join offer.
+    expect(await takeShareJoinWake(world.sessionKey, world.share().localId, T0)).toBe(true);
   });
 });

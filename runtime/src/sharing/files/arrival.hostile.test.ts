@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { insertReceivedSend, listShareSendRows, updateShareSend } from "../sends.js";
 import { findShareDocumentByName, insertShareDocumentInTransaction } from "../store-documents.js";
-import { getShareRosterMember } from "../store-roster.js";
+import { getShareRosterMember, listShareRoster } from "../store-roster.js";
 import type { ShareRosterMember } from "../store-rows.js";
 import { runShareTransaction } from "../store.js";
 import { SHARE_DOCUMENT_MAX_BYTES } from "../types.js";
+import { settleInboundShareSet } from "./arrival-settle.js";
 import { receiveShareSend } from "./arrival.js";
 import {
+  landAcceptedSet,
   MEMBER_ID,
   memberAnnouncement,
   setupShareFilesWorld,
@@ -15,6 +17,7 @@ import {
   T0,
   type ShareFilesWorld,
 } from "./share-files.test-helpers.js";
+import { armShareJoinWakeRow } from "./wake-cards.js";
 
 let world: ShareFilesWorld;
 
@@ -176,3 +179,31 @@ describe("a document named incoming (the share's incoming folder)", () => {
   });
 });
 
+describe("a join send (code review AG-2)", () => {
+  it.each([
+    ["the owner", true, 1],
+    ["a co-member", false, 0],
+  ] as const)(
+    "a join send from %s fires the joined chat's one wake only when the owner sent it",
+    async (_who, owner, turns) => {
+      world = await setupShareFilesWorld({ role: "member", memberCount: 2 });
+      await armShareJoinWakeRow(world.sessionKey, world.share().localId, T0);
+      const sender = listShareRoster(world.share().localId).find((row) => !row.isSelf && row.isOwner === owner);
+      if (!sender) {
+        throw new Error("no sender");
+      }
+      const announced = memberAnnouncement(world, { reason: "join" });
+      const answer = await receiveShareSend({ share: world.share(), sender, body: announced.body });
+      if (answer.ok) {
+        landAcceptedSet(world, announced.setId, announced.content);
+        await settleInboundShareSet(announced.setId);
+      } else {
+        expect(answer).toEqual({ ok: false, reason: "bad_body" });
+      }
+      const wakes = world.effects.turns.filter(
+        (turn) => (turn.input as { type?: string } | undefined)?.type === "share-wake",
+      );
+      expect(wakes).toHaveLength(turns);
+    },
+  );
+});

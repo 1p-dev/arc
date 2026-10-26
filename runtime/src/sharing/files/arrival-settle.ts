@@ -199,7 +199,9 @@ async function settleArrived(
       );
     }
   }
-  if (row.reason === "join" && (await takeShareJoinWake(sessionKey, share.localId, now))) {
+  // The join wake is the owner's to fire (code review AG-2): a stored join row
+  // from anyone else lands as an ordinary arrival on the card.
+  if (row.reason === "join" && sender.isOwner && (await takeShareJoinWake(sessionKey, share.localId, now))) {
     await fireShareJoinWake(sessionKey, share.localId);
     return;
   }

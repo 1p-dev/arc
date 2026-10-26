@@ -202,6 +202,12 @@ export async function receiveShareSend(
     return { ok: false, reason: parsed.reason };
   }
   const send = parsed.value;
+  // Only the owner's join offer (`offerCurrentDocuments`) carries reason
+  // "join", and it fires the joined chat's one wake (security code review
+  // AG-2): a co-member claiming it would choose when that turn runs.
+  if (send.reason === "join" && !sender.isOwner) {
+    return { ok: false, reason: "bad_body" };
+  }
   const landing = resolveShareFilesLanding(share, sender.participantId, send.sendId);
   if (!consumer || !landing) {
     return { ok: false, reason: "busy" };
