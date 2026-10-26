@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a/a2a.test-helpers.js";
+import { loadA2aInstanceIdentity, resolveA2aIdentityPath } from "../a2a/identity.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import {
   deriveShareLink,
@@ -72,6 +73,30 @@ describe("the link secret's protected row (finding 15)", () => {
       AgentProtectedPathError,
     );
     expect(ensureShareLinkSecret()?.equals(secret ?? Buffer.alloc(0))).toBe(true);
+  });
+});
+
+describe("the A2A identity key's protected row (security code review S1)", () => {
+  it("lies where an agent's file tools refuse to read or write it, even for an agent granted the whole state dir", async () => {
+    expect(loadA2aInstanceIdentity().ok).toBe(true);
+    // Resolved through identity.ts's own resolver, so the pin follows the
+    // key if it ever moves.
+    const file = resolveA2aIdentityPath();
+    const before = fs.readFileSync(file, "utf8");
+    const policy = createAgentProtectedPathPolicy({
+      capabilityRoots: [env.directory],
+      env: process.env,
+      homedir: () => env.directory,
+    });
+    await expect(policy.assertPath({ path: file, operation: "read" })).rejects.toBeInstanceOf(AgentProtectedPathError);
+    await expect(policy.writeFile({ path: file, operation: "write", data: "swapped" })).rejects.toBeInstanceOf(
+      AgentProtectedPathError,
+    );
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    // The rest of state/a2a (the peers' pictures) stays readable.
+    await expect(
+      policy.assertPath({ path: `${env.directory}/a2a/peer-pictures/x.png`, operation: "read" }),
+    ).resolves.not.toThrow();
   });
 });
 

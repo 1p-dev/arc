@@ -3,6 +3,7 @@ import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME } from "../a2a/identity.js";
 import { AWS_CONFIG_FILE_ENV, AWS_SHARED_CREDENTIALS_FILE_ENV } from "../agents/aws-credentials.js";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { resolveConfigHomeFile } from "../canon/paths.js";
@@ -389,6 +390,11 @@ function buildDefaultProtectedPathSpecs(params: {
     // snapshot while its transfer lives, which an agent must not swap for other
     // bytes, and the share link secret, from which every live link is derived.
     treePathSpec(path.join(stateDir, "sharing"), "sharing state: send snapshots and the link secret"),
+    // The instance's A2A private key (security code review S1, 2026-10-26):
+    // every roster this instance signs as a share's owner, every member
+    // request it signs and every pairing trusts it. The rest of `state/a2a`
+    // (the peers' pictures) stays readable.
+    exactPathSpec(path.join(stateDir, A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME), "A2A instance identity key"),
     treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
